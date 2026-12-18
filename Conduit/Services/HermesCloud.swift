@@ -510,7 +510,7 @@ final class HermesCloudPortal: ObservableObject {
         guard epoch == self.epoch else { return .cancelled }
         var current = state()
         if current.tokens?.accessToken == token {
-            epoch += 1
+            self.epoch += 1
             current.tokens = nil
             current.bindings = [:]
             write(current)
