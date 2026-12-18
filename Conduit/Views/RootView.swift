@@ -133,8 +133,7 @@ struct RootView: View {
         // A widget tap opens the list, not an approval. Keep the intent
         // until the primary window is connected and past sign-in.
         .sheetAboveAll(item: Binding(
-            get: { isPrimaryWindow && appState.isConnected && !appState.showLogin
-                ? appState.needsYouWidgetRequest : nil },
+            get: { isPrimaryWindow ? appState.presentedNeedsYouWidgetRequest : nil },
             set: { if $0 == nil, !appState.showLogin { appState.needsYouWidgetRequest = nil } }
         ), preferredColorScheme: appState.themePreference.colorScheme) { _ in
             NeedsYouSheet(store: appState.needsYou)

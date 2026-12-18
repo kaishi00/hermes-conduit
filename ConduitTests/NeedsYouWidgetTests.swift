@@ -97,15 +97,35 @@ final class NeedsYouWidgetAppStateTests: XCTestCase {
         app.needsYouWidgetStoreOverride = store
         let now = Date()
         let initial = NeedsYouWidgetSnapshot(approvals: 1, questions: 0, workstreams: 0, fetchedAt: now)
-        try store.publish(initial)
+        app.showLogin = false
+        app.isConnected = true
+        let wait = try XCTUnwrap(NeedsYouItem(host: [
+            "id": "fixture", "kind": "approval", "session_ids": ["example"]
+        ], profile: "default"))
+        let other = try XCTUnwrap(NeedsYouItem(host: [
+            "id": "other", "kind": "approval", "session_ids": ["other"]
+        ], profile: "Default"))
+        app.needsYou.apply([other], profile: "Default", dashboardID: a.id) { _ in false }
+        app.needsYou.apply([wait], profile: "default", dashboardID: a.id) { _ in false }
+        let firstRead = app.needsYouWidgetGeneration
+        app.publishNeedsYouWidget(profile: "default", dashboardID: a.id, generation: firstRead, now: now)
+        XCTAssertEqual(store.read(at: now)?.total, 1)
         app.setActiveProfileForTesting("another")
         XCTAssertNil(store.read(at: now))
-        app.publishNeedsYouWidget(profile: "default", dashboardID: a.id, now: now)
+        app.setActiveProfileForTesting("default")
+        app.needsYou.apply([], profile: "default", dashboardID: a.id) { _ in false }
+        app.publishNeedsYouWidget(profile: "default", dashboardID: a.id, generation: firstRead, now: now)
+        XCTAssertNil(store.read(at: now))
+        app.publishNeedsYouWidget(profile: "default", dashboardID: a.id, generation: app.needsYouWidgetGeneration, now: now)
+        XCTAssertEqual(store.read(at: now)?.total, 0)
+        app.setActiveProfileForTesting("another")
+        XCTAssertNil(store.read(at: now))
+        app.publishNeedsYouWidget(profile: "default", dashboardID: a.id, generation: app.needsYouWidgetGeneration, now: now)
         XCTAssertNil(store.read(at: now))
         try store.publish(initial)
         app.selectDashboardTarget(b.id)
         XCTAssertNil(store.read(at: now))
-        app.publishNeedsYouWidget(profile: "another", dashboardID: a.id, now: now)
+        app.publishNeedsYouWidget(profile: "another", dashboardID: a.id, generation: app.needsYouWidgetGeneration, now: now)
         XCTAssertNil(store.read(at: now))
         try store.publish(initial)
         app.showLogin = true
@@ -122,5 +142,13 @@ final class NeedsYouWidgetAppStateTests: XCTestCase {
         XCTAssertTrue(app.routeWidgetLaunchURL(NeedsYouWidgetSnapshot.openURL))
         XCTAssertNotNil(app.needsYouWidgetRequest)
         XCTAssertTrue(app.showLogin)
+        let requestID = app.needsYouWidgetRequest?.id
+        XCTAssertNil(app.presentedNeedsYouWidgetRequest)
+        app.isConnected = true
+        XCTAssertNil(app.presentedNeedsYouWidgetRequest)
+        app.showLogin = false
+        XCTAssertEqual(app.presentedNeedsYouWidgetRequest?.id, requestID)
+        app.showLogin = true
+        XCTAssertNil(app.presentedNeedsYouWidgetRequest)
     }
 }

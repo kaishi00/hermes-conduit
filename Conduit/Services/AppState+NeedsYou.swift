@@ -245,6 +245,7 @@ extension AppState {
         for profile in profiles {
             // Off screen: keep what shows and stop before the next profile.
             guard isSceneActive else { return }
+            let widgetGeneration = needsYouWidgetGeneration
             let path = DashboardPath.withProfile(NeedsYouStore.path, profile: profile)
             guard let response = try? await bridge.requestJSON(path: path, timeoutMilliseconds: 6_000) else { continue }
             // A dashboard switch while the read was out: not this one's.
@@ -256,7 +257,7 @@ extension AppState {
             }
             takeBackQuestionCardsNoLongerListed(profile: profile)
             if dashboardTicketBridge === bridge {
-                publishNeedsYouWidget(profile: profile, dashboardID: dashboard)
+                publishNeedsYouWidget(profile: profile, dashboardID: dashboard, generation: widgetGeneration)
             }
         }
         needsYou.forget(profilesOtherThan: Set(needsYouProfiles))

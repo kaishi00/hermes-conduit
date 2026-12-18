@@ -1324,6 +1324,7 @@ final class AppState: ObservableObject {
     /// Every chat Hermes waits on the user in, every profile's (issue 1705;
     /// AppState+NeedsYou). Its own observable, as `chatCards`.
     let needsYou = NeedsYouStore()
+    var needsYouWidgetGeneration: UInt64 = 0
     var needsYouWidgetStoreOverride: NeedsYouWidgetStore?
     @Published var needsYouWidgetRequest: NeedsYouWidgetRequest?
     /// The other combined dashboards' reads, coalesced apart from this one's.
