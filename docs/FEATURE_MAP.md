@@ -11732,7 +11732,7 @@ and waits for a tap only with none saved, see Combined dashboards)
 
 **Code**
 - `Conduit/Services/AppState+SignIn.swift` (restoreSavedCredentials, faceIDUnlockHolds, relockFaceID, clearSavedPassword), `Conduit/Services/AppState.swift` (faceIDUnlockedDashboards, faceIDUnlockedThisLaunch, faceIDRelockedDashboards, isRestoringSavedCredentials, biometricUnlockAwaitsActive), `Conduit/Services/AppState+ChatWindows.swift` (noteBiometricUnlockPassed arms the unlock's hold only while the scene is inactive or has no phase yet, counting a first frame's phase; noteScenePhase (any window leaving inactive, whether or not the merged phase changes) and countScenePhaseBeforeAnyHeard end it), `Conduit/Views/RootView.swift` (shouldShowPrivacyShield), `Conduit/Services/AppState+Connection.swift` (disconnect, through clearSavedPassword)
-- Tests: `ConduitTests/OfflineChatCacheTests.swift` (testAFaceIDUnlockHoldsThePrivacyShieldDownUntilTheSceneIsActive, testAFaceIDUnlockInAnActiveFirstFrameHoldsNothing, testOneFaceIDUnlockHoldsWhileTheServerCantBeReached, testOneFaceIDUnlockOpensEverySavedDashboardForTheLaunch)
+- Tests: `ConduitTests/OfflineChatCacheTests.swift` (testAFaceIDUnlockHoldsThePrivacyShieldDownUntilTheSceneIsActive, testAFaceIDUnlockInAnActiveFirstFrameHoldsNothing, testOneFaceIDUnlockHoldsWhileTheServerCantBeReached, testOneFaceIDUnlockOpensEverySavedDashboardForTheLaunch), `ConduitTests/ConnectionSetupSettingsTests+ComputerPairing.swift` (testRootViewPrivacyShieldAndDeferredPairingWhileLocked: the shield stays down while inactive after an unlock, still up in the background)
 
 **Rulings**
 - One unlock per launch for every saved dashboard; a cold launch asks (2026-11-13, Eric, multi-instance plan quick win 2, #2423).
