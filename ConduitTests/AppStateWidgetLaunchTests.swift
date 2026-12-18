@@ -387,6 +387,11 @@ final class AppStateWidgetLaunchTests: XCTestCase {
         XCTAssertFalse(appState.showSidebar, "the chat screen comes up over the list")
         XCTAssertEqual(appState.composerChatOnScreen, .savedCopy(picked.sessionIDs), "words typed meanwhile go to the tapped chat")
 
+        // Chat A still answering under it: its rows keep coming, and the
+        // tapped chat's copy stays up.
+        appState.messages = [ChatMessage(id: "a-1", role: .assistant, content: "Still on A", timestamp: "1")]
+        XCTAssertEqual(appState.offlineChatPresentation?.picked, picked, "A's rows don't take B's copy down")
+
         // The route's attempt notes the chat on its way: chat A is the live
         // one still, but what's drawn is the tapped chat's copy, so nothing
         // hides it under the opening status.
@@ -430,6 +435,7 @@ final class AppStateWidgetLaunchTests: XCTestCase {
             ("another profile's", ConduitNotificationTarget(profile: "analyst", sessionId: "chat-c", dashboardID: current.id, type: "response.ready")),
             ("a Bot Chat", ConduitNotificationTarget(profile: "default", sessionId: "bot-chat", dashboardID: current.id, type: "response.ready")),
             ("a chat the list doesn't show", ConduitNotificationTarget(profile: "default", sessionId: "chat-z", dashboardID: current.id, type: "response.ready")),
+            ("a reused runtime id listing another chat", ConduitNotificationTarget(profile: "default", sessionId: "chat-b", durableSessionID: "stored-z", dashboardID: current.id, type: "response.ready")),
             ("a room's", ConduitNotificationTarget(profile: "default", sessionId: "chat-b", dashboardID: current.id, type: "response.ready", roomID: "room-1")),
             ("the open chat", ConduitNotificationTarget(profile: "default", sessionId: "chat-a", dashboardID: current.id, type: "response.ready"))
         ]

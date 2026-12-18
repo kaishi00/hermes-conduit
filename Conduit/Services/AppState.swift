@@ -1342,8 +1342,13 @@ final class AppState: ObservableObject {
             advanceChatViewportExpectedTranscriptRevisionIfNeeded()
             // Hermes' rows take over from the saved copy's in the same
             // update: the chat view draws one or the other, never a mix, and
-            // rows with the same id stay where they are (#1533).
-            if !messages.isEmpty, offlineChatPresentation != nil {
+            // rows with the same id stay where they are (#1533). A picked
+            // chat's copy over another live chat (a tapped notification's,
+            // shown before its open) stays: those rows are the other chat's,
+            // still answering under it, and the picked chat's own open
+            // replaces the copy.
+            if !messages.isEmpty, let copy = offlineChatPresentation,
+               !(copy.isPickedChat && !copy.chatSessionIDs.contains(activeSessionId ?? "")) {
                 offlineChatPresentation = nil
             }
         }

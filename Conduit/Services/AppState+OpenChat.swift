@@ -2644,6 +2644,11 @@ extension AppState {
               listOnHandShowsOrdinaryChat(for: target, savedList: true) else { return }
         let rows = listedRowsOnHand(for: target, savedList: true)
         guard Set(rows.map(\.durableKey)).count == 1, let row = rows.first else { return }
+        // A push naming its stored chat shows only a row of that chat: a
+        // runtime id Hermes reused can list another chat, which the route
+        // wouldn't open.
+        if let durable = ChatScrollIdentityNormalization.sessionID(target.durableSessionID),
+           !row.nestingIDs.compactMap({ ChatScrollIdentityNormalization.sessionID($0) }).contains(durable) { return }
         var ids = Set(rows.flatMap(\.nestingIDs))
         ids.formUnion([target.sessionId, target.durableSessionID].compactMap { $0 }.filter { !$0.isEmpty })
         // Pulse's chat opens its screen instead.
