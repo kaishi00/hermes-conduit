@@ -1,3 +1,4 @@
+import SwiftUI
 import XCTest
 @testable import Conduit
 
@@ -18,6 +19,16 @@ final class NeedsYouWidgetTests: XCTestCase {
         XCTAssertEqual(try Data(contentsOf: neighbor), Data([1]))
         XCTAssertTrue(try store.publish(count(0, now)))
         XCTAssertEqual(store.read(at: now)?.total, 0)
+    }
+
+    func testAccessibilityAnnouncesLowerBoundsOnlyForCappedCounts() {
+        let locale = Locale(identifier: "en")
+        let capped = NeedsYouWidgetSnapshot(approvals: 100, questions: 2, workstreams: 0, fetchedAt: Date())
+        XCTAssertEqual(capped.accessibilityCount(capped.approvals, language: "en", locale: locale), "At least 99")
+        XCTAssertEqual(capped.accessibilityCount(capped.questions, language: "en", locale: locale), "2")
+        XCTAssertEqual(capped.accessibilityCount(language: "en", locale: locale), "At least 101")
+        let exact = NeedsYouWidgetSnapshot(approvals: 50, questions: 50, workstreams: 0, fetchedAt: Date())
+        XCTAssertEqual(exact.accessibilityCount(language: "en", locale: locale), "100")
     }
 
     func testStaleAndFutureValuesAreNotPresentedAsZero() {
@@ -123,13 +134,45 @@ final class NeedsYouWidgetAppStateTests: XCTestCase {
         app.publishNeedsYouWidget(profile: "default", dashboardID: a.id, generation: app.needsYouWidgetGeneration, now: now)
         XCTAssertNil(store.read(at: now))
         try store.publish(initial)
-        app.selectDashboardTarget(b.id)
+        // Exercise the dashboard observer without persisting fixtures in
+        // the shared saved-dashboard registry.
+        XCTAssertEqual(app.activeDashboardID, a.id)
+        app.savedDashboardRegistry = SavedDashboardRegistry(activeDashboardID: b.id, dashboards: [a, b])
+        XCTAssertEqual(app.activeDashboardID, b.id)
         XCTAssertNil(store.read(at: now))
         app.publishNeedsYouWidget(profile: "another", dashboardID: a.id, generation: app.needsYouWidgetGeneration, now: now)
         XCTAssertNil(store.read(at: now))
         try store.publish(initial)
         app.showLogin = true
         XCTAssertNil(store.read(at: now))
+    }
+
+    func testWidgetSheetShieldsAnExistingRequestAcrossSceneChanges() throws {
+        let suite = "NeedsYouWidget.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let app = AppState(defaults: defaults, loadSavedConnection: false)
+        app.showLogin = false
+        app.isConnected = true
+        XCTAssertTrue(app.routeWidgetLaunchURL(NeedsYouWidgetSnapshot.openURL))
+        let id = try XCTUnwrap(app.presentedNeedsYouWidgetRequest?.id)
+        func visible(_ phase: ScenePhase, lock: Bool = true, hold: Bool = false) -> Bool {
+            NeedsYouWidgetSheet.showsContent(
+                requestID: id, presented: app.presentedNeedsYouWidgetRequest, scenePhase: phase,
+                requiresBiometricLock: lock, unlockAwaitsActive: hold
+            )
+        }
+
+        XCTAssertTrue(visible(.active))
+        XCTAssertFalse(visible(.inactive))
+        XCTAssertFalse(visible(.background))
+        XCTAssertTrue(visible(.inactive, hold: true))
+        XCTAssertFalse(visible(.background, hold: true))
+        XCTAssertTrue(visible(.inactive, lock: false))
+        XCTAssertTrue(visible(.active))
+        XCTAssertEqual(app.presentedNeedsYouWidgetRequest?.id, id)
+        app.showLogin = true
+        XCTAssertFalse(visible(.active, lock: false))
     }
 
     func testSameDashboardWidgetTapClearsCoveringSheetsBeforeShowingWaits() throws {

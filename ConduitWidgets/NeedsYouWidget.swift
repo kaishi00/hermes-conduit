@@ -84,15 +84,15 @@ private struct NeedsYouWidgetView: View {
                 VStack(alignment: .leading, spacing: 5) {
                     if family == .systemMedium, !dynamicTypeSize.isAccessibilitySize {
                         HStack {
-                            count(snapshot.approvals, icon: "checkmark.shield", title: "Approval needed")
-                            count(snapshot.questions, icon: "questionmark.circle", title: "Question")
-                            count(snapshot.workstreams, icon: "list.bullet.rectangle", title: "Work")
+                            count(snapshot, snapshot.approvals, icon: "checkmark.shield", title: "Approval needed")
+                            count(snapshot, snapshot.questions, icon: "questionmark.circle", title: "Question")
+                            count(snapshot, snapshot.workstreams, icon: "list.bullet.rectangle", title: "Work")
                         }
                     } else {
                         Text(verbatim: countText(snapshot.total))
                             .font(.title.bold().monospacedDigit())
                             .accessibilityLabel(Text(verbatim: string("Waiting for you")))
-                            .accessibilityValue(Text(verbatim: snapshot.total.formatted(.number.locale(locale))))
+                            .accessibilityValue(Text(verbatim: snapshot.accessibilityCount(language: entry.appLanguage, locale: locale)))
                     }
                     Text(snapshot.fetchedAt, style: .relative)
                         .font(.caption)
@@ -111,7 +111,7 @@ private struct NeedsYouWidgetView: View {
         .widgetURL(NeedsYouWidgetSnapshot.openURL)
     }
 
-    private func count(_ value: Int, icon: String, title: String) -> some View {
+    private func count(_ snapshot: NeedsYouWidgetSnapshot, _ value: Int, icon: String, title: String) -> some View {
         VStack(alignment: .leading, spacing: 3) {
             Label(countText(value), systemImage: icon)
                 .font(.subheadline.bold().monospacedDigit())
@@ -121,6 +121,8 @@ private struct NeedsYouWidgetView: View {
                 .lineLimit(1)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .accessibilityElement(children: .combine)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(Text(verbatim: string(title)))
+        .accessibilityValue(Text(verbatim: snapshot.accessibilityCount(value, language: entry.appLanguage, locale: locale)))
     }
 }

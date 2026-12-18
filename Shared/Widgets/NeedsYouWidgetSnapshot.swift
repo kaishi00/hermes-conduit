@@ -21,6 +21,17 @@ struct NeedsYouWidgetSnapshot: Codable, Equatable {
     var total: Int { approvals + questions + workstreams }
     var expiresAt: Date { fetchedAt.addingTimeInterval(Self.lifetime) }
 
+    /// Each category is capped independently. A total above 99 can still
+    /// be exact when none of its component counts reached the cap.
+    func accessibilityCount(_ category: Int? = nil, language: String, locale: Locale) -> String {
+        let number = (category ?? total).formatted(.number.locale(locale))
+        let capped = category.map { $0 >= Self.limit }
+            ?? (approvals >= Self.limit || questions >= Self.limit || workstreams >= Self.limit)
+        guard capped else { return number }
+        let format = WidgetLocalization.string("At least %@", language: language)
+        return String(format: format, locale: locale, number)
+    }
+
     func isFresh(at date: Date) -> Bool {
         (0...Self.limit).contains(approvals)
             && (0...Self.limit).contains(questions)

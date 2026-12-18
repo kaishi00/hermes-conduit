@@ -105175,6 +105175,94 @@
         }
       }
     },
+    "Open Needs you in Conduit. Optionally show the last checked waiting counts." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Öffne „Braucht dich“ in Conduit. Auf Wunsch siehst du, wie viele Einträge bei der letzten Prüfung gewartet haben."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Open Needs you in Conduit. Optionally show the last checked waiting counts."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Abre «Te necesita» en Conduit. Si quieres, puedes ver cuántos elementos había pendientes en la última comprobación."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ouvre « Attend ta réponse » dans Conduit. Tu peux aussi afficher le nombre d’éléments en attente lors de la dernière vérification."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Buka “Perlu kamu” di Conduit. Jika mau, kamu juga bisa melihat jumlah item yang menunggu saat terakhir diperiksa."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Apri “Ha bisogno di te” in Conduit. Se vuoi, puoi visualizzare quanti elementi erano in attesa all’ultimo controllo."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conduit で「対応が必要」を開きます。前回の確認時に対応待ちだった件数も表示できます。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conduit에서 ‘확인 필요’를 엽니다. 마지막으로 확인했을 때 대기 중이던 항목 수도 표시할 수 있습니다."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Otwórz „Czeka na ciebie” w Conduit. Możesz też wyświetlić liczbę elementów oczekujących podczas ostatniego sprawdzania."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Abra “Precisa de você” no Conduit. Se quiser, veja quantos itens estavam pendentes na última verificação."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Откройте раздел «Нужно ваше участие» в Conduit. При желании можно увидеть, сколько элементов ожидало ответа при последней проверке."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conduit’te “Seni bekliyor” bölümünü açın. İsterseniz son kontrolde kaç öğenin beklediğini de görebilirsiniz."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在 Conduit 中打开“需要你处理”。你也可以选择显示上次检查时的待处理数量。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在 Conduit 中開啟「需要你處理」。你也可以選擇顯示上次檢查時的待處理數量。"
+          }
+        }
+      }
+    },
     "Open Settings" : {
       "localizations" : {
         "de" : {
@@ -139287,6 +139375,94 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "顯示此工作階段的 token 用量"
+          }
+        }
+      }
+    },
+    "Show waiting counts" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Anzahl wartender Einträge anzeigen"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Show waiting counts"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mostrar el número de elementos pendientes"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Afficher le nombre d’éléments en attente"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tampilkan jumlah item yang menunggu"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mostra il numero di elementi in attesa"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "対応待ちの件数を表示"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "대기 중인 항목 수 표시"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pokaż liczbę oczekujących elementów"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mostrar o número de itens pendentes"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Показывать количество ожидающих элементов"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bekleyen öğe sayısını göster"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "显示待处理数量"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "顯示待處理數量"
           }
         }
       }

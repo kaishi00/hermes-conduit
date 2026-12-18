@@ -8,6 +8,46 @@
 import SwiftUI
 import UIKit
 
+/// A sheet is above RootView's shield. Observe the phase inside the sheet:
+/// sheetAboveAll can keep its original content in a separate hosting controller.
+struct NeedsYouWidgetSheet: View {
+    @Environment(\.scenePhase) private var scenePhase
+    @EnvironmentObject private var appState: AppState
+    let requestID: UUID
+
+    static func showsContent(
+        requestID: UUID, presented: NeedsYouWidgetRequest?, scenePhase: ScenePhase,
+        requiresBiometricLock: Bool, unlockAwaitsActive: Bool
+    ) -> Bool {
+        // The binding goes nil on sign-out, even before the sheet finishes dismissing.
+        guard presented?.id == requestID else { return false }
+        return !RootView.shouldShowPrivacyShield(
+            scenePhase: scenePhase, showLogin: false, showingContent: true,
+            requiresBiometricLock: requiresBiometricLock, unlockAwaitsActive: unlockAwaitsActive
+        )
+    }
+
+    var body: some View {
+        let visible = Self.showsContent(
+            requestID: requestID, presented: appState.presentedNeedsYouWidgetRequest, scenePhase: scenePhase,
+            requiresBiometricLock: appState.activeDashboardRequiresBiometricLock
+                || appState.floatingCardDashboardRequiresBiometricLock,
+            unlockAwaitsActive: appState.biometricUnlockAwaitsActive
+        )
+        Group {
+            if visible {
+                NeedsYouSheet(store: appState.needsYou)
+            } else {
+                Color(.systemBackground)
+                    .ignoresSafeArea()
+                    .overlay(Image(systemName: "lock.fill").scaledFont(.largeTitle).foregroundStyle(.secondary))
+                    .accessibilityHidden(true)
+            }
+        }
+        .animation(nil, value: visible)
+    }
+}
+
 struct RootView: View {
     @EnvironmentObject var appState: AppState
     @Environment(\.scenePhase) private var scenePhase
@@ -105,8 +145,8 @@ struct RootView: View {
         .sheetAboveAll(item: Binding(
             get: { isPrimaryWindow ? appState.presentedNeedsYouWidgetRequest : nil },
             set: { if $0 == nil, !appState.showLogin { appState.needsYouWidgetRequest = nil } }
-        ), preferredColorScheme: appState.themePreference.colorScheme) { _ in
-            NeedsYouSheet(store: appState.needsYou)
+        ), preferredColorScheme: appState.themePreference.colorScheme) { request in
+            NeedsYouWidgetSheet(requestID: request.id)
                 .environmentObject(appState)
         }
         // A Link invite, deferred while the sign-in screen is up so saved
