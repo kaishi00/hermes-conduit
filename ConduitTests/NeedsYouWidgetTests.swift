@@ -205,7 +205,7 @@ final class NeedsYouWidgetAppStateTests: XCTestCase {
         XCTAssertNotNil(app.presentedNeedsYouWidgetRequest)
     }
 
-    func testOnlyInertCanonicalWidgetLinkRequestsSheet() {
+    func testOnlyInertCanonicalWidgetLinkRequestsSheet() throws {
         let suite = "NeedsYouWidget.\(UUID().uuidString)"
         let defaults = UserDefaults(suiteName: suite)!
         defer { defaults.removePersistentDomain(forName: suite) }
@@ -221,12 +221,21 @@ final class NeedsYouWidgetAppStateTests: XCTestCase {
         app.isConnecting = false
         XCTAssertNotNil(app.needsYouWidgetRequest)
         XCTAssertTrue(app.showLogin)
-        let requestID = app.needsYouWidgetRequest?.id
+        let requestID = try XCTUnwrap(app.needsYouWidgetRequest?.id)
+        XCTAssertTrue(app.routeWidgetLaunchURL(NeedsYouWidgetSnapshot.openURL))
+        XCTAssertEqual(app.needsYouWidgetRequest?.id, requestID)
         XCTAssertNil(app.presentedNeedsYouWidgetRequest)
         app.isConnected = true
         XCTAssertNil(app.presentedNeedsYouWidgetRequest)
         app.showLogin = false
         XCTAssertEqual(app.presentedNeedsYouWidgetRequest?.id, requestID)
+        XCTAssertTrue(app.routeWidgetLaunchURL(NeedsYouWidgetSnapshot.openURL))
+        XCTAssertEqual(app.presentedNeedsYouWidgetRequest?.id, requestID)
+
+        // The sheet binding clears the request when the list is dismissed.
+        app.needsYouWidgetRequest = nil
+        XCTAssertTrue(app.routeWidgetLaunchURL(NeedsYouWidgetSnapshot.openURL))
+        XCTAssertNotEqual(try XCTUnwrap(app.presentedNeedsYouWidgetRequest?.id), requestID)
         app.showLogin = true
         XCTAssertNil(app.presentedNeedsYouWidgetRequest)
     }

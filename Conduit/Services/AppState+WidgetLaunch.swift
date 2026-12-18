@@ -23,7 +23,10 @@ extension AppState {
             // A wait on this dashboard won't switch dashboards to dismiss Settings.
             // Clear the covering sheets before presenting the list above them.
             revealChatForWidgetLaunch()
-            needsYouWidgetRequest = NeedsYouWidgetRequest()
+            // sheetAboveAll stacks distinct IDs. Reuse the pending or visible list until dismissal.
+            if needsYouWidgetRequest == nil {
+                needsYouWidgetRequest = NeedsYouWidgetRequest()
+            }
             return true
         }
         guard let link = WidgetLaunchLink(url: url) else { return true }
