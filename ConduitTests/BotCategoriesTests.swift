@@ -126,6 +126,47 @@ final class BotCategoriesTests: XCTestCase {
         XCTAssertEqual(log.writes.map(\.1), [nil, nil])
     }
 
+    /// A rename or delete from a combined Bots Home reaches the other
+    /// combined dashboards' own headings' order and group chat filings, as
+    /// kept on this phone; a dashboard outside the group keeps its own.
+    func testARenameReachesTheOtherCombinedDashboardsOrderAndRooms() async throws {
+        let suite = "BotCategoriesTests.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        addTeardownBlock { defaults.removePersistentDomain(forName: suite) }
+        var screen = SavedDashboard(id: UUID(), label: "Mac", normalizedURL: "https://mac.example.com")
+        var far = SavedDashboard(id: UUID(), label: "VPS", normalizedURL: "https://vps.example.com")
+        let outside = SavedDashboard(id: UUID(), label: "Lab", normalizedURL: "https://lab.example.com")
+        screen.combined = true
+        far.combined = true
+        let appState = AppState(
+            defaults: defaults,
+            loadSavedConnection: false,
+            dashboardRegistry: SavedDashboardRegistry(activeDashboardID: screen.id, dashboards: [screen, far, outside])
+        )
+        appState.botCategoryWriterForTesting = { _, _ in true }
+        for id in [far.id, outside.id] {
+            let scope = AppState.dashboardPreferenceBucket(id)
+            BotOrder(names: ["Home", "Work"]).save(to: defaults, key: BotCategories.storageKey(scope: scope))
+            defaults.set(["room-9": "Work"], forKey: BotCategories.roomStorageKey(scope: scope))
+        }
+        func order(_ id: UUID) -> [String] {
+            BotOrder(defaults: defaults, key: BotCategories.storageKey(scope: AppState.dashboardPreferenceBucket(id))).names
+        }
+        func rooms(_ id: UUID) -> [String: String] {
+            BotCategories.roomCategories(defaults.dictionary(forKey: BotCategories.roomStorageKey(scope: AppState.dashboardPreferenceBucket(id))))
+        }
+
+        _ = await appState.renameBotCategory("Work", to: "Clients", items: [])
+        XCTAssertEqual(order(far.id), ["Home", "Clients"], "its heading keeps its place under the new name")
+        XCTAssertEqual(rooms(far.id), ["room-9": "Clients"])
+        XCTAssertEqual(order(outside.id), ["Home", "Work"], "outside the group: untouched")
+        XCTAssertEqual(rooms(outside.id), ["room-9": "Work"])
+
+        _ = await appState.deleteBotCategory("Clients", items: [])
+        XCTAssertEqual(rooms(far.id), [:], "a deleted heading takes its rooms out there too")
+        XCTAssertEqual(rooms(outside.id), ["room-9": "Work"])
+    }
+
     /// Edit Bot's Category goes through the one category write, as Bots
     /// Home files a bot: a change writes it, no change writes nothing, and a
     /// write that fails says so (#3433, #3444).

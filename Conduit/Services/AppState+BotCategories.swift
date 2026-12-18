@@ -138,6 +138,10 @@ extension AppState {
         guard let new = BotCategories.clean(new), new != old else { return nil }
         setBotCategoryOrder(BotCategories.renaming(botCategoryOrder, old, to: new))
         setGroupRoomCategories(BotCategories.refiling(groupRoomCategories, old, to: new))
+        changeOtherDashboardsBotCategories(
+            order: { BotCategories.renaming($0, old, to: new) },
+            rooms: { BotCategories.refiling($0, old, to: new) }
+        )
         return await refile(items.filter { BotCategories.same($0.bot.category?.name, old) }, under: new)
     }
 
@@ -146,7 +150,29 @@ extension AppState {
     @discardableResult
     func deleteBotCategory(_ name: String, items: [CombinedBotsHomeItem]) async -> String? {
         setGroupRoomCategories(BotCategories.refiling(groupRoomCategories, name, to: nil))
+        changeOtherDashboardsBotCategories(order: { $0 }, rooms: { BotCategories.refiling($0, name, to: nil) })
         return await refile(items.filter { BotCategories.same($0.bot.category?.name, name) }, under: nil)
+    }
+
+    /// A rename or delete from a combined Bots Home reaches the other
+    /// combined dashboards' own headings' order and group chat filings, as
+    /// kept on this phone for each: what each shows once it's on screen,
+    /// and what its own sync sends its host then, as a change made here.
+    func changeOtherDashboardsBotCategories(order: (BotOrder) -> BotOrder, rooms: ([String: String]) -> [String: String]) {
+        let screen = dashboardIDOnScreen
+        guard isInCombinedGroup(screen) else { return }
+        for dashboard in savedDashboardRegistry.dashboards where dashboard.id != screen && isInCombinedGroup(dashboard.id) {
+            let scope = Self.dashboardPreferenceBucket(dashboard.id)
+            let orderKey = BotCategories.storageKey(scope: scope)
+            let savedOrder = BotOrder(defaults: defaults, key: orderKey)
+            let changedOrder = order(savedOrder)
+            if changedOrder != savedOrder { changedOrder.save(to: defaults, key: orderKey) }
+            let roomsKey = BotCategories.roomStorageKey(scope: scope)
+            let savedRooms = BotCategories.roomCategories(defaults.dictionary(forKey: roomsKey))
+            let changedRooms = rooms(savedRooms)
+            guard changedRooms != savedRooms else { continue }
+            if changedRooms.isEmpty { defaults.removeObject(forKey: roomsKey) } else { defaults.set(changedRooms, forKey: roomsKey) }
+        }
     }
 
     /// One write per bot, in turn, then one read of each roster that
