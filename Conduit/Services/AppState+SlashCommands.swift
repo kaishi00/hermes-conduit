@@ -1453,7 +1453,8 @@ extension AppState {
 
     /// The words after `/reload-mcp` that go ahead without asking first,
     /// as in Hermes' own clients. `always` also stops Hermes asking again
-    /// where Hermes keeps that setting (`hermes dashboard`).
+    /// where Hermes keeps that setting (`hermes dashboard`, and the session
+    /// authority since Hermes 1.0.4).
     static let mcpReloadConfirmWords: Set<String> = ["now", "yes", "once", "approve", "always"]
 
     /// `/reload-mcp` through `reload.mcp`. Bare, Hermes may ask first: its
