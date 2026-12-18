@@ -656,7 +656,7 @@ final class AppState: ObservableObject {
     var widgetReloadDebouncer: WidgetReloadDebouncer?
     @Published var livePagesWidgetLink: LivePagesWidgetLink?
     var livePagesWidgetInstalled = false
-    var livePagesReadRevision: UInt64 = 0
+    var livePagesReads = LivePagesWidgetReads()
     /// The Pulse widget's file and reload, for tests (AppState+PulseWidget).
     var pulseWidgetStoreOverride: PulseWidgetStore?
     var pulseWidgetReloadOverride: (() -> Void)?

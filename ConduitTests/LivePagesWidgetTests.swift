@@ -270,3 +270,31 @@ extension LivePagesWidgetTests {
         XCTAssertEqual(LivePagesWidgetLink(url: link.url), link)
     }
 }
+
+extension LivePagesWidgetTests {
+    func testOverlappingReadsAndConfirmedRemoval() {
+        var reads = LivePagesWidgetReads()
+        let host = reads.begin()
+        let pull = reads.begin()
+        XCTAssertTrue(reads.accept(host, for: workspace))
+        XCTAssertTrue(reads.accept(pull, for: workspace))
+        let slow = reads.begin()
+        let fast = reads.begin()
+        XCTAssertTrue(reads.accept(fast, for: workspace))
+        XCTAssertFalse(reads.accept(slow, for: workspace))
+        let stale = reads.begin()
+        reads.invalidate(workspace)
+        XCTAssertFalse(reads.accept(stale, for: workspace))
+        let other = WidgetWorkspaceID(dashboardID: workspace.dashboardID, profile: "second")
+        XCTAssertTrue(reads.accept(stale, for: other))
+        let fresh = reads.begin()
+        XCTAssertTrue(reads.accept(fresh, for: workspace))
+    }
+
+    func testDeletionUsesOriginalWorkspaceEvenAfterProfileSwitch() {
+        let kept = LivePagesWidgetSnapshot(workspace: workspace, pages: [make(), make("other")])
+        XCTAssertNil(kept.removing("habits", from: .init(dashboardID: workspace.dashboardID, profile: "second")))
+        XCTAssertNil(kept.removing("habits", from: .init(dashboardID: UUID(), profile: workspace.profile)))
+        XCTAssertEqual(kept.removing("habits", from: workspace)?.pages.map(\.slug), ["other"])
+    }
+}

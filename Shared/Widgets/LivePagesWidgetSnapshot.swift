@@ -75,6 +75,11 @@ struct LivePagesWidgetSnapshot: Codable, Equatable {
         self.init(workspace: workspace, pages: pages)
     }
 
+    func removing(_ slug: String, from owner: WidgetWorkspaceID) -> Self? {
+        guard workspace == owner else { return nil }
+        return Self(workspace: workspace, pages: pages.filter { $0.slug != slug })
+    }
+
     func resolve(_ link: LivePagesWidgetLink, in current: WidgetWorkspaceID?) -> Page? {
         guard workspace == current else { return nil }
         return pages.first { $0.id == link.id }
