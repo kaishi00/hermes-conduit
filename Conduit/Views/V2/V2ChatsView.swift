@@ -402,6 +402,9 @@ struct V2ChatsView: View {
     @State private var showPinnedReplies = false
     /// Every profile's chats waiting on the user (issue 1705).
     @State private var showNeedsYou = false
+    /// The filter menu's items on screen: above 0 while it's open, and its
+    /// items hold still then (HeldMenuContent, issue 4891).
+    @State private var filterMenuShownItems = 0
     /// Reorder pinned chats, from a pinned row's menu or the Pinned header
     /// (issue 1354).
     @State private var pinnedOrderTarget: PinnedChatsOrderTarget?
@@ -1206,87 +1209,15 @@ struct V2ChatsView: View {
                 }
                 .disabled(!canCreateProject)
             } else {
-                // Every profile's waiting chats, beside the filters that
-                // narrow this list to its own.
-                NeedsYouMenuEntry(store: appState.needsYou) { showNeedsYou = true }
-                filterToggle(.all)
-                filterToggle(.starred)
-
-                Section(AppLocalization.string("Status")) {
-                    ForEach(statusFilters, id: \.self) { option in
-                        filterToggle(option)
-                    }
+                // Held still while open, as a change scrolls the open menu
+                // back to the top before Sources can be reached (issue
+                // 4891); the person's own picks still show at once.
+                let isOpen = filterMenuShownItems > 0
+                HeldMenuContent(isOpen: isOpen, choices: filterMenuChoices) {
+                    filterMenuItems(isOpen: isOpen)
                 }
-
-                if appState.chatDoneFilterAvailable {
-                    Section {
-                        filterToggle(.inProgress)
-                        filterToggle(.done)
-                    }
-                }
-
-                // In All with combined dashboards: one, several or all of
-                // them (issue 3899).
-                if appState.isShowingChatListDashboards {
-                    Section(AppLocalization.string("Dashboards", table: .chat)) {
-                        ForEach(appState.chatListDashboardChoices, id: \.self) { id in
-                            filterToggle(.dashboard(id))
-                        }
-                    }
-                }
-
-                Section(AppLocalization.string("Sources", table: .chat)) {
-                    ForEach(sourceFilters, id: \.self) { option in
-                        filterToggle(option)
-                    }
-                    if sourceChoiceProfile != nil, !hideableSources.isEmpty {
-                        sourcesShownMenu
-                    }
-                }
-
-                if filtersProjects, !filterProjects.isEmpty {
-                    Section {
-                        projectsFilterMenu
-                    }
-                }
-
-                if appState.isAllProfilesChatsOn {
-                    Section {
-                        Toggle(isOn: Binding(
-                            get: { appState.allProfilesGroupsByProfile },
-                            set: { grouped in
-                                Haptics.selection()
-                                appState.setAllProfilesGroupsByProfile(grouped)
-                            }
-                        )) {
-                            Label(AppLocalization.string("Group by profile", table: .chat), systemImage: "rectangle.stack")
-                        }
-                        .menuActionDismissBehavior(.disabled)
-                    }
-                }
-
-                Section {
-                    Button {
-                        Haptics.selection()
-                        showArchivedSessions = true
-                    } label: {
-                        Label("Archived", systemImage: "archivebox")
-                    }
-                    Button {
-                        Haptics.selection()
-                        showPinnedReplies = true
-                    } label: {
-                        Label(AppLocalization.string("Pinned replies", table: .chat), systemImage: "pin")
-                    }
-                    Button {
-                        Haptics.light()
-                        appState.markAllSessionsRead()
-                    } label: {
-                        Label("Mark all as read", systemImage: "envelope.open")
-                    }
-                    // The saved rows aren't the live list it marks.
-                    .disabled(appState.isShowingSavedChatList || !sourceRows(nil).contains { appState.isSessionUnread($0) })
-                }
+                .equatable()
+                .heldMenuOpen($filterMenuShownItems)
             }
         } label: {
             button()
@@ -1299,6 +1230,110 @@ struct V2ChatsView: View {
             showingProjects ? nil : spokenSelection,
             waitingApprovalCount > 0 ? AppLocalization.string("\(waitingApprovalCount) waiting for approval", table: .chat) : nil
         ].compactMap { $0 }.joined(separator: ", "))
+    }
+
+    /// What the person picks in the filter menu: a change to any of these
+    /// draws the open menu again, so its ticks follow the tap.
+    private var filterMenuChoices: AnyHashable {
+        AnyHashable([
+            AnyHashable(filterRaw),
+            AnyHashable(hiddenSources),
+            AnyHashable(hiddenProjects),
+            AnyHashable(appState.allProfilesGroupsByProfile)
+        ])
+    }
+
+    /// The filter menu's items, apart from Projects' New project.
+    @ViewBuilder
+    private func filterMenuItems(isOpen: Bool) -> some View {
+        // Every profile's waiting chats, beside the filters that
+        // narrow this list to its own. Open, the item no longer
+        // follows the list, which would redraw the menu.
+        if isOpen {
+            if appState.offersNeedsYouList {
+                NeedsYouMenuButton { showNeedsYou = true }
+            }
+        } else {
+            NeedsYouMenuEntry(store: appState.needsYou) { showNeedsYou = true }
+        }
+        filterToggle(.all)
+        filterToggle(.starred)
+
+        Section(AppLocalization.string("Status")) {
+            ForEach(statusFilters, id: \.self) { option in
+                filterToggle(option)
+            }
+        }
+
+        if appState.chatDoneFilterAvailable {
+            Section {
+                filterToggle(.inProgress)
+                filterToggle(.done)
+            }
+        }
+
+        // In All with combined dashboards: one, several or all of
+        // them (issue 3899).
+        if appState.isShowingChatListDashboards {
+            Section(AppLocalization.string("Dashboards", table: .chat)) {
+                ForEach(appState.chatListDashboardChoices, id: \.self) { id in
+                    filterToggle(.dashboard(id))
+                }
+            }
+        }
+
+        Section(AppLocalization.string("Sources", table: .chat)) {
+            ForEach(sourceFilters, id: \.self) { option in
+                filterToggle(option)
+            }
+            if sourceChoiceProfile != nil, !hideableSources.isEmpty {
+                sourcesShownMenu
+            }
+        }
+
+        if filtersProjects, !filterProjects.isEmpty {
+            Section {
+                projectsFilterMenu
+            }
+        }
+
+        if appState.isAllProfilesChatsOn {
+            Section {
+                Toggle(isOn: Binding(
+                    get: { appState.allProfilesGroupsByProfile },
+                    set: { grouped in
+                        Haptics.selection()
+                        appState.setAllProfilesGroupsByProfile(grouped)
+                    }
+                )) {
+                    Label(AppLocalization.string("Group by profile", table: .chat), systemImage: "rectangle.stack")
+                }
+                .menuActionDismissBehavior(.disabled)
+            }
+        }
+
+        Section {
+            Button {
+                Haptics.selection()
+                showArchivedSessions = true
+            } label: {
+                Label("Archived", systemImage: "archivebox")
+            }
+            Button {
+                Haptics.selection()
+                showPinnedReplies = true
+            } label: {
+                Label(AppLocalization.string("Pinned replies", table: .chat), systemImage: "pin")
+            }
+            Button {
+                Haptics.light()
+                appState.markAllSessionsRead()
+            } label: {
+                Label("Mark all as read", systemImage: "envelope.open")
+            }
+            // The saved rows aren't the live list it marks.
+            .disabled(appState.isShowingSavedChatList || !sourceRows(nil).contains { appState.isSessionUnread($0) })
+        }
     }
 
     /// One filter as a checkable menu item, with the rows it would list

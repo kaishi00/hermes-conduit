@@ -330,12 +330,23 @@ struct NeedsYouMenuEntry: View {
         let shown = appState.offersNeedsYouList
         let _ = (Self.lastShown = shown)
         if shown {
-            Button {
-                Haptics.selection()
-                open()
-            } label: {
-                Label(AppLocalization.string("Needs you"), systemImage: "exclamationmark.bubble")
-            }
+            NeedsYouMenuButton(open: open)
+        }
+    }
+}
+
+/// The menus' Needs you item itself, which follows nothing: an open menu
+/// that holds its items still (HeldMenuContent) shows this one in place of
+/// NeedsYouMenuEntry, as any change to an open menu scrolls it to the top.
+struct NeedsYouMenuButton: View {
+    let open: () -> Void
+
+    var body: some View {
+        Button {
+            Haptics.selection()
+            open()
+        } label: {
+            Label(AppLocalization.string("Needs you"), systemImage: "exclamationmark.bubble")
         }
     }
 }
