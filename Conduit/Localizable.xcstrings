@@ -229668,84 +229668,84 @@
         }
       }
     },
-    "Couldn’t confirm whether the terminal ended. Check the host before trying again." : {
+    "Couldn’t confirm whether the terminal ended. Check the host. If it’s still running, detach and attach again to type." : {
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Es ließ sich nicht bestätigen, ob das Terminal beendet wurde. Prüfe den Host vor einem erneuten Versuch."
+            "value" : "Es ist unklar, ob das Terminal beendet wurde. Prüfe den Host. Falls das Terminal noch läuft, wähle „Verbindung trennen“ und verbinde es erneut, um zu tippen."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "No se pudo confirmar si la terminal se cerró. Comprueba el host antes de volver a intentarlo."
+            "value" : "No se pudo confirmar si la terminal se cerró. Comprueba el host. Si sigue activa, pulsa «Desconectar» y vuelve a conectarte para escribir."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Impossible de confirmer l’arrêt du terminal. Vérifiez l’hôte avant de réessayer."
+            "value" : "Impossible de confirmer l’arrêt du terminal. Vérifiez l’hôte. Si le terminal fonctionne toujours, touchez « Se déconnecter » puis reconnectez-vous pour saisir du texte."
           }
         },
         "id" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Tidak dapat memastikan apakah terminal sudah ditutup. Periksa host sebelum mencoba lagi."
+            "value" : "Tidak dapat memastikan apakah terminal sudah ditutup. Periksa host. Jika terminal masih berjalan, ketuk “Putuskan koneksi” lalu hubungkan kembali untuk mengetik."
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Impossibile confermare la chiusura del terminale. Controlla l’host prima di riprovare."
+            "value" : "Impossibile confermare la chiusura del terminale. Controlla l’host. Se il terminale è ancora attivo, tocca “Disconnetti” e riconnettiti per scrivere."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "ターミナルが終了したか確認できませんでした。再試行する前にホストを確認してください。"
+            "value" : "ターミナルが終了したか確認できませんでした。ホストを確認してください。まだ実行中の場合は「接続を解除」をタップしてから再接続すると入力できます。"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "터미널이 종료되었는지 확인할 수 없습니다. 다시 시도하기 전에 호스트를 확인하세요."
+            "value" : "터미널이 종료되었는지 확인할 수 없습니다. 호스트를 확인하세요. 아직 실행 중이면 ‘연결 해제’를 탭한 후 다시 연결해야 입력할 수 있습니다."
           }
         },
         "pl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Nie udało się potwierdzić zamknięcia terminala. Przed ponowną próbą sprawdź hosta."
+            "value" : "Nie udało się potwierdzić zamknięcia terminala. Sprawdź hosta. Jeśli terminal nadal działa, stuknij „Rozłącz” i połącz się ponownie, aby móc pisać."
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Não foi possível confirmar se o terminal foi encerrado. Verifique o host antes de tentar novamente."
+            "value" : "Não foi possível confirmar se o terminal foi encerrado. Verifique o host. Se ainda estiver em execução, desconecte e conecte o terminal novamente para digitar."
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Не удалось подтвердить завершение работы терминала. Проверьте состояние хоста перед повторной попыткой."
+            "value" : "Не удалось подтвердить завершение работы терминала. Проверьте хост. Если терминал ещё работает, нажмите «Отключиться» и подключитесь снова, чтобы вводить текст."
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Terminalin sonlandırılıp sonlandırılmadığı doğrulanamadı. Yeniden denemeden önce ana makineyi kontrol edin."
+            "value" : "Terminalin sonlandırılıp sonlandırılmadığı doğrulanamadı. Ana makineyi kontrol edin. Terminal hâlâ çalışıyorsa yazmak için “Bağlantıyı kes”e dokunup yeniden bağlanın."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "无法确认终端会话是否已结束。请先检查主机再重试。"
+            "value" : "无法确认终端会话是否已结束。请检查主机。如果会话仍在运行，请轻点“断开连接”，然后重新连接以恢复输入。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "無法確認終端機工作階段是否已結束。請先檢查主機再試一次。"
+            "value" : "無法確認終端機工作階段是否已結束。請檢查主機。如果工作階段仍在執行，請點一下「中斷連線」，然後重新連線以恢復輸入。"
           }
         }
       }
@@ -229828,6 +229828,88 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "終端機工作階段已結束。部分輸出可能遺失。"
+          }
+        }
+      }
+    },
+    "Switching terminals may lose the last output from this shell." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Beim Wechseln des Terminals kann die letzte Ausgabe dieser Shell verloren gehen."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Al cambiar de terminal, es posible que se pierda la última salida de este intérprete de comandos."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Changer de terminal risque d’entraîner la perte des dernières données de sortie de ce shell."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Beralih terminal dapat menyebabkan keluaran terakhir dari shell ini hilang."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cambiando terminale potresti perdere l’ultimo output di questa shell."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ターミナルを切り替えると、このシェルの最後の出力が失われる場合があります。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "터미널을 전환하면 이 셸의 마지막 출력이 손실될 수 있습니다."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Po zmianie terminala ostatnie dane wyjściowe tej powłoki mogą zostać utracone."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ao trocar de terminal, você pode perder a última saída deste shell."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "При переключении терминалов можно потерять последние данные вывода этой оболочки."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Terminal değiştirildiğinde bu kabuğun son çıktısı kaybolabilir."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "切换终端可能会丢失此 shell 的最后输出。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "切換終端機可能會遺失此 Shell 的最後輸出。"
           }
         }
       }
