@@ -543,7 +543,7 @@ final class GPTLiveDelegationBridge {
             return [.delegationReply(
                 delegationID: id,
                 text: confirmed ? Self.sentToChat : Self.workingInChat,
-                channel: confirmed ? .speakable : .commentary
+                channel: .commentary
             )] + settleOpenDelegations()
         }
         // The "Quick:" marker routes; it isn't part of the task.
@@ -600,7 +600,7 @@ final class GPTLiveDelegationBridge {
             outgoing.append(.delegationReply(
                 delegationID: id,
                 text: confirmed ? Self.sentToChat : Self.workingInChat,
-                channel: confirmed ? .speakable : .commentary
+                channel: .commentary
             ))
         } else if let job = supervisor.jobs.first(where: { $0.id == jobID }), job.status.isActive {
             // The first request of a call on its own made the call's chat (#1250).
@@ -609,8 +609,8 @@ final class GPTLiveDelegationBridge {
             outgoing.append(confirmed
                 ? .delegationReply(
                     delegationID: id,
-                    text: "\(Self.sentPrefix)\(place) as background job \(job.number) (\"\(job.title)\"): tell the user in a few words that it's on its way. Its result follows on this delegation; don't guess it. \(corrections)]",
-                    channel: .speakable
+                    text: "\(Self.sentPrefix)\(place) as background job \(job.number) (\"\(job.title)\"), so the work has started. \(Self.startedSay) Its result follows on this delegation; don't guess it. \(corrections)]",
+                    channel: .commentary
                 )
                 : .delegationReply(
                     delegationID: id,
@@ -654,8 +654,8 @@ final class GPTLiveDelegationBridge {
             let job = number.map { "background job \($0) (\(VoiceFollowUpOutcome.quoted(title)))" } ?? VoiceFollowUpOutcome.quoted(title)
             return [.delegationReply(
                 delegationID: id,
-                text: "\(Self.sentPrefix) into \(job) as a change: tell the user in a few words that it's in. Its result still follows on the job's earlier delegation; don't guess it.]",
-                channel: .speakable
+                text: "\(Self.sentPrefix) into \(job) as a change. If you already acknowledged it, say nothing more now. If you didn't, say in a few words, in the first person, that you're changing it, never that it was sent or passed on. Its result still follows on the job's earlier delegation; don't guess it.]",
+                channel: .commentary
             )] + settleOpenDelegations()
         case .mayHaveGone:
             return [Self.followUpReply(delegationID: id, outcome)] + settleOpenDelegations()
@@ -1282,7 +1282,17 @@ final class GPTLiveDelegationBridge {
     /// and Hermes are one assistant (issue 4198).
     static let workingInChat = "This is being worked on in the chat. The reply will follow on this delegation; don't guess it."
     static let sentPrefix = "[Sent to Hermes"
-    static let sentToChat = "\(sentPrefix) as the chat's next message: tell the user in a few words that it's on its way. Hermes' reply follows on this delegation; don't guess it.]"
+    /// What the voice may say once a request has started: nothing, since
+    /// GPT-Live acknowledges before it delegates, or else a few words in
+    /// the first person. "It's on its way" here had it speak as a messenger
+    /// after its own acknowledgement (desktop issue 2041, issue 4198's one
+    /// assistant).
+    /// The notes that carry it go as commentary: GPT-Live acknowledged
+    /// before it delegated, so nothing needs saying, and a speakable note
+    /// it answers with silence would leave the next result waiting on a
+    /// turn that never ends.
+    static let startedSay = "If you already acknowledged it, say nothing more now. If you didn't, say in a few words, in the first person, that you're on it (\"I'm checking.\"), never that it was sent, passed on or is on its way."
+    static let sentToChat = "\(sentPrefix) as the chat's next message, so the work has started. \(startedSay) Hermes' reply follows on this delegation; don't guess it.]"
 
     /// Answers that say where a request stands rather than what Hermes
     /// came back with, so they are never introduced as a result.
