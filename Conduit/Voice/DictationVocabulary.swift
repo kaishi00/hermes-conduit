@@ -283,9 +283,9 @@ enum DictationCorrectionLearner {
                 table[i][j] = heard[i].text == typed[j].text ? table[i + 1][j + 1] + 1 : max(table[i + 1][j], table[i][j + 1])
             }
         }
-        // Some of the dictation kept, unless it was a phrase short enough
-        // to be one correction: otherwise it's another message.
-        guard table[0][0] > 0 || n <= maximumWords else { return [] }
+        // Some of the dictation kept: otherwise it's another message, however
+        // short.
+        guard table[0][0] > 0 else { return [] }
         var hunks: [(heard: Range<Int>, typed: Range<Int>)] = []
         var i = 0, j = 0, hunkI = 0, hunkJ = 0
         func close() {
@@ -341,10 +341,12 @@ final class DictationVocabularyStore: ObservableObject {
     /// too, and Settings says it's shared.
     @Published private(set) var hostDashboardID: UUID?
 
-    /// Dashboards this device's list has gone to once: its words merge into
-    /// a Hermes' list the first time it keeps one, and again after a change
-    /// made here with no such Hermes connected, so nothing typed offline is lost.
-    static let mergedKey = "conduit.dictation.vocabularyMerged"
+    /// The dashboard whose Hermes this device's list came from. Absent, the
+    /// list is this device's own (words from before Hermes kept them, or a
+    /// change made here no Hermes has yet): it merges into the next Hermes
+    /// that keeps one, so nothing typed offline is lost. Present, the list is
+    /// that Hermes' copy and never merges into another's (one list per Hermes).
+    static let ownerKey = "conduit.dictation.vocabularyHost"
 
     private let defaults: UserDefaults
     private var bridge: DashboardTicketBridge?
@@ -379,7 +381,7 @@ final class DictationVocabularyStore: ObservableObject {
         do {
             let answer = try await bridge.requestJSON(path: path)
             guard current == generation, var kept = DictationVocabulary.parse(answer) else { return }
-            if !(defaults.stringArray(forKey: Self.mergedKey) ?? []).contains(dashboardID.uuidString) {
+            if defaults.string(forKey: Self.ownerKey) == nil {
                 // An edit made here while the merge was on its way is merged
                 // in too, before the list counts as shared.
                 var rounds = 0
@@ -399,11 +401,9 @@ final class DictationVocabularyStore: ObservableObject {
                     // Still editing: the next connect merges again.
                     guard rounds < 3 else { return }
                 }
-                var merged = Set(defaults.stringArray(forKey: Self.mergedKey) ?? [])
-                merged.insert(dashboardID.uuidString)
-                defaults.set(Array(merged), forKey: Self.mergedKey)
             }
             keepLocally(kept.words, kept.corrections)
+            defaults.set(dashboardID.uuidString, forKey: Self.ownerKey)
             self.bridge = bridge
             self.profile = profile
             hostDashboardID = dashboardID
@@ -441,7 +441,7 @@ final class DictationVocabularyStore: ObservableObject {
         edits &+= 1
         guard let bridge, isShared else {
             // No Hermes has this edit: the next one merges this device's list.
-            defaults.removeObject(forKey: Self.mergedKey)
+            defaults.removeObject(forKey: Self.ownerKey)
             return
         }
         let (profile, current, edit, previous) = (self.profile, generation, edits, writes)
@@ -449,8 +449,9 @@ final class DictationVocabularyStore: ObservableObject {
             await previous?.value
             guard let self else { return }
             guard current == self.generation else {
-                // Another Hermes connected first: this edit merges in next time.
-                self.defaults.removeObject(forKey: Self.mergedKey)
+                // Signed out first: this edit merges into the next Hermes. (Once
+                // another Hermes connected, the list here is its copy.)
+                if self.hostDashboardID == nil { self.defaults.removeObject(forKey: Self.ownerKey) }
                 return
             }
             do {
@@ -460,7 +461,8 @@ final class DictationVocabularyStore: ObservableObject {
                 self.keepLocally(host.words, host.corrections)
             } catch {
                 vocabularyLog.notice("\(failure, privacy: .public): \(LogRedaction.describing(error), privacy: .public)")
-                self.defaults.removeObject(forKey: Self.mergedKey)
+                // The Hermes didn't take it: the next connect merges it in.
+                if current == self.generation { self.defaults.removeObject(forKey: Self.ownerKey) }
             }
         }
     }

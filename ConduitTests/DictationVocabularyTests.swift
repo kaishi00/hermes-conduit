@@ -157,6 +157,11 @@ extension ComposerFullEditorTests {
             "a rewritten message is another message"
         )
         XCTAssertEqual(
+            DictationCorrectionLearner.candidates(dictated: "hello there", sent: "hi friend", known: []),
+            [],
+            "a short message rewritten is another message too"
+        )
+        XCTAssertEqual(
             DictationCorrectionLearner.candidates(dictated: "a b c d e f g h", sent: "x b y d z f w h", known: []),
             [],
             "more than three changes is rewriting"

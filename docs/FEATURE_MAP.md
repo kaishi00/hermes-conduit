@@ -9440,7 +9440,7 @@ with their yes (issue 4858).
 - Tests: `ConduitTests/DictationVocabularyTests.swift`, `ConduitTests/DictationEngineTests.swift`
 
 **Rulings**
-- One list per Hermes, kept in its root home for all its profiles and bots, not a synced preference: Hermes' own speech to text reads it whatever the Sync switch says. A device keeps a copy for dictating offline and merges what it had alone into a Hermes' list the first time it reaches one (2026-12-18, issue 4858, Eric picked reach plus learning).
+- One list per Hermes, kept in its root home for all its profiles and bots, not a synced preference: Hermes' own speech to text reads it whatever the Sync switch says. A device keeps a copy of the list of the Hermes it last reached, for dictating offline. Only a list of its own (words from before, or a change no Hermes took) merges into the next Hermes it reaches; one Hermes' copy never merges into another's (2026-12-18, issue 4858, Eric picked reach plus learning).
 - Learning is only the person's own edits of a dictation, and only with their yes on "Remember for dictation?"; nothing is learned silently. Capitalizing a first word, words added or dropped alone, and rewrites (more than three changes, or a phrase over six words) aren't offered (2026-12-18, issue 4858).
 - Corrections match whole words ignoring case, the longest first; in scripts written without spaces they match anywhere (2026-12-18, issue 4858).
 - Corrections are made once on each path: after the engine (CorrectedDictationRecognizer, Classic's transcribe, a dictation's Retry), and on a live call's user line from the words as heard, never on text already corrected (2026-12-18, #4867).
