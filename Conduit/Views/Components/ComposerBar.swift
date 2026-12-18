@@ -1524,7 +1524,7 @@ struct ComposerBar: View {
                 Text(chat.turnState == .unsupportedGateway
                      ? AppLocalization.string("Update this Hermes gateway to recover active turns safely.", table: .chat)
                      : offline
-                        ? AppLocalization.string("No network connection", table: .connection)
+                        ? AppLocalization.string("No network connection")
                         : AppLocalization.string("Synchronizing with Hermes before enabling chat controls", table: .chat))
                     .scaledFont(.footnote)
                     .foregroundStyle(.secondary)

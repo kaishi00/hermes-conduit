@@ -7106,7 +7106,7 @@ extension CrossProfilePresentationCacheTests {
         appState.networkPathUsable = false
         XCTAssertFalse(appState.chatIsRecoveringConnection)
         XCTAssertFalse(appState.chatHidesBriefReconnect)
-        XCTAssertEqual(appState.chatDisconnectedWord, AppLocalization.string("No network connection", table: .connection))
+        XCTAssertEqual(appState.chatDisconnectedWord, AppLocalization.string("No network connection"))
         appState.combinedSignInsUnderWay.remove(mac.id)
 
         // Nor does the screen dashboard, even while an attempt made anyway
@@ -7117,9 +7117,9 @@ extension CrossProfilePresentationCacheTests {
         XCTAssertTrue(appState.isRecoveringConnection, "the attempt itself still counts for what waits on it")
         XCTAssertFalse(appState.showsRecoveringConnection)
         XCTAssertFalse(appState.chatIsRecoveringConnection, "so the saved copy's banner stays up")
-        XCTAssertEqual(appState.chatDisconnectedWord, AppLocalization.string("No network connection", table: .connection))
+        XCTAssertEqual(appState.chatDisconnectedWord, AppLocalization.string("No network connection"))
         appState.isConnecting = false
-        XCTAssertEqual(appState.chatDisconnectedWord, AppLocalization.string("No network connection", table: .connection))
+        XCTAssertEqual(appState.chatDisconnectedWord, AppLocalization.string("No network connection"))
         appState.isConnected = true
         appState.farChat = FarChatOwner(dashboardID: mac.id, profile: "default")
 

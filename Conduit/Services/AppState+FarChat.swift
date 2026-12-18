@@ -135,7 +135,7 @@ extension AppState {
     var chatDisconnectedWord: String {
         if chatIsRecoveringConnection { return AppLocalization.string("Reconnecting…") }
         // No network: what's wrong, steadily, rather than the dashboard.
-        if !networkPathUsable { return AppLocalization.string("No network connection", table: .connection) }
+        if !networkPathUsable { return AppLocalization.string("No network connection") }
         if chatNeedsSignIn { return CombinedDashboardStatus.signInNeeded.label }
         return AppLocalization.string("Disconnected")
     }
