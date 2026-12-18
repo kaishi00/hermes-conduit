@@ -482,9 +482,15 @@ extension AppState {
         guard let runtime = farBotChatRuntime(in: dashboardID),
               let bot = runtime.botRoster.first(where: { $0.name.caseInsensitiveCompare(name) == .orderedSame }) else { return }
         beginOpeningBotChat(bot.name, label: bot.displayLabel)
-        guard let open = openFarBotChatInPlace(of: bot, in: dashboardID) else { return }
+        guard let open = openFarBotChatInPlace(of: bot, in: dashboardID) else {
+            endOpeningBotChat(bot.name)
+            return
+        }
         Task { @MainActor [weak self] in
-            guard await open.value, introduces, let self, self.farChat?.dashboardID == dashboardID else { return }
+            let opened = await open.value
+            // The open's done, landed or not: the list's hold on it ends.
+            self?.endOpeningBotChat(bot.name)
+            guard opened, introduces, let self, self.farChat?.dashboardID == dashboardID else { return }
             // Still its new chat, empty and idle, read on its own dashboard.
             let fresh = self.act(onRuntime: runtime) {
                 guard let sessionId = self.activeSessionId else { return false }

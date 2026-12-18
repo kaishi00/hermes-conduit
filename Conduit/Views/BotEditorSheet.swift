@@ -1218,7 +1218,12 @@ struct BotEditorSheet: View {
                         return
                     }
                 }
-                if target != (fieldsDashboard ?? target) {
+                if farRuntime != nil {
+                    // Made in place: the sheet still shows the one on
+                    // screen's choices, so every try sends that dashboard's
+                    // defaults, whatever was changed after a failed one.
+                    draft = draft.readOnAnotherDashboard
+                } else if target != (fieldsDashboard ?? target) {
                     draft = draft.readOnAnotherDashboard
                     self.draft = self.draft.readOnAnotherDashboard
                     fieldsDashboard = target
@@ -1235,6 +1240,11 @@ struct BotEditorSheet: View {
                 }
                 createdName = answer.0
                 result = answer.1
+                // Bots Home's copy of that roster shows the new bot now,
+                // with its picture, not at the next poll.
+                if case .saved = result {
+                    Task { await appState.readOtherCombinedDashboardsBots(force: true) }
+                }
             } else {
                 createdName = appState.newBotSlug(for: draft.name).slug
                 result = await appState.createBot(draft)
