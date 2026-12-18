@@ -149,7 +149,11 @@ extension AppState {
                 // A read that failed, timed out or brought no list back
                 // doesn't hold the gate: the next pass asks again, as the
                 // chats and profile reads do.
-                if listed == nil { needsYouWidgetFarReadFailed = true }
+                // Only a failed read that leaves old waits listed makes the
+                // count stale: a dashboard without the route lists none.
+                if listed == nil, needsYou.otherDashboards[id]?.contains(where: { profilesMatch($0.profile, profile) }) == true {
+                    needsYouWidgetFarReadFailed = true
+                }
                 if listed == nil, combinedDashboardWaitsReadAt[readKey]?.bridge == bridgeID,
                    combinedDashboardWaitsReadAt[readKey]?.at == readAt {
                     combinedDashboardWaitsReadAt[readKey] = nil

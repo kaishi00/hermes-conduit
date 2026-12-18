@@ -228,6 +228,52 @@ final class NeedsYouWidgetAppStateTests: XCTestCase {
         XCTAssertNil(app.needsYouWidgetPendingPass)
     }
 
+    func testPendingPassWaitsForAFarPassStillOut() async throws {
+        let here = SavedDashboard(id: UUID(), label: "Here", normalizedURL: "https://here.example")
+        let suite = "NeedsYouWidget.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(suite)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer {
+            defaults.removePersistentDomain(forName: suite)
+            try? FileManager.default.removeItem(at: root)
+        }
+        let app = AppState(
+            defaults: defaults, loadSavedConnection: false,
+            dashboardRegistry: SavedDashboardRegistry(activeDashboardID: here.id, dashboards: [here]),
+            clearSessionPresentationCache: {}
+        )
+        let store = NeedsYouWidgetStore(directory: root)
+        app.needsYouWidgetStoreOverride = store
+        app.showLogin = false
+        app.isConnected = true
+        let wait = try XCTUnwrap(NeedsYouItem(host: [
+            "id": "own", "kind": "approval", "session_ids": ["own"]
+        ], profile: "default"))
+        app.needsYou.apply([wait], profile: "default", dashboardID: here.id) { _ in false }
+
+        // A far pass another refresh owns is still out.
+        let (gate, open) = AsyncStream<Void>.makeStream()
+        let farPass = Task { @MainActor in
+            await app.otherCombinedReads.coalescing {
+                for await _ in gate { break }
+            }
+        }
+        while !app.otherCombinedReads.isReading { await Task.yield() }
+        app.needsYouWidgetPendingPass = (here.id, app.needsYouWidgetGeneration)
+        // A refresh whose ask joined it leaves the pass for its owner.
+        app.publishPendingNeedsYouWidgetPass()
+        XCTAssertNil(store.read())
+        XCTAssertNotNil(app.needsYouWidgetPendingPass)
+
+        open.yield()
+        await farPass.value
+        XCTAssertFalse(app.otherCombinedReads.isReading)
+        app.publishPendingNeedsYouWidgetPass()
+        XCTAssertEqual(store.read()?.approvals, 1)
+        XCTAssertNil(app.needsYouWidgetPendingPass)
+    }
+
     func testDropWhileOpenKeepsTheRequestForReconnect() throws {
         let suite = "NeedsYouWidget.\(UUID().uuidString)"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
