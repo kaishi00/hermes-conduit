@@ -2288,14 +2288,15 @@ enum ThemePreference: String, Codable {
 /// Use the same path identity for runtime publication and terminal ownership.
 @propertyWrapper
 struct HostPath: Hashable {
-    var wrappedValue: String
+    private var bytes: Data
 
-    static func == (lhs: Self, rhs: Self) -> Bool {
-        lhs.wrappedValue.utf8.elementsEqual(rhs.wrappedValue.utf8)
+    init(wrappedValue: String) {
+        bytes = Data(wrappedValue.utf8)
     }
 
-    func hash(into hasher: inout Hasher) {
-        for byte in wrappedValue.utf8 { hasher.combine(byte) }
+    var wrappedValue: String {
+        get { String(decoding: bytes, as: UTF8.self) }
+        set { bytes = Data(newValue.utf8) }
     }
 }
 
