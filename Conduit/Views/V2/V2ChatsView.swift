@@ -2697,7 +2697,6 @@ struct V2ChatsView: View {
                     session: session,
                     nest: nil,
                     // Another combined dashboard's chat: its row's actions.
-                    isCombinedOther: session.combinedDashboardID != nil,
                     onRename: { sessionPendingRename = session },
                     onDelete: { sessionPendingDeletion = session }
                 )
@@ -3461,7 +3460,6 @@ struct V2ChatsRow: View {
                     // Far rows carry their open chat's menu and this
                     // dashboard's swipes, run on their own dashboard.
                     isSavedRow: appState.isSavedChatRow(session),
-                    isCombinedOther: session.combinedDashboardID != nil,
                     onRename: { onRename(session) },
                     onDelete: { onDelete(session) },
                     onReorderPinned: { onReorderPinned(session) }
@@ -3477,7 +3475,6 @@ struct V2ChatsRow: View {
                     session: session,
                     nest: nil,
                     isSavedRow: appState.isSavedChatRow(session),
-                    isCombinedOther: session.combinedDashboardID != nil,
                     onRename: { onRename(session) },
                     onDelete: { onDelete(session) }
                 )
@@ -3723,7 +3720,6 @@ extension View {
         nest: @autoclosure @escaping () -> NestReadToggle?,
         excludingProjectID: String? = nil,
         isSavedRow: Bool = false,
-        isCombinedOther: Bool = false,
         onRename: @escaping () -> Void,
         onDelete: @escaping () -> Void,
         onChanged: @escaping () -> Void = {},
@@ -3735,7 +3731,6 @@ extension View {
             nest: nest,
             excludingProjectID: excludingProjectID,
             isSavedRow: isSavedRow,
-            isCombinedOther: isCombinedOther,
             onRename: onRename,
             onDelete: onDelete,
             onChanged: onChanged,
@@ -3758,7 +3753,6 @@ private struct V2SessionActions: ViewModifier {
     let nest: () -> NestReadToggle?
     let excludingProjectID: String?
     let isSavedRow: Bool
-    let isCombinedOther: Bool
     let onRename: () -> Void
     let onDelete: () -> Void
     let onChanged: () -> Void
