@@ -428,10 +428,10 @@ extension AppState {
             dismissSidebarDrawer(opening: true)
             opened = await open.value
         }
-        // Its own chat on screen, that dashboard's and profile's, before its draft is filled.
-        // (A Bot Chat's workspace profile can differ from its bot's, so only a named chat's is compared.)
-        guard opened, let owner = farChat, owner.dashboardID == far,
-              prompt.sessionID == nil || Self.profilesMatch(owner.profile, profile) else {
+        // Its own chat on screen, that dashboard's, before its draft is filled. The open
+        // answering .opened names the chat; the profile isn't compared, since a Bot Chat's
+        // workspace profile can differ from its bot's, named session or not (CodeRabbit on #4844).
+        guard opened, let owner = farChat, owner.dashboardID == far else {
             if errorMessage == nil {
                 errorMessage = AppLocalization.string("Couldn't open the chat to edit it. Hermes knows you want changes.", table: .chat)
             }
