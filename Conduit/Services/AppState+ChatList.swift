@@ -712,6 +712,11 @@ extension AppState {
             offlineChatCache.removeAll()
             keptBotChatCopies.removeAll()
         }
+        // Another combined dashboard's bots drawn from the copies just
+        // removed go with them; ones read this run stay.
+        combinedDashboardBots = combinedDashboardBots.filter {
+            (dashboardID != nil && $0.key != dashboardID) || !combinedDashboardBotsAreKeptCopy($0.key)
+        }
         forgetLeftBackfilledTranscripts(dashboardID: dashboardID)
         // The ring's quota read for it goes too, with when it was asked: the
         // next sign-in may be another account, so its first ring reads anew.

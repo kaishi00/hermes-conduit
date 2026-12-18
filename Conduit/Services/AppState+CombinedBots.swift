@@ -484,7 +484,9 @@ extension AppState {
             if let stored = combinedDashboardBots[id], stored.at > now { continue }
             // Kept on the phone for that dashboard, as its own visit keeps
             // it, so the next launch's grid has its bots from the first frame.
-            // An empty answer (a Hermes still starting) keeps the copy it had.
+            // An empty answer (a Hermes still starting) keeps the copy it
+            // had, on the phone and on the grid while the grid shows it.
+            if snapshot.bots.isEmpty, combinedDashboardBotsAreKeptCopy(id) { continue }
             if !snapshot.bots.isEmpty {
                 keepFarRead(KeptBotRoster(bots: BotProfile.displayOrder(snapshot.bots), desktopGroups: snapshot.desktopGroups)
                     .cappingPictures(), as: KeptRoute.botRoster, profile: KeptRoute.everyProfile, dashboardID: id,
@@ -509,7 +511,13 @@ extension AppState {
 
     /// Stands in for a kept client on a roster from the phone's copy: no
     /// client is it, so the first read through one always runs.
-    private static let keptRosterStandIn = NSObject()
+    static let keptRosterStandIn = NSObject()
+
+    /// Another dashboard's bots on the grid are the phone's copy, not yet
+    /// read through its kept client this run.
+    func combinedDashboardBotsAreKeptCopy(_ id: UUID) -> Bool {
+        combinedDashboardBots[id]?.client == ObjectIdentifier(Self.keptRosterStandIn)
+    }
 
     /// A launch (or a visit here) with another combined dashboard's bots not
     /// read yet this run: its roster as the phone kept it, from its last
