@@ -14903,7 +14903,7 @@ by its id)
 
 ## Guest access
 
-An owner shares one or more bots with people who have no Hermes (a spouse, kids, friends): Share with a guest shows a QR code, and a fresh Conduit's Join as guest scans it and gets those bots and nothing else. The guest's app and the owner's plugin both reach the rooms mailbox outward, so the owner's Hermes stays closed and the guest needs no Tailscale. Design (Eric approved 2026-12-18): https://claude.ai/artifact/Dd6L8Hhb9eLtvv5okLNVAR; plan: hermes-conduit-notifier `docs/superpowers/plans/2026-12-18-guest-access-stage-1.md`.
+An owner shares one or more bots with people who have no Hermes (a spouse, kids, friends): Share with a guest shows a QR code, and a fresh Conduit's Join as guest scans it and gets those bots and nothing else. The guest's app and the owner's plugin both reach the rooms mailbox outward, so the owner's Hermes stays closed and the guest needs no Tailscale. Design (Eric approved 2026-12-18): https://claude.ai/artifact/Dd6L8Hhb9eLtvv5okLNVAR; plan: notifier `notifier/docs/superpowers/plans/2026-12-18-guest-access-stage-1.md`.
 
 **Siblings:** the notifier's guest lane (notifier#1702, stage 1, dormant) · the rooms mailbox (a guest allowance, after stage 1's probe) · the push relay (guest-scoped registrations, stage 3) · the owner's Share with a guest and Settings > Multiplayer > Guests (stage 2) · the guest app: first screen's Join as guest, home, chat, settings, revoked (stage 2) · Reminders screen, Siri and the Share sheet (stage 5) · the guest's opt-in calendar, reminders and location (stage 6) · Watch and CarPlay for guests (stage 7) · README.md and Settings captions (stage 2)
 
