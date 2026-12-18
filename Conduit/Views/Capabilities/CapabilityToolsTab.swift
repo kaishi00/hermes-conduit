@@ -25,9 +25,10 @@ struct CapabilityToolsTab: View {
         appState.toolsets.filter(CapabilityToolsetOrdering.isVisible)
     }
 
+    /// The whole list sorted, before the search: the hold is taken over it.
     private var sortedToolsets: [CapabilityToolset] {
         CapabilityToolsetOrdering.sorted(
-            visible.filter { CapabilityToolsetOrdering.matches($0, query: query) },
+            visible,
             counts: store.toolCalls ?? [:],
             mostUsedFirst: mostUsedFirst
         )
@@ -35,6 +36,7 @@ struct CapabilityToolsTab: View {
 
     private var toolsets: [CapabilityToolset] {
         CapabilityToolsetOrdering.holding(sortedToolsets, shownOrder: shownOrder)
+            .filter { CapabilityToolsetOrdering.matches($0, query: query) }
     }
 
     var body: some View {
@@ -68,12 +70,17 @@ struct CapabilityToolsTab: View {
             }
         }
         .task(id: store.profile) {
-            shownOrder = []
             if store.toolCalls == nil || store.showsKept.contains(.toolCalls) { await store.loadToolCalls() }
         }
-        // The first order shown is held; a sort picked or a pull starts over.
+        // The first order shown is held; a sort picked, a pull or another
+        // profile starts over.
         .onAppear { holdShownOrder() }
         .onChange(of: sortedToolsets.map(\.name)) { _, _ in holdShownOrder() }
+        .onChange(of: store.profile) { _, _ in
+            shownOrder = []
+            holdShownOrder()
+        }
+        .onChange(of: store.toolCalls == nil) { _, _ in holdShownOrder() }
         .onChange(of: mostUsedFirst) { _, _ in
             shownOrder = []
             holdShownOrder()
@@ -117,9 +124,11 @@ struct CapabilityToolsTab: View {
         .accessibilityLabel(Text("Tool options"))
     }
 
+    /// Holds the order shown once counts are in (kept or read), and adds
+    /// toolsets that arrive later at the end.
     private func holdShownOrder() {
-        guard shownOrder.isEmpty else { return }
-        shownOrder = sortedToolsets.map(\.name)
+        guard store.toolCalls != nil else { return }
+        shownOrder = CapabilityHeldOrder.extending(shownOrder, with: sortedToolsets.map(\.name))
     }
 
     /// One switch at a time; a dashboard or profile switch midway stops it.
