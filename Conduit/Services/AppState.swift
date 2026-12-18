@@ -699,6 +699,8 @@ final class AppState: ObservableObject {
     var widgetAwaitingInteractiveAuthenticationDashboardID: UUID?
     /// Refresh tokens a sign-out handed to Hermes' logout, until revoked.
     var serverSignOutQueue: ServerSignOutQueue = .shared
+    /// Client certificates (mTLS); tests give their own.
+    var clientCertificateStore: ClientCertificateStore = .shared
     lazy var widgetLaunchCoordinator: WidgetLaunchCoordinator = {
         let clock = ContinuousClock()
         let origin = clock.now
