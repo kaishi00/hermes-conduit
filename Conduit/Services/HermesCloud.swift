@@ -258,7 +258,7 @@ final class HermesCloudPortal: ObservableObject {
         if !storage.save(state) {
             if durable {
                 if storage.clear() {
-                    hermesCloudLogger.error("Hermes Cloud: signed-out state not saved; the kept sign-in was deleted")
+                    hermesCloudLogger.error("Hermes Cloud: signed-out state not saved; no kept sign-in remains")
                 } else {
                     hermesCloudLogger.fault("Hermes Cloud: signed-out state not saved and the kept sign-in not deleted; signed out for this run only")
                 }
@@ -495,10 +495,11 @@ final class HermesCloudPortal: ObservableObject {
         guard var subject = try await accessToken() else { throw ended(since: epoch) }
         // A sign-in meanwhile: another account's token never asks for this agent.
         guard epoch == self.epoch else { throw HermesCloudError.cancelled }
-        // A wait another request took while this one read the list holds it too.
-        try waitOutPortalLimit()
         var attempt = 0
         while true {
+            // A wait another request took while this one read the list, or
+            // while its token was renewed, holds it too.
+            try waitOutPortalLimit()
             do {
                 let body = try await post([
                     "grant_type": Self.tokenExchange,
@@ -519,6 +520,9 @@ final class HermesCloudPortal: ObservableObject {
                     cloudAgent: agent
                 )
             } catch let error as PortalHTTPError {
+                // An answer to a request sent before a sign-out or sign-in
+                // is nobody's, whatever it says.
+                guard epoch == self.epoch else { throw HermesCloudError.cancelled }
                 if error.status == 429 || error.code == "slow_down" {
                     throw portalLimited(error, since: epoch)
                 }
@@ -691,7 +695,8 @@ final class HermesCloudPortal: ObservableObject {
         let maxSeconds = 15 * 60
         if let header = header?.trimmingCharacters(in: .whitespaces), !header.isEmpty {
             if let seconds = Double(header), seconds.isFinite, seconds >= 0 {
-                return min(max(Int(seconds.rounded(.up)), 1), maxSeconds)
+                // Clamped before it becomes an Int: a huge header can't trap.
+                return Int(min(max(seconds.rounded(.up), 1), Double(maxSeconds)))
             }
             let formatter = DateFormatter()
             formatter.locale = Locale(identifier: "en_US_POSIX")
