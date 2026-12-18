@@ -1536,7 +1536,7 @@ final class AppStateScreenQuestionTests: XCTestCase {
         // A new connection's instructions: it was never sent the photo.
         let tools = harness.appState.liveVoiceThreadInstructions(delegation: false)
         XCTAssertTrue(tools.contains("took a photo"))
-        XCTAssertTrue(tools.contains("You can't see it, but Hermes can"))
+        XCTAssertTrue(tools.contains("You can't see it yourself, but it goes with what you send to the chat"))
         XCTAssertFalse(tools.contains("screenshot"))
         XCTAssertTrue(harness.appState.liveVoiceThreadInstructions(delegation: true).contains("delegate their question about it"))
 

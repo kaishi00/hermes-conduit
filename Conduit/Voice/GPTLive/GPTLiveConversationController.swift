@@ -40,6 +40,9 @@ protocol GPTLiveSessionControlling: AnyObject {
     /// What of the briefing the host's session couldn't take (with
     /// `briefingApplied`), sent after the start.
     var briefingRest: String? { get }
+    /// The profile's voice instructions, sent with the briefing when the
+    /// host didn't give the model the briefing (issue 4846).
+    var voiceInstructions: String? { get }
     /// True when the host already made the model greet first.
     var greetingApplied: Bool { get }
     /// The path the host confirmed it billed the call on.
@@ -1260,7 +1263,7 @@ final class GPTLiveConversationController: ObservableObject {
             // may answer each piece out loud.
             if session?.briefingApplied != true {
                 let dialect = session?.dialect ?? .frameless
-                let text = briefingForDialect?(dialect) ?? briefing()
+                let text = GPTLiveProtocol.briefing(briefingForDialect?(dialect) ?? briefing(), withVoiceInstructions: session?.voiceInstructions)
                 let pieces = GPTLiveProtocol.contextAppendMessages(text, channel: .instructions, delegationID: nil, dialect: dialect).count
                 let wireChannel = Self.wireChannelName(for: .instructions, dialect: dialect)
                 let sent = appendContext(text, channel: .instructions, delegationID: nil)
