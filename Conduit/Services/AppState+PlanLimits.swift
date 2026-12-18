@@ -22,7 +22,8 @@ struct PlanLimitsOwner: Hashable {
 
 /// The quota as last read for one dashboard and profile.
 struct PlanLimitsRead: Equatable {
-    /// Nil until an answer is in (only the kept one may be).
+    /// Nil until an answer is in (only the kept one may be), and after
+    /// Delete Saved Chats took the one shown (`askedAt` kept for the pace).
     let quotas: [ProviderQuota]?
     /// When it was last asked for, answered or not: the reads' pace.
     let askedAt: Date

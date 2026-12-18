@@ -713,6 +713,9 @@ extension AppState {
             keptBotChatCopies.removeAll()
         }
         forgetLeftBackfilledTranscripts(dashboardID: dashboardID)
+        // The ring's quota read for it goes too, with when it was asked: the
+        // next sign-in may be another account, so its first ring reads anew.
+        planLimits = planLimits.filter { dashboardID != nil && $0.key.dashboardID != dashboardID }
         // Chat pictures kept on the phone go with the chats. Their files are
         // named by a hash, so they cannot be told apart by server.
         TranscriptImageCache.purge()
@@ -778,6 +781,10 @@ extension AppState {
         // the messages currently loaded in memory.
         offlineChatCache.removeSavedChats()
         keptBotChatCopies.removeAll()
+        // The ring's quota copied from them goes too; when each was asked
+        // stays, so a read still on its way and the next one keep their
+        // order and pace (a live read puts the quota back).
+        planLimits = planLimits.mapValues { PlanLimitsRead(quotas: nil, askedAt: $0.askedAt) }
         // Chats followed after they were left stop being followed, so their
         // reply's end saves no copy, and none of their notes, again.
         forgetLeftBackfilledTranscripts(dashboardID: nil)

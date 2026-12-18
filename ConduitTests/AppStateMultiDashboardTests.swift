@@ -4629,6 +4629,41 @@ extension AppStateMultiDashboardTests {
         XCTAssertNil(appState.keptProfileSettings(keys: ["display.skin"]), "but a read the delete overtook keeps nothing")
     }
 
+    /// Delete Saved Chats takes the ring's quota copied from the kept
+    /// answer too, so the dot it drew doesn't outlive the delete.
+    func testDeleteSavedChatsTakesTheRingsKeptQuota() throws {
+        let (appState, _, _) = heldSwitchFixture()
+        let owner = PlanLimitsOwner(dashboardID: try XCTUnwrap(appState.activeDashboardID), profile: appState.activeProfile)
+        let quotas = ProviderQuota.list(from: ["providers": [["slug": "openai", "name": "OpenAI", "usage": ["windows": [["label": "5h", "used_percent": 90]]]]]])
+        let asked = Date()
+        let far = PlanLimitsOwner(dashboardID: UUID(), profile: "work")
+        appState.planLimits[owner] = PlanLimitsRead(quotas: quotas, askedAt: asked)
+        appState.planLimits[far] = PlanLimitsRead(quotas: quotas, askedAt: asked)
+
+        appState.deleteSavedChats()
+        XCTAssertNil(appState.planLimits[owner]?.quotas, "Deleted with the saved chats")
+        XCTAssertNil(appState.planLimits[far]?.quotas, "every dashboard's and profile's")
+        XCTAssertEqual(appState.planLimits[owner]?.askedAt, asked, "when it was asked stays, so reads keep their pace")
+    }
+
+    /// A sign-out's wipe takes that dashboard's ring quota with when it was
+    /// asked, so the next sign-in reads anew; another dashboard's stays.
+    func testASignOutsWipeTakesTheDashboardsRingQuota() throws {
+        let (appState, _, vps) = heldSwitchFixture()
+        let mac = PlanLimitsOwner(dashboardID: try XCTUnwrap(appState.activeDashboardID), profile: "default")
+        let macWork = PlanLimitsOwner(dashboardID: mac.dashboardID, profile: "work")
+        let far = PlanLimitsOwner(dashboardID: vps.id, profile: "default")
+        for owner in [mac, macWork, far] { appState.planLimits[owner] = PlanLimitsRead(quotas: [], askedAt: Date()) }
+
+        appState.wipeOfflineChatCache(dashboardID: mac.dashboardID)
+        XCTAssertNil(appState.planLimits[mac], "the wiped dashboard's quota goes")
+        XCTAssertNil(appState.planLimits[macWork], "every profile's on it")
+        XCTAssertNotNil(appState.planLimits[far], "another dashboard's stays")
+
+        appState.wipeOfflineChatCache(dashboardID: nil)
+        XCTAssertTrue(appState.planLimits.isEmpty, "a wipe of every dashboard takes them all")
+    }
+
     /// Delegation's pause holds every profile on a Hermes, so every
     /// profile's page opens on the value any of them last read; another
     /// dashboard's doesn't.
