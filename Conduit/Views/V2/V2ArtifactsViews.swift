@@ -1955,7 +1955,7 @@ private struct ArtifactPDFThumbnail: View {
         let rendered = await page
         guard !Task.isCancelled else { return }
         guard let rendered else {
-            ArtifactThumbnailCache.markUnrenderable(forKey: unrenderableKey)
+            ArtifactThumbnailCache.markUnrenderable(forKey: unrenderableKey, generation: started)
             return
         }
         ArtifactThumbnailCache.store(rendered, forKey: cacheKey, size: item.size, generation: started)
@@ -2179,7 +2179,7 @@ struct ArtifactThumbnail: View {
         }.value
         guard !Task.isCancelled else { return }
         guard let thumbnail else {
-            ArtifactThumbnailCache.markUnrenderable(forKey: unrenderableKey)
+            ArtifactThumbnailCache.markUnrenderable(forKey: unrenderableKey, generation: started)
             return
         }
         ArtifactThumbnailCache.store(thumbnail, forKey: cacheKey, size: item.size, generation: started)
@@ -2217,7 +2217,7 @@ struct ArtifactThumbnail: View {
             ArtifactThumbnailCache.store(rendered, forKey: cacheKey, size: item.size, generation: started)
             image = rendered
         case .unrenderable:
-            ArtifactThumbnailCache.markUnrenderable(forKey: unrenderableKey)
+            ArtifactThumbnailCache.markUnrenderable(forKey: unrenderableKey, generation: started)
         case .retryable:
             break
         }
@@ -2257,6 +2257,7 @@ enum ArtifactThumbnailCache {
     /// with it).
     private nonisolated(unsafe) static var removalsPending: [String: Int] = [:]
 
+    /// Read only under `lock`, as every caller holds it.
     private static func removalPending(in directory: URL) -> Bool {
         (removalsPending[directory.standardizedFileURL.path] ?? 0) > 0
     }
@@ -2359,8 +2360,13 @@ enum ArtifactThumbnailCache {
         shared.setObject(image, forKey: key, cost: cost(of: image))
     }
 
-    static func markUnrenderable(forKey key: NSString) {
-        unrenderable.setObject(NSNull(), forKey: key)
+    /// Remembers a failed render, unless a purge came after its load
+    /// started: the purge promised that file another try.
+    static func markUnrenderable(forKey key: NSString, generation started: Int) {
+        lock.withLock {
+            guard generation == started else { return }
+            unrenderable.setObject(NSNull(), forKey: key)
+        }
     }
 
     static func isUnrenderable(forKey key: NSString) -> Bool {
@@ -2379,11 +2385,11 @@ enum ArtifactThumbnailCache {
     /// kept files are named by a hash. Renders under way keep nothing.
     @discardableResult
     static func purge(in directory: URL = directory) -> Task<Void, Never> {
-        unrenderable.removeAllObjects()
-        // Under the lock the kept reads and stores check: none lands
-        // between the bump and the clear.
+        // Under the lock the kept reads, stores and failed-render marks
+        // check: none lands between the bump and the clear.
         let folder = directory.standardizedFileURL.path
         lock.withLock {
+            unrenderable.removeAllObjects()
             generation += 1
             removalsPending[folder, default: 0] += 1
             shared.removeAllObjects()
