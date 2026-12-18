@@ -1515,9 +1515,12 @@ enum CapabilityHeldOrder {
     /// The hold with rows it didn't name yet added at the end, in their
     /// sorted order: a toolset or skill that arrives later keeps its place
     /// from then on.
+    /// Names that left the list leave the hold, so one that comes back
+    /// arrives at the end like any other.
     static func extending(_ shownOrder: [String], with sortedNames: [String]) -> [String] {
-        var held = Set(shownOrder)
-        var order = shownOrder
+        let present = Set(sortedNames)
+        var order = shownOrder.filter { present.contains($0) }
+        var held = Set(order)
         for name in sortedNames where held.insert(name).inserted { order.append(name) }
         return order
     }

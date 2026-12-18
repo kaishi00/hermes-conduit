@@ -36,6 +36,15 @@ extension KanbanTests {
             ).map(\.name),
             ["gamma", "Alpha", "beta", "delta", "epsilon"]
         )
+        // As the tab does: the hold is taken over every skill, then the
+        // search filters, so clearing it puts rows back in held places.
+        let searched = CapabilityHeldOrder.holding(
+            CapabilitySkillOrdering.sorted(newer, mostUsedFirst: true)
+                .filter { CapabilitySkillOrdering.matches($0, query: "a") },
+            name: \.name,
+            shownOrder: ["gamma", "Alpha", "beta", "delta", "epsilon"]
+        ).map(\.name)
+        XCTAssertEqual(searched, ["gamma", "Alpha", "beta", "delta"])
     }
 
     func testCapabilityOfficialSkillsLeaveOutInstalledAndMatchTags() {
@@ -155,6 +164,11 @@ extension KanbanTests {
             ["browser_use", "terminal", "web"]
         )
         XCTAssertEqual(CapabilityHeldOrder.extending([], with: ["web", "terminal"]), ["web", "terminal"])
+        XCTAssertEqual(
+            CapabilityHeldOrder.extending(["web", "terminal", "browser_use"], with: ["web", "browser_use"]),
+            ["web", "browser_use"],
+            "a toolset that leaves the list leaves the hold, so it comes back at the end"
+        )
         XCTAssertEqual(
             CapabilityHeldOrder.holding(
                 CapabilityToolsetOrdering.sorted([web, browser, terminal], counts: newer, mostUsedFirst: true),
