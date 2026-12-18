@@ -3605,10 +3605,14 @@ answered over the page frame's messages (`desktop/src/main/pages.ts`),
 read-only for a version a reply named or an older one; a card whose read
 failed says why and offers Try Again (desktop#1489); the chat list's search
 lists the pages whose title matches under In messages (desktop#1499,
-`desktop/src/renderer/src/components/ChatList.tsx`). A card in a chat docked
+`desktop/src/renderer/src/components/ChatList.tsx`).
+The proposed Presentation editor (desktop#2068, pending) would let people edit
+and download text slides locally without changing the host version. iPhone and
+iPad can present the exported HTML once Hermes publishes it.
+A card in a chat docked
 from another combined dashboard reads that chat's own dashboard: its page's
 calls go through its own connection. Not applicable: the row on a bot's
-overview (the desktop has no bot overview). Present slides in the full screen view for a marked deck and Create presentation in the Live Pages header (desktop#1971, `desktop/src/shared/livePresentation.ts`, the same controls). Pending desktop#2068 proposes a local Presentation editor for editing and downloading text slides without changing a host version. The iPhone and iPad can present the exported HTML once Hermes publishes it.
+overview (the desktop has no bot overview). Present slides in the full screen view for a marked deck and Create presentation in the Live Pages header (desktop#1971, `desktop/src/shared/livePresentation.ts`, the same controls).
 
 **Code**
 - Presentations: `Conduit/Services/LivePresentation.swift` (HTML contract and navigation), `Conduit/Views/V2/V2PagesViews.swift` (draft and viewer; PresentationDeck frames the version at the tap, theme and control size included), `Conduit/Views/Components/HTMLPreviewBlock.swift` (framed's headAddition carries the controls), `ConduitTests/LivePresentationTests.swift`, `docs/LIVE_PRESENTATIONS.md` `docs/examples/live-presentation.html` and README.md (Features)
