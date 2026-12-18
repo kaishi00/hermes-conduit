@@ -1340,6 +1340,13 @@ final class OfflineChatCacheTests: XCTestCase {
         XCTAssertEqual(appState.composerPlaceholder, AppLocalization.string("Read-only saved copy"))
         XCTAssertFalse(appState.composerWaitsForChat)
         XCTAssertFalse(appState.composerTakesText)
+        // With no network an attempt made anyway doesn't make it read as
+        // the chat again: it stays a copy.
+        appState.networkPathUsable = false
+        appState.isConnecting = true
+        XCTAssertEqual(appState.composerPlaceholder, AppLocalization.string("Read-only saved copy"))
+        appState.isConnecting = false
+        appState.networkPathUsable = true
     }
 
     /// A chat tapped in the saved list shows at once (its saved copy, or its
