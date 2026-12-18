@@ -1283,7 +1283,83 @@ final class DashboardTicketBridge: NSObject {
         }
     }
 
+    /// A read whose request died at the network layer before any answer went
+    /// out a second time, once (#4845). When the device's network path
+    /// changes under the app — Wi-Fi or VPN flapping, a tablet waking —
+    /// WebKit's fetch rejects with `TypeError: Load failed` and the page-free
+    /// path throws URLSession's words for the connection going away. Neither
+    /// says anything about the dashboard's state: the server can be healthy
+    /// and may even have finished the very work the read follows. Repeating a
+    /// read is safe, so the first such death is asked again after a moment;
+    /// the second answer, good or bad, is what the caller hears. Writes go
+    /// out once, always. A slow answer (an abort, a timeout) is the caller's
+    /// budget, not a lost request, and stays alone — the same words
+    /// `describe`'s case 0 already tells apart.
     private func sendJSON(
+        path: String,
+        method: String,
+        body: [String: Any]?,
+        timeoutMilliseconds: Int,
+        maxResponseBytes: Int,
+        readsOnly: Bool,
+        beforeSend: (@MainActor @Sendable () throws -> Void)?
+    ) async throws -> [String: Any] {
+        let isRead = readsOnly || ["GET", "HEAD"].contains(method.uppercased())
+        do {
+            return try await sendJSONOnce(
+                path: path,
+                method: method,
+                body: body,
+                timeoutMilliseconds: timeoutMilliseconds,
+                maxResponseBytes: maxResponseBytes,
+                readsOnly: readsOnly,
+                beforeSend: beforeSend
+            )
+        } catch let failure as DashboardTicketBridgeError {
+            guard isRead, !Task.isCancelled,
+                  case let DashboardTicketBridgeError.http(status, detail) = failure,
+                  Self.isDroppedFetchTransport(status: status, detail: detail) else { throw failure }
+            // The ticket mint's recoveries wait the same length: a moment for
+            // the path to come back before asking again.
+            try await Task.sleep(for: .milliseconds(350))
+            return try await sendJSONOnce(
+                path: path,
+                method: method,
+                body: body,
+                timeoutMilliseconds: timeoutMilliseconds,
+                maxResponseBytes: maxResponseBytes,
+                readsOnly: readsOnly,
+                beforeSend: beforeSend
+            )
+        }
+    }
+
+    /// Whether a status-0 failure's words mean the request died in transport
+    /// rather than ran slowly or met a real answer. Matched from the same
+    /// fixed phrases `describe` matches case 0 from: the page path carries
+    /// only JavaScript's error string to Swift, so words are what there is.
+    /// A device whose system language renames these errors classifies as
+    /// unknown and keeps the old single-attempt behavior — never a wrong
+    /// retry, at worst a missed one.
+    static func isDroppedFetchTransport(status: Int, detail: String) -> Bool {
+        guard status == 0 else { return false }
+        let lowered = detail.lowercased()
+        if lowered.contains("abort") || lowered.contains("timeout") || lowered.contains("timed out") {
+            return false
+        }
+        if lowered.contains("response_too_large") {
+            // An oversized answer is never transport trouble; the page path
+            // types it before it reaches here, and this keeps it that way.
+            return false
+        }
+        return lowered.contains("load failed")
+            || lowered.contains("internet connection appears to be offline")
+            || lowered.contains("network connection was lost")
+            || lowered.contains("could not connect to the server")
+            || lowered.contains("hostname could not be found")
+    }
+
+    private func sendJSONOnce(
         path: String,
         method: String,
         body: [String: Any]?,
