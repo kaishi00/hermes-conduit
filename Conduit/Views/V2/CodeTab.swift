@@ -36,7 +36,7 @@ struct CodeTerminalPage: View {
     @State private var zoom = 0
     @State private var renameID: String?
     @State private var name = ""
-    @State private var ending: CodeShell?
+    @State private var confirmingEnd: CodeShell?
     @State private var search: CodeSearch?
     private var fontSize: CGFloat { max(9, pointSize + CGFloat(zoom)) }
     let active: Bool
@@ -105,7 +105,7 @@ struct CodeTerminalPage: View {
                 resign()
                 search = nil
                 renameID = nil
-                ending = nil
+                confirmingEnd = nil
                 display.cancelPaste()
             }
             session.activate(value)
@@ -137,7 +137,7 @@ struct CodeTerminalPage: View {
         } message: { _ in Text(AppLocalization.string("This name is shared with other clients.")) }
         // A confirmation popover can omit the Cancel button on iPad and iOS 26.
         // Keep an explicit, accessible way out beside this destructive action.
-        .alert(AppLocalization.string("End terminal?"), isPresented: presenting($ending), presenting: ending) { row in
+        .alert(AppLocalization.string("End terminal?"), isPresented: presenting($confirmingEnd), presenting: confirmingEnd) { row in
             Button(AppLocalization.string("End terminal"), role: .destructive) { session.end(row.id) }
             Button(AppLocalization.string("Cancel"), role: .cancel) {}
         } message: { row in
@@ -309,7 +309,7 @@ struct CodeTerminalPage: View {
                     Label(AppLocalization.string("Detach"), systemImage: "rectangle.portrait.and.arrow.right")
                 }.accessibilityIdentifier("code.detach")
                 if typing && !session.updating {
-                    Button(role: .destructive) { ending = row } label: {
+                    Button(role: .destructive) { confirmingEnd = row } label: {
                         Label(AppLocalization.string("End terminal"), systemImage: "stop.circle")
                     }.accessibilityIdentifier("code.end")
                 }

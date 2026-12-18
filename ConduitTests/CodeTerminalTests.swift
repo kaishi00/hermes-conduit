@@ -542,6 +542,39 @@ final class CodeTerminalTests: XCTestCase {
     }
 
     @MainActor
+    func testEndRefusedWhileAwaySaysSoOnReturn() async {
+        let host = ScratchHost()
+        let model = await attached(host)
+        host.holdEnd = true
+        model.end(row.id)
+        await settle { host.endReply != nil }
+        model.activate(false)
+        host.endReply?.resume(throwing: CodeFailure.unavailable)
+        await settle { !model.ending }
+        XCTAssertNil(model.actionError)
+        model.activate(true)
+        XCTAssertEqual(model.actionError, .end)
+        await settle { model.acceptsInput }
+        XCTAssertEqual(model.tabs, [row])
+        XCTAssertEqual(host.ended, [row.id])
+        model.activate(false)
+    }
+
+    @MainActor
+    func testRenameReplyAfterHostChangeClearsRenaming() async {
+        let host = ScratchHost()
+        let model = await attached(host)
+        host.holdRename = true
+        model.rename(row.id, to: "Late")
+        await settle { host.renameReply != nil }
+        host.current = false
+        host.renameReply?.resume()
+        await settle { host.renameReturned && !model.renaming }
+        XCTAssertEqual(model.selected?.title, row.title)
+        model.activate(false)
+    }
+
+    @MainActor
     func testDetachDuringRenameIgnoresLateReplyEvenAfterReselectingSameID() async {
         let host = ScratchHost()
         let model = await attached(host)
