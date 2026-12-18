@@ -1233,12 +1233,18 @@ struct V2ChatsView: View {
     }
 
     /// What the person picks in the filter menu: a change to any of these
-    /// draws the open menu again, so its ticks follow the tap.
+    /// draws the open menu again, so its ticks follow the tap. Projects as
+    /// saved, not as the loaded projects narrow them, so a projects read
+    /// landing while the menu is open doesn't redraw it.
     private var filterMenuChoices: AnyHashable {
         AnyHashable([
             AnyHashable(filterRaw),
             AnyHashable(hiddenSources),
-            AnyHashable(hiddenProjects),
+            AnyHashable(HiddenChatProjects.ids(
+                in: updates.defaults.object(forKey: HiddenChatProjects.key),
+                dashboard: AppState.dashboardPreferenceBucket(appState.activeDashboardID),
+                profile: appState.activeProfile
+            )),
             AnyHashable(appState.allProfilesGroupsByProfile)
         ])
     }
