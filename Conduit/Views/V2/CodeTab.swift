@@ -53,7 +53,17 @@ struct CodeTerminalPage: View {
         self.pending = pending
     }
 
-    private var watching: Bool { active && connected && supported && scene == .active }
+    private enum Activity { case watching, hidden, inactive }
+
+    private var activity: Activity {
+        guard connected, supported, scene == .active else { return .inactive }
+        if active { return .watching }
+        // V2Shell keeps previously visited tabs mounted. A host change
+        // or a background scene must still stop a hidden terminal.
+        return session.host.current ? .hidden : .inactive
+    }
+
+    private var watching: Bool { activity == .watching }
     private var typing: Bool { watching && session.acceptsInput }
 
     var body: some View {
@@ -76,7 +86,7 @@ struct CodeTerminalPage: View {
                     .clipped()
                 if typing && keyboardShown { navigationKeys }
                 switch session.endState {
-                case .requesting:
+                case .queued, .requesting:
                     Text(AppLocalization.string("Ending terminal…")).padding(8)
                 case .draining:
                     Text(AppLocalization.string("Waiting for final output…")).padding(8)
@@ -117,16 +127,17 @@ struct CodeTerminalPage: View {
                 session.activate(true)
             }
         }
-        .onChange(of: watching) { _, value in
-            if value { display.bind(session) }
-            if !value {
+        .onChange(of: activity) { _, state in
+            if state == .watching {
+                display.bind(session)
+            } else {
                 resign()
                 search = nil
                 renameID = nil
                 ending = nil
                 display.cancelPaste()
             }
-            session.activate(value)
+            session.activate(state == .watching, keepEndReader: state == .hidden)
         }
         .onChange(of: typing) { _, value in
             if value && restoreKeyboard { display.focus() }
@@ -285,7 +296,7 @@ struct CodeTerminalPage: View {
     }
 
     @ViewBuilder private func tabOperations(_ row: CodeShell) -> some View {
-        if row.id == session.selected?.id && typing {
+        if row.id == session.selected?.id && typing && !session.updating {
             Button {
                 name = row.title
                 renameID = row.id
@@ -338,7 +349,7 @@ struct CodeTerminalPage: View {
                 Button { session.detach(); restoreKeyboard = true } label: {
                     Label(AppLocalization.string("Detach"), systemImage: "rectangle.portrait.and.arrow.right")
                 }.accessibilityIdentifier("code.detach")
-                if typing {
+                if typing && !session.updating {
                     Button(role: .destructive) { ending = row } label: {
                         Label(AppLocalization.string("End terminal"), systemImage: "stop.circle")
                     }.accessibilityIdentifier("code.end")
@@ -347,7 +358,7 @@ struct CodeTerminalPage: View {
         } label: {
             Image(systemName: "ellipsis.circle").frame(width: 44, height: 44)
         }
-        .disabled(session.updating)
+        .disabled(session.stopping)
         .accessibilityLabel(Text(AppLocalization.string("Terminal actions")))
         .accessibilityIdentifier("code.actions")
     }

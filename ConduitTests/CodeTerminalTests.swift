@@ -48,12 +48,17 @@ private final class ScratchHost: CodeHost {
     var renamed: [String] = []
     var ended: [String] = []
     var failOpen = false
+    var holdRename = false
+    var renameReply: CheckedContinuation<Void, Never>?
+    var renameReturned = false
     var holdEnd = false
     var endReply: CheckedContinuation<Void, Error>?
 
     func rename(_ shell: CodeShell, title: String) async throws -> CodeShell {
         if refuse { throw CodeFailure.unavailable }
         renamed.append(title)
+        if holdRename { await withCheckedContinuation { renameReply = $0 } }
+        renameReturned = true
         return CodeShell(id: shell.id, root: shell.root, title: title, exited: false)
     }
 
@@ -664,6 +669,118 @@ final class CodeTerminalTests: XCTestCase {
         XCTAssertNil(model.endState)
         XCTAssertEqual(host.ended, [other.id])
         model.activate(false)
+    }
+
+    @MainActor
+    func testDetachDuringRenameIgnoresLateReplyEvenAfterReselectingSameID() async {
+        let host = ScratchHost()
+        let model = await attached(host)
+        host.holdRename = true
+        model.rename(row.id, to: "Late")
+        await settle { host.renameReply != nil }
+        XCTAssertTrue(model.updating)
+        XCTAssertFalse(model.stopping)
+        model.detach()
+        XCTAssertTrue(host.sockets[0].cancelled)
+        XCTAssertNil(model.selected)
+        XCTAssertTrue(model.tabs.isEmpty)
+        await settle { model.phase == .choosing }
+        model.choose(row)
+        await settle { model.acceptsInput }
+        host.renameReply?.resume()
+        await settle { host.renameReturned }
+        XCTAssertEqual(model.selected, row)
+        XCTAssertEqual(model.tabs, [row])
+        XCTAssertNil(model.actionError)
+        XCTAssertTrue(host.ended.isEmpty)
+        model.activate(false)
+    }
+
+    @MainActor
+    func testEndCancelledBeforeDispatchNeverReportsRefusalOrReplays() async {
+        let host = ScratchHost()
+        let model = await attached(host)
+        model.end(row.id)
+        model.activate(false)
+        model.activate(true)
+        await settle { model.acceptsInput }
+        XCTAssertNil(model.actionError)
+        XCTAssertTrue(host.ended.isEmpty)
+
+        model.end(row.id)
+        host.current = false
+        await settle { !model.updating }
+        XCTAssertNil(model.actionError)
+        XCTAssertNil(model.endState)
+        XCTAssertTrue(host.ended.isEmpty)
+        XCTAssertTrue(host.sockets.last?.cancelled == true)
+        model.activate(false)
+    }
+
+    @MainActor
+    func testForegroundTabChangeRetainsOnlyReadSideThroughUncertainExit() async {
+        let host = ScratchHost()
+        host.holdEnd = true
+        let model = await attached(host)
+        let original = host.sockets[0]
+        var output = Data()
+        model.draw = { output.append($0) }
+        model.end(row.id)
+        await settle { host.endReply != nil }
+        model.activate(false, keepEndReader: true)
+        XCTAssertFalse(original.cancelled)
+        host.endReply?.resume(throwing: CodeFailure.disconnected)
+        await settle { model.endState == .uncertain }
+        model.input("hidden")
+        model.paste("hidden", bracketed: false)
+        model.resize(columns: 41, rows: 19)
+        original.deliver(frame("output", 6, Array("tail".utf8)))
+        await settle { output == Data("tail".utf8) }
+        model.activate(true)
+        XCTAssertFalse(original.cancelled)
+        XCTAssertEqual(host.offsets, [0])
+        XCTAssertFalse(model.acceptsInput)
+        model.activate(false, keepEndReader: true)
+        original.deliver(frame("exit", 6))
+        await settle { model.phase == .ended }
+        XCTAssertTrue(original.cancelled)
+        XCTAssertTrue(original.sent.isEmpty)
+        XCTAssertNil(model.endState)
+        XCTAssertEqual(host.ended, [row.id])
+    }
+
+    @MainActor
+    func testBackgroundOrHostLossClosesAnAlreadyHiddenEndReader() async {
+        for hostLost in [true, false] {
+            let host = ScratchHost()
+            let model = await attached(host)
+            model.end(row.id)
+            await settle { model.endState == .draining }
+            model.activate(false, keepEndReader: true)
+            XCTAssertFalse(host.sockets[0].cancelled)
+            host.current = !hostLost
+            model.activate(false, keepEndReader: hostLost)
+            XCTAssertTrue(host.sockets[0].cancelled)
+            XCTAssertEqual(model.phase, .ended)
+            XCTAssertEqual(model.endState, .incomplete)
+        }
+    }
+
+    @MainActor
+    func testOrdinaryTabSwitchClosesLiveViewerAndTeardownClosesRetainedReader() async {
+        let host = ScratchHost()
+        var model: CodeSession? = await attached(host)
+        model?.activate(false, keepEndReader: true)
+        XCTAssertTrue(host.sockets[0].cancelled)
+        model?.activate(true)
+        await settle { model?.acceptsInput == true }
+        model?.end(row.id)
+        await settle { model?.endState == .draining }
+        model?.activate(false, keepEndReader: true)
+        XCTAssertFalse(host.sockets[1].cancelled)
+        weak var owner = model
+        model = nil
+        await settle { owner == nil && host.sockets[1].cancelled }
     }
 
     @MainActor

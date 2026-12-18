@@ -1,9 +1,9 @@
 import Foundation
 import Combine
 
-/// Owns a viewer, never the host process. Switching away drops the socket
-/// and queued keystrokes. Only the selected shell ID and drawn byte offset
-/// are used on return. A failed POST is never repeated automatically.
+/// Switching away drops queued keystrokes. A foreground app-tab change
+/// can keep a read-only socket for the final bytes of an End already sent.
+/// Otherwise we reattach from the drawn offset, never retrying a write.
 @MainActor
 final class CodeSession: ObservableObject {
     enum Phase: Equatable {
@@ -16,7 +16,7 @@ final class CodeSession: ObservableObject {
     @Published private(set) var selected: CodeShell?
     @Published private(set) var tabs: [CodeShell] = []
     enum EndState {
-        case requesting, draining, uncertain, incomplete
+        case queued, requesting, draining, uncertain, incomplete
     }
 
     enum SwitchTarget: Equatable { case picker, tab(String) }
@@ -25,7 +25,8 @@ final class CodeSession: ObservableObject {
     var canReconnect: Bool { phase == .disconnected && socket == nil && !updating }
     private var receivingAfterEnd: Bool { endState == .uncertain && socket != nil }
     @Published private var renaming = false
-    var updating: Bool { renaming || endState == .requesting || endState == .draining }
+    var stopping: Bool { endState == .queued || endState == .requesting || endState == .draining }
+    var updating: Bool { renaming || stopping }
     var acceptsInput: Bool { phase == .live && endState == nil }
     enum ActionError: String, Identifiable {
         case rename, end
@@ -39,6 +40,7 @@ final class CodeSession: ObservableObject {
     var discardBuffer: ((String) -> Void)?
     private var generation = 0
     private var visible = false
+    private var deferredEndRefusal = false
     private var socket: CodeSocket?
     private var reader: Task<Void, Never>?
     private var writer: Task<Void, Never>?
@@ -49,19 +51,41 @@ final class CodeSession: ObservableObject {
 
     init(host: CodeHost) { self.host = host }
 
-    func activate(_ active: Bool) {
-        guard active != visible else { return }
+    isolated deinit {
+        reader?.cancel()
+        writer?.cancel()
+        action?.cancel()
+        socket?.cancel()
+    }
+
+    func activate(_ active: Bool, keepEndReader: Bool = false) {
+        // A retained reader still needs forced cleanup if the scene then
+        // backgrounds or the selected host changes while Code is hidden.
+        guard active != visible || (!active && socket != nil) else { return }
         visible = active
         if active {
+            if socket != nil && !host.current { connectionLost(CodeFailure.changed) }
             if !cursor.exited { resume() }
-        } else {
-            stop()
-            if !cursor.exited { phase = .idle }
+            if deferredEndRefusal {
+                deferredEndRefusal = false
+                actionError = .end
+            }
+            return
         }
+
+        pendingSwitch = nil
+        if keepEndReader, socket != nil, host.current,
+           endState == .requesting || endState == .draining || endState == .uncertain {
+            // End already dropped queued input. Only read the original stream;
+            // the host may have removed this ID before the final output arrives.
+            return
+        }
+        stop()
+        if !cursor.exited { phase = .idle }
     }
 
     func detach() {
-        guard !updating, let id = selected?.id else { return }
+        guard !stopping, let id = selected?.id else { return }
         park()
         tabs.removeAll { $0.id == id }
         parked[id] = nil
@@ -138,13 +162,15 @@ final class CodeSession: ObservableObject {
         guard visible, host.current, !updating, acceptsInput,
               let row = selected, row.id == id, row.matches(host.workspace) else { return }
         let visit = generation
-        endState = .requesting
+        endState = .queued
         queue.removeAll()
         Task { [weak self, host] in
-            guard self?.generation == visit, host.current else {
-                self?.endFailed(id, refused: true)
+            guard self?.generation == visit, self?.endState == .queued else { return }
+            guard host.current else {
+                self?.connectionLost(CodeFailure.changed)
                 return
             }
+            self?.endState = .requesting
             do {
                 try await host.end(row)
             } catch {
@@ -162,6 +188,13 @@ final class CodeSession: ObservableObject {
     private func endFailed(_ id: String, refused: Bool) {
         guard selected?.id == id, endState == .requesting else { return }
         endState = refused ? nil : .uncertain
+        if !visible && refused {
+            // Never present a terminal alert over the foreground chat.
+            deferredEndRefusal = true
+            stop()
+            phase = .idle
+            return
+        }
         if socket == nil && visible && host.current { resume() }
         if refused { actionError = .end }
     }
@@ -279,6 +312,9 @@ final class CodeSession: ObservableObject {
 
     private func stop() {
         pendingSwitch = nil
+        // The generation guard will prevent the queued task from sending.
+        // A locally cancelled request isn't a refusal or an unknown outcome.
+        if endState == .queued { endState = nil }
         if endState == .draining {
             endState = .incomplete
             cursor.finish()
