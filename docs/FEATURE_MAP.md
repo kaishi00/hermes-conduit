@@ -14923,4 +14923,4 @@ An owner shares one or more bots with people who have no Hermes (a spouse, kids,
 **Open gaps**
 - Stages 2-7 (text guests, everything a chat has, calls, reminders, the guest's phone, Watch and CarPlay): not built.
 
-**Checked:** 2026-12-18, #APPPR (the entry, with notifier#1702's dormant stage 1 lane)
+**Checked:** 2026-12-18, #4843 (the entry, with notifier#1702's dormant stage 1 lane)
