@@ -1,0 +1,232 @@
+//
+//  HeldMenuButton.swift
+//  Conduit
+//
+//  A menu that holds still while it's open (issue 4891).
+//
+
+import SwiftUI
+import UIKit
+
+/// A long menu over `label` that holds still while it's open. UIKit scrolls
+/// an open menu back to the top whenever its items change, and SwiftUI's
+/// `Menu` hands it new items on every redraw of a view that reads a busy
+/// list, so the lower items of such a menu couldn't be reached (issue
+/// 4891). SwiftUI's `Menu` doesn't say when it opens or closes, so this is
+/// UIKit's own menu: its items are built when it opens, from `items` as
+/// they are then, and left alone while it's up. A pick that keeps it open
+/// only redraws its checkmarks (`HeldMenu.Refresh`), with the titles and
+/// counts it opened with, and the scroll position stays put.
+///
+/// The SwiftUI `label` draws the button as before; a clear UIKit button over
+/// it takes the taps, VoiceOver's included, and anchors the menu.
+struct HeldMenuButton<Label: View>: View {
+    let accessibilityLabel: String
+    let accessibilityValue: String
+    let items: (HeldMenu.Refresh) -> [UIMenuElement]
+    let label: Label
+
+    init(
+        accessibilityLabel: String,
+        accessibilityValue: String = "",
+        items: @escaping (HeldMenu.Refresh) -> [UIMenuElement],
+        @ViewBuilder label: () -> Label
+    ) {
+        self.accessibilityLabel = accessibilityLabel
+        self.accessibilityValue = accessibilityValue
+        self.items = items
+        self.label = label()
+    }
+
+    var body: some View {
+        label
+            .accessibilityHidden(true)
+            .overlay {
+                HeldMenuButtonRepresentable(
+                    accessibilityLabel: accessibilityLabel,
+                    accessibilityValue: accessibilityValue,
+                    items: items
+                )
+            }
+    }
+}
+
+enum HeldMenu {
+    /// Brings the open menu's checkmarks up to date after a pick that keeps
+    /// it open: the picked item's id and its new state. Its titles stay as
+    /// they opened.
+    typealias Refresh = (_ pickedID: String, _ isOn: Bool) -> Void
+
+    /// A checkable item. A pick runs `set`, then `refresh`, unless the pick
+    /// closes the menu (`keepsOpen` false), which needs none.
+    static func toggle(
+        id: String,
+        title: String,
+        systemImage: String?,
+        isOn: Bool,
+        keepsOpen: Bool = true,
+        refresh: @escaping Refresh,
+        set: @escaping (Bool) -> Void
+    ) -> UIAction {
+        UIAction(
+            title: title,
+            image: systemImage.flatMap { UIImage(systemName: $0) },
+            identifier: UIAction.Identifier(id),
+            attributes: keepsOpen ? .keepsMenuPresented : [],
+            state: isOn ? .on : .off
+        ) { action in
+            // The item as drawn: a copy the refresh made carries the state
+            // the last pick left.
+            let on = action.state != .on
+            set(on)
+            if keepsOpen { refresh(id, on) }
+        }
+    }
+
+    /// A plain item, which closes the menu.
+    static func button(
+        title: String,
+        systemImage: String?,
+        disabled: Bool = false,
+        action: @escaping () -> Void
+    ) -> UIAction {
+        UIAction(
+            title: title,
+            image: systemImage.flatMap { UIImage(systemName: $0) },
+            attributes: disabled ? .disabled : []
+        ) { _ in action() }
+    }
+
+    /// Items under a heading, or a plain divided group without one.
+    static func section(_ title: String? = nil, _ children: [UIMenuElement]) -> UIMenu {
+        UIMenu(title: title ?? "", options: .displayInline, children: children)
+    }
+
+    /// A submenu, its items built each time it opens: a pick there can't
+    /// redraw the menu behind it without scrolling that to the top, so the
+    /// submenu reads its picks afresh when it's opened again instead.
+    static func submenu(_ title: String, systemImage: String?, _ children: @escaping () -> [UIMenuElement]) -> UIMenu {
+        UIMenu(
+            title: title,
+            image: systemImage.flatMap { UIImage(systemName: $0) },
+            children: [UIDeferredMenuElement.uncached { done in done(children()) }]
+        )
+    }
+
+    /// The checkmarks of `elements` by item id, in this menu and its
+    /// sections (a submenu builds its own as it opens).
+    static func states(in elements: [UIMenuElement]) -> [String: UIMenuElement.State] {
+        var states: [String: UIMenuElement.State] = [:]
+        for element in elements {
+            if let action = element as? UIAction, !action.identifier.rawValue.isEmpty {
+                states[action.identifier.rawValue] = action.state
+            } else if let menu = element as? UIMenu, menu.options.contains(.displayInline) {
+                states.merge(Self.states(in: menu.children)) { $1 }
+            }
+        }
+        return states
+    }
+
+    /// Whether `id` is one of `menu`'s own items, in it or its sections, not
+    /// a submenu's.
+    static func holds(_ id: String, in menu: UIMenu) -> Bool {
+        menu.children.contains { element in
+            if let action = element as? UIAction { return action.identifier.rawValue == id }
+            if let sub = element as? UIMenu, sub.options.contains(.displayInline) { return holds(id, in: sub) }
+            return false
+        }
+    }
+
+    /// `menu` with its own items' checkmarks set from `states`, titles kept.
+    /// UIKit draws an open menu's checkmarks again only for new items, so
+    /// each is a copy; its submenus are left as they are, as a new one
+    /// would scroll the menu to the top.
+    static func restated(_ menu: UIMenu, _ states: [String: UIMenuElement.State]) -> UIMenu {
+        menu.replacingChildren(menu.children.map { element in
+            if let action = element as? UIAction, let state = states[action.identifier.rawValue],
+               let copy = action.copy() as? UIAction {
+                copy.state = state
+                return copy
+            }
+            if let sub = element as? UIMenu, sub.options.contains(.displayInline) {
+                return restated(sub, states)
+            }
+            return element
+        })
+    }
+}
+
+private struct HeldMenuButtonRepresentable: UIViewRepresentable {
+    let accessibilityLabel: String
+    let accessibilityValue: String
+    let items: (HeldMenu.Refresh) -> [UIMenuElement]
+
+    func makeUIView(context: Context) -> HeldMenuUIButton {
+        HeldMenuUIButton()
+    }
+
+    /// Only the next opening reads the new items; an open menu stays as it is.
+    func updateUIView(_ button: HeldMenuUIButton, context: Context) {
+        button.items = items
+        button.accessibilityLabel = accessibilityLabel
+        button.accessibilityValue = accessibilityValue.isEmpty ? nil : accessibilityValue
+        button.toolTip = accessibilityLabel
+    }
+}
+
+final class HeldMenuUIButton: UIButton {
+    var items: (HeldMenu.Refresh) -> [UIMenuElement] = { _ in [] }
+    /// Whether the menu is up. Tests read it.
+    private(set) var isMenuOpen = false
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        backgroundColor = .clear
+        showsMenuAsPrimaryAction = true
+        // The order the items are listed in, wherever the button sits.
+        preferredMenuElementOrder = .fixed
+        isAccessibilityElement = true
+        accessibilityTraits = .button
+        // Built afresh each time it opens.
+        menu = UIMenu(children: [UIDeferredMenuElement.uncached { [weak self] done in
+            guard let self else { return done([]) }
+            done(self.items { [weak self] id, on in self?.refreshOpenMenu(pickedID: id, isOn: on) })
+        }])
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
+
+    /// The open menu's checkmarks after a pick, from the items as they are
+    /// now (a filter picked can untick All), once the pick's own writes
+    /// land, so the next run loop pass. Only the menu the pick was in is
+    /// redrawn: redrawing the one behind an open submenu scrolls it to the
+    /// top.
+    private func refreshOpenMenu(pickedID: String, isOn: Bool) {
+        DispatchQueue.main.async { [weak self] in
+            guard let self, self.isMenuOpen else { return }
+            var states = HeldMenu.states(in: self.items { [weak self] id, on in self?.refreshOpenMenu(pickedID: id, isOn: on) })
+            states[pickedID] = isOn ? .on : .off
+            self.contextMenuInteraction?.updateVisibleMenu { menu in
+                HeldMenu.holds(pickedID, in: menu) ? HeldMenu.restated(menu, states) : menu
+            }
+        }
+    }
+
+    override func contextMenuInteraction(
+        _ interaction: UIContextMenuInteraction,
+        willDisplayMenuFor configuration: UIContextMenuConfiguration,
+        animator: UIContextMenuInteractionAnimating?
+    ) {
+        super.contextMenuInteraction(interaction, willDisplayMenuFor: configuration, animator: animator)
+        isMenuOpen = true
+    }
+
+    override func contextMenuInteraction(
+        _ interaction: UIContextMenuInteraction,
+        willEndFor configuration: UIContextMenuConfiguration,
+        animator: UIContextMenuInteractionAnimating?
+    ) {
+        super.contextMenuInteraction(interaction, willEndFor: configuration, animator: animator)
+        isMenuOpen = false
+    }
+}
