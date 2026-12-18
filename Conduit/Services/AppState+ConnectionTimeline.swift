@@ -424,11 +424,12 @@ extension AppState {
                             self.settleReconciliation(token)
                             return
                         }
+                        var groupSignedIn = false
                         if let owed = self.owedPostConnectBootstrap, owed.client === client {
                             lifecycleLog.notice(
                                 "Foreground refresh: post-connect bootstrap owed (connect interrupted by scene deactivation) → full sync"
                             )
-                            await self.runOwedPostConnectBootstrap(
+                            groupSignedIn = await self.runOwedPostConnectBootstrap(
                                 owed,
                                 reconciliationToken: token,
                                 automaticWorkToken: automaticWorkToken,
@@ -444,8 +445,12 @@ extension AppState {
                             )
                         }
                         // Back on screen over the socket that held: the
-                        // rest of the group, let go while away, again.
-                        self.connectOtherCombinedDashboards()
+                        // rest of the group, let go while away, again; an
+                        // owed bootstrap signed most in once its chat opened,
+                        // so this pass leaves one waiting on its retry.
+                        self.connectOtherCombinedDashboards(
+                            leavingWaitingRetries: groupSignedIn
+                        )
                     } catch {
                         guard self.scenePhaseAttemptIsCurrent(sceneAttemptID) else {
                             self.settleReconciliation(token)
