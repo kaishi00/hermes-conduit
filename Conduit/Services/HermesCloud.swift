@@ -130,16 +130,16 @@ struct HermesCloudState: Codable, Equatable {
 /// Where the portal sign-in is kept: the Keychain, or memory in tests.
 struct HermesCloudStorage {
     let load: () -> HermesCloudState?
-    let save: (HermesCloudState) -> Void
+    /// Whether the state was written.
+    let save: (HermesCloudState) -> Bool
 
     static let keychain = HermesCloudStorage(
         load: {
             KeychainHelper.loadHermesCloudState().flatMap { try? JSONDecoder().decode(HermesCloudState.self, from: $0) }
         },
         save: { state in
-            if let data = try? JSONEncoder().encode(state) {
-                KeychainHelper.saveHermesCloudState(data)
-            }
+            guard let data = try? JSONEncoder().encode(state) else { return false }
+            return KeychainHelper.saveHermesCloudState(data)
         }
     )
 }
@@ -193,6 +193,9 @@ final class HermesCloudPortal: ObservableObject {
     private var epoch = 0
     /// No exchange goes before this: the portal asked to wait.
     private var exchangeNotBefore = Date.distantPast
+    /// The state as last written: the portal rotates its refresh token, so
+    /// a pair the Keychain refused to save stays the live one for this run.
+    private var current: HermesCloudState?
 
     @Published private(set) var signedIn = false
 
@@ -219,13 +222,20 @@ final class HermesCloudPortal: ObservableObject {
     // MARK: State
 
     private func state() -> HermesCloudState {
+        if let current { return current }
         // A sign-in kept for another portal isn't this one's.
-        if let kept = storage.load(), kept.portal == portal { return kept }
+        if let kept = storage.load(), kept.portal == portal {
+            current = kept
+            return kept
+        }
         return HermesCloudState(portal: portal)
     }
 
     private func write(_ state: HermesCloudState) {
-        storage.save(state)
+        current = state
+        if !storage.save(state) {
+            hermesCloudLogger.error("Hermes Cloud: sign-in not saved; kept for this run")
+        }
         signedIn = Self.hasSignIn(state, at: now())
     }
 
@@ -357,6 +367,9 @@ final class HermesCloudPortal: ObservableObject {
 
     /// `GET /api/agents`: the team's agents, and the addresses kept as theirs.
     func listAgents() async throws -> HermesCloudListing {
+        // A sign-in or sign-out while the list is out makes it another
+        // account's (or nobody's): it is neither kept nor shown.
+        let epoch = self.epoch
         guard var token = try await accessToken() else { throw HermesCloudError.signInEnded }
         var body: [String: Any]
         do {
@@ -376,6 +389,7 @@ final class HermesCloudPortal: ObservableObject {
         } catch {
             throw failure(error)
         }
+        guard epoch == self.epoch else { throw HermesCloudError.cancelled }
         let rows = body["agents"] as? [Any] ?? []
         var agents: [HermesCloudAgent] = []
         var bindings: [String: HermesCloudState.Binding] = [:]
@@ -607,6 +621,8 @@ final class HermesCloudSignInModel: ObservableObject {
         defer {
             server.stop()
             self.server = nil
+            // A cancelled attempt's page never opens for the next one.
+            authorizeURL = nil
         }
         let port = try await server.start()
         let redirectURI = "http://127.0.0.1:\(port)/callback"

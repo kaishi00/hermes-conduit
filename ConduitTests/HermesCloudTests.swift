@@ -80,16 +80,16 @@ final class HermesCloudTests: XCTestCase {
         return configuration
     }
 
-    private func portal(signedIn: Bool = true) -> HermesCloudPortal {
+    private func portal(signedIn: Bool = true, tokens: HermesCloudState.Tokens? = nil) -> HermesCloudPortal {
         if signedIn {
             kept = HermesCloudState(
                 portal: "https://portal.test",
-                tokens: .init(accessToken: "portal-access", refreshToken: "portal-refresh", expiresAt: clock.timeIntervalSince1970 + 3600)
+                tokens: tokens ?? .init(accessToken: "portal-access", refreshToken: "portal-refresh", expiresAt: clock.timeIntervalSince1970 + 3600)
             )
         }
         return HermesCloudPortal(
             portal: "https://portal.test",
-            storage: HermesCloudStorage(load: { [unowned self] in kept }, save: { [unowned self] in kept = $0 }),
+            storage: HermesCloudStorage(load: { [unowned self] in kept }, save: { [unowned self] in kept = $0; return true }),
             sessionConfiguration: configuration(),
             now: { [unowned self] in clock }
         )
@@ -203,8 +203,7 @@ final class HermesCloudTests: XCTestCase {
     }
 
     func testARefusedRefreshEndsThePortalSignIn() async throws {
-        let portal = portal()
-        kept?.tokens = .init(accessToken: "portal-access", refreshToken: "portal-refresh", expiresAt: clock.timeIntervalSince1970 - 10)
+        let portal = portal(tokens: .init(accessToken: "portal-access", refreshToken: "portal-refresh", expiresAt: clock.timeIntervalSince1970 - 10))
         HermesCloudURLProtocolStub.handler = { request in
             XCTAssertEqual(hermesCloudBody(request)["grant_type"] as? String, "refresh_token")
             return (400, ["error": "invalid_grant"], [:])
@@ -220,8 +219,7 @@ final class HermesCloudTests: XCTestCase {
     }
 
     func testARotatedRefreshTokenIsKept() async throws {
-        let portal = portal()
-        kept?.tokens = .init(accessToken: "old-access", refreshToken: "old-refresh", expiresAt: clock.timeIntervalSince1970 - 10)
+        let portal = portal(tokens: .init(accessToken: "old-access", refreshToken: "old-refresh", expiresAt: clock.timeIntervalSince1970 - 10))
         HermesCloudURLProtocolStub.handler = { request in
             if request.url?.path == "/api/agents" {
                 XCTAssertEqual(request.value(forHTTPHeaderField: "Authorization"), "Bearer new-access")
@@ -233,6 +231,30 @@ final class HermesCloudTests: XCTestCase {
         _ = try await portal.listAgents()
         XCTAssertEqual(kept?.tokens?.refreshToken, "new-refresh")
         XCTAssertEqual(kept?.tokens?.accessToken, "new-access")
+    }
+
+    func testARotatedPairTheKeychainRefusedStaysLiveForThisRun() async throws {
+        kept = HermesCloudState(
+            portal: "https://portal.test",
+            tokens: .init(accessToken: "old-access", refreshToken: "old-refresh", expiresAt: clock.timeIntervalSince1970 - 10)
+        )
+        let portal = HermesCloudPortal(
+            portal: "https://portal.test",
+            storage: HermesCloudStorage(load: { [unowned self] in kept }, save: { _ in false }),
+            sessionConfiguration: configuration(),
+            now: { [unowned self] in clock }
+        )
+        var refreshes = 0
+        HermesCloudURLProtocolStub.handler = { request in
+            if request.url?.path == "/api/agents" { return (200, hermesCloudAgents, [:]) }
+            refreshes += 1
+            return (200, ["access_token": "new-access", "refresh_token": "new-refresh", "expires_in": 3600], [:])
+        }
+        _ = try await portal.listAgents()
+        _ = try await portal.listAgents()
+        // The spent refresh token was never sent again.
+        XCTAssertEqual(refreshes, 1)
+        XCTAssertEqual(HermesCloudURLProtocolStub.requests.last?.value(forHTTPHeaderField: "Authorization"), "Bearer new-access")
     }
 
     func testSignOutForgetsTheSignInAndTheAddresses() async throws {
