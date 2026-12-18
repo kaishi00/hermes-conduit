@@ -217,7 +217,11 @@ final class HermesVoiceGatewayTimeoutTests: XCTestCase {
     func testLongStreamPastTheIdleWindowCompletes() async throws {
         let socket = ScriptedSpeechSocket()
         let recorder = SpeechStreamRecorder()
-        let stream = recorder.makeStream(socket: socket, finishIdleTimeout: .seconds(2))
+        let stream = recorder.makeStream(
+            socket: socket,
+            finishIdleTimeout: .seconds(2),
+            afterAudioIdleTimeout: .seconds(2)
+        )
 
         try await stream.append("A long reply")
         let feeder = Task {
@@ -239,7 +243,11 @@ final class HermesVoiceGatewayTimeoutTests: XCTestCase {
     func testStreamSilentForTheIdleWindowTimesOut() async throws {
         let socket = ScriptedSpeechSocket()
         let recorder = SpeechStreamRecorder()
-        let stream = recorder.makeStream(socket: socket, finishIdleTimeout: .milliseconds(200))
+        let stream = recorder.makeStream(
+            socket: socket,
+            finishIdleTimeout: .milliseconds(200),
+            afterAudioIdleTimeout: .milliseconds(400)
+        )
 
         try await stream.append("Hello")
         socket.deliver(.data(Data(count: 4)))
@@ -253,6 +261,62 @@ final class HermesVoiceGatewayTimeoutTests: XCTestCase {
             XCTAssertFalse(error is CancellationError)
         }
         stream.cancel()
+    }
+
+    /// A slow speech backend pauses between sentences longer than the
+    /// window before audio, then carries on (issue 4815): once audio has
+    /// arrived the stream waits out the longer window. In Read Aloud's
+    /// order: finish() arms the timer before any audio, so the timer must
+    /// take up the longer window when the first audio comes.
+    func testPauseAfterAudioLongerThanTheFirstWindowStillCompletes() async throws {
+        let socket = ScriptedSpeechSocket()
+        let recorder = SpeechStreamRecorder()
+        let stream = recorder.makeStream(
+            socket: socket,
+            finishIdleTimeout: .seconds(1),
+            afterAudioIdleTimeout: .seconds(8)
+        )
+
+        try await stream.append("A long reply")
+        let feeder = Task {
+            // Well inside the first window, even on a stalled runner.
+            try? await Task.sleep(for: .milliseconds(50))
+            socket.deliver(.data(Data(count: 4)))
+            // Twice the first window, well inside the second.
+            try? await Task.sleep(for: .seconds(2))
+            socket.deliver(.data(Data(count: 4)))
+            socket.deliver(.string(#"{"type":"end"}"#))
+        }
+        let streamed = try await stream.finish()
+        await feeder.value
+
+        XCTAssertTrue(streamed)
+        XCTAssertEqual(recorder.pcmChunks, 2)
+    }
+
+    /// Hermes asking for the one-shot fallback after audio already played
+    /// fails the reply at once: the fallback would repeat what was said,
+    /// and finish() must not wait out the 60 s window.
+    func testFallbackAskedAfterAudioFailsAtOnce() async throws {
+        let socket = ScriptedSpeechSocket()
+        let recorder = SpeechStreamRecorder()
+        let stream = recorder.makeStream(socket: socket)
+
+        try await stream.append("Hello")
+        socket.deliver(.data(Data(count: 4)))
+        for _ in 0..<1_000 where !recorder.receivedPCM { await Task.yield() }
+        XCTAssertTrue(recorder.receivedPCM)
+        socket.deliver(.string(#"{"type":"fallback"}"#))
+
+        let started = ContinuousClock.now
+        do {
+            _ = try await stream.finish()
+            XCTFail("a fallback asked for after audio must fail the reply")
+        } catch {
+            XCTAssertFalse(error is CancellationError)
+        }
+        XCTAssertLessThan(ContinuousClock.now - started, .seconds(5))
+        XCTAssertNil(recorder.fallbackText)
     }
 }
 
@@ -382,10 +446,15 @@ private final class SpeechStreamRecorder {
     /// fallback's encoded audio was being remuxed.
     var stopEncodedAudio = false
 
-    func makeStream(socket: any HermesSpeechSocket, finishIdleTimeout: Duration = .seconds(20)) -> HermesSpeechStream {
+    func makeStream(
+        socket: any HermesSpeechSocket,
+        finishIdleTimeout: Duration = .seconds(20),
+        afterAudioIdleTimeout: Duration = .seconds(60)
+    ) -> HermesSpeechStream {
         HermesSpeechStream(
             task: socket,
             finishIdleTimeout: finishIdleTimeout,
+            afterAudioIdleTimeout: afterAudioIdleTimeout,
             fallback: { [weak self] text in
                 self?.fallbackText = text
                 return Data([1, 2, 3])

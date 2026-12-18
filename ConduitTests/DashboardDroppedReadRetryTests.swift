@@ -30,7 +30,7 @@ final class DashboardDroppedReadRetryTests: XCTestCase {
     /// URLSession's deaths are known by their code, which no locale or host
     /// renames; the time budget's code is not one of them.
     func testURLSessionDeathsAreKnownByTheirCode() {
-        for code in [URLError.Code.networkConnectionLost, .notConnectedToInternet, .cannotConnectToHost, .cannotFindHost] {
+        for code in [URLError.Code.networkConnectionLost, .notConnectedToInternet, .cannotConnectToHost, .cannotFindHost, .dnsLookupFailed] {
             XCTAssertTrue(DashboardTicketBridge.droppedTransportCodes.contains(code), "\(code)")
         }
         XCTAssertFalse(DashboardTicketBridge.droppedTransportCodes.contains(.timedOut))

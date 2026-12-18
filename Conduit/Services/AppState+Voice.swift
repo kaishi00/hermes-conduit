@@ -2147,12 +2147,12 @@ extension AppState {
         if let picture = pendingScreenshotEntry(forThread: thread) {
             if picture.kind == .photo {
                 block += delegation
-                    ? " The user just took a photo and added it to that chat. You can't see it, but Hermes can: delegate their question about it as they asked it, and the photo goes with it. Don't guess what the photo shows."
-                    : " The user just took a photo and added it to that chat. You can't see it, but Hermes can: send their question about it to the chat with ask_thread as they asked it, and the photo goes with it. Don't use start_job or a lookup for it, and don't guess what the photo shows."
+                    ? " The user just took a photo and added it to that chat. You can't see it yourself, but it goes with what you send to the chat: delegate their question about it as they asked it, and the photo goes with it. Don't guess what the photo shows."
+                    : " The user just took a photo and added it to that chat. You can't see it yourself, but it goes with what you send to the chat: send their question about it to the chat with ask_thread as they asked it, and the photo goes with it. Don't use start_job or a lookup for it, and don't guess what the photo shows."
             } else {
                 block += delegation
-                    ? " The user just shared a screenshot to that chat. You can't see it, but Hermes can: delegate their question about their screen as they asked it, and the screenshot goes with it. Don't guess what the screen shows."
-                    : " The user just shared a screenshot to that chat. You can't see it, but Hermes can: send their question about their screen to the chat with ask_thread as they asked it, and the screenshot goes with it. Don't use start_job or a lookup for it, and don't guess what the screen shows."
+                    ? " The user just shared a screenshot to that chat. You can't see it yourself, but it goes with what you send to the chat: delegate their question about their screen as they asked it, and the screenshot goes with it. Don't guess what the screen shows."
+                    : " The user just shared a screenshot to that chat. You can't see it yourself, but it goes with what you send to the chat: send their question about their screen to the chat with ask_thread as they asked it, and the screenshot goes with it. Don't use start_job or a lookup for it, and don't guess what the screen shows."
             }
         }
         // A call Hermes made carries the reply in its own brief (#449), and

@@ -152,6 +152,19 @@ enum GPTLiveProtocol {
         case instructions
     }
 
+    /// A briefing sent after the start, with the profile's own voice
+    /// instructions the host handed back (`voice_instructions`: the session
+    /// didn't take the briefing they were seeded in, as on Codex's GA
+    /// endpoint): before the language rule, which ends every briefing, or
+    /// at the end of one without it (issue 4846).
+    static func briefing(_ briefing: String, withVoiceInstructions block: String?) -> String {
+        guard let block = block?.trimmingCharacters(in: .whitespacesAndNewlines), !block.isEmpty else { return briefing }
+        guard let rule = briefing.range(of: "\nLanguage: ", options: .backwards), rule.lowerBound > briefing.startIndex else {
+            return briefing + "\n" + block
+        }
+        return String(briefing[..<rule.lowerBound]) + "\n" + block + String(briefing[rule.lowerBound...])
+    }
+
     /// Appends for `text`, one message per 500-byte chunk. With a
     /// delegation id they answer that delegation; without, they add to the
     /// session. Instructions always add to the session.

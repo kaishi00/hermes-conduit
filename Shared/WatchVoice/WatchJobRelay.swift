@@ -404,7 +404,7 @@ enum WatchJobAnswer {
             ? String(result.prefix(maximumResultCharacters)) + "\n[…]"
             : result
         return """
-        [Background job "\(title)" finished. Its final message is below. Tell me what it found or did, in the language we have been speaking: the substance, with the details that matter, not just a headline. Skip what doesn't work by ear, like code, long tables or links; those stay in the job's chat.]
+        [Background job "\(title)" finished. Its final message is below. Tell me what it found or did, as your own work in the first person, never as what someone else did, in the language we have been speaking: the substance, with the details that matter, not just a headline. Skip what doesn't work by ear, like code, long tables or links; those stay in the job's chat.]
 
         \(clipped)
         """

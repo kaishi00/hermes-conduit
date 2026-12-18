@@ -95,6 +95,7 @@ final class FakeGPTLiveSessionControl: GPTLiveSessionControlling {
     var voiceNote: String?
     var briefingApplied = false
     var briefingRest: String?
+    var voiceInstructions: String?
     var greetingApplied = false
     var billing: GPTLiveBilling = .subscription
     var dialect: GPTLiveProtocol.Dialect = .frameless
@@ -307,6 +308,16 @@ extension HermesVoiceGatewayTimeoutTests {
         ])
         let unapplied = try await client.createSession(offer: "v=0 offer", history: [])
         XCTAssertNil(unapplied.briefingRest, "No rest without a briefing in the session: it all goes after the start")
+
+        // Issue 4846: the profile's voice instructions, handed back when the session didn't take the briefing.
+        reply = .success([
+            "ok": true, "auth": "subscription", "session": ["id": "rtc_abc"], "events": "ga",
+            "transport": ["type": "webrtc", "sdp": "v=0 answer"], "briefing_applied": false,
+            "voice_instructions": "<voice_instructions>\nCall me Captain.\n</voice_instructions>",
+        ])
+        let handedBack = try await client.createSession(offer: "v=0 offer", history: [])
+        XCTAssertEqual(handedBack.voiceInstructions, "<voice_instructions>\nCall me Captain.\n</voice_instructions>")
+        XCTAssertNil(part.voiceInstructions, "an older plugin, or a session that took them, sends none")
 
         let detail = "GPT-Live session was rejected (HTTP 403); check the Codex sign-in and the account's voice access. No API fallback was used."
         reply = .failure(DashboardTicketBridgeError.http(status: 502, detail: detail))
@@ -1147,6 +1158,7 @@ extension VoiceConversationControllerTests {
         headsetMute: HeadsetMicrophoneMute? = nil,
         openingPrompt: String? = nil,
         openingRecoveryLine: String? = nil,
+        briefing: String = "[rules]",
         speakLine: @escaping @MainActor (String) async -> Void = { _ in },
         clock: @escaping () -> Date
     ) -> (GPTLiveConversationController, FakeGPTLiveSessionControl, VoiceBackgroundJobSupervisor, FakeVoiceJobBackend) {
@@ -1157,7 +1169,7 @@ extension VoiceConversationControllerTests {
         let controller = GPTLiveConversationController(
             makeSession: { _ in session },
             availability: { try await client.availability() },
-            briefing: { "[rules]" },
+            briefing: { briefing },
             openingPrompt: { openingPrompt },
             openingRecoveryLine: { openingRecoveryLine },
             speakLine: speakLine,
@@ -1605,6 +1617,25 @@ extension VoiceConversationControllerTests {
         XCTAssertEqual(session.appended.dropFirst().first?.text, "[greet]")
         XCTAssertTrue(LiveCallTrace.shared.steps.contains { $0.hasSuffix("Rest of the briefing sent after the start: 24 characters (1 piece, commentary)") })
         controller.stop()
+    }
+
+    func testGPTLiveSendsTheProfilesVoiceInstructionsWithABriefingTheHostDidntTake() async {
+        let (controller, session, _, _) = makeGPTController(briefing: "[rules]\nLanguage: speak English.", clock: Date.init)
+        session.voiceInstructions = "<voice_instructions>\nCall me Captain.\n</voice_instructions>"
+        await controller.start()
+        session.becomeReady()
+        let sent = session.appended.filter { $0.channel == .instructions }.map(\.text).joined()
+        XCTAssertTrue(sent.contains("<voice_instructions>\nCall me Captain.\n</voice_instructions>"), "Issue 4846: they reach the model on the GA endpoint")
+        XCTAssertTrue(sent.contains("</voice_instructions>\nLanguage: speak English."), "the language rule still ends the briefing")
+        controller.stop()
+    }
+
+    func testVoiceInstructionsGoBeforeTheLanguageRule() {
+        XCTAssertEqual(GPTLiveProtocol.briefing("[Rules]\nLanguage: speak German.", withVoiceInstructions: "<v>\nX\n</v>"),
+                       "[Rules]\n<v>\nX\n</v>\nLanguage: speak German.")
+        XCTAssertEqual(GPTLiveProtocol.briefing("[Rules]", withVoiceInstructions: " <v>X</v> "), "[Rules]\n<v>X</v>")
+        XCTAssertEqual(GPTLiveProtocol.briefing("[Rules]", withVoiceInstructions: nil), "[Rules]")
+        XCTAssertEqual(GPTLiveProtocol.briefing("[Rules]", withVoiceInstructions: "  "), "[Rules]")
     }
 
     func testGPTLiveTracesABriefingAndOpeningThatCouldNotBeSent() async {
@@ -2977,6 +3008,14 @@ extension VoiceConversationControllerTests {
             XCTAssertFalse(briefing.contains("what Hermes found or did"))
         }
         XCTAssertFalse(GPTLiveDelegationBridge.workingInChat.contains("Hermes"))
+        // Once a request went, the voice says nothing more after its own
+        // acknowledgement, or a few words in the first person, never that
+        // it's on its way (desktop issue 2041).
+        let started = GPTLiveDelegationBridge.startedSay
+        XCTAssertTrue(started.contains("If you already acknowledged it, say nothing more now."))
+        XCTAssertTrue(started.contains("in the first person"))
+        XCTAssertTrue(GPTLiveDelegationBridge.sentToChat.contains(started))
+        XCTAssertFalse(GPTLiveDelegationBridge.sentToChat.replacingOccurrences(of: started, with: "").contains("on its way"))
         // The Watch's twins, and the note before a result that waited.
         XCTAssertFalse(WatchBridgeDelegation.working(title: "Check the build").contains("Hermes"))
         XCTAssertFalse(WatchBridgeDelegation.working(title: "Check the build", number: 2).contains("Hermes"))
@@ -4670,8 +4709,9 @@ extension VoiceConversationControllerTests {
         XCTAssertTrue(fake.submissions.first?.1.hasSuffix("book a table for Sam") == true, "a bare yes adds nothing")
         // The delegation that waited hears the answer went on this one.
         XCTAssertEqual(sent.first, .delegationReply(delegationID: "del_2", text: GPTLiveDelegationBridge.answerOnLaterDelegation, channel: .commentary))
-        guard case .delegationReply("del_3", let sentText, .speakable)? = sent.dropFirst().first else { return XCTFail("\(sent)") }
+        guard case .delegationReply("del_3", let sentText, .commentary)? = sent.dropFirst().first else { return XCTFail("\(sent)") }
         XCTAssertTrue(sentText.hasPrefix(GPTLiveDelegationBridge.sentPrefix), "the model hears it went, and only now: \(sentText)")
+        XCTAssertTrue(sentText.contains(GPTLiveDelegationBridge.startedSay), sentText)
         XCTAssertTrue(GPTLiveDelegationBridge.isStatus(sentText))
 
         // The same yes delegated again right after: no second request.
@@ -4705,7 +4745,7 @@ extension VoiceConversationControllerTests {
         let prompt = fake.submissions.first?.1 ?? ""
         XCTAssertTrue(prompt.hasSuffix("What's next to work on? Send it"), prompt)
         XCTAssertFalse(prompt.contains("the user said"), "a bare yes adds nothing: \(prompt)")
-        guard case .delegationReply("del_2", let text, .speakable)? = sent.first, text.hasPrefix(GPTLiveDelegationBridge.sentPrefix) else {
+        guard case .delegationReply("del_2", let text, .commentary)? = sent.first, text.hasPrefix(GPTLiveDelegationBridge.sentPrefix) else {
             return XCTFail("\(sent)")
         }
 
@@ -5401,7 +5441,7 @@ extension VoiceConversationControllerTests {
         _ = await empty.handleDelegation(id: "del_1", request: "book a table for Sam", userWords: "book a table for Sam")
         empty.modelFinishedTurn()
         let none = await empty.handleDelegation(id: "del_2", request: "Read back: the last reply", userWords: "No, read me the last reply")
-        let nothingYet = GPTLiveDelegationBridge.relay("Hermes hasn't replied in this chat yet. " + GPTLiveDelegationBridge.droppedBesideReadBack)
+        let nothingYet = GPTLiveDelegationBridge.relay(GPTLiveDelegationBridge.noReplyYet + " " + GPTLiveDelegationBridge.droppedBesideReadBack)
         guard case .delegationReply("del_2", nothingYet, .speakable)? = none.last else {
             return XCTFail("\(none)")
         }
@@ -5468,7 +5508,7 @@ extension VoiceConversationControllerTests {
         XCTAssertEqual(fake.redirects.map(\.0), ["rt-1"])
         XCTAssertEqual(fake.redirects.map(\.1), ["(voice) cancel that"])
         XCTAssertEqual(fake.created, 1, "into the job, not a second one")
-        guard case .delegationReply("del_3", let sentText, .speakable)? = sent.first else { return XCTFail("\(sent)") }
+        guard case .delegationReply("del_3", let sentText, .commentary)? = sent.first else { return XCTFail("\(sent)") }
         XCTAssertTrue(sentText.hasPrefix(GPTLiveDelegationBridge.sentPrefix), sentText)
         XCTAssertTrue(sentText.contains("job 1"), sentText)
 
@@ -5743,7 +5783,7 @@ extension VoiceConversationControllerTests {
         let sent = await bridge.deliver(yes)
         XCTAssertEqual(fake.created, 1)
         XCTAssertTrue(fake.submissions.first?.1.hasSuffix("book a table for Sam") == true, fake.submissions.first?.1 ?? "")
-        guard case .delegationReply("del_1", let sentText, .speakable)? = sent.first, sentText.hasPrefix(GPTLiveDelegationBridge.sentPrefix) else {
+        guard case .delegationReply("del_1", let sentText, .commentary)? = sent.first, sentText.hasPrefix(GPTLiveDelegationBridge.sentPrefix) else {
             return XCTFail("\(sent)")
         }
         // GPT-Live delegating on the same yes afterwards sends nothing more.

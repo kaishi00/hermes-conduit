@@ -1182,11 +1182,11 @@ final class DashboardTicketBridge: NSObject {
                 return ticket
             } catch DashboardTicketBridgeError.signInRequired where attempt < 2 {
                 reload()
-                try await Task.sleep(for: .milliseconds(350))
+                try await Task.sleep(for: Self.recoveryWait)
             } catch DashboardTicketBridgeError.notReady where attempt < 2 {
                 // A silently hung load is eventually failed by the system
                 // request timeout and becomes reloadable.
-                try await Task.sleep(for: .milliseconds(350))
+                try await Task.sleep(for: Self.recoveryWait)
             } catch where attempt < 2 && !isInvalidated
                 && !(error is DashboardTicketBridgeError) && !(error is CancellationError) {
                 // The page's load failed under the request, which hears
@@ -1194,7 +1194,7 @@ final class DashboardTicketBridge: NSObject {
                 // process that took 33 s to launch failed it on a stalled
                 // runner, Nightly 2026-11-20). The page is reloadable, as
                 // after notReady: waitUntilReady reloads it.
-                try await Task.sleep(for: .milliseconds(350))
+                try await Task.sleep(for: Self.recoveryWait)
             }
         }
         // Unreachable in practice: on the final attempt neither catch
@@ -1340,7 +1340,7 @@ final class DashboardTicketBridge: NSObject {
         }
         // The ticket mint's recoveries wait the same length: a moment for
         // the path to come back before asking again.
-        try await Task.sleep(for: .milliseconds(350))
+        try await Task.sleep(for: Self.recoveryWait)
         do {
             return try await once(true)
         } catch let dropped as DashboardDroppedTransport {
@@ -1352,8 +1352,12 @@ final class DashboardTicketBridge: NSObject {
     /// connection and interface gone. The caller's time budget (`timedOut`)
     /// is not transport trouble and stays out.
     static let droppedTransportCodes: Set<URLError.Code> = [
-        .cannotFindHost, .cannotConnectToHost, .networkConnectionLost, .notConnectedToInternet,
+        .cannotFindHost, .cannotConnectToHost, .networkConnectionLost, .notConnectedToInternet, .dnsLookupFailed,
     ]
+
+    /// How long the ticket mint's recoveries and a dropped read's retry wait
+    /// for the path to come back before asking again.
+    static let recoveryWait: Duration = .milliseconds(350)
 
     /// Whether the page's status-0 failure means its fetch died in transport:
     /// WebKit's fixed sentence ("TypeError: Load failed"), which no locale
