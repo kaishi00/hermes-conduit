@@ -450,13 +450,15 @@ enum DashboardBackgroundSession {
         }
         return followed
     }
+}
 
-    /// A URLSession death's words for a status-0 answer: the localized
-    /// sentence, and beside it the error code spelled out. The sentence
-    /// alone is not a signal — a host without Foundation's friendly strings
-    /// (a test runner, a device whose language renames them) shows only the
-    /// generic form, which carries the number and nothing else. The number
-    /// is what survives every context, and the retry reads it (#4845).
+/// A URLSession death's words for a status-0 answer: the localized
+/// sentence, and beside it the error code spelled out. The sentence
+/// alone is not a signal — a host without Foundation's friendly strings
+/// (a test runner, a device whose language renames them) shows only the
+/// generic form, which carries the number and nothing else. The number
+/// is what survives every context, and the retry reads it (#4845).
+extension DashboardTicketBridge {
     static func droppedConnectionWords(_ error: URLError) -> String {
         "\(error.localizedDescription) (NSURLErrorDomain error \(error.code.rawValue))"
     }
