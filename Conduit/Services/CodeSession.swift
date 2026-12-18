@@ -147,8 +147,13 @@ final class CodeSession: ObservableObject {
                 self.ending = false
                 guard self.visible else { return }
                 self.actionError = .end
-                // A rotation while ending sent no frame.
-                if let size = self.size { self.resize(columns: size.columns, rows: size.rows) }
+                if self.socket == nil {
+                    // Leaving Code while ending closed the viewer: reattach (never resend the DELETE).
+                    self.resume()
+                } else if let size = self.size {
+                    // A rotation while ending sent no frame.
+                    self.resize(columns: size.columns, rows: size.rows)
+                }
             }
         }
     }

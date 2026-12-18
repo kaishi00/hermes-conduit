@@ -523,6 +523,25 @@ final class CodeTerminalTests: XCTestCase {
     }
 
     @MainActor
+    func testRefusedEndAfterLeavingCodeReattaches() async {
+        let host = ScratchHost()
+        let model = await attached(host)
+        host.holdEnd = true
+        model.end(row.id)
+        await settle { host.endReply != nil }
+        model.activate(false)
+        model.activate(true)
+        XCTAssertEqual(host.sockets.count, 1)
+        host.endReply?.resume(throwing: CodeFailure.unavailable)
+        await settle { model.acceptsInput }
+        XCTAssertEqual(model.actionError, .end)
+        XCTAssertEqual(host.sockets.count, 2)
+        XCTAssertEqual(host.offsets, [0, 2])
+        XCTAssertEqual(host.ended, [row.id])
+        model.activate(false)
+    }
+
+    @MainActor
     func testDetachDuringRenameIgnoresLateReplyEvenAfterReselectingSameID() async {
         let host = ScratchHost()
         let model = await attached(host)
