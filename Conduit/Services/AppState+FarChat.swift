@@ -480,21 +480,35 @@ extension AppState {
     /// new bot on screen does (`openNewBotChat`) when it can reach a model.
     func openNewFarBotChat(named name: String, in dashboardID: UUID, introduces: Bool) {
         guard let runtime = farBotChatRuntime(in: dashboardID),
-              let bot = runtime.botRoster.first(where: { $0.name.caseInsensitiveCompare(name) == .orderedSame }) else { return }
-        beginOpeningBotChat(bot.name, label: bot.displayLabel)
-        guard let open = openFarBotChatInPlace(of: bot, in: dashboardID) else {
-            endOpeningBotChat(bot.name)
+              let bot = runtime.botRoster.first(where: { $0.name.caseInsensitiveCompare(name) == .orderedSame }) else {
+            // Made, but its dashboard's roster doesn't list it here (the
+            // kept connection dropped, or the read after the write failed):
+            // Bots Home says so rather than staying silent.
+            botsListNotice = AppLocalization.string("Could not open \(name)'s Bot Chat.")
             return
         }
+        beginOpeningBotChat(bot.name, label: bot.displayLabel)
+        ensureKeptPluginReport(for: dashboardID)
+        widgetLaunchCoordinator.supersede()
         let writes = errorMessageWrites
         Task { @MainActor [weak self] in
-            let opened = await open.value
             guard let self else { return }
+            let outcome = await self.actAcrossAwaits(onRuntime: runtime) { await self.openBotChatOutcome(for: bot) }
+            let pushed = self.botChatMarks[bot.name]?.pushed ?? false
             // The open's done, landed or not: the list's hold on it ends.
             self.endOpeningBotChat(bot.name)
-            if !opened {
-                // The bot is made; Bots Home says why its chat didn't open,
-                // as a far portrait's tap does (`openCombinedBotInPlace`).
+            switch outcome {
+            case .opened:
+                break
+            case .superseded:
+                // Back or another chat took over: nothing to say.
+                return
+            case .failed:
+                // The bot is made; Bots Home comes back and says why its
+                // chat didn't open, as a far portrait's tap does
+                // (`openCombinedBotInPlace`).
+                // The list it was opened from comes back, as `openBotChatFromList`'s does.
+                if pushed || self.showSidebar { self.showSidebar = true }
                 if let error = self.errorMessage, self.errorMessageWrites != writes {
                     self.botsListNotice = error
                     self.errorMessage = nil
