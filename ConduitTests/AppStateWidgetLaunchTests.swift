@@ -360,6 +360,118 @@ final class AppStateWidgetLaunchTests: XCTestCase {
         XCTAssertFalse(appState.opensAtPushedReply("runtime-1", row: nil))
     }
 
+    /// A tapped notification's chat shows as the tap comes in, over the
+    /// chat that was open and with the list out of the way, before the
+    /// route can reach Hermes; once the tap is done with and that chat
+    /// didn't open, the chat under it shows again.
+    func testATappedNotificationShowsItsChatAtOnce() throws {
+        let suite = "AppStateWidgetLaunchTests.notification-chat-early.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let current = dashboard("Current", id: "00000000-0000-0000-0000-0000000000c1")
+        let appState = makeAppState(defaults: defaults, active: current, dashboards: [current])
+        var tapped = session("runtime-b")
+        tapped.storedSessionId = "stored-b"
+        tapped.title = "Trip plans"
+        appState.sessions = [session("chat-a"), tapped]
+        appState.activeSessionId = "chat-a"
+        appState.showSidebar = true
+        let target = ConduitNotificationTarget(profile: "default", sessionId: "runtime-b", durableSessionID: "stored-b",
+                                               dashboardID: current.id, type: "response.ready")
+
+        appState.showNotificationChatWhileItOpens(target)
+        let picked = try XCTUnwrap(appState.offlineChatPresentation?.picked, "its chat shows at once")
+        XCTAssertEqual(picked.title, "Trip plans")
+        XCTAssertEqual(picked.durableSessionID, "stored-b")
+        XCTAssertTrue(picked.sessionIDs.isSuperset(of: ["runtime-b", "stored-b"]))
+        XCTAssertFalse(appState.showSidebar, "the chat screen comes up over the list")
+        XCTAssertEqual(appState.composerChatOnScreen, .savedCopy(picked.sessionIDs), "words typed meanwhile go to the tapped chat")
+
+        // Chat A still answering under it: its rows keep coming, and the
+        // tapped chat's copy stays up.
+        appState.messages = [ChatMessage(id: "a-1", role: .assistant, content: "Still on A", timestamp: "1")]
+        XCTAssertEqual(appState.offlineChatPresentation?.picked, picked, "A's rows don't take B's copy down")
+
+        // The route's attempt notes the chat on its way: chat A is the live
+        // one still, but what's drawn is the tapped chat's copy, so nothing
+        // hides it under the opening status.
+        let attempt = appState.beginNotificationOpenAttempt(for: target)
+        XCTAssertTrue(appState.chatScreenAwaitsAnotherChat)
+        XCTAssertTrue(appState.chatOnItsWayShowsItsCopy)
+        XCTAssertFalse(appState.chatScreenHoldsSends, "words sent now wait for the tapped chat")
+        appState.endNotificationOpenAttempt(id: attempt.id, transitionGeneration: attempt.transition)
+
+        // The same tap again (a retry) leaves it as it is; the tap done with,
+        // its chat not opened, takes it down.
+        appState.showNotificationChatWhileItOpens(target)
+        XCTAssertEqual(appState.offlineChatPresentation?.picked, picked)
+        appState.releaseNotificationChatShownEarly(keeping: target)
+        XCTAssertEqual(appState.offlineChatPresentation?.picked, picked, "still the tap waiting")
+        appState.releaseNotificationChatShownEarly(keeping: nil)
+        XCTAssertNil(appState.offlineChatPresentation, "chat A shows again")
+        XCTAssertNil(appState.notificationChatShownEarly)
+
+        // Opened: the open takes the copy down itself, once the rows land.
+        appState.showNotificationChatWhileItOpens(target)
+        appState.activeSessionId = "runtime-b"
+        appState.releaseNotificationChatShownEarly(keeping: nil)
+        XCTAssertNotNil(appState.offlineChatPresentation, "the open's to take down")
+    }
+
+    /// Back from a tapped notification's chat shown early, its route not
+    /// done yet: the tap ends there, and the chat under it shows again.
+    func testBackFromATappedNotificationsChatShownEarlyEndsTheTap() throws {
+        let suite = "AppStateWidgetLaunchTests.notification-chat-early-back.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let current = dashboard("Current", id: "00000000-0000-0000-0000-0000000000c4")
+        let appState = makeAppState(defaults: defaults, active: current, dashboards: [current])
+        var tapped = session("runtime-b")
+        tapped.storedSessionId = "stored-b"
+        appState.sessions = [session("chat-a"), tapped]
+        appState.activeSessionId = "chat-a"
+        let target = ConduitNotificationTarget(profile: "default", sessionId: "runtime-b", durableSessionID: "stored-b",
+                                               dashboardID: current.id, type: "response.ready")
+        appState.showNotificationChatWhileItOpens(target)
+        XCTAssertNotNil(appState.offlineChatPresentation?.picked)
+        appState.standDownNotificationChatShownEarly()
+        XCTAssertNil(appState.notificationChatShownEarly)
+        XCTAssertNil(appState.offlineChatPresentation, "chat A shows again")
+        // Nothing shown early: Back leaves things as they are.
+        appState.standDownNotificationChatShownEarly()
+        XCTAssertNil(appState.offlineChatPresentation)
+    }
+
+    /// Only a push for this dashboard and profile whose chat the list shows
+    /// as one ordinary chat shows early: the rest go the route's way alone.
+    func testOnlyAnOrdinaryListedChatOfThisProfileShowsEarly() throws {
+        let suite = "AppStateWidgetLaunchTests.notification-chat-early-not.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let current = dashboard("Current", id: "00000000-0000-0000-0000-0000000000c2")
+        let other = dashboard("Other", id: "00000000-0000-0000-0000-0000000000c3")
+        let appState = makeAppState(defaults: defaults, active: current, dashboards: [current, other])
+        var botChat = session("bot-chat")
+        botChat.title = BotMode.canonicalChatTitle
+        appState.sessions = [session("chat-a"), session("chat-b"), botChat, session("chat-c", profile: "analyst")]
+        appState.activeSessionId = "chat-a"
+        let cases: [(String, ConduitNotificationTarget)] = [
+            ("another dashboard's", ConduitNotificationTarget(profile: "default", sessionId: "chat-b", dashboardID: other.id, type: "response.ready")),
+            ("another profile's", ConduitNotificationTarget(profile: "analyst", sessionId: "chat-c", dashboardID: current.id, type: "response.ready")),
+            ("a Bot Chat", ConduitNotificationTarget(profile: "default", sessionId: "bot-chat", dashboardID: current.id, type: "response.ready")),
+            ("a chat the list doesn't show", ConduitNotificationTarget(profile: "default", sessionId: "chat-z", dashboardID: current.id, type: "response.ready")),
+            ("a reused runtime id listing another chat", ConduitNotificationTarget(profile: "default", sessionId: "chat-b", durableSessionID: "stored-z", dashboardID: current.id, type: "response.ready")),
+            ("a runtime id alone, not the row's stored id", ConduitNotificationTarget(profile: "default", sessionId: "chat-b", dashboardID: current.id, type: "response.ready")),
+            ("a room's", ConduitNotificationTarget(profile: "default", sessionId: "chat-b", dashboardID: current.id, type: "response.ready", roomID: "room-1")),
+            ("the open chat", ConduitNotificationTarget(profile: "default", sessionId: "chat-a", dashboardID: current.id, type: "response.ready"))
+        ]
+        for (what, target) in cases {
+            appState.showNotificationChatWhileItOpens(target)
+            XCTAssertNil(appState.offlineChatPresentation, what)
+            XCTAssertNil(appState.notificationChatShownEarly, what)
+        }
+    }
+
     func testWidgetResumeDoesNotAdoptResponseAfterLeaseRevocation() async throws {
         let suite = "AppStateWidgetLaunchTests.resume-suspension.\(UUID().uuidString)"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))

@@ -1455,7 +1455,7 @@ private struct SettingsHome: View {
                 title: AppLocalization.string("Connection"),
                 detail: v2ConnectionDetail,
                 identifier: "settings.gateway",
-                statusDot: appState.isConnected ? Color.green : (appState.isRecoveringConnection ? Color.orange : Color.red)
+                statusDot: appState.isConnected ? Color.green : (appState.showsRecoveringConnection ? Color.orange : Color.red)
             ),
             SettingsHomeRow(.open(.savedDashboards), icon: "server.rack", title: AppLocalization.string("Saved Dashboards"), detail: savedDashboardsDetail, identifier: "settings.saved-dashboards"),
             SettingsHomeRow(.connectionSetup, icon: "checkmark.circle", title: AppLocalization.string("Connection Setup"), detail: AppLocalization.string("Test, troubleshoot, or change your connection", table: .settings), identifier: "settings.connection-setup"),
@@ -1498,7 +1498,7 @@ private struct SettingsHome: View {
     private var v2ConnectionDetail: String {
         let state = appState.isConnected
             ? AppLocalization.string("Connected")
-            : (appState.isRecoveringConnection ? AppLocalization.string("Connecting…") : AppLocalization.string("Not connected"))
+            : (appState.showsRecoveringConnection ? AppLocalization.string("Connecting…") : AppLocalization.string("Not connected"))
         guard let server = snapshot.server, !server.isEmpty else { return state }
         let host = URL(string: server)?.host ?? server
         return "\(state) · \(host)"
@@ -3892,10 +3892,10 @@ private struct GatewaySettingsDetail: View {
     }
     private var statusText: String {
         if appState.isConnected { return AppLocalization.string("Connected") }
-        return appState.isRecoveringConnection ? AppLocalization.string("Connecting…") : AppLocalization.string("Disconnected")
+        return appState.showsRecoveringConnection ? AppLocalization.string("Connecting…") : AppLocalization.string("Disconnected")
     }
     private var statusColor: Color {
-        appState.isConnected ? .green : (appState.isRecoveringConnection ? .orange : .red)
+        appState.isConnected ? .green : (appState.showsRecoveringConnection ? .orange : .red)
     }
     var body: some View {
         SettingsDetailContainer {

@@ -547,8 +547,10 @@ struct ChatView: View {
         )
         // Another chat on its way (a link, a push, a bot's Bot Chat) hasn't
         // replaced the one on screen yet: its rows stay hidden, in place, so
-        // an open that stands down shows them again where they were.
-        let awaitsAnotherChat = appState.chatScreenAwaitsAnotherChat
+        // an open that stands down shows them again where they were. Unless
+        // the coming chat's copy is what's drawn (a tapped notification's,
+        // put up as the tap came in): the chat left isn't on screen then.
+        let awaitsAnotherChat = appState.chatScreenAwaitsAnotherChat && !appState.chatOnItsWayShowsItsCopy
         VStack(spacing: 0) {
             // Message list
             sessionObservers(
