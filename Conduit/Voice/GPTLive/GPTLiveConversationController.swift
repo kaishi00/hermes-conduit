@@ -179,7 +179,7 @@ final class GPTLiveConversationController: ObservableObject {
     /// then the call's language, last of all. Kept under
     /// `maxBriefingCharacters`: what Hermes remembers is cut first, then the
     /// persona, so the rules always go out whole.
-    static func briefing(memory: GeminiLiveMemoryContext? = nil, personality: String? = nil, answerLength: LiveVoiceAnswerLength = .standard, onWatch: Bool = false, watchChats: Bool = false, language: String? = LiveVoiceLanguage.current, followedBy tail: String = "") -> String {
+    static func briefing(memory: GeminiLiveMemoryContext? = nil, personality: String? = nil, answerLength: LiveVoiceAnswerLength = .standard, onWatch: Bool = false, watchChats: Bool = false, language: String? = LiveVoiceLanguage.current, vocabulary: String = DictationVocabulary.liveCallNote(), followedBy tail: String = "") -> String {
         let rules = briefingRules(answerLength: answerLength, onWatch: onWatch, watchChats: watchChats)
         // Escaped before counting, so the count is what goes out.
         var persona = (personality ?? "").replacingOccurrences(of: "</hermes_persona>", with: "</ hermes_persona>", options: .caseInsensitive)
@@ -188,7 +188,8 @@ final class GPTLiveConversationController: ObservableObject {
             // The language last, after the persona, the memory and the
             // call's own blocks, which may be in another one: a rule stated
             // only before them loses (issue 1868).
-            rules + personaBlock(persona) + memoryBlock(memoryText) + tail + LiveVoiceLanguage.rule(language: language)
+            // The user's own words (issue 4858) go whole, with the rules.
+            rules + personaBlock(persona) + memoryBlock(memoryText) + tail + vocabulary + LiveVoiceLanguage.rule(language: language)
         }
         var text = assembled()
         var excess = text.unicodeScalars.count - maxBriefingCharacters
@@ -2717,13 +2718,18 @@ final class GPTLiveConversationController: ObservableObject {
         if let openID, let index = transcript.firstIndex(where: { $0.id == openID }) {
             // GPT-Live's fragments carry their own spaces, and may split a
             // word: joined as they come (Gemini's space repair would add
-            // spaces inside words).
-            transcript[index].text += text
+            // spaces inside words). The user's line gets their dictation
+            // corrections as each phrase completes (issue 4858).
+            let joined = transcript[index].text + text
+            transcript[index].text = speaker == .user ? DictationCorrections.apply(joined, corrections: userCorrections) : joined
             return
         }
         let trimmed = text.trimmingCharacters(in: .whitespaces)
         guard !trimmed.isEmpty else { return }
-        let entry = VoiceConversationTranscriptEntry(speaker: speaker, text: trimmed)
+        let entry = VoiceConversationTranscriptEntry(
+            speaker: speaker,
+            text: speaker == .user ? DictationCorrections.apply(trimmed, corrections: userCorrections) : trimmed
+        )
         transcript.append(entry)
         if speaker == .user {
             numberUserEntry(entry.id)
@@ -2740,8 +2746,12 @@ final class GPTLiveConversationController: ObservableObject {
     /// `turn.done` carries the whole turn: it becomes the turn's first entry
     /// and replaces the fragments streamed into any later ones (or adds the
     /// turn when none arrived). Returns its text.
+    /// The person's dictation corrections, read once per call.
+    private lazy var userCorrections = DictationCorrections.load()
+
     private func finishTurn(_ entries: [UUID], speaker: VoiceConversationTranscriptEntry.Speaker, text: String) -> String? {
-        let final = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        let final = speaker == .user ? DictationCorrections.apply(trimmed, corrections: userCorrections) : trimmed
         guard let first = entries.first, let index = transcript.firstIndex(where: { $0.id == first }) else {
             guard !final.isEmpty else { return nil }
             let entry = VoiceConversationTranscriptEntry(speaker: speaker, text: final)

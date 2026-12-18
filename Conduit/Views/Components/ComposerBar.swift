@@ -148,6 +148,15 @@ struct ComposerBar: View {
     /// The draft as dictation last wrote it, so the full editor, which
     /// reports every change the same way, can tell it from typing.
     @State private var dictatedDraft: String?
+    /// Every word dictation wrote into this draft (its dictations, one
+    /// after another), read against the sent message for corrections the
+    /// person made (issue 4858).
+    @State private var dictatedWords: String?
+    /// What `dictatedWords` held when this dictation began.
+    @State private var dictatedWordsBefore: String?
+    /// Corrections the last sent message made to its dictation, offered to
+    /// remember; nothing is kept without the person's yes.
+    @State private var correctionOffer: [DictationCorrection] = []
     /// The full-screen editor for long drafts (#335).
     @State private var isShowingFullEditor = false
     /// A send or Stop from the full editor kept focus: the field takes it
@@ -939,6 +948,10 @@ struct ComposerBar: View {
                 pasteErrorNotice(composerErrorMessage)
             }
 
+            if !correctionOffer.isEmpty {
+                DictationCorrectionOfferNotice(offer: $correctionOffer)
+            }
+
             if let replyReference {
                 quoteChips(replyReference)
                     .padding(.horizontal, 10)
@@ -1263,7 +1276,7 @@ struct ComposerBar: View {
         let turnControl = Self.turnControlExpandsComposer(action: action, restsWhenIdle: restsWhenIdle)
         let hasNotice = showsStateNotice || chat.composerNotice != nil || chat.isCompressingActiveSession
             || updates.inputs.isCheckingSend
-            || shownTakeover != nil || composerErrorMessage != nil
+            || shownTakeover != nil || composerErrorMessage != nil || !correctionOffer.isEmpty
             || !dictationClips.offered(for: dictationClipIdentity, delivering: chat.dictationClipsOnTheirWay).isEmpty
         let pickerUp = showAttachmentMenu || showDocumentPicker || showCamera
         let sheetUp = appState.showModelPicker || appState.showContextSheet || appState.showAgentsSheet
@@ -2213,6 +2226,10 @@ struct ComposerBar: View {
         let wasTyping = isFocused || fromFullEditor
         isShowingFullEditor = false
         let submittedText = text
+        // Words typed over the dictation's: offered to remember (issue 4858).
+        correctionOffer = dictatedWords.map { DictationCorrectionLearner.candidates(dictated: $0, sent: submittedText) } ?? []
+        dictatedWords = nil
+        dictatedWordsBefore = nil
         let submittedAttachments = attachments
         // A slash command leaves the reply attached for the next message.
         let submittedReply = ComposerReplyReference.appliesToDraft(
@@ -2648,6 +2665,8 @@ struct ComposerBar: View {
         guard let token = dictation.reserveStart() else { return }
         dictationPrefix = text
         dictatedDraft = nil
+        // A draft emptied since the last dictation starts over.
+        dictatedWordsBefore = text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : dictatedWords
         Haptics.medium()
         dictation.onTranscript = { transcript in
             // Typed or replaced since dictation last wrote it: the sheet
@@ -2669,6 +2688,7 @@ struct ComposerBar: View {
             }
             let draft = ComposerDictation.draft(before: prefix, dictated: transcript)
             dictatedDraft = draft
+            dictatedWords = [dictatedWordsBefore, transcript].compactMap { $0 }.joined(separator: " ")
             // The cursor follows the words, so the next dictation or typing
             // carries on after them.
             replaceComposerText(draft, cursorAtEnd: true)

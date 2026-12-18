@@ -188,7 +188,8 @@ extension AppState {
             .defaults("app.live_activities", LiveTurnActivities.enabledDefaultsKey, .bool, in: defaults),
             .defaults("dictation.engine", DictationEngine.preferenceKey, .string, in: defaults),
             .defaults("voice_message.engine", VoiceMessageEngine.preferenceKey, .string, in: defaults),
-            .defaults("dictation.custom_words", DictationCustomWords.preferenceKey, .strings, in: defaults),
+            // Custom words and corrections are kept by the plugin itself, one
+            // list per Hermes (DictationVocabularyStore, issue 4858).
             .defaults("voice.read_aloud_speed", ReadAloudSpeed.preferenceKey, .double, in: defaults),
             .defaults("voice.read_replies_aloud", ReadRepliesAloud.preferenceKey, .bool, in: defaults),
             .defaults("voice.keep_screen_awake", VoiceScreenAwake.preferenceKey, .bool, in: defaults),

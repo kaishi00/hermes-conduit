@@ -1,0 +1,448 @@
+//
+//  DictationVocabulary.swift
+//  Conduit
+//
+//  The person's dictation words (DictationCustomWords) and corrections:
+//  what speech to text heard and what they meant, learned from their own
+//  edits of a dictation or typed in Settings (issue 4858). One list per
+//  Hermes, kept by the plugin (`/dictation/vocabulary`, plugin 0.298+, notifier#1708) so
+//  the iPhone, the iPad and Conduit for desktop share it and Hermes' own
+//  speech to text reads it too; this device keeps a copy for dictating
+//  without a connection, and the whole list on a Hermes without the route.
+//
+//  Every engine is told the words and each correction's written form as
+//  hints; the corrections then fix what comes back, after any engine, and
+//  every live call is told both.
+//
+
+import Foundation
+import OSLog
+
+private let vocabularyLog = Logger(subsystem: "com.milim.relay", category: "DictationVocabulary")
+
+/// What speech to text heard, and how the person writes it.
+struct DictationCorrection: Codable, Hashable, Identifiable {
+    var heard: String
+    var written: String
+
+    var id: String { heard.lowercased() }
+}
+
+enum DictationCorrections {
+    static let preferenceKey = "conduit.dictation.corrections"
+    static let maximumCount = 100
+
+    static func load(defaults: UserDefaults = .standard) -> [DictationCorrection] {
+        guard let data = defaults.data(forKey: preferenceKey),
+              let pairs = try? JSONDecoder().decode([DictationCorrection].self, from: data) else { return [] }
+        return canonicalized(pairs)
+    }
+
+    static func save(_ pairs: [DictationCorrection], defaults: UserDefaults = .standard) {
+        let pairs = canonicalized(pairs)
+        if pairs.isEmpty {
+            defaults.removeObject(forKey: preferenceKey)
+        } else if let data = try? JSONEncoder().encode(pairs) {
+            defaults.set(data, forKey: preferenceKey)
+        }
+    }
+
+    /// One pair as it is kept, or nil for one that changes nothing.
+    static func canonicalized(_ pair: DictationCorrection) -> DictationCorrection? {
+        let heard = DictationCustomWords.canonicalized(pair.heard)
+        let written = DictationCustomWords.canonicalized(pair.written)
+        guard !heard.isEmpty, !written.isEmpty, heard != written else { return nil }
+        return DictationCorrection(heard: heard, written: written)
+    }
+
+    /// Pairs in order; a later one for the same heard words (ignoring
+    /// case) replaces the earlier, and the newest are kept past the limit,
+    /// as the plugin keeps them.
+    static func canonicalized(_ pairs: [DictationCorrection]) -> [DictationCorrection] {
+        var result: [DictationCorrection] = []
+        for pair in pairs {
+            guard let pair = canonicalized(pair) else { continue }
+            result.removeAll { $0.id == pair.id }
+            result.append(pair)
+        }
+        return Array(result.suffix(maximumCount))
+    }
+
+    /// `text` with every correction made: the heard words found whole
+    /// (ignoring case), the longest first, each part of the text changed
+    /// at most once. Words in scripts written without spaces (Chinese,
+    /// Japanese) match anywhere; others only as whole words, so "con"
+    /// never changes inside "content".
+    static func apply(_ text: String, corrections: [DictationCorrection] = load()) -> String {
+        guard !text.isEmpty, !corrections.isEmpty else { return text }
+        var matches: [(range: Range<String.Index>, written: String)] = []
+        for pair in corrections.sorted(by: { $0.heard.count > $1.heard.count }) {
+            var searchStart = text.startIndex
+            while searchStart < text.endIndex,
+                  let found = text.range(of: pair.heard, options: [.caseInsensitive], range: searchStart..<text.endIndex) {
+                searchStart = found.upperBound
+                guard isWhole(found, in: text),
+                      !matches.contains(where: { $0.range.overlaps(found) }),
+                      text[found] != pair.written else { continue }
+                matches.append((found, pair.written))
+            }
+        }
+        guard !matches.isEmpty else { return text }
+        var result = ""
+        var cursor = text.startIndex
+        for match in matches.sorted(by: { $0.range.lowerBound < $1.range.lowerBound }) {
+            result += text[cursor..<match.range.lowerBound]
+            result += match.written
+            cursor = match.range.upperBound
+        }
+        result += text[cursor...]
+        return result
+    }
+
+    private static func isWhole(_ range: Range<String.Index>, in text: String) -> Bool {
+        if range.lowerBound > text.startIndex,
+           let first = text[range].first, DictationWordChars.isSpaced(first),
+           DictationWordChars.isSpaced(text[text.index(before: range.lowerBound)]) {
+            return false
+        }
+        if range.upperBound < text.endIndex,
+           let last = text[range].last, DictationWordChars.isSpaced(last),
+           DictationWordChars.isSpaced(text[range.upperBound]) {
+            return false
+        }
+        return true
+    }
+}
+
+/// Characters of words written with spaces between them (Latin, Cyrillic,
+/// digits...), as opposed to Chinese, Japanese and Thai, whose characters
+/// each stand alone.
+enum DictationWordChars {
+    static func isWord(_ character: Character) -> Bool {
+        character.isLetter || character.isNumber
+    }
+
+    static func isSpaced(_ character: Character) -> Bool {
+        isWord(character) && !isUnspaced(character)
+    }
+
+    static func isUnspaced(_ character: Character) -> Bool {
+        guard let scalar = character.unicodeScalars.first?.value else { return false }
+        switch scalar {
+        case 0x0E00...0x0EFF,   // Thai, Lao
+             0x1000...0x109F,   // Myanmar
+             0x1780...0x17FF,   // Khmer
+             0x3040...0x30FF,   // Hiragana, Katakana
+             0x3400...0x4DBF,   // CJK Extension A
+             0x4E00...0x9FFF,   // CJK Unified Ideographs
+             0xF900...0xFAFF,   // CJK Compatibility Ideographs
+             0x20000...0x3FFFF: // CJK Extensions B and later
+            return true
+        default:
+            return false
+        }
+    }
+}
+
+enum DictationVocabulary {
+    static let capability = "dictation-vocabulary"
+    static let path = "/api/plugins/conduit_push/dictation/vocabulary"
+    static let learnPath = "/api/plugins/conduit_push/dictation/corrections"
+
+    /// What every engine is told to expect: the words, then each
+    /// correction's written form, at most `DictationCustomWords.maximumCount`.
+    static func hints(
+        words: [String] = DictationCustomWords.load(),
+        corrections: [DictationCorrection] = DictationCorrections.load()
+    ) -> [String] {
+        DictationCustomWords.canonicalized(words + corrections.map(\.written))
+    }
+
+    /// The live calls' note: the user's own names and terms, and what a
+    /// transcript of them often gets wrong. Written for the model, so not
+    /// localized; "" without any.
+    static func liveCallNote(
+        words: [String] = DictationCustomWords.load(),
+        corrections: [DictationCorrection] = DictationCorrections.load(),
+        limit: Int = 1_200
+    ) -> String {
+        let listed = hints(words: words, corrections: corrections)
+        guard !listed.isEmpty else { return "" }
+        var note = "\nThe user's own words: names and terms they use, written the way they write them. When you hear something close to one, it's that one: say it that way and write it that way in anything you pass on (a job, a request, a card): "
+        note += listed.map { "\"\($0)\"" }.joined(separator: ", ") + "."
+        if !corrections.isEmpty {
+            note += " What speech to text often gets wrong in their voice, as heard and as meant: "
+            note += corrections.map { "\"\($0.heard)\" means \"\($0.written)\"" }.joined(separator: "; ") + "."
+        }
+        guard note.count > limit else { return note }
+        return String(note.prefix(limit - 1)) + "…"
+    }
+
+    /// The host's lists from its answer, or nil for an answer without them.
+    static func parse(_ response: [String: Any]) -> (words: [String], corrections: [DictationCorrection])? {
+        guard let vocabulary = response["vocabulary"] as? [String: Any] else { return nil }
+        let words = (vocabulary["words"] as? [Any] ?? []).compactMap { $0 as? String }
+        let corrections = (vocabulary["corrections"] as? [Any] ?? []).compactMap { item -> DictationCorrection? in
+            guard let pair = item as? [String: Any], let heard = pair["heard"] as? String,
+                  let written = pair["written"] as? String else { return nil }
+            return DictationCorrection(heard: heard, written: written)
+        }
+        return (DictationCustomWords.canonicalized(words), DictationCorrections.canonicalized(corrections))
+    }
+
+    static func body(words: [String], corrections: [DictationCorrection]) -> [String: Any] {
+        ["words": words, "corrections": corrections.map { ["heard": $0.heard, "written": $0.written] }]
+    }
+
+    /// The device's lists with the host's: the host's first, then what
+    /// only this device had (its first spelling of a word kept, the host's
+    /// correction for the same heard words kept).
+    static func merged(
+        host: (words: [String], corrections: [DictationCorrection]),
+        device: (words: [String], corrections: [DictationCorrection])
+    ) -> (words: [String], corrections: [DictationCorrection]) {
+        let words = DictationCustomWords.canonicalized(host.words + device.words)
+        let hostHeard = Set(host.corrections.map(\.id))
+        let corrections = DictationCorrections.canonicalized(device.corrections.filter { !hostHeard.contains($0.id) } + host.corrections)
+        return (words, corrections)
+    }
+}
+
+/// A sent message that started as a dictation, read against what the
+/// dictation wrote: each short phrase the person typed over (a name, a
+/// product code) is a correction they may want remembered. Nothing is
+/// learned without their yes (issue 4858: learning comes only from the
+/// person's own corrections).
+enum DictationCorrectionLearner {
+    /// The longest phrase either side of a correction, in words (each
+    /// Chinese or Japanese character counts as one): enough for a product
+    /// code read out ("zed d one one one three a").
+    static let maximumWords = 6
+    /// More separate changes than this is rewriting, not correcting.
+    static let maximumCorrections = 3
+
+    struct Token {
+        var text: Substring
+        var range: Range<String.Index>
+    }
+
+    /// Words, each Chinese or Japanese character on its own; punctuation
+    /// and spaces left out, so a full stop added isn't a correction. A word
+    /// keeps the hyphens, dots and underscores inside it ("ZD-111-3A").
+    static func tokens(_ text: String) -> [Token] {
+        var tokens: [Token] = []
+        var index = text.startIndex
+        while index < text.endIndex {
+            let character = text[index]
+            if DictationWordChars.isUnspaced(character) {
+                let next = text.index(after: index)
+                tokens.append(Token(text: text[index..<next], range: index..<next))
+                index = next
+            } else if DictationWordChars.isWord(character) {
+                var end = text.index(after: index)
+                while end < text.endIndex {
+                    let candidate = text[end]
+                    if DictationWordChars.isSpaced(candidate) {
+                        end = text.index(after: end)
+                    } else if "-_.'’".contains(candidate),
+                              text.index(after: end) < text.endIndex,
+                              DictationWordChars.isSpaced(text[text.index(after: end)]) {
+                        end = text.index(after: end)
+                    } else {
+                        break
+                    }
+                }
+                tokens.append(Token(text: text[index..<end], range: index..<end))
+                index = end
+            } else {
+                index = text.index(after: index)
+            }
+        }
+        return tokens
+    }
+
+    /// The corrections `sent` makes to `dictated`, at most
+    /// `maximumCorrections`, none the person already keeps. Empty when the
+    /// message doesn't read as the dictation corrected: most of its words
+    /// gone, or rewritten in more places than a correction would be.
+    static func candidates(dictated: String, sent: String, known: [DictationCorrection] = DictationCorrections.load()) -> [DictationCorrection] {
+        let heard = tokens(dictated)
+        let typed = tokens(sent)
+        guard !heard.isEmpty, !typed.isEmpty, heard.count <= 400, typed.count <= 800 else { return [] }
+        // Longest common subsequence of the words, exact (case counts: "ZD" for "zt").
+        let n = heard.count, m = typed.count
+        var table = [[Int]](repeating: [Int](repeating: 0, count: m + 1), count: n + 1)
+        for i in stride(from: n - 1, through: 0, by: -1) {
+            for j in stride(from: m - 1, through: 0, by: -1) {
+                table[i][j] = heard[i].text == typed[j].text ? table[i + 1][j + 1] + 1 : max(table[i + 1][j], table[i][j + 1])
+            }
+        }
+        // Some of the dictation kept, unless it was a phrase short enough
+        // to be one correction: otherwise it's another message.
+        guard table[0][0] > 0 || n <= maximumWords else { return [] }
+        var hunks: [(heard: Range<Int>, typed: Range<Int>)] = []
+        var i = 0, j = 0, hunkI = 0, hunkJ = 0
+        func close() {
+            if i > hunkI || j > hunkJ { hunks.append((hunkI..<i, hunkJ..<j)) }
+        }
+        while i < n || j < m {
+            if i < n, j < m, heard[i].text == typed[j].text {
+                close()
+                i += 1; j += 1
+                hunkI = i; hunkJ = j
+            } else if j < m, i == n || table[i][j + 1] >= table[i + 1][j] {
+                j += 1
+            } else {
+                i += 1
+            }
+        }
+        close()
+        // Words added or removed alone (more typed after the dictation, a
+        // word dropped) aren't corrections; only words typed over are.
+        let replaced = hunks.filter { !$0.heard.isEmpty && !$0.typed.isEmpty }
+        guard replaced.count <= maximumCorrections, !replaced.isEmpty else { return [] }
+        var found: [DictationCorrection] = []
+        for hunk in replaced {
+            guard hunk.heard.count <= maximumWords, hunk.typed.count <= maximumWords else { return [] }
+            let heardText = String(dictated[heard[hunk.heard.lowerBound].range.lowerBound..<heard[hunk.heard.upperBound - 1].range.upperBound])
+            let typedText = String(sent[typed[hunk.typed.lowerBound].range.lowerBound..<typed[hunk.typed.upperBound - 1].range.upperBound])
+            guard let pair = DictationCorrections.canonicalized(DictationCorrection(heard: heardText, written: typedText)),
+                  pair.heard.count <= DictationCustomWords.maximumLength,
+                  pair.written.count <= DictationCustomWords.maximumLength,
+                  !known.contains(pair), !found.contains(where: { $0.id == pair.id }),
+                  !isCapitalizedOnly(pair) else { continue }
+            found.append(pair)
+        }
+        return found
+    }
+
+    /// "the" made "The" at the start of a sentence: learning it would
+    /// capitalize every "the".
+    static func isCapitalizedOnly(_ pair: DictationCorrection) -> Bool {
+        guard pair.heard.lowercased() == pair.written.lowercased() else { return false }
+        return pair.heard.dropFirst() == pair.written.dropFirst()
+    }
+}
+
+/// The person's list as this device has it, and the Hermes that keeps it.
+@MainActor
+final class DictationVocabularyStore: ObservableObject {
+    static let shared = DictationVocabularyStore()
+
+    @Published private(set) var words: [String]
+    @Published private(set) var corrections: [DictationCorrection]
+    /// The Hermes keeping the list: while there is one, a change goes there
+    /// too, and Settings says it's shared.
+    @Published private(set) var hostDashboardID: UUID?
+
+    /// Dashboards this device's list has gone to once: its words merge into
+    /// a Hermes' list the first time it keeps one, and again after a change
+    /// made here with no such Hermes connected, so nothing typed offline is lost.
+    static let mergedKey = "conduit.dictation.vocabularyMerged"
+
+    private let defaults: UserDefaults
+    private var bridge: DashboardTicketBridge?
+    private var profile = "default"
+    private var generation: UInt64 = 0
+
+    init(defaults: UserDefaults = .standard) {
+        self.defaults = defaults
+        words = DictationCustomWords.load(defaults: defaults)
+        corrections = DictationCorrections.load(defaults: defaults)
+    }
+
+    var isShared: Bool { hostDashboardID != nil }
+
+    /// Connected to a Hermes that keeps the list (or one that doesn't,
+    /// `bridge` nil): reads its list into this device's.
+    func connect(bridge: DashboardTicketBridge?, dashboardID: UUID?, profile: String) async {
+        generation &+= 1
+        let current = generation
+        guard let bridge, let dashboardID else {
+            self.bridge = nil
+            hostDashboardID = nil
+            return
+        }
+        self.bridge = bridge
+        self.profile = profile
+        do {
+            let answer = try await bridge.requestJSON(path: DashboardPath.withProfile(DictationVocabulary.path, profile: profile))
+            guard current == generation, let host = DictationVocabulary.parse(answer) else { return }
+            var kept = host
+            var merged = Set(defaults.stringArray(forKey: Self.mergedKey) ?? [])
+            if !merged.contains(dashboardID.uuidString) {
+                kept = DictationVocabulary.merged(host: host, device: (words, corrections))
+                if kept.words != host.words || kept.corrections != host.corrections {
+                    let saved = try await bridge.requestJSON(
+                        path: DashboardPath.withProfile(DictationVocabulary.path, profile: profile), method: "PUT",
+                        body: DictationVocabulary.body(words: kept.words, corrections: kept.corrections))
+                    guard current == generation else { return }
+                    kept = DictationVocabulary.parse(saved) ?? kept
+                }
+                merged.insert(dashboardID.uuidString)
+                defaults.set(Array(merged), forKey: Self.mergedKey)
+            }
+            keepLocally(kept.words, kept.corrections)
+            hostDashboardID = dashboardID
+        } catch {
+            vocabularyLog.notice("Dictation words not read: \(LogRedaction.describing(error), privacy: .public)")
+        }
+    }
+
+    /// Settings' lists, here at once and on the Hermes keeping them.
+    func save(words: [String], corrections: [DictationCorrection]) {
+        keepLocally(words, corrections)
+        guard let bridge, isShared else {
+            defaults.removeObject(forKey: Self.mergedKey)
+            return
+        }
+        let (words, corrections, profile) = (self.words, self.corrections, self.profile)
+        let current = generation
+        Task { @MainActor [weak self] in
+            do {
+                let saved = try await bridge.requestJSON(
+                    path: DashboardPath.withProfile(DictationVocabulary.path, profile: profile), method: "PUT",
+                    body: DictationVocabulary.body(words: words, corrections: corrections))
+                guard let self, current == self.generation, let host = DictationVocabulary.parse(saved) else { return }
+                self.keepLocally(host.words, host.corrections)
+            } catch {
+                vocabularyLog.notice("Dictation words not saved: \(LogRedaction.describing(error), privacy: .public)")
+                self?.defaults.removeObject(forKey: Self.mergedKey)
+            }
+        }
+    }
+
+    /// A correction the person said yes to. On the Hermes it's added to
+    /// whatever its list holds by then, so another device's change stays.
+    func learn(_ pair: DictationCorrection) {
+        guard let pair = DictationCorrections.canonicalized(pair) else { return }
+        keepLocally(words, corrections + [pair])
+        guard let bridge, isShared else {
+            defaults.removeObject(forKey: Self.mergedKey)
+            return
+        }
+        let profile = self.profile
+        let current = generation
+        Task { @MainActor [weak self] in
+            do {
+                let saved = try await bridge.requestJSON(
+                    path: DashboardPath.withProfile(DictationVocabulary.learnPath, profile: profile), method: "POST",
+                    body: ["heard": pair.heard, "written": pair.written])
+                guard let self, current == self.generation, let host = DictationVocabulary.parse(saved) else { return }
+                self.keepLocally(host.words, host.corrections)
+            } catch {
+                vocabularyLog.notice("Correction not saved: \(LogRedaction.describing(error), privacy: .public)")
+                self?.defaults.removeObject(forKey: Self.mergedKey)
+            }
+        }
+    }
+
+    private func keepLocally(_ words: [String], _ corrections: [DictationCorrection]) {
+        DictationCustomWords.save(words, defaults: defaults)
+        DictationCorrections.save(corrections, defaults: defaults)
+        let words = DictationCustomWords.load(defaults: defaults)
+        let corrections = DictationCorrections.load(defaults: defaults)
+        if words != self.words { self.words = words }
+        if corrections != self.corrections { self.corrections = corrections }
+    }
+}

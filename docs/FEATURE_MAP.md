@@ -9420,6 +9420,37 @@ Watch and CarPlay (not needed, no voice messages) · agent settings catalog
 
 **Checked:** 2026-11-10, at #2147.
 
+## Dictation words and corrections
+
+The person's own words (names, product codes, terms) and corrections (what
+speech to text heard, and what they meant), which every engine is told to
+expect and which fix what comes back, learned from their own edits only
+with their yes (issue 4858).
+
+**Siblings:** composer dictation, Apple, Apple's new model and Hermes engines (done: hints, then corrections on every update) · voice messages' transcripts (done) · Classic voice turns (done, corrected at transcribe) · Gemini Live, Qwen Live, Grok Live, Local Live (done: the vocabulary note in the instructions, the user's transcript lines corrected) · GPT-Live (done, same) · where a call runs: CarPlay, a call from Hermes, Watch calls (done, they run the phone's controllers) · chat surfaces: chats, project chats, Bot Chat, group rooms (done: Remember for dictation? in ComposerBar and GroupRoomComposer) · Settings > Voice > Dictation words, corrections and captions (done) · docs/VOICE_SETTINGS.md "Your words and corrections" (done) · synced preferences (moved: `dictation.custom_words` no longer syncs per profile; the Hermes keeps one list) · notifier: the list, its routes, the `dictation-vocabulary` capability and the pre_transcription hook and live transcription prompt (done, notifier PR, plugin 0.298+) · Conduit for desktop (done, desktop PR)
+
+**Desktop app:** gap: Settings > Voice words and corrections, corrections on every transcription and the live calls' note, Remember for dictation? in the composer (its desktop PR is in progress).
+
+**Code**
+- Lists, fix-ups, hints, learner, store: `Conduit/Voice/DictationVocabulary.swift` (DictationCorrections, DictationVocabulary, DictationCorrectionLearner, DictationVocabularyStore); the words: `Conduit/Voice/DictationEngine.swift` (DictationCustomWords)
+- Connecting: `Conduit/Services/AppState+DictationVocabulary.swift`
+- Engines: `Conduit/Voice/ComposerDictationService.swift` (makeRecognizer), `Conduit/Voice/DictationRecognizers.swift` (CorrectedDictationRecognizer), `Conduit/Voice/HermesVoiceGateway.swift` (transcribe), `Conduit/Voice/VoiceConversationController.swift` (transcribe), `Conduit/Voice/AppleOnDeviceSpeechTranscriber.swift`, `Conduit/Voice/LiveCallGap.swift`, `Conduit/Voice/VoiceMessageRecorder.swift`
+- Live calls: `Conduit/Voice/GeminiLive/GeminiLiveConversationController.swift` (instructions, appendTranscript), `Conduit/Voice/GPTLive/GPTLiveConversationController.swift` (briefing, appendTranscript, finishTurn)
+- Settings: `Conduit/Views/DictationSettingsSection.swift`; offer: `Conduit/Views/Components/DictationCorrectionOfferNotice.swift`, `Conduit/Views/Components/ComposerBar.swift`, `Conduit/Views/Components/GroupRoomComposer.swift`
+- Tests: `ConduitTests/DictationVocabularyTests.swift`, `ConduitTests/DictationEngineTests.swift`
+
+**Rulings**
+- One list per Hermes, kept in its root home for all its profiles and bots, not a synced preference: Hermes' own speech to text reads it whatever the Sync switch says. A device keeps a copy for dictating offline and merges what it had alone into a Hermes' list the first time it reaches one (2026-12-18, issue 4858, Eric picked reach plus learning).
+- Learning is only the person's own edits of a dictation, and only with their yes on "Remember for dictation?"; nothing is learned silently. Capitalizing a first word, words added or dropped alone, and rewrites (more than three changes, or a phrase over six words) aren't offered (2026-12-18, issue 4858).
+- Corrections match whole words ignoring case, the longest first; in scripts written without spaces they match anywhere (2026-12-18, issue 4858).
+- Hermes is told the words and each correction's written form after its own stt.prompt, newest kept within 600 characters; live calls get a model-facing English note before the language rule (2026-12-18, issue 4858).
+
+**Open gaps**
+- A live call's spoken answer can still say a word its way; only what it writes down is corrected.
+- What Hermes' gateways (Telegram, Discord) transcribe gets the hints, not the corrections.
+
+**Checked:** 2026-12-18, at #PRNUM.
+
 ## Voice message: hold, slide to lock, pause
 
 The composer's mic with Chat voice button set to Voice message (the chat's

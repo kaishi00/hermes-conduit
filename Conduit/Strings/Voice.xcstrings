@@ -55642,6 +55642,498 @@
           }
         }
       }
+    },
+    "Heard as" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gehört als"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Se oyó"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Entendu"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Terdengar"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sentito"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "認識された語"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "인식된 말"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Usłyszane"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ouvido como"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Распознано как"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Duyulan"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "听成"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "聽成"
+          }
+        }
+      }
+    },
+    "Meant" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gemeint"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Querías decir"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Voulu"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Maksudnya"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Intendevi"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正しい語"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "원래 뜻"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chodziło o"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Queria dizer"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Имелось в виду"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kastedilen"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "本意"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "本意"
+          }
+        }
+      }
+    },
+    "Names and terms dictation and calls should expect, written the way you want them: your company, people, products. Kept on your Hermes, so your other devices and Hermes' own speech to text use them too." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Namen und Begriffe, mit denen Diktat und Anrufe rechnen sollen, so geschrieben, wie du sie willst: deine Firma, Personen, Produkte. Auf deinem Hermes gespeichert, damit deine anderen Geräte und die Spracherkennung von Hermes sie auch nutzen."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nombres y términos que el dictado y las llamadas deben esperar, escritos como quieres: tu empresa, personas, productos. Se guardan en tu Hermes, así que tus otros dispositivos y la transcripción de voz de Hermes también los usan."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Les noms et termes que la dictée et les appels doivent reconnaître, écrits comme vous le souhaitez : votre entreprise, des personnes, des produits. Gardés sur votre Hermes, pour que vos autres appareils et la transcription vocale de Hermes les utilisent aussi."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nama dan istilah yang perlu dikenali dikte dan panggilan, ditulis seperti yang Anda mau: perusahaan, orang, produk Anda. Disimpan di Hermes Anda, jadi perangkat Anda yang lain dan speech-to-text Hermes juga memakainya."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nomi e termini che la dettatura e le chiamate devono aspettarsi, scritti come vuoi tu: la tua azienda, persone, prodotti. Salvati sul tuo Hermes, così anche gli altri tuoi dispositivi e la trascrizione vocale di Hermes li usano."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "音声入力と通話で認識してほしい名前や用語を、書きたい形で登録します：会社、人、製品など。Hermes に保存されるので、ほかのデバイスや Hermes 自身の音声認識でも使われます。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "받아쓰기와 통화가 알아들어야 할 이름과 용어를 원하는 표기로 적어 두세요: 회사, 사람, 제품 등. Hermes에 저장되므로 다른 기기와 Hermes 자체 음성 인식도 사용합니다."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nazwy i terminy, których dyktowanie i rozmowy mają się spodziewać, zapisane tak, jak chcesz: Twoja firma, osoby, produkty. Zapisane na Twoim Hermesie, więc korzystają z nich też Twoje inne urządzenia i rozpoznawanie mowy Hermesa."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nomes e termos que o ditado e as chamadas devem esperar, escritos do jeito que você quer: sua empresa, pessoas, produtos. Ficam no seu Hermes, então seus outros dispositivos e a transcrição de voz do Hermes também os usam."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Имена и термины, которых должны ждать диктовка и звонки, в нужном вам написании: ваша компания, люди, продукты. Хранятся на вашем Hermes, поэтому их используют и другие ваши устройства, и распознавание речи Hermes."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dikte ve aramaların beklemesi gereken adlar ve terimler, istediğin yazımla: şirketin, kişiler, ürünler. Hermes'inde saklanır, böylece diğer cihazların ve Hermes'in kendi konuşma tanıması da bunları kullanır."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "听写和通话应识别的名称和术语，按你想要的写法填写：你的公司、人名、产品。保存在你的 Hermes 上，你的其他设备和 Hermes 自己的语音转文字也会用到。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "聽寫和通話應辨識的名稱和術語，依你想要的寫法填寫：你的公司、人名、產品。儲存在你的 Hermes 上，你的其他裝置和 Hermes 自己的語音轉文字也會用到。"
+          }
+        }
+      }
+    },
+    "Names and terms dictation and calls should expect, written the way you want them: your company, people, products. Update the Conduit plugin and your Hermes keeps them for your other devices and its own speech to text." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Namen und Begriffe, mit denen Diktat und Anrufe rechnen sollen, so geschrieben, wie du sie willst: deine Firma, Personen, Produkte. Aktualisiere das Conduit-Plugin, dann speichert dein Hermes sie für deine anderen Geräte und seine eigene Spracherkennung."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nombres y términos que el dictado y las llamadas deben esperar, escritos como quieres: tu empresa, personas, productos. Actualiza el plugin de Conduit y tu Hermes los guardará para tus otros dispositivos y su propia transcripción de voz."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Les noms et termes que la dictée et les appels doivent reconnaître, écrits comme vous le souhaitez : votre entreprise, des personnes, des produits. Mettez à jour le plugin Conduit et votre Hermes les gardera pour vos autres appareils et sa propre transcription vocale."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nama dan istilah yang perlu dikenali dikte dan panggilan, ditulis seperti yang Anda mau: perusahaan, orang, produk Anda. Perbarui plugin Conduit dan Hermes Anda akan menyimpannya untuk perangkat lain dan speech-to-text-nya sendiri."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nomi e termini che la dettatura e le chiamate devono aspettarsi, scritti come vuoi tu: la tua azienda, persone, prodotti. Aggiorna il plugin Conduit e il tuo Hermes li salverà per gli altri tuoi dispositivi e per la sua trascrizione vocale."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "音声入力と通話で認識してほしい名前や用語を、書きたい形で登録します：会社、人、製品など。Conduit プラグインを更新すると、Hermes がほかのデバイスと自身の音声認識のために保存します。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "받아쓰기와 통화가 알아들어야 할 이름과 용어를 원하는 표기로 적어 두세요: 회사, 사람, 제품 등. Conduit 플러그인을 업데이트하면 Hermes가 다른 기기와 자체 음성 인식을 위해 저장합니다."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nazwy i terminy, których dyktowanie i rozmowy mają się spodziewać, zapisane tak, jak chcesz: Twoja firma, osoby, produkty. Zaktualizuj wtyczkę Conduit, a Twój Hermes zapisze je dla innych urządzeń i własnego rozpoznawania mowy."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nomes e termos que o ditado e as chamadas devem esperar, escritos do jeito que você quer: sua empresa, pessoas, produtos. Atualize o plugin do Conduit e seu Hermes os guardará para seus outros dispositivos e para a própria transcrição de voz."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Имена и термины, которых должны ждать диктовка и звонки, в нужном вам написании: ваша компания, люди, продукты. Обновите плагин Conduit, и ваш Hermes будет хранить их для других устройств и своего распознавания речи."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dikte ve aramaların beklemesi gereken adlar ve terimler, istediğin yazımla: şirketin, kişiler, ürünler. Conduit eklentisini güncelle, Hermes'in bunları diğer cihazların ve kendi konuşma tanıması için saklasın."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "听写和通话应识别的名称和术语，按你想要的写法填写：你的公司、人名、产品。更新 Conduit 插件后，你的 Hermes 会为你的其他设备和它自己的语音转文字保存它们。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "聽寫和通話應辨識的名稱和術語，依你想要的寫法填寫：你的公司、人名、產品。更新 Conduit 外掛後，你的 Hermes 會為你的其他裝置和它自己的語音轉文字儲存它們。"
+          }
+        }
+      }
+    },
+    "Remember" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Merken"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Recordar"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Retenir"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ingat"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ricorda"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "覚える"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "기억"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zapamiętaj"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lembrar"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Запомнить"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hatırla"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "记住"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "記住"
+          }
+        }
+      }
+    },
+    "Remember for dictation?" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Für das Diktat merken?"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "¿Recordar para el dictado?"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Retenir pour la dictée ?"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ingat untuk dikte?"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ricordare per la dettatura?"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "音声入力用に覚えますか？"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "받아쓰기용으로 기억할까요?"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zapamiętać dla dyktowania?"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lembrar para o ditado?"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Запомнить для диктовки?"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dikte için hatırlansın mı?"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "为听写记住？"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "為聽寫記住？"
+          }
+        }
+      }
     }
   },
   "version" : "1.0"

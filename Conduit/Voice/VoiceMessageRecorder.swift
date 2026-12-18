@@ -173,7 +173,7 @@ final class VoiceMessageRecorder: ObservableObject {
         sessionID: String?,
         keptAs: ComposerDraftKey? = nil,
         engine choice: DictationEngine = VoiceMessageEngine.current(),
-        words: [String] = DictationCustomWords.load(),
+        words: [String] = DictationVocabulary.hints(),
         hermesGateway: () -> HermesVoiceGateway? = { nil }
     ) async {
         guard phase == .idle else { return }
