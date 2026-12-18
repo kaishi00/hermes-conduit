@@ -6,6 +6,10 @@ struct NeedsYouWidgetRequest: Identifiable {
 }
 
 extension AppState {
+    private var needsYouWidgetStore: NeedsYouWidgetStore? {
+        needsYouWidgetStoreOverride ?? (defaults === UserDefaults.standard ? NeedsYouWidgetStore.production : nil)
+    }
+
     /// Only the successful foreground wait read for the actual profile on
     /// screen can publish. The extension has no route to the host.
     func publishNeedsYouWidget(profile: String, dashboardID: UUID?, now: Date = Date()) {
@@ -19,12 +23,12 @@ extension AppState {
             workstreams: waits.filter { $0.kind == .workstream }.count,
             fetchedAt: now
         )
-        let store = needsYouWidgetStoreOverride ?? NeedsYouWidgetStore.production
+        let store = needsYouWidgetStore
         if (try? store?.publish(snapshot)) == true { reloadNeedsYouWidget() }
     }
 
     func clearNeedsYouWidget() {
-        let store = needsYouWidgetStoreOverride ?? NeedsYouWidgetStore.production
+        let store = needsYouWidgetStore
         if (try? store?.clear()) == true { reloadNeedsYouWidget() }
     }
 

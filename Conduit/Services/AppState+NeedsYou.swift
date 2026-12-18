@@ -255,7 +255,9 @@ extension AppState {
                 self?.isOpenChat(item) ?? false
             }
             takeBackQuestionCardsNoLongerListed(profile: profile)
-            publishNeedsYouWidget(profile: profile, dashboardID: dashboard)
+            if dashboardTicketBridge === bridge {
+                publishNeedsYouWidget(profile: profile, dashboardID: dashboard)
+            }
         }
         needsYou.forget(profilesOtherThan: Set(needsYouProfiles))
         showWaitingQuestionCards()

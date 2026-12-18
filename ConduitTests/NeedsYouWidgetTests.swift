@@ -74,3 +74,53 @@ final class NeedsYouWidgetTests: XCTestCase {
         NeedsYouWidgetSnapshot(approvals: approvals, questions: 0, workstreams: 0, fetchedAt: date)
     }
 }
+
+@MainActor
+final class NeedsYouWidgetAppStateTests: XCTestCase {
+    func testSwitchAndSignOutClearSnapshotAndLateOtherProfileCannotWrite() throws {
+        let a = SavedDashboard(id: UUID(), label: "First", normalizedURL: "https://first.example")
+        let b = SavedDashboard(id: UUID(), label: "Second", normalizedURL: "https://second.example")
+        let suite = "NeedsYouWidget.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(suite)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer {
+            defaults.removePersistentDomain(forName: suite)
+            try? FileManager.default.removeItem(at: root)
+        }
+        let app = AppState(
+            defaults: defaults, loadSavedConnection: false,
+            dashboardRegistry: SavedDashboardRegistry(activeDashboardID: a.id, dashboards: [a, b]),
+            clearSessionPresentationCache: {}
+        )
+        let store = NeedsYouWidgetStore(directory: root)
+        app.needsYouWidgetStoreOverride = store
+        let now = Date()
+        let initial = NeedsYouWidgetSnapshot(approvals: 1, questions: 0, workstreams: 0, fetchedAt: now)
+        try store.publish(initial)
+        app.setActiveProfileForTesting("another")
+        XCTAssertNil(store.read(at: now))
+        app.publishNeedsYouWidget(profile: "default", dashboardID: a.id, now: now)
+        XCTAssertNil(store.read(at: now))
+        try store.publish(initial)
+        app.selectDashboardTarget(b.id)
+        XCTAssertNil(store.read(at: now))
+        app.publishNeedsYouWidget(profile: "another", dashboardID: a.id, now: now)
+        XCTAssertNil(store.read(at: now))
+        try store.publish(initial)
+        app.showLogin = true
+        XCTAssertNil(store.read(at: now))
+    }
+
+    func testOnlyInertCanonicalWidgetLinkRequestsSheet() {
+        let suite = "NeedsYouWidget.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let app = AppState(defaults: defaults, loadSavedConnection: false)
+        XCTAssertTrue(app.routeWidgetLaunchURL(URL(string: "conduit://widget/needs-you?approve=1")!))
+        XCTAssertNil(app.needsYouWidgetRequest)
+        XCTAssertTrue(app.routeWidgetLaunchURL(NeedsYouWidgetSnapshot.openURL))
+        XCTAssertNotNil(app.needsYouWidgetRequest)
+        XCTAssertTrue(app.showLogin)
+    }
+}
