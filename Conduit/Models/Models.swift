@@ -2284,6 +2284,21 @@ enum ThemePreference: String, Codable {
 
 // MARK: - Runtime State
 
+/// Host filesystems can distinguish canonically equivalent Unicode names.
+/// Use the same path identity for runtime publication and terminal ownership.
+@propertyWrapper
+struct HostPath: Hashable {
+    var wrappedValue: String
+
+    static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.wrappedValue.utf8.elementsEqual(rhs.wrappedValue.utf8)
+    }
+
+    func hash(into hasher: inout Hasher) {
+        for byte in wrappedValue.utf8 { hasher.combine(byte) }
+    }
+}
+
 struct RuntimeState: Equatable {
     var connected: Bool = false
     var contextPercent: Double = 0
@@ -2295,7 +2310,7 @@ struct RuntimeState: Equatable {
     /// Until when the open chat's prompt cache is warm (epoch seconds, 0
     /// cold); nil while unknown (PromptCache.swift).
     var promptCacheWarmUntil: Double? = nil
-    var cwd: String = ""
+    @HostPath var cwd: String = ""
     var fast: Bool = false
     /// The tier behind `fast`: "priority", "ultrafast", "auto", "cold", or
     /// empty for normal. Empty on gateways that only report `fast`.

@@ -7,9 +7,21 @@ extension AppState {
         guard actingOnRuntimeOnScreen, farChat == nil, activeRoomSurface == nil,
               !showLogin, !isProfileSwitching, !chatScreenAwaitsAnotherChat,
               let id = activeDashboardID, let saved = savedDashboardRegistry.dashboard(with: id),
-              let session = activeSessionId, !session.isEmpty, let folder = chatWorkspaceFolder
+              let session = activeSessionId, !session.isEmpty
         else { return nil }
-        return CodeWorkspace(dashboard: id, baseURL: saved.normalizedURL, profile: workspaceProfile, folder: folder)
+        return CodeWorkspace(dashboard: id, baseURL: saved.normalizedURL, profile: workspaceProfile, folder: runtime.cwd)
+    }
+}
+
+/// The bridge may wait for readiness or try another transport. Once any
+/// attempt passed its final guard, a missing reply may mean the write ran.
+@MainActor
+final class CodeDispatch {
+    private(set) var attempted = false
+
+    func beforeSend(current: Bool) throws {
+        guard current, !Task.isCancelled else { throw CodeFailure.changed }
+        attempted = true
     }
 }
 
@@ -33,12 +45,14 @@ final class DashboardCodeHost: CodeHost {
     }
     var current: Bool { bridge != nil }
 
-    private func request<T: Decodable>(_ path: String, method: String = "GET", body: [String: Any]? = nil) async throws -> T {
+    private func request<T: Decodable>(_ path: String, method: String = "GET", body: [String: Any]? = nil,
+                                       dispatch: CodeDispatch? = nil) async throws -> T {
+        let dispatch = dispatch ?? CodeDispatch()
         guard let owner = bridge else { throw CodeFailure.changed }
         let result = try await owner.requestJSON(path: path, method: method,
                                                  body: body, timeoutMilliseconds: 20_000,
                                                  readsOnly: method == "GET", beforeSend: { [weak self, weak owner] in
-            guard let owner, self?.bridge === owner, !Task.isCancelled else { throw CodeFailure.changed }
+            try dispatch.beforeSend(current: owner != nil && self?.bridge === owner)
         })
         guard bridge === owner, !Task.isCancelled, result["ok"] as? Bool == true else { throw CodeFailure.changed }
         return try JSONDecoder().decode(T.self, from: JSONSerialization.data(withJSONObject: result))
@@ -72,9 +86,12 @@ final class DashboardCodeHost: CodeHost {
 
     func end(_ shell: CodeShell) async throws {
         struct Ended: Decodable {}
-        guard shell.matches(workspace) else { throw CodeFailure.invalid }
+        guard shell.matches(workspace) else { throw CodeFailure.notSent }
+        let dispatch = CodeDispatch()
         do {
-            let _: Ended = try await request(workspace.endPath(id: shell.id), method: "DELETE")
+            let _: Ended = try await request(workspace.endPath(id: shell.id), method: "DELETE", dispatch: dispatch)
+        } catch where !dispatch.attempted {
+            throw CodeFailure.notSent
         } catch DashboardTicketBridgeError.http(let status, _) where [400, 401, 403, 405, 422, 429].contains(status) {
             // Missing shell, server errors and transport failures do not say
             // whether a stop already took effect.

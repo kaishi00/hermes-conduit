@@ -3042,7 +3042,7 @@ extension AppState {
             // the chat left's (notifier issue 1432: a project's new chat
             // showed the home folder). It's the folder asked for, or none
             // yet for a plain chat, which works in the profile's default.
-            runtime.cwd = cwd?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            runtime.cwd = cwd ?? ""
             keepDelegateAgents(of: [])
             shownChat.newChatOpenedSessionID = runtimeSessionID
             shownChat.newChatOpenedDurableSessionID = created.storedSessionId ?? runtimeSessionID

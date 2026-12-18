@@ -37,7 +37,8 @@ final class CodeSession: ObservableObject {
     private var receivingAfterEnd: Bool { endState == .uncertain && socket != nil }
     @Published private var renaming = false
     var stopping: Bool { endState == .queued || endState == .requesting || endState == .draining }
-    var updating: Bool { renaming || stopping }
+    // Do not abandon a pending creation by switching to a parked tab.
+    var updating: Bool { renaming || stopping || (phase == .connecting && selected == nil) }
     var acceptsInput: Bool { phase == .live && endState == nil }
     enum ActionError: String, Identifiable {
         case rename, end
@@ -187,7 +188,7 @@ final class CodeSession: ObservableObject {
             do {
                 try await host.end(row)
             } catch {
-                self?.endFailed(id, refused: error as? CodeFailure == .refused)
+                self?.endFailed(id, failure: error as? CodeFailure)
                 return
             }
             // An ordered exit can arrive before the HTTP response.
@@ -198,17 +199,25 @@ final class CodeSession: ObservableObject {
         }
     }
 
-    private func endFailed(_ id: String, refused: Bool) {
+    private func endFailed(_ id: String, failure: CodeFailure?) {
         guard selected?.id == id, endState == .requesting else { return }
-        endState = refused ? nil : .uncertain
-        if !visible && refused {
+        let refused = failure == .refused
+        let recover = refused || failure == .notSent
+        if failure == .notSent { unsentStops.insert(id) }
+        endState = recover ? nil : .uncertain
+        if !visible && recover {
             // Never present a terminal alert over the foreground chat.
-            deferredEndRefusal = true
+            deferredEndRefusal = refused
             stop()
             phase = .idle
             return
         }
-        if socket == nil && visible && host.current { resume() }
+        if socket == nil && visible && host.current {
+            resume()
+        } else if recover, let size {
+            // Rotation while read-only updated the cache but sent no frame.
+            resize(columns: size.columns, rows: size.rows)
+        }
         if refused { actionError = .end }
     }
 

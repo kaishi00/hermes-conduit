@@ -6,10 +6,14 @@ struct CodeWorkspace: Hashable {
     let dashboard: UUID
     let baseURL: String
     let profile: String
-    let folder: String
+    @HostPath private(set) var folder: String
 
     init?(dashboard: UUID, baseURL: String, profile: String, folder: String) {
+        // The host strips surrounding whitespace before resolving a path.
+        // Never let New Terminal start in a different, trimmed directory.
         guard !profile.isEmpty, folder.hasPrefix("/"), !folder.utf8.contains(0),
+              let last = folder.unicodeScalars.last, !last.properties.isWhitespace,
+              !(0x1c...0x1f).contains(last.value),
               !folder.split(separator: "/").contains("..") else { return nil }
         self.dashboard = dashboard
         self.baseURL = baseURL
@@ -51,7 +55,7 @@ struct CodeWorkspace: Hashable {
     }
 }
 
-enum CodeFailure: Error { case invalid, unavailable, changed, disconnected, refused }
+enum CodeFailure: Error { case invalid, unavailable, changed, disconnected, refused, notSent }
 
 struct CodeShell: Decodable, Equatable, Identifiable {
     let id: String

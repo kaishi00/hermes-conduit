@@ -381,8 +381,8 @@ struct CodeTerminalPage: View {
 
     private var navigationKeys: some View {
         HStack(spacing: 0) {
-            navigationKey(AppLocalization.string("Line start"), "\u{1b}[H")
-            navigationKey(AppLocalization.string("Line end"), "\u{1b}[F")
+            navigationKey(AppLocalization.string("Line start"), display.lineKey(home: true))
+            navigationKey(AppLocalization.string("Line end"), display.lineKey(home: false))
             navigationKey(AppLocalization.string("Page up"), "\u{1b}[5~")
             navigationKey(AppLocalization.string("Page down"), "\u{1b}[6~")
             Button { _ = display.view.resignFirstResponder() } label: {
@@ -391,9 +391,9 @@ struct CodeTerminalPage: View {
         }.background(.bar)
     }
 
-    private func navigationKey(_ title: String, _ text: String) -> some View {
+    private func navigationKey(_ title: String, _ text: @autoclosure @escaping () -> String) -> some View {
         Button {
-            if typing && display.view.isFirstResponder { session.input(text) }
+            if typing && display.view.isFirstResponder { session.input(text()) }
         } label: {
             Text(verbatim: title).scaledFont(.footnote).lineLimit(1).minimumScaleFactor(0.7)
                 .frame(maxWidth: .infinity, minHeight: 44)
@@ -452,7 +452,7 @@ struct CodeTerminalPage: View {
 final class CodeDisplay: ObservableObject, @preconcurrency TerminalViewDelegate {
     /// The terminal's text size before Dynamic Type scales it.
     nonisolated static let pointSize: CGFloat = 13
-    @Published private(set) var view = CodeTerminalView(frame: CGRect(x: 0, y: 0, width: 360, height: 440))
+    @Published private(set) var view = CodeTerminalView.fresh(frame: CGRect(x: 0, y: 0, width: 360, height: 440))
     private weak var session: CodeSession?
     private var buffers: [String: CodeTerminalView] = [:]
     private var displayedID: String?
@@ -479,6 +479,14 @@ final class CodeDisplay: ObservableObject, @preconcurrency TerminalViewDelegate 
 
     func cancelPaste() { pendingPaste = nil; confirmPaste = false }
 
+    func lineKey(home: Bool) -> String {
+        let application = view.getTerminal().applicationCursor
+        let bytes = home
+            ? (application ? EscapeSequences.moveHomeApp : EscapeSequences.moveHomeNormal)
+            : (application ? EscapeSequences.moveEndApp : EscapeSequences.moveEndNormal)
+        return String(decoding: bytes, as: UTF8.self)
+    }
+
     private func show(_ id: String?, session: CodeSession) {
         guard displayedID != id else { return }
         cancelPaste()
@@ -492,7 +500,7 @@ final class CodeDisplay: ObservableObject, @preconcurrency TerminalViewDelegate 
             buffers[displayedID] = view
         } else { view.retire() }
         displayedID = id
-        view = id.flatMap { buffers.removeValue(forKey: $0) } ?? CodeTerminalView(frame: view.frame)
+        view = id.flatMap { buffers.removeValue(forKey: $0) } ?? CodeTerminalView.fresh(frame: view.frame)
         bind(session)
     }
 
@@ -511,7 +519,8 @@ final class CodeDisplay: ObservableObject, @preconcurrency TerminalViewDelegate 
         }
         session.discardBuffer = { [weak self] id in self?.buffers.removeValue(forKey: id)?.retire() }
         view.terminalDelegate = self
-        view.font = UIFont.monospacedSystemFont(ofSize: Self.pointSize, weight: .regular)
+        // The surface sets the requested size only when it changes. Even
+        // reassigning an identical font soft-resets SwiftTerm's input modes.
         view.allowMouseReporting = false
         view.onPaste = { [weak self, weak view] text, _ in
             guard let self, self.view === view else { return }
@@ -528,7 +537,7 @@ final class CodeDisplay: ObservableObject, @preconcurrency TerminalViewDelegate 
 
     func reset(_ session: CodeSession) {
         view.retire()
-        view = CodeTerminalView(frame: view.frame)
+        view = CodeTerminalView.fresh(frame: view.frame)
         bind(session)
     }
 
@@ -558,6 +567,20 @@ final class CodeDisplay: ObservableObject, @preconcurrency TerminalViewDelegate 
 }
 
 final class CodeTerminalView: TerminalView {
+    static func fresh(frame: CGRect) -> CodeTerminalView {
+        let view = CodeTerminalView(frame: frame)
+        view.font = .monospacedSystemFont(ofSize: CodeDisplay.pointSize, weight: .regular)
+        return view
+    }
+
+    func updatePointSize(_ size: CGFloat) {
+        guard font.pointSize != size else { return }
+        let terminal = getTerminal()
+        let applicationCursor = terminal.applicationCursor
+        font = .monospacedSystemFont(ofSize: size, weight: .regular)
+        terminal.applicationCursor = applicationCursor
+    }
+
     var onPaste: ((String, Bool) -> Void)?
 
     // Keep the scroll view and selection gestures usable with a closed socket.
@@ -609,9 +632,7 @@ private struct CodeTerminalSurface: UIViewRepresentable {
 
     func makeUIView(context: Context) -> CodeTerminalView { view }
     func updateUIView(_ uiView: CodeTerminalView, context: Context) {
-        if uiView.font.pointSize != pointSize {
-            uiView.font = UIFont.monospacedSystemFont(ofSize: pointSize, weight: .regular)
-        }
+        uiView.updatePointSize(pointSize)
         uiView.acceptsInput = acceptsInput
     }
 }

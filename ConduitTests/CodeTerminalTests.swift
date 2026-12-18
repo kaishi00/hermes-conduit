@@ -41,6 +41,8 @@ private final class ScratchHost: CodeHost {
     let workspace = folder
     var current = true
     var creations = 0
+    var holdCreate = false
+    var createReply: CheckedContinuation<CodeShell, Never>?
     var offsets: [Int] = []
     var sockets: [ScratchSocket] = []
     var refuse = false
@@ -74,6 +76,7 @@ private final class ScratchHost: CodeHost {
     }
     func create() async throws -> CodeShell {
         creations += 1
+        if holdCreate { return await withCheckedContinuation { createReply = $0 } }
         return row
     }
     func open(id: String, since: Int) async throws -> CodeSocket {
@@ -89,9 +92,84 @@ private final class ScratchHost: CodeHost {
 }
 
 final class CodeTerminalTests: XCTestCase {
+    @MainActor
+    func testCanonicalFolderChangePublishesAndBlocksStaleDispatch() throws {
+        let a = "/work/caf\u{e9}", b = "/work/cafe\u{301}"
+        XCTAssertEqual(a, b)
+        let suite = "CodeTerminalTests.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let app = AppState(defaults: defaults, loadSavedConnection: false)
+        app.setRuntime(RuntimeState(cwd: a))
+        app.setRuntime(RuntimeState(cwd: b))
+        XCTAssertTrue(app.runtime.cwd.utf8.elementsEqual(b.utf8))
+        func workspace(_ path: String) throws -> CodeWorkspace {
+            try XCTUnwrap(CodeWorkspace(dashboard: folder.dashboard, baseURL: folder.baseURL,
+                                        profile: folder.profile, folder: path))
+        }
+        let old = try workspace(a), moved = try workspace(b)
+        XCTAssertEqual(Set([old, moved]).count, 2)
+        let dispatch = CodeDispatch()
+        XCTAssertThrowsError(try dispatch.beforeSend(current: old == moved))
+        XCTAssertFalse(dispatch.attempted)
+        try dispatch.beforeSend(current: true)
+        XCTAssertThrowsError(try dispatch.beforeSend(current: moved == old))
+        XCTAssertTrue(dispatch.attempted, "A rejected retry cannot rule out a previous send")
+    }
+
+    @MainActor
+    func testCreatingKeepsOwnershipUntilReplyEvenIfParkedTabTapped() async {
+        let host = ScratchHost()
+        let model = await attached(host)
+        let other = CodeShell(id: "t2", root: folder.folder, title: "New", exited: false)
+        model.showPicker()
+        await settle { model.phase == .choosing }
+        host.holdCreate = true
+        model.newTerminal()
+        await settle { host.createReply != nil }
+        model.switchTab(row.id)
+        XCTAssertNil(model.selected)
+        host.rows.append(other)
+        host.createReply?.resume(returning: other)
+        await settle { model.phase == .live }
+        XCTAssertEqual(model.selected, other)
+        XCTAssertEqual(model.tabs, [row, other])
+        model.switchTab(row.id)
+        XCTAssertEqual(model.selected, row)
+        model.switchTab(other.id)
+        XCTAssertEqual(model.selected, other)
+        model.activate(false)
+    }
+
+    @MainActor
+    func testUnsentOrRefusedEndRestoresLatestSizeWithoutReplayingInput() async throws {
+        for failure in [CodeFailure.notSent, .refused] {
+            let host = ScratchHost()
+            let model = await attached(host)
+            host.holdEnd = true
+            model.end(row.id)
+            await settle { host.endReply != nil }
+            model.resize(columns: 80, rows: 25)
+            model.input("blocked")
+            model.resize(columns: 120, rows: 39)
+            let socket = try XCTUnwrap(host.sockets.first)
+            XCTAssertTrue(socket.sent.isEmpty)
+            host.endReply?.resume(throwing: failure)
+            await settle { model.acceptsInput && !socket.sent.isEmpty }
+            XCTAssertEqual(host.sockets.count, 1)
+            XCTAssertEqual(socket.sent.count, 1)
+            let frame = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(try XCTUnwrap(socket.sent.first).utf8)) as? [String: Any])
+            XCTAssertEqual(frame["cols"] as? Int, 120)
+            XCTAssertEqual(frame["rows"] as? Int, 39)
+            XCTAssertEqual(model.unsentStopID, failure == .notSent ? row.id : nil)
+            XCTAssertEqual(model.actionError, failure == .refused ? .end : nil)
+            model.activate(false)
+        }
+    }
+
     func testResetTitleIsValidForUnusualFolderNames() throws {
         for (name, expected) in [
-            ("/", "/"), ("/tmp/  My\t\nWork  /", "My Work"), ("/tmp/ \n\t ", "Terminal"),
+            ("/", "/"), ("/tmp/  My\t\nWork  /", "My Work"), ("/tmp/ \n\t /", "Terminal"),
             ("/tmp/a\u{1b}b", "a b"), ("/tmp/\u{7f}", "Terminal"),
             ("/tmp/   " + String(repeating: "📚", count: 81), String(repeating: "📚", count: 80))
         ] {
@@ -110,7 +188,7 @@ final class CodeTerminalTests: XCTestCase {
         XCTAssertEqual(query.map(\.name), ["ticket", "conduit_profile", "id", "since"])
         XCTAssertEqual(query.compactMap(\.value), ["test", "A & B", row.id, "8"])
         XCTAssertFalse(CodeShell(id: "t1", root: "/other", title: "Terminal", exited: false).matches(folder))
-        for path in ["", ".", "~/work", "relative", "/a/../b"] {
+        for path in ["", ".", "~/work", "relative", "/a/../b", "/work ", "/work\n", "/work\u{1f}", "/work\u{a0}"] {
             XCTAssertNil(CodeWorkspace(dashboard: UUID(), baseURL: "https://example.invalid", profile: "dev", folder: path))
         }
     }
@@ -367,6 +445,11 @@ final class CodeTerminalTests: XCTestCase {
         await settle { model.phase == .live }
         let first = display.view
         first.acceptsInput = true
+        XCTAssertEqual(display.lineKey(home: true), "\u{1b}[H")
+        XCTAssertEqual(display.lineKey(home: false), "\u{1b}[F")
+        first.feed(byteArray: Array("\u{1b}[?1h".utf8)[...])
+        first.updatePointSize(17)
+        XCTAssertTrue(first.getTerminal().applicationCursor)
         display.requestPaste("blocked\nsecond")
         XCTAssertTrue(display.confirmPaste)
         model.showPicker()
@@ -391,6 +474,9 @@ final class CodeTerminalTests: XCTestCase {
         await settle { host.sockets[2].sent.contains { $0.contains("back-on-first") } }
         XCTAssertFalse(host.sockets.flatMap { $0.sent }.contains { $0.contains("queued-key") })
         XCTAssertTrue(display.view === first)
+        XCTAssertEqual(first.font.pointSize, 17)
+        XCTAssertEqual(display.lineKey(home: true), "\u{1b}OH")
+        XCTAssertEqual(display.lineKey(home: false), "\u{1b}OF")
         XCTAssertEqual(host.offsets, [0, 0, 2])
         XCTAssertTrue(host.sockets[1].cancelled)
         XCTAssertFalse(host.sockets[1].sent.contains { $0.contains("blocked") })
