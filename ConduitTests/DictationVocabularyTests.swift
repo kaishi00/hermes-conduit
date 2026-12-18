@@ -190,4 +190,80 @@ extension ComposerFullEditorTests {
             ["Order", "ZD-111-3A", "it's", "v1.2", "ok"]
         )
     }
+
+    @MainActor
+    func testStoreMergesItsOwnListOnceAndNeverOneHermesIntoAnother() async throws {
+        let suite = "DictationVocabularyStore.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        DictationCustomWords.save(["Offline"], defaults: defaults)
+        let store = DictationVocabularyStore(defaults: defaults)
+        let a = FakeVocabularyHermes(words: ["Alpha"])
+        let b = FakeVocabularyHermes(words: ["Beta"])
+        let (idA, idB) = (UUID(), UUID())
+
+        await store.connect(bridge: a, dashboardID: idA, profile: "default")
+        XCTAssertEqual(a.words, ["Alpha", "Offline"], "this device's own list merges into the first Hermes")
+        XCTAssertEqual(store.words, ["Alpha", "Offline"])
+        XCTAssertTrue(store.isShared)
+
+        await store.connect(bridge: b, dashboardID: idB, profile: "default")
+        XCTAssertEqual(b.words, ["Beta"], "one Hermes' copy never merges into another's")
+        XCTAssertEqual(b.requests, ["GET"])
+        XCTAssertEqual(store.words, ["Beta"])
+    }
+
+    @MainActor
+    func testStoreSendsAChangeItsHermesDidntTakeNextTimeEvenAfterAnother() async throws {
+        let suite = "DictationVocabularyStore.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let store = DictationVocabularyStore(defaults: defaults)
+        let a = FakeVocabularyHermes(words: ["Alpha"])
+        let b = FakeVocabularyHermes(words: ["Beta"])
+        let (idA, idB) = (UUID(), UUID())
+        await store.connect(bridge: a, dashboardID: idA, profile: "default")
+
+        a.failing = true
+        store.save(words: ["Alpha", "Apple"], corrections: [])
+        await store.settled()
+        XCTAssertEqual(a.words, ["Alpha"])
+        a.failing = false
+
+        // Another Hermes first: A's change waits for it, and B gets none of it.
+        await store.connect(bridge: b, dashboardID: idB, profile: "default")
+        XCTAssertEqual(b.words, ["Beta"])
+        await store.connect(bridge: a, dashboardID: idA, profile: "default")
+        XCTAssertEqual(a.words, ["Alpha", "Apple"])
+        XCTAssertEqual(store.words, ["Alpha", "Apple"])
+
+        // Signed out: a change made offline goes to the same Hermes next time.
+        store.disconnect()
+        store.learn(DictationCorrection(heard: "milan", written: "Milim"))
+        await store.connect(bridge: a, dashboardID: idA, profile: "default")
+        XCTAssertEqual(a.corrections, [DictationCorrection(heard: "milan", written: "Milim")])
+    }
+}
+
+/// A Hermes keeping the list, in memory.
+@MainActor
+private final class FakeVocabularyHermes: VoiceConfigurationRequesting {
+    var words: [String]
+    var corrections: [DictationCorrection] = []
+    var failing = false
+    var requests: [String] = []
+
+    init(words: [String]) { self.words = words }
+
+    func requestJSON(path: String, method: String, body: [String: Any]?) async throws -> [String: Any] {
+        requests.append(method)
+        if failing { throw URLError(.notConnectedToInternet) }
+        if method == "PUT", let body, let saved = DictationVocabulary.parse(["vocabulary": body]) {
+            (words, corrections) = (saved.words, saved.corrections)
+        }
+        if method == "POST", let heard = body?["heard"] as? String, let written = body?["written"] as? String {
+            corrections = DictationCorrections.canonicalized(corrections + [DictationCorrection(heard: heard, written: written)])
+        }
+        return ["vocabulary": DictationVocabulary.body(words: words, corrections: corrections)]
+    }
 }

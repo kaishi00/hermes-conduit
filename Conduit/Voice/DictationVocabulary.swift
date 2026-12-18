@@ -342,14 +342,24 @@ final class DictationVocabularyStore: ObservableObject {
     @Published private(set) var hostDashboardID: UUID?
 
     /// The dashboard whose Hermes this device's list came from. Absent, the
-    /// list is this device's own (words from before Hermes kept them, or a
-    /// change made here no Hermes has yet): it merges into the next Hermes
-    /// that keeps one, so nothing typed offline is lost. Present, the list is
-    /// that Hermes' copy and never merges into another's (one list per Hermes).
+    /// list is this device's own (words from before Hermes kept them): it
+    /// merges into the next Hermes that keeps one. Present, the list is that
+    /// Hermes' copy and never merges into another's (one list per Hermes).
     static let ownerKey = "conduit.dictation.vocabularyHost"
+    /// The list here has a change no Hermes took (made offline, or a write
+    /// that failed): its own Hermes merges it in when it's reached again.
+    static let unsentKey = "conduit.dictation.vocabularyUnsent"
+    /// A Hermes' copy with unsent changes, by dashboard, kept when another
+    /// Hermes' list took its place here.
+    static let stashKey = "conduit.dictation.vocabularyStash"
+
+    private struct Stashed: Codable {
+        var words: [String]
+        var corrections: [DictationCorrection]
+    }
 
     private let defaults: UserDefaults
-    private var bridge: DashboardTicketBridge?
+    private var bridge: VoiceConfigurationRequesting?
     private var profile = "default"
     /// Changes with each connect: a write or read for an earlier Hermes is dropped.
     private var generation: UInt64 = 0
@@ -358,6 +368,8 @@ final class DictationVocabularyStore: ObservableObject {
     private var edits: UInt64 = 0
     /// Writes go one at a time, in the order they were made.
     private var writes: Task<Void, Never>?
+    /// A write to the Hermes connected failed since its list was last taken.
+    private var writeFailed = false
 
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
@@ -371,48 +383,109 @@ final class DictationVocabularyStore: ObservableObject {
     /// `bridge` nil): reads its list into this device's. Until it has, the
     /// list isn't shared, so an edit made meanwhile stays here and merges
     /// in, never going to the Hermes before.
-    func connect(bridge: DashboardTicketBridge?, dashboardID: UUID?, profile: String) async {
+    func connect(bridge: VoiceConfigurationRequesting?, dashboardID: UUID?, profile: String) async {
         generation &+= 1
         let current = generation
         self.bridge = nil
         hostDashboardID = nil
         guard let bridge, let dashboardID else { return }
         let path = DashboardPath.withProfile(DictationVocabulary.path, profile: profile)
+        let answer: [String: Any]
         do {
-            let answer = try await bridge.requestJSON(path: path)
-            guard current == generation, var kept = DictationVocabulary.parse(answer) else { return }
-            if defaults.string(forKey: Self.ownerKey) == nil {
-                // An edit made here while the merge was on its way is merged
-                // in too, before the list counts as shared.
-                var rounds = 0
-                while true {
-                    let editsBefore = edits
-                    let host = kept
-                    kept = DictationVocabulary.merged(host: host, device: (words, corrections))
-                    if kept.words != host.words || kept.corrections != host.corrections {
-                        let saved = try await bridge.requestJSON(
-                            path: path, method: "PUT",
-                            body: DictationVocabulary.body(words: kept.words, corrections: kept.corrections))
-                        guard current == generation else { return }
-                        kept = DictationVocabulary.parse(saved) ?? kept
-                    }
-                    if edits == editsBefore { break }
-                    rounds += 1
-                    // Still editing: the next connect merges again.
-                    guard rounds < 3 else { return }
-                }
-            }
-            keepLocally(kept.words, kept.corrections)
-            defaults.set(dashboardID.uuidString, forKey: Self.ownerKey)
-            self.bridge = bridge
-            self.profile = profile
-            hostDashboardID = dashboardID
+            answer = try await bridge.requestJSON(path: path, method: "GET", body: nil)
         } catch {
             vocabularyLog.notice("Dictation words not read: \(LogRedaction.describing(error), privacy: .public)")
+            return
+        }
+        guard current == generation, var kept = DictationVocabulary.parse(answer) else { return }
+        let key = dashboardID.uuidString
+        stashOutgoing(for: key)
+        // What this Hermes hasn't seen goes to it before the list counts as
+        // shared, an edit made here while that was on its way included.
+        var rounds = 0
+        while true {
+            let editsBefore = edits
+            let host = kept
+            for addition in additions(for: key) {
+                kept = DictationVocabulary.merged(host: kept, device: addition)
+            }
+            if kept.words != host.words || kept.corrections != host.corrections {
+                do {
+                    let saved = try await bridge.requestJSON(
+                        path: path, method: "PUT",
+                        body: DictationVocabulary.body(words: kept.words, corrections: kept.corrections))
+                    guard current == generation else { return }
+                    kept = DictationVocabulary.parse(saved) ?? kept
+                } catch {
+                    // Not shared yet: the next connect merges again.
+                    vocabularyLog.notice("Dictation words not merged: \(LogRedaction.describing(error), privacy: .public)")
+                    return
+                }
+            }
+            if edits == editsBefore { break }
+            rounds += 1
+            guard rounds < 3 else { return }
+        }
+        // An edit to the outgoing list made while the merge was on its way.
+        stashOutgoing(for: key)
+        keepLocally(kept.words, kept.corrections)
+        defaults.set(key, forKey: Self.ownerKey)
+        defaults.removeObject(forKey: Self.unsentKey)
+        writeFailed = false
+        stash(nil, nil, for: key)
+        self.bridge = bridge
+        self.profile = profile
+        hostDashboardID = dashboardID
+    }
+
+    /// Another Hermes' copy with changes it hasn't taken waits for it, before
+    /// the list of dashboard `key` takes its place here.
+    private func stashOutgoing(for key: String) {
+        guard let owner = defaults.string(forKey: Self.ownerKey), owner != key,
+              defaults.bool(forKey: Self.unsentKey) else { return }
+        stash(words, corrections, for: owner)
+        defaults.removeObject(forKey: Self.unsentKey)
+    }
+
+    /// What the Hermes on dashboard `key` merges in: this device's own list,
+    /// or its copy here with changes it didn't take, and its copy kept aside.
+    private func additions(for key: String) -> [(words: [String], corrections: [DictationCorrection])] {
+        var result: [(words: [String], corrections: [DictationCorrection])] = []
+        let owner = defaults.string(forKey: Self.ownerKey)
+        if owner == nil || (owner == key && defaults.bool(forKey: Self.unsentKey)) {
+            result.append((words, corrections))
+        }
+        if let kept = stashed()[key] { result.append((kept.words, kept.corrections)) }
+        return result
+    }
+
+    private func stashed() -> [String: Stashed] {
+        guard let data = defaults.data(forKey: Self.stashKey),
+              let kept = try? JSONDecoder().decode([String: Stashed].self, from: data) else { return [:] }
+        return kept
+    }
+
+    private func stash(_ words: [String]?, _ corrections: [DictationCorrection]?, for key: String) {
+        var kept = stashed()
+        if let words, let corrections {
+            kept[key] = Stashed(words: words, corrections: corrections)
+        } else {
+            guard kept.removeValue(forKey: key) != nil else { return }
+        }
+        if kept.isEmpty {
+            defaults.removeObject(forKey: Self.stashKey)
+        } else if let data = try? JSONEncoder().encode(kept) {
+            defaults.set(data, forKey: Self.stashKey)
         }
     }
 
-    /// Signed out, or the Hermes went away: the list is this device's again.
+    /// Once the writes made so far have their answers (tests).
+    func settled() async {
+        await writes?.value
+    }
+
+    /// Signed out, or the Hermes went away: the list here stays its copy for
+    /// dictating offline, and a change made meanwhile goes to it next time.
     func disconnect() {
         generation &+= 1
         bridge = nil
@@ -440,29 +513,34 @@ final class DictationVocabularyStore: ObservableObject {
     private func send(_ path: String, method: String, body: [String: Any], failure: String) {
         edits &+= 1
         guard let bridge, isShared else {
-            // No Hermes has this edit: the next one merges this device's list.
-            defaults.removeObject(forKey: Self.ownerKey)
+            // No Hermes has this edit: the list's own Hermes merges it in.
+            defaults.set(true, forKey: Self.unsentKey)
             return
         }
+        // Unsent until its Hermes answers, so a switch meanwhile keeps it aside.
+        defaults.set(true, forKey: Self.unsentKey)
         let (profile, current, edit, previous) = (self.profile, generation, edits, writes)
         writes = Task { @MainActor [weak self] in
             await previous?.value
             guard let self else { return }
-            guard current == self.generation else {
-                // Signed out first: this edit merges into the next Hermes. (Once
-                // another Hermes connected, the list here is its copy.)
-                if self.hostDashboardID == nil { self.defaults.removeObject(forKey: Self.ownerKey) }
-                return
-            }
+            // Another connect first: the change waits for its Hermes, here or
+            // kept aside.
+            guard current == self.generation else { return }
+            // A correction learned sends that pair alone: after a change that
+            // failed, it stays unsent, and the list here keeps it.
+            let partial = method != "PUT" && self.writeFailed
             do {
                 let saved = try await bridge.requestJSON(
                     path: DashboardPath.withProfile(path, profile: profile), method: method, body: body)
-                guard current == self.generation, edit == self.edits, let host = DictationVocabulary.parse(saved) else { return }
-                self.keepLocally(host.words, host.corrections)
+                guard current == self.generation, edit == self.edits, !partial else { return }
+                // Taken, and no newer edit is on its way.
+                self.writeFailed = false
+                self.defaults.removeObject(forKey: Self.unsentKey)
+                if let host = DictationVocabulary.parse(saved) { self.keepLocally(host.words, host.corrections) }
             } catch {
+                // The Hermes didn't take it: still unsent, it merges in next time.
+                if current == self.generation { self.writeFailed = true }
                 vocabularyLog.notice("\(failure, privacy: .public): \(LogRedaction.describing(error), privacy: .public)")
-                // The Hermes didn't take it: the next connect merges it in.
-                if current == self.generation { self.defaults.removeObject(forKey: Self.ownerKey) }
             }
         }
     }
