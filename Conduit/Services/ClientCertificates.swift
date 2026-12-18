@@ -78,22 +78,18 @@ enum ClientCertificateReader {
             return .failure(.unreadable)
         }
         guard let entries = items as? [[String: Any]], let first = entries.first,
-              let raw = first[kSecImportItemIdentity as String] else { return .failure(.noIdentity) }
-        // SecPKCS12Import's identity entry is always a SecIdentity.
-        let identity = raw as! SecIdentity
+              let entry = first[kSecImportItemIdentity as String],
+              CFGetTypeID(entry as CFTypeRef) == SecIdentityGetTypeID() else { return .failure(.noIdentity) }
+        let identity = entry as! SecIdentity
         let chain = (first[kSecImportItemCertChain as String] as? [SecCertificate]) ?? []
         return .success(Identity(identity: identity, chain: chain))
     }
 
     /// Reads a file the person chose: the stored copy, or why it can't be one.
     static func read(pkcs12: Data, password: String) -> Result<StoredClientCertificate, ClientCertificateIssue> {
-        // A PKCS #12 file with an empty password opens without asking.
-        var opened = identity(pkcs12: pkcs12, password: password)
-        var used = password
-        if case .failure(.wrongPassword) = opened, password.isEmpty {
-            opened = identity(pkcs12: pkcs12, password: "")
-            used = ""
-        }
+        // A PKCS #12 file with an empty password opens on the first try, without asking.
+        let opened = identity(pkcs12: pkcs12, password: password)
+        let used = password
         switch opened {
         case .failure(let issue):
             return .failure(issue)
@@ -173,12 +169,17 @@ private struct DERReader {
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: "en_US_POSIX")
         formatter.timeZone = TimeZone(identifier: "UTC")
+        formatter.dateFormat = "yyyyMMddHHmmss'Z'"
         switch element.tag {
-        case 0x17: formatter.dateFormat = "yyMMddHHmmss'Z'"
-        case 0x18: formatter.dateFormat = "yyyyMMddHHmmss'Z'"
-        default: return nil
+        case 0x17:
+            // UTCTime's two-digit year is 1950-2049 (RFC 5280), not DateFormatter's sliding century.
+            guard let year = Int(text.prefix(2)) else { return nil }
+            return formatter.date(from: (year < 50 ? "20" : "19") + text)
+        case 0x18:
+            return formatter.date(from: text)
+        default:
+            return nil
         }
-        return formatter.date(from: text)
     }
 }
 
@@ -289,6 +290,24 @@ enum ClientCertificateChallenge {
             return (.useCredential, credential)
         }
         return (.performDefaultHandling, nil)
+    }
+
+    /// A web view's challenge: a client certificate's first use opens the
+    /// PKCS #12 file, a key derivation, so that runs off the main thread;
+    /// every other challenge goes to the system at once.
+    @MainActor
+    static func answerWebView(
+        _ challenge: URLAuthenticationChallenge,
+        completionHandler: @escaping @MainActor @Sendable (URLSession.AuthChallengeDisposition, URLCredential?) -> Void
+    ) {
+        guard challenge.protectionSpace.authenticationMethod == NSURLAuthenticationMethodClientCertificate else {
+            completionHandler(.performDefaultHandling, nil)
+            return
+        }
+        DispatchQueue.global(qos: .userInitiated).async {
+            let answer = resolution(for: challenge)
+            Task { @MainActor in completionHandler(answer.disposition, answer.credential) }
+        }
     }
 
     /// For a delegate with nothing else to decide: client certificates here, the rest to the system.

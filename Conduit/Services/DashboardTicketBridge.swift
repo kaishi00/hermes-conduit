@@ -1621,8 +1621,7 @@ extension DashboardTicketBridge: WKNavigationDelegate {
         didReceive challenge: URLAuthenticationChallenge,
         completionHandler: @escaping @MainActor @Sendable (URLSession.AuthChallengeDisposition, URLCredential?) -> Void
     ) {
-        let answer = ClientCertificateChallenge.resolution(for: challenge)
-        completionHandler(answer.disposition, answer.credential)
+        ClientCertificateChallenge.answerWebView(challenge, completionHandler: completionHandler)
     }
 
     func webView(

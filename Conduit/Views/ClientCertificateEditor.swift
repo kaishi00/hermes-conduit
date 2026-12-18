@@ -18,6 +18,7 @@ struct ClientCertificateSheet: View {
     @State private var password = ""
     @State private var problem: String?
     @State private var confirmingRemove = false
+    @State private var reading = false
 
     init(serverURL: String, store: ClientCertificateStore = .shared, onChange: @escaping () -> Void = {}) {
         self.serverURL = serverURL
@@ -67,7 +68,7 @@ struct ClientCertificateSheet: View {
                             .accessibilityIdentifier("client-certificate.password")
                         Button(AppLocalization.string("Open")) { open() }
                             .buttonStyle(.settingsPrimary)
-                            .disabled(password.isEmpty)
+                            .disabled(password.isEmpty || reading)
                             .accessibilityIdentifier("client-certificate.open")
                     }
                 }
@@ -90,7 +91,7 @@ struct ClientCertificateSheet: View {
                 }
                 .buttonStyle(.settings)
                 .padding(.horizontal, 16)
-                .disabled(origin == nil)
+                .disabled(origin == nil || reading)
                 .accessibilityIdentifier("client-certificate.choose")
             }
             .navigationTitle(AppLocalization.string("Client certificate"))
@@ -139,8 +140,21 @@ struct ClientCertificateSheet: View {
         read(pendingFile, password: password)
     }
 
+    /// Opening a PKCS #12 file is a key derivation: it runs off the main thread.
     private func read(_ data: Data, password: String) {
-        switch ClientCertificateReader.read(pkcs12: data, password: password) {
+        guard !reading else { return }
+        reading = true
+        Task {
+            let result = await Task.detached(priority: .userInitiated) {
+                ClientCertificateReader.read(pkcs12: data, password: password)
+            }.value
+            reading = false
+            apply(result, data: data)
+        }
+    }
+
+    private func apply(_ result: Result<StoredClientCertificate, ClientCertificateIssue>, data: Data) {
+        switch result {
         case .success(let certificate):
             guard store.setCertificate(certificate, forServerURL: serverURL) else {
                 problem = AppLocalization.string("Conduit couldn’t keep this certificate in Keychain. Try again.", table: .connection)

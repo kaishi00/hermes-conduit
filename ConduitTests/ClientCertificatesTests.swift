@@ -61,6 +61,15 @@ final class ClientCertificatesTests: XCTestCase {
         XCTAssertNil(ClientCertificateReader.validity(in: [0x30, 0x03, 0x02, 0x01, 0x00]))
     }
 
+    /// UTCTime years run 1950-2049 (RFC 5280): a certificate good until 2049 isn't read as expired in 1949.
+    func testAUTCTimeExpiryIn2049StaysIn2049() throws {
+        let der = try XCTUnwrap(Data(base64Encoded: "MIIBezCCASGgAwIBAgIUIrPaoY9togzaxjeaCfNAy1hfvk0wCgYIKoZIzj0EAwIwEzERMA8GA1UEAwwIVVRDIDIwNDkwHhcNMjYxMjE4MDAwNjM2WhcNNDkxMjE3MDAwNjM2WjATMREwDwYDVQQDDAhVVEMgMjA0OTBZMBMGByqGSM49AgEGCCqGSM49AwEHA0IABOYYrrEd1Cv353HpkzIDlFFn02lrMeXSN6ZC/L2SNaH8n8e/8zxXaioQqDGH7WbYTs54coYkHJu+etwZdgMxARijUzBRMB0GA1UdDgQWBBTZzMoQ3/lDD/w8l3RZJkaX2KvYezAfBgNVHSMEGDAWgBTZzMoQ3/lDD/w8l3RZJkaX2KvYezAPBgNVHRMBAf8EBTADAQH/MAoGCCqGSM49BAMCA0gAMEUCIQCqoj+nLBu0GGFa44uoBNsmp6dmDI3Sz3CxWznwVgJCWgIgZ1zIt/I6fAGpG/yMYJXRVeBIzSlv49daoa0VpvMwHpE="))
+        let validity = try XCTUnwrap(ClientCertificateReader.validity(in: [UInt8](der)))
+        let calendar = Calendar(identifier: .gregorian)
+        XCTAssertEqual(calendar.dateComponents(in: TimeZone(identifier: "UTC")!, from: validity.notAfter).year, 2049)
+        XCTAssertEqual(calendar.dateComponents(in: TimeZone(identifier: "UTC")!, from: validity.notBefore).year, 2026)
+    }
+
     func testOnlyTheServersOwnClientCertificateChallengeIsAnswered() throws {
         var persisted: [String: StoredClientCertificate] = [:]
         let store = makeStore { persisted = $0 }
