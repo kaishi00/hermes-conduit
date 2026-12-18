@@ -21,9 +21,14 @@ struct RootView: View {
         scenePhase: ScenePhase,
         showLogin: Bool,
         showingContent: Bool,
-        requiresBiometricLock: Bool
+        requiresBiometricLock: Bool,
+        unlockAwaitsActive: Bool = false
     ) -> Bool {
-        scenePhase != .active && !showLogin && showingContent && requiresBiometricLock
+        // The stretch iOS keeps the scene inactive after Conduit's own Face
+        // ID prompt passed isn't the app switcher: the unlocked app shows,
+        // for that stretch at most (`biometricUnlockHoldLimit`).
+        if scenePhase == .inactive, unlockAwaitsActive { return false }
+        return scenePhase != .active && !showLogin && showingContent && requiresBiometricLock
     }
 
     static func deferredUntilUnlocked<Value>(_ value: Value?, showLogin: Bool) -> Value? {
@@ -37,7 +42,8 @@ struct RootView: View {
             showLogin: appState.showLogin,
             showingContent: showingContent,
             requiresBiometricLock: appState.activeDashboardRequiresBiometricLock
-                || appState.floatingCardDashboardRequiresBiometricLock
+                || appState.floatingCardDashboardRequiresBiometricLock,
+            unlockAwaitsActive: appState.biometricUnlockAwaitsActive
         )
         if showPrivacyShield != shouldShield {
             showPrivacyShield = shouldShield
@@ -231,6 +237,9 @@ struct RootView: View {
             updatePrivacyShield(for: scenePhase)
         }
         .onChange(of: appState.activeDashboardID) { _, _ in
+            updatePrivacyShield(for: scenePhase)
+        }
+        .onChange(of: appState.biometricUnlockAwaitsActive) { _, _ in
             updatePrivacyShield(for: scenePhase)
         }
         .onAppear {
