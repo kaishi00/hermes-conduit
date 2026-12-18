@@ -486,11 +486,24 @@ extension AppState {
             endOpeningBotChat(bot.name)
             return
         }
+        let writes = errorMessageWrites
         Task { @MainActor [weak self] in
             let opened = await open.value
+            guard let self else { return }
             // The open's done, landed or not: the list's hold on it ends.
-            self?.endOpeningBotChat(bot.name)
-            guard opened, introduces, let self, self.farChat?.dashboardID == dashboardID else { return }
+            self.endOpeningBotChat(bot.name)
+            if !opened {
+                // The bot is made; Bots Home says why its chat didn't open,
+                // as a far portrait's tap does (`openCombinedBotInPlace`).
+                if let error = self.errorMessage, self.errorMessageWrites != writes {
+                    self.botsListNotice = error
+                    self.errorMessage = nil
+                } else {
+                    self.botsListNotice = AppLocalization.string("Could not open \(bot.displayLabel)'s Bot Chat.")
+                }
+                return
+            }
+            guard introduces, self.farChat?.dashboardID == dashboardID else { return }
             // Still its new chat, empty and idle, read on its own dashboard.
             let fresh = self.act(onRuntime: runtime) {
                 guard let sessionId = self.activeSessionId else { return false }
