@@ -268,10 +268,11 @@ final class CarPlayVoiceCoordinator {
     /// Test seam over loading the chat list.
     var chatCatalogLoader: @MainActor (AppState) async -> Void = { await $0.loadSessions() }
     /// Test seam over reading a far agent's chats through its dashboard's
-    /// kept connection, with the phone's scene in the background, as the
+    /// kept connection (or one signed in quietly for the read, where it
+    /// isn't kept now), with the phone's scene in the background, as the
     /// car runs.
     var farChatsLoader: @MainActor (AppState, UUID) async -> Void = { appState, far in
-        await appState.readOtherCombinedDashboardsChats(force: true, only: far, forCar: true)
+        await appState.readFarCallDashboardChats(far)
     }
     /// Test seam over the far read's backoff (`farChatsRetryDelay`).
     var farChatsRetryWait: (Int) -> Duration = { CarPlayVoiceCoordinator.farChatsRetryDelay(afterFailures: $0) }
@@ -1588,10 +1589,12 @@ final class CarPlayVoiceCoordinator {
         // A far agent's list stands on its own dashboard's kept connection,
         // not the screen's, and stays loading until a read of it has landed
         // (a failed one is tried again, `loadChatsIfMissing`) (issue 3077).
+        // One that isn't kept now is signed in quietly for the read where
+        // it can be (`readFarCallDashboardChats`): loading, not connecting.
         if let far = farAgent?.dashboardID {
-            if !appState.farDashboardKeptForCalls(far) { return AppLocalization.string("Connecting…") }
             if chatCatalogLoad != nil || !didRequestChatCatalog || !farChatsRead(far, in: appState) {
-                return AppLocalization.string("Loading chats…")
+                let reachable = appState.farDashboardKeptForCalls(far) || appState.watchCanReachFarDashboard(far)
+                return AppLocalization.string(reachable ? "Loading chats…" : "Connecting…")
             }
             return nil
         }
@@ -1620,9 +1623,12 @@ final class CarPlayVoiceCoordinator {
     private func loadChatsIfMissing(_ appState: AppState) {
         guard chatsTemplate != nil, !didRequestChatCatalog, chatCatalogLoad == nil,
               appState.isConnected || farAgent?.dashboardID != nil else { return }
-        // A far agent's are read through its own kept connection.
+        // A far agent's are read through its own kept connection. One whose
+        // dashboard isn't kept now shows the list last kept, read again
+        // once per open (signed in quietly for it) rather than left stale.
         let chats = shownChatList(in: appState)
-        guard chats.pinned.isEmpty, chats.recent.isEmpty else { return }
+        let farUnkept = farAgent?.dashboardID.map { !appState.farDashboardKeptForCalls($0) } ?? false
+        guard (chats.pinned.isEmpty && chats.recent.isEmpty) || farUnkept else { return }
         didRequestChatCatalog = true
         let load = UUID()
         chatCatalogLoad = load

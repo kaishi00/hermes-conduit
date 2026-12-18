@@ -450,6 +450,25 @@ extension AppState {
         return result
     }
 
+    /// CarPlay's read of a far agent's chats, for its Chats tab: through
+    /// the dashboard's kept connection, or, where it isn't kept now and can
+    /// sign in quietly (as a call to it would, `onFarCallDashboardReaching`),
+    /// signed in for the read, held as a start holds it, and let go after
+    /// with Conduit off screen. The list read stays (`keepingLists`), so the
+    /// tab shows it rather than "Connecting…" or the last list kept.
+    func readFarCallDashboardChats(_ dashboardID: UUID, timeout: Duration = WatchDirectBroker.connectWait) async {
+        guard farCallGateway(dashboardID) == nil, farCallReachableGateway(dashboardID) != nil else {
+            await readOtherCombinedDashboardsChats(force: true, only: dashboardID, forCar: true)
+            return
+        }
+        farCallStartsInFlight[dashboardID, default: 0] += 1
+        if await watchFarRuntimeReaching(dashboardID, timeout: timeout) != nil {
+            await readOtherCombinedDashboardsChats(force: true, only: dashboardID, forCar: true)
+        }
+        farCallStartEnded(dashboardID)
+        watchFarCallEnded(dashboardID)
+    }
+
     /// The address another combined dashboard's voice settings are keyed by
     /// while it isn't kept, as its saved connection names it, where Conduit
     /// can sign it in quietly for a call (`watchCanReachFarDashboard`).
