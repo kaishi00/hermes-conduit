@@ -5090,6 +5090,63 @@ extension AppStateMultiDashboardTests {
         XCTAssertNil(appState.keptUsageReport(days: 30), "Another profile")
         XCTAssertNil(appState.keptProviderQuotas())
     }
+
+    /// While the ring's read waits for the chat on screen to be read back,
+    /// the kept quota stands in, never counted as asked (#4820 review).
+    func testTheKeptDotShowsWhileTheRingsReadWaits() async throws {
+        let (appState, _, _) = heldSwitchFixture()
+        let mac = try XCTUnwrap(appState.activeDashboardID)
+        appState.offlineChatCacheForTesting.recordAnswer(
+            ["providers": [["slug": "openai", "name": "OpenAI", "usage": ["windows": [["label": "5h", "used_percent": 40]]]]]],
+            route: AppState.KeptRoute.providerQuotas, dashboardID: mac, profile: "default"
+        )
+        appState.isConnected = true
+        appState.turnState = .reconnecting
+        let owner = PlanLimitsOwner(dashboardID: mac, profile: "default")
+
+        let read = Task { await appState.refreshPlanLimits(maxAge: AppState.planLimitsRingMaxAge, afterChatOnScreen: true) }
+        for _ in 0..<40 where appState.planLimits[owner] == nil {
+            try await Task.sleep(for: .milliseconds(25))
+        }
+        XCTAssertEqual((appState.planLimits[owner]?.quotas ?? []).map(\.slug), ["openai"], "the kept quota shows while it waits")
+        XCTAssertEqual(appState.planLimits[owner]?.askedAt, .distantPast, "not counted as asked")
+
+        // Once the chat is read back, the read goes (its answer is held, so
+        // the test doesn't wait for it).
+        appState.turnState = .idle
+        for _ in 0..<40 where appState.planLimits[owner]?.askedAt == .distantPast {
+            try await Task.sleep(for: .milliseconds(50))
+        }
+        XCTAssertGreaterThan(appState.planLimits[owner]?.askedAt ?? .distantPast, .distantPast, "asked once the chat was read back")
+        XCTAssertEqual((appState.planLimits[owner]?.quotas ?? []).map(\.slug), ["openai"], "the kept quota stays up while asked")
+        read.cancel()
+    }
+
+    /// A chat opened in place from another combined dashboard shows its own
+    /// dashboard's kept quota while the ring's read waits (#4820 review).
+    func testAFarChatsKeptDotShowsWhileTheRingsReadWaits() async throws {
+        let (appState, _, vps) = heldSwitchFixture()
+        appState.offlineChatCacheForTesting.recordAnswer(
+            ["providers": [["slug": "anthropic", "name": "Anthropic", "usage": ["windows": [["label": "5h", "used_percent": 90]]]]]],
+            route: AppState.KeptRoute.providerQuotas, dashboardID: vps.id, profile: "work"
+        )
+        appState.farChat = FarChatOwner(dashboardID: vps.id, profile: "work")
+        appState.isConnected = true
+        appState.turnState = .reconnecting
+        let far = PlanLimitsOwner(dashboardID: vps.id, profile: "work")
+
+        let read = Task { await appState.refreshPlanLimits(maxAge: AppState.planLimitsRingMaxAge, afterChatOnScreen: true) }
+        for _ in 0..<40 where appState.planLimits[far] == nil {
+            try await Task.sleep(for: .milliseconds(25))
+        }
+        XCTAssertEqual((appState.planLimits[far]?.quotas ?? []).map(\.slug), ["anthropic"], "the far chat's kept quota shows while it waits")
+        XCTAssertEqual(appState.planLimits[far]?.askedAt, .distantPast, "not counted as asked")
+        XCTAssertNil(appState.planLimits[PlanLimitsOwner(dashboardID: appState.activeDashboardID, profile: appState.activeProfile)], "the dashboard on screen's kept quota isn't put up for it")
+
+        appState.turnState = .idle
+        read.cancel()
+        appState.farChat = nil
+    }
 }
 
 // MARK: - The Bots list opens on its last answer (#1533)

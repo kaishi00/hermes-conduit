@@ -87,7 +87,26 @@ extension AppState {
     /// from another combined dashboard, so its Hermes' quota shows there.
     /// The kept answer stands in at once; a failed read leaves what was
     /// shown. Settings > Usage's own reads land here too (loadProviderQuotas).
-    func refreshPlanLimits(maxAge: TimeInterval) async {
+    ///
+    /// `afterChatOnScreen`: the ring's read goes once the chat on screen is
+    /// read back. Hermes answers one socket's requests one at a time, and
+    /// `model.options` asks every provider for its quota (a second on Eric's
+    /// host, 2026-12-17): sent as a return reconnected, the chat's resume
+    /// waited behind it. The kept dot stands in meanwhile.
+    func refreshPlanLimits(maxAge: TimeInterval, afterChatOnScreen: Bool = false) async {
+        if afterChatOnScreen {
+            // The kept dot shows while it waits (a fresh launch has none in
+            // memory yet), for a chat opened in place from another combined
+            // dashboard too: its own dashboard's kept answer, never counted
+            // as asked, so the read still goes.
+            let owner = planLimitsOwnerOnScreen
+            if planLimits[owner] == nil, let dashboardID = owner.dashboardID,
+               let kept = offlineChatCache.keptAnswer(KeptRoute.providerQuotas, dashboardID: dashboardID, profile: owner.profile) {
+                planLimits[owner] = PlanLimitsRead(quotas: ProviderQuota.list(from: kept), askedAt: .distantPast)
+            }
+            await waitForChatOnScreenToSettle()
+            guard !Task.isCancelled else { return }
+        }
         switch chatRuntimeRoute {
         case .inScope:
             guard isConnected else { return }

@@ -853,7 +853,7 @@ struct ComposerBar: View {
         )) {
             // The ring's dot is the chat on screen's.
             guard writesToChatOnScreen else { return }
-            await appState.refreshPlanLimits(maxAge: AppState.planLimitsRingMaxAge)
+            await appState.refreshPlanLimits(maxAge: AppState.planLimitsRingMaxAge, afterChatOnScreen: true)
         }
         .task(id: updates.inputs.draftKeyOnScreen) {
             // A voice message Conduit stopped before it went is offered
