@@ -511,6 +511,10 @@ final class HermesCloudPortal: ObservableObject {
                 guard let token = body["access_token"] as? String, Self.isBearerToken(token) else {
                     throw HermesCloudError.unreadable
                 }
+                // A grant answering a request sent before a sign-out or
+                // sign-in is nobody's either, as finishSignIn's and
+                // listAgents' answers are.
+                guard epoch == self.epoch else { throw HermesCloudError.cancelled }
                 return NativeOAuthTokenSet(
                     accessToken: token,
                     refreshToken: "",
@@ -696,7 +700,7 @@ final class HermesCloudPortal: ObservableObject {
     nonisolated static func retrySeconds(_ header: String?, now: Date) -> Int {
         let maxSeconds = 15 * 60
         if let header = header?.trimmingCharacters(in: .whitespaces), !header.isEmpty {
-            if let seconds = Double(header), seconds.isFinite, seconds >= 0 {
+            if let seconds = Double(header), !seconds.isNaN, seconds >= 0 {
                 // Clamped before it becomes an Int: a huge header can't trap.
                 return Int(min(max(seconds.rounded(.up), 1), Double(maxSeconds)))
             }
