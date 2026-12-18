@@ -243,6 +243,61 @@ extension ComposerFullEditorTests {
         await store.connect(bridge: a, dashboardID: idA, profile: "default")
         XCTAssertEqual(a.corrections, [DictationCorrection(heard: "milan", written: "Milim")])
     }
+
+    @MainActor
+    func testStoreKeepsAFailedChangeThroughALaterCorrectionAndANewerEdit() async throws {
+        let suite = "DictationVocabularyStore.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let store = DictationVocabularyStore(defaults: defaults)
+        let a = FakeVocabularyHermes(words: ["Alpha"])
+        let id = UUID()
+        await store.connect(bridge: a, dashboardID: id, profile: "default")
+
+        // A change that failed, then a correction taken: the correction's
+        // answer doesn't replace the list here, and the change stays unsent.
+        a.failing = true
+        store.save(words: ["Alpha", "Apple"], corrections: [])
+        await store.settled()
+        a.failing = false
+        store.learn(DictationCorrection(heard: "milan", written: "Milim"))
+        await store.settled()
+        XCTAssertEqual(store.words, ["Alpha", "Apple"])
+        await store.connect(bridge: a, dashboardID: id, profile: "default")
+        XCTAssertEqual(a.words, ["Alpha", "Apple"])
+
+        // Two corrections in a row, the second not taken: the first's answer
+        // (without the second) doesn't replace the list here.
+        a.failFrom = a.requests.count + 2
+        store.learn(DictationCorrection(heard: "con", written: "Conduit"))
+        store.learn(DictationCorrection(heard: "zed", written: "Zed"))
+        await store.settled()
+        XCTAssertTrue(store.corrections.contains(DictationCorrection(heard: "zed", written: "Zed")))
+        a.failFrom = nil
+        await store.connect(bridge: a, dashboardID: id, profile: "default")
+        XCTAssertTrue(a.corrections.contains(DictationCorrection(heard: "zed", written: "Zed")))
+    }
+
+    @MainActor
+    func testStoreSharesAReadListWhenItsMergeIsNotTaken() async throws {
+        let suite = "DictationVocabularyStore.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        DictationCustomWords.save(["Offline"], defaults: defaults)
+        let store = DictationVocabularyStore(defaults: defaults)
+        let a = FakeVocabularyHermes(words: ["Alpha"])
+        let id = UUID()
+
+        a.failingMethod = "PUT"
+        await store.connect(bridge: a, dashboardID: id, profile: "default")
+        XCTAssertTrue(store.isShared, "the Hermes keeps a list, so Settings says it's shared")
+        XCTAssertEqual(store.words, ["Alpha", "Offline"])
+        XCTAssertEqual(a.words, ["Alpha"])
+
+        a.failingMethod = nil
+        await store.connect(bridge: a, dashboardID: id, profile: "default")
+        XCTAssertEqual(a.words, ["Alpha", "Offline"])
+    }
 }
 
 /// A Hermes keeping the list, in memory.
@@ -251,13 +306,19 @@ private final class FakeVocabularyHermes: VoiceConfigurationRequesting {
     var words: [String]
     var corrections: [DictationCorrection] = []
     var failing = false
+    /// Fails only this method's requests.
+    var failingMethod: String?
+    /// Fails from this request on, counted from 1.
+    var failFrom: Int?
     var requests: [String] = []
 
     init(words: [String]) { self.words = words }
 
     func requestJSON(path: String, method: String, body: [String: Any]?) async throws -> [String: Any] {
         requests.append(method)
-        if failing { throw URLError(.notConnectedToInternet) }
+        if failing || method == failingMethod || failFrom.map({ requests.count >= $0 }) == true {
+            throw URLError(.notConnectedToInternet)
+        }
         if method == "PUT", let body, let saved = DictationVocabulary.parse(["vocabulary": body]) {
             (words, corrections) = (saved.words, saved.corrections)
         }

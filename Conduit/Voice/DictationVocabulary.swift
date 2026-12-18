@@ -403,7 +403,8 @@ final class DictationVocabularyStore: ObservableObject {
         // What this Hermes hasn't seen goes to it before the list counts as
         // shared, an edit made here while that was on its way included.
         var rounds = 0
-        while true {
+        var mergeFailed = false
+        merging: while true {
             let editsBefore = edits
             let host = kept
             for addition in additions(for: key) {
@@ -417,21 +418,32 @@ final class DictationVocabularyStore: ObservableObject {
                     guard current == generation else { return }
                     kept = DictationVocabulary.parse(saved) ?? kept
                 } catch {
-                    // Not shared yet: the next connect merges again.
+                    // The Hermes' list is read, so it's shared, the merged list
+                    // kept here as a change it hasn't taken yet: the next save
+                    // or connect sends it.
+                    guard current == generation else { return }
                     vocabularyLog.notice("Dictation words not merged: \(LogRedaction.describing(error), privacy: .public)")
-                    return
+                    mergeFailed = true
+                    break merging
                 }
             }
             if edits == editsBefore { break }
             rounds += 1
-            guard rounds < 3 else { return }
+            guard rounds < 3 else {
+                vocabularyLog.notice("Dictation words not merged: still being edited after 3 rounds")
+                return
+            }
         }
         // An edit to the outgoing list made while the merge was on its way.
         stashOutgoing(for: key)
         keepLocally(kept.words, kept.corrections)
         defaults.set(key, forKey: Self.ownerKey)
-        defaults.removeObject(forKey: Self.unsentKey)
-        writeFailed = false
+        if mergeFailed {
+            defaults.set(true, forKey: Self.unsentKey)
+        } else {
+            defaults.removeObject(forKey: Self.unsentKey)
+        }
+        writeFailed = mergeFailed
         stash(nil, nil, for: key)
         self.bridge = bridge
         self.profile = profile
@@ -460,8 +472,11 @@ final class DictationVocabularyStore: ObservableObject {
     }
 
     private func stashed() -> [String: Stashed] {
-        guard let data = defaults.data(forKey: Self.stashKey),
-              let kept = try? JSONDecoder().decode([String: Stashed].self, from: data) else { return [:] }
+        guard let data = defaults.data(forKey: Self.stashKey) else { return [:] }
+        guard let kept = try? JSONDecoder().decode([String: Stashed].self, from: data) else {
+            vocabularyLog.notice("Dictation words kept for other Hermes unreadable; dropped")
+            return [:]
+        }
         return kept
     }
 
