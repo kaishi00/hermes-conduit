@@ -1634,6 +1634,8 @@ extension VoiceConversationControllerTests {
         XCTAssertEqual(GPTLiveProtocol.briefing("[Rules]\nLanguage: speak German.", withVoiceInstructions: "<v>\nX\n</v>"),
                        "[Rules]\n<v>\nX\n</v>\nLanguage: speak German.")
         XCTAssertEqual(GPTLiveProtocol.briefing("[Rules]", withVoiceInstructions: " <v>X</v> "), "[Rules]\n<v>X</v>")
+        XCTAssertEqual(GPTLiveProtocol.briefing("\nLanguage: speak German.", withVoiceInstructions: "<v>X</v>"), "\n<v>X</v>\nLanguage: speak German.",
+                       "a rule at the very start still ends it")
         XCTAssertEqual(GPTLiveProtocol.briefing("[Rules]", withVoiceInstructions: nil), "[Rules]")
         XCTAssertEqual(GPTLiveProtocol.briefing("[Rules]", withVoiceInstructions: "  "), "[Rules]")
     }
