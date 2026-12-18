@@ -172,6 +172,14 @@ extension WidgetLaunchLinkTests {
         var older = attributes
         older.dashboardID = nil
         XCTAssertEqual(verdict([], dashboard: "D2", attributes: older), .absent, "An older build's activity goes by its chat ids")
+        XCTAssertEqual(
+            LiveTurnProgress.registryVerdict(attributes: older, state: running, liveSessionIDs: [], profile: "default", dashboardID: "D2",
+                                             now: start.addingTimeInterval(120), grace: LiveTurnActivities.registryGrace, namedOnly: true),
+            .unknown, "another combined dashboard's snapshot leaves a card naming no dashboard to the screen's")
+        XCTAssertEqual(
+            LiveTurnProgress.registryVerdict(attributes: attributes, state: running, liveSessionIDs: [], profile: "default", dashboardID: "D1",
+                                             now: start.addingTimeInterval(120), grace: LiveTurnActivities.registryGrace, namedOnly: true),
+            .absent, "and settles one naming it")
 
         let rows = [
             LiveSessionStatus(runtimeSessionId: "a", storedSessionId: "a-stored", status: "working"),

@@ -46,6 +46,8 @@ extension AppState {
         farLiveStatusReading = true
         defer { farLiveStatusReading = false }
         let probe = chatResumeLifecycleOperations.probeProfileActiveSessions
+        var recheck = false
+        defer { if recheck { scheduleLiveTurnRegistryRecheck() } }
         for id in combinedDashboardChats.keys.sorted(by: { $0.uuidString < $1.uuidString }) {
             guard id != dashboardIDOnScreen, let kept = keptDashboardRuntimes[id], kept.runtime.isConnected,
                   kept.client.isConnected else { continue }
@@ -71,6 +73,10 @@ extension AppState {
                 guard keptDashboardRuntimes[id]?.client === client else { break }
                 if rows.contains(where: { $0.status == "working" || $0.status == "starting" }) { working = true }
                 next.statuses.set(SessionLiveStatusIndex(rows: rows), for: profile, client: ObjectIdentifier(client))
+                // A turn's Lock Screen progress on that dashboard settles
+                // from its own registry, as one on screen does, rather than
+                // only by its push.
+                if farLiveTurnActivitiesRegistrySnapshot(Self.liveTurnSessionIDs(rows), profile, id.uuidString) { recheck = true }
             }
             guard keptDashboardRuntimes[id]?.client === client else { continue }
             next.statuses.keep(profiles)

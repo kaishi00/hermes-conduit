@@ -3718,8 +3718,16 @@ extension CrossProfilePresentationCacheTests {
         XCTAssertNil(appState.sessionLiveStatus(atlasRow), "not read yet")
         counts.farClient = ObjectIdentifier(kept.client)
         kept.runtime.isConnected = true
+        // Each read settles that dashboard's Lock Screen cards too.
+        final class Snapshots { var taken: [String] = [] }
+        let snapshots = Snapshots()
+        appState.farLiveTurnActivitiesRegistrySnapshot = { _, profile, dashboard in
+            snapshots.taken.append("\(dashboard)|\(profile)")
+            return false
+        }
         await appState.refreshFarLiveSessionStatusesIfDue()
         XCTAssertEqual(Set(counts.statusReads), ["default", "atlas"], "each listed profile, by name")
+        XCTAssertEqual(Set(snapshots.taken), ["\(mac.id.uuidString)|default", "\(mac.id.uuidString)|atlas"])
         XCTAssertEqual(appState.sessionLiveStatus(atlasRow), .working)
         XCTAssertEqual(appState.v2RowStatus(for: atlasRow), .running)
         XCTAssertEqual(appState.sessionLiveStatus(macRow), .needsInput)
