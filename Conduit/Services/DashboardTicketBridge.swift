@@ -569,7 +569,7 @@ enum DashboardTicketBridgeError: LocalizedError {
         switch status {
         case 0:
             let lowered = trimmed.lowercased()
-            if lowered.contains("abort") || lowered.contains("timeout") || lowered.contains("timed out") {
+            if slowAnswerWords.contains(where: lowered.contains) {
                 return HermesError.timeoutMessage
             }
             return AppLocalization.string("Conduit couldn't reach your Hermes dashboard. Check this device's network connection and that the dashboard is running.", table: .connection)
@@ -1268,6 +1268,9 @@ final class DashboardTicketBridge: NSObject {
         // A POST that only reads (the history page) fails with the page like a
         // GET, rather than being kept through invalidate() as a write is.
         readsOnly: Bool,
+        // A read whose caller paces its own sends (GPT-Live's memory recall)
+        // is never asked a second time on its behalf.
+        retriesDroppedRead: Bool = true,
         beforeSend: (@MainActor @Sendable () throws -> Void)? = nil
     ) async throws -> [String: Any] {
         try await DashboardTicketBridgeError.explainingPluginRefusal(path: path) {
@@ -1278,6 +1281,7 @@ final class DashboardTicketBridge: NSObject {
                 timeoutMilliseconds: timeoutMilliseconds,
                 maxResponseBytes: maxResponseBytes,
                 readsOnly: readsOnly,
+                retriesDroppedRead: retriesDroppedRead,
                 beforeSend: beforeSend
             )
         }
@@ -1285,16 +1289,17 @@ final class DashboardTicketBridge: NSObject {
 
     /// A read whose request died at the network layer before any answer went
     /// out a second time, once (#4845). When the device's network path
-    /// changes under the app — Wi-Fi or VPN flapping, a tablet waking —
-    /// WebKit's fetch rejects with `TypeError: Load failed` and the page-free
-    /// path throws URLSession's words for the connection going away. Neither
-    /// says anything about the dashboard's state: the server can be healthy
-    /// and may even have finished the very work the read follows. Repeating a
-    /// read is safe, so the first such death is asked again after a moment;
-    /// the second answer, good or bad, is what the caller hears. Writes go
-    /// out once, always. A slow answer (an abort, a timeout) is the caller's
-    /// budget, not a lost request, and stays alone — the same words
-    /// `describe`'s case 0 already tells apart.
+    /// changes under the app (Wi-Fi or VPN flapping, a tablet waking),
+    /// WebKit's fetch rejects with `TypeError: Load failed`, and URLSession
+    /// (the page-free path and the native sign-in's) fails with the
+    /// connection gone. Neither says anything about the dashboard's state: the
+    /// server can be healthy and may even have finished the very work the read
+    /// follows. Repeating a read is safe, so the first such death is asked
+    /// again after a moment; the second answer, good or bad, is what the
+    /// caller hears, in the same words as before. Writes go out once, always,
+    /// and so does a read its caller paces itself (`retriesDroppedRead`
+    /// false). A slow answer (an abort, a timeout) is the caller's budget, not
+    /// a lost request, and stays alone.
     private func sendJSON(
         path: String,
         method: String,
@@ -1302,70 +1307,68 @@ final class DashboardTicketBridge: NSObject {
         timeoutMilliseconds: Int,
         maxResponseBytes: Int,
         readsOnly: Bool,
+        retriesDroppedRead: Bool = true,
         beforeSend: (@MainActor @Sendable () throws -> Void)?
     ) async throws -> [String: Any] {
         let isRead = readsOnly || ["GET", "HEAD"].contains(method.uppercased())
+        let once = { (raisesDroppedTransport: Bool) async throws -> [String: Any] in
+            try await self.sendJSONOnce(
+                path: path,
+                method: method,
+                body: body,
+                timeoutMilliseconds: timeoutMilliseconds,
+                maxResponseBytes: maxResponseBytes,
+                isRead: isRead,
+                readsOnly: readsOnly,
+                raisesDroppedTransport: raisesDroppedTransport,
+                beforeSend: beforeSend
+            )
+        }
+        guard isRead, retriesDroppedRead else { return try await once(false) }
         do {
-            return try await sendJSONOnce(
-                path: path,
-                method: method,
-                body: body,
-                timeoutMilliseconds: timeoutMilliseconds,
-                maxResponseBytes: maxResponseBytes,
-                readsOnly: readsOnly,
-                beforeSend: beforeSend
-            )
-        } catch let failure as DashboardTicketBridgeError {
-            guard isRead, !Task.isCancelled,
-                  case let DashboardTicketBridgeError.http(status, detail) = failure,
-                  Self.isDroppedFetchTransport(status: status, detail: detail) else { throw failure }
-            // The ticket mint's recoveries wait the same length: a moment for
-            // the path to come back before asking again.
-            try await Task.sleep(for: .milliseconds(350))
-            return try await sendJSONOnce(
-                path: path,
-                method: method,
-                body: body,
-                timeoutMilliseconds: timeoutMilliseconds,
-                maxResponseBytes: maxResponseBytes,
-                readsOnly: readsOnly,
-                beforeSend: beforeSend
-            )
+            return try await once(true)
+        } catch is DashboardDroppedTransport {
+            guard !Task.isCancelled else { throw CancellationError() }
+        } catch let error as URLError where Self.droppedTransportCodes.contains(error.code) && nativeOAuthSession != nil {
+            // The native sign-in's request, which throws URLSession's own error.
+            guard !Task.isCancelled else { throw CancellationError() }
+        } catch DashboardTicketBridgeError.http(let status, let detail) where Self.isDroppedFetchTransport(status: status, detail: detail) {
+            guard !Task.isCancelled else { throw CancellationError() }
+        }
+        // The ticket mint's recoveries wait the same length: a moment for
+        // the path to come back before asking again.
+        try await Task.sleep(for: .milliseconds(350))
+        do {
+            return try await once(true)
+        } catch let dropped as DashboardDroppedTransport {
+            throw dropped.failure
         }
     }
 
-    /// Whether a status-0 failure's words mean the request died in transport
-    /// rather than ran slowly or met a real answer. Two signals, by path: the
-    /// page carries JavaScript's fixed sentence ("TypeError: Load failed"),
-    /// and the native path carries the error code (`describe`'s case 0 never
-    /// reads it, so it rides along harmlessly). Matched on words alone, the
-    /// native form is unreliable — a host without Foundation's friendly
-    /// strings shows the generic NSError sentence, which names nothing but
-    /// the number; and numbers survive every locale the words don't.
-    /// Death codes: host, route, connection and interface (-1003, -1004,
-    /// -1005, -1009). The caller's time budget (-1001) is not transport
-    /// trouble and stays out.
+    /// URLSession's codes for a request that died in transport: host, route,
+    /// connection and interface gone. The caller's time budget (`timedOut`)
+    /// is not transport trouble and stays out.
+    static let droppedTransportCodes: Set<URLError.Code> = [
+        .cannotFindHost, .cannotConnectToHost, .networkConnectionLost, .notConnectedToInternet,
+    ]
+
+    /// Whether the page's status-0 failure means its fetch died in transport:
+    /// WebKit's fixed sentence ("TypeError: Load failed"), which no locale
+    /// renames. An abort or timeout is a slow answer, read with the same
+    /// words `describe`'s case 0 uses (`slowAnswerWords`), and an oversized
+    /// answer is typed before it gets here; both stay out.
     static func isDroppedFetchTransport(status: Int, detail: String) -> Bool {
         guard status == 0 else { return false }
         let lowered = detail.lowercased()
-        if lowered.contains("abort") || lowered.contains("timeout") || lowered.contains("timed out") {
+        if slowAnswerWords.contains(where: lowered.contains) || lowered.contains("response_too_large") {
             return false
         }
-        if lowered.contains("response_too_large") {
-            // An oversized answer is never transport trouble; the page path
-            // types it before it reaches here, and this keeps it that way.
-            return false
-        }
-        let words = lowered.contains("load failed")
-            || lowered.contains("internet connection appears to be offline")
-            || lowered.contains("network connection was lost")
-            || lowered.contains("could not connect to the server")
-            || lowered.contains("hostname could not be found")
-        let codes = ["-1003", "-1004", "-1005", "-1009"].contains {
-            lowered.contains("nsurlerrordomain error \($0)")
-        }
-        return words || codes
+        return lowered.contains("load failed")
     }
+
+    /// The words of a status-0 failure that ran out of time rather than lost
+    /// its connection, shared with `describe`.
+    static let slowAnswerWords = ["abort", "timeout", "timed out"]
 
     private func sendJSONOnce(
         path: String,
@@ -1373,10 +1376,11 @@ final class DashboardTicketBridge: NSObject {
         body: [String: Any]?,
         timeoutMilliseconds: Int,
         maxResponseBytes: Int,
+        isRead: Bool,
         readsOnly: Bool,
+        raisesDroppedTransport: Bool,
         beforeSend: (@MainActor @Sendable () throws -> Void)?
     ) async throws -> [String: Any] {
-        let isRead = readsOnly || ["GET", "HEAD"].contains(method.uppercased())
         // Counted when it starts and again when it ends, so a read sent while
         // it was out is never taken for one sent after it (StartupReads).
         // A ticket changes nothing a read shows, so it doesn't void the
@@ -1409,7 +1413,8 @@ final class DashboardTicketBridge: NSObject {
                     body: body,
                     timeoutMilliseconds: timeoutMilliseconds,
                     maxResponseBytes: maxResponseBytes,
-                    beforeSend: beforeSend
+                    beforeSend: beforeSend,
+                    raisesDroppedTransport: raisesDroppedTransport
                 )
             } catch DashboardTicketBridgeError.notReady where webViewCanRun() && !isInvalidated {
                 // No cookie in any store yet: through the page.

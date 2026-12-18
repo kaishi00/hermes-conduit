@@ -2618,7 +2618,8 @@ final class AppState: ObservableObject {
                 }
                 let client = GeminiLiveTokenClient(profile: { binding.speakerProfile }) { path, method, body, timeout in
                     try await bridge.requestJSON(path: path, method: method, body: body,
-                                                 timeoutMilliseconds: timeout, readsOnly: true) {
+                                                 timeoutMilliseconds: timeout, readsOnly: true,
+                                                 retriesDroppedRead: false) {
                         guard allowed() else { throw CancellationError() }
                     }
                 }

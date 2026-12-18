@@ -82,7 +82,8 @@ extension DashboardTicketBridge {
         encodedBody: Data? = nil,
         timeoutMilliseconds: Int = 12_000,
         maxResponseBytes: Int = DataURLLimits.maxJSONResponseBytes,
-        beforeSend: (@MainActor @Sendable () throws -> Void)? = nil
+        beforeSend: (@MainActor @Sendable () throws -> Void)? = nil,
+        raisesDroppedTransport: Bool = false
     ) async throws -> [String: Any] {
         guard !isInvalidated else { throw DashboardTicketBridgeError.notReady }
         guard let url = Self.pageRequestURL(path: path, baseURL: baseURL) else {
@@ -132,10 +133,14 @@ extension DashboardTicketBridge {
             if error.code == .cancelled || Task.isCancelled { throw CancellationError() }
             // What the page's fetch reports for a network failure or its
             // abort: status 0.
-            throw DashboardTicketBridgeError.http(
-                status: 0,
-                detail: Self.droppedConnectionWords(error)
-            )
+            let failure = DashboardTicketBridgeError.http(status: 0, detail: error.localizedDescription)
+            // A read that may be asked again learns the death by its code,
+            // which every locale and host keeps; the caller still hears the
+            // same words (#4845).
+            if raisesDroppedTransport, DashboardTicketBridge.droppedTransportCodes.contains(error.code) {
+                throw DashboardDroppedTransport(failure: failure)
+            }
+            throw failure
         }
         // invalidate() doesn't cancel this request: an answer that lands
         // after a dashboard switch is the old dashboard's, as on the page.
@@ -452,14 +457,9 @@ enum DashboardBackgroundSession {
     }
 }
 
-/// A URLSession death's words for a status-0 answer: the localized
-/// sentence, and beside it the error code spelled out. The sentence
-/// alone is not a signal — a host without Foundation's friendly strings
-/// (a test runner, a device whose language renames them) shows only the
-/// generic form, which carries the number and nothing else. The number
-/// is what survives every context, and the retry reads it (#4845).
-extension DashboardTicketBridge {
-    static func droppedConnectionWords(_ error: URLError) -> String {
-        "\(error.localizedDescription) (NSURLErrorDomain error \(error.code.rawValue))"
-    }
+/// A read's request that died in transport on the page-free path, raised
+/// only to `sendJSON`'s one retry (`raisesDroppedTransport`), which hands
+/// `failure`, the words every caller already hears, on once it gives up.
+struct DashboardDroppedTransport: Error {
+    let failure: DashboardTicketBridgeError
 }

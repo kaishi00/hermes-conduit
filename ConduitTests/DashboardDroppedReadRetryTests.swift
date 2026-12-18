@@ -6,7 +6,7 @@
 //  more before the failure reaches the user (#4845). A device changing its
 //  network path — Wi-Fi or VPN flapping, a tablet waking — kills the request
 //  in flight; WebKit answers "TypeError: Load failed" and the page-free path
-//  answers URLSession's words and error code for the connection going away.
+//  fails with URLSession's code for the connection going away.
 //  Neither says anything about the dashboard, and a read is safe to repeat. Writes are
 //  not, and stay single-send. Slow answers (aborts, timeouts) are a
 //  different condition and are not retried. Synthetic host only
@@ -23,26 +23,17 @@ final class DashboardDroppedReadRetryTests: XCTestCase {
 
     // MARK: - The transport classifier
 
-    func testTheClassifierNamesTransportDeaths() {
-        for words in [
-            "TypeError: Load failed",                                  // WebKit's fetch death
-            "The Internet connection appears to be offline.",          // URLSession, path down
-            "The network connection was lost.",                        // URLSession, path died mid-flight
-            "Could not connect to the server.",                        // URLSession, nothing answered
-            "A server with the specified hostname could not be found." // URLSession, DNS path gone
-        ] {
-            XCTAssertTrue(DashboardTicketBridge.isDroppedFetchTransport(status: 0, detail: words), words)
+    func testThePagesFetchDeathIsADroppedRead() {
+        XCTAssertTrue(DashboardTicketBridge.isDroppedFetchTransport(status: 0, detail: "TypeError: Load failed"))
+    }
+
+    /// URLSession's deaths are known by their code, which no locale or host
+    /// renames; the time budget's code is not one of them.
+    func testURLSessionDeathsAreKnownByTheirCode() {
+        for code in [URLError.Code.networkConnectionLost, .notConnectedToInternet, .cannotConnectToHost, .cannotFindHost] {
+            XCTAssertTrue(DashboardTicketBridge.droppedTransportCodes.contains(code), "\(code)")
         }
-        // The form a host without Foundation's friendly strings carries: the
-        // generic sentence, where the code is the only signal in it. The
-        // page-free path appends the code beside the sentence for exactly
-        // this reader (#4845).
-        for generic in [
-            "The operation couldn't be completed. (NSURLErrorDomain error -1005.)",
-            "The operation couldn't be completed. (NSURLErrorDomain error -1009.)"
-        ] {
-            XCTAssertTrue(DashboardTicketBridge.isDroppedFetchTransport(status: 0, detail: generic), generic)
-        }
+        XCTAssertFalse(DashboardTicketBridge.droppedTransportCodes.contains(.timedOut))
     }
 
     func testTheClassifierLeavesSlowAnswersAndRealAnswersAlone() {
@@ -50,7 +41,6 @@ final class DashboardDroppedReadRetryTests: XCTestCase {
             (0, "AbortError: The user aborted a request."),
             (0, "The request timed out."),
             (0, "The operation timed out."),
-            (0, "The operation couldn't be completed. (NSURLErrorDomain error -1001.)"),  // the timeout's number, same as its words
             (0, "response_too_large"),
             (404, "The network connection was lost."), // a status means an answer came back
             (502, "Load failed from behind the proxy")
@@ -104,6 +94,39 @@ final class DashboardDroppedReadRetryTests: XCTestCase {
                 || detail.contains("NSURLErrorDomain error -1005"), detail)
         }
         XCTAssertEqual(h.paths, ["/api/test/write"], "a write is never sent a second time")
+    }
+
+    /// The caller hears the same words as before the retry existed: the
+    /// failure's own sentence, nothing added to it.
+    func testAFailedRetryKeepsTheWordsTheCallerHeard() async throws {
+        let h = try Harness()
+        h.alwaysFail(with: URLError(.networkConnectionLost))
+        do {
+            _ = try await h.bridge.requestJSON(path: "/api/test/dead")
+            XCTFail("the read must fail once its one retry died too")
+        } catch DashboardTicketBridgeError.http(_, let detail) {
+            XCTAssertEqual(detail, URLError(.networkConnectionLost).localizedDescription)
+        }
+    }
+
+    /// A read whose caller paces its own sends is sent once.
+    func testAReadThatOptsOutIsSentOnce() async throws {
+        let h = try Harness()
+        h.failFirstAttempt(with: URLError(.networkConnectionLost))
+        h.thenAnswer(["ok": true])
+        do {
+            _ = try await h.bridge.requestJSON(
+                path: "/api/test/recall",
+                method: "POST",
+                body: ["query": "x"],
+                readsOnly: true,
+                retriesDroppedRead: false
+            )
+            XCTFail("an opted-out read hears its first failure")
+        } catch DashboardTicketBridgeError.http(let status, _) {
+            XCTAssertEqual(status, 0)
+        }
+        XCTAssertEqual(h.paths, ["/api/test/recall"])
     }
 
     func testATimeoutIsSentOnce() async throws {
