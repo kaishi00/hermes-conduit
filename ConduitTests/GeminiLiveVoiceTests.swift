@@ -3092,6 +3092,15 @@ extension HermesVoiceGatewayTimeoutTests {
         XCTAssertEqual(roundTrip.geminiLiveSearch, .hermes)
     }
 
+    func testListJobsPointsToHermesForTheBotsWorkstreams() throws {
+        // Notifier issue 1717: the call's job list has only its own jobs; a workstream of the Bot Chat's is
+        // changed or stopped through Hermes, except from a call kept with another workstream's chat.
+        let listJobs = try XCTUnwrap(GeminiLiveToolBridge.declarations(webSearch: false).first { $0.name == "list_jobs" })
+        XCTAssertTrue(listJobs.description.contains("Bot Chat's workstreams"))
+        XCTAssertTrue(listJobs.description.contains("with start_job, which reaches it"))
+        XCTAssertTrue(listJobs.description.contains("start_job goes to that workstream only"))
+    }
+
     func testGeminiLiveHermesSearchDeclaresANonBlockingWebSearchInsteadOfGoogleSearch() throws {
         let declarations = GeminiLiveToolBridge.declarations(webSearch: true)
         let setup = try XCTUnwrap(GeminiLiveProtocol.setupMessage(
