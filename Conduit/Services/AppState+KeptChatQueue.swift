@@ -117,7 +117,19 @@ extension AppState {
         guard !words.isEmpty, let sessionID = chat.state.authorityQueue.sessionID else { return }
         // Settled before the row leaves: the pane may go while it's out.
         let putWordsBack = keptChatWordsHome(chat, target: sessionID)
-        guard await cancelKeptChatQueuedPrompts(chat, [row]) == 1 else { return }
+        // A withdrawal with no answer may have gone: its words wait in the box.
+        guard await keptChatQueueAction(chat, row, onUnreachable: {
+            HermesClient.forgetUnansweredSubmission(row.inputID, for: sessionID)
+            self.act(on: chat) { _ = self.takeQueuedSendRow(admissionID: row.admissionID) }
+            putWordsBack(words)
+        }, { client, sessionID in
+            _ = try await client.cancelQueuedPrompt(sessionID, admissionID: row.admissionID)
+            HermesClient.forgetUnansweredSubmission(row.inputID, for: sessionID)
+            self.act(on: chat) {
+                _ = self.takeQueuedSendRow(admissionID: row.admissionID)
+                self.authorityQueue.drop(row.admissionID)
+            }
+        }) else { return }
         if await sendInKeptChat(chat, text: words, busyMode: mode, returnsWordsIfItsPaneWent: false) { return }
         putWordsBack(words)
     }

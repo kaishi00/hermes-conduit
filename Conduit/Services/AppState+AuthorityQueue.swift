@@ -78,12 +78,14 @@ extension AppState {
     }
 
     /// Withdraws a queued message. It never runs. True once Hermes took it.
+    /// `onUnreachable` runs when no answer came (it may have been withdrawn)
+    /// or Hermes says it no longer waits, as for a lost turn's discard.
     @discardableResult
-    func cancelQueuedPrompt(_ row: QueuedPrompt) async -> Bool {
+    func cancelQueuedPrompt(_ row: QueuedPrompt, onUnreachable: (@MainActor () -> Void)? = nil) async -> Bool {
         // On the chat's own runtime: another combined dashboard's chat
         // opened in place acts there (AppState+FarChat.swift).
-        if let done = await onChatRuntime(unreachable: false, { await self.cancelQueuedPrompt(row) }) { return done }
-        return await queueAction(row) { client, sessionID in
+        if let done = await onChatRuntime(unreachable: false, { await self.cancelQueuedPrompt(row, onUnreachable: onUnreachable) }) { return done }
+        return await queueAction(row, onUnreachable: onUnreachable) { client, sessionID in
             _ = try await client.cancelQueuedPrompt(sessionID, admissionID: row.admissionID)
             HermesClient.forgetUnansweredSubmission(row.inputID, for: sessionID)
             _ = self.takeQueuedSendRow(admissionID: row.admissionID)
@@ -208,7 +210,14 @@ extension AppState {
                 prefillComposer(words)
             }
         }
-        guard await cancelQueuedPrompt(row) else { return }
+        // A withdrawal whose answer never came may have gone: the row can
+        // vanish at the next queue push, so its words go back in the draft
+        // rather than nowhere, and nothing is sent twice.
+        guard await cancelQueuedPrompt(row, onUnreachable: {
+            if let sessionID { HermesClient.forgetUnansweredSubmission(row.inputID, for: sessionID) }
+            _ = self.takeQueuedSendRow(admissionID: row.admissionID)
+            putWordsBack()
+        }) else { return }
         // Its words were Hermes' message once: never a slash command run here.
         if authorityQueueIsOpenChat(sessionID),
            await submitComposer(text: words, busyMode: mode, runsSlashCommands: false) {
