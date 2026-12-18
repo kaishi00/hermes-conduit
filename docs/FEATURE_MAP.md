@@ -3377,7 +3377,7 @@ Live Activity (its approval phase shows it)
   only, no chat names, text or credentials, and is redacted on a locked
   screen. Counts show by default (the app icon badge already shows the
   number); Edit Widget's Show waiting counts turns them off.
-- The count is the foreground pass's, gone 15 minutes after it, and cleared
+- The count is the last foreground pass that read every profile, gone 15 minutes after it (a pass with a failed read doesn't renew it), and cleared
   on a dashboard switch, the sign-in screen or sign-out, so a stale or other
   dashboard's number never shows.
 
