@@ -607,6 +607,23 @@ final class HermesCloudTests: XCTestCase {
         XCTAssertTrue(HermesCloudURLProtocolStub.requests.isEmpty)
     }
 
+    /// A grant the portal gives for an exchange sent before a sign-out is
+    /// nobody's: the exchange ends as cancelled.
+    func testAGrantGivenAcrossASignOutIsCancelled() async throws {
+        let portal = portal()
+        HermesCloudURLProtocolStub.handler = { request in
+            if request.url?.path == "/api/agents" { return (200, hermesCloudAgents, [:]) }
+            DispatchQueue.main.sync { MainActor.assumeIsolated { portal.signOut() } }
+            return (200, ["access_token": "agent-access", "expires_in": 3600], [:])
+        }
+        do {
+            _ = try await portal.agentGrant(agent: "agent-1", dashboardURL: "https://furina.agents.test")
+            XCTFail("A grant given across a sign-out was kept")
+        } catch let error as HermesCloudError {
+            XCTAssertEqual(error, .cancelled)
+        }
+    }
+
     /// Issue 4850: an agent exchange that fails after a sign-out is
     /// cancelled too.
     func testAnExchangeThatFailsAcrossASignOutIsCancelled() async throws {
@@ -622,6 +639,33 @@ final class HermesCloudTests: XCTestCase {
         } catch let error as HermesCloudError {
             XCTAssertEqual(error, .cancelled)
         }
+    }
+
+    /// A 403 the portal sends for an exchange begun before a sign-out is
+    /// nobody's either: cancelled, never "access lost" (from #4885's review).
+    func testAnExchangeRefusedAcrossASignOutIsCancelled() async throws {
+        let portal = portal()
+        HermesCloudURLProtocolStub.handler = { request in
+            if request.url?.path == "/api/agents" { return (200, hermesCloudAgents, [:]) }
+            DispatchQueue.main.sync { MainActor.assumeIsolated { portal.signOut() } }
+            return (403, ["error": "invalid_target"], [:])
+        }
+        do {
+            _ = try await portal.agentGrant(agent: "agent-1", dashboardURL: "https://furina.agents.test")
+            XCTFail("An exchange refused across a sign-out gave a grant")
+        } catch let error as HermesCloudError {
+            XCTAssertEqual(error, .cancelled)
+        }
+    }
+
+    /// A Retry-After too big for an Int is held to the longest wait, never a
+    /// crash (from #4885's review).
+    func testAHugeRetryAfterIsHeldToTheLongestWait() {
+        let now = Date()
+        XCTAssertEqual(HermesCloudPortal.retrySeconds("1e300", now: now), 15 * 60)
+        XCTAssertEqual(HermesCloudPortal.retrySeconds("1e400", now: now), 15 * 60, "past what a Double holds")
+        XCTAssertEqual(HermesCloudPortal.retrySeconds("0", now: now), 1)
+        XCTAssertEqual(HermesCloudPortal.retrySeconds("2.1", now: now), 3)
     }
 
     /// Only Conduit says which Cloud agent a grant belongs to: a dashboard's
