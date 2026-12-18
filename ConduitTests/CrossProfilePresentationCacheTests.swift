@@ -3718,8 +3718,16 @@ extension CrossProfilePresentationCacheTests {
         XCTAssertNil(appState.sessionLiveStatus(atlasRow), "not read yet")
         counts.farClient = ObjectIdentifier(kept.client)
         kept.runtime.isConnected = true
+        // Each read settles that dashboard's Lock Screen cards too.
+        final class Snapshots { var taken: [String] = [] }
+        let snapshots = Snapshots()
+        appState.farLiveTurnActivitiesRegistrySnapshot = { _, profile, dashboard in
+            snapshots.taken.append("\(dashboard)|\(profile)")
+            return false
+        }
         await appState.refreshFarLiveSessionStatusesIfDue()
         XCTAssertEqual(Set(counts.statusReads), ["default", "atlas"], "each listed profile, by name")
+        XCTAssertEqual(Set(snapshots.taken), ["\(mac.id.uuidString)|default", "\(mac.id.uuidString)|atlas"])
         XCTAssertEqual(appState.sessionLiveStatus(atlasRow), .working)
         XCTAssertEqual(appState.v2RowStatus(for: atlasRow), .running)
         XCTAssertEqual(appState.sessionLiveStatus(macRow), .needsInput)
@@ -3727,8 +3735,11 @@ extension CrossProfilePresentationCacheTests {
         // Read again only after its interval.
         await appState.refreshFarLiveSessionStatusesIfDue()
         XCTAssertEqual(counts.statusReads.count, 2)
+        // A chat at work there: read again at the list's own pace.
+        await appState.refreshFarLiveSessionStatusesIfDue(now: Date().addingTimeInterval(AppState.farLiveStatusWorkingInterval))
+        XCTAssertEqual(counts.statusReads.count, 4, "a working dashboard's read at the screen's pace")
         await appState.refreshFarLiveSessionStatusesIfDue(now: Date().addingTimeInterval(AppState.farLiveStatusInterval + 1))
-        XCTAssertEqual(counts.statusReads.count, 4)
+        XCTAssertEqual(counts.statusReads.count, 6)
         // Its connection down: nothing it read last stands.
         kept.runtime.isConnected = false
         XCTAssertNil(appState.sessionLiveStatus(atlasRow))

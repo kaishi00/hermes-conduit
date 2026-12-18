@@ -980,6 +980,11 @@ final class AppState: ObservableObject {
     var liveTurnActivitiesRegistrySnapshot: @MainActor (Set<String>, String, String?) -> Bool = { ids, profile, dashboardID in
         LiveTurnActivities.shared?.reconcile(liveSessionIDs: ids, profile: profile, dashboardID: dashboardID) ?? false
     }
+    /// Another combined dashboard's registry snapshot, read through its
+    /// kept connection: it settles only the cards that name that dashboard.
+    var farLiveTurnActivitiesRegistrySnapshot: @MainActor (Set<String>, String, String) -> Bool = { ids, profile, dashboardID in
+        LiveTurnActivities.shared?.reconcile(liveSessionIDs: ids, profile: profile, dashboardID: dashboardID, namedOnly: true) ?? false
+    }
     /// The one `session.active_list` read that settles a turn whose chat
     /// was just seen absent, whether or not the chat list (and its poll) is
     /// on screen.

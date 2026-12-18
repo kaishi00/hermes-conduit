@@ -25,8 +25,14 @@ struct HermesInboxItem: Identifiable, Equatable, Sendable {
     /// The profile whose store listed it, when All profiles reads several
     /// (issue 4615); nil for the one in use when only it is read.
     var profile: String? = nil
+    /// Another combined dashboard's run, listed through its kept connection
+    /// beside the screen's while All shows that dashboard's chats; nil for
+    /// the dashboard on screen's.
+    var dashboardID: UUID? = nil
 
-    var id: String { sessionID }
+    /// Unique across the dashboards listed: one session id can name runs on
+    /// two of them.
+    var id: String { dashboardID.map { "\($0.uuidString)|\(sessionID)" } ?? sessionID }
 
     var displayName: String {
         let trimmed = jobName.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -119,6 +125,57 @@ extension HermesInboxListResponse {
         let unread = lists.reduce(0) { sum, list in
             let (total, overflow) = sum.addingReportingOverflow(list.response.unreadCount)
             return overflow ? Int.max : total
+        }
+        return HermesInboxListResponse(items: items, unreadCount: unread)
+    }
+}
+
+extension HermesInboxListResponse {
+    /// The screen's list with the other combined dashboards' beside it,
+    /// each run tagged with its dashboard and profile, newest first, the
+    /// unread counts added. `kept`: the runs a dashboard showed last whose
+    /// list couldn't be read now, kept as they were rather than dropped.
+    func addingFar(
+        _ lists: [(dashboard: UUID, profile: String, response: HermesInboxListResponse)],
+        kept: [HermesInboxItem] = []
+    ) -> HermesInboxListResponse {
+        guard !lists.isEmpty || !kept.isEmpty else { return self }
+        var items = self.items
+        var unread = unreadCount
+        func add(_ count: Int) {
+            let (total, overflow) = unread.addingReportingOverflow(count)
+            unread = overflow ? Int.max : total
+        }
+        // A run already listed (one Hermes saved twice, read through both
+        // addresses) is listed once, the first time, so a read or open of
+        // it never reaches the other copy's dashboard (Greptile on #4844).
+        var listed = Set(items.map(\.sessionID))
+        for list in lists {
+            var droppedUnread = 0
+            for item in list.response.items {
+                guard listed.insert(item.sessionID).inserted else {
+                    if item.unread { droppedUnread += 1 }
+                    continue
+                }
+                var tagged = item
+                tagged.profile = list.profile
+                tagged.dashboardID = list.dashboard
+                items.append(tagged)
+            }
+            add(max(0, list.response.unreadCount - droppedUnread))
+        }
+        // A kept run stands only where no list read now has it: the screen's
+        // and a live far list's copy win over a down twin's last one (GLM
+        // and DeepSeek on #4844).
+        let keptShown = kept.filter { listed.insert($0.sessionID).inserted }
+        items += keptShown
+        add(keptShown.filter(\.unread).count)
+        items.sort {
+            if $0.deliveredAt != $1.deliveredAt { return $0.deliveredAt > $1.deliveredAt }
+            let lhs = $0.dashboardID?.uuidString ?? "", rhs = $1.dashboardID?.uuidString ?? ""
+            if lhs != rhs { return lhs < rhs }
+            if ($0.profile ?? "") != ($1.profile ?? "") { return ($0.profile ?? "") < ($1.profile ?? "") }
+            return $0.sessionID < $1.sessionID
         }
         return HermesInboxListResponse(items: items, unreadCount: unread)
     }

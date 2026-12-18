@@ -48,6 +48,11 @@ struct SavedDashboard: Codable, Equatable, Identifiable {
     /// route's `name`: the main bot's name, else the host's), kept for the
     /// default name of a dashboard whose address names nothing.
     var hermesName: String?
+    /// The capabilities route's `hermes_id` (plugin 0.297+): one id for every
+    /// profile and address of a Hermes install, so one saved twice is known
+    /// as one (issues 2741, 2761). Registries saved before it decode
+    /// without one.
+    var hermesID: String?
 
     var isCombined: Bool { combined == true }
     var isNamed: Bool { named == true }

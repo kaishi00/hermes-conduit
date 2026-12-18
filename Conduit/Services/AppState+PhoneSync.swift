@@ -334,7 +334,10 @@ extension AppState {
     func pulseApprovalRuntime(for dashboard: UUID, sharingWith destination: UUID?) -> DashboardRuntime? {
         guard let destination else { return nil }
         if destination == dashboard { return runtime(for: dashboard) }
-        guard destination == dashboardIDOnScreen, combinedHermesTwins(of: dashboard).contains(destination) else {
+        // Twins by what the lists share, not by a Hermes id a host reports
+        // of itself: one host's word never applies another's phone change.
+        guard destination == dashboardIDOnScreen,
+              combinedHermesTwins(of: dashboard, byRecordsOnly: true).contains(destination) else {
             return nil
         }
         return runtimeOnScreen

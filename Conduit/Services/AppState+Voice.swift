@@ -539,7 +539,9 @@ extension AppState {
                 chatProfile: thread.flatMap { Self.voiceCallChatProfile(for: $0, profile: profile) },
                 lastDashboard: last.dashboard, dashboard: callDashboard.id,
                 sameHermes: UUID(uuidString: last.dashboard).map { lastID in
-                    combinedHermesTwins(of: lastID).contains { $0.uuidString == callDashboard.id }
+                    // Twins by shared records only: a transcript never follows a
+                    // Hermes id a host reports of itself (CodeRabbit on #4844).
+                    combinedHermesTwins(of: lastID, byRecordsOnly: true).contains { $0.uuidString == callDashboard.id }
                 } ?? false
             ) ? last : nil
         }

@@ -266,7 +266,7 @@ struct PinnedRepliesSheet: View {
         // kept until the sheet closes.
         let showsScope = keepsScope || (!openChat.isEmpty && openChat.count < all.count)
         let pins = showsScope && scope == .thisChat ? all.filter { openChat.contains($0.id) } : all
-        let sections = PinnedReplies.overview(pins, firstPins: openChat)
+        let sections = PinnedReplies.overview(pins, firstPins: openChat, sectionKey: { appState.pinnedReplySectionKey($0) })
         NavigationStack {
             ZStack {
                 ConduitBackdrop()

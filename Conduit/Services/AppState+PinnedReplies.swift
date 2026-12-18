@@ -29,18 +29,54 @@ extension AppState {
         pinnedReplies(of: screenPinOwner)
     }
 
-    /// The pins the overview lists: the profile in use's, or from another
-    /// combined dashboard's chat opened in place, that chat's own (a pin of
-    /// another of its chats would open on the dashboard on screen).
+    /// The pins the overview lists: the profile in use's and every other
+    /// combined dashboard's beside them (each opens in place there), or from
+    /// another combined dashboard's chat opened in place, that chat's own (a
+    /// pin of another of its chats would open on the dashboard on screen).
     func pinnedRepliesOverview(fromOpenChat: Bool) -> [PinnedReply] {
         if fromOpenChat, !chatOnScreenIsInScope { return openChatPinnedReplies }
-        return activePinnedReplies
+        return activePinnedReplies + farPinnedReplyOwners.flatMap { pinnedReplies(of: $0.owner) }
+    }
+
+    /// The other combined dashboards whose pins the overview lists beside
+    /// the screen's: each one's, under every profile it still lists (all
+    /// of them before its profiles are read), kept or not, since a tap
+    /// opens it as a chat link would.
+    var farPinnedReplyOwners: [(dashboard: UUID, owner: PinnedReplyOwner)] {
+        // Only with the screen in the group: one outside it lists its own.
+        guard actingOnRuntimeOnScreen, isInCombinedGroup(dashboardIDOnScreen) else { return [] }
+        return savedDashboardRegistry.dashboards.flatMap { dashboard -> [(dashboard: UUID, owner: PinnedReplyOwner)] in
+            guard dashboard.id != dashboardIDOnScreen, isInCombinedGroup(dashboard.id) else { return [] }
+            let bucket = Self.dashboardPreferenceBucket(dashboard.id)
+            let listed = keptDashboardProfiles[dashboard.id]?.profiles
+            return (pinnedRepliesByDashboard[bucket] ?? [:]).keys.sorted()
+                .filter { profile in listed?.contains { Self.profilesMatch($0, profile) } ?? true }
+                .map { (dashboard: dashboard.id, owner: PinnedReplyOwner(dashboard: bucket, profile: $0)) }
+        }
+    }
+
+    /// The other combined dashboard (and its profile) a pin the overview
+    /// lists is kept under, nil for the screen's own.
+    func farPinnedReplyOwner(of pin: PinnedReply) -> (dashboard: UUID, owner: PinnedReplyOwner)? {
+        guard !pinnedReplies(of: screenPinOwner).contains(where: { $0.id == pin.id }) else { return nil }
+        return farPinnedReplyOwners.first { far in
+            pinnedReplies(of: far.owner).contains { $0.id == pin.id }
+        }
+    }
+
+    /// The key the overview groups a pin's chat by: its id, under its
+    /// dashboard and profile for another combined dashboard's (one id can
+    /// name chats on both).
+    func pinnedReplySectionKey(_ pin: PinnedReply) -> String {
+        guard let far = farPinnedReplyOwner(of: pin) else { return pin.sessionID }
+        return "\(far.owner.dashboard)\n\(far.owner.profile)\n\(pin.sessionID)"
     }
 
     /// The owner of a pin the bar or the overview shows: the open chat's
-    /// (another combined dashboard's chat keeps its own), else the screen's.
+    /// (another combined dashboard's chat keeps its own), the screen's, or
+    /// another combined dashboard's the overview lists.
     private func owner(of pin: PinnedReply) -> PinnedReplyOwner? {
-        [openChatPinOwner, screenPinOwner].first { owner in
+        ([openChatPinOwner, screenPinOwner] + farPinnedReplyOwners.map(\.owner)).first { owner in
             pinnedReplies(of: owner).contains { $0.id == pin.id }
         }
     }
@@ -179,6 +215,21 @@ extension AppState {
     func pinnedReplyChatTitle(_ pin: PinnedReply) -> String {
         // Another combined dashboard's pin: this dashboard's list isn't its
         // chat's, though one id can name chats on both.
+        if let far = farPinnedReplyOwner(of: pin) {
+            // Its own dashboard's row while it lists it, named with that
+            // dashboard, as its row in the Chats list is badged.
+            // Its own profile's row: the dashboard lists every profile's.
+            let listed = combinedDashboardChats[far.dashboard]?.sessions.first { session in
+                Self.profilesMatch(session.profile ?? "default", far.owner.profile)
+                    && (session.id == pin.sessionID
+                    || session.storedSessionId == pin.sessionID
+                    || session.alternateIds.contains(pin.sessionID))
+            }
+            let current = listed?.title.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            let title = current.isEmpty ? pin.chatTitle : current
+            let dashboard = combinedDashboardBadge(far.dashboard)?.name ?? ""
+            return dashboard.isEmpty ? title : "\(title) · \(dashboard)"
+        }
         guard pinnedReplies(of: screenPinOwner).contains(where: { $0.id == pin.id }) else { return pin.chatTitle }
         let listed = sessions.first { session in
             session.id == pin.sessionID
@@ -257,6 +308,24 @@ extension AppState {
         pendingPinnedReplyReveal = PinnedReplyReveal(pin: pin, opening: chatIsOpen ? nil : pin.sessionID)
         guard !chatIsOpen else { return }
         dismissSidebarDrawer(opening: true)
+        // Another combined dashboard's pin opens its chat there, in place
+        // while that dashboard is kept, else as a chat link to it would.
+        if let far = farPinnedReplyOwner(of: pin) {
+            let target = ConduitNotificationTarget(
+                profile: far.owner.profile,
+                sessionId: pin.sessionID,
+                dashboardID: far.dashboard,
+                type: nil,
+                isChatLink: true
+            )
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                let opened = await self.openNotificationTarget(target)
+                guard !opened, self.pendingPinnedReplyReveal?.pin.id == pin.id else { return }
+                self.pendingPinnedReplyReveal = nil
+            }
+            return
+        }
         let listed = (sessions + cronSessions).contains { session in
             session.id == pin.sessionID
                 || session.storedSessionId == pin.sessionID

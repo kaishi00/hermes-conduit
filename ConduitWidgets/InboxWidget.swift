@@ -114,7 +114,7 @@ private struct InboxWidgetView: View {
                     small(snapshot)
                 } else {
                     ForEach(snapshot.reports.prefix(rowCount)) { report in
-                        Link(destination: InboxWidgetLink(dashboardID: snapshot.dashboardID, report: report).url) {
+                        Link(destination: InboxWidgetLink(dashboardID: report.dashboardID ?? snapshot.dashboardID, report: report).url) {
                             row(report)
                         }
                     }
@@ -131,7 +131,7 @@ private struct InboxWidgetView: View {
         // The small size opens its report; past their rows, the others
         // open Conduit.
         .widgetURL(family == .systemSmall ? entry.snapshot.flatMap { snapshot in
-            snapshot.reports.first.map { InboxWidgetLink(dashboardID: snapshot.dashboardID, report: $0).url }
+            snapshot.reports.first.map { InboxWidgetLink(dashboardID: $0.dashboardID ?? snapshot.dashboardID, report: $0).url }
         } : nil)
     }
 

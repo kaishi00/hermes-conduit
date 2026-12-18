@@ -332,13 +332,15 @@ enum PinnedReplies {
     /// `firstPins` (the open chat's) comes before the rest (#1267).
     static func overview(
         _ pins: [PinnedReply],
-        firstPins: Set<String> = []
+        firstPins: Set<String> = [],
+        sectionKey: (PinnedReply) -> String = { $0.sessionID }
     ) -> [(sessionID: String, pins: [PinnedReply])] {
         var bySession: [String: [PinnedReply]] = [:]
         var order: [String] = []
         for pin in pins {
-            if bySession[pin.sessionID] == nil { order.append(pin.sessionID) }
-            bySession[pin.sessionID, default: []].append(pin)
+            let key = sectionKey(pin)
+            if bySession[key] == nil { order.append(key) }
+            bySession[key, default: []].append(pin)
         }
         let sections = order.map { id in
             (sessionID: id, pins: bySession[id, default: []].sorted { $0.pinnedAt > $1.pinnedAt })

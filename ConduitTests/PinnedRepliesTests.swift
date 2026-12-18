@@ -957,6 +957,54 @@ final class PinnedRepliesTests: XCTestCase {
                        "its title is its own, not a same-id row's on the dashboard on screen")
     }
 
+    /// The overview lists every other combined dashboard's pins beside the
+    /// screen's, grouped apart from a same-id chat here and named with
+    /// their dashboard; labelled and unpinned there. A dashboard outside
+    /// the group, or a profile its list no longer has, lists none.
+    @MainActor
+    func testTheOverviewListsTheOtherCombinedDashboardsPinsBesideTheScreens() throws {
+        let defaults = freshDefaults()
+        var screen = SavedDashboard(id: UUID(), label: "Mac", normalizedURL: "https://mac.example.com")
+        var far = SavedDashboard(id: UUID(), label: "VPS", normalizedURL: "https://vps.example.com")
+        let outside = SavedDashboard(id: UUID(), label: "Lab", normalizedURL: "https://lab.example.com")
+        screen.combined = true
+        far.combined = true
+        let appState = AppState(
+            defaults: defaults,
+            loadSavedConnection: false,
+            dashboardRegistry: SavedDashboardRegistry(activeDashboardID: screen.id, dashboards: [screen, far, outside])
+        )
+        appState.setActiveProfileForTesting("default")
+        let here = pin(reply("a", "Here"), session: "chat-1", at: 1)
+        let there = pin(reply("b", "There"), session: "chat-1", at: 2)
+        let gone = pin(reply("c", "Gone profile"), session: "chat-2", at: 3)
+        let away = pin(reply("d", "Outside"), session: "chat-3", at: 4)
+        appState.pinnedRepliesByDashboard = [
+            screen.id.uuidString: ["default": [here]],
+            far.id.uuidString: ["work": [there], "old": [gone]],
+            outside.id.uuidString: ["default": [away]],
+        ]
+
+        XCTAssertEqual(Set(appState.pinnedRepliesOverview(fromOpenChat: false).map(\.id)), [here.id, there.id, gone.id],
+                       "every profile before the far dashboard's profiles are read; none from outside the group")
+        appState.keptDashboardProfiles[far.id] = (ObjectIdentifier(appState), ["default", "work"], Date())
+        let all = appState.pinnedRepliesOverview(fromOpenChat: false)
+        XCTAssertEqual(Set(all.map(\.id)), [here.id, there.id], "a profile it no longer lists keeps its pins out")
+
+        let sections = PinnedReplies.overview(all, sectionKey: { appState.pinnedReplySectionKey($0) })
+        XCTAssertEqual(sections.count, 2, "one id on two dashboards is two chats")
+        XCTAssertEqual(appState.pinnedReplyChatTitle(there), "Plan · VPS")
+        XCTAssertEqual(appState.pinnedReplyChatTitle(here), "Plan")
+        XCTAssertEqual(appState.farPinnedReplyOwner(of: there)?.dashboard, far.id)
+        XCTAssertNil(appState.farPinnedReplyOwner(of: here))
+
+        appState.setPinnedReplyLabel(there, to: "Far one")
+        XCTAssertEqual(appState.pinnedRepliesByDashboard[far.id.uuidString]?["work"]?.first?.label, "Far one")
+        appState.unpinReply(there)
+        XCTAssertNil(appState.pinnedRepliesByDashboard[far.id.uuidString]?["work"])
+        XCTAssertEqual(appState.pinnedRepliesOverview(fromOpenChat: false).map(\.id), [here.id])
+    }
+
     /// Pins kept per profile alone (builds that cleared them on every
     /// dashboard switch) move to the dashboard selected at launch, once;
     /// a switch to another saved dashboard keeps each one's own.

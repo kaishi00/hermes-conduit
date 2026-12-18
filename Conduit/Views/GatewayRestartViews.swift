@@ -179,10 +179,13 @@ struct GatewayRestartStatusView: View {
 /// Under "Letting running tasks finish…" (Restart Gateway and the plugin
 /// update alike): what the restart waits on, when it goes ahead anyway, and
 /// Restart now. Reads the plugin every few seconds while it shows; with an
-/// older plugin it shows nothing.
+/// older plugin it shows nothing. `dashboard`: another combined dashboard's
+/// (its row on Settings > Conduit plugin), read and restarted through its
+/// kept connection; nil is the one on screen.
 struct GatewayWaitView: View {
     @ObservedObject var appLanguage = AppLanguageStore.shared
     @EnvironmentObject private var appState: AppState
+    var dashboard: UUID? = nil
     @State private var work: GatewayWork?
 
     static let pollInterval: Duration = .seconds(5)
@@ -193,9 +196,12 @@ struct GatewayWaitView: View {
         !(plugin.isManaged && !plugin.restartPending)
     }
 
+    private var shownDashboard: UUID? { dashboard ?? appState.activeDashboardID }
+    private var restartingNow: Bool { appState.gatewayRestartingNowDashboards.contains(shownDashboard) }
+
     var body: some View {
         Group {
-            if appState.namesGatewayWork {
+            if appState.namesGatewayWork(onDashboard: dashboard) {
                 VStack(alignment: .leading, spacing: 6) {
                     if let work {
                         TimelineView(.periodic(from: .now, by: 30)) { context in
@@ -216,23 +222,23 @@ struct GatewayWaitView: View {
                         }
                     }
                     if let failure = appState.gatewayRestartNowFailure,
-                       failure.shows(on: appState.activeDashboardID) {
+                       failure.shows(on: shownDashboard) {
                         Text(verbatim: failure.message)
                             .scaledFont(.footnote)
                             .foregroundStyle(.red)
                             .fixedSize(horizontal: false, vertical: true)
                     }
-                    if Self.showsRestartNow(plugin: appState.notifierPlugin) {
+                    if Self.showsRestartNow(plugin: dashboard.map { appState.otherDashboardPluginStatus($0) } ?? appState.notifierPlugin) {
                         Button {
-                            Task { await appState.restartGatewayNow() }
+                            Task { await appState.restartGatewayNow(onDashboard: dashboard) }
                         } label: {
-                            Text(verbatim: appState.gatewayRestartingNow ? AppLocalization.string("Stopping running tasks…", table: .connection) : AppLocalization.string("Restart Now", table: .connection))
+                            Text(verbatim: restartingNow ? AppLocalization.string("Stopping running tasks…", table: .connection) : AppLocalization.string("Restart Now", table: .connection))
                                 .scaledFont(.subheadline.weight(.semibold))
                                 .frame(minHeight: 44)
                                 .contentShape(Rectangle())
                         }
                         .buttonStyle(.borderless)
-                        .disabled(appState.gatewayRestartingNow)
+                        .disabled(restartingNow)
                         .accessibilityHint(Text(AppLocalization.string("Stops the running tasks and restarts the gateway now.", table: .connection)))
                         .accessibilityIdentifier("gatewayRestart.restartNow")
                     }
@@ -240,12 +246,12 @@ struct GatewayWaitView: View {
                 // VoiceOver hears a failed Restart now: nothing else on the
                 // screen changes when it fails.
                 .onChange(of: appState.gatewayRestartNowFailure) { _, failure in
-                    guard let failure, failure.shows(on: appState.activeDashboardID) else { return }
+                    guard let failure, failure.shows(on: shownDashboard) else { return }
                     AccessibilityNotification.Announcement(failure.message).post()
                 }
                 .task {
                     while !Task.isCancelled {
-                        if let latest = await appState.gatewayWork() { work = latest }
+                        if let latest = await appState.gatewayWork(onDashboard: dashboard) { work = latest }
                         try? await Task.sleep(for: Self.pollInterval)
                     }
                 }
