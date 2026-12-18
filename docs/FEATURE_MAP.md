@@ -3364,7 +3364,7 @@ Live Activity (its approval phase shows it)
 **Code**
 - Widget: `ConduitWidgets/NeedsYouWidget.swift` (NeedsYouWidgetConfiguration, NeedsYouWidgetProvider, NeedsYouWidgetView), in the bundle in `ConduitWidgets/LauncherWidgets.swift`
 - Snapshot: `Shared/Widgets/NeedsYouWidgetSnapshot.swift` (NeedsYouWidgetSnapshot, NeedsYouWidgetStore, openURL), kind in `Shared/Widgets/WidgetSnapshot.swift`
-- The app: `Conduit/Services/AppState+NeedsYouWidget.swift` (publishNeedsYouWidget, clearNeedsYouWidget), `Conduit/Services/AppState+NeedsYou.swift` (readNeedsYou stages a finished pass; refreshNeedsYou's publishPendingNeedsYouWidgetPass publishes it once the other combined dashboards' reads end, unless one failed), `Conduit/Services/AppState.swift` and `Conduit/Services/AppState+Connection.swift` (a dashboard switch, sign-in screen or sign-out clears it), `Conduit/Services/AppState+Widgets.swift` (language reload)
+- The app: `Conduit/Services/AppState+NeedsYouWidget.swift` (publishNeedsYouWidget, clearNeedsYouWidget), `Conduit/Services/AppState+NeedsYou.swift` (readNeedsYou stages a finished pass; refreshNeedsYou's publishPendingNeedsYouWidgetPass publishes it once the other combined dashboards' reads end, unless a failed read left waits listed), `Conduit/Services/AppState.swift` and `Conduit/Services/AppState+Connection.swift` (a dashboard switch, sign-in screen or sign-out clears it), `Conduit/Services/AppState+Widgets.swift` (language reload)
 - Opening: `Conduit/Services/AppState+WidgetLaunch.swift` (routeWidgetLaunchURL), `Conduit/Views/RootView.swift` (NeedsYouWidgetSheet, behind the Face ID shield)
 - Docs: `docs/WIDGETS.md`, `README.md` (the widgets line)
 - Tests: `ConduitTests/NeedsYouWidgetTests.swift`, `ConduitTests/WidgetSnapshotAppStateTests.swift`
@@ -3379,7 +3379,7 @@ Live Activity (its approval phase shows it)
   credentials, and is redacted on a locked screen. Counts show by default
   (the app icon badge already puts a number on the Home Screen); Edit
   Widget's Show waiting counts turns them off.
-- The count is the last foreground pass that read every profile, published once the other combined dashboards' reads beside it end, gone within 15 minutes of it (an unchanged count is written again only after 5 minutes, and a pass with a failed read, here or on another combined dashboard, doesn't renew it), and cleared
+- The count is the last foreground pass that read every profile, published once the other combined dashboards' reads beside it end, gone within 15 minutes of it (an unchanged count is written again only after 5 minutes, and a failed read that leaves waits listed, here or on another combined dashboard, doesn't renew it), and cleared
   on a dashboard switch, the sign-in screen or sign-out, so a stale or other
   dashboard's number never shows.
 
@@ -3389,7 +3389,7 @@ Live Activity (its approval phase shows it)
 - A dashboard whose plugin doesn't serve Needs you shows no count, even when
   another combined dashboard's waits are listed.
 
-**Checked:** 2026-12-18, #4932 (a refresh that joined passes already out leaves the publish to the one that owns them; a failed far read renews nothing; badge wording); 2026-12-18, #4918 (carries #4876: counts every profile's waits and the combined dashboards', as the list and badge do; counts on by default).
+**Checked:** 2026-12-18, #4936 (a far waits pass that runs to its end replaces any failure held, so an earlier pass's doesn't drop a later good one, and one left early keeps it; ruling names the failed reads that keep the stamp); **Checked:** 2026-12-18, #4932 (a refresh that joined passes already out leaves the publish to the one that owns them; a failed far read renews nothing; badge wording); 2026-12-18, #4918 (carries #4876: counts every profile's waits and the combined dashboards', as the list and badge do; counts on by default).
 
 ## Launcher widgets
 

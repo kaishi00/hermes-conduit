@@ -228,6 +228,18 @@ final class NeedsYouWidgetAppStateTests: XCTestCase {
         XCTAssertNil(app.needsYouWidgetPendingPass)
     }
 
+    func testFarWaitsPassStartsWithNoFailureHeld() async throws {
+        let suite = "NeedsYouWidget.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let app = AppState(defaults: defaults, loadSavedConnection: false)
+        // An earlier pass failed; this one ran to its end with nothing kept,
+        // so it reads clean.
+        app.needsYouWidgetFarReadFailed = true
+        await app.readOtherCombinedDashboardsNeedsYou()
+        XCTAssertFalse(app.needsYouWidgetFarReadFailed)
+    }
+
     func testPendingPassWaitsForAFarPassStillOut() async throws {
         let here = SavedDashboard(id: UUID(), label: "Here", normalizedURL: "https://here.example")
         let suite = "NeedsYouWidget.\(UUID().uuidString)"
@@ -269,6 +281,21 @@ final class NeedsYouWidgetAppStateTests: XCTestCase {
         open.yield()
         await farPass.value
         XCTAssertFalse(app.otherCombinedReads.isReading)
+
+        // And for a pass of this dashboard's waits still out.
+        let (localGate, openLocal) = AsyncStream<Void>.makeStream()
+        let localPass = Task { @MainActor in
+            await app.needsYou.coalescing {
+                for await _ in localGate { break }
+            }
+        }
+        while !app.needsYou.isReading { await Task.yield() }
+        app.publishPendingNeedsYouWidgetPass()
+        XCTAssertNil(store.read())
+        XCTAssertNotNil(app.needsYouWidgetPendingPass)
+        openLocal.yield()
+        await localPass.value
+
         app.publishPendingNeedsYouWidgetPass()
         XCTAssertEqual(store.read()?.approvals, 1)
         XCTAssertNil(app.needsYouWidgetPendingPass)
