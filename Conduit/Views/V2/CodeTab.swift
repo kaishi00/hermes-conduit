@@ -131,8 +131,9 @@ struct CodeTerminalPage: View {
             Button(AppLocalization.string("Reset name")) { session.rename(id, to: session.host.workspace.defaultTitle) }
             Button(AppLocalization.string("Cancel"), role: .cancel) {}
         } message: { _ in Text(AppLocalization.string("This name is shared with other clients.")) }
-        .confirmationDialog(AppLocalization.string("End terminal?"), isPresented: presenting($ending),
-                            titleVisibility: .visible, presenting: ending) { row in
+        // A confirmation popover can omit the Cancel button on iPad and iOS 26.
+        // Keep an explicit, accessible way out beside this destructive action.
+        .alert(AppLocalization.string("End terminal?"), isPresented: presenting($ending), presenting: ending) { row in
             Button(AppLocalization.string("End terminal"), role: .destructive) { session.end(row.id) }
             Button(AppLocalization.string("Cancel"), role: .cancel) {}
         } message: { row in

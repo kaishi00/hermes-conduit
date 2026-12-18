@@ -192,6 +192,13 @@ final class CodeSession: ObservableObject {
                         return
                     }
                     if frame.type == "hello" {
+                        // Another client may have renamed this shell while it was parked.
+                        // consume has checked both the shell ID and the exact folder.
+                        if let current = frame.terminal, current.title != shell.title,
+                           let index = self.tabs.firstIndex(where: { $0.id == shell.id }) {
+                            self.tabs[index] = current
+                            self.selected = current
+                        }
                         self.phase = .live
                         if let size = self.size { self.resize(columns: size.columns, rows: size.rows) }
                     }

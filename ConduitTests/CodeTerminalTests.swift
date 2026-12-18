@@ -6,10 +6,10 @@ private let folder = CodeWorkspace(dashboard: UUID(), baseURL: "https://example.
 private let row = CodeShell(id: "t1", root: folder.folder, title: "Terminal", exited: false)
 
 private func frame(_ type: String, _ end: Int, _ output: [UInt8] = [], start: Int = 0,
-                   shell: String = row.id) -> Data {
+                   shell: String = row.id, title: String = row.title) -> Data {
     try! JSONSerialization.data(withJSONObject: [
         "type": type, "start": start, "end": end, "b64": Data(output).base64EncodedString(),
-        "terminal": ["id": shell, "root": folder.folder, "title": "Terminal", "exited": false]
+        "terminal": ["id": shell, "root": folder.folder, "title": title, "exited": false]
     ])
 }
 
@@ -68,11 +68,11 @@ private final class ScratchHost: CodeHost {
         return row
     }
     func open(id: String, since: Int) async throws -> CodeSocket {
-        XCTAssertTrue(rows.contains { $0.id == id })
+        let shell = try XCTUnwrap(rows.first { $0.id == id })
         offsets.append(since)
         let socket = ScratchSocket()
         let text = Array("ok".utf8)
-        socket.frames = [frame("hello", 2, shell: id), frame("output", 2, text, shell: id)]
+        socket.frames = [frame("hello", 2, shell: id, title: shell.title), frame("output", 2, text, shell: id)]
         sockets.append(socket)
         return socket
     }
@@ -354,10 +354,18 @@ final class CodeTerminalTests: XCTestCase {
         await settle { model.phase == .live }
         XCTAssertFalse(display.view === first)
         display.sendPaste()
+        display.send(source: first, data: Array("late-key".utf8)[...])
+        model.input("current-key")
+        await settle { host.sockets[1].sent.contains { $0.contains("current-key") } }
+        XCTAssertFalse(host.sockets[1].sent.contains { $0.contains("late-key") })
         model.moveTab(other.id, by: -1)
         XCTAssertEqual(model.tabs.map(\.id), [other.id, row.id])
+        model.input("queued-key")
         model.switchTab(row.id)
         await settle { model.phase == .live }
+        model.input("back-on-first")
+        await settle { host.sockets[2].sent.contains { $0.contains("back-on-first") } }
+        XCTAssertFalse(host.sockets.flatMap { $0.sent }.contains { $0.contains("queued-key") })
         XCTAssertTrue(display.view === first)
         XCTAssertEqual(host.offsets, [0, 0, 2])
         XCTAssertTrue(host.sockets[1].cancelled)
@@ -366,6 +374,26 @@ final class CodeTerminalTests: XCTestCase {
         model.detach()
         XCTAssertEqual(model.tabs, [other])
         XCTAssertTrue(host.ended.isEmpty)
+        model.activate(false)
+    }
+
+    @MainActor
+    func testReattachPicksUpSharedTitleWithoutDiscardingOutput() async throws {
+        let host = ScratchHost()
+        let model = CodeSession(host: host)
+        model.activate(true)
+        await settle { model.phase == .choosing }
+        model.choose(row)
+        await settle { model.phase == .live }
+        model.activate(false)
+        let renamed = CodeShell(id: row.id, root: row.root, title: "Desktop build", exited: false)
+        host.rows = [renamed]
+        model.activate(true)
+        await settle { model.phase == .live }
+        XCTAssertEqual(model.selected, renamed)
+        XCTAssertEqual(model.tabs, [renamed])
+        XCTAssertEqual(host.offsets, [0, 2])
+        XCTAssertTrue(host.renamed.isEmpty)
         model.activate(false)
     }
 
