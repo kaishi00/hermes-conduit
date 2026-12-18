@@ -217,7 +217,11 @@ final class HermesVoiceGatewayTimeoutTests: XCTestCase {
     func testLongStreamPastTheIdleWindowCompletes() async throws {
         let socket = ScriptedSpeechSocket()
         let recorder = SpeechStreamRecorder()
-        let stream = recorder.makeStream(socket: socket, finishIdleTimeout: .seconds(2))
+        let stream = recorder.makeStream(
+            socket: socket,
+            finishIdleTimeout: .seconds(2),
+            afterAudioIdleTimeout: .seconds(2)
+        )
 
         try await stream.append("A long reply")
         let feeder = Task {
