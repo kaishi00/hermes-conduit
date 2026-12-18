@@ -19,7 +19,11 @@ final class CodeSession: ObservableObject {
         case requesting, draining, uncertain, incomplete
     }
 
+    enum SwitchTarget: Equatable { case picker, tab(String) }
+    @Published var pendingSwitch: SwitchTarget?
     @Published private(set) var endState: EndState?
+    var canReconnect: Bool { phase == .disconnected && socket == nil && !updating }
+    private var receivingAfterEnd: Bool { endState == .uncertain && socket != nil }
     @Published private var renaming = false
     var updating: Bool { renaming || endState == .requesting || endState == .draining }
     var acceptsInput: Bool { phase == .live && endState == nil }
@@ -75,15 +79,17 @@ final class CodeSession: ObservableObject {
         showBuffer?(nil)
     }
 
-    func showPicker() {
+    func showPicker(allowOutputLoss: Bool = false) {
         guard visible, host.current, selected != nil, !updating else { return }
+        if receivingAfterEnd && !allowOutputLoss { pendingSwitch = .picker; return }
         park()
         resume()
     }
 
-    func switchTab(_ id: String) {
+    func switchTab(_ id: String, allowOutputLoss: Bool = false) {
         guard visible, host.current, selected?.id != id, !updating,
               let row = tabs.first(where: { $0.id == id }) else { return }
+        if receivingAfterEnd && !allowOutputLoss { pendingSwitch = .tab(id); return }
         park()
         select(row)
         if cursor.exited { phase = .ended } else { resume() }
@@ -189,7 +195,8 @@ final class CodeSession: ObservableObject {
     }
 
     func resume() {
-        guard visible, !cursor.exited, !updating else { return }
+        // Never replace a reader that may still deliver the last output.
+        guard visible, socket == nil, !cursor.exited, !updating else { return }
         run(create: false)
     }
 
@@ -244,14 +251,14 @@ final class CodeSession: ObservableObject {
                             self.tabs[index] = current
                             self.selected = current
                         }
-                        // Only a new verified hello can settle a lost HTTP reply.
-                        // An absent listing or a failed attach proves nothing.
+                        // The host looks up a socket independently of a pending
+                        // DELETE. Even a live hello cannot settle an uncertain End.
+                        // Keep this viewer read-only until exit or explicit detach.
                         if frame.terminal?.exited == true {
                             self.endState = .draining
                             self.waitForExit()
                             continue
                         }
-                        self.endState = nil
                         self.phase = .live
                         if let size = self.size { self.resize(columns: size.columns, rows: size.rows) }
                     }
@@ -271,6 +278,7 @@ final class CodeSession: ObservableObject {
     }
 
     private func stop() {
+        pendingSwitch = nil
         if endState == .draining {
             endState = .incomplete
             cursor.finish()

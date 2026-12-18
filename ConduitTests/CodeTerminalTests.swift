@@ -84,6 +84,20 @@ private final class ScratchHost: CodeHost {
 }
 
 final class CodeTerminalTests: XCTestCase {
+    func testResetTitleIsValidForUnusualFolderNames() throws {
+        for (name, expected) in [
+            ("/", "/"), ("/tmp/  My\t\nWork  /", "My Work"), ("/tmp/ \n\t ", "Terminal"),
+            ("/tmp/a\u{1b}b", "a b"), ("/tmp/\u{7f}", "Terminal"),
+            ("/tmp/   " + String(repeating: "📚", count: 81), String(repeating: "📚", count: 80))
+        ] {
+            let workspace = try XCTUnwrap(CodeWorkspace(dashboard: folder.dashboard, baseURL: folder.baseURL,
+                                                         profile: folder.profile, folder: name))
+            XCTAssertEqual(workspace.defaultTitle, expected)
+            XCTAssertEqual(CodeShell.validTitle(workspace.defaultTitle), expected)
+            XCTAssertEqual(workspace.folder, name)
+        }
+    }
+
     func testFolderAndProfileNeverFallBack() throws {
         XCTAssertEqual(try folder.listPath(),
                        "/api/plugins/conduit_push/terminals?conduit_profile=A%20%26%20B&root=%2Fwork%2FDocs%20%2B%20CLI")
@@ -530,7 +544,7 @@ final class CodeTerminalTests: XCTestCase {
     }
 
     @MainActor
-    func testUnknownStopSurvivesStreamLossAndFailedReattachUntilVerifiedHello() async {
+    func testUnknownStopSurvivesStreamLossAndAReattachedLiveHello() async {
         let host = ScratchHost()
         host.holdEnd = true
         let model = await attached(host)
@@ -549,11 +563,20 @@ final class CodeTerminalTests: XCTestCase {
         await settle { model.phase == .disconnected }
         XCTAssertEqual(model.endState, .uncertain)
         XCTAssertFalse(model.acceptsInput)
+        XCTAssertTrue(model.canReconnect)
         host.failOpen = false
         host.rows = [row]
         model.resume()
-        await settle { model.acceptsInput }
-        XCTAssertNil(model.endState)
+        await settle { model.phase == .live }
+        XCTAssertEqual(model.endState, .uncertain)
+        XCTAssertFalse(model.canReconnect)
+        XCTAssertFalse(model.acceptsInput)
+        model.input("blocked")
+        model.end(row.id)
+        model.rename(row.id, to: "blocked")
+        await Task.yield()
+        XCTAssertTrue(host.sockets[1].sent.isEmpty)
+        XCTAssertTrue(host.renamed.isEmpty)
         XCTAssertEqual(host.ended, [row.id])
         XCTAssertEqual(host.offsets, [0, 2])
         model.activate(false)
@@ -579,9 +602,68 @@ final class CodeTerminalTests: XCTestCase {
         XCTAssertFalse(model.acceptsInput)
         model.end(row.id)
         XCTAssertEqual(host.ended, [row.id])
-        host.sockets[0].deliver(frame("exit", 2))
+        XCTAssertFalse(model.canReconnect)
+        var tail = Data()
+        model.draw = { tail.append($0) }
+        model.resume()
+        model.showPicker()
+        XCTAssertEqual(model.pendingSwitch, .picker)
+        model.pendingSwitch = nil
+        XCTAssertFalse(host.sockets[0].cancelled)
+        XCTAssertEqual(host.offsets, [0])
+        host.sockets[0].deliver(frame("output", 6, Array("tail".utf8)))
+        host.sockets[0].deliver(frame("exit", 6))
         await settle { model.phase == .ended }
+        XCTAssertEqual(tail, Data("tail".utf8))
         XCTAssertNil(model.endState)
+    }
+
+    @MainActor
+    func testUncertainTabStaysReadOnlyUntilExplicitDetachAndFreshSelection() async {
+        let host = ScratchHost()
+        let other = CodeShell(id: "t2", root: folder.folder, title: "Other", exited: false)
+        host.rows.append(other)
+        let model = await attached(host)
+        model.showPicker()
+        await settle { model.phase == .choosing }
+        model.choose(other)
+        await settle { model.acceptsInput }
+        host.holdEnd = true
+        model.end(other.id)
+        await settle { host.endReply != nil }
+        host.endReply?.resume(throwing: CodeFailure.disconnected)
+        await settle { model.endState == .uncertain }
+
+        model.switchTab(row.id)
+        XCTAssertEqual(model.pendingSwitch, .tab(row.id))
+        XCTAssertEqual(model.selected?.id, other.id)
+        XCTAssertFalse(host.sockets[1].cancelled)
+        model.switchTab(row.id, allowOutputLoss: true)
+        await settle { model.acceptsInput }
+        XCTAssertTrue(host.sockets[1].cancelled)
+        XCTAssertNil(model.pendingSwitch)
+        XCTAssertEqual(model.selected?.id, row.id)
+
+        model.showPicker()
+        await settle { model.phase == .choosing }
+        model.choose(other)
+        await settle { model.phase == .live }
+        XCTAssertEqual(model.endState, .uncertain)
+        XCTAssertFalse(model.acceptsInput)
+        model.activate(false)
+        model.activate(true)
+        await settle { model.phase == .live }
+        XCTAssertEqual(model.endState, .uncertain)
+        XCTAssertFalse(model.acceptsInput)
+
+        model.detach()
+        await settle { model.phase == .choosing }
+        model.choose(other)
+        await settle { model.acceptsInput }
+        XCTAssertEqual(model.selected?.id, other.id)
+        XCTAssertNil(model.endState)
+        XCTAssertEqual(host.ended, [other.id])
+        model.activate(false)
     }
 
     @MainActor

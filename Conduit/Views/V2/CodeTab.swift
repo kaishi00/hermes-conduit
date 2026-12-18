@@ -81,11 +81,17 @@ struct CodeTerminalPage: View {
                 case .draining:
                     Text(AppLocalization.string("Waiting for final output…")).padding(8)
                 case .uncertain:
-                    Text(AppLocalization.string("Couldn’t confirm whether the terminal ended. Check the host before trying again."))
+                    Text(AppLocalization.string("Couldn’t confirm whether the terminal ended. Check the host. If it’s still running, detach and attach again to type."))
                         .padding(8)
-                    if watching && session.phase != .connecting {
-                        Button(AppLocalization.string("Reconnect")) { session.resume() }.buttonStyle(.bordered)
+                    HStack {
+                        if watching && session.canReconnect {
+                            Button(AppLocalization.string("Reconnect")) { session.resume() }
+                        }
+                        Button(AppLocalization.string("Detach")) { session.detach(); restoreKeyboard = true }
+                            .accessibilityIdentifier("code.uncertain.detach")
                     }
+                    .buttonStyle(.bordered)
+                    .padding(.bottom, 6)
                 case .incomplete:
                     Text(AppLocalization.string("Terminal ended. Some output may be missing.")).padding(8)
                 case nil:
@@ -154,6 +160,18 @@ struct CodeTerminalPage: View {
             Button(AppLocalization.string("Cancel"), role: .cancel) {}
         } message: { row in
             Text(verbatim: row.title + "\n" + AppLocalization.string("This stops the shell and its running commands. Detach to leave it running."))
+        }
+        .alert(AppLocalization.string("Switch terminal"), isPresented: presenting($session.pendingSwitch),
+               presenting: session.pendingSwitch) { target in
+            Button(AppLocalization.string("Switch terminal"), role: .destructive) {
+                switch target {
+                case .picker: session.showPicker(allowOutputLoss: true)
+                case .tab(let id): session.switchTab(id, allowOutputLoss: true)
+                }
+            }
+            Button(AppLocalization.string("Cancel"), role: .cancel) {}
+        } message: { _ in
+            Text(AppLocalization.string("Switching terminals may lose the last output from this shell."))
         }
         .alert(item: $session.actionError) { error in
             Alert(title: Text(error == .rename ? AppLocalization.string("Could not rename terminal.")

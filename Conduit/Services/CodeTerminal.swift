@@ -31,7 +31,13 @@ struct CodeWorkspace: Hashable {
     }
 
     var defaultTitle: String {
-        String(String(folder.split(separator: "/").last ?? "/").unicodeScalars.prefix(80))
+        // A valid folder can contain tabs, line breaks or only whitespace.
+        // Sanitize before applying the host's Unicode scalar limit.
+        let base = String(folder.split(separator: "/").last ?? "/")
+        let clean = base.components(separatedBy: .controlCharacters)
+            .filter { !$0.isEmpty }.joined(separator: " ")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        return CodeShell.validTitle(String(clean.unicodeScalars.prefix(80))) ?? "Terminal"
     }
 
     func listPath() throws -> String {
