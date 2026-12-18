@@ -1514,6 +1514,7 @@ struct ComposerBar: View {
                 if offline {
                     Image(systemName: "wifi.slash")
                         .foregroundStyle(.secondary)
+                        .accessibilityHidden(true)
                 } else if chat.turnState != .unsupportedGateway {
                     ProgressView()
                         .controlSize(.small)
