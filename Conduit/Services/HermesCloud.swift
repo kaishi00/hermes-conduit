@@ -375,14 +375,17 @@ final class HermesCloudPortal: ObservableObject {
         do {
             body = try await get("/api/agents", bearer: token)
         } catch let error as PortalHTTPError where error.status == 401 {
+            guard epoch == self.epoch else { throw HermesCloudError.cancelled }
             guard let renewed = try await accessToken(force: true, rejected: token), renewed != token else {
-                throw HermesCloudError.signInEnded
+                throw endSignIn(refused: token)
             }
+            // Another account's token never answers this account's list.
+            guard epoch == self.epoch else { throw HermesCloudError.cancelled }
             token = renewed
             do {
                 body = try await get("/api/agents", bearer: token)
             } catch let retry as PortalHTTPError where retry.status == 401 {
-                throw HermesCloudError.signInEnded
+                throw endSignIn(refused: token)
             } catch {
                 throw failure(error)
             }
@@ -489,12 +492,26 @@ final class HermesCloudPortal: ObservableObject {
                     }
                 }
                 if error.code == "invalid_grant" || error.status == 403 { throw HermesCloudError.accessLost }
-                if error.status == 401 { throw HermesCloudError.signInEnded }
+                if error.status == 401 { throw endSignIn(refused: subject) }
                 throw failure(error)
             } catch {
                 throw failure(error)
             }
         }
+    }
+
+    /// The portal refused a token it had just renewed: the sign-in is
+    /// over, so the sheet offers a new one. Only while the refused token is
+    /// still the kept one: a sign-in meanwhile stands.
+    private func endSignIn(refused token: String) -> HermesCloudError {
+        var current = state()
+        if current.tokens?.accessToken == token {
+            epoch += 1
+            current.tokens = nil
+            current.bindings = [:]
+            write(current)
+        }
+        return .signInEnded
     }
 
     // MARK: Requests
