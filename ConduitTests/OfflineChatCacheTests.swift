@@ -1860,6 +1860,8 @@ final class OfflineChatCacheTests: XCTestCase {
     }
 
     func testRemovingAnInactiveDashboardWipesOnlyItsCopy() {
+        // Removal saves the list first (issue 4710): the unsigned test host can't write the system Keychain.
+        useInMemoryKeychain()
         let active = SavedDashboard(id: UUID(), label: "One", normalizedURL: "https://one.example")
         let other = SavedDashboard(id: UUID(), label: "Two", normalizedURL: "https://two.example")
         let (appState, store, _) = makeAppState(
