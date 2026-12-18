@@ -433,6 +433,7 @@ extension DashboardTicketBridgeTests {
             readinessPollInterval: .milliseconds(1)
         )
         bridge.webViewCanRun = { true }
+        bridge.holdsPageRequestsForTesting = true
         for _ in 0..<80 where !bridge.isLoadFailed {
             try? await Task.sleep(for: .milliseconds(25))
         }

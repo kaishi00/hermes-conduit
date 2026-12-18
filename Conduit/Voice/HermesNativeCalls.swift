@@ -781,9 +781,9 @@ final class HermesNativeCalls: NSObject {
         // With no Watch paired, nothing answers first: the settle runs on
         // (and records its result) without holding voice back (issue 4822,
         // from XRGC-Digital's #4571).
-        let link = WatchVoiceLink.shared
+        let watch = WatchVoiceLink.shared.liveSessionState
         if let settling = calls[id]?.settling,
-           HermesRingSettleWait.awaitsSettle(watchSessionActivated: link.isActivated, watchPaired: link.isPaired) {
+           HermesRingSettleWait.awaitsSettle(watchSessionActivated: watch.activated, watchPaired: watch.paired) {
             let result = await settling.value
             calls[id]?.settlementResult = result
             if case .alreadySettled(.answered, by: .watch) = result {
