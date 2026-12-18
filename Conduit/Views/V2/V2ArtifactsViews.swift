@@ -2255,7 +2255,11 @@ enum ArtifactThumbnailCache {
     /// Purges whose folder removal hasn't run yet: until it has, no kept
     /// file is read (it's about to go) and none is written (it would go
     /// with it).
-    private nonisolated(unsafe) static var removalsPending = 0
+    private nonisolated(unsafe) static var removalsPending: [String: Int] = [:]
+
+    private static func removalPending(in directory: URL) -> Bool {
+        (removalsPending[directory.standardizedFileURL.path] ?? 0) > 0
+    }
 
     /// The kept file's name: the thumbnail key and the file's reported
     /// size, so a file replaced at the same path is drawn anew.
@@ -2270,7 +2274,7 @@ enum ArtifactThumbnailCache {
     static func keptImage(forKey key: NSString, size: Int64?, generation started: Int, in directory: URL = directory) async -> UIImage? {
         let file = diskFile(forKey: key, size: size, in: directory)
         let image = await Task.detached(priority: .userInitiated) { () -> UIImage? in
-            guard lock.withLock({ removalsPending == 0 }),
+            guard lock.withLock({ !removalPending(in: directory) }),
                   let data = try? Data(contentsOf: file), let image = UIImage(data: data) else { return nil }
             try? FileManager.default.setAttributes([.modificationDate: Date()], ofItemAtPath: file.path)
             return image
@@ -2299,7 +2303,7 @@ enum ArtifactThumbnailCache {
         Task.detached(priority: .utility) {
             guard let data = encoded(image) else { return }
             let kept = lock.withLock { () -> Bool in
-                guard generation == started, removalsPending == 0 else { return false }
+                guard generation == started, !removalPending(in: directory) else { return false }
                 do {
                     try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
                     var folder = directory
@@ -2378,15 +2382,20 @@ enum ArtifactThumbnailCache {
         unrenderable.removeAllObjects()
         // Under the lock the kept reads and stores check: none lands
         // between the bump and the clear.
+        let folder = directory.standardizedFileURL.path
         lock.withLock {
             generation += 1
-            removalsPending += 1
+            removalsPending[folder, default: 0] += 1
             shared.removeAllObjects()
         }
+        // The removal itself runs outside the lock (a full folder takes a
+        // while, and tiles on the main actor take the lock): the pending
+        // count keeps reads and writes off the folder meanwhile.
         return Task.detached(priority: .utility) {
+            _ = try? FileManager.default.removeItem(at: directory)
             lock.withLock {
-                _ = try? FileManager.default.removeItem(at: directory)
-                removalsPending -= 1
+                let left = (removalsPending[folder] ?? 1) - 1
+                removalsPending[folder] = left > 0 ? left : nil
             }
         }
     }
