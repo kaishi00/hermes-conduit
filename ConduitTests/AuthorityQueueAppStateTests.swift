@@ -360,6 +360,86 @@ final class AuthorityQueueAppStateTests: XCTestCase {
     }
 
     /// A `session.info` as Hermes' session authority publishes it (`_publish_pending`).
+    // MARK: A batched turn (Hermes 1.0.7, gateway/session_queue_batch.py)
+
+    /// Two messages of the user's held in the dock behind a running reply.
+    private func twoHeld() -> AppState {
+        let appState = makeAppState()
+        appState.activeSessionId = "sess-q"
+        appState.messages = [ChatMessage(id: "r0", role: .assistant, content: "Working on it.", timestamp: "0")]
+        appState.holdQueuedSendRow(ChatMessage(id: "local-1", role: .user, content: "First", timestamp: "1"), admissionID: "adm-1")
+        appState.holdQueuedSendRow(ChatMessage(id: "local-2", role: .user, content: "Second", timestamp: "2"), admissionID: "adm-2")
+        return appState
+    }
+
+    /// Hermes runs both waiting messages as one turn: its `message.start`
+    /// names the first, and the push after it lists both started in that
+    /// turn's generation. The second joins the first's bubble, as Hermes
+    /// stores the turn's one message, instead of staying held.
+    func testABatchedTurnsLaterMessageJoinsTheFirstsBubble() {
+        let appState = twoHeld()
+        appState.noteQueuedTurnStarted(sessionID: "sess-q", admissionID: "adm-1")
+        XCTAssertEqual(appState.messages.map(\.id), ["r0", "local-1"])
+        appState.handleStreamEvent(.sessionInfo(sessionId: "sess-q", snapshot: Self.batchSnapshot([
+            ("adm-1", "started", 7), ("adm-2", "started", 7)
+        ])))
+        XCTAssertEqual(appState.messages.map(\.id), ["r0", "local-1"])
+        XCTAssertEqual(appState.messages.last?.content, "First\n\nSecond")
+        XCTAssertNil(appState.takeQueuedSendRow(admissionID: "adm-2"), "no longer held for a start that won't come")
+        XCTAssertTrue(appState.authorityQueue.queued.isEmpty)
+    }
+
+    /// Hermes 1.0.6 runs one message a turn: the second waits for its own.
+    func testAnUnbatchedQueueStillStartsEachMessageAtItsOwnTurn() {
+        let appState = twoHeld()
+        appState.noteQueuedTurnStarted(sessionID: "sess-q", admissionID: "adm-1")
+        appState.handleStreamEvent(.sessionInfo(sessionId: "sess-q", snapshot: Self.batchSnapshot([
+            ("adm-1", "started", 7), ("adm-2", "queued", nil)
+        ])))
+        XCTAssertEqual(appState.messages.map(\.content), ["Working on it.", "First"])
+        XCTAssertEqual(appState.authorityQueue.queued.map(\.admissionID), ["adm-2"])
+        appState.noteQueuedTurnStarted(sessionID: "sess-q", admissionID: "adm-2")
+        XCTAssertEqual(appState.messages.map(\.content), ["Working on it.", "First", "Second"])
+    }
+
+    /// A batch whose start this chat didn't see (read back by a resume)
+    /// brings back nothing, as it brings back no first message.
+    func testABatchWhoseStartWasntSeenBringsNothingBack() {
+        let appState = twoHeld()
+        appState.handleStreamEvent(.sessionInfo(sessionId: "sess-q", snapshot: Self.batchSnapshot([
+            ("adm-1", "started", 7), ("adm-2", "started", 7)
+        ])))
+        XCTAssertEqual(appState.messages.map(\.id), ["r0"])
+    }
+
+    /// A turn that began with a background result Hermes queued: the
+    /// user's message comes back on its own, above the turn's reply.
+    func testABatchLedByAnAutomatedRowBringsOursBackOnItsOwn() {
+        let appState = twoHeld()
+        appState.noteQueuedTurnStarted(sessionID: "sess-q", admissionID: "adm-auto")
+        appState.messages.append(ChatMessage(id: "r1", role: .assistant, content: "Both done.", timestamp: "3"))
+        appState.handleStreamEvent(.sessionInfo(sessionId: "sess-q", snapshot: Self.batchSnapshot([
+            ("adm-auto", "started", 7), ("adm-1", "started", 7), ("adm-2", "started", 7)
+        ], automated: ["adm-auto"])))
+        XCTAssertEqual(appState.messages.map(\.id), ["r0", "local-1", "local-2", "r1"])
+    }
+
+    private static func batchSnapshot(_ rows: [(String, String, Int?)], automated: Set<String> = []) -> SessionRuntimeSnapshot {
+        SessionRuntimeSnapshot(object: [
+            "running": .bool(true),
+            "queue_held": .bool(false),
+            "pending": .array(rows.enumerated().map { index, row in
+                var object: [String: AnyCodable] = [
+                    "admission_id": .string(row.0), "input_id": .string("in-\(row.0)"),
+                    "text": .string(row.0), "status": .string(row.1), "sequence": .number(Double(index + 1)),
+                    "automation": .bool(automated.contains(row.0))
+                ]
+                if let generation = row.2 { object["execution_generation"] = .number(Double(generation)) }
+                return .object(object)
+            })
+        ])
+    }
+
     private static func snapshot(running: Bool, rows: [(String, String)], held: Bool = false) -> SessionRuntimeSnapshot {
         SessionRuntimeSnapshot(object: [
             "running": .bool(running),

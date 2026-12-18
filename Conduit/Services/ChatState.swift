@@ -394,6 +394,13 @@ final class ChatState {
     /// turn began after (nil, an empty transcript), so a late bubble goes
     /// above its reply.
     var startedAdmissionAnchors: [String: String?] = [:]
+    /// The bubble each started admission's turn brought back (or kept) in
+    /// the chat, by admission: a later message Hermes runs in that same
+    /// turn joins it (`joinBatchedQueuedSends`, Hermes 1.0.7).
+    var startedAdmissionRowIDs: [String: String] = [:]
+    /// The admission the running turn's `message.start` named: the turn a
+    /// batch's later messages run in.
+    var turnAdmissionID: String?
     /// What the row asks the composer to do: send, edit or insert a guess.
     var predictiveComposerRequest: PredictiveComposerRequest?
     /// The reply suggested replies were last asked for (asked once each).

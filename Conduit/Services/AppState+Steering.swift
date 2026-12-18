@@ -287,6 +287,8 @@ extension AppState {
         shownChat.ownSendRowIDs = [:]
         shownChat.startedAdmissionIDs = []
         shownChat.startedAdmissionAnchors = [:]
+        shownChat.startedAdmissionRowIDs = [:]
+        shownChat.turnAdmissionID = nil
     }
 
     /// Keeps a queued message's bubble for when its turn starts. One whose
@@ -329,6 +331,7 @@ extension AppState {
     /// The user's sends the chat's queue lists as waiting (or cut off by a
     /// restart): their bubbles go to the dock until their turn starts.
     func adoptOwnQueuedSends(_ rows: [QueuedPrompt]) {
+        joinBatchedQueuedSends(rows)
         var moved = false
         // A row about to start stays where it is (applyAuthorityQueue).
         for row in rows where (row.status == .queued && !row.steering && !authorityQueue.starting.contains(row.admissionID))
@@ -340,6 +343,75 @@ extension AppState {
             moved = true
         }
         if moved { cachePresentationOnScreen() }
+    }
+
+    /// Hermes 1.0.7 runs one sender's waiting messages as one turn
+    /// (gateway/session_queue_batch.py): their words joined by a blank
+    /// line, the turn's `message.start` naming only the first, and the
+    /// queue then lists the rest `started` in that turn's generation. A
+    /// message of the user's among the rest comes back with the first:
+    /// into its bubble, as Hermes stores the turn's one message, or below
+    /// it on its own when the first isn't a bubble of the user's here or
+    /// either is automated. Only the turn whose start this chat saw: one
+    /// it missed brings back none, as it brings back no first message.
+    /// Hermes 1.0.6 runs one message a turn, so nothing changes for it.
+    private func joinBatchedQueuedSends(_ rows: [QueuedPrompt]) {
+        let inTurn = { (row: QueuedPrompt) in row.status == .started && !row.steering && row.executionGeneration != nil }
+        guard let turn = shownChat.turnAdmissionID,
+              let head = rows.first(where: { $0.admissionID == turn && inTurn($0) }) else { return }
+        var changed = false
+        for row in rows where row.admissionID != head.admissionID && inTurn(row)
+            && row.executionGeneration == head.executionGeneration && row.sequence > head.sequence
+            && !shownChat.startedAdmissionIDs.contains(row.admissionID) {
+            // Its start is the head's: a reply or a read after it never docks it.
+            let keptRowID = shownChat.ownSendRowIDs.removeValue(forKey: row.admissionID)
+            shownChat.startedAdmissionIDs.insert(row.admissionID)
+            guard var follower = takeQueuedSendRow(admissionID: row.admissionID) else {
+                if let keptRowID { shownChat.startedAdmissionRowIDs[row.admissionID] = keptRowID }
+                continue
+            }
+            changed = true
+            if !head.automated, !row.automated,
+               let headRowID = shownChat.startedAdmissionRowIDs[head.admissionID],
+               let index = messages.firstIndex(where: { $0.id == headRowID && $0.role == .user }) {
+                let into = messages[index]
+                messages[index].content = into.content + "\n\n" + follower.content
+                if into.rawContent != nil || follower.rawContent != nil {
+                    messages[index].rawContent = (into.rawContent ?? into.content) + "\n\n" + (follower.rawContent ?? follower.content)
+                }
+                if let more = follower.attachments, !more.isEmpty {
+                    messages[index].attachments = (messages[index].attachments ?? []) + more
+                }
+                continue
+            }
+            // On its own, below the turn's newest message of the user's,
+            // above its replies.
+            follower.timestamp = Self.localTimestamp()
+            follower.queuedTurnStarted = true
+            let below = messages[turnStart(of: head.admissionID)...]
+                .lastIndex(where: { $0.role == .user && $0.queuedTurnStarted }).map { $0 + 1 } ?? turnStart(of: head.admissionID)
+            messages.insert(follower, at: below)
+            shownChat.startedAdmissionRowIDs[row.admissionID] = follower.id
+        }
+        if changed {
+            scrollToLatestOnScreen()
+            cachePresentationOnScreen()
+        }
+    }
+
+    /// Where `admissionID`'s turn begins in the chat: its bubble, else the
+    /// row it began after, else the end.
+    private func turnStart(of admissionID: String) -> Int {
+        if let rowID = shownChat.startedAdmissionRowIDs[admissionID],
+           let index = messages.firstIndex(where: { $0.id == rowID }) { return index }
+        switch shownChat.startedAdmissionAnchors[admissionID] {
+        case .some(.some(let anchorID)):
+            return messages.firstIndex(where: { $0.id == anchorID }).map { $0 + 1 } ?? messages.endIndex
+        case .some(.none):
+            return messages.startIndex
+        case .none:
+            return messages.endIndex
+        }
     }
 
     /// The chat on screen's presentation cache and scroll, never another
@@ -363,8 +435,9 @@ extension AppState {
     }
 
     private func releaseKeptQueuedSendRow(admissionID: String) {
-        shownChat.ownSendRowIDs.removeValue(forKey: admissionID)
+        let keptRowID = shownChat.ownSendRowIDs.removeValue(forKey: admissionID)
         shownChat.startedAdmissionIDs.insert(admissionID)
+        noteTurnAdmission(admissionID, rowID: keptRowID)
         // Listed waiting until the next push, its send never docked or not.
         dropStartedQueueRow(admissionID)
         guard var started = takeQueuedSendRow(admissionID: admissionID) else { return }
@@ -372,6 +445,15 @@ extension AppState {
         started.timestamp = Self.localTimestamp()
         started.queuedTurnStarted = true
         messages.append(started)
+        shownChat.startedAdmissionRowIDs[admissionID] = started.id
+    }
+
+    /// The turn `admissionID` began, and the user's bubble it ran from
+    /// when there is one: a batch's later messages join it.
+    private func noteTurnAdmission(_ admissionID: String, rowID: String?) {
+        shownChat.turnAdmissionID = admissionID
+        if shownChat.startedAdmissionRowIDs.count >= 64 { shownChat.startedAdmissionRowIDs.removeAll() }
+        if let rowID { shownChat.startedAdmissionRowIDs[admissionID] = rowID }
     }
 
     func takeQueuedSendRow(admissionID: String) -> ChatMessage? {
@@ -411,7 +493,8 @@ extension AppState {
             besideChatLive.moved(kept)
             return
         }
-        shownChat.ownSendRowIDs.removeValue(forKey: admissionID)
+        let keptRowID = shownChat.ownSendRowIDs.removeValue(forKey: admissionID)
+        noteTurnAdmission(admissionID, rowID: keptRowID)
         // A read can report the start before its `message.start` comes.
         let repeatedStart = shownChat.startedAdmissionIDs.contains(admissionID)
         if !repeatedStart, shownChat.startedAdmissionIDs.count >= 64 {
@@ -447,6 +530,7 @@ extension AppState {
         // A held row read back with its stored flags starts its turn too.
         started.queuedTurnStarted = true
         messages.append(started)
+        shownChat.startedAdmissionRowIDs[admissionID] = started.id
         requestChatScrollToLatest()
         cacheMessagePresentation()
     }
