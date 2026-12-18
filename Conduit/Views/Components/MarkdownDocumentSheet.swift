@@ -158,8 +158,14 @@ struct MarkdownDocumentSheet: View {
                     ConfigurationFileNotice(reveal: revealContents)
                         .disabled(openingEditor)
                 } else if let binding = Binding($draft) {
-                    WorkspaceCodeEditor(text: binding.text, language: formatted ? "markdown" : "text")
-                        .disabled(saving)
+                    Group {
+                        if formatted {
+                            MarkdownDocumentEditor(text: binding.text)
+                        } else {
+                            WorkspaceCodeEditor(text: binding.text, language: "text")
+                        }
+                    }
+                    .disabled(saving)
                 } else if formatted && !showsSource {
                     reader
                 } else {
