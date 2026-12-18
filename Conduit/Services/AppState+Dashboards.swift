@@ -189,6 +189,23 @@ extension AppState {
 
     /// Drops every dashboard-scoped presentation choice of a removed
     /// dashboard.
+    /// Sends the pending server sign-outs, then forgets the client
+    /// certificates (mTLS) of origins that no saved dashboard and no sign-out
+    /// still waiting to reach its server uses. At launch and after Remove
+    /// Dashboard only, never mid-sign-in, when a certificate just chosen on
+    /// the login screen has no saved dashboard yet. A refused Keychain write
+    /// is tried again at the next sweep.
+    func forgetUnusedClientCertificatesAfterSignOuts() {
+        let drain = serverSignOutQueue.retryPending()
+        Task { @MainActor [weak self] in
+            await drain.value
+            guard let self else { return }
+            var inUse = Set(savedDashboardRegistry.dashboards.compactMap { CustomHeaderPolicy.origin(forServerURL: $0.normalizedURL) })
+            inUse.formUnion(serverSignOutQueue.pending.compactMap { CustomHeaderPolicy.origin(forServerURL: $0.baseURL) })
+            ClientCertificateStore.shared.forgetCertificates(exceptFor: inUse)
+        }
+    }
+
     private func removeDashboardScopedPresentation(_ id: UUID) {
         profileAppearanceStore.removeAll(dashboardID: id)
         if dashboardsFinishingSetup.contains(id) { dashboardsFinishingSetup.remove(id) }
@@ -1273,10 +1290,11 @@ extension AppState {
         if removedOrigin != nil,
            !registry.dashboards.contains(where: { CustomHeaderPolicy.origin(forServerURL: $0.normalizedURL) == removedOrigin }) {
             CustomHeaderStore.shared.removeHeaders(forServerURL: removed.normalizedURL)
-            // The client certificate (mTLS) chosen for that origin goes with them.
-            ClientCertificateStore.shared.setCertificate(nil, forServerURL: removed.normalizedURL)
         }
         commitDashboardRegistry(registry)
+        // Its client certificate (mTLS) goes too, but only once the sign-out
+        // queued above has had its turn: the proxy asks for it there as well.
+        forgetUnusedClientCertificatesAfterSignOuts()
         // A group that fell to one lets its other kept connection go.
         letGoKeptRuntimesOutsideTheGroup()
         removeDashboardScopedPresentation(id)

@@ -120,7 +120,7 @@ enum KeychainHelper {
     private static let pendingServerSignOutsKey = "hermes-conduit.pending-server-sign-outs.v1"
     private static let pushRegistrationKey = "hermes-conduit.push-registration.v1"
     private static let customHeadersKey = "hermes-conduit.custom-headers.v1"
-    private static let clientCertificatesKey = "hermes-conduit.client-certificates.v1"
+    static let clientCertificatesKey = "hermes-conduit.client-certificates.v1"
     private static let healthSyncKeyAccount = "hermes-conduit.health-sync-key.v1"
     private static let phoneSyncKeyAccount = "hermes-conduit.phone-sync-key.v1"
     private static let shortcutInboxKeyAccount = "hermes-conduit.shortcut-inbox-key.v1"

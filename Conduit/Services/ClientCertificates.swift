@@ -244,6 +244,22 @@ final class ClientCertificateStore: @unchecked Sendable {
         return true
     }
 
+    /// Forgets the certificate of every origin not in `inUse` (origins as
+    /// CustomHeaderPolicy.origin gives them). False when the Keychain couldn't
+    /// be read or refused the write; the next sweep tries again.
+    @discardableResult
+    func forgetCertificates(exceptFor inUse: Set<String>) -> Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        guard let all = current() else { return false }
+        let kept = all.filter { inUse.contains($0.key) }
+        guard kept.count != all.count else { return true }
+        guard persist(kept) else { return false }
+        cache = kept
+        identities = identities.filter { inUse.contains($0.key) }
+        return true
+    }
+
     /// The credential for a client-certificate challenge from a server that
     /// has one, or nil (any other challenge, any other server).
     func credential(for challenge: URLAuthenticationChallenge) -> URLCredential? {

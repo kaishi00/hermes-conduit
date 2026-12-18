@@ -212,7 +212,7 @@ extension AppState {
             return
         }
         lifecycleLog.notice("Launch waits for a dashboard to be picked (Ask Which Dashboard at Launch)")
-        serverSignOutQueue.retryPending()
+        forgetUnusedClientCertificatesAfterSignOuts()
         launchAwaitsDashboardChoice = true
         // Opened in the background (the Watch, a call from Hermes, a place
         // or Health data woke it), no phone screen comes: what woke Conduit
@@ -326,8 +326,9 @@ extension AppState {
             return
         }
         #endif
-        // A sign-out that couldn't reach Hermes tries again.
-        serverSignOutQueue.retryPending()
+        // A sign-out that couldn't reach Hermes tries again, then a client
+        // certificate nothing uses any more is forgotten.
+        forgetUnusedClientCertificatesAfterSignOuts()
         guard let activeID = savedDashboardRegistry.activeDashboardID,
               let dashboard = dashboardForSignIn(activeID) else {
             // No saved dashboards (clean install) or none selected: present

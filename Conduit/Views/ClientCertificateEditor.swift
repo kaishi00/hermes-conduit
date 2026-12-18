@@ -55,6 +55,8 @@ struct ClientCertificateSheet: View {
                                 .foregroundStyle(.red)
                         }
                         .buttonStyle(.plain)
+                        // Not while another file opens: its result would bring a removed card back.
+                        .disabled(reading)
                         .accessibilityIdentifier("client-certificate.remove")
                     }
                 }
@@ -68,7 +70,7 @@ struct ClientCertificateSheet: View {
                             .accessibilityIdentifier("client-certificate.password")
                         Button(AppLocalization.string("Open")) { open() }
                             .buttonStyle(.settingsPrimary)
-                            .disabled(password.isEmpty || reading)
+                            .disabled(reading)
                             .accessibilityIdentifier("client-certificate.open")
                     }
                 }
@@ -137,7 +139,8 @@ struct ClientCertificateSheet: View {
     }
 
     private func open() {
-        guard let pendingFile, !password.isEmpty else { return }
+        // An empty password is a retry too: a file that opens without one, after the Keychain refused it.
+        guard let pendingFile else { return }
         read(pendingFile, password: password)
     }
 
@@ -159,6 +162,8 @@ struct ClientCertificateSheet: View {
         case .success(let certificate):
             guard store.setCertificate(certificate, forServerURL: serverURL) else {
                 problem = AppLocalization.string("Conduit couldn’t keep this certificate in Keychain. Try again.", table: .connection)
+                // Open tries again without choosing the file again.
+                pendingFile = data
                 return
             }
             summary = certificate.summary

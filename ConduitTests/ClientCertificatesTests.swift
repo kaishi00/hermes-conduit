@@ -39,6 +39,32 @@ final class ClientCertificatesTests: XCTestCase {
         XCTAssertEqual(reads, 2, "an unread Keychain is read again, not cached as empty")
     }
 
+    func testUnusedOriginsAreForgottenAndUsedOnesKept() {
+        guard case .success(let stored) = ClientCertificateReader.read(pkcs12: Self.pkcs12, password: "conduit") else { return XCTFail() }
+        var persisted: [String: StoredClientCertificate] = [:]
+        let store = makeStore { persisted = $0 }
+        store.setCertificate(stored, forServerURL: "https://kept.example")
+        store.setCertificate(stored, forServerURL: "https://gone.example:8443")
+        XCTAssertTrue(store.forgetCertificates(exceptFor: ["https://kept.example"]))
+        XCTAssertEqual(Set(persisted.keys), ["https://kept.example"])
+        XCTAssertNotNil(store.summary(forServerURL: "https://kept.example"))
+        XCTAssertNil(store.credential(for: challenge(host: "gone.example", port: 8443)))
+    }
+
+    func testARefusedKeychainDeleteOfTheLastCertificateIsReported() {
+        let backend = InMemoryKeychainBackend()
+        KeychainHelper.useBackendForTesting(backend)
+        addTeardownBlock { KeychainHelper.useBackendForTesting(KeychainHelper.SystemKeychainBackend()) }
+        guard case .success(let stored) = ClientCertificateReader.read(pkcs12: Self.pkcs12, password: "conduit") else { return XCTFail() }
+        XCTAssertTrue(KeychainHelper.saveClientCertificates(["https://hermes.example": stored]))
+        XCTAssertEqual(KeychainHelper.loadClientCertificates()?.count, 1)
+        backend.failingDeletes = [KeychainHelper.clientCertificatesKey]
+        XCTAssertFalse(KeychainHelper.saveClientCertificates([:]), "the record is still there")
+        backend.failingDeletes = []
+        XCTAssertTrue(KeychainHelper.saveClientCertificates([:]))
+        XCTAssertEqual(KeychainHelper.loadClientCertificates()?.count, 0)
+    }
+
     func testARefusedKeychainWriteKeepsNothing() {
         guard case .success(let stored) = ClientCertificateReader.read(pkcs12: Self.pkcs12, password: "conduit") else { return XCTFail() }
         let store = makeStore(saves: false)
