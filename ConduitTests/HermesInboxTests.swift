@@ -493,6 +493,11 @@ final class HermesInboxTests: XCTestCase {
         XCTAssertEqual(merged.items.map(\.profile), ["atlas", nil, "default"])
         XCTAssertEqual(merged.unreadCount, 4, "1 here, 3 there less its copy of s1, the kept one's 1")
         XCTAssertEqual(own.addingFar([]), own, "none beside it: the screen's list as it was")
+        var keptTwin = run("s1", at: 300, unread: true)
+        keptTwin.dashboardID = down
+        let twinKept = own.addingFar([], kept: [keptTwin])
+        XCTAssertEqual(twinKept.items.map(\.dashboardID), [nil], "a twin's kept copy of a run listed here goes")
+        XCTAssertEqual(twinKept.unreadCount, 1)
     }
 
     /// Unread counts that add past Int.max saturate instead of trapping.
