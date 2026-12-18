@@ -429,6 +429,11 @@ enum DashboardTicketBridgeError: LocalizedError {
         }
     }
 
+    /// The words of a status-0 failure that ran out of time rather than lost
+    /// its connection: `describe`'s case 0 and the dropped-read retry's
+    /// classifier read the same list.
+    static let slowAnswerWords = ["abort", "timeout", "timed out"]
+
     /// The connection dropped or never came up.
     private static let transientNetworkErrors: Set<URLError.Code> = [
         .timedOut, .cannotFindHost, .cannotConnectToHost, .networkConnectionLost, .dnsLookupFailed,
@@ -1355,20 +1360,16 @@ final class DashboardTicketBridge: NSObject {
     /// Whether the page's status-0 failure means its fetch died in transport:
     /// WebKit's fixed sentence ("TypeError: Load failed"), which no locale
     /// renames. An abort or timeout is a slow answer, read with the same
-    /// words `describe`'s case 0 uses (`slowAnswerWords`), and an oversized
+    /// words `describe`'s case 0 uses (`DashboardTicketBridgeError.slowAnswerWords`), and an oversized
     /// answer is typed before it gets here; both stay out.
     static func isDroppedFetchTransport(status: Int, detail: String) -> Bool {
         guard status == 0 else { return false }
         let lowered = detail.lowercased()
-        if slowAnswerWords.contains(where: lowered.contains) || lowered.contains("response_too_large") {
+        if DashboardTicketBridgeError.slowAnswerWords.contains(where: lowered.contains) || lowered.contains("response_too_large") {
             return false
         }
         return lowered.contains("load failed")
     }
-
-    /// The words of a status-0 failure that ran out of time rather than lost
-    /// its connection, shared with `describe`.
-    static let slowAnswerWords = ["abort", "timeout", "timed out"]
 
     private func sendJSONOnce(
         path: String,
