@@ -1336,8 +1336,9 @@ struct V2ChatsView: View {
             return [
                 HeldMenu.button(
                     title: AppLocalization.string("Show all projects", table: .chat),
-                    systemImage: "eye",
-                    disabled: hiddenProjectCount == 0
+                    // Always offered, as Show all sources is: a pick here
+                    // redraws only checkmarks (HeldMenu.restated).
+                    systemImage: "eye"
                 ) {
                     Haptics.selection()
                     setHiddenProjects([])
