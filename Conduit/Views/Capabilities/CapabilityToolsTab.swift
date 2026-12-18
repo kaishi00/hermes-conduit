@@ -17,12 +17,15 @@ struct CapabilityToolsTab: View {
     let refresh: () async -> Void
     @AppStorage("capabilities.tools.mostUsedFirst") private var mostUsedFirst = true
     @State private var bulkRunning = false
+    /// The order the list first showed in, by name, held while it's on
+    /// screen so newer call counts don't move a row under a finger.
+    @State private var shownOrder: [String] = []
 
     private var visible: [CapabilityToolset] {
         appState.toolsets.filter(CapabilityToolsetOrdering.isVisible)
     }
 
-    private var toolsets: [CapabilityToolset] {
+    private var sortedToolsets: [CapabilityToolset] {
         CapabilityToolsetOrdering.sorted(
             visible.filter { CapabilityToolsetOrdering.matches($0, query: query) },
             counts: store.toolCalls ?? [:],
@@ -30,11 +33,17 @@ struct CapabilityToolsTab: View {
         )
     }
 
+    private var toolsets: [CapabilityToolset] {
+        CapabilityToolsetOrdering.holding(sortedToolsets, shownOrder: shownOrder)
+    }
+
     var body: some View {
         let toolsets = self.toolsets
         CapabilityTabScroll(refresh: {
             await refresh()
             await store.loadToolCalls()
+            shownOrder = []
+            holdShownOrder()
         }) {
             if toolsets.isEmpty {
                 CapabilityEmptyState(
@@ -59,7 +68,15 @@ struct CapabilityToolsTab: View {
             }
         }
         .task(id: store.profile) {
+            shownOrder = []
             if store.toolCalls == nil || store.showsKept.contains(.toolCalls) { await store.loadToolCalls() }
+        }
+        // The first order shown is held; a sort picked or a pull starts over.
+        .onAppear { holdShownOrder() }
+        .onChange(of: sortedToolsets.map(\.name)) { _, _ in holdShownOrder() }
+        .onChange(of: mostUsedFirst) { _, _ in
+            shownOrder = []
+            holdShownOrder()
         }
     }
 
@@ -98,6 +115,11 @@ struct CapabilityToolsTab: View {
         }
         .disabled(bulkRunning)
         .accessibilityLabel(Text("Tool options"))
+    }
+
+    private func holdShownOrder() {
+        guard shownOrder.isEmpty else { return }
+        shownOrder = sortedToolsets.map(\.name)
     }
 
     /// One switch at a time; a dashboard or profile switch midway stops it.

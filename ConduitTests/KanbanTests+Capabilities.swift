@@ -113,6 +113,27 @@ extension KanbanTests {
             CapabilityToolsetOrdering.sorted([web, browser, terminal], counts: counts, mostUsedFirst: false).map(\.name),
             ["browser_use", "web", "terminal"]
         )
+        // The list holds the order it first showed: newer counts that would
+        // put web first move nothing, and a toolset it didn't show follows.
+        let newer = ["web_search": 90, "terminal": 40]
+        XCTAssertEqual(
+            CapabilityToolsetOrdering.holding(
+                CapabilityToolsetOrdering.sorted([web, browser], counts: newer, mostUsedFirst: true),
+                shownOrder: ["terminal", "browser_use", "web"]
+            ).map(\.name),
+            ["browser_use", "web"]
+        )
+        XCTAssertEqual(
+            CapabilityToolsetOrdering.holding(
+                CapabilityToolsetOrdering.sorted([web, browser, terminal], counts: newer, mostUsedFirst: true),
+                shownOrder: ["browser_use", "terminal"]
+            ).map(\.name),
+            ["browser_use", "terminal", "web"]
+        )
+        XCTAssertEqual(
+            CapabilityToolsetOrdering.holding([web, terminal], shownOrder: []).map(\.name),
+            ["web", "terminal"]
+        )
         XCTAssertTrue(CapabilityToolsetOrdering.matches(web, query: "extract"))
         XCTAssertFalse(CapabilityToolsetOrdering.matches(terminal, query: "extract"))
     }

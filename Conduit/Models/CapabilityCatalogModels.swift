@@ -222,6 +222,17 @@ enum CapabilityToolsetOrdering {
         }
     }
 
+    /// `sorted` in the order the list first showed (`shownOrder`, by name):
+    /// newer call counts move no row while it's on screen. Toolsets it
+    /// didn't show yet follow, in their own sorted order.
+    static func holding(_ sorted: [CapabilityToolset], shownOrder: [String]) -> [CapabilityToolset] {
+        guard !shownOrder.isEmpty else { return sorted }
+        var place: [String: Int] = [:]
+        for (index, name) in shownOrder.enumerated() where place[name] == nil { place[name] = index }
+        let shown = sorted.filter { place[$0.name] != nil }.sorted { place[$0.name]! < place[$1.name]! }
+        return shown + sorted.filter { place[$0.name] == nil }
+    }
+
     /// Per-tool call counts from `GET /api/analytics/usage` (`tools`).
     static func toolCallCounts(from response: [String: Any]) -> [String: Int] {
         let rows = response["tools"] as? [Any] ?? []
