@@ -261,7 +261,9 @@ extension AppState {
     /// an unlock in a scene already active arms nothing.
     func noteBiometricUnlockPassed() {
         let phase = mergedScenePhase ?? Self.mergedScenePhase(Array(windowScenePhases.values))
-        if phase != .active { biometricUnlockAwaitsActive = true }
+        // Only the prompt's own inactive stretch (or a launch's, with no
+        // phase yet): an unlock landing while away holds nothing for the return.
+        if phase == .inactive || phase == nil { biometricUnlockAwaitsActive = true }
     }
 
     /// The most active of `phases`: active, then inactive, then background.

@@ -2033,6 +2033,12 @@ final class OfflineChatCacheTests: XCTestCase {
         XCTAssertFalse(windows.biometricUnlockAwaitsActive, "the main window left the prompt's stretch")
         windows.noteScenePhase(.inactive, scene: AppState.mainWindowScene)
         XCTAssertFalse(windows.biometricUnlockAwaitsActive, "a later inactive stretch shields again")
+
+        // An unlock that lands while away holds nothing for the return.
+        windows.noteScenePhase(.background, scene: AppState.mainWindowScene)
+        windows.noteScenePhase(.background, scene: "chat-window:a")
+        windows.noteBiometricUnlockPassed()
+        XCTAssertFalse(windows.biometricUnlockAwaitsActive, "unlocked in the background: the return shields")
     }
 
     func testOneFaceIDUnlockHoldsWhileTheServerCantBeReached() async {
