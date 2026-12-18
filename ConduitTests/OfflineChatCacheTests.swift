@@ -2021,6 +2021,18 @@ final class OfflineChatCacheTests: XCTestCase {
         XCTAssertTrue(launching.biometricUnlockAwaitsActive, "no phase yet: the launch's inactive stretch is ahead")
         launching.countScenePhaseBeforeAnyHeard(.active, scene: AppState.mainWindowScene)
         XCTAssertFalse(launching.biometricUnlockAwaitsActive, "a first frame counted active ends it")
+
+        // A chat window still inactive keeps the merged phase inactive while
+        // the main window goes to the background: the hold ends all the same.
+        let windows = makeAppState().0
+        windows.noteScenePhase(.inactive, scene: AppState.mainWindowScene)
+        windows.noteScenePhase(.inactive, scene: "chat-window:a")
+        windows.noteBiometricUnlockPassed()
+        XCTAssertTrue(windows.biometricUnlockAwaitsActive)
+        windows.noteScenePhase(.background, scene: AppState.mainWindowScene)
+        XCTAssertFalse(windows.biometricUnlockAwaitsActive, "the main window left the prompt's stretch")
+        windows.noteScenePhase(.inactive, scene: AppState.mainWindowScene)
+        XCTAssertFalse(windows.biometricUnlockAwaitsActive, "a later inactive stretch shields again")
     }
 
     func testOneFaceIDUnlockHoldsWhileTheServerCantBeReached() async {

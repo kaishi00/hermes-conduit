@@ -221,6 +221,12 @@ extension AppState {
     /// background only once every window is. With the main window alone,
     /// its own phase, as before.
     func noteScenePhase(_ phase: ScenePhase?, scene: String) {
+        // Any window leaving inactive (to active or the background) ends an
+        // unlock's hold, whether or not the merged phase changes: a chat
+        // window still inactive keeps it inactive across the main window's
+        // trip to the background and back, a later stretch the unlock
+        // never covered.
+        if phase != .inactive { biometricUnlockAwaitsActive = false }
         if let phase {
             windowScenePhases[scene] = phase
         } else {
@@ -229,8 +235,6 @@ extension AppState {
         guard let merged = Self.mergedScenePhase(Array(windowScenePhases.values)),
               merged != mergedScenePhase else { return }
         mergedScenePhase = merged
-        // The unlock's own inactive stretch is over.
-        if merged != .inactive { biometricUnlockAwaitsActive = false }
         // Leaving the foreground keeps the chat windows open now, so a quit
         // that follows reopens them at the next launch (issue 931).
         if merged == .background { rememberChatWindows() }
