@@ -111,7 +111,7 @@ extension AppState {
     /// (`Reconnecting…` rather than `Disconnected`): connecting now or between
     /// the first few quiet retries.
     var chatIsRecoveringConnection: Bool {
-        guard let farDashboardID = farChatDashboardID else { return isRecoveringConnection }
+        guard let farDashboardID = farChatDashboardID else { return showsRecoveringConnection }
         guard networkPathUsable else { return false }
         if combinedDashboardStatus(farDashboardID) == .connecting { return true }
         guard combinedDashboardTrouble[farDashboardID] == .down,
@@ -134,6 +134,8 @@ extension AppState {
     /// row does, rather than "Disconnected" (issue 3211).
     var chatDisconnectedWord: String {
         if chatIsRecoveringConnection { return AppLocalization.string("Reconnecting…") }
+        // No network: what's wrong, steadily, rather than the dashboard.
+        if !networkPathUsable { return AppLocalization.string("No network connection", table: .connection) }
         if chatNeedsSignIn { return CombinedDashboardStatus.signInNeeded.label }
         return AppLocalization.string("Disconnected")
     }

@@ -7101,11 +7101,27 @@ extension CrossProfilePresentationCacheTests {
         XCTAssertFalse(appState.chatNeedsSignIn)
         appState.combinedSignInsUnderWay.insert(mac.id)
 
-        // Without network, the far chat does not claim to be reconnecting.
+        // Without network, the far chat does not claim to be reconnecting,
+        // and says what's wrong.
         appState.networkPathUsable = false
         XCTAssertFalse(appState.chatIsRecoveringConnection)
         XCTAssertFalse(appState.chatHidesBriefReconnect)
+        XCTAssertEqual(appState.chatDisconnectedWord, AppLocalization.string("No network connection", table: .connection))
         appState.combinedSignInsUnderWay.remove(mac.id)
+
+        // Nor does the screen dashboard, even while an attempt made anyway
+        // runs: the words stay put instead of flipping to Reconnecting… and back.
+        appState.farChat = nil
+        appState.isConnected = false
+        appState.isConnecting = true
+        XCTAssertTrue(appState.isRecoveringConnection, "the attempt itself still counts for what waits on it")
+        XCTAssertFalse(appState.showsRecoveringConnection)
+        XCTAssertFalse(appState.chatIsRecoveringConnection, "so the saved copy's banner stays up")
+        XCTAssertEqual(appState.chatDisconnectedWord, AppLocalization.string("No network connection", table: .connection))
+        appState.isConnecting = false
+        XCTAssertEqual(appState.chatDisconnectedWord, AppLocalization.string("No network connection", table: .connection))
+        appState.isConnected = true
+        appState.farChat = FarChatOwner(dashboardID: mac.id, profile: "default")
 
         // Leaving the far chat falls back to the screen dashboard's recovery state.
         appState.networkPathUsable = true
