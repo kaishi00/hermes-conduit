@@ -17,17 +17,26 @@ struct CapabilityToolsTab: View {
     let refresh: () async -> Void
     @AppStorage("capabilities.tools.mostUsedFirst") private var mostUsedFirst = true
     @State private var bulkRunning = false
+    /// The order the list first showed in, by name, held while it's on
+    /// screen so newer call counts don't move a row under a finger.
+    @State private var shownOrder: [String] = []
 
     private var visible: [CapabilityToolset] {
         appState.toolsets.filter(CapabilityToolsetOrdering.isVisible)
     }
 
-    private var toolsets: [CapabilityToolset] {
+    /// The whole list sorted, before the search: the hold is taken over it.
+    private var sortedToolsets: [CapabilityToolset] {
         CapabilityToolsetOrdering.sorted(
-            visible.filter { CapabilityToolsetOrdering.matches($0, query: query) },
+            visible,
             counts: store.toolCalls ?? [:],
             mostUsedFirst: mostUsedFirst
         )
+    }
+
+    private var toolsets: [CapabilityToolset] {
+        CapabilityToolsetOrdering.holding(sortedToolsets, shownOrder: shownOrder)
+            .filter { CapabilityToolsetOrdering.matches($0, query: query) }
     }
 
     var body: some View {
@@ -35,6 +44,8 @@ struct CapabilityToolsTab: View {
         CapabilityTabScroll(refresh: {
             await refresh()
             await store.loadToolCalls()
+            shownOrder = []
+            holdShownOrder()
         }) {
             if toolsets.isEmpty {
                 CapabilityEmptyState(
@@ -60,6 +71,14 @@ struct CapabilityToolsTab: View {
         }
         .task(id: store.profile) {
             if store.toolCalls == nil || store.showsKept.contains(.toolCalls) { await store.loadToolCalls() }
+        }
+        // The first order shown is held; a sort picked or a pull starts over
+        // (another profile or dashboard draws the tab anew).
+        .onAppear { holdShownOrder() }
+        .onChange(of: sortedToolsets.map(\.name)) { _, _ in holdShownOrder() }
+        .onChange(of: mostUsedFirst) { _, _ in
+            shownOrder = []
+            holdShownOrder()
         }
     }
 
@@ -98,6 +117,12 @@ struct CapabilityToolsTab: View {
         }
         .disabled(bulkRunning)
         .accessibilityLabel(Text("Tool options"))
+    }
+
+    /// Holds the order first shown (kept counts', or by name before any
+    /// count is in), and adds toolsets that arrive later at the end.
+    private func holdShownOrder() {
+        shownOrder = CapabilityHeldOrder.extending(shownOrder, with: sortedToolsets.map(\.name))
     }
 
     /// One switch at a time; a dashboard or profile switch midway stops it.
