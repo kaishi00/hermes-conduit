@@ -151,6 +151,61 @@ final class NeedsYouWidgetAppStateTests: XCTestCase {
         XCTAssertNil(store.read(at: now))
     }
 
+    func testCountsOtherCombinedDashboardsOnceAsTheListDoes() throws {
+        let here = SavedDashboard(id: UUID(), label: "Here", normalizedURL: "https://here.example")
+        let far = SavedDashboard(id: UUID(), label: "Far", normalizedURL: "https://far.example")
+        let suite = "NeedsYouWidget.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(suite)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer {
+            defaults.removePersistentDomain(forName: suite)
+            try? FileManager.default.removeItem(at: root)
+        }
+        let app = AppState(
+            defaults: defaults, loadSavedConnection: false,
+            dashboardRegistry: SavedDashboardRegistry(activeDashboardID: here.id, dashboards: [here, far]),
+            clearSessionPresentationCache: {}
+        )
+        let store = NeedsYouWidgetStore(directory: root)
+        app.needsYouWidgetStoreOverride = store
+        app.showLogin = false
+        app.isConnected = true
+        let now = Date()
+        let own = try XCTUnwrap(NeedsYouItem(host: [
+            "id": "own", "kind": "approval", "session_ids": ["own"]
+        ], profile: "default"))
+        let farWait = try XCTUnwrap(NeedsYouItem(host: [
+            "id": "far", "kind": "workstream", "session_ids": ["far"]
+        ], profile: "default"))
+        app.needsYou.apply([own], profile: "default", dashboardID: here.id) { _ in false }
+        // The far dashboard lists its own wait and a twin of this one's
+        // (one Hermes saved at two addresses): the twin counts once.
+        app.needsYou.applyOther([farWait, own], profile: "default", dashboardID: far.id)
+        app.publishNeedsYouWidget(dashboardID: here.id, generation: app.needsYouWidgetGeneration, now: now)
+        let snapshot = try XCTUnwrap(store.read(at: now))
+        XCTAssertEqual(snapshot.total, app.needsYou.everyItem.count)
+        XCTAssertEqual(snapshot.approvals, 1)
+        XCTAssertEqual(snapshot.workstreams, 1)
+        XCTAssertEqual(snapshot.total, 2)
+    }
+
+    func testDropWhileOpenKeepsTheRequestForReconnect() throws {
+        let suite = "NeedsYouWidget.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let app = AppState(defaults: defaults, loadSavedConnection: false)
+        app.showLogin = false
+        app.isConnected = true
+        XCTAssertTrue(app.routeWidgetLaunchURL(NeedsYouWidgetSnapshot.openURL))
+        let id = try XCTUnwrap(app.presentedNeedsYouWidgetRequest?.id)
+        app.isConnected = false
+        XCTAssertNil(app.presentedNeedsYouWidgetRequest)
+        XCTAssertEqual(app.needsYouWidgetRequest?.id, id)
+        app.isConnected = true
+        XCTAssertEqual(app.presentedNeedsYouWidgetRequest?.id, id)
+    }
+
     func testWidgetSheetShieldsAnExistingRequestAcrossSceneChanges() throws {
         let suite = "NeedsYouWidget.\(UUID().uuidString)"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))

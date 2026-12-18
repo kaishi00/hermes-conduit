@@ -156,10 +156,12 @@ struct RootView: View {
                 .environmentObject(appState)
         }
         // A widget tap opens the list, not an approval. Keep the intent
-        // until the primary window is connected and past sign-in.
+        // until the primary window is connected and past sign-in; a drop
+        // that takes the sheet down brings it back on reconnect, and only
+        // the user's own dismissal (or sign-out) ends it.
         .sheetAboveAll(item: Binding(
             get: { isPrimaryWindow ? appState.presentedNeedsYouWidgetRequest : nil },
-            set: { if $0 == nil, !appState.showLogin { appState.needsYouWidgetRequest = nil } }
+            set: { if $0 == nil, appState.isConnected, !appState.showLogin { appState.needsYouWidgetRequest = nil } }
         ), preferredColorScheme: appState.themePreference.colorScheme) { request in
             NeedsYouWidgetSheet(requestID: request.id)
                 .environmentObject(appState)

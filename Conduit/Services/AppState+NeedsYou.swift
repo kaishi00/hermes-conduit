@@ -37,6 +37,13 @@ extension AppState {
             await self?.readNeedsYou()
         }
         await others.value
+        // The widget counts what the list shows, so it waits for the other
+        // combined dashboards' reads too; the generation keeps a switch or
+        // sign-out in the meantime off it.
+        if let pass = needsYouWidgetPendingPass {
+            needsYouWidgetPendingPass = nil
+            publishNeedsYouWidget(dashboardID: pass.dashboardID, generation: pass.generation)
+        }
     }
 
     /// The other combined dashboards' waits, chats (less often, stage 4b),
@@ -232,7 +239,9 @@ extension AppState {
 
     private func readNeedsYou() async {
         guard servesNeedsYou else {
-            clearNeedsYouWidget()
+            // Not before the plugin's status is known: a count still in its
+            // 15 minutes stays until a dashboard without the list says so.
+            if notifierPlugin.state != .unknown { clearNeedsYouWidget() }
             // Another combined dashboard's banner stays for its time.
             if !needsYou.items.isEmpty || (needsYou.banner != nil && needsYou.banner?.dashboardID == nil) {
                 needsYou.reset(dashboardID: activeDashboardID)
@@ -270,9 +279,10 @@ extension AppState {
         }
         needsYou.forget(profilesOtherThan: Set(needsYouProfiles))
         showWaitingQuestionCards()
-        // The widget counts what the list shows, as the pass leaves it.
+        // The widget takes the pass once the other combined dashboards'
+        // reads beside it end (refreshNeedsYou).
         if readEveryProfile, dashboardTicketBridge === bridge {
-            publishNeedsYouWidget(dashboardID: dashboard, generation: widgetGeneration)
+            needsYouWidgetPendingPass = (dashboard, widgetGeneration)
         }
     }
 

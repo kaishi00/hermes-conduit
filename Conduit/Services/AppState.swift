@@ -1324,6 +1324,9 @@ final class AppState: ObservableObject {
     /// AppState+NeedsYou). Its own observable, as `chatCards`.
     let needsYou = NeedsYouStore()
     var needsYouWidgetGeneration: UInt64 = 0
+    /// A finished pass of this dashboard's waits, published once the other
+    /// combined dashboards' reads beside it end.
+    var needsYouWidgetPendingPass: (dashboardID: UUID?, generation: UInt64)?
     var needsYouWidgetStoreOverride: NeedsYouWidgetStore?
     var needsYouWidgetReloadOverride: (() -> Void)?
     @Published var needsYouWidgetRequest: NeedsYouWidgetRequest?

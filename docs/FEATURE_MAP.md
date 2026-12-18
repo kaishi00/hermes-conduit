@@ -3371,13 +3371,13 @@ Live Activity (its approval phase shows it)
 
 **Rulings**
 - A tap only opens the list: it never approves or answers, and a link with
-  anything past `conduit://widget/needs-you` opens nothing.
+  anything past `conduit://widget/needs-you` opens nothing. A connection drop while the list is open brings it back on reconnect; only the user's dismissal or sign-out ends it.
 - The count is what the Needs you list shows, from the same waits as the
   app icon badge, so the three never disagree. It holds counts and a time
   only, no chat names, text or credentials, and is redacted on a locked
   screen. Counts show by default (the app icon badge already shows the
   number); Edit Widget's Show waiting counts turns them off.
-- The count is the last foreground pass that read every profile, gone 15 minutes after it (a pass with a failed read doesn't renew it), and cleared
+- The count is the last foreground pass that read every profile, published once the other combined dashboards' reads beside it end, gone 15 minutes after it (a pass with a failed read doesn't renew it), and cleared
   on a dashboard switch, the sign-in screen or sign-out, so a stale or other
   dashboard's number never shows.
 
