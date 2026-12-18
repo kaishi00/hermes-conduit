@@ -49,6 +49,39 @@ protocol DictationRecognizer: AnyObject {
     func cancel()
 }
 
+// MARK: - The person's corrections
+
+/// Any engine's recognizer, its words reported with the person's
+/// corrections made (DictationCorrections, issue 4858): "zt-111-3a" comes
+/// back as "ZD-111-3A" once they've said that's what they meant.
+@MainActor
+final class CorrectedDictationRecognizer: DictationRecognizer {
+    let base: any DictationRecognizer
+    private let corrections: [DictationCorrection]
+
+    init(_ base: any DictationRecognizer, corrections: [DictationCorrection] = DictationCorrections.load()) {
+        self.base = base
+        self.corrections = corrections
+    }
+
+    var settleTimeout: Duration { base.settleTimeout }
+    var holdsWordsWhileSettling: Bool { base.holdsWordsWhileSettling }
+
+    func begin(
+        format: AVAudioFormat,
+        onUpdate: @escaping @MainActor (DictationUpdate) -> Void
+    ) throws -> any DictationAudioInput {
+        let corrections = corrections
+        return try base.begin(format: format) { update in
+            guard case let .text(text, isFinal) = update else { return onUpdate(update) }
+            onUpdate(.text(DictationCorrections.apply(text, corrections: corrections), isFinal: isFinal))
+        }
+    }
+
+    func endAudio() { base.endAudio() }
+    func cancel() { base.cancel() }
+}
+
 // MARK: - Apple (SFSpeechRecognizer)
 
 @MainActor

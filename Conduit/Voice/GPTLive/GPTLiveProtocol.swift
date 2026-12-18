@@ -162,7 +162,8 @@ enum GPTLiveProtocol {
         guard let rule = briefing.range(of: "\nLanguage: ", options: .backwards) else {
             return briefing + "\n" + block
         }
-        return String(briefing[..<rule.lowerBound]) + "\n" + block + String(briefing[rule.lowerBound...])
+        let head = String(briefing[..<rule.lowerBound])
+        return head + (head.isEmpty ? "" : "\n") + block + String(briefing[rule.lowerBound...])
     }
 
     /// Appends for `text`, one message per 500-byte chunk. With a

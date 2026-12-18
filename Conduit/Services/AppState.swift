@@ -472,6 +472,8 @@ final class AppState: ObservableObject {
             shownRuntime.dashboardTicketBridge = newValue
             // A new sign-in: the next forced one asks this bridge.
             if newValue != nil, let dashboardID = activeDashboardID { forcedSignInWasNative[dashboardID] = nil }
+            // Signed out: dictation words stop going to that Hermes.
+            if newValue == nil { DictationVocabularyStore.shared.disconnect() }
         }
     }
     /// Combined dashboards left while connected, each still holding its

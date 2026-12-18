@@ -4,7 +4,8 @@
 //
 //  Voice settings for the composer's dictate button: which engine turns
 //  speech into text, which one writes voice messages' transcripts, and
-//  custom words they should expect.
+//  custom words they should expect, and corrections of what they mishear
+//  (issue 4858), kept once per Hermes (DictationVocabularyStore).
 //
 
 import SwiftUI
@@ -13,10 +14,17 @@ struct DictationSettingsSection: View {
     @AppStorage(DictationEngine.preferenceKey) private var engineRaw = DictationEngine.apple.rawValue
     /// Unset follows dictation's engine.
     @AppStorage(VoiceMessageEngine.preferenceKey) private var voiceMessageEngineRaw: String?
-    @State private var words = DictationCustomWords.load()
+    @ObservedObject private var vocabulary = DictationVocabularyStore.shared
     @State private var draft = ""
     /// The word Edit put in the field; saving replaces it in place.
     @State private var editingWord: String?
+    @State private var heardDraft = ""
+    @State private var writtenDraft = ""
+    /// The correction Edit put in the fields; saving replaces it in place.
+    @State private var editingCorrection: DictationCorrection?
+
+    private var words: [String] { vocabulary.words }
+    private var corrections: [DictationCorrection] { vocabulary.corrections }
 
     private var engine: DictationEngine {
         DictationEngine.resolved(engineRaw, isSupported: { $0.isSupportedOnThisDevice })
@@ -37,6 +45,7 @@ struct DictationSettingsSection: View {
                 .foregroundStyle(.secondary)
             voiceMessageEngine
             customWords
+            correctionsList
         }
     }
 
@@ -70,9 +79,9 @@ struct DictationSettingsSection: View {
         VStack(alignment: .leading, spacing: 8) {
             Text("Custom words")
                 .scaledFont(.subheadline.weight(.semibold))
-            Text(engine == .hermes
-                 ? AppLocalization.string("Names and terms dictation should expect, written the way you want them. Hermes uses the words in its own speech to text settings (stt.prompt), not this list.", table: .voice)
-                 : AppLocalization.string("Names and terms dictation should expect, written the way you want them: your company, people, products.", table: .voice))
+            Text(vocabulary.isShared
+                 ? AppLocalization.string("Names and terms dictation and calls should expect, written the way you want them: your company, people, products. Kept on your Hermes, so your other devices and Hermes' own speech to text use them too.", table: .voice)
+                 : AppLocalization.string("Names and terms dictation and calls should expect, written the way you want them: your company, people, products. Update the Conduit plugin and your Hermes keeps them for your other devices and its own speech to text.", table: .voice))
                 .scaledFont(.caption)
                 .foregroundStyle(.secondary)
             ForEach(words, id: \.self) { word in
@@ -153,7 +162,79 @@ struct DictationSettingsSection: View {
     }
 
     private func save(_ updated: [String]) {
-        DictationCustomWords.save(updated)
-        words = DictationCustomWords.load()
+        vocabulary.save(words: updated, corrections: corrections)
+    }
+
+    private var correctionsList: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Corrections")
+                .scaledFont(.subheadline.weight(.semibold))
+            Text("What dictation keeps getting wrong, and what you meant. Whatever engine heard it, the words are fixed before they reach the message, and calls are told too. When you fix dictated words before sending, Conduit offers to remember the fix.")
+                .scaledFont(.caption)
+                .foregroundStyle(.secondary)
+            ForEach(corrections) { pair in
+                HStack(spacing: 10) {
+                    Text(verbatim: "\(pair.heard) → \(pair.written)")
+                        .scaledFont(.subheadline)
+                    Spacer()
+                    SettingsRowMenu(itemName: pair.written, onEdit: {
+                        heardDraft = pair.heard
+                        writtenDraft = pair.written
+                        editingCorrection = pair
+                    }, onDelete: {
+                        if editingCorrection == pair {
+                            editingCorrection = nil
+                            heardDraft = ""
+                            writtenDraft = ""
+                        }
+                        vocabulary.save(words: words, corrections: corrections.filter { $0 != pair })
+                    })
+                }
+                .padding(.vertical, 2)
+            }
+            HStack(spacing: 8) {
+                TextField(AppLocalization.string("Heard as", table: .voice), text: Binding(
+                    get: { heardDraft },
+                    set: { heardDraft = String($0.prefix(DictationCustomWords.maximumLength)) }
+                ))
+                .textFieldStyle(.roundedBorder)
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+                .accessibilityIdentifier("voice.dictationHeardField")
+                TextField(AppLocalization.string("Meant", table: .voice), text: Binding(
+                    get: { writtenDraft },
+                    set: { writtenDraft = String($0.prefix(DictationCustomWords.maximumLength)) }
+                ))
+                .textFieldStyle(.roundedBorder)
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+                .onSubmit(addCorrection)
+                .accessibilityIdentifier("voice.dictationWrittenField")
+                Button(editingCorrection == nil ? AppLocalization.string("Add") : AppLocalization.string("Save"), action: addCorrection)
+                    .buttonStyle(.settingsPrimary)
+                    .disabled(DictationCorrections.canonicalized(DictationCorrection(heard: heardDraft, written: writtenDraft)) == nil)
+            }
+        }
+        .accessibilityElement(children: .contain)
+    }
+
+    private func addCorrection() {
+        guard let pair = DictationCorrections.canonicalized(DictationCorrection(heard: heardDraft, written: writtenDraft)) else { return }
+        var updated = corrections
+        if let editingCorrection {
+            // Save while editing replaces it in place; one gone meanwhile
+            // ends the edit without adding one.
+            guard let index = updated.firstIndex(of: editingCorrection) else {
+                self.editingCorrection = nil
+                return
+            }
+            updated[index] = pair
+        } else {
+            updated.append(pair)
+        }
+        vocabulary.save(words: words, corrections: updated)
+        heardDraft = ""
+        writtenDraft = ""
+        editingCorrection = nil
     }
 }

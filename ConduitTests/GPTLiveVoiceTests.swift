@@ -1634,7 +1634,7 @@ extension VoiceConversationControllerTests {
         XCTAssertEqual(GPTLiveProtocol.briefing("[Rules]\nLanguage: speak German.", withVoiceInstructions: "<v>\nX\n</v>"),
                        "[Rules]\n<v>\nX\n</v>\nLanguage: speak German.")
         XCTAssertEqual(GPTLiveProtocol.briefing("[Rules]", withVoiceInstructions: " <v>X</v> "), "[Rules]\n<v>X</v>")
-        XCTAssertEqual(GPTLiveProtocol.briefing("\nLanguage: speak German.", withVoiceInstructions: "<v>X</v>"), "\n<v>X</v>\nLanguage: speak German.",
+        XCTAssertEqual(GPTLiveProtocol.briefing("\nLanguage: speak German.", withVoiceInstructions: "<v>X</v>"), "<v>X</v>\nLanguage: speak German.",
                        "a rule at the very start still ends it")
         XCTAssertEqual(GPTLiveProtocol.briefing("[Rules]", withVoiceInstructions: nil), "[Rules]")
         XCTAssertEqual(GPTLiveProtocol.briefing("[Rules]", withVoiceInstructions: "  "), "[Rules]")
@@ -2587,6 +2587,31 @@ extension VoiceConversationControllerTests {
         XCTAssertEqual(system.muted, false)
     }
 
+    /// Desktop issue 2041's review: the note that a request went is quiet,
+    /// so a model that says nothing after its own acknowledgement leaves no
+    /// turn open, and the result still reaches it.
+    func testGPTLiveSilenceAfterTheStartedNoteDoesNotHoldTheResult() async {
+        var current = Date(timeIntervalSince1970: 1_000)
+        let (controller, session, supervisor, fake) = makeGPTController(clock: { current })
+        await controller.start()
+        session.becomeReady()
+        session.onEvent?(.turnDone(role: "user", transcript: "Can you check whether the build passed?"))
+        session.onEvent?(.outputTranscript("I'll check."))
+        session.onEvent?(.turnDone(role: "assistant", transcript: "I'll check."))
+        session.onEvent?(.delegation(id: "del_1", text: "Check whether the build passed."))
+        await settle(40)
+        XCTAssertEqual(fake.submissions.count, 1)
+        XCTAssertFalse(session.speakable.contains { $0.delegationID == "del_1" }, "nothing asks it to speak again")
+
+        // No assistant turn follows the started note.
+        current += GPTLiveConversationController.userQuietInterval + 0.5
+        supervisor.observe(.messageComplete(sessionId: "rt-1", messageId: nil, content: "The build passed.", reasoning: nil))
+        controller.deliverPendingJobUpdates()
+        controller.flushPendingContextIfIdle()
+        XCTAssertTrue(session.speakable.contains { $0.delegationID == "del_1" && $0.text.contains("The build passed.") }, "\(session.speakable)")
+        controller.stop()
+    }
+
     func testGPTLiveDelegationWithoutTextHandsHermesTheUsersWords() async {
         var current = Date(timeIntervalSince1970: 1_000)
         let (controller, session, supervisor, fake) = makeGPTController(clock: { current })
@@ -3018,6 +3043,9 @@ extension VoiceConversationControllerTests {
         XCTAssertTrue(started.contains("in the first person"))
         XCTAssertTrue(GPTLiveDelegationBridge.sentToChat.contains(started))
         XCTAssertFalse(GPTLiveDelegationBridge.sentToChat.replacingOccurrences(of: started, with: "").contains("on its way"))
+        // A thread turn can wait behind the chat's current one: never "started".
+        XCTAssertFalse(GPTLiveDelegationBridge.sentToChat.contains("has started"))
+        XCTAssertTrue(GPTLiveDelegationBridge.changeSay.contains("is on its way"))
         // The Watch's twins, and the note before a result that waited.
         XCTAssertFalse(WatchBridgeDelegation.working(title: "Check the build").contains("Hermes"))
         XCTAssertFalse(WatchBridgeDelegation.working(title: "Check the build", number: 2).contains("Hermes"))
@@ -5513,6 +5541,7 @@ extension VoiceConversationControllerTests {
         guard case .delegationReply("del_3", let sentText, .commentary)? = sent.first else { return XCTFail("\(sent)") }
         XCTAssertTrue(sentText.hasPrefix(GPTLiveDelegationBridge.sentPrefix), sentText)
         XCTAssertTrue(sentText.contains("job 1"), sentText)
+        XCTAssertTrue(sentText.contains(GPTLiveDelegationBridge.changeSay), sentText)
 
         // Separate work, said in the answer: a new job instead.
         _ = await bridge.handleDelegation(id: "del_4", request: "check the news", userWords: "check the news")

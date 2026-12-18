@@ -654,7 +654,7 @@ final class GPTLiveDelegationBridge {
             let job = number.map { "background job \($0) (\(VoiceFollowUpOutcome.quoted(title)))" } ?? VoiceFollowUpOutcome.quoted(title)
             return [.delegationReply(
                 delegationID: id,
-                text: "\(Self.sentPrefix) into \(job) as a change. If you already acknowledged it, say nothing more now. If you didn't, say in a few words, in the first person, that you're changing it, never that it was sent or passed on. Its result still follows on the job's earlier delegation; don't guess it.]",
+                text: "\(Self.sentPrefix) into \(job) as a change. \(Self.changeSay) Its result still follows on the job's earlier delegation; don't guess it.]",
                 channel: .commentary
             )] + settleOpenDelegations()
         case .mayHaveGone:
@@ -1292,7 +1292,9 @@ final class GPTLiveDelegationBridge {
     /// it answers with silence would leave the next result waiting on a
     /// turn that never ends.
     static let startedSay = "If you already acknowledged it, say nothing more now. If you didn't, say in a few words, in the first person, that you're on it (\"I'm checking.\"), never that it was sent, passed on or is on its way."
-    static let sentToChat = "\(sentPrefix) as the chat's next message, so the work has started. \(startedSay) The reply follows on this delegation; don't guess it.]"
+    /// The same for a change put into a running job.
+    static let changeSay = "If you already acknowledged it, say nothing more now. If you didn't, say in a few words, in the first person, that you're changing it, never that it was sent, passed on or is on its way."
+    static let sentToChat = "\(sentPrefix) as the chat's next message; it runs once any turn already running there is done. \(startedSay) The reply follows on this delegation; don't guess it.]"
 
     /// A read-back with nothing in the call's chat yet. Names no worker:
     /// the voice says it nearly word for word (issue 4846).

@@ -469,6 +469,8 @@ extension AppState {
             let client = ObjectIdentifier(runtime.client)
             if !force, let last = combinedDashboardBots[id], last.client == client,
                now.timeIntervalSince(last.at) < maxAge { continue }
+            let removals = offlineChatCache.removals
+            let asked = nextKeptAnswerTurn()
             let snapshot: BotRosterSnapshot?
             if let keptDashboardBotRosterReader {
                 snapshot = try? await keptDashboardBotRosterReader(runtime.client)
@@ -480,6 +482,16 @@ extension AppState {
                   isInCombinedGroup(id) else { continue }
             // A read started later already stored its roster: keep that one.
             if let stored = combinedDashboardBots[id], stored.at > now { continue }
+            // Kept on the phone for that dashboard, as its own visit keeps
+            // it, so the next launch's grid has its bots from the first frame.
+            // An empty answer (a Hermes still starting) keeps the copy it
+            // had, on the phone and on the grid while the grid shows it.
+            if snapshot.bots.isEmpty, combinedDashboardBotsAreKeptCopy(id) { continue }
+            if !snapshot.bots.isEmpty {
+                keepFarRead(KeptBotRoster(bots: BotProfile.displayOrder(snapshot.bots), desktopGroups: snapshot.desktopGroups)
+                    .cappingPictures(), as: KeptRoute.botRoster, profile: KeptRoute.everyProfile, dashboardID: id,
+                    removals: removals, turn: asked)
+            }
             let bots = BotProfile.displayOrder(snapshot.bots.filter { !$0.isHiddenByMeta })
             let avatars = profileAppearanceStore.loadAvatarURLs(dashboardID: id)
             combinedDashboardBots[id] = CombinedDashboardBots(
@@ -497,12 +509,57 @@ extension AppState {
         }
     }
 
+    /// Stands in for a kept client on a roster from the phone's copy: no
+    /// client is it, so the first read through one always runs.
+    static let keptRosterStandIn = NSObject()
+
+    /// Another dashboard's bots on the grid are the phone's copy, not yet
+    /// read through its kept client this run.
+    func combinedDashboardBotsAreKeptCopy(_ id: UUID) -> Bool {
+        combinedDashboardBots[id]?.client == ObjectIdentifier(Self.keptRosterStandIn)
+    }
+
+    /// A launch (or a visit here) with another combined dashboard's bots not
+    /// read yet this run: its roster as the phone kept it, from its last
+    /// visit or its last read through a kept connection, so Bots Home draws
+    /// the whole group in its order from the first frame rather than this
+    /// dashboard's bots alone, the others joining seconds later (Eric,
+    /// 2026-12-16, "make the app feel snappier"; Gridania: 7 of 13 bots for
+    /// 2.7 s). A read through the kept client replaces it.
+    func seedOtherCombinedDashboardsBotsFromKept() {
+        guard isInCombinedGroup(activeDashboardID) else { return }
+        for dashboard in savedDashboardRegistry.dashboards
+        where dashboard.id != activeDashboardID && isInCombinedGroup(dashboard.id) && combinedDashboardBots[dashboard.id] == nil
+            // An address edited and not taken up yet keeps no connection to
+            // replace the old host's copy.
+            && dashboard.pendingURL == nil {
+            // A Face ID-protected dashboard's copy shows only once this
+            // launch's Face ID holds for it, as its own saved copy does.
+            if let credentials = savedSignInCredentials(dashboardID: dashboard.id), credentials.requiresFaceID,
+               !faceIDUnlockHolds(for: dashboard.id, credentials) { continue }
+            guard let roster = keptRead(KeptBotRoster.self, KeptRoute.botRoster, profile: KeptRoute.everyProfile,
+                                        dashboardID: dashboard.id) else { continue }
+            let kept = StarterFaces.assign(roster.bots).map { bot in
+                var bot = bot
+                bot.isKeptCopy = true
+                return bot
+            }
+            seedCombinedDashboardBots(dashboard.id, from: kept, clientID: ObjectIdentifier(Self.keptRosterStandIn),
+                                      now: .distantPast)
+        }
+    }
+
     /// A dashboard just left, kept connected: its bots as it showed them,
     /// so Bots Home has them before the first read through the kept client.
     /// `glows`: the ring colors it drew them in; worked out from its
     /// pictures when not given.
     func seedCombinedDashboardBots(_ id: UUID, from roster: [BotProfile], client: HermesClient,
                                    glows: [String: ProfileGlowRGB]? = nil, now: Date = Date()) {
+        seedCombinedDashboardBots(id, from: roster, clientID: ObjectIdentifier(client), glows: glows, now: now)
+    }
+
+    private func seedCombinedDashboardBots(_ id: UUID, from roster: [BotProfile], clientID: ObjectIdentifier,
+                                           glows: [String: ProfileGlowRGB]? = nil, now: Date) {
         let bots = BotProfile.displayOrder(roster.filter { !$0.isHiddenByMeta })
         let hidden = roster.filter(\.isHiddenByMeta)
         // Every bot hidden there is still a roster to keep: the widgets
@@ -510,7 +567,7 @@ extension AppState {
         guard !bots.isEmpty || !hidden.isEmpty else { return }
         let avatars = profileAppearanceStore.loadAvatarURLs(dashboardID: id)
         combinedDashboardBots[id] = CombinedDashboardBots(
-            client: ObjectIdentifier(client),
+            client: clientID,
             bots: bots,
             avatars: avatars,
             at: now,
