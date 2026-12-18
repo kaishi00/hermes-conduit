@@ -226879,6 +226879,170 @@
           }
         }
       }
+    },
+    "Corrections" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Korrekturen"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Correcciones"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Corrections"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Koreksi"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Correzioni"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "修正"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "수정"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Poprawki"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Correções"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Исправления"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Düzeltmeler"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "更正"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "更正"
+          }
+        }
+      }
+    },
+    "What dictation keeps getting wrong, and what you meant. Whatever engine heard it, the words are fixed before they reach the message, and calls are told too. When you fix dictated words before sending, Conduit offers to remember the fix." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Was das Diktat immer wieder falsch versteht und was du gemeint hast. Egal welche Engine es gehört hat: Die Wörter werden korrigiert, bevor sie in die Nachricht kommen, und Anrufe erfahren es auch. Wenn du diktierte Wörter vor dem Senden korrigierst, bietet Conduit an, die Korrektur zu merken."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lo que el dictado sigue entendiendo mal y lo que querías decir. Lo haya oído el motor que sea, las palabras se corrigen antes de llegar al mensaje, y las llamadas también lo saben. Cuando corriges palabras dictadas antes de enviar, Conduit ofrece recordar la corrección."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ce que la dictée comprend mal à chaque fois, et ce que vous vouliez dire. Quel que soit le moteur qui l'a entendu, les mots sont corrigés avant d'arriver dans le message, et les appels en sont informés. Quand vous corrigez des mots dictés avant d'envoyer, Conduit propose de retenir la correction."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Apa yang terus salah ditangkap dikte, dan apa maksud Anda. Mesin mana pun yang mendengarnya, kata-katanya diperbaiki sebelum masuk ke pesan, dan panggilan juga diberi tahu. Saat Anda memperbaiki kata hasil dikte sebelum mengirim, Conduit menawarkan untuk mengingat perbaikannya."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ciò che la dettatura continua a sbagliare e ciò che intendevi. Qualunque motore l'abbia sentito, le parole vengono corrette prima di arrivare nel messaggio, e anche le chiamate lo sanno. Quando correggi parole dettate prima di inviare, Conduit propone di ricordare la correzione."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "音声入力がいつも間違える語と、本来の語です。どのエンジンが認識しても、メッセージに入る前に修正され、通話にも伝えられます。送信前に音声入力の語を直すと、Conduit がその修正を覚えるか尋ねます。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "받아쓰기가 계속 틀리게 알아듣는 말과 원래 뜻입니다. 어떤 엔진이 들었든 메시지에 들어가기 전에 고쳐지고, 통화에도 알려집니다. 보내기 전에 받아쓴 단어를 고치면 Conduit가 그 수정을 기억할지 묻습니다."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "To, co dyktowanie ciągle słyszy źle, i to, o co Ci chodziło. Niezależnie od silnika słowa są poprawiane, zanim trafią do wiadomości, a rozmowy też o tym wiedzą. Gdy poprawisz podyktowane słowa przed wysłaniem, Conduit zaproponuje zapamiętanie poprawki."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O que o ditado sempre entende errado e o que você quis dizer. Seja qual for o mecanismo que ouviu, as palavras são corrigidas antes de chegar à mensagem, e as chamadas também ficam sabendo. Quando você corrige palavras ditadas antes de enviar, o Conduit oferece lembrar a correção."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "То, что диктовка постоянно распознаёт неверно, и что вы имели в виду. Какой бы движок это ни распознал, слова исправляются до того, как попадут в сообщение, и звонки тоже об этом знают. Если вы исправите надиктованные слова перед отправкой, Conduit предложит запомнить исправление."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Diktenin sürekli yanlış anladığı şeyler ve kastettiğin. Hangi motor duymuş olursa olsun, sözcükler mesaja girmeden düzeltilir ve aramalara da bildirilir. Göndermeden önce dikte edilen sözcükleri düzelttiğinde Conduit düzeltmeyi hatırlamayı önerir."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "听写总是听错的词，以及你的本意。无论哪个引擎听到，文字进入消息前都会被更正，通话也会知道。发送前更正听写的文字时，Conduit 会提议记住这次更正。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "聽寫總是聽錯的詞，以及你的本意。無論哪個引擎聽到，文字進入訊息前都會被更正，通話也會知道。傳送前更正聽寫的文字時，Conduit 會提議記住這次更正。"
+          }
+        }
+      }
     }
   },
   "version" : "1.0"

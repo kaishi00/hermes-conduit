@@ -1594,10 +1594,20 @@ final class VoiceConversationController: ObservableObject {
         }
     }
 
+    /// What the user said, with their dictation corrections made, whichever
+    /// engine heard it (issue 4858).
     private func transcribe(
         _ audio: VoiceCapturedAudio,
         gateway: VoiceGatewayService,
         live: VoiceLiveTranscription? = nil
+    ) async throws -> String {
+        DictationCorrections.apply(try await engineTranscript(audio, gateway: gateway, live: live))
+    }
+
+    private func engineTranscript(
+        _ audio: VoiceCapturedAudio,
+        gateway: VoiceGatewayService,
+        live: VoiceLiveTranscription?
     ) async throws -> String {
         switch preferences.resolvedTranscriptionMode {
         case .hermes:

@@ -5,7 +5,8 @@
 //  The composer's dictate button (issues #290, #335). A speech recognizer
 //  turns what is said into text in the draft; nothing is sent. The engine
 //  is the person's choice (Apple, Apple's new model, or Hermes), and each
-//  is told the person's custom words. The microphone is taken through the
+//  is told the person's custom words, and its words come back with their
+//  corrections made (DictationVocabulary). The microphone is taken through the
 //  shared audio coordinator, so wake listening steps aside while it runs.
 //
 
@@ -174,7 +175,7 @@ final class ComposerDictationService: ObservableObject {
     func start(
         token: UInt64,
         engine choice: DictationEngine = .current(),
-        words: [String] = DictationCustomWords.load(),
+        words: [String] = DictationVocabulary.hints(),
         hermesGateway: () -> HermesVoiceGateway? = { nil }
     ) async throws {
         guard startToken == token, !isDictating else { return }
@@ -264,6 +265,16 @@ final class ComposerDictationService: ObservableObject {
         words: [String],
         hermesGateway: () -> HermesVoiceGateway?,
         clips: DictationClipInbox? = nil
+    ) async throws -> any DictationRecognizer {
+        // Every engine's words come back with the person's corrections made (issue 4858).
+        CorrectedDictationRecognizer(try await makeEngineRecognizer(choice, words: words, hermesGateway: hermesGateway, clips: clips))
+    }
+
+    private static func makeEngineRecognizer(
+        _ choice: DictationEngine,
+        words: [String],
+        hermesGateway: () -> HermesVoiceGateway?,
+        clips: DictationClipInbox?
     ) async throws -> any DictationRecognizer {
         switch choice {
         case .hermes:

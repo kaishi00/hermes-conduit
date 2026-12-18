@@ -147,6 +147,8 @@ extension AppState {
         Task { await syncAgentSettings() }
         // Preferences shared with this profile's other devices.
         Task { await syncPreferences() }
+        // The person's dictation words and corrections, one list per Hermes.
+        Task { await connectDictationVocabulary() }
         // Confirmations Hermes is waiting on.
         Task { await syncPresentedScreens(everyProfile: true) }
         await provisionNotificationEncryption(bridge: bridge)

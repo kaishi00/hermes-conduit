@@ -66,6 +66,10 @@ struct GroupRoomComposer: View {
     @State private var dictationPrefix = ""
     /// The draft as dictation last wrote it, to tell its writes from typing.
     @State private var dictatedDraft: String?
+    /// The whole draft as dictation last wrote it, read against the sent
+    /// message for the corrections the person made (issue 4858).
+    @State private var draftAsDictated: String?
+    @State private var correctionOffer: [DictationCorrection] = []
     @AppStorage(AttachmentSizeLimit.preferenceKey) private var attachmentLimitMegabytes = AttachmentSizeLimit.defaultMegabytes
 
     private let controlSize = ComposerBar.controlSize
@@ -286,6 +290,7 @@ struct GroupRoomComposer: View {
         }
         .onChange(of: draft) { _, text in
             appState.saveActiveRoomDraft(text)
+            if text.isEmpty { draftAsDictated = nil }
             mentionHighlight = nil
             if mentionsDismissedFor != text { mentionsDismissedFor = nil }
             composerError = nil
@@ -424,6 +429,9 @@ struct GroupRoomComposer: View {
             delivering: appState.dictationClipsOnTheirWay,
             onRetry: retryDictationClip
         )
+        if !correctionOffer.isEmpty {
+            DictationCorrectionOfferNotice(offer: $correctionOffer)
+        }
         // The session surface's error banner lives inside ChatView, which
         // this room surface replaces: room errors must render here.
         if let error = composerError ?? appState.errorMessage, !error.isEmpty {
@@ -743,6 +751,9 @@ struct GroupRoomComposer: View {
     private func send() {
         guard canSend else { return }
         let typed = draft
+        // Words typed over the dictation's: offered to remember (issue 4858).
+        correctionOffer = draftAsDictated.map { DictationCorrectionLearner.candidates(dictated: $0, sent: typed) } ?? []
+        draftAsDictated = nil
         let reply = replyReference
         let picked = recipients
         // The picked bots' tags lead the user's own words, so they show in
@@ -1038,6 +1049,7 @@ struct GroupRoomComposer: View {
             }
             let next = ComposerDictation.draft(before: prefix, dictated: transcript)
             dictatedDraft = next
+            draftAsDictated = next
             draft = next
         }
         dictation.onFinish = { _ in Haptics.light() }
@@ -1074,7 +1086,8 @@ struct GroupRoomComposer: View {
         composerError = nil
         Task {
             do {
-                let words = try await dictationClips.retry(clip, transcribe: gateway.transcribe)
+                // With the person's corrections made, as a dictation's are (issue 4858).
+                let words = try await DictationCorrections.apply(dictationClips.retry(clip, transcribe: gateway.transcribe))
                 guard !words.isEmpty else {
                     composerError = AppLocalization.string("No speech was captured.")
                     return
