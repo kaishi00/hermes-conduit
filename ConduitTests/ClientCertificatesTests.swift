@@ -28,6 +28,17 @@ final class ClientCertificatesTests: XCTestCase {
         ClientCertificateStore(load: { [:] }, persist: { persisted?($0); return saves })
     }
 
+    func testAnUnreadKeychainIsNeverOverwritten() {
+        guard case .success(let stored) = ClientCertificateReader.read(pkcs12: Self.pkcs12, password: "conduit") else { return XCTFail() }
+        var reads = 0
+        var writes = 0
+        let store = ClientCertificateStore(load: { reads += 1; return nil }, persist: { _ in writes += 1; return true })
+        XCTAssertNil(store.summary(forServerURL: "https://hermes.example"))
+        XCTAssertFalse(store.setCertificate(stored, forServerURL: "https://hermes.example"))
+        XCTAssertEqual(writes, 0)
+        XCTAssertEqual(reads, 2, "an unread Keychain is read again, not cached as empty")
+    }
+
     func testARefusedKeychainWriteKeepsNothing() {
         guard case .success(let stored) = ClientCertificateReader.read(pkcs12: Self.pkcs12, password: "conduit") else { return XCTFail() }
         let store = makeStore(saves: false)

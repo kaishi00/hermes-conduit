@@ -7493,11 +7493,13 @@ that reaches the dashboard.
 - The sheet and its rows: `Conduit/Views/ClientCertificateEditor.swift` (ClientCertificateSheet, ClientCertificateSummaryView), `Conduit/Views/Login/LoginScreens.swift` (the Client certificate row), `Conduit/Views/Login/LoginFlowModel.swift` (clientCertificateRequest), `Conduit/Views/AuxiliaryViews.swift` (GatewaySettingsDetail's Client certificate section)
 - Sessions that answer the challenge: `Conduit/Services/DashboardWebSocketSession.swift` (DashboardWebSocketDelegate, the chat socket's and the shared sockets'), `Conduit/Services/NativeAuthClient.swift` (SecureRedirectDelegate, native sign-in's too), `Conduit/Services/DashboardBackgroundRequests.swift` (DashboardBackgroundSession), `Conduit/Services/ServerSignOut.swift`, `Conduit/Services/GatewayReadinessProbe.swift`, `Conduit/Views/Components/MediaPreviewPresenter.swift`, `Conduit/Services/ServerCertificateProfile.swift` (ServerCertificateInspector's TrustReader)
 - Web views: `Conduit/Services/DashboardTicketBridge.swift`, `Conduit/Views/LoginView.swift` (AuthWebView.Coordinator)
+- Forgetting the dashboard: `Conduit/Services/AppState+Dashboards.swift` (removeDashboard drops the origin's certificate with its extra headers, unless another saved dashboard uses that origin)
 - Tests: `ConduitTests/ClientCertificatesTests.swift`
 
 **Rulings**
 - Eric asked for mTLS in both apps (2026-12-17). A certificate is bound to the server origin it was chosen for (host and port, HTTPS/WSS only), as the extra headers are, so it is never presented to another server; a challenge from a server without one goes on without a certificate, as before, so the proxy's refusal is what shows.
 - The file and its password stay in Conduit's own Keychain item, readable after first unlock so background reconnects pass the proxy; nothing is installed system-wide and no Face ID is asked.
+- A Keychain write that fails changes nothing and says so; a read that fails is never taken for an empty list, so one edit can't drop the other servers' certificates. Removing or replacing a certificate starts new connections on the app-wide sessions so the next handshake asks again; a socket already open keeps its connection until it reconnects. Forgetting the last dashboard on an origin forgets its certificate, as it does the extra headers.
 - The phone takes PKCS #12 (.p12, .pfx), the format iOS can import; the desktop also takes PEM, which is what most servers hand out on a computer.
 
 **Open gaps**

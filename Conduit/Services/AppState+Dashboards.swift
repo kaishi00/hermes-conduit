@@ -1273,6 +1273,8 @@ extension AppState {
         if removedOrigin != nil,
            !registry.dashboards.contains(where: { CustomHeaderPolicy.origin(forServerURL: $0.normalizedURL) == removedOrigin }) {
             CustomHeaderStore.shared.removeHeaders(forServerURL: removed.normalizedURL)
+            // The client certificate (mTLS) chosen for that origin goes with them.
+            ClientCertificateStore.shared.setCertificate(nil, forServerURL: removed.normalizedURL)
         }
         commitDashboardRegistry(registry)
         // A group that fell to one lets its other kept connection go.

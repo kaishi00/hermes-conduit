@@ -193,27 +193,32 @@ final class ClientCertificateStore: @unchecked Sendable {
     )
 
     private let lock = NSLock()
-    private let load: () -> [String: StoredClientCertificate]
+    private let load: () -> [String: StoredClientCertificate]?
     private let persist: ([String: StoredClientCertificate]) -> Bool
     private var cache: [String: StoredClientCertificate]?
     /// Identities opened from the stored files, so a challenge doesn't import the file each time.
     private var identities: [String: ClientCertificateReader.Identity] = [:]
 
     init(
-        load: @escaping () -> [String: StoredClientCertificate],
+        load: @escaping () -> [String: StoredClientCertificate]?,
         persist: @escaping ([String: StoredClientCertificate]) -> Bool
     ) {
         self.load = load
         self.persist = persist
     }
 
-    private func withStored<T>(_ body: (inout [String: StoredClientCertificate]) -> T) -> T {
+    /// The saved map, read once; nil while the Keychain can't be read, so a
+    /// later call reads it again instead of trusting an empty map. Call with
+    /// the lock held.
+    private func current() -> [String: StoredClientCertificate]? {
+        if cache == nil { cache = load() }
+        return cache
+    }
+
+    private func withStored<T>(_ body: ([String: StoredClientCertificate]) -> T) -> T {
         lock.lock()
         defer { lock.unlock() }
-        var stored = cache ?? load()
-        let result = body(&stored)
-        cache = stored
-        return result
+        return body(current() ?? [:])
     }
 
     func summary(forServerURL serverURL: String) -> ClientCertificateSummary? {
@@ -228,14 +233,25 @@ final class ClientCertificateStore: @unchecked Sendable {
     @discardableResult
     func setCertificate(_ certificate: StoredClientCertificate?, forServerURL serverURL: String) -> Bool {
         guard let origin = CustomHeaderPolicy.origin(forServerURL: serverURL) else { return false }
-        return withStored { all in
-            var next = all
-            next[origin] = certificate
-            guard persist(next) else { return false }
-            all = next
-            identities[origin] = nil
-            return true
-        }
+        lock.lock()
+        defer { lock.unlock() }
+        // An unread Keychain isn't an empty one: writing now would drop every other server's certificate.
+        guard var next = current() else { return false }
+        next[origin] = certificate
+        guard persist(next) else { return false }
+        cache = next
+        identities[origin] = nil
+        if self === Self.shared { Self.dropOpenConnections() }
+        return true
+    }
+
+    /// Sessions that live as long as the app start new connections, so the
+    /// next handshake asks again and a removed or replaced certificate isn't
+    /// presented from a connection that already had it. A socket already
+    /// open keeps its connection until it reconnects.
+    private static func dropOpenConnections() {
+        URLSession.dashboardShared.flush {}
+        GatewayReadinessProbe.session.flush {}
     }
 
     /// The credential for a client-certificate challenge from a server that

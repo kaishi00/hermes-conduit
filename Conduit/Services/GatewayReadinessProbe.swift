@@ -15,7 +15,7 @@ import Foundation
 enum GatewayReadinessProbe {
     static let timeout: TimeInterval = 3
 
-    private static let session: URLSession = {
+    static let session: URLSession = {
         let configuration = URLSessionConfiguration.ephemeral
         configuration.timeoutIntervalForRequest = timeout
         configuration.timeoutIntervalForResource = timeout

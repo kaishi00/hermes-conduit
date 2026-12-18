@@ -30,9 +30,18 @@ enum KeychainHelper {
         /// Changes an existing item's accessibility class, which a data
         /// update never does.
         func setAccessibility(_ accessibility: CFString, for query: [String: Any]) -> Int32
+        /// errSecSuccess when an item matches, errSecItemNotFound when none
+        /// does, anything else when the Keychain couldn't be read just now.
+        func status(for query: [String: Any]) -> Int32
     }
 
     struct SystemKeychainBackend: Backend {
+        func status(for query: [String: Any]) -> Int32 {
+            var read = query
+            read[kSecMatchLimit as String] = kSecMatchLimitOne
+            return SecItemCopyMatching(read as CFDictionary, nil)
+        }
+
         func data(for query: [String: Any]) -> Data? {
             var read = query
             read[kSecReturnData as String] = true
@@ -208,10 +217,15 @@ enum KeychainHelper {
         return save(data, account: clientCertificatesKey, accessibility: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly)
     }
 
-    static func loadClientCertificates() -> [String: StoredClientCertificate] {
-        guard let data = load(account: clientCertificatesKey),
-              let certificates = try? JSONDecoder().decode([String: StoredClientCertificate].self, from: data) else { return [:] }
-        return certificates
+    /// The saved certificates, an empty map when there are none, or nil when
+    /// the Keychain couldn't be read (or the record decoded): then the store
+    /// neither caches nor writes, so one edit never overwrites the others.
+    static func loadClientCertificates() -> [String: StoredClientCertificate]? {
+        if let data = load(account: clientCertificatesKey) {
+            return try? JSONDecoder().decode([String: StoredClientCertificate].self, from: data)
+        }
+        let scoped = backend.status(for: scopedQuery(account: clientCertificatesKey))
+        return scoped == errSecItemNotFound ? [:] : nil
     }
 
     /// The raw legacy global Cloudflare record (origin included), read only
@@ -556,5 +570,12 @@ enum KeychainHelper {
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrAccount as String: account
         ]
+    }
+}
+
+extension KeychainHelper.Backend {
+    /// Backends with no read errors of their own (the tests' in-memory ones).
+    func status(for query: [String: Any]) -> Int32 {
+        data(for: query) == nil ? errSecItemNotFound : errSecSuccess
     }
 }
