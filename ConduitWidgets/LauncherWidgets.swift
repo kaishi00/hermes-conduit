@@ -42,6 +42,7 @@ struct ConduitWidgets: WidgetBundle {
         PulseWidget()
         UsageWidget()
         InboxWidget()
+        NeedsYouWidget()
         HermesTurnLiveActivity()
         NewChatControl()
         TalkControl()

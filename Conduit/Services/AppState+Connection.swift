@@ -1115,6 +1115,7 @@ extension AppState {
         sessionMutationID = nil
         sessionMutationToken = nil
         // Its waits belong to the signed-out user (issue 1705).
+        clearNeedsYouWidget()
         needsYou.reset(dashboardID: nil)
         Self.clearWatchAgentPictures()
         // A dashboard signed out of is no longer one to open another

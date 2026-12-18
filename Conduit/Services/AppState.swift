@@ -318,6 +318,7 @@ final class AppState: ObservableObject {
             guard actingOnRuntimeOnScreen else { return }
             refreshActiveChatScrollSessionIdentity()
             if oldValue != activeProfile {
+                clearNeedsYouWidget()
                 // Its own saved voice jobs, if no boundary already took them.
                 // Not while a live call keeps its profile (and so its jobs'
                 // ledger) across the switch (all-live stage 2).
@@ -364,6 +365,7 @@ final class AppState: ObservableObject {
                 PlainHTTPApprovals.shared.revokeOrigins(leftBy: oldValue.dashboards, keeping: savedDashboardRegistry.dashboards)
             }
             if oldValue.activeDashboardID != savedDashboardRegistry.activeDashboardID {
+                clearNeedsYouWidget()
                 // A switch makes the chat on screen this dashboard's until
                 // it clears it, as before.
                 farChat = nil
@@ -1322,6 +1324,8 @@ final class AppState: ObservableObject {
     /// Every chat Hermes waits on the user in, every profile's (issue 1705;
     /// AppState+NeedsYou). Its own observable, as `chatCards`.
     let needsYou = NeedsYouStore()
+    var needsYouWidgetStoreOverride: NeedsYouWidgetStore?
+    @Published var needsYouWidgetRequest: NeedsYouWidgetRequest?
     /// The other combined dashboards' reads, coalesced apart from this one's.
     let otherCombinedReads = ReadCoalescer()
     /// A chat opened from the Needs you list or banner, to scroll to its
@@ -2095,6 +2099,7 @@ final class AppState: ObservableObject {
             // authentication failure it must not reappear on the next sign-in.
             // (The files stay until sign-out/removal/switch wipes them.)
             if showLogin {
+                clearNeedsYouWidget()
                 dismissOfflineChatPresentation()
                 dismissSavedChatList()
             }

@@ -232,6 +232,7 @@ extension AppState {
 
     private func readNeedsYou() async {
         guard servesNeedsYou else {
+            clearNeedsYouWidget()
             // Another combined dashboard's banner stays for its time.
             if !needsYou.items.isEmpty || (needsYou.banner != nil && needsYou.banner?.dashboardID == nil) {
                 needsYou.reset(dashboardID: activeDashboardID)
@@ -254,6 +255,7 @@ extension AppState {
                 self?.isOpenChat(item) ?? false
             }
             takeBackQuestionCardsNoLongerListed(profile: profile)
+            publishNeedsYouWidget(profile: profile, dashboardID: dashboard)
         }
         needsYou.forget(profilesOtherThan: Set(needsYouProfiles))
         showWaitingQuestionCards()

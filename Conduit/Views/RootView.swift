@@ -130,6 +130,16 @@ struct RootView: View {
             RoomInviteSheet(invite: invite)
                 .environmentObject(appState)
         }
+        // A widget tap opens the list, not an approval. Keep the intent
+        // until the primary window is connected and past sign-in.
+        .sheetAboveAll(item: Binding(
+            get: { isPrimaryWindow && appState.isConnected && !appState.showLogin
+                ? appState.needsYouWidgetRequest : nil },
+            set: { if $0 == nil, !appState.showLogin { appState.needsYouWidgetRequest = nil } }
+        ), preferredColorScheme: appState.themePreference.colorScheme) { _ in
+            NeedsYouSheet(store: appState.needsYou)
+                .environmentObject(appState)
+        }
         // A feed's report whose notification was tapped.
         .sheetAboveAll(item: $appState.presentedFeedReport, preferredColorScheme: appState.themePreference.colorScheme) { row in
             V2FeedReportSheet(appState: appState, row: row)

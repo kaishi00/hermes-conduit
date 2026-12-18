@@ -8,6 +8,10 @@ extension AppState {
         guard let components = URLComponents(url: url, resolvingAgainstBaseURL: false),
               components.scheme?.lowercased() == "conduit",
               components.host?.lowercased() == "widget" else { return false }
+        if NeedsYouWidgetSnapshot.isOpenURL(url) {
+            needsYouWidgetRequest = NeedsYouWidgetRequest()
+            return true
+        }
         // The Pulse widget's tap (issue 2190).
         if let pulse = PulseWidgetLink(url: url) {
             openPulseFromWidget(pulse)

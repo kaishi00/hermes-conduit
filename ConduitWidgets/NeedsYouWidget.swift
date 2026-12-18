@@ -1,0 +1,112 @@
+import AppIntents
+import SwiftUI
+import WidgetKit
+
+struct NeedsYouWidgetConfiguration: WidgetConfigurationIntent {
+    static let title: LocalizedStringResource = "Needs you"
+
+    @Parameter(title: "Show waiting counts", default: false)
+    var showsCounts: Bool
+}
+
+struct NeedsYouWidget: Widget {
+    var body: some WidgetConfiguration {
+        AppIntentConfiguration(
+            kind: ConduitWidgetKind.needsYou,
+            intent: NeedsYouWidgetConfiguration.self,
+            provider: NeedsYouWidgetProvider()
+        ) { entry in
+            NeedsYouWidgetView(entry: entry)
+        }
+        .configurationDisplayName("Needs you")
+        .description("Open Needs you in Conduit. Optionally show the last checked waiting counts.")
+        .supportedFamilies([.systemSmall, .systemMedium])
+    }
+}
+
+struct NeedsYouWidgetEntry: TimelineEntry {
+    let date: Date
+    let showsCounts: Bool
+    let snapshot: NeedsYouWidgetSnapshot?
+}
+
+struct NeedsYouWidgetProvider: AppIntentTimelineProvider {
+    func placeholder(in context: Context) -> NeedsYouWidgetEntry {
+        NeedsYouWidgetEntry(date: Date(), showsCounts: false, snapshot: nil)
+    }
+
+    func snapshot(for configuration: NeedsYouWidgetConfiguration, in context: Context) async -> NeedsYouWidgetEntry {
+        let now = Date()
+        let snapshot = configuration.showsCounts ? NeedsYouWidgetStore.production?.read(at: now) : nil
+        return NeedsYouWidgetEntry(date: now, showsCounts: configuration.showsCounts, snapshot: snapshot)
+    }
+
+    func timeline(for configuration: NeedsYouWidgetConfiguration, in context: Context) async -> Timeline<NeedsYouWidgetEntry> {
+        let entry = await snapshot(for: configuration, in: context)
+        let refresh = entry.date.addingTimeInterval(NeedsYouWidgetSnapshot.lifetime)
+        if let expires = entry.snapshot?.expiresAt {
+            // Hide the last value even when WidgetKit delays its next read.
+            let expired = NeedsYouWidgetEntry(date: expires, showsCounts: true, snapshot: nil)
+            return Timeline(entries: [entry, expired], policy: .after(expires))
+        }
+        return Timeline(entries: [entry], policy: .after(refresh))
+    }
+}
+
+private struct NeedsYouWidgetView: View {
+    let entry: NeedsYouWidgetEntry
+    @Environment(\.widgetFamily) private var family
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 7) {
+            Label("Needs you", systemImage: "bell.badge")
+                .font(.headline)
+                .lineLimit(2)
+            Spacer(minLength: 0)
+            if let snapshot = entry.snapshot {
+                VStack(alignment: .leading, spacing: 5) {
+                    if family == .systemMedium, !dynamicTypeSize.isAccessibilitySize {
+                        HStack {
+                            count(snapshot.approvals, icon: "checkmark.shield", title: "Approval needed")
+                            count(snapshot.questions, icon: "questionmark.circle", title: "Question")
+                            count(snapshot.workstreams, icon: "list.bullet.rectangle", title: "Workstreams")
+                        }
+                    } else {
+                        Text(snapshot.total >= NeedsYouWidgetSnapshot.limit
+                            ? "\(NeedsYouWidgetSnapshot.limit)+"
+                            : snapshot.total.formatted())
+                            .font(.title.bold().monospacedDigit())
+                            .accessibilityLabel("Waiting for you")
+                            .accessibilityValue(snapshot.total.formatted())
+                    }
+                    Text(snapshot.fetchedAt, style: .relative)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                .privacySensitive()
+            } else {
+                Text(LocalizedStringKey(entry.showsCounts ? "Open Conduit to refresh" : "Open Conduit"))
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(2)
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+        .containerBackground(.background, for: .widget)
+        .widgetURL(NeedsYouWidgetSnapshot.openURL)
+    }
+
+    private func count(_ value: Int, icon: String, title: LocalizedStringKey) -> some View {
+        VStack(alignment: .leading, spacing: 3) {
+            Label(value == NeedsYouWidgetSnapshot.limit ? "\(value)+" : value.formatted(), systemImage: icon)
+                .font(.subheadline.bold().monospacedDigit())
+            Text(title)
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .combine)
+    }
+}
