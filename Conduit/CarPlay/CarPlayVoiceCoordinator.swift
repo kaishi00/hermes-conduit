@@ -2190,7 +2190,8 @@ final class CarPlayVoiceCoordinator {
                }) != nil { return }
             guard stillWanted() else { return }
             self.farAgent = nil
-            guard await self.switchToAgent(far.profile, on: dashboardID, appState: appState, generation: generation) else { return }
+            guard await self.switchToAgent(far.profile, on: dashboardID, appState: appState, generation: generation),
+                  self.isCurrent(generation), !endCallsOff || self.voiceStartRequest == request else { return }
             await body()
         }
         farStartTail = start
