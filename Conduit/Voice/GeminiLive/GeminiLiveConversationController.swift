@@ -637,6 +637,9 @@ final class GeminiLiveConversationController: ObservableObject {
         // The new call's host says again whether it takes photos.
         takesPhotos = true
         transcript = []
+        // Settings may have changed the corrections since the last call.
+        userCorrections = DictationCorrections.load()
+        rawUserText = [:]
         finishedTurn = nil
         hasSentOpening = false
         hasUserSpoken = false
@@ -2155,8 +2158,8 @@ final class GeminiLiveConversationController: ObservableObject {
         }
     }
 
-    /// The person's dictation corrections, read once per call.
-    private lazy var userCorrections = DictationCorrections.load()
+    /// The person's dictation corrections, read again as each call starts.
+    private var userCorrections = DictationCorrections.load()
     /// Each user line as heard, before its corrections.
     private var rawUserText: [UUID: String] = [:]
 

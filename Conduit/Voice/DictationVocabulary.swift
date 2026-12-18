@@ -195,15 +195,21 @@ enum DictationVocabulary {
     }
 
     /// The device's lists with the host's: the host's first, then what
-    /// only this device had (its first spelling of a word kept, the host's
-    /// correction for the same heard words kept).
+    /// only this device had (the host's spelling of a word kept, the host's
+    /// correction for the same heard words kept). At the limit the host's
+    /// oldest make room, so nothing added only here is lost.
     static func merged(
         host: (words: [String], corrections: [DictationCorrection]),
         device: (words: [String], corrections: [DictationCorrection])
     ) -> (words: [String], corrections: [DictationCorrection]) {
-        let words = DictationCustomWords.canonicalized(host.words + device.words)
+        let hostWords = DictationCustomWords.canonicalized(host.words)
+        let hostSpelled = Set(hostWords.map { $0.lowercased() })
+        let deviceOnly = DictationCustomWords.canonicalized(device.words).filter { !hostSpelled.contains($0.lowercased()) }
+        let room = max(0, DictationCustomWords.maximumCount - deviceOnly.count)
+        let words = DictationCustomWords.canonicalized(Array(hostWords.suffix(room)) + deviceOnly)
         let hostHeard = Set(host.corrections.map(\.id))
-        let corrections = DictationCorrections.canonicalized(device.corrections.filter { !hostHeard.contains($0.id) } + host.corrections)
+        // Newest last: the limit keeps the newest, this device's among them.
+        let corrections = DictationCorrections.canonicalized(host.corrections + device.corrections.filter { !hostHeard.contains($0.id) })
         return (words, corrections)
     }
 }
@@ -372,18 +378,28 @@ final class DictationVocabularyStore: ObservableObject {
         let path = DashboardPath.withProfile(DictationVocabulary.path, profile: profile)
         do {
             let answer = try await bridge.requestJSON(path: path)
-            guard current == generation, let host = DictationVocabulary.parse(answer) else { return }
-            var kept = host
-            var merged = Set(defaults.stringArray(forKey: Self.mergedKey) ?? [])
-            if !merged.contains(dashboardID.uuidString) {
-                kept = DictationVocabulary.merged(host: host, device: (words, corrections))
-                if kept.words != host.words || kept.corrections != host.corrections {
-                    let saved = try await bridge.requestJSON(
-                        path: path, method: "PUT",
-                        body: DictationVocabulary.body(words: kept.words, corrections: kept.corrections))
-                    guard current == generation else { return }
-                    kept = DictationVocabulary.parse(saved) ?? kept
+            guard current == generation, var kept = DictationVocabulary.parse(answer) else { return }
+            if !(defaults.stringArray(forKey: Self.mergedKey) ?? []).contains(dashboardID.uuidString) {
+                // An edit made here while the merge was on its way is merged
+                // in too, before the list counts as shared.
+                var rounds = 0
+                while true {
+                    let editsBefore = edits
+                    let host = kept
+                    kept = DictationVocabulary.merged(host: host, device: (words, corrections))
+                    if kept.words != host.words || kept.corrections != host.corrections {
+                        let saved = try await bridge.requestJSON(
+                            path: path, method: "PUT",
+                            body: DictationVocabulary.body(words: kept.words, corrections: kept.corrections))
+                        guard current == generation else { return }
+                        kept = DictationVocabulary.parse(saved) ?? kept
+                    }
+                    if edits == editsBefore { break }
+                    rounds += 1
+                    // Still editing: the next connect merges again.
+                    guard rounds < 3 else { return }
                 }
+                var merged = Set(defaults.stringArray(forKey: Self.mergedKey) ?? [])
                 merged.insert(dashboardID.uuidString)
                 defaults.set(Array(merged), forKey: Self.mergedKey)
             }
@@ -394,6 +410,13 @@ final class DictationVocabularyStore: ObservableObject {
         } catch {
             vocabularyLog.notice("Dictation words not read: \(LogRedaction.describing(error), privacy: .public)")
         }
+    }
+
+    /// Signed out, or the Hermes went away: the list is this device's again.
+    func disconnect() {
+        generation &+= 1
+        bridge = nil
+        hostDashboardID = nil
     }
 
     /// Settings' lists, here at once and on the Hermes keeping them.

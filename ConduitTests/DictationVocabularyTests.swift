@@ -96,7 +96,24 @@ extension ComposerFullEditorTests {
             device: (["conduit", "Hermes"], [pair("Milan", "Milan Kundera"), pair("zt", "ZD")])
         )
         XCTAssertEqual(merged.words, ["Conduit", "Hermes"])
-        XCTAssertEqual(merged.corrections, [pair("zt", "ZD"), pair("milan", "Milim")], "the host's correction wins")
+        XCTAssertEqual(merged.corrections, [pair("milan", "Milim"), pair("zt", "ZD")], "the host's correction wins")
+    }
+
+    func testMergingIntoFullListsKeepsWhatOnlyThisDeviceHad() {
+        let hostWords = (0..<100).map { "word\($0)" }
+        let hostPairs = (0..<100).map { pair("heard\($0)", "written\($0)") }
+        let merged = DictationVocabulary.merged(
+            host: (hostWords, hostPairs),
+            device: (["word5", "Offline"], [pair("heard5", "other"), pair("zt", "ZD")])
+        )
+        XCTAssertEqual(merged.words.count, 100)
+        XCTAssertEqual(merged.words.last, "Offline", "the device's word is kept")
+        XCTAssertFalse(merged.words.contains("word0"), "the host's oldest made room")
+        XCTAssertTrue(merged.words.contains("word5"))
+        XCTAssertEqual(merged.corrections.count, 100)
+        XCTAssertEqual(merged.corrections.last, pair("zt", "ZD"), "the device's correction is kept")
+        XCTAssertTrue(merged.corrections.contains(pair("heard5", "written5")), "the host's correction wins")
+        XCTAssertFalse(merged.corrections.contains(pair("heard0", "written0")))
     }
 
     func testLearnerFindsWordsTypedOver() {

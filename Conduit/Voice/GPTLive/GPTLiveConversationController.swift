@@ -695,6 +695,9 @@ final class GPTLiveConversationController: ObservableObject {
         startAttempt &+= 1
         let attempt = startAttempt
         transcript = []
+        // Settings may have changed the corrections since the last call.
+        userCorrections = DictationCorrections.load()
+        rawUserText = [:]
         voiceNote = nil
         billing = nil
         limitNote = nil
@@ -2751,8 +2754,8 @@ final class GPTLiveConversationController: ObservableObject {
         }
     }
 
-    /// The person's dictation corrections, read once per call.
-    private lazy var userCorrections = DictationCorrections.load()
+    /// The person's dictation corrections, read again as each call starts.
+    private var userCorrections = DictationCorrections.load()
     /// Each user line as heard, before its corrections.
     private var rawUserText: [UUID: String] = [:]
 
@@ -2773,7 +2776,10 @@ final class GPTLiveConversationController: ObservableObject {
         transcript[index].text = final
         if speaker == .user { rawUserText[first] = trimmed }
         let later = Set(entries.dropFirst())
-        if !later.isEmpty { transcript.removeAll { later.contains($0.id) } }
+        if !later.isEmpty {
+            transcript.removeAll { later.contains($0.id) }
+            for id in later { rawUserText[id] = nil }
+        }
         return final
     }
 

@@ -3316,6 +3316,10 @@ struct ComposerBar: View {
         // A send from the sheet kept focus for the chat it was in, not the
         // one loading now.
         focusesAfterFullEditor = false
+        // What dictation wrote here, and the corrections it offered, are
+        // this chat's draft: they aren't read against the next one.
+        draftAsDictated = nil
+        correctionOffer = []
         if let loadedDraftKey = keptKey {
             saveDraft(for: loadedDraftKey)
             if Self.draftKeysAreEquivalent(
