@@ -3008,6 +3008,14 @@ extension VoiceConversationControllerTests {
             XCTAssertFalse(briefing.contains("what Hermes found or did"))
         }
         XCTAssertFalse(GPTLiveDelegationBridge.workingInChat.contains("Hermes"))
+        // Once a request went, the voice says nothing more after its own
+        // acknowledgement, or a few words in the first person, never that
+        // it's on its way (desktop issue 2041).
+        let started = GPTLiveDelegationBridge.startedSay
+        XCTAssertTrue(started.contains("If you already acknowledged it, say nothing more now."))
+        XCTAssertTrue(started.contains("in the first person"))
+        XCTAssertTrue(GPTLiveDelegationBridge.sentToChat.contains(started))
+        XCTAssertFalse(GPTLiveDelegationBridge.sentToChat.replacingOccurrences(of: started, with: "").contains("on its way"))
         // The Watch's twins, and the note before a result that waited.
         XCTAssertFalse(WatchBridgeDelegation.working(title: "Check the build").contains("Hermes"))
         XCTAssertFalse(WatchBridgeDelegation.working(title: "Check the build", number: 2).contains("Hermes"))
@@ -4701,8 +4709,9 @@ extension VoiceConversationControllerTests {
         XCTAssertTrue(fake.submissions.first?.1.hasSuffix("book a table for Sam") == true, "a bare yes adds nothing")
         // The delegation that waited hears the answer went on this one.
         XCTAssertEqual(sent.first, .delegationReply(delegationID: "del_2", text: GPTLiveDelegationBridge.answerOnLaterDelegation, channel: .commentary))
-        guard case .delegationReply("del_3", let sentText, .speakable)? = sent.dropFirst().first else { return XCTFail("\(sent)") }
+        guard case .delegationReply("del_3", let sentText, .commentary)? = sent.dropFirst().first else { return XCTFail("\(sent)") }
         XCTAssertTrue(sentText.hasPrefix(GPTLiveDelegationBridge.sentPrefix), "the model hears it went, and only now: \(sentText)")
+        XCTAssertTrue(sentText.contains(GPTLiveDelegationBridge.startedSay), sentText)
         XCTAssertTrue(GPTLiveDelegationBridge.isStatus(sentText))
 
         // The same yes delegated again right after: no second request.
@@ -4736,7 +4745,7 @@ extension VoiceConversationControllerTests {
         let prompt = fake.submissions.first?.1 ?? ""
         XCTAssertTrue(prompt.hasSuffix("What's next to work on? Send it"), prompt)
         XCTAssertFalse(prompt.contains("the user said"), "a bare yes adds nothing: \(prompt)")
-        guard case .delegationReply("del_2", let text, .speakable)? = sent.first, text.hasPrefix(GPTLiveDelegationBridge.sentPrefix) else {
+        guard case .delegationReply("del_2", let text, .commentary)? = sent.first, text.hasPrefix(GPTLiveDelegationBridge.sentPrefix) else {
             return XCTFail("\(sent)")
         }
 
@@ -5499,7 +5508,7 @@ extension VoiceConversationControllerTests {
         XCTAssertEqual(fake.redirects.map(\.0), ["rt-1"])
         XCTAssertEqual(fake.redirects.map(\.1), ["(voice) cancel that"])
         XCTAssertEqual(fake.created, 1, "into the job, not a second one")
-        guard case .delegationReply("del_3", let sentText, .speakable)? = sent.first else { return XCTFail("\(sent)") }
+        guard case .delegationReply("del_3", let sentText, .commentary)? = sent.first else { return XCTFail("\(sent)") }
         XCTAssertTrue(sentText.hasPrefix(GPTLiveDelegationBridge.sentPrefix), sentText)
         XCTAssertTrue(sentText.contains("job 1"), sentText)
 
@@ -5774,7 +5783,7 @@ extension VoiceConversationControllerTests {
         let sent = await bridge.deliver(yes)
         XCTAssertEqual(fake.created, 1)
         XCTAssertTrue(fake.submissions.first?.1.hasSuffix("book a table for Sam") == true, fake.submissions.first?.1 ?? "")
-        guard case .delegationReply("del_1", let sentText, .speakable)? = sent.first, sentText.hasPrefix(GPTLiveDelegationBridge.sentPrefix) else {
+        guard case .delegationReply("del_1", let sentText, .commentary)? = sent.first, sentText.hasPrefix(GPTLiveDelegationBridge.sentPrefix) else {
             return XCTFail("\(sent)")
         }
         // GPT-Live delegating on the same yes afterwards sends nothing more.
