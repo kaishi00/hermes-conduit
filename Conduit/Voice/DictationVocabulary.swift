@@ -397,27 +397,32 @@ final class DictationVocabularyStore: ObservableObject {
             vocabularyLog.notice("Dictation words not read: \(LogRedaction.describing(error), privacy: .public)")
             return
         }
-        guard current == generation, var kept = DictationVocabulary.parse(answer) else { return }
+        guard current == generation, var acknowledged = DictationVocabulary.parse(answer) else { return }
         let key = dashboardID.uuidString
         stashOutgoing(for: key)
         // What this Hermes hasn't seen goes to it before the list counts as
         // shared, an edit made here while that was on its way included.
         var rounds = 0
+        var kept = acknowledged
         var mergeFailed = false
         while true {
             let editsBefore = edits
-            let host = kept
+            // Each round merges into the list the Hermes last answered with,
+            // never a merge it refused, so a newer edit here wins over it.
+            var merged = acknowledged
             for addition in additions(for: key) {
-                kept = DictationVocabulary.merged(host: kept, device: addition)
+                merged = DictationVocabulary.merged(host: merged, device: addition)
             }
-            if kept.words != host.words || kept.corrections != host.corrections {
+            kept = merged
+            mergeFailed = false
+            if merged.words != acknowledged.words || merged.corrections != acknowledged.corrections {
                 do {
                     let saved = try await bridge.requestJSON(
                         path: path, method: "PUT",
-                        body: DictationVocabulary.body(words: kept.words, corrections: kept.corrections))
+                        body: DictationVocabulary.body(words: merged.words, corrections: merged.corrections))
                     guard current == generation else { return }
-                    kept = DictationVocabulary.parse(saved) ?? kept
-                    mergeFailed = false
+                    acknowledged = DictationVocabulary.parse(saved) ?? merged
+                    kept = acknowledged
                 } catch {
                     // The Hermes' list is read, so it's shared, the merged list
                     // kept here as a change it hasn't taken yet: the next save

@@ -316,6 +316,25 @@ extension ComposerFullEditorTests {
         await store.connect(bridge: a, dashboardID: id, profile: "default")
         XCTAssertTrue(a.corrections.contains(pair))
         XCTAssertEqual(a.words, ["Alpha", "Offline", "Zed"])
+
+        // A correction rewritten while a merge that fails is on its way: the
+        // newer one stays, not the one in the refused merge.
+        store.disconnect()
+        let first = DictationCorrection(heard: "zee", written: "Zed A")
+        let newer = DictationCorrection(heard: "zee", written: "Zed B")
+        store.learn(first)
+        a.failingMethod = "PUT"
+        a.onRequest = { [unowned a] method in
+            guard method == "PUT" else { return }
+            a.onRequest = nil
+            store.learn(newer)
+        }
+        await store.connect(bridge: a, dashboardID: id, profile: "default")
+        XCTAssertTrue(store.corrections.contains(newer))
+        XCTAssertFalse(store.corrections.contains(first))
+        a.failingMethod = nil
+        await store.connect(bridge: a, dashboardID: id, profile: "default")
+        XCTAssertTrue(a.corrections.contains(newer))
     }
 }
 
