@@ -31,6 +31,7 @@ final class CodeSession: ObservableObject {
     var showBuffer: ((String?) -> Void)?
     var discardBuffer: ((String) -> Void)?
     private var parked: [String: CodeCursor] = [:]
+    private var endRefusedAway = false
     private var generation = 0
     private var visible = false
     private var socket: CodeSocket?
@@ -48,6 +49,10 @@ final class CodeSession: ObservableObject {
         guard active != visible else { return }
         visible = active
         if active {
+            if endRefusedAway {
+                endRefusedAway = false
+                actionError = .end
+            }
             if !cursor.exited { resume() }
         } else {
             stop()
@@ -115,8 +120,9 @@ final class CodeSession: ObservableObject {
         renamer = Task { [weak self, host] in
             do {
                 let result = try await host.rename(row, title: title)
-                guard let self, self.generation == visit, host.current else { return }
+                guard let self, self.generation == visit else { return }
                 self.renaming = false
+                guard host.current else { return }
                 guard result.id == id, result.matches(host.workspace),
                       let i = self.tabs.firstIndex(where: { $0.id == id }) else { throw CodeFailure.invalid }
                 self.tabs[i] = result
@@ -145,7 +151,8 @@ final class CodeSession: ObservableObject {
             } catch {
                 guard let self else { return }
                 self.ending = false
-                guard self.visible else { return }
+                // A hidden Code tab never alerts over another tab: say it on return.
+                guard self.visible else { self.endRefusedAway = true; return }
                 self.actionError = .end
                 if self.socket == nil {
                     // Leaving Code while ending closed the viewer: reattach (never resend the DELETE).
