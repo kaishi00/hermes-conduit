@@ -10,14 +10,15 @@ extension AppState {
         needsYouWidgetStoreOverride ?? (defaults === UserDefaults.standard ? NeedsYouWidgetStore.production : nil)
     }
 
-    /// Only the successful foreground wait read for the actual profile on
-    /// screen can publish. The extension has no route to the host.
-    func publishNeedsYouWidget(profile: String, dashboardID: UUID?, generation: UInt64, now: Date = Date()) {
+    /// What the Needs you list shows once a foreground pass of the dashboard
+    /// on screen finished: every profile's waits and the other combined
+    /// dashboards', the same waits the app icon badge counts. The extension
+    /// has no route to the host.
+    func publishNeedsYouWidget(dashboardID: UUID?, generation: UInt64, now: Date = Date()) {
         guard generation == needsYouWidgetGeneration, let dashboardID,
               activeDashboardID == dashboardID, needsYou.dashboardID == dashboardID,
-              actingOnRuntimeOnScreen, isConnected, !showLogin,
-              profile == activeProfile else { return }
-        let waits = needsYou.items.filter { $0.profile == profile }
+              actingOnRuntimeOnScreen, isConnected, !showLogin else { return }
+        let waits = needsYou.everyItem
         let snapshot = NeedsYouWidgetSnapshot(
             approvals: waits.filter { $0.kind == .approval }.count,
             questions: waits.filter { $0.kind == .question }.count,

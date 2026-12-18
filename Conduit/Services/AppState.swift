@@ -318,7 +318,6 @@ final class AppState: ObservableObject {
             guard actingOnRuntimeOnScreen else { return }
             refreshActiveChatScrollSessionIdentity()
             if oldValue != activeProfile {
-                clearNeedsYouWidget()
                 // Its own saved voice jobs, if no boundary already took them.
                 // Not while a live call keeps its profile (and so its jobs'
                 // ledger) across the switch (all-live stage 2).

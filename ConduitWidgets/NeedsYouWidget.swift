@@ -5,7 +5,7 @@ import WidgetKit
 struct NeedsYouWidgetConfiguration: WidgetConfigurationIntent {
     static let title: LocalizedStringResource = "Needs you"
 
-    @Parameter(title: "Show waiting counts", default: false)
+    @Parameter(title: "Show waiting counts", default: true)
     var showsCounts: Bool
 }
 

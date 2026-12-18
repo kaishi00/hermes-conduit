@@ -88,7 +88,7 @@ final class NeedsYouWidgetTests: XCTestCase {
 
 @MainActor
 final class NeedsYouWidgetAppStateTests: XCTestCase {
-    func testSwitchAndSignOutClearSnapshotAndLateOtherProfileCannotWrite() throws {
+    func testCountsWhatTheListShowsAndSwitchOrSignOutClears() throws {
         let a = SavedDashboard(id: UUID(), label: "First", normalizedURL: "https://first.example")
         let b = SavedDashboard(id: UUID(), label: "Second", normalizedURL: "https://second.example")
         let suite = "NeedsYouWidget.\(UUID().uuidString)"
@@ -114,33 +114,37 @@ final class NeedsYouWidgetAppStateTests: XCTestCase {
             "id": "fixture", "kind": "approval", "session_ids": ["example"]
         ], profile: "default"))
         let other = try XCTUnwrap(NeedsYouItem(host: [
-            "id": "other", "kind": "approval", "session_ids": ["other"]
-        ], profile: "Default"))
-        app.needsYou.apply([other], profile: "Default", dashboardID: a.id) { _ in false }
+            "id": "other", "kind": "question", "session_ids": ["other"]
+        ], profile: "another"))
+        app.needsYou.apply([other], profile: "another", dashboardID: a.id) { _ in false }
         app.needsYou.apply([wait], profile: "default", dashboardID: a.id) { _ in false }
-        let firstRead = app.needsYouWidgetGeneration
-        app.publishNeedsYouWidget(profile: "default", dashboardID: a.id, generation: firstRead, now: now)
-        XCTAssertEqual(store.read(at: now)?.total, 1)
-        app.setActiveProfileForTesting("another")
+        // A pass that started before a reset can't write after it.
+        let staleRead = app.needsYouWidgetGeneration
+        app.clearNeedsYouWidget()
+        app.publishNeedsYouWidget(dashboardID: a.id, generation: staleRead, now: now)
         XCTAssertNil(store.read(at: now))
+        // Every profile's waits, as the list shows them, not only the one in use.
+        app.publishNeedsYouWidget(dashboardID: a.id, generation: app.needsYouWidgetGeneration, now: now)
+        XCTAssertEqual(store.read(at: now)?.approvals, 1)
+        XCTAssertEqual(store.read(at: now)?.questions, 1)
+        XCTAssertEqual(store.read(at: now)?.total, app.needsYou.everyItem.count)
+        // The list is every profile's, so a profile switch keeps the count.
+        app.setActiveProfileForTesting("another")
+        XCTAssertEqual(store.read(at: now)?.total, 2)
         app.setActiveProfileForTesting("default")
         app.needsYou.apply([], profile: "default", dashboardID: a.id) { _ in false }
-        app.publishNeedsYouWidget(profile: "default", dashboardID: a.id, generation: firstRead, now: now)
-        XCTAssertNil(store.read(at: now))
-        app.publishNeedsYouWidget(profile: "default", dashboardID: a.id, generation: app.needsYouWidgetGeneration, now: now)
-        XCTAssertEqual(store.read(at: now)?.total, 0)
-        app.setActiveProfileForTesting("another")
-        XCTAssertNil(store.read(at: now))
-        app.publishNeedsYouWidget(profile: "default", dashboardID: a.id, generation: app.needsYouWidgetGeneration, now: now)
-        XCTAssertNil(store.read(at: now))
-        try store.publish(initial)
+        app.publishNeedsYouWidget(dashboardID: a.id, generation: app.needsYouWidgetGeneration, now: now)
+        XCTAssertEqual(store.read(at: now)?.total, 1)
         // Exercise the dashboard observer without persisting fixtures in
         // the shared saved-dashboard registry.
         XCTAssertEqual(app.activeDashboardID, a.id)
+        let beforeSwitch = app.needsYouWidgetGeneration
         app.savedDashboardRegistry = SavedDashboardRegistry(activeDashboardID: b.id, dashboards: [a, b])
         XCTAssertEqual(app.activeDashboardID, b.id)
         XCTAssertNil(store.read(at: now))
-        app.publishNeedsYouWidget(profile: "another", dashboardID: a.id, generation: app.needsYouWidgetGeneration, now: now)
+        // A late pass of the dashboard left behind can't write.
+        app.publishNeedsYouWidget(dashboardID: a.id, generation: beforeSwitch, now: now)
+        app.publishNeedsYouWidget(dashboardID: a.id, generation: app.needsYouWidgetGeneration, now: now)
         XCTAssertNil(store.read(at: now))
         try store.publish(initial)
         app.showLogin = true

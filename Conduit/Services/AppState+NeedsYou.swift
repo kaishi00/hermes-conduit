@@ -242,10 +242,12 @@ extension AppState {
         guard isConnected, let bridge = dashboardTicketBridge else { return }
         let dashboard = activeDashboardID
         let profiles = needsYouProfiles
+        // A dashboard switch or sign-out while the pass is out keeps it
+        // off the widget, even across A → B → A.
+        let widgetGeneration = needsYouWidgetGeneration
         for profile in profiles {
             // Off screen: keep what shows and stop before the next profile.
             guard isSceneActive else { return }
-            let widgetGeneration = needsYouWidgetGeneration
             let path = DashboardPath.withProfile(NeedsYouStore.path, profile: profile)
             guard let response = try? await bridge.requestJSON(path: path, timeoutMilliseconds: 6_000) else { continue }
             // A dashboard switch while the read was out: not this one's.
@@ -256,12 +258,13 @@ extension AppState {
                 self?.isOpenChat(item) ?? false
             }
             takeBackQuestionCardsNoLongerListed(profile: profile)
-            if dashboardTicketBridge === bridge {
-                publishNeedsYouWidget(profile: profile, dashboardID: dashboard, generation: widgetGeneration)
-            }
         }
         needsYou.forget(profilesOtherThan: Set(needsYouProfiles))
         showWaitingQuestionCards()
+        // The widget counts what the list shows, as the pass leaves it.
+        if dashboardTicketBridge === bridge {
+            publishNeedsYouWidget(dashboardID: dashboard, generation: widgetGeneration)
+        }
     }
 
     /// Draws a listed question's card in the chat on screen when it has
