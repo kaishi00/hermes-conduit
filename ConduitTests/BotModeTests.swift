@@ -5188,6 +5188,8 @@ final class BotModeTests: XCTestCase {
 
         // A push naming a stored chat its listed row doesn't list: the
         // route opens that stored chat, which the row doesn't vouch for.
+        // (The last open's list read left only the catalog's row.)
+        harness.appState.sessions = [self.makeSessionSummary(id: "ordinary-2", title: "Budget")]
         _ = await harness.appState.openNotificationTarget(
             ConduitNotificationTarget(profile: "default", sessionId: "ordinary-2", durableSessionID: "stored-elsewhere",
                                       type: "response.ready")
