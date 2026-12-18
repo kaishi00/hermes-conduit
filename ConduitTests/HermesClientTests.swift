@@ -2418,10 +2418,13 @@ final class HermesClientTests: XCTestCase {
         authority.disconnect()
     }
 
-    /// Desktop issue 987: `hermes dashboard`'s `reload.mcp` contract has no
-    /// `profile` and refuses the key, so a chat on another profile sends it
-    /// without one there; the listener takes the session's profile.
-    func testReloadMCPNamesNoProfileOnTheDashboardButDoesOnTheListener() async throws {
+    /// Desktop issue 987 and issue 4894: neither `hermes dashboard`'s
+    /// `reload.mcp` contract nor the session authority's (Hermes 1.0.x) has
+    /// `profile`, and both refuse the key, so a chat on another profile sends
+    /// none to either; Hermes reloads the profile of the chat `session_id`
+    /// names. The authority takes `always` since Hermes 1.0.4; an older one
+    /// refuses it, and the reload goes again without it.
+    func testReloadMCPNamesNoProfileOnEitherServer() async throws {
         let (dashboard, dashboardSocket) = try await connectedClientForServerRequests(profile: "analyst")
         try await advertise(dashboardSocket, result: [:])
         XCTAssertFalse(dashboard.speaksSessionAuthority)
@@ -2438,14 +2441,29 @@ final class HermesClientTests: XCTestCase {
         dashboard.disconnect()
 
         let (listener, listenerSocket) = try await authorityClient(profile: "analyst")
-        let sent = listenerSocket.sentTexts.count
+        var sent = listenerSocket.sentTexts.count
         let listenerReload = Task { try await listener.reloadMCP(sessionId: "runtime-1", confirm: true, always: true) }
         let listenerParams = try await answerRequest(
             on: listenerSocket, after: sent, method: "reload.mcp", result: ["status": "reloaded"]
         )
         _ = try await listenerReload.value
-        XCTAssertEqual(listenerParams["profile"] as? String, "analyst", "the listener takes the session's profile")
-        XCTAssertNil(listenerParams["always"], "the listener refuses always")
+        XCTAssertEqual(listenerParams["session_id"] as? String, "runtime-1")
+        XCTAssertNil(listenerParams["profile"], "the authority refuses profile on reload.mcp (issue 4894)")
+        XCTAssertEqual(listenerParams["always"] as? Bool, true, "the authority keeps always since Hermes 1.0.4")
+
+        // An authority before 1.0.4 refuses always: the reload goes again without it.
+        sent = listenerSocket.sentTexts.count
+        let olderReload = Task { try await listener.reloadMCP(sessionId: "runtime-1", confirm: true, always: true) }
+        try await answerRequest(on: listenerSocket, after: sent, method: "reload.mcp", error: [
+            "code": 4001, "message": "invalid params", "data": ["reason": "invalid_params"]
+        ])
+        let again = try await answerRequest(
+            on: listenerSocket, after: sent + 1, method: "reload.mcp", result: ["status": "reloaded"]
+        )
+        _ = try await olderReload.value
+        XCTAssertNil(again["always"])
+        XCTAssertNil(again["profile"])
+        XCTAssertEqual(again["confirm"] as? Bool, true)
         listener.disconnect()
     }
 
