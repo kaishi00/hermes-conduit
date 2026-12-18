@@ -179,7 +179,8 @@ struct ConnectorEventSample: Equatable {
             fields["sender"] = sender
             fields["place"] = place
         }
-        return fields.filter { !$0.value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+        // Trimmed as the rule's own typed lists are, a blank field left out.
+        return fields.mapValues { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.value.isEmpty }
     }
 }
 

@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 /// Edit Bot > Events: rules that bring an email, a Slack message, a
 /// message on any other platform the bot's gateway serves, or a webhook
@@ -450,25 +451,32 @@ struct ConnectorEventRuleEditor: View {
             caption(AppLocalization.string("Use a sample. No event is sent and no rule is saved.", table: .bots))
             if draft.isWebhook {
                 TextField(AppLocalization.string("Webhook or MCP Event", table: .bots), text: $sample.route)
+                    .disabled(isTesting)
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
                 TextField(AppLocalization.string("Event types", table: .bots), text: $sample.eventType)
+                    .disabled(isTesting)
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
                 TextField(AppLocalization.string("Event action", table: .bots), text: $sample.action)
+                    .disabled(isTesting)
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
             } else {
                 TextField(AppLocalization.string("Senders", table: .bots), text: $sample.sender)
+                    .disabled(isTesting)
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
                 TextField(AppLocalization.string("Chats or channels", table: .bots), text: $sample.place)
+                    .disabled(isTesting)
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
             }
             TextField(AppLocalization.string("Sample headline", table: .bots), text: $sample.headline)
+                .disabled(isTesting)
             TextField(AppLocalization.string("Sample message", table: .bots), text: $sample.text, axis: .vertical)
                 .lineLimit(2...6)
+                .disabled(isTesting)
             HStack {
                 Button(AppLocalization.string("Run Test", table: .bots)) {
                     Task { await runTest() }
@@ -509,6 +517,11 @@ struct ConnectorEventRuleEditor: View {
         let outcome = try? await preview(asked.rule, typed)
         isTesting = false
         tested = (asked, outcome)
+        // The answer appears beside the button: say it, so VoiceOver needn't look for it,
+        // unless the rule was edited meanwhile and the page hides it.
+        if asked == previewAsked {
+            UIAccessibility.post(notification: .announcement, argument: Self.previewWords(outcome))
+        }
     }
 
     private func commit() async {
