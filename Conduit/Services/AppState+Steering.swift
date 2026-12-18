@@ -292,6 +292,7 @@ extension AppState {
         shownChat.batchFollowerHeads = [:]
         shownChat.batchFollowersAwaitingHead = [:]
         shownChat.batchFollowerSequences = [:]
+        shownChat.batchJoinedParts = [:]
     }
 
     /// Keeps a queued message's bubble for when its turn starts. One whose
@@ -420,9 +421,18 @@ extension AppState {
            let headRowID = shownChat.startedAdmissionRowIDs[head.admissionID],
            let index = messages.firstIndex(where: { $0.id == headRowID && $0.role == .user }) {
             let into = messages[index]
-            messages[index].content = into.content + "\n\n" + follower.content
-            if into.rawContent != nil || follower.rawContent != nil {
-                messages[index].rawContent = (into.rawContent ?? into.content) + "\n\n" + (follower.rawContent ?? follower.content)
+            // Its words go at its place in the queue Hermes ran, as Hermes
+            // joined them, whatever order the receipts came in.
+            var parts = shownChat.batchJoinedParts[headRowID]
+                ?? [BatchJoinedPart(sequence: .min, content: into.content, rawContent: into.rawContent)]
+            let place = parts.firstIndex { $0.sequence > head.sequence } ?? parts.endIndex
+            parts.insert(BatchJoinedPart(sequence: head.sequence, content: follower.content, rawContent: follower.rawContent),
+                         at: place)
+            if shownChat.batchJoinedParts.count >= 32 { trimBatchBookkeeping(&shownChat.batchJoinedParts) }
+            shownChat.batchJoinedParts[headRowID] = parts
+            messages[index].content = parts.map(\.content).joined(separator: "\n\n")
+            if parts.contains(where: { $0.rawContent != nil }) {
+                messages[index].rawContent = parts.map { $0.rawContent ?? $0.content }.joined(separator: "\n\n")
             }
             if let more = follower.attachments, !more.isEmpty {
                 messages[index].attachments = (messages[index].attachments ?? []) + more
@@ -434,7 +444,7 @@ extension AppState {
         follower.queuedTurnStarted = true
         messages.insert(follower, at: batchFollowerIndex(head: head.admissionID, sequence: head.sequence))
         shownChat.startedAdmissionRowIDs[admissionID] = follower.id
-        if shownChat.batchFollowerSequences.count >= 64 { shownChat.batchFollowerSequences.removeAll() }
+        if shownChat.batchFollowerSequences.count >= 64 { trimBatchBookkeeping(&shownChat.batchFollowerSequences) }
         shownChat.batchFollowerSequences[follower.id] = head.sequence
         // One that would have joined a first bubble not here yet joins it
         // when it comes (holdQueuedSendRow).
@@ -456,9 +466,21 @@ extension AppState {
             for (admission, rowID) in shownChat.startedAdmissionRowIDs where rowID == follower.id {
                 shownChat.startedAdmissionRowIDs[admission] = headRowID
             }
-            shownChat.batchFollowerSequences.removeValue(forKey: follower.id)
-            placeBatchFollower(follower, admissionID: head, head: BatchFollowerHead(admissionID: head, joins: true))
+            let sequence = shownChat.batchFollowerSequences.removeValue(forKey: follower.id) ?? 0
+            placeBatchFollower(follower, admissionID: head,
+                               head: BatchFollowerHead(admissionID: head, joins: true, sequence: sequence))
         }
+    }
+
+    /// Makes room in a batch's bookkeeping, by row: the newest half stays
+    /// (the turn going on is the chat's latest), rows further up or no
+    /// longer in the chat go, as their turns are over.
+    private func trimBatchBookkeeping<Value>(_ entries: inout [String: Value]) {
+        var place: [String: Int] = [:]
+        for (index, message) in messages.enumerated() { place[message.id] = index }
+        let newest = entries.keys.compactMap { id in place[id].map { (id, $0) } }
+            .sorted { $0.1 > $1.1 }.prefix(max(entries.count / 2, 1)).map(\.0)
+        entries = entries.filter { newest.contains($0.key) }
     }
 
     /// Where a batched turn's later message goes on its own: below the

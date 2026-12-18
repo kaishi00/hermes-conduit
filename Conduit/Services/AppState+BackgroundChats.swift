@@ -656,6 +656,7 @@ extension AppState {
         left.batchFollowerHeads = screen.batchFollowerHeads
         left.batchFollowersAwaitingHead = screen.batchFollowersAwaitingHead
         left.batchFollowerSequences = screen.batchFollowerSequences
+        left.batchJoinedParts = screen.batchJoinedParts
         // A send about to start stays about to start, its grace going on here.
         left.authorityQueue.take(from: screen.authorityQueue)
         if !left.authorityQueue.starting.isEmpty { scheduleStartingGrace(for: left) }

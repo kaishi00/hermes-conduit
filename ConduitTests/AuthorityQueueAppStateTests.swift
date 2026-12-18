@@ -472,6 +472,23 @@ final class AuthorityQueueAppStateTests: XCTestCase {
         XCTAssertEqual(appState.messages.map(\.id), ["r0", "local-1", "local-2", "r1"])
     }
 
+    /// Two later messages whose receipts come back in the other order join
+    /// the first's bubble in the order Hermes ran them, as it joined them.
+    func testLateMessagesJoinTheFirstBubbleInTheOrderHermesRanThem() {
+        let appState = twoHeld()
+        appState.holdQueuedSendRow(ChatMessage(id: "local-3", role: .user, content: "Third", timestamp: "3"), admissionID: "adm-3")
+        _ = appState.takeQueuedSendRow(admissionID: "adm-2")
+        _ = appState.takeQueuedSendRow(admissionID: "adm-3")
+        appState.noteQueuedTurnStarted(sessionID: "sess-q", admissionID: "adm-1")
+        appState.handleStreamEvent(.sessionInfo(sessionId: "sess-q", snapshot: Self.batchSnapshot([
+            ("adm-1", "started", 7), ("adm-2", "started", 7), ("adm-3", "started", 7)
+        ])))
+        appState.holdQueuedSendRow(ChatMessage(id: "local-3", role: .user, content: "Third", timestamp: "3"), admissionID: "adm-3")
+        appState.holdQueuedSendRow(ChatMessage(id: "local-2", role: .user, content: "Second", timestamp: "2"), admissionID: "adm-2")
+        XCTAssertEqual(appState.messages.map(\.id), ["r0", "local-1"])
+        XCTAssertEqual(appState.messages.last?.content, "First\n\nSecond\n\nThird")
+    }
+
     /// The batch's first bubble comes after its later message went back on
     /// its own (the first's Edit receipt was still on its way): the later
     /// one joins it then, as it would have (issue 4884).
