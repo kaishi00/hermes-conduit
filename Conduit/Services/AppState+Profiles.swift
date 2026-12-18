@@ -530,7 +530,10 @@ extension AppState {
             persistKnownProfiles(nextProfiles)
             // A bot that went takes its confirmations with it; a list of
             // only blank names says nothing about which went.
-            if names.contains(where: { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }) {
+            // The confirmations, glow picks and pinned replies below are the
+            // dashboard on screen's: another dashboard's list read in its
+            // scope (New Bot made there in place) leaves them alone.
+            if actingOnRuntimeOnScreen, names.contains(where: { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }) {
                 presentedScreens.forget(profilesOtherThan: nextProfiles)
             }
             if !names.isEmpty, let dashboardID {
@@ -538,7 +541,7 @@ extension AppState {
             }
             // A deleted profile's glow pick goes with it, so a new profile
             // given the same name later starts from its photo's color.
-            if !names.isEmpty {
+            if !names.isEmpty, actingOnRuntimeOnScreen {
                 let stale = profileGlowPicks.keys.filter { !nextProfiles.contains($0) }
                 for profile in stale {
                     setProfileGlowColor(nil, for: profile)
@@ -567,7 +570,9 @@ extension AppState {
                 // the transport onto the corrected profile. Fire-and-forget:
                 // never awaited inside discovery, and idempotent — the next
                 // discovery contains the fallback and will not re-adopt.
-                if isConnected {
+                // Only the dashboard on screen's: a Task made here leaves
+                // another dashboard's scope, and would reconnect the screen's.
+                if isConnected, actingOnRuntimeOnScreen {
                     Task { await reconnect() }
                 }
             }

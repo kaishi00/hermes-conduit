@@ -491,22 +491,20 @@ extension AppState {
         ensureKeptPluginReport(for: dashboardID)
         widgetLaunchCoordinator.supersede()
         let writes = errorMessageWrites
+        let epoch = botRosterEpoch
         Task { @MainActor [weak self] in
             guard let self else { return }
             let outcome = await self.actAcrossAwaits(onRuntime: runtime) { await self.openBotChatOutcome(for: bot) }
+            // A server switch retired the list's marks with the rest of Bot
+            // Mode's state: this open has no mark left to end, and a newer
+            // open may have one under the same name (`openBotChatFromList`).
+            guard epoch == self.botRosterEpoch else { return }
             let pushed = self.botChatMarks[bot.name]?.pushed ?? false
-            // The open's done, landed or not: the list's hold on it ends.
-            self.endOpeningBotChat(bot.name)
-            switch outcome {
-            case .opened:
-                break
-            case .superseded:
-                // Back or another chat took over: nothing to say.
-                return
-            case .failed:
+            if outcome == .failed {
                 // The bot is made; Bots Home comes back and says why its
                 // chat didn't open, as a far portrait's tap does
-                // (`openCombinedBotInPlace`).
+                // (`openCombinedBotInPlace`), before the open's hold ends,
+                // so the chat under the list isn't marked seen meanwhile.
                 // The list it was opened from comes back, as `openBotChatFromList`'s does.
                 if pushed || self.showSidebar { self.showSidebar = true }
                 if let error = self.errorMessage, self.errorMessageWrites != writes {
@@ -515,8 +513,11 @@ extension AppState {
                 } else {
                     self.botsListNotice = AppLocalization.string("Could not open \(bot.displayLabel)'s Bot Chat.")
                 }
-                return
             }
+            // The open's done, landed or not: the list's hold on it ends.
+            self.endOpeningBotChat(bot.name)
+            // Back or another chat took over, or it failed: nothing more.
+            guard outcome == .opened else { return }
             guard introduces, self.farChat?.dashboardID == dashboardID else { return }
             // Still its new chat, empty and idle, read on its own dashboard.
             let fresh = self.act(onRuntime: runtime) {
