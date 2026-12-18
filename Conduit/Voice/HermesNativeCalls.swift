@@ -782,15 +782,29 @@ final class HermesNativeCalls: NSObject {
         // (and records its result) without holding voice back (issue 4822,
         // from XRGC-Digital's #4571).
         let watch = WatchVoiceLink.shared.liveSessionState
-        if let settling = calls[id]?.settling,
-           HermesRingSettleWait.awaitsSettle(watchSessionActivated: watch.activated, watchPaired: watch.paired) {
-            let result = await settling.value
-            calls[id]?.settlementResult = result
-            if case .alreadySettled(.answered, by: .watch) = result {
-                guard calls[id] != nil else { return }
-                HermesCallTrace.shared.note("Answered on the Watch first")
-                finish(id, reason: .answeredElsewhere, notice: .none, end: .elsewhere(.answered))
-                return
+        if let settling = calls[id]?.settling {
+            if HermesRingSettleWait.awaitsSettle(watchSessionActivated: watch.activated, watchPaired: watch.paired) {
+                let result = await settling.value
+                calls[id]?.settlementResult = result
+                if case .alreadySettled(.answered, by: .watch) = result {
+                    guard calls[id] != nil else { return }
+                    HermesCallTrace.shared.note("Answered on the Watch first")
+                    finish(id, reason: .answeredElsewhere, notice: .none, end: .elsewhere(.answered))
+                    return
+                }
+            } else {
+                // Voice opens meanwhile, but the relay still has the last
+                // word: another device that answered first (a computer's
+                // answer reads as the Watch's here) ends this call then.
+                Task { @MainActor [weak self] in
+                    let result = await settling.value
+                    guard let self, self.calls[id] != nil else { return }
+                    self.calls[id]?.settlementResult = result
+                    if case .alreadySettled(.answered, by: .watch) = result {
+                        HermesCallTrace.shared.note("Answered elsewhere first")
+                        self.finish(id, reason: .answeredElsewhere, notice: .none, end: .elsewhere(.answered))
+                    }
+                }
             }
         }
         // Answered unlocked, Conduit comes to the front with the call, and
