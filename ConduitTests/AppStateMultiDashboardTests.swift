@@ -4629,6 +4629,17 @@ extension AppStateMultiDashboardTests {
         XCTAssertNil(appState.keptProfileSettings(keys: ["display.skin"]), "but a read the delete overtook keeps nothing")
     }
 
+    /// Delete Saved Chats takes the ring's quota copied from the kept
+    /// answer too, so the dot it drew doesn't outlive the delete.
+    func testDeleteSavedChatsTakesTheRingsKeptQuota() throws {
+        let (appState, _, _) = heldSwitchFixture()
+        let owner = PlanLimitsOwner(dashboardID: try XCTUnwrap(appState.activeDashboardID), profile: appState.activeProfile)
+        appState.planLimits[owner] = PlanLimitsRead(quotas: [], askedAt: .distantPast)
+
+        appState.deleteSavedChats()
+        XCTAssertNil(appState.planLimits[owner], "Deleted with the saved chats")
+    }
+
     /// Delegation's pause holds every profile on a Hermes, so every
     /// profile's page opens on the value any of them last read; another
     /// dashboard's doesn't.
