@@ -2696,8 +2696,8 @@ struct V2ChatsView: View {
                     appState: appState,
                     session: session,
                     nest: nil,
-                    // Another combined dashboard's chat only opens, as its row does.
-                    isSavedRow: session.combinedDashboardID != nil,
+                    // Another combined dashboard's chat: its row's actions.
+                    isCombinedOther: session.combinedDashboardID != nil,
                     onRename: { sessionPendingRename = session },
                     onDelete: { sessionPendingDeletion = session }
                 )
@@ -3458,10 +3458,8 @@ struct V2ChatsRow: View {
                             liveStatus: appState.sessionLiveStatus
                         ).isUnread
                     ),
-                    // Previously far rows carried `isSavedRow: true` (no row
-                    // actions in the Chats list). Top-level far rows now gain
-                    // Pin/Unpin and Reorder pinned chats on their owning host
-                    // (desktop#1427); other actions stay in the open chat menu.
+                    // Far rows carry their open chat's menu and this
+                    // dashboard's swipes, run on their own dashboard.
                     isSavedRow: appState.isSavedChatRow(session),
                     isCombinedOther: session.combinedDashboardID != nil,
                     onRename: { onRename(session) },
@@ -3478,7 +3476,8 @@ struct V2ChatsRow: View {
                     appState: appState,
                     session: session,
                     nest: nil,
-                    isSavedRow: appState.isSavedChatRow(session) || session.combinedDashboardID != nil,
+                    isSavedRow: appState.isSavedChatRow(session),
+                    isCombinedOther: session.combinedDashboardID != nil,
                     onRename: { onRename(session) },
                     onDelete: { onDelete(session) }
                 )
@@ -3782,26 +3781,10 @@ private struct V2SessionActions: ViewModifier {
                         Label(AppLocalization.string("Open Beside", table: .chat), systemImage: "rectangle.split.2x1")
                     }
                 }
-                if !isSavedRow && isCombinedOther {
-                    let pinned = appState.isSessionPinned(session)
-                    Button {
-                        Haptics.light()
-                        appState.toggleSessionPinned(session)
-                    } label: {
-                        Label(
-                            pinned ? AppLocalization.string("Unpin") : AppLocalization.string("Pin"),
-                            systemImage: pinned ? "pin.slash" : "pin"
-                        )
-                    }
-                    if let onReorderPinned, pinned {
-                        Button {
-                            Haptics.selection()
-                            DispatchQueue.main.async { onReorderPinned() }
-                        } label: {
-                            Label(AppLocalization.string("Reorder pinned chats", table: .chat), systemImage: "arrow.up.arrow.down")
-                        }
-                    }
-                } else if !isSavedRow {
+                // Another combined dashboard's row: the menu its open
+                // chat's title has (SessionActionMenuItems' far items),
+                // each running on that dashboard or keeping its own state.
+                if !isSavedRow {
                     V2SessionMenuItems(
                         session: session,
                         excludingProjectID: excludingProjectID,
@@ -3813,25 +3796,17 @@ private struct V2SessionActions: ViewModifier {
                     )
                 }
             }
+            // Far rows swipe as this dashboard's do: Pin, Star, Done and
+            // the read toggle, Archive and Delete all run on (or keep the
+            // state of) the row's own dashboard (Eric 2026-12-17 "remove
+            // the remaining dashboard switches").
             .swipeActions(edge: .leading, allowsFullSwipe: false) {
-                if !isSavedRow && isCombinedOther {
-                    let pinned = appState.isSessionPinned(session)
-                    Button {
-                        Haptics.light()
-                        appState.toggleSessionPinned(session)
-                    } label: {
-                        Label(
-                            pinned ? AppLocalization.string("Unpin (swipe)", table: .chat) : AppLocalization.string("Pin"),
-                            systemImage: pinned ? "pin.slash" : "pin"
-                        )
-                    }
-                    .tint(.conduitAccent)
-                } else if !isSavedRow {
+                if !isSavedRow {
                     V2SessionLeadingSwipes(appState: appState, session: session, nest: nest)
                 }
             }
             .swipeActions(edge: .trailing, allowsFullSwipe: false) {
-                if !isSavedRow && !isCombinedOther {
+                if !isSavedRow {
                     V2SessionTrailingSwipes(appState: appState, session: session, onDelete: onDelete, onChanged: onChanged)
                 }
             }

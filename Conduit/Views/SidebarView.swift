@@ -1511,6 +1511,14 @@ struct SessionActionMenuItems: View {
                     systemImage: appState.isSessionPinned(session) ? "pin.slash" : "pin"
                 )
             }
+            if let onReorderPinned, appState.isSessionPinned(session) {
+                Button {
+                    Haptics.selection()
+                    DispatchQueue.main.async { onReorderPinned() }
+                } label: {
+                    Label(AppLocalization.string("Reorder pinned chats", table: .chat), systemImage: "arrow.up.arrow.down")
+                }
+            }
             if V2ShellPreference.isOn {
                 starButton
             }
