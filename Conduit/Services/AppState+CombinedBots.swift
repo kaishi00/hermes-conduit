@@ -314,7 +314,7 @@ extension AppState {
         return Self.addingHermesIDs(evidence, registry: savedDashboardRegistry.dashboards)
     }
 
-    /// Each dashboard whose plugin names its Hermes install (plugin 0.295+)
+    /// Each dashboard whose plugin names its Hermes install (plugin 0.297+)
     /// gives that id as evidence too: two with one id are one Hermes from
     /// the start, whatever their lists share (issues 2741, 2761). Only
     /// dashboards that already have evidence, so the group's own.

@@ -1673,7 +1673,7 @@ final class AppStateMultiDashboardTests: XCTestCase {
     }
 
     /// One Hermes saved at two addresses is one from the start when its
-    /// plugin names the install (plugin 0.295+), with no chat both lists
+    /// plugin names the install (plugin 0.297+), with no chat both lists
     /// share (issues 2741, 2761); two installs stay two; an id from an
     /// older plugin's answer, or a malformed one, counts for nothing.
     func testOneHermesIDMakesTwoAddressesOneHermesFromTheStart() {
