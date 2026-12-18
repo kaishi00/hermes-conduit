@@ -702,19 +702,67 @@ final class CodeTerminalTests: XCTestCase {
         let model = await attached(host)
         model.end(row.id)
         model.activate(false)
+        XCTAssertNil(model.actionError)
         model.activate(true)
         await settle { model.acceptsInput }
+        XCTAssertEqual(model.unsentStopID, row.id)
         XCTAssertNil(model.actionError)
         XCTAssertTrue(host.ended.isEmpty)
 
         model.end(row.id)
+        XCTAssertNil(model.unsentStopID)
         host.current = false
         await settle { !model.updating }
         XCTAssertNil(model.actionError)
         XCTAssertNil(model.endState)
+        XCTAssertEqual(model.unsentStopID, row.id)
         XCTAssertTrue(host.ended.isEmpty)
         XCTAssertTrue(host.sockets.last?.cancelled == true)
         model.activate(false)
+    }
+
+    @MainActor
+    func testUnsentStopNoticeIsPerShellAndClearsOnDismissDetachOrExit() async {
+        let host = ScratchHost()
+        let other = CodeShell(id: "t2", root: folder.folder, title: "Other", exited: false)
+        host.rows.append(other)
+        let model = await attached(host)
+        model.end(row.id)
+        model.activate(false, keepEndReader: true)
+        model.activate(true)
+        await settle { model.acceptsInput }
+        model.showPicker()
+        XCTAssertNil(model.unsentStopID)
+        await settle { model.phase == .choosing }
+        model.choose(other)
+        await settle { model.acceptsInput }
+        XCTAssertNil(model.unsentStopID)
+        model.switchTab(row.id)
+        await settle { model.acceptsInput }
+        XCTAssertEqual(model.unsentStopID, row.id)
+        model.dismissUnsentStop(row.id)
+        XCTAssertNil(model.unsentStopID)
+
+        model.end(row.id)
+        model.activate(false)
+        model.activate(true)
+        await settle { model.acceptsInput }
+        XCTAssertEqual(model.unsentStopID, row.id)
+        model.detach()
+        await settle { model.phase == .choosing }
+        model.choose(row)
+        await settle { model.acceptsInput }
+        XCTAssertNil(model.unsentStopID)
+
+        model.end(row.id)
+        model.activate(false)
+        model.activate(true)
+        await settle { model.acceptsInput }
+        XCTAssertEqual(model.unsentStopID, row.id)
+        host.sockets.last?.deliver(frame("exit", 2))
+        await settle { model.phase == .ended }
+        XCTAssertNil(model.unsentStopID)
+        XCTAssertTrue(host.ended.isEmpty)
     }
 
     @MainActor

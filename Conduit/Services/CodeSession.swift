@@ -22,6 +22,17 @@ final class CodeSession: ObservableObject {
     enum SwitchTarget: Equatable { case picker, tab(String) }
     @Published var pendingSwitch: SwitchTarget?
     @Published private(set) var endState: EndState?
+    // A cancelled local request is a notice, not a pending host operation.
+    // Keep it with the affected shell across reconnects and tab switches.
+    @Published private var unsentStops: Set<String> = []
+
+    var unsentStopID: String? {
+        guard let id = selected?.id, unsentStops.contains(id) else { return nil }
+        return id
+    }
+
+    func dismissUnsentStop(_ id: String) { unsentStops.remove(id) }
+
     var canReconnect: Bool { phase == .disconnected && socket == nil && !updating }
     private var receivingAfterEnd: Bool { endState == .uncertain && socket != nil }
     @Published private var renaming = false
@@ -89,6 +100,7 @@ final class CodeSession: ObservableObject {
         park()
         tabs.removeAll { $0.id == id }
         parked[id] = nil
+        unsentStops.remove(id)
         discardBuffer?(id)
         resume()
     }
@@ -162,6 +174,7 @@ final class CodeSession: ObservableObject {
         guard visible, host.current, !updating, acceptsInput,
               let row = selected, row.id == id, row.matches(host.workspace) else { return }
         let visit = generation
+        unsentStops.remove(id)
         endState = .queued
         queue.removeAll()
         Task { [weak self, host] in
@@ -288,6 +301,7 @@ final class CodeSession: ObservableObject {
                         // DELETE. Even a live hello cannot settle an uncertain End.
                         // Keep this viewer read-only until exit or explicit detach.
                         if frame.terminal?.exited == true {
+                            self.unsentStops.remove(shell.id)
                             self.endState = .draining
                             self.waitForExit()
                             continue
@@ -314,12 +328,16 @@ final class CodeSession: ObservableObject {
         pendingSwitch = nil
         // The generation guard will prevent the queued task from sending.
         // A locally cancelled request isn't a refusal or an unknown outcome.
-        if endState == .queued { endState = nil }
+        if endState == .queued {
+            if let id = selected?.id { unsentStops.insert(id) }
+            endState = nil
+        }
         if endState == .draining {
             endState = .incomplete
             cursor.finish()
             phase = .ended
         }
+        if cursor.exited, let id = selected?.id { unsentStops.remove(id) }
         generation &+= 1
         action?.cancel()
         action = nil

@@ -70,6 +70,22 @@ struct CodeTerminalPage: View {
         VStack(spacing: 0) {
             header
             if !session.tabs.isEmpty { tabStrip }
+            if active, scene == .active, let id = session.unsentStopID {
+                HStack {
+                    Label(AppLocalization.string("Stop request not sent. The shell may still be running."),
+                          systemImage: "exclamationmark.triangle")
+                        .scaledFont(.footnote)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .accessibilityIdentifier("code.stopNotSent")
+                    Button { session.dismissUnsentStop(id) } label: {
+                        Image(systemName: "xmark.circle").frame(width: 44, height: 44)
+                    }
+                    .accessibilityLabel(Text(AppLocalization.string("Dismiss")))
+                    .accessibilityIdentifier("code.dismissStopNotice")
+                }
+                .padding(.leading, 12)
+                .background(.bar)
+            }
             if !connected && session.selected == nil {
                 notice(AppLocalization.string("Disconnected"))
             } else if connected && pending && session.selected == nil {
