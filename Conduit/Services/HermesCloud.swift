@@ -558,9 +558,11 @@ final class HermesCloudPortal: ObservableObject {
     /// sign-out or sign-in is nobody's: cancelled, and no wait is kept.
     private func portalLimited(_ error: PortalHTTPError, since epoch: Int) -> HermesCloudError {
         guard epoch == self.epoch else { return .cancelled }
-        let seconds = Self.retrySeconds(error.retryAfter, now: now())
-        exchangeNotBefore = now().addingTimeInterval(TimeInterval(seconds))
-        return .wait(seconds: seconds)
+        // A shorter answer never cuts a wait already asked for: the longer
+        // one stands, and the person hears what's left of it.
+        let asked = now().addingTimeInterval(TimeInterval(Self.retrySeconds(error.retryAfter, now: now())))
+        exchangeNotBefore = max(exchangeNotBefore, asked)
+        return .wait(seconds: max(Int(exchangeNotBefore.timeIntervalSince(now()).rounded(.up)), 1))
     }
 
     /// No portal token left to exchange: the sign-in ended, unless a
