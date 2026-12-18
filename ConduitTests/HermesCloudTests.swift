@@ -469,7 +469,7 @@ final class HermesCloudTests: XCTestCase {
                         kept = state
                         return true
                     },
-                    clear: { [unowned self] in kept = nil }
+                    clear: { [unowned self] in kept = nil; return true }
                 ),
                 sessionConfiguration: configuration(),
                 now: { [unowned self] in clock }
@@ -545,6 +545,66 @@ final class HermesCloudTests: XCTestCase {
         } catch let error as HermesCloudError {
             XCTAssertEqual(error, .cancelled)
         }
+    }
+
+    /// Issue 4850: a 429 that lands after a sign-out is nobody's too: the
+    /// refresh and the exchange end as cancelled, and no wait is kept for
+    /// the next sign-in.
+    func testARateLimitThatLandsAcrossASignOutIsCancelledAndKeepsNoWait() async throws {
+        let refreshing = portal(tokens: .init(accessToken: "portal-access", refreshToken: "portal-refresh", expiresAt: clock.timeIntervalSince1970 - 10))
+        HermesCloudURLProtocolStub.handler = { _ in
+            DispatchQueue.main.sync { MainActor.assumeIsolated { refreshing.signOut() } }
+            return (429, ["error": "slow_down"], ["Retry-After": "30"])
+        }
+        do {
+            _ = try await refreshing.listAgents()
+            XCTFail("A refresh rate-limited across a sign-out listed agents")
+        } catch let error as HermesCloudError {
+            XCTAssertEqual(error, .cancelled)
+        }
+
+        let exchanging = portal()
+        HermesCloudURLProtocolStub.handler = { request in
+            if request.url?.path == "/api/agents" { return (200, hermesCloudAgents, [:]) }
+            DispatchQueue.main.sync { MainActor.assumeIsolated { exchanging.signOut() } }
+            return (429, ["error": "slow_down"], ["Retry-After": "30"])
+        }
+        do {
+            _ = try await exchanging.agentGrant(agent: "agent-1", dashboardURL: "https://furina.agents.test")
+            XCTFail("An exchange rate-limited across a sign-out gave a grant")
+        } catch let error as HermesCloudError {
+            XCTAssertEqual(error, .cancelled)
+        }
+        // No wait was kept: the next sign-in's code goes out.
+        HermesCloudURLProtocolStub.requests = []
+        HermesCloudURLProtocolStub.handler = { request in
+            if request.url?.path == "/api/agents" { return (200, hermesCloudAgents, [:]) }
+            return (200, ["access_token": "new-access", "refresh_token": "new-refresh", "expires_in": 3600], [:])
+        }
+        _ = try await exchanging.finishSignIn(code: "code", verifier: "verifier", redirectURI: "http://127.0.0.1:1/callback")
+        XCTAssertTrue(exchanging.signedIn)
+    }
+
+    /// Issue 4849: the sign-in's code goes to the same token endpoint, so a
+    /// wait the portal asked for holds it, and its own 429 keeps one.
+    func testASignInsCodeWaitsOutThePortalsWait() async throws {
+        let portal = portal(signedIn: false)
+        HermesCloudURLProtocolStub.handler = { _ in (429, ["error": "slow_down"], ["Retry-After": "30"]) }
+        do {
+            _ = try await portal.finishSignIn(code: "code", verifier: "verifier", redirectURI: "http://127.0.0.1:1/callback")
+            XCTFail("A rate-limited code signed in")
+        } catch let error as HermesCloudError {
+            XCTAssertEqual(error, .wait(seconds: 30))
+        }
+        HermesCloudURLProtocolStub.requests = []
+        clock = clock.addingTimeInterval(10)
+        do {
+            _ = try await portal.finishSignIn(code: "code", verifier: "verifier", redirectURI: "http://127.0.0.1:1/callback")
+            XCTFail("A code went out during the wait")
+        } catch let error as HermesCloudError {
+            XCTAssertEqual(error, .wait(seconds: 20))
+        }
+        XCTAssertTrue(HermesCloudURLProtocolStub.requests.isEmpty)
     }
 
     /// Issue 4850: an agent exchange that fails after a sign-out is
