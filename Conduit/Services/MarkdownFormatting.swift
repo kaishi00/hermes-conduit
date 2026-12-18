@@ -32,8 +32,13 @@ enum MarkdownFormatting {
         let right = max(left, min(selection.location + max(0, selection.length), length))
         let selected = source.substring(with: NSRange(location: left, length: right - left))
         func replace(_ from: Int, _ to: Int, _ value: String, _ start: Int, _ end: Int) -> MarkdownFormatEdit {
-            MarkdownFormatEdit(range: NSRange(location: from, length: to - from), replacement: value,
-                               selection: NSRange(location: from + start, length: end - start))
+            // Kept inside the replacement: blank lines take no marker, so
+            // the marker's length can run past them.
+            let valueLength = (value as NSString).length
+            let first = min(max(0, start), valueLength)
+            let last = min(max(first, end), valueLength)
+            return MarkdownFormatEdit(range: NSRange(location: from, length: to - from), replacement: value,
+                                      selection: NSRange(location: from + first, length: last - first))
         }
         func character(at index: Int) -> unichar? {
             index >= 0 && index < length ? source.character(at: index) : nil

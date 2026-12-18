@@ -37,23 +37,26 @@ struct MarkdownDocumentEditor: View {
         VStack(spacing: 0) {
             formatBar
             Divider()
-            if sideBySide && showsPreview {
-                HStack(spacing: 0) {
-                    editor
+            // One place for the editor whatever the preview does, so its
+            // text view (selection, Undo) is never made again: on a wide
+            // window the preview comes in beside it, on a phone over it.
+            HStack(spacing: 0) {
+                editor
+                    .opacity(covered ? 0 : 1)
+                    .allowsHitTesting(!covered)
+                    .accessibilityHidden(covered)
+                    .overlay {
+                        if covered { preview.background(Color(.systemBackground)) }
+                    }
+                if sideBySide && showsPreview {
                     Divider()
                     preview
                 }
-            } else {
-                // The editor stays in place under the preview, keeping its
-                // selection and Undo for when the preview goes.
-                ZStack {
-                    editor
-                        .opacity(covered ? 0 : 1)
-                        .allowsHitTesting(!covered)
-                        .accessibilityHidden(covered)
-                    if covered { preview.background(Color(.systemBackground)) }
-                }
             }
+        }
+        // Find searches the source, so it shows the source.
+        .onChange(of: findRequest) {
+            if covered { previewChoice = false }
         }
         .onChange(of: showsPreview) { _, shown in
             if shown { previewText = text }

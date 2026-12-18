@@ -79,6 +79,15 @@ final class MarkdownFormattingTests: XCTestCase {
         XCTAssertTrue(format(lines, 0, 4, .table).text.hasSuffix("\n\ntwo\nthree"))
     }
 
+    func testBlankLinesKeepTheSelectionInsideTheText() {
+        for kind in [MarkdownFormat.heading, .list] {
+            let edit = MarkdownFormatting.edit("\n\nnext", selection: NSRange(location: 0, length: 2), format: kind)
+            XCTAssertEqual(edit.applied(to: "\n\nnext"), "\n\nnext")
+            XCTAssertGreaterThanOrEqual(edit.selection.length, 0)
+            XCTAssertLessThanOrEqual(NSMaxRange(edit.selection), ("\n\nnext" as NSString).length)
+        }
+    }
+
     func testRangesCountUTF16AsTheTextViewDoes() {
         // An emoji is two UTF-16 units: the selection after it still lands on the word.
         let text = "😀 word"
