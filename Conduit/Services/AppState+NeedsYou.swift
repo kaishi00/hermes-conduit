@@ -99,6 +99,9 @@ extension AppState {
         // `now` is the pass's start; an attempt's clock runs from when it is
         // made, after the reads before it (#3143).
         let passStarted = Date()
+        // Only this pass's failures hold the widget's stamp: an earlier
+        // pass's, read again here, don't outlive it.
+        needsYouWidgetFarReadFailed = false
         let kept = keptDashboardRuntimes.filter { isInCombinedGroup($0.key) && $0.key != activeDashboardID }
         needsYou.forgetOtherDashboards(otherThan: Set(kept.keys))
         keptDashboardProfiles = keptDashboardProfiles.filter { id, read in

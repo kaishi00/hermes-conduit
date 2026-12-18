@@ -228,6 +228,17 @@ final class NeedsYouWidgetAppStateTests: XCTestCase {
         XCTAssertNil(app.needsYouWidgetPendingPass)
     }
 
+    func testFarWaitsPassStartsWithNoFailureHeld() async throws {
+        let suite = "NeedsYouWidget.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let app = AppState(defaults: defaults, loadSavedConnection: false)
+        // An earlier pass failed; this one, with nothing kept, reads clean.
+        app.needsYouWidgetFarReadFailed = true
+        await app.readOtherCombinedDashboardsNeedsYou()
+        XCTAssertFalse(app.needsYouWidgetFarReadFailed)
+    }
+
     func testPendingPassWaitsForAFarPassStillOut() async throws {
         let here = SavedDashboard(id: UUID(), label: "Here", normalizedURL: "https://here.example")
         let suite = "NeedsYouWidget.\(UUID().uuidString)"
