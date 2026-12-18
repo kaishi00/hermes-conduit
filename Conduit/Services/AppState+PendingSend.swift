@@ -84,8 +84,12 @@ extension AppState {
         switch composerChatOnScreen {
         case .none:
             return false
-        case .newChat, .savedCopy:
+        case .newChat:
             return true
+        case .savedCopy:
+            // With no network an attempt made anyway leaves it a copy: it
+            // doesn't flip to taking text with each attempt.
+            return isConnected || showsRecoveringConnection
         case .live:
             return liveChatIsOnItsWay || pendingComposerSendOnScreen != nil
         }

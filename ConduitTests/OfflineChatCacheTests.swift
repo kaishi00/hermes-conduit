@@ -1345,6 +1345,8 @@ final class OfflineChatCacheTests: XCTestCase {
         appState.networkPathUsable = false
         appState.isConnecting = true
         XCTAssertEqual(appState.composerPlaceholder, AppLocalization.string("Read-only saved copy"))
+        XCTAssertFalse(appState.composerWaitsForChat)
+        XCTAssertFalse(appState.composerTakesText)
         appState.isConnecting = false
         appState.networkPathUsable = true
     }
