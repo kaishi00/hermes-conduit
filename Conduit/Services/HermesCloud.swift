@@ -705,7 +705,7 @@ final class HermesCloudPortal: ObservableObject {
             formatter.timeZone = TimeZone(identifier: "GMT")
             formatter.dateFormat = "EEE, dd MMM yyyy HH:mm:ss zzz"
             if let date = formatter.date(from: header) {
-                return min(max(Int(date.timeIntervalSince(now).rounded(.up)), 1), maxSeconds)
+                return Int(min(max(date.timeIntervalSince(now).rounded(.up), 1), Double(maxSeconds)))
             }
         }
         return 60
