@@ -5144,7 +5144,7 @@ final class BotModeTests: XCTestCase {
         var lookups = 0
         var resumedIDs: [String] = []
         let harness = makeBotHarness(lifecycleOperations: ChatResumeLifecycleOperations(
-            loadCatalog: { _, _ in [self.makeSessionSummary(id: "ordinary-1", title: "Design review")] },
+            loadCatalog: { _, _ in [self.makeSessionSummary(id: "ordinary-1", title: "Design review", storedID: "ordinary-1")] },
             openSessionWithProfile: { _, id, _, _ in
                 resumedIDs.append(id)
                 return SessionResumeResult(
@@ -5170,7 +5170,7 @@ final class BotModeTests: XCTestCase {
         harness.appState.connection = connection
         await harness.appState.refreshBotRoster()
         harness.appState.sessions = [
-            self.makeSessionSummary(id: "ordinary-1", title: "Design review"),
+            self.makeSessionSummary(id: "ordinary-1", title: "Design review", storedID: "ordinary-1"),
             self.makeSessionSummary(id: "ordinary-2", title: "Budget")
         ]
 
@@ -5188,11 +5188,21 @@ final class BotModeTests: XCTestCase {
 
         // A push naming a stored chat its listed row doesn't list: the
         // route opens that stored chat, which the row doesn't vouch for.
+        // (The last open's list read left only the catalog's row.)
+        harness.appState.sessions = [self.makeSessionSummary(id: "ordinary-2", title: "Budget")]
         _ = await harness.appState.openNotificationTarget(
             ConduitNotificationTarget(profile: "default", sessionId: "ordinary-2", durableSessionID: "stored-elsewhere",
                                       type: "response.ready")
         )
         XCTAssertEqual(lookups, 2, "a row without the push's stored id doesn't vouch for it")
+
+        // A runtime id alone, listed on a row stored under another id: one
+        // Hermes may have reused, so the row doesn't vouch for it either.
+        harness.appState.sessions = [self.makeSessionSummary(id: "ordinary-3", title: "Notes", storedID: "stored-notes")]
+        _ = await harness.appState.openNotificationTarget(
+            ConduitNotificationTarget(profile: "default", sessionId: "ordinary-3", type: "response.ready")
+        )
+        XCTAssertEqual(lookups, 3, "a runtime id alone needs a row stored under it")
     }
 
     /// The same compaction gap on the profile already on screen: the Bot
