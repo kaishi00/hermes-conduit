@@ -229913,6 +229913,88 @@
           }
         }
       }
+    },
+    "Stop request not sent. The shell may still be running." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Stoppanforderung nicht gesendet. Die Shell läuft möglicherweise noch."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No se envió la solicitud de detención. Es posible que el intérprete de comandos siga en ejecución."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La demande d’arrêt n’a pas été envoyée. Le shell est peut-être toujours actif."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Permintaan berhenti tidak terkirim. Shell mungkin masih berjalan."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Richiesta di arresto non inviata. La shell potrebbe essere ancora in esecuzione."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "停止要求を送信できませんでした。シェルはまだ実行中の可能性があります。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "중지 요청이 전송되지 않았습니다. 셸이 아직 실행 중일 수 있습니다."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nie wysłano żądania zatrzymania. Powłoka może nadal działać."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A solicitação de parada não foi enviada. O shell ainda pode estar em execução."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Запрос на остановку не отправлен. Оболочка может всё ещё работать."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Durdurma isteği gönderilmedi. Kabuk hâlâ çalışıyor olabilir."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "停止请求未发送。Shell 可能仍在运行。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "停止要求未送出。Shell 可能仍在執行。"
+          }
+        }
+      }
     }
   },
   "version" : "1.0"
