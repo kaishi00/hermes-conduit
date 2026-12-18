@@ -168,8 +168,9 @@ final class MarkdownEditingController {
 
     func apply(_ format: MarkdownFormat) {
         guard let view = textView, view.isEditable else { return }
-        let edit = MarkdownFormatting.edit(view.text ?? "", selection: view.selectedRange, format: format)
-        let current = (view.text ?? "") as NSString
+        let text: String = view.text ?? ""
+        let edit = MarkdownFormatting.edit(text, selection: view.selectedRange, format: format)
+        let current = text as NSString
         guard NSMaxRange(edit.range) <= current.length else { return }
         // Nothing to change (a line already marked): the selection stays as it was.
         guard current.substring(with: edit.range) != edit.replacement else {
