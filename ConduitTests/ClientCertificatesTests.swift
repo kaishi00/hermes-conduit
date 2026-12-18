@@ -66,6 +66,18 @@ final class ClientCertificatesTests: XCTestCase {
         XCTAssertNotNil(store.credential(for: challenge(host: "gone.example")), "kept until a sweep's write lands")
     }
 
+    func testARefusedRetireWriteIsStillSweptThisLaunch() {
+        guard case .success(let stored) = ClientCertificateReader.read(pkcs12: Self.pkcs12, password: "conduit") else { return XCTFail() }
+        var saves = true
+        let store = ClientCertificateStore(load: { [:] }, persist: { _ in saves })
+        store.setCertificate(stored, forServerURL: "https://gone.example")
+        saves = false
+        XCTAssertFalse(store.retireCertificate(forServerURL: "https://gone.example"))
+        saves = true
+        XCTAssertTrue(store.forgetRetiredCertificates(exceptFor: []))
+        XCTAssertNil(store.summary(forServerURL: "https://gone.example"))
+    }
+
     func testChoosingTheCertificateAgainTakesItOffTheRetiredList() {
         guard case .success(let stored) = ClientCertificateReader.read(pkcs12: Self.pkcs12, password: "conduit") else { return XCTFail() }
         let store = makeStore()

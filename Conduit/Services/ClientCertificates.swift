@@ -251,7 +251,8 @@ final class ClientCertificateStore: @unchecked Sendable {
 
     /// Marks this server's certificate to be forgotten once nothing uses its
     /// origin (forgetRetiredCertificates). False when there's none to mark or
-    /// the Keychain refused.
+    /// the Keychain refused; a refused mark is still kept for this launch, so
+    /// the sweep forgets the certificate and the next write saves the mark.
     @discardableResult
     func retireCertificate(forServerURL serverURL: String) -> Bool {
         guard let origin = CustomHeaderPolicy.origin(forServerURL: serverURL) else { return false }
@@ -260,9 +261,8 @@ final class ClientCertificateStore: @unchecked Sendable {
         guard var next = current(), next[origin] != nil else { return false }
         guard next[origin]?.retired != true else { return true }
         next[origin]?.retired = true
-        guard persist(next) else { return false }
         cache = next
-        return true
+        return persist(next)
     }
 
     /// Forgets each retired certificate whose origin isn't in `inUse`
