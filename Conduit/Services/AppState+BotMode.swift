@@ -465,7 +465,7 @@ extension AppState {
     func composerAction(hasText: Bool, hasAttachments: Bool) -> ComposerAction {
         // Another chat on its way hasn't replaced the one hidden under it:
         // a message now would go to the hidden chat (issue 4354).
-        if chatScreenAwaitsAnotherChat { return .unavailable }
+        if chatScreenHoldsSends { return .unavailable }
         // A chat on its way takes a message to send once it's ready;
         // attachments wait for the chat itself (AppState+PendingSend.swift).
         if composerWaitsForChat {
