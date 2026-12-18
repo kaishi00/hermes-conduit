@@ -507,16 +507,19 @@ final class ChatState {
     var inlineImageRowsUnavailable: Set<String> = []
 }
 
-/// The turn a batched message ran in (Hermes 1.0.7): its first admission,
-/// and whether the message joins that one's bubble.
 /// One message's words in a batched turn's first bubble.
 struct BatchJoinedPart: Equatable {
     /// Its place in the queue Hermes ran; the first bubble's own words are first.
     let sequence: Int
     let content: String
     let rawContent: String?
+    /// The admission whose words these are (nil for the first bubble's own),
+    /// so a receipt come again for it is known as joined.
+    var admissionID: String? = nil
 }
 
+/// The turn a batched message ran in (Hermes 1.0.7): its first admission,
+/// and whether the message joins that one's bubble.
 struct BatchFollowerHead: Equatable {
     let admissionID: String
     let joins: Bool

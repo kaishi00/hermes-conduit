@@ -487,6 +487,11 @@ final class AuthorityQueueAppStateTests: XCTestCase {
         appState.holdQueuedSendRow(ChatMessage(id: "local-2", role: .user, content: "Second", timestamp: "2"), admissionID: "adm-2")
         XCTAssertEqual(appState.messages.map(\.id), ["r0", "local-1"])
         XCTAssertEqual(appState.messages.last?.content, "First\n\nSecond\n\nThird")
+
+        // A receipt that comes again adds its words no second time.
+        appState.holdQueuedSendRow(ChatMessage(id: "local-2b", role: .user, content: "Second", timestamp: "2"), admissionID: "adm-2")
+        XCTAssertEqual(appState.messages.map(\.id), ["r0", "local-1"])
+        XCTAssertEqual(appState.messages.last?.content, "First\n\nSecond\n\nThird")
     }
 
     /// The batch's first bubble comes after its later message went back on
