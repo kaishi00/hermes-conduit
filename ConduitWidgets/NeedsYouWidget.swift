@@ -86,7 +86,7 @@ private struct NeedsYouWidgetView: View {
                         HStack {
                             count(snapshot, snapshot.approvals, icon: "checkmark.shield", title: "Approval needed")
                             count(snapshot, snapshot.questions, icon: "questionmark.circle", title: "Question")
-                            count(snapshot, snapshot.workstreams, icon: "list.bullet.rectangle", title: "Work")
+                            count(snapshot, snapshot.workstreams, icon: "list.bullet.rectangle", title: "Work (widget workstreams)")
                         }
                     } else {
                         Text(verbatim: countText(snapshot.total))
