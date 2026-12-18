@@ -7558,7 +7558,7 @@ that reaches the dashboard.
 - The widgets and the location push extension read the dashboard outside the app and have no certificate; the Watch goes through the relay.
 - Pair with your iPhone and the sign-in code don't carry the phone's certificate to the desktop.
 
-**Checked:** 2026-12-18, #4834 (only a retired certificate is swept, so one chosen on the sign-in screen before its dashboard is saved stays; a staged move's address counts as in use, a settled move retires the old origin's; the sweep is tested at Remove Dashboard and a move); 2026-12-17, #4824 (added; desktop side hermes-conduit-desktop#2030, tested end to end against Hermes 0.22.5 behind Caddy's client_auth).
+**Checked:** 2026-12-18, #4836 (Remove Dashboard leaves an origin a staged move is heading to unretired, tested; the read-failure limit recorded); 2026-12-18, #4834 (only a retired certificate is swept, so one chosen on the sign-in screen before its dashboard is saved stays; a staged move's address counts as in use, a settled move retires the old origin's; the sweep is tested at Remove Dashboard and a move); 2026-12-17, #4824 (added; desktop side hermes-conduit-desktop#2030, tested end to end against Hermes 0.22.5 behind Caddy's client_auth).
 
 ## Dashboard sign-in redirects
 
