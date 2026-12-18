@@ -269,6 +269,21 @@ final class NeedsYouWidgetAppStateTests: XCTestCase {
         open.yield()
         await farPass.value
         XCTAssertFalse(app.otherCombinedReads.isReading)
+
+        // And for a pass of this dashboard's waits still out.
+        let (localGate, openLocal) = AsyncStream<Void>.makeStream()
+        let localPass = Task { @MainActor in
+            await app.needsYou.coalescing {
+                for await _ in localGate { break }
+            }
+        }
+        while !app.needsYou.isReading { await Task.yield() }
+        app.publishPendingNeedsYouWidgetPass()
+        XCTAssertNil(store.read())
+        XCTAssertNotNil(app.needsYouWidgetPendingPass)
+        openLocal.yield()
+        await localPass.value
+
         app.publishPendingNeedsYouWidgetPass()
         XCTAssertEqual(store.read()?.approvals, 1)
         XCTAssertNil(app.needsYouWidgetPendingPass)

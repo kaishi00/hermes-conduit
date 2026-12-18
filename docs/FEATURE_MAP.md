@@ -3379,7 +3379,7 @@ Live Activity (its approval phase shows it)
   credentials, and is redacted on a locked screen. Counts show by default
   (the app icon badge already puts a number on the Home Screen); Edit
   Widget's Show waiting counts turns them off.
-- The count is the last foreground pass that read every profile, published once the other combined dashboards' reads beside it end, gone within 15 minutes of it (an unchanged count is written again only after 5 minutes, and a pass with a failed read, here or on another combined dashboard, doesn't renew it), and cleared
+- The count is the last foreground pass that read every profile, published once the other combined dashboards' reads beside it end, gone within 15 minutes of it (an unchanged count is written again only after 5 minutes, and a failed read that leaves waits listed, here or on another combined dashboard, doesn't renew it), and cleared
   on a dashboard switch, the sign-in screen or sign-out, so a stale or other
   dashboard's number never shows.
 
