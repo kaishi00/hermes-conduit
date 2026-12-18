@@ -691,6 +691,13 @@ extension AppState {
             registry.dashboards[index].label = SavedDashboardLabel.automatic(for: registry.dashboards[index], existingLabels: others)
         }
         commitDashboardRegistry(registry)
+        // A client certificate the old origin no longer has a dashboard for
+        // is retired, so a later sweep can forget it.
+        if let oldOrigin = CustomHeaderPolicy.origin(forServerURL: oldURL),
+           !registry.dashboards.flatMap({ [$0.normalizedURL] + ($0.pendingURL.map { [$0] } ?? []) })
+               .contains(where: { CustomHeaderPolicy.origin(forServerURL: $0) == oldOrigin }) {
+            clientCertificateStore.retireCertificate(forServerURL: oldURL)
+        }
         relabelWidgetSnapshot(dashboardID: id)
         if !sameHermes {
             // The old address's host reported them; the new one reports its own.
