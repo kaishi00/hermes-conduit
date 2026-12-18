@@ -3099,6 +3099,7 @@ extension HermesVoiceGatewayTimeoutTests {
         XCTAssertTrue(listJobs.description.contains("Bot Chat's workstreams"))
         XCTAssertTrue(listJobs.description.contains("with start_job, which reaches it"))
         XCTAssertTrue(listJobs.description.contains("start_job goes to that workstream only"))
+        XCTAssertTrue(listJobs.description.contains("changed or stopped from the bot's Bot Chat or another chat"))
     }
 
     func testGeminiLiveHermesSearchDeclaresANonBlockingWebSearchInsteadOfGoogleSearch() throws {
