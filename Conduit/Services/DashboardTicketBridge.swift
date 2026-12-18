@@ -1615,6 +1615,15 @@ final class DashboardTicketBridge: NSObject {
 }
 
 extension DashboardTicketBridge: WKNavigationDelegate {
+    /// A proxy in front of the dashboard that asks for a client certificate gets the one chosen for it (ClientCertificates.swift).
+    func webView(
+        _ webView: WKWebView,
+        didReceive challenge: URLAuthenticationChallenge,
+        completionHandler: @escaping @MainActor @Sendable (URLSession.AuthChallengeDisposition, URLCredential?) -> Void
+    ) {
+        ClientCertificateChallenge.answerWebView(challenge, completionHandler: completionHandler)
+    }
+
     func webView(
         _ webView: WKWebView,
         decidePolicyFor navigationAction: WKNavigationAction,

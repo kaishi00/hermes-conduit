@@ -30,9 +30,18 @@ enum KeychainHelper {
         /// Changes an existing item's accessibility class, which a data
         /// update never does.
         func setAccessibility(_ accessibility: CFString, for query: [String: Any]) -> Int32
+        /// errSecSuccess when an item matches, errSecItemNotFound when none
+        /// does, anything else when the Keychain couldn't be read just now.
+        func status(for query: [String: Any]) -> Int32
     }
 
     struct SystemKeychainBackend: Backend {
+        func status(for query: [String: Any]) -> Int32 {
+            var read = query
+            read[kSecMatchLimit as String] = kSecMatchLimitOne
+            return SecItemCopyMatching(read as CFDictionary, nil)
+        }
+
         func data(for query: [String: Any]) -> Data? {
             var read = query
             read[kSecReturnData as String] = true
@@ -111,6 +120,7 @@ enum KeychainHelper {
     private static let pendingServerSignOutsKey = "hermes-conduit.pending-server-sign-outs.v1"
     private static let pushRegistrationKey = "hermes-conduit.push-registration.v1"
     private static let customHeadersKey = "hermes-conduit.custom-headers.v1"
+    static let clientCertificatesKey = "hermes-conduit.client-certificates.v1"
     private static let healthSyncKeyAccount = "hermes-conduit.health-sync-key.v1"
     private static let phoneSyncKeyAccount = "hermes-conduit.phone-sync-key.v1"
     private static let shortcutInboxKeyAccount = "hermes-conduit.shortcut-inbox-key.v1"
@@ -191,6 +201,33 @@ enum KeychainHelper {
         guard let data = load(account: customHeadersKey),
               let headers = try? JSONDecoder().decode([String: [CustomHeader]].self, from: data) else { return [:] }
         return headers
+    }
+
+    /// Client certificates (mTLS), keyed by secure server origin
+    /// (ClientCertificates.swift): each PKCS #12 file with its password.
+    /// Readable after first unlock like the extra headers, so background
+    /// reconnects pass a proxy that asks for one too.
+    /// Whether the certificates were written.
+    @discardableResult
+    static func saveClientCertificates(_ certificates: [String: StoredClientCertificate]) -> Bool {
+        guard !certificates.isEmpty else {
+            delete(account: clientCertificatesKey)
+            // A refused delete leaves the record: say so, as a refused write does.
+            return backend.status(for: scopedQuery(account: clientCertificatesKey)) == errSecItemNotFound
+        }
+        guard let data = try? JSONEncoder().encode(certificates) else { return false }
+        return save(data, account: clientCertificatesKey, accessibility: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly)
+    }
+
+    /// The saved certificates, an empty map when there are none, or nil when
+    /// the Keychain couldn't be read (or the record decoded): then the store
+    /// neither caches nor writes, so one edit never overwrites the others.
+    static func loadClientCertificates() -> [String: StoredClientCertificate]? {
+        if let data = load(account: clientCertificatesKey) {
+            return try? JSONDecoder().decode([String: StoredClientCertificate].self, from: data)
+        }
+        let scoped = backend.status(for: scopedQuery(account: clientCertificatesKey))
+        return scoped == errSecItemNotFound ? [:] : nil
     }
 
     /// The raw legacy global Cloudflare record (origin included), read only
@@ -553,5 +590,12 @@ enum KeychainHelper {
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrAccount as String: account
         ]
+    }
+}
+
+extension KeychainHelper.Backend {
+    /// Backends with no read errors of their own (the tests' in-memory ones).
+    func status(for query: [String: Any]) -> Int32 {
+        data(for: query) == nil ? errSecItemNotFound : errSecSuccess
     }
 }

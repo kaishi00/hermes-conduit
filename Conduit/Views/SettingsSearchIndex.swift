@@ -105,6 +105,7 @@ extension SettingsSearch {
         Card(page: .gateway, title: .key("Connection"), within: [], rows: [.key("Diagnostics & logs")]),
         Card(page: .gateway, title: .verbatim("Cloudflare Access"), within: [], rows: [.key("Use service token")]),
         Card(page: .gateway, title: .key("Extra headers"), within: [], rows: []),
+        Card(page: .gateway, title: .key("Client certificate"), within: [], rows: []),
         Card(page: .gateway, title: .verbatim("Hermes"), within: [], rows: []),
         Card(page: .conduitPlugin, title: .key("Conduit plugin"), within: [], rows: []),
         Card(page: .conduitPlugin, title: .key("Update notices", .notifications), within: [], rows: [.key("Ask to update for")]),
