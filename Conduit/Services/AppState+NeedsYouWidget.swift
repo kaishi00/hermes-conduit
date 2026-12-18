@@ -40,7 +40,8 @@ extension AppState {
         if (try? store?.clear()) == true { reloadNeedsYouWidget() }
     }
 
-    private func reloadNeedsYouWidget() {
+    func reloadNeedsYouWidget() {
+        if let needsYouWidgetReloadOverride { return needsYouWidgetReloadOverride() }
         guard needsYouWidgetStoreOverride == nil else { return }
         WidgetCenter.shared.reloadTimelines(ofKind: ConduitWidgetKind.needsYou)
     }

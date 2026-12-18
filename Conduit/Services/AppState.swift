@@ -1326,6 +1326,7 @@ final class AppState: ObservableObject {
     let needsYou = NeedsYouStore()
     var needsYouWidgetGeneration: UInt64 = 0
     var needsYouWidgetStoreOverride: NeedsYouWidgetStore?
+    var needsYouWidgetReloadOverride: (() -> Void)?
     @Published var needsYouWidgetRequest: NeedsYouWidgetRequest?
     /// The other combined dashboards' reads, coalesced apart from this one's.
     let otherCombinedReads = ReadCoalescer()

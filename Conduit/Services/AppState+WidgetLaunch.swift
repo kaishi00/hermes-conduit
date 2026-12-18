@@ -20,6 +20,9 @@ extension AppState {
         }
         if NeedsYouWidgetSnapshot.isOpenURL(url) {
             releaseLaunchDashboardChoice(for: "the Needs you widget")
+            // A wait on this dashboard won't switch dashboards to dismiss Settings.
+            // Clear the covering sheets before presenting the list above them.
+            revealChatForWidgetLaunch()
             needsYouWidgetRequest = NeedsYouWidgetRequest()
             return true
         }

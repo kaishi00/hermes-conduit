@@ -132,6 +132,36 @@ final class NeedsYouWidgetAppStateTests: XCTestCase {
         XCTAssertNil(store.read(at: now))
     }
 
+    func testSameDashboardWidgetTapClearsCoveringSheetsBeforeShowingWaits() throws {
+        let dashboard = SavedDashboard(id: UUID(), label: "Here", normalizedURL: "https://here.example")
+        let suite = "NeedsYouWidget.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let app = AppState(
+            defaults: defaults, loadSavedConnection: false,
+            dashboardRegistry: SavedDashboardRegistry(activeDashboardID: dashboard.id, dashboards: [dashboard]),
+            clearSessionPresentationCache: {}
+        )
+        app.showLogin = false
+        app.isConnected = true
+        app.isSettingsSheetPresented = true
+        app.showSidebar = true
+        app.showModelPicker = true
+        let dismissals = app.settingsDismissRequest
+
+        XCTAssertTrue(app.routeWidgetLaunchURL(try XCTUnwrap(URL(string: "conduit://widget/needs-you?approve=1"))))
+        XCTAssertEqual(app.settingsDismissRequest, dismissals)
+        XCTAssertTrue(app.showModelPicker)
+        XCTAssertNil(app.presentedNeedsYouWidgetRequest)
+
+        XCTAssertTrue(app.routeWidgetLaunchURL(NeedsYouWidgetSnapshot.openURL))
+        XCTAssertEqual(app.activeDashboardID, dashboard.id)
+        XCTAssertNotEqual(app.settingsDismissRequest, dismissals)
+        XCTAssertFalse(app.showSidebar)
+        XCTAssertFalse(app.showModelPicker)
+        XCTAssertNotNil(app.presentedNeedsYouWidgetRequest)
+    }
+
     func testOnlyInertCanonicalWidgetLinkRequestsSheet() {
         let suite = "NeedsYouWidget.\(UUID().uuidString)"
         let defaults = UserDefaults(suiteName: suite)!
