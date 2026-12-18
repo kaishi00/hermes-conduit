@@ -297,6 +297,25 @@ extension ComposerFullEditorTests {
         a.failingMethod = nil
         await store.connect(bridge: a, dashboardID: id, profile: "default")
         XCTAssertEqual(a.words, ["Alpha", "Offline"])
+
+        // A correction remembered while a merge that fails is on its way stays.
+        store.disconnect()
+        store.save(words: ["Alpha", "Offline", "Zed"], corrections: [])
+        a.failingMethod = "PUT"
+        let pair = DictationCorrection(heard: "milan", written: "Milim")
+        a.onRequest = { [unowned a] method in
+            guard method == "PUT" else { return }
+            a.onRequest = nil
+            store.learn(pair)
+        }
+        await store.connect(bridge: a, dashboardID: id, profile: "default")
+        XCTAssertTrue(store.isShared)
+        XCTAssertEqual(store.words, ["Alpha", "Offline", "Zed"])
+        XCTAssertTrue(store.corrections.contains(pair))
+        a.failingMethod = nil
+        await store.connect(bridge: a, dashboardID: id, profile: "default")
+        XCTAssertTrue(a.corrections.contains(pair))
+        XCTAssertEqual(a.words, ["Alpha", "Offline", "Zed"])
     }
 }
 
@@ -311,11 +330,14 @@ private final class FakeVocabularyHermes: VoiceConfigurationRequesting {
     /// Fails from this request on, counted from 1.
     var failFrom: Int?
     var requests: [String] = []
+    /// Runs as each request arrives, before it's answered.
+    var onRequest: (@MainActor (String) -> Void)?
 
     init(words: [String]) { self.words = words }
 
     func requestJSON(path: String, method: String, body: [String: Any]?) async throws -> [String: Any] {
         requests.append(method)
+        onRequest?(method)
         if failing || method == failingMethod || failFrom.map({ requests.count >= $0 }) == true {
             throw URLError(.notConnectedToInternet)
         }

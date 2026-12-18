@@ -404,7 +404,7 @@ final class DictationVocabularyStore: ObservableObject {
         // shared, an edit made here while that was on its way included.
         var rounds = 0
         var mergeFailed = false
-        merging: while true {
+        while true {
             let editsBefore = edits
             let host = kept
             for addition in additions(for: key) {
@@ -417,14 +417,15 @@ final class DictationVocabularyStore: ObservableObject {
                         body: DictationVocabulary.body(words: kept.words, corrections: kept.corrections))
                     guard current == generation else { return }
                     kept = DictationVocabulary.parse(saved) ?? kept
+                    mergeFailed = false
                 } catch {
                     // The Hermes' list is read, so it's shared, the merged list
                     // kept here as a change it hasn't taken yet: the next save
-                    // or connect sends it.
+                    // or connect sends it. An edit made while it was on its way
+                    // merges in below, like after a write that was taken.
                     guard current == generation else { return }
                     vocabularyLog.notice("Dictation words not merged: \(LogRedaction.describing(error), privacy: .public)")
                     mergeFailed = true
-                    break merging
                 }
             }
             if edits == editsBefore { break }
