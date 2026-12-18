@@ -8878,11 +8878,12 @@ transcription stream (listening, not speaking)
 **Rulings**
 - A dead Hermes speech stream is reported as a lost connection, not a timeout: "Lost the connection to Hermes speech." "Timed out" is only for a live stream that went quiet after some audio (2026-10-24, from #980's review, #1190). The speech-server speech stream can't tell yet (Open gaps); listening on a speech server says "Lost the connection to your speech server." when a send fails or the server closes early.
 - Before any audio, a Hermes stream that drops or goes quiet tries the one-shot fallback instead of failing.
+- A Hermes stream waits 20 s of quiet after finish before its first audio, then 60 s between audio once some has arrived: a slow speech backend (Kokoro on a CPU) paused 24 s between sentences and carried on, and a dead path doesn't wait on that window, the keepalive reports it as a lost connection. No setting: the longer window covers it (2026-12-18, issue 4815).
 
 **Open gaps**
 - The speech-server speech stream has no keepalive, so a dead path there shows as "Your speech server stopped speaking." after its idle timeout.
 
-**Checked:** 2026-11-02, #1664 (the iPhone fallback's voice is the iPhone voice entry's); 2026-10-24, at #1208, carried in #1229.
+**Checked:** 2026-12-18, #PRNUM (issue 4815: a Hermes stream waits 60 s between audio after its first; the speech-server stream keeps 20 s, as it has no keepalive and a longer window would hold a dead path that long, see Open gaps; Desktop not applicable, it speaks with one request); 2026-11-02, #1664 (the iPhone fallback's voice is the iPhone voice entry's); 2026-10-24, at #1208, carried in #1229.
 
 ## iPhone voice
 
