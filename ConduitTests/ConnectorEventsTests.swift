@@ -155,7 +155,7 @@ final class ConnectorEventsTests: XCTestCase {
     // own sample fields go, and only typed ones.
     func testASampleSendsItsPlatformsFieldsOnly() {
         var sample = ConnectorEventSample()
-        sample.sender = "alice@acme.com"
+        sample.sender = " alice@acme.com "
         sample.route = "linear"
         sample.headline = "  "
         sample.text = "Please sign."
