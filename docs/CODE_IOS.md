@@ -15,7 +15,7 @@ Code is an optional tab for the Hermes host's terminals, the same ones Conduit f
 
 - Switch app tabs and come back to reattach to the same shell from the last received byte. Tap **Reconnect** after a network failure. After a disconnection or shell exit, you can still scroll through the output while the same workspace remains selected. Input resumes only on a live connection.
 - **Detach** closes this tab and its local scrollback and leaves the shell running. Choose it from the list to attach again.
-- **End terminal** asks first, then stops that host shell and its running commands for every attached client and closes the tab. Typing stops while the request is out. If Hermes refuses, the tab stays and Code says so; it never retries on its own.
+- **End terminal** asks first, then stops that host shell and its running commands for every attached client and closes the tab. Typing stops while the request is out. If Hermes refuses, the tab stays and Code says so, or says so when you come back to Code if you'd left it meanwhile; it never retries on its own.
 
 The notifier must already report `terminals`, and the host must allow terminals. Hosted installs, Windows hosts and SSH profiles can refuse them. This client never changes those settings. It uses the selected dashboard’s existing sign-in, proxy headers, single-use ticket, origin checks and redirect policy. The server owns shell lifetime and scrollback. If the app restarts, select a still-running shell again. Starting or attaching to a shell requires an eligible chat and a connection.
 
