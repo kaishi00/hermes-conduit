@@ -1635,6 +1635,13 @@ final class AppState: ObservableObject {
         get { shownRuntime.botAvatarFetchInflight }
         set { shownRuntime.botAvatarFetchInflight = newValue }
     }
+    /// Each bot's picture revision as the plugin last gave it ("" for
+    /// none), part of a face's fetch id so a moved one is read again
+    /// (desktop issue 2086).
+    var botPictureRevisions: [String: String] {
+        get { shownRuntime.botPictureRevisions }
+        set { shownRuntime.botPictureRevisions = newValue }
+    }
     /// Each picture write this app makes takes the next serial, kept per
     /// profile, so a roster or asset read that started before the write
     /// never puts the older picture back.

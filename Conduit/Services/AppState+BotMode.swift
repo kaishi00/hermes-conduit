@@ -656,6 +656,8 @@ extension AppState {
             botRosterVerifiedForCurrentConnection = true
             botRosterRetry.succeeded()
             syncProfileAvatarsWithHermes(rosterWriteSerial: avatarWriteSerial)
+            // A picture changed on the host since the last read is read again.
+            Task { await self.recheckBotPictures() }
         } catch {
             guard botModeStateIsCurrent(epoch: epoch, dashboardID: dashboardID),
                   !Task.isCancelled else { return }
@@ -703,6 +705,39 @@ extension AppState {
         botAvatarsReloadedAt = now
         if let dashboardID = activeDashboardID { botPicturesPulledAt[dashboardID] = now }
         await refreshBotRoster()
+    }
+
+    /// Whether this dashboard's plugin gives the bots' picture revisions.
+    var servesBotPictureRevisions: Bool { notifierPlugin.reports(BotPictureRevisions.capability) }
+
+    /// Asks the plugin for the bots' picture revisions and reads again each
+    /// picture whose file moved on the host (desktop issue 2086). Hermes'
+    /// roster carries no revision and broadcasts nothing when a picture's
+    /// file changes. A picture that came or went reads the roster again,
+    /// for its `has_avatar`.
+    func recheckBotPictures() async {
+        guard servesBotPictureRevisions, isConnected, let bridge = dashboardTicketBridge,
+              let path = BotPictureRevisions.route(names: botRoster.map(\.name)) else { return }
+        let epoch = botRosterEpoch
+        let dashboardID = activeDashboardID
+        guard let response = try? await bridge.requestJSON(path: path, timeoutMilliseconds: 10_000),
+              botModeStateIsCurrent(epoch: epoch, dashboardID: dashboardID) else { return }
+        let moves = BotPictureRevisions.moves(seen: botPictureRevisions, answer: response)
+        // Before the revisions publish: the faces' fetch ids change with
+        // them, and each moved one must find its picture unread.
+        for name in moves.moved {
+            botAvatarFetchedGeneration[name] = nil
+            if let dashboardID { botPictureFetchedAt[Self.botPictureKey(name, dashboardID: dashboardID)] = nil }
+        }
+        // Published, and the same on most rounds: an equal write redraws.
+        if botPictureRevisions != moves.revisions { botPictureRevisions = moves.revisions }
+        if moves.cameOrWent { await refreshBotRoster() }
+    }
+
+    /// A face's part of its fetch id: its picture's revision, so one
+    /// changed on the host is fetched again.
+    func botPictureRevision(_ name: String) -> String {
+        botPictureRevisions[name] ?? ""
     }
 
     /// How old the pictures may be before opening the Profiles sheet reads
@@ -2139,6 +2174,7 @@ extension AppState {
         botAvatarImages = [:]
         botAvatarFetchedGeneration.removeAll()
         botAvatarFetchInflight.removeAll()
+        botPictureRevisions = [:]
         botRosterSupportsProtocol = false
         botRosterRefreshToken = nil
         // The in-flight refresh, if any, still completes but its epoch guard

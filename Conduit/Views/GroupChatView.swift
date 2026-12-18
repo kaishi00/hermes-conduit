@@ -1756,7 +1756,7 @@ private func groupMemberAvatarFace(
     let bot: BotProfile? = member == nil && look != nil ? nil : reading { appState.groupMemberBot(member, name: name) }
     return groupMemberAvatarFace(
         appState: appState, bot: bot, image: bot.flatMap { bot in reading { appState.botAvatarImage(for: bot) } },
-        fetchID: bot.map { "\($0.name)|\($0.hasAvatar)|\(reading { appState.botAvatarGeneration })|\(reading { appState.isConnected })" } ?? "",
+        fetchID: bot.map { bot in "\(bot.name)|\(bot.hasAvatar)|\(reading { appState.botAvatarGeneration })|\(reading { appState.botPictureRevision(bot.name) })|\(reading { appState.isConnected })" } ?? "",
         name: name, size: size, look: look ?? roomLooks.member(member),
         isPerson: member == nil && look != nil, readsOpenRoom: readsOpenRoom,
         tileDashboardID: tileDashboardID
