@@ -65,21 +65,32 @@ extension AppState {
     private func inboxWidgetOthersHeldWhileAway(
         _ kept: InboxWidgetAccess?, listed: [InboxWidgetOtherDashboard]
     ) -> [InboxWidgetOtherDashboard] {
-        (kept?.others ?? []).compactMap { held in
-            guard !listed.contains(where: { $0.dashboardID == held.dashboardID }),
-                  held.dashboardID != activeDashboardID,
-                  keptDashboardRuntimes[held.dashboardID] == nil,
-                  isInCombinedGroup(held.dashboardID),
-                  isInCombinedGroup(activeDashboardID) else { return nil }
-            let twins = combinedHermesTwins(of: held.dashboardID)
-            var covered = Set(listed.filter { twins.contains($0.dashboardID) }.flatMap { $0.sources.map(\.profile) })
-            if let active = activeDashboardID, twins.contains(active) {
-                covered.formUnion(inboxWidgetSources.map(\.profile))
-            }
-            let sources = held.sources.filter { !covered.contains($0.profile) }
-            guard !sources.isEmpty else { return nil }
-            return InboxWidgetOtherDashboard(dashboardID: held.dashboardID, sources: sources, pass: held.pass)
+        var taken: [InboxWidgetOtherDashboard] = []
+        for held in kept?.others ?? [] {
+            if let pass = inboxWidgetHeldPass(held, listed: listed + taken) { taken.append(pass) }
         }
+        return taken
+    }
+
+    /// One held pass as the widget keeps it: nil when it goes, else with
+    /// the profiles no connected copy of the same Hermes, nor an earlier
+    /// held one, reads (DeepSeek on #4844).
+    private func inboxWidgetHeldPass(
+        _ held: InboxWidgetOtherDashboard, listed: [InboxWidgetOtherDashboard]
+    ) -> InboxWidgetOtherDashboard? {
+        guard !listed.contains(where: { $0.dashboardID == held.dashboardID }),
+              held.dashboardID != activeDashboardID,
+              keptDashboardRuntimes[held.dashboardID] == nil,
+              isInCombinedGroup(held.dashboardID),
+              isInCombinedGroup(activeDashboardID) else { return nil }
+        let twins = combinedHermesTwins(of: held.dashboardID)
+        var covered = Set(listed.filter { twins.contains($0.dashboardID) }.flatMap { $0.sources.map(\.profile) })
+        if let active = activeDashboardID, twins.contains(active) {
+            covered.formUnion(inboxWidgetSources.map(\.profile))
+        }
+        let sources = held.sources.filter { store in !covered.contains { Self.profilesMatch($0, store.profile) } }
+        guard !sources.isEmpty else { return nil }
+        return InboxWidgetOtherDashboard(dashboardID: held.dashboardID, sources: sources, pass: held.pass)
     }
 
     /// Keeps what the widget reads with current: the dashboard in use, its
