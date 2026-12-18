@@ -517,8 +517,11 @@ struct ConnectorEventRuleEditor: View {
         let outcome = try? await preview(asked.rule, typed)
         isTesting = false
         tested = (asked, outcome)
-        // The answer appears beside the button: say it, so VoiceOver needn't look for it.
-        UIAccessibility.post(notification: .announcement, argument: Self.previewWords(outcome))
+        // The answer appears beside the button: say it, so VoiceOver needn't look for it,
+        // unless the rule was edited meanwhile and the page hides it.
+        if asked == previewAsked {
+            UIAccessibility.post(notification: .announcement, argument: Self.previewWords(outcome))
+        }
     }
 
     private func commit() async {
