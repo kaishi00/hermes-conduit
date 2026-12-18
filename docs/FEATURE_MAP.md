@@ -9449,7 +9449,7 @@ with their yes (issue 4858).
 - A live call's spoken answer can still say a word its way; only what it writes down is corrected.
 - What Hermes' gateways (Telegram, Discord) transcribe gets the hints, not the corrections.
 
-**Checked:** 2026-12-18, at #PRNUM.
+**Checked:** 2026-12-18, at #4867.
 
 ## Voice message: hold, slide to lock, pause
 
