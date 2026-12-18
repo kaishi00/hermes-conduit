@@ -445,7 +445,8 @@ extension AppState {
         kept.runtime.notifierPlugin.runtime = NotifierPluginStatus.runtime(from: response)
         if let report = KeptPluginReport(bridge: ObjectIdentifier(kept.bridge), response: response) {
             combinedDashboardPluginCapabilities[id] = report
-            noteDashboardHermesName(id, NotifierPluginStatus.hermesName(from: response))
+            noteDashboardHermesName(id, NotifierPluginStatus.hermesName(from: response),
+                                    hermesID: NotifierPluginStatus.hermesID(from: response))
         }
         // The far chat is drawn from this runtime, and the Artifacts page
         // reads every contributing dashboard's plugin too (its Videos and

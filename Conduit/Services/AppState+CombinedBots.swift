@@ -311,6 +311,19 @@ extension AppState {
             let waits = (needsYou.otherDashboards[dashboard.id] ?? []).map { "wait\u{1F}\($0.hostKey)" }
             evidence[dashboard.id] = chats.union(waits)
         }
+        return Self.addingHermesIDs(evidence, registry: savedDashboardRegistry.dashboards)
+    }
+
+    /// Each dashboard whose plugin names its Hermes install (plugin 0.295+)
+    /// gives that id as evidence too: two with one id are one Hermes from
+    /// the start, whatever their lists share (issues 2741, 2761). Only
+    /// dashboards that already have evidence, so the group's own.
+    nonisolated static func addingHermesIDs(_ evidence: [UUID?: Set<String>], registry: [SavedDashboard]) -> [UUID?: Set<String>] {
+        var evidence = evidence
+        for dashboard in registry {
+            guard let hermes = dashboard.hermesID, evidence.keys.contains(dashboard.id) else { continue }
+            evidence[dashboard.id, default: []].insert("hermes\u{1F}\(hermes)")
+        }
         return evidence
     }
 
@@ -647,7 +660,8 @@ extension AppState {
         // With its version, which a kept runtime taking this report reads
         // its version-gated features by (issue 3209).
         combinedDashboardPluginCapabilities[id] = report
-        noteDashboardHermesName(id, NotifierPluginStatus.hermesName(from: response))
+        noteDashboardHermesName(id, NotifierPluginStatus.hermesName(from: response),
+                                hermesID: NotifierPluginStatus.hermesID(from: response))
         return report.capabilities
     }
 

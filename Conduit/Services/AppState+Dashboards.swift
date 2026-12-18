@@ -1488,12 +1488,15 @@ extension AppState {
     /// the person hasn't named, at an address that names nothing (an IP
     /// address or localhost), takes it as its name, so its badge isn't the
     /// address's first digit.
-    func noteDashboardHermesName(_ id: UUID?, _ name: String?) {
+    /// Also its install's id (`hermesID`), from the same answer: none from
+    /// an older plugin clears one an address held before.
+    func noteDashboardHermesName(_ id: UUID?, _ name: String?, hermesID: String?) {
         guard let id, let index = savedDashboardRegistry.dashboards.firstIndex(where: { $0.id == id }) else { return }
         let reported = name.map { String($0.trimmingCharacters(in: .whitespacesAndNewlines).prefix(SavedDashboardLabel.maxLength)) }
         let hermesName = reported?.isEmpty == false ? reported : nil
         var registry = savedDashboardRegistry
         registry.dashboards[index].hermesName = hermesName
+        registry.dashboards[index].hermesID = hermesID
         let dashboard = registry.dashboards[index]
         if !dashboard.isNamed, SavedDashboardLabel.addressNamesNothing(dashboard.normalizedURL) {
             let others = registry.dashboards.filter { $0.id != id }.map(\.label)

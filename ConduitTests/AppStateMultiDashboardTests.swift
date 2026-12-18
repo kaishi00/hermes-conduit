@@ -299,14 +299,14 @@ final class AppStateMultiDashboardTests: XCTestCase {
         let lan = dashboard("192.168.1.5", "http://192.168.1.5:9119")
         let web = dashboard("Furina", "https://furina.milim.dev")
         let appState = makeAppState(registry: SavedDashboardRegistry(activeDashboardID: lan.id, dashboards: [lan, web]))
-        appState.noteDashboardHermesName(lan.id, "Studio")
-        appState.noteDashboardHermesName(web.id, "Raiden")
+        appState.noteDashboardHermesName(lan.id, "Studio", hermesID: nil)
+        appState.noteDashboardHermesName(web.id, "Raiden", hermesID: nil)
         XCTAssertEqual(appState.savedDashboardRegistry.dashboard(with: lan.id)?.label, "Studio")
         XCTAssertEqual(appState.savedDashboardRegistry.dashboard(with: web.id)?.label, "Furina", "a DNS name keeps its own")
         XCTAssertEqual(SavedDashboardRegistryStore.load()?.dashboard(with: lan.id)?.label, "Studio", "saved")
 
         appState.renameDashboard(lan.id, to: "  Lab box  ")
-        appState.noteDashboardHermesName(lan.id, "Cortana")
+        appState.noteDashboardHermesName(lan.id, "Cortana", hermesID: nil)
         XCTAssertEqual(appState.savedDashboardRegistry.dashboard(with: lan.id)?.label, "Lab box", "a name the person gave stays")
         appState.renameDashboard(web.id, to: "Lab box")
         XCTAssertEqual(appState.savedDashboardRegistry.dashboard(with: web.id)?.label, "Lab box", "the person may reuse a name")
@@ -992,7 +992,7 @@ final class AppStateMultiDashboardTests: XCTestCase {
     func testRespellingADashboardsOwnAddressMovesItThere() {
         let mac = dashboard("Mac", "https://mac.lan")
         let appState = makeAppState(registry: SavedDashboardRegistry(activeDashboardID: mac.id, dashboards: [mac]))
-        appState.noteDashboardHermesName(mac.id, "Studio")
+        appState.noteDashboardHermesName(mac.id, "Studio", hermesID: nil)
         KeychainHelper.saveCredentials(
             DashboardCredentials(baseURL: "https://Mac.lan", username: "hermes", password: "s3cret", requiresFaceID: false),
             dashboardID: mac.id
@@ -1670,6 +1670,33 @@ final class AppStateMultiDashboardTests: XCTestCase {
         appState.selectDashboardTarget(vps.id)
 
         XCTAssertEqual(SavedDashboardRegistryStore.load()?.activeDashboardID, vps.id)
+    }
+
+    /// One Hermes saved at two addresses is one from the start when its
+    /// plugin names the install (plugin 0.295+), with no chat both lists
+    /// share (issues 2741, 2761); two installs stay two; an id from an
+    /// older plugin's answer, or a malformed one, counts for nothing.
+    func testOneHermesIDMakesTwoAddressesOneHermesFromTheStart() {
+        let lan = UUID(), web = UUID(), other = UUID(), outside = UUID()
+        func saved(_ id: UUID, _ hermes: String?) -> SavedDashboard {
+            var dashboard = SavedDashboard(id: id, label: "x", normalizedURL: "https://\(id.uuidString).example")
+            dashboard.hermesID = hermes
+            return dashboard
+        }
+        let one = String(repeating: "a", count: 32), two = String(repeating: "b", count: 32)
+        let evidence = AppState.addingHermesIDs(
+            [lan: [], web: [], other: ["chat-9"]],
+            registry: [saved(lan, one), saved(web, one), saved(other, two), saved(outside, one)]
+        )
+        XCTAssertNil(evidence[outside], "a dashboard outside the group gives none")
+        let groups = AppState.oneHermesGroups(evidence)
+        XCTAssertNotNil(groups[lan])
+        XCTAssertEqual(groups[lan], groups[web])
+        XCTAssertNotEqual(groups[lan], groups[other])
+        XCTAssertEqual(NotifierPluginStatus.hermesID(from: ["ok": true, "hermes_id": one]), one)
+        XCTAssertNil(NotifierPluginStatus.hermesID(from: ["ok": true]))
+        XCTAssertNil(NotifierPluginStatus.hermesID(from: ["ok": true, "hermes_id": "not-an-id"]))
+        XCTAssertNil(NotifierPluginStatus.hermesID(from: ["ok": false, "hermes_id": one]))
     }
 }
 

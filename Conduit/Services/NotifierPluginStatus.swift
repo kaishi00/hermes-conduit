@@ -373,6 +373,14 @@ struct NotifierPluginStatus: Equatable {
         return name
     }
 
+    /// The Hermes install's id (plugin 0.295+), as the plugin hashes it:
+    /// nil from an older plugin, or anything else.
+    static func hermesID(from response: [String: Any]) -> String? {
+        guard response["ok"] as? Bool == true, let id = response["hermes_id"] as? String,
+              id.range(of: "^[0-9a-f]{32}$", options: .regularExpression) != nil else { return nil }
+        return id
+    }
+
     static func runtime(from response: [String: Any]) -> Runtime? {
         guard response["ok"] as? Bool == true, response.keys.contains("loaded_version") else { return nil }
         return Runtime(
