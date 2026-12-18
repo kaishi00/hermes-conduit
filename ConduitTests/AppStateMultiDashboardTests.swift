@@ -1117,6 +1117,26 @@ final class AppStateMultiDashboardTests: XCTestCase {
         XCTAssertEqual(saved?.baseURL, "https://Studio.lan")
     }
 
+    /// The same move, with the Keychain refusing the respelled password:
+    /// the move waits, still staged, with the password and its sign-in.
+    func testARespelledMoveWhosePasswordWontMoveWaits() {
+        let mac = dashboard("Mac", "https://mac.lan")
+        let appState = makeAppState(registry: SavedDashboardRegistry(activeDashboardID: mac.id, dashboards: [mac]))
+        appState.stageDashboardMove(mac.id, toNormalizedURL: "https://studio.lan")
+        let password = DashboardCredentials(baseURL: "https://studio.lan", username: "hermes", password: "s3cret", requiresFaceID: false)
+        KeychainHelper.saveCredentials(password, dashboardID: mac.id)
+        appState.stageDashboardMove(mac.id, toNormalizedURL: "https://Studio.lan")
+        backend.failingAccounts = [KeychainHelper.scopedAccount("hermes-conduit.credentials.v1", dashboardID: mac.id)]
+        defer { backend.failingAccounts = [] }
+
+        appState.settlePendingDashboardMove(mac.id)
+
+        let waiting = appState.savedDashboardRegistry.dashboard(with: mac.id)
+        XCTAssertEqual(waiting?.normalizedURL, "https://mac.lan")
+        XCTAssertEqual(waiting?.pendingURL, "https://Studio.lan", "still staged")
+        XCTAssertEqual(KeychainHelper.loadCredentials(dashboardID: mac.id), password, "the password stays")
+    }
+
     /// Issue 4851: moves staged onto an address another dashboard took are
     /// called off however they spell it, with the passwords saved for them.
     func testMovesOntoATakenAddressAreCalledOffHoweverTheySpellIt() {
