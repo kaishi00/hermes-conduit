@@ -274,6 +274,8 @@ final class LoginFlowModel {
     var extraHeadersRequest: LoginExtraHeadersRequest?
     var extraHeadersRevision = 0
     var showsScanner = false
+    /// The Hermes Cloud agent list, from the address step.
+    var showsHermesCloud = false
     /// Diagnostics & logs, from the sign-in screen's footer.
     var showsDiagnostics = false
     /// A scanned sign-in code, asked about in its own sheet.
@@ -291,6 +293,9 @@ final class LoginFlowModel {
     /// Where the running action's failures belong, also for the ones AppState
     /// hands over after the session starts.
     @ObservationIgnored private var runningPlace: LoginFailurePlace?
+    /// The Hermes Cloud agent picked in its sheet, connected once the sheet
+    /// has closed.
+    @ObservationIgnored private var pickedCloudAddress: String?
     /// What the scanner read, handled once its sheet has closed.
     @ObservationIgnored private var scanResult: DashboardConnectLink.Scan?
     /// The flow signs in from a sign-in code: its retry signs in again
@@ -778,6 +783,22 @@ final class LoginFlowModel {
 
     /// Handles the scan once the scanner has closed: a sign-in code opens
     /// its own sheet, which can't show over the scanner's.
+    /// A Hermes Cloud agent was picked: its address is connected once the
+    /// sheet has closed, where the dashboard's sign-in (the portal's grant
+    /// for that agent, NativeOAuthSignInSheet) can present.
+    func pickedHermesCloudAgent(at url: String) {
+        pickedCloudAddress = url
+        showsHermesCloud = false
+    }
+
+    func hermesCloudDismissed() {
+        guard let url = pickedCloudAddress else { return }
+        pickedCloudAddress = nil
+        address = url
+        clearFailure()
+        Task { await continueFromAddress() }
+    }
+
     func scannerDismissed() {
         guard let result = scanResult else { return }
         scanResult = nil
