@@ -15,18 +15,57 @@ struct InboxWidgetSource: Codable, Equatable {
 /// otherwise, so the widget reads the unread reports itself without Conduit
 /// running.
 struct InboxWidgetAccess: Codable, Equatable {
-    /// The most stores one read asks, the profile in use first.
+    /// The most stores one read asks, the profile in use first, the other
+    /// combined dashboards' after the one in use's.
     static let maximumSources = 8
 
     let dashboardID: UUID
     let sources: [InboxWidgetSource]
     let pass: LocationHostPass
+    /// The other combined dashboards whose feeds the Inbox lists beside the
+    /// one in use's, each with a pass of its own; nil in an item saved
+    /// before they were read, or with none.
+    private let farDashboards: [InboxWidgetOtherDashboard]?
 
-    init(dashboardID: UUID, sources: [InboxWidgetSource], pass: LocationHostPass) {
+    var others: [InboxWidgetOtherDashboard] { farDashboards ?? [] }
+
+    init(dashboardID: UUID, sources: [InboxWidgetSource], pass: LocationHostPass,
+         others: [InboxWidgetOtherDashboard] = []) {
         self.dashboardID = dashboardID
         self.sources = Array(sources.prefix(Self.maximumSources))
         self.pass = pass
+        var room = Self.maximumSources - self.sources.count
+        var kept: [InboxWidgetOtherDashboard] = []
+        for other in others where room > 0 && other.dashboardID != dashboardID && !other.sources.isEmpty {
+            let sources = Array(other.sources.prefix(room))
+            room -= sources.count
+            kept.append(InboxWidgetOtherDashboard(dashboardID: other.dashboardID, sources: sources, pass: other.pass))
+        }
+        farDashboards = kept.isEmpty ? nil : kept
     }
+
+    /// Each other dashboard's stores, as `dashboard|profile`, whatever
+    /// their names or order.
+    var otherStores: Set<String> {
+        Set(others.flatMap { other in other.sources.map { "\(other.dashboardID.uuidString)|\($0.profile)" } })
+    }
+}
+
+/// Another combined dashboard the Inbox widget reads: its stores the Inbox
+/// lists (each named with that dashboard) and a host pass for it.
+struct InboxWidgetOtherDashboard: Codable, Equatable {
+    let dashboardID: UUID
+    let sources: [InboxWidgetSource]
+    let pass: LocationHostPass
+}
+
+/// What one read got from another combined dashboard, kept so a later read
+/// that can't reach it keeps its count as well as its rows.
+struct InboxWidgetOtherRead: Codable, Equatable {
+    let dashboardID: UUID
+    let profiles: [String]
+    let unread: Int
+    let more: Bool
 }
 
 enum InboxWidgetKeychain {
@@ -51,10 +90,12 @@ struct InboxWidgetReport: Codable, Equatable, Identifiable {
     let profile: String
     /// The store's name in the Inbox: nil for the profile in use.
     let source: String?
+    /// Another combined dashboard's report; nil for the one in use's.
+    var dashboardID: UUID? = nil
 
     /// A report row from the plugin's `GET /feeds/reports`; nil for one
     /// whose ids aren't a feed's and a report's (FeedsClient's patterns).
-    init?(_ row: [String: Any], source: InboxWidgetSource) {
+    init?(_ row: [String: Any], source: InboxWidgetSource, dashboardID: UUID? = nil) {
         guard let id = row["id"] as? String, InboxWidgetFeed.isReportID(id),
               let feed = row["feed"] as? String, InboxWidgetFeed.isFeedID(feed),
               let at = (row["at"] as? NSNumber)?.doubleValue else { return nil }
@@ -66,10 +107,11 @@ struct InboxWidgetReport: Codable, Equatable, Identifiable {
         self.at = Date(timeIntervalSince1970: at)
         profile = source.profile
         self.source = source.label
+        self.dashboardID = dashboardID
     }
 
     init(id: String, feedID: String, feedName: String, title: String, critical: Bool, at: Date,
-         profile: String, source: String?) {
+         profile: String, source: String?, dashboardID: UUID? = nil) {
         self.id = id
         self.feedID = feedID
         self.feedName = feedName
@@ -78,7 +120,11 @@ struct InboxWidgetReport: Codable, Equatable, Identifiable {
         self.at = at
         self.profile = profile
         self.source = source
+        self.dashboardID = dashboardID
     }
+
+    /// Its store, across the dashboards read.
+    var storeKey: String { dashboardID.map { "\($0.uuidString)|\(profile)" } ?? profile }
 }
 
 /// What the Inbox widget shows: the newest unread reports of the feeds that
@@ -102,9 +148,13 @@ struct InboxWidgetSnapshot: Codable, Equatable {
     let readAt: Date
     /// The pass stopped working: Conduit must be opened to sign in again.
     let needsConduit: Bool
+    /// What each other combined dashboard gave (its rows are in `reports`,
+    /// its count in `unread`); nil when none was read.
+    var others: [InboxWidgetOtherRead]? = nil
 
     init(dashboardID: UUID, sources: [InboxWidgetSource], appLanguage: String, reports: [InboxWidgetReport],
-         unread: Int, more: Bool, readAt: Date, needsConduit: Bool = false) {
+         unread: Int, more: Bool, readAt: Date, needsConduit: Bool = false,
+         others: [InboxWidgetOtherRead]? = nil) {
         schemaVersion = Self.currentSchemaVersion
         self.dashboardID = dashboardID
         self.sources = sources
@@ -114,6 +164,7 @@ struct InboxWidgetSnapshot: Codable, Equatable {
         self.more = more
         self.readAt = readAt
         self.needsConduit = needsConduit
+        self.others = others
     }
 
     /// Read from the stores the access names, on its dashboard: after a
@@ -126,22 +177,37 @@ struct InboxWidgetSnapshot: Codable, Equatable {
 
     /// This read under the access's store names: a renamed store's reports
     /// show its new name.
+    /// Another combined dashboard's rows and count go once the access no
+    /// longer reads the same stores there.
     func relabeled(_ access: InboxWidgetAccess) -> InboxWidgetSnapshot {
-        guard sources != access.sources else { return self }
-        let labels = Dictionary(access.sources.map { ($0.profile, $0.label) }, uniquingKeysWith: { first, _ in first })
-        let reports = reports.map {
+        let kept = (others ?? []).filter { read in
+            access.others.first { $0.dashboardID == read.dashboardID }
+                .map { Set($0.sources.map(\.profile)) == Set(read.profiles) } ?? false
+        }
+        let keptIDs = Set(kept.map(\.dashboardID))
+        var labels = Dictionary(access.sources.map { ($0.profile, $0.label) }, uniquingKeysWith: { first, _ in first })
+        for other in access.others {
+            for source in other.sources { labels["\(other.dashboardID.uuidString)|\(source.profile)"] = source.label }
+        }
+        let reports = reports.filter { $0.dashboardID.map(keptIDs.contains) ?? true }.map {
             InboxWidgetReport(id: $0.id, feedID: $0.feedID, feedName: $0.feedName, title: $0.title,
                               critical: $0.critical, at: $0.at, profile: $0.profile,
-                              source: labels[$0.profile] ?? $0.source)
+                              source: labels[$0.storeKey] ?? $0.source, dashboardID: $0.dashboardID)
         }
+        let gone = (others ?? []).filter { !keptIDs.contains($0.dashboardID) }
+        let unread = gone.reduce(unread) { $0 - $1.unread }
         return InboxWidgetSnapshot(dashboardID: dashboardID, sources: access.sources, appLanguage: appLanguage,
-                                   reports: reports, unread: unread, more: more, readAt: readAt,
-                                   needsConduit: needsConduit)
+                                   reports: reports, unread: max(0, unread),
+                                   more: gone.isEmpty ? more : (ownMore || kept.contains { $0.more }),
+                                   readAt: readAt, needsConduit: needsConduit, others: kept.isEmpty ? nil : kept)
     }
+
+    /// Whether the one in use's stores had more than they counted.
+    private var ownMore: Bool { more && !(others ?? []).contains { $0.more } }
 
     func with(needsConduit: Bool) -> InboxWidgetSnapshot {
         InboxWidgetSnapshot(dashboardID: dashboardID, sources: sources, appLanguage: appLanguage, reports: reports,
-                            unread: unread, more: more, readAt: readAt, needsConduit: needsConduit)
+                            unread: unread, more: more, readAt: readAt, needsConduit: needsConduit, others: others)
     }
 }
 
@@ -175,18 +241,65 @@ enum InboxWidgetFeed {
     struct MalformedPage: Error {}
 
     /// One store's answer: its reports and whether it had more than it sent.
-    static func page(from answer: [String: Any], source: InboxWidgetSource) throws -> (reports: [InboxWidgetReport], more: Bool) {
+    static func page(from answer: [String: Any], source: InboxWidgetSource,
+                     dashboardID: UUID? = nil) throws -> (reports: [InboxWidgetReport], more: Bool) {
         guard let rows = answer["reports"] as? [[String: Any]] else { throw MalformedPage() }
         let more = answer["next"] is String
-        return (rows.compactMap { InboxWidgetReport($0, source: source) }, more)
+        return (rows.compactMap { InboxWidgetReport($0, source: source, dashboardID: dashboardID) }, more)
+    }
+
+    /// Newest first, a report's id breaking a tie, as the plugin orders them.
+    static func newestFirst(_ one: InboxWidgetReport, _ two: InboxWidgetReport) -> Bool {
+        one.at != two.at ? one.at > two.at : (one.id != two.id ? one.id > two.id : one.storeKey < two.storeKey)
+    }
+
+    /// One dashboard's stores, read with its pass: a profile gone since
+    /// Conduit saved the list (404, not the first) has no reports.
+    static func pages(_ sources: [InboxWidgetSource], pass: LocationHostPass, dashboardID: UUID?,
+                      request: (LocationHostPass, String) async throws -> [String: Any]) async throws
+        -> [(reports: [InboxWidgetReport], more: Bool)] {
+        var pages: [(reports: [InboxWidgetReport], more: Bool)] = []
+        for source in sources {
+            do {
+                pages.append(try page(from: try await request(pass, path(profile: source.profile)),
+                                      source: source, dashboardID: dashboardID))
+            } catch LocationHostError.http(status: 404, detail: _) where source != sources.first {
+                continue
+            }
+        }
+        return pages
+    }
+
+    /// The other combined dashboards' unread reports, each read with its
+    /// own pass. One that can't be read now (unreachable, signed out, a
+    /// store failing) keeps what the last read got from it, rows and count,
+    /// rather than a smaller count that would read as reports taken care
+    /// of; it never fails the one in use's read.
+    static func readOthers(_ access: InboxWidgetAccess, previous: InboxWidgetSnapshot?,
+                           request: (LocationHostPass, String) async throws -> [String: Any]) async
+        -> (reports: [InboxWidgetReport], reads: [InboxWidgetOtherRead]) {
+        var reports: [InboxWidgetReport] = []
+        var reads: [InboxWidgetOtherRead] = []
+        for other in access.others {
+            do {
+                let all = merged(try await pages(other.sources, pass: other.pass, dashboardID: other.dashboardID,
+                                                 request: request))
+                reports += all.reports
+                reads.append(InboxWidgetOtherRead(dashboardID: other.dashboardID, profiles: other.sources.map(\.profile),
+                                                  unread: all.unread, more: all.more))
+            } catch {
+                guard let kept = previous?.others?.first(where: { $0.dashboardID == other.dashboardID }) else { continue }
+                reports += previous?.reports.filter { $0.dashboardID == other.dashboardID } ?? []
+                reads.append(kept)
+            }
+        }
+        return (reports, reads)
     }
 
     /// The stores' pages as one: newest first (a report's id breaking a
     /// tie, as the plugin orders them), their counts summed.
     static func merged(_ pages: [(reports: [InboxWidgetReport], more: Bool)]) -> (reports: [InboxWidgetReport], unread: Int, more: Bool) {
-        let all = pages.flatMap(\.reports).sorted {
-            $0.at != $1.at ? $0.at > $1.at : ($0.id != $1.id ? $0.id > $1.id : $0.profile < $1.profile)
-        }
+        let all = pages.flatMap(\.reports).sorted(by: newestFirst)
         return (all, all.count, pages.contains { $0.more })
     }
 
@@ -207,16 +320,9 @@ enum InboxWidgetFeed {
             return nil
         }
         let previous = store?.read().flatMap { $0.showing(access) ? $0.relabeled(access) : nil }
-        var pages: [(reports: [InboxWidgetReport], more: Bool)] = []
+        let pages: [(reports: [InboxWidgetReport], more: Bool)]
         do {
-            for source in access.sources {
-                do {
-                    pages.append(try page(from: try await request(access.pass, path(profile: source.profile)), source: source))
-                } catch LocationHostError.http(status: 404, detail: _) where source != access.sources.first {
-                    // A profile gone since Conduit saved the list has no reports.
-                    continue
-                }
-            }
+            pages = try await self.pages(access.sources, pass: access.pass, dashboardID: nil, request: request)
         } catch LocationHostError.signInRequired {
             guard let current = currentAccess(), stillShows(access, current) else { return nil }
             if current.pass.headers != access.pass.headers {
@@ -234,11 +340,18 @@ enum InboxWidgetFeed {
         // Conduit took the pass away, moved to another dashboard or changed
         // the stores meanwhile: this answer is no longer the widget's to show.
         // A store renamed meanwhile shows its new name.
+        let far = await readOthers(access, previous: previous, request: request)
         guard let current = currentAccess(), stillShows(access, current) else { return nil }
         let all = merged(pages)
+        let reports = (all.reports + far.reports).sorted(by: newestFirst)
+        let unread = far.reads.reduce(all.unread) { total, read in
+            let (sum, overflow) = total.addingReportingOverflow(read.unread)
+            return overflow ? Int.max : sum
+        }
         let snapshot = InboxWidgetSnapshot(dashboardID: access.dashboardID, sources: access.sources,
-                                           appLanguage: language, reports: all.reports, unread: all.unread,
-                                           more: all.more, readAt: Date()).relabeled(current)
+                                           appLanguage: language, reports: reports, unread: unread,
+                                           more: all.more || far.reads.contains { $0.more }, readAt: Date(),
+                                           others: far.reads.isEmpty ? nil : far.reads).relabeled(current)
         try? store?.write(snapshot)
         return snapshot
     }
@@ -253,6 +366,7 @@ enum InboxWidgetFeed {
         guard let current else { return false }
         return current.dashboardID == access.dashboardID && sameStores(current.sources, access.sources)
             && current.sources.first?.profile == access.sources.first?.profile
+            && current.otherStores == access.otherStores
     }
 
     /// The same stores, whatever their names or order: a store is its profile.

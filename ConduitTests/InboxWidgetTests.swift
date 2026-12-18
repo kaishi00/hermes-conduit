@@ -49,6 +49,63 @@ final class InboxWidgetTests: XCTestCase {
         XCTAssertEqual(store.read(), snapshot)
     }
 
+    /// The other combined dashboards' feeds read beside the one in use's,
+    /// each with its own pass, their rows named and tapped open there; one
+    /// that can't be read keeps its last rows and count without failing the
+    /// read; one Conduit leaves out takes its rows and count with it.
+    func testTheOtherCombinedDashboardsFeedsReadBesideTheOneInUse() async {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store = InboxWidgetStore(directory: directory)
+        let far = UUID()
+        let farPass = LocationHostPass(dashboardID: far, baseURL: "https://far.example",
+                                       headers: ["Authorization": "Bearer far"], expiresAt: nil, savedAt: Date())
+        let mine = access([InboxWidgetSource(profile: "default", label: nil)])
+        let kept = InboxWidgetAccess(dashboardID: dashboard, sources: mine.sources, pass: mine.pass, others: [
+            InboxWidgetOtherDashboard(dashboardID: far, sources: [InboxWidgetSource(profile: "default", label: "Lab")],
+                                      pass: farPass),
+        ])
+        func read(farFails: Bool, current: InboxWidgetAccess) async -> InboxWidgetSnapshot? {
+            await InboxWidgetFeed.read(access: kept, store: store, language: "de", currentAccess: { current }) { pass, _ in
+                if pass == farPass {
+                    if farFails { throw LocationHostError.http(status: 502, detail: "") }
+                    return ["reports": [self.row("r_0000000000000002", at: 20)], "next": "20:r"]
+                }
+                return ["reports": [self.row("r_0000000000000001", at: 10)]]
+            }
+        }
+        let good = await read(farFails: false, current: kept)
+        XCTAssertEqual(good?.reports.map(\.id), ["r_0000000000000002", "r_0000000000000001"])
+        XCTAssertEqual(good?.reports.map(\.dashboardID), [far, nil])
+        XCTAssertEqual(good?.reports.map(\.source), ["Lab", nil])
+        XCTAssertEqual(good?.unread, 2)
+        XCTAssertEqual(good?.more, true)
+        if let report = good?.reports.first, let snapshot = good {
+            XCTAssertEqual(InboxWidgetLink(dashboardID: report.dashboardID ?? snapshot.dashboardID, report: report).dashboardID, far)
+        }
+        let down = await read(farFails: true, current: kept)
+        XCTAssertEqual(down?.reports, good?.reports, "the far one's last rows stay")
+        XCTAssertEqual(down?.unread, 2)
+        // Another dashboard's stores changed meanwhile: not this read's.
+        let narrowed = await read(farFails: false, current: mine)
+        XCTAssertNil(narrowed)
+        // Left out: its rows and count go, the one in use's stay.
+        let left = good?.relabeled(mine)
+        XCTAssertEqual(left?.reports.map(\.id), ["r_0000000000000001"])
+        XCTAssertEqual(left?.unread, 1)
+        XCTAssertEqual(left?.more, false)
+        XCTAssertNil(left?.others)
+        // At most eight stores in all, the one in use's first.
+        let crowded = InboxWidgetAccess(
+            dashboardID: dashboard, sources: (1...6).map { InboxWidgetSource(profile: "p\($0)", label: nil) }, pass: mine.pass,
+            others: [InboxWidgetOtherDashboard(dashboardID: far, sources: (1...5).map {
+                InboxWidgetSource(profile: "q\($0)", label: nil) }, pass: farPass)])
+        XCTAssertEqual(crowded.others.first?.sources.count, 2)
+        // An item saved before other dashboards were read still decodes.
+        let old = try? JSONDecoder().decode(InboxWidgetAccess.self, from: JSONEncoder().encode(mine))
+        XCTAssertEqual(old?.others, [])
+    }
+
     /// A store that can't be read keeps the last read whole, as does an
     /// unreachable host; a signed-out pass shows it under Open Conduit; a
     /// pass taken away leaves nothing, on disk too.

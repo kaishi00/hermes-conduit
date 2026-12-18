@@ -80,11 +80,10 @@ extension AppState {
             guard let bridge else { throw DashboardTicketBridgeError.notReady }
             let answer = try await bridge.requestJSON(path: path, method: method, body: body,
                                                       timeoutMilliseconds: method == "GET" ? 30_000 : 20_000)
-            // Reports marked, a feed muted or gone on the dashboard in use:
-            // the Inbox widget reads its unread ones again.
-            if method != "GET", source.dashboardID == nil || source.dashboardID == self.activeDashboardID {
-                self.reloadInboxWidget()
-            }
+            // Reports marked, a feed muted or gone, here or on another
+            // combined dashboard it reads: the Inbox widget reads its
+            // unread ones again.
+            if method != "GET" { self.reloadInboxWidget() }
             return answer
         }
     }
@@ -180,6 +179,28 @@ extension AppState {
         guard !isVoiceCallInProgress else {
             showCallRefusal(AppLocalization.string("This report opens when the call ends."))
             return .afterCall
+        }
+        // Another combined dashboard kept connected: its report opens in
+        // place, read through that connection, as a Pulse card's does.
+        if case .switchFirst(let dashboardID) = ownership, isInCombinedGroup(dashboardID),
+           isInCombinedGroup(activeDashboardID), keptDashboardRuntimes[dashboardID]?.client.isConnected == true {
+            let onScreen = activeDashboardID
+            do {
+                guard let row = try await readPulseFeedReport(target, on: dashboardID) else { return .retry }
+                guard !Task.isCancelled else { return .waiting }
+                guard activeDashboardID == onScreen else { return .retry }
+                guard !isVoiceCallInProgress else {
+                    showCallRefusal(AppLocalization.string("This report opens when the call ends."))
+                    return .afterCall
+                }
+                presentedFeedReport = row
+                return .opened
+            } catch {
+                guard !Task.isCancelled else { return .waiting }
+                guard activeDashboardID == onScreen else { return .retry }
+                errorMessage = AppLocalization.string("Couldn't open the report: \(FeedsListModel.describe(error))")
+                return .failed
+            }
         }
         if case .switchFirst(let dashboardID) = ownership {
             // Asked again as the switch's own job starts: a call that came up

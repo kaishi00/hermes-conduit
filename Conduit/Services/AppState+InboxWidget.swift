@@ -6,7 +6,8 @@
 //  widget reads the plugin's `GET /feeds/reports` itself, with a host pass
 //  Conduit keeps for it while one is on the Home Screen
 //  (InboxWidgetAccess), for each store the Inbox reads on the dashboard in
-//  use, so a report shows without Conduit running.
+//  use and on the other combined dashboards it lists beside it (a pass for
+//  each), so a report shows without Conduit running.
 //
 
 import Foundation
@@ -18,11 +19,39 @@ extension AppState {
     }
 
     /// The stores the widget reads: the Inbox's on the dashboard in use
-    /// (the profile in use, All's other profiles, each bot's). Another
-    /// combined dashboard's would need a pass of its own, so the widget
-    /// keeps to this one's, as the Pulse widget does.
+    /// (the profile in use, All's other profiles, each bot's).
     var inboxWidgetSources: [InboxWidgetSource] {
         feedSources.filter { $0.dashboardID == nil }.map { InboxWidgetSource(profile: $0.profile, label: $0.label) }
+    }
+
+    /// The other combined dashboards' stores the Inbox lists beside the
+    /// one in use's, by dashboard, each named as the Inbox names it.
+    var inboxWidgetOtherSources: [(dashboardID: UUID, sources: [InboxWidgetSource])] {
+        var order: [UUID] = []
+        var byDashboard: [UUID: [InboxWidgetSource]] = [:]
+        for source in feedSources {
+            guard let id = source.dashboardID, id != activeDashboardID else { continue }
+            if byDashboard[id] == nil { order.append(id) }
+            byDashboard[id, default: []].append(InboxWidgetSource(profile: source.profile, label: source.label))
+        }
+        return order.map { ($0, byDashboard[$0] ?? []) }
+    }
+
+    /// A pass for each other combined dashboard the Inbox lists, made
+    /// through its kept connection; one that can't be made now (its
+    /// connection let go, signed out) keeps the pass the widget already
+    /// holds for the same stores, else is left out.
+    private func inboxWidgetOthers(kept: InboxWidgetAccess?) async -> [InboxWidgetOtherDashboard] {
+        var others: [InboxWidgetOtherDashboard] = []
+        for (id, sources) in inboxWidgetOtherSources {
+            if let bridge = keptDashboardRuntimes[id]?.bridge,
+               let pass = await dashboardHostPass(bridge: bridge, dashboardID: id) {
+                others.append(InboxWidgetOtherDashboard(dashboardID: id, sources: sources, pass: pass))
+            } else if let held = kept?.others.first(where: { $0.dashboardID == id }) {
+                others.append(InboxWidgetOtherDashboard(dashboardID: id, sources: sources, pass: held.pass))
+            }
+        }
+        return others
     }
 
     /// Keeps what the widget reads with current: the dashboard in use, its
@@ -50,12 +79,14 @@ extension AppState {
         }
         guard let pass = await dashboardHostPass(bridge: bridge, dashboardID: dashboardID),
               dashboardSwitchGeneration == generation, activeDashboardID == dashboardID, supportsFeeds else { return }
-        let access = InboxWidgetAccess(dashboardID: dashboardID, sources: inboxWidgetSources, pass: pass)
         let before = InboxWidgetKeychain.load()
+        let others = await inboxWidgetOthers(kept: before?.dashboardID == dashboardID ? before : nil)
+        guard dashboardSwitchGeneration == generation, activeDashboardID == dashboardID, supportsFeeds else { return }
+        let access = InboxWidgetAccess(dashboardID: dashboardID, sources: inboxWidgetSources, pass: pass, others: others)
         guard InboxWidgetKeychain.save(access) else { return }
         // Another dashboard, other stores or a new sign-in: read again.
         if before?.dashboardID != dashboardID || before?.sources != access.sources
-            || before?.pass.headers != pass.headers {
+            || before?.pass.headers != pass.headers || before?.others != access.others {
             reloadInboxWidget()
         }
     }
@@ -73,13 +104,28 @@ extension AppState {
             removeInboxWidget()
             return
         }
-        let access = InboxWidgetAccess(dashboardID: kept.dashboardID, sources: inboxWidgetSources, pass: kept.pass)
-        if access.sources != kept.sources, InboxWidgetKeychain.save(access) { reloadInboxWidget() }
+        // Another dashboard's stores keep the pass held for that dashboard;
+        // one newly listed waits for the next save to have a pass made.
+        let others = inboxWidgetOtherSources.compactMap { id, sources in
+            kept.others.first { $0.dashboardID == id }.map {
+                InboxWidgetOtherDashboard(dashboardID: id, sources: sources, pass: $0.pass)
+            }
+        }
+        let access = InboxWidgetAccess(dashboardID: kept.dashboardID, sources: inboxWidgetSources, pass: kept.pass,
+                                       others: others)
+        // A pass for a newly listed one is made through its kept
+        // connection, so only while it has one.
+        let newlyListed = inboxWidgetOtherSources.contains { id, _ in
+            !kept.others.contains { $0.dashboardID == id } && keptDashboardRuntimes[id]?.client.isConnected == true
+        }
+        if access != kept, InboxWidgetKeychain.save(access) { reloadInboxWidget() }
+        if newlyListed { Task { await saveInboxWidgetAccess() } }
     }
 
     /// No feeds on the dashboard in use (the plugin said so), no Inbox
     /// widget, or `dashboardID` removed or signed out of: the widget can't
-    /// read it any more and shows nothing of it.
+    /// read it any more and shows nothing of it (another combined
+    /// dashboard's leaves the one in use's as it was).
     func removeInboxWidget(dashboardID: UUID? = nil) {
         let access = InboxWidgetKeychain.load()
         let kept = InboxWidgetStore.production?.read()
@@ -90,6 +136,17 @@ extension AppState {
         }
         if let kept, dashboardID == nil || kept.dashboardID == dashboardID, InboxWidgetStore.production?.remove() == true {
             changed = true
+        }
+        // Another combined dashboard the widget reads beside the one in
+        // use: only it goes, its pass, rows and count.
+        if let access, let dashboardID, access.dashboardID != dashboardID,
+           access.others.contains(where: { $0.dashboardID == dashboardID }) {
+            let left = InboxWidgetAccess(dashboardID: access.dashboardID, sources: access.sources, pass: access.pass,
+                                         others: access.others.filter { $0.dashboardID != dashboardID })
+            if InboxWidgetKeychain.save(left) {
+                if let kept, kept.showing(left) { try? InboxWidgetStore.production?.write(kept.relabeled(left)) }
+                changed = true
+            }
         }
         if changed { reloadInboxWidget() }
     }
