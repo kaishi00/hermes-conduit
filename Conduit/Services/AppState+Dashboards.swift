@@ -660,30 +660,45 @@ extension AppState {
         let sameHermes = sameListener || SavedDashboardAddress.differsOnlyByScheme(newURL, oldURL)
         if let credentials = KeychainHelper.loadCredentials(dashboardID: id),
            Self.normalizedDashboardURL(credentials.baseURL) != newURL {
-            let savedForOld = Self.normalizedDashboardURL(credentials.baseURL) == oldURL
-                || SavedDashboardAddress.isSameListener(Self.normalizedDashboardURL(credentials.baseURL), oldURL)
-            if sameHermes, sameListener || SavedDashboardAddress.isSecure(newURL), savedForOld {
-                let carried = KeychainHelper.saveCredentials(
+            // A password Settings saved for the move, under another spelling
+            // of the address it settles on, is the new address's: it takes
+            // that spelling, and a refused write keeps the move waiting.
+            if Self.isSameAddress(Self.normalizedDashboardURL(credentials.baseURL), newURL) {
+                let respelled = KeychainHelper.saveCredentials(
                     DashboardCredentials(baseURL: newURL, username: credentials.username,
                                          password: credentials.password, requiresFaceID: credentials.requiresFaceID),
                     dashboardID: id
                 )
-                // A write the Keychain refused changes nothing (issue 4852):
-                // within one server the move waits, still staged, for the
-                // next sign-in to try again, and the password stays where it
-                // was. A move to https goes on without it, below, so it
-                // isn't left to be sent over http.
-                if !carried, sameListener {
+                if !respelled {
                     dashboardsLogger.error("Dashboard move waits: the Keychain refused the saved password at the new address")
                     return savedDashboardRegistry.dashboard(with: id)
                 }
-                // A password that didn't move would still be sent to the old
-                // address, over http after a move to https: it goes instead.
-                if KeychainHelper.loadCredentials(dashboardID: id).map({ Self.normalizedDashboardURL($0.baseURL) }) != newURL {
+            } else {
+                let savedForOld = Self.normalizedDashboardURL(credentials.baseURL) == oldURL
+                    || SavedDashboardAddress.isSameListener(Self.normalizedDashboardURL(credentials.baseURL), oldURL)
+                if sameHermes, sameListener || SavedDashboardAddress.isSecure(newURL), savedForOld {
+                    let carried = KeychainHelper.saveCredentials(
+                        DashboardCredentials(baseURL: newURL, username: credentials.username,
+                                             password: credentials.password, requiresFaceID: credentials.requiresFaceID),
+                        dashboardID: id
+                    )
+                    // A write the Keychain refused changes nothing (issue 4852):
+                    // within one server the move waits, still staged, for the
+                    // next sign-in to try again, and the password stays where it
+                    // was. A move to https goes on without it, below, so it
+                    // isn't left to be sent over http.
+                    if !carried, sameListener {
+                        dashboardsLogger.error("Dashboard move waits: the Keychain refused the saved password at the new address")
+                        return savedDashboardRegistry.dashboard(with: id)
+                    }
+                    // A password that didn't move would still be sent to the old
+                    // address, over http after a move to https: it goes instead.
+                    if KeychainHelper.loadCredentials(dashboardID: id).map({ Self.normalizedDashboardURL($0.baseURL) }) != newURL {
+                        clearSavedPassword(dashboardID: id)
+                    }
+                } else {
                     clearSavedPassword(dashboardID: id)
                 }
-            } else {
-                clearSavedPassword(dashboardID: id)
             }
         }
         // After the password, so a move that waits keeps the sign-in it has.

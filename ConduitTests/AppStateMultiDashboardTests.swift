@@ -1056,6 +1056,7 @@ final class AppStateMultiDashboardTests: XCTestCase {
         KeychainHelper.saveConnection(session, dashboardID: mac.id)
         appState.stageDashboardMove(mac.id, toNormalizedURL: "https://mac.lan:443")
         backend.failingAccounts = [KeychainHelper.scopedAccount("hermes-conduit.credentials.v1", dashboardID: mac.id)]
+        defer { backend.failingAccounts = [] }
 
         appState.settlePendingDashboardMove(mac.id)
 
@@ -1093,6 +1094,27 @@ final class AppStateMultiDashboardTests: XCTestCase {
         KeychainHelper.saveCredentials(elsewhere, dashboardID: mac.id)
         appState.stageDashboardMove(mac.id, toNormalizedURL: "https://lab.lan")
         XCTAssertNil(KeychainHelper.loadCredentials(dashboardID: mac.id), "saved for a move called off")
+    }
+
+    /// A move to another server, respelled after Settings saved its
+    /// password, settles with that password at the spelling it moved to.
+    func testARespelledMoveToAnotherServerSettlesWithItsPassword() {
+        let mac = dashboard("Mac", "https://mac.lan")
+        let appState = makeAppState(registry: SavedDashboardRegistry(activeDashboardID: mac.id, dashboards: [mac]))
+        appState.stageDashboardMove(mac.id, toNormalizedURL: "https://studio.lan")
+        KeychainHelper.saveCredentials(
+            DashboardCredentials(baseURL: "https://studio.lan", username: "hermes", password: "s3cret", requiresFaceID: false),
+            dashboardID: mac.id
+        )
+        appState.stageDashboardMove(mac.id, toNormalizedURL: "https://Studio.lan")
+
+        appState.settlePendingDashboardMove(mac.id)
+
+        XCTAssertEqual(appState.savedDashboardRegistry.dashboard(with: mac.id)?.normalizedURL, "https://Studio.lan")
+        XCTAssertNil(appState.savedDashboardRegistry.dashboard(with: mac.id)?.pendingURL)
+        let saved = KeychainHelper.loadCredentials(dashboardID: mac.id)
+        XCTAssertEqual(saved?.password, "s3cret", "the password saved for the move survives")
+        XCTAssertEqual(saved?.baseURL, "https://Studio.lan")
     }
 
     /// Issue 4851: moves staged onto an address another dashboard took are
