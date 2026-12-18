@@ -888,6 +888,20 @@ final class SidebarLayoutTests: XCTestCase {
         ]))
     }
 
+    /// The Chats filter menu holds its items while open (issue 4891): a
+    /// closed menu's every draw passes through, an open one's only when
+    /// the person's choices change.
+    @MainActor
+    func testHeldMenuContentPassesClosedDrawsAndHoldsOpenOnesUntilAChoice() {
+        func content(_ isOpen: Bool, _ choices: Set<String>) -> HeldMenuContent<EmptyView> {
+            HeldMenuContent(isOpen: isOpen, choices: AnyHashable(choices)) { EmptyView() }
+        }
+        XCTAssertNotEqual(content(false, []), content(false, []), "closed, the items follow the list")
+        XCTAssertEqual(content(true, ["telegram"]), content(true, ["telegram"]), "open, the list's churn is held")
+        XCTAssertNotEqual(content(true, ["telegram"]), content(true, ["telegram", "imessage"]), "a tick shows at once")
+        XCTAssertNotEqual(content(false, []), content(true, []), "opening draws once")
+    }
+
     /// The Chats and drawer menus' Needs you entry watches the store: on a
     /// dashboard whose plugin keeps no list, another combined dashboard's
     /// first wait brings it with nothing else redrawing, and its last one
