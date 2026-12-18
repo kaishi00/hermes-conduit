@@ -23,19 +23,77 @@ extension AppState {
     /// `deadline`: no profile's exchange starts after it (a background
     /// push's wake has about 30 seconds to report back, and stops waiting
     /// for one still running before then).
+    /// With `everyProfile`, the other combined dashboards kept connected
+    /// are exchanged with too, each through its kept connection, every
+    /// profile it lists: their confirmations show here with no switch
+    /// (#4551's gap).
     func syncPresentedScreens(everyProfile: Bool = false, deadline: Date? = nil) async {
+        // Asked in another combined dashboard's scope (its plugin read, a
+        // far chat's event): its own confirmations, kept beside the screen's.
+        if let far = farPresentedScreensDashboardInScope {
+            await syncPresentedScreens(profiles: needsYouProfiles, forgettingUnlisted: everyProfile && !profiles.isEmpty,
+                                       deadline: deadline, far: far)
+            return
+        }
         let voice = voiceCallProfile
         var profiles = [voice]
         if everyProfile {
             profiles += needsYouProfiles.filter { !Self.profilesMatch($0, voice) }
         }
         await syncPresentedScreens(profiles: profiles, forgettingUnlisted: everyProfile, deadline: deadline)
+        guard everyProfile else { return }
+        await syncFarPresentedScreens(deadline: deadline)
     }
 
     /// Exchanges with one profile: the one a confirmation was answered for.
     func syncPresentedScreens(profile: String) async {
         let profile = profile.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let far = farPresentedScreensDashboardInScope {
+            await syncPresentedScreens(profiles: [profile.isEmpty ? "default" : profile], forgettingUnlisted: false, far: far)
+            return
+        }
         await syncPresentedScreens(profiles: [profile.isEmpty ? voiceCallProfile : profile], forgettingUnlisted: false)
+    }
+
+    /// Another combined dashboard whose runtime is in scope, as its
+    /// confirmations are marked; nil on the dashboard on screen's.
+    private var farPresentedScreensDashboardInScope: UUID? {
+        guard !actingOnRuntimeOnScreen, let id = activeDashboardID, id != dashboardIDOnScreen else { return nil }
+        return id
+    }
+
+    /// Exchanges with the profile that asked for `prompt`, on its own
+    /// dashboard: another combined dashboard's through its kept connection.
+    /// One whose dashboard isn't kept now keeps its answer until it's asked
+    /// again (kept, or on screen).
+    func syncPresentedScreens(for prompt: PresentedConfirm) async {
+        guard let far = prompt.farDashboard else {
+            await syncPresentedScreens(profile: prompt.profile)
+            return
+        }
+        guard far != dashboardIDOnScreen, isInCombinedGroup(far),
+              let kept = keptDashboardRuntimes[far], kept.client.isConnected else { return }
+        await actAcrossAwaits(onRuntime: kept.runtime) {
+            await syncPresentedScreens(profiles: [prompt.profile], forgettingUnlisted: false, far: far)
+        }
+    }
+
+    /// The other combined dashboards kept connected: every profile each
+    /// lists, through its kept connection, one dashboard after another. Those
+    /// no longer kept (or now on screen) leave nothing on the panel.
+    private func syncFarPresentedScreens(deadline: Date?) async {
+        let kept = keptDashboardRuntimes.filter {
+            $0.key != dashboardIDOnScreen && isInCombinedGroup($0.key) && $0.value.client.isConnected
+        }
+        presentedScreens.forget(farDashboardsOtherThan: Set(kept.keys))
+        for (id, runtime) in kept.sorted(by: { $0.value.keptAt < $1.value.keptAt }) {
+            if let deadline, Date() >= deadline { return }
+            guard let profiles = await keptDashboardProfileNames(id, runtime), !profiles.isEmpty,
+                  keptDashboardRuntimes[id]?.bridge === runtime.bridge else { continue }
+            await actAcrossAwaits(onRuntime: runtime.runtime) {
+                await syncPresentedScreens(profiles: profiles, forgettingUnlisted: true, deadline: deadline, far: id)
+            }
+        }
     }
 
     /// Where the confirmations on screen come from: this dashboard, by id
@@ -45,14 +103,20 @@ extension AppState {
         return activeDashboardID?.uuidString ?? baseUrl
     }
 
-    private func syncPresentedScreens(profiles: [String], forgettingUnlisted: Bool, deadline: Date? = nil) async {
+    /// `far`: another combined dashboard's, run in its runtime's scope
+    /// with `profiles` read through its kept connection.
+    private func syncPresentedScreens(profiles: [String], forgettingUnlisted: Bool, deadline: Date? = nil, far: UUID? = nil) async {
         guard notifierPlugin.reports(PresentedScreensSync.capability),
-              let dashboard = presentedScreensDashboard,
+              let dashboard = far?.uuidString ?? presentedScreensDashboard,
               let bridge = dashboardTicketBridge else { return }
         // A profile the dashboard no longer lists keeps nothing on screen;
         // a list not read yet removes nothing.
-        if forgettingUnlisted, !self.profiles.isEmpty {
-            presentedScreens.forget(profilesOtherThan: self.profiles)
+        if forgettingUnlisted {
+            if let far {
+                presentedScreens.forget(profilesOtherThan: profiles, far: far)
+            } else if !self.profiles.isEmpty {
+                presentedScreens.forget(profilesOtherThan: self.profiles)
+            }
         }
         // The first profile (the voice profile's) goes alone, so its
         // confirmations come first on screen as they did; each other
@@ -61,7 +125,7 @@ extension AppState {
         // a push's wake reaches them all before its deadline (issue 4579).
         let started = { deadline.map { Date() < $0 } ?? true }
         if let first = profiles.first, started() {
-            await exchangePresentedScreens(profile: first, dashboard: dashboard, bridge: bridge)
+            await exchangePresentedScreens(profile: first, dashboard: dashboard, far: far, bridge: bridge)
         }
         await withTaskGroup(of: Void.self) { group in
             var running = 0
@@ -73,23 +137,23 @@ extension AppState {
                 // Another dashboard since: the rest aren't its profiles.
                 guard started(), bridge === dashboardTicketBridge else { break }
                 group.addTask { @MainActor [weak self] in
-                    await self?.exchangePresentedScreens(profile: profile, dashboard: dashboard, bridge: bridge)
+                    await self?.exchangePresentedScreens(profile: profile, dashboard: dashboard, far: far, bridge: bridge)
                 }
                 running += 1
             }
         }
-        guard bridge === dashboardTicketBridge else { return }
+        guard far == nil, bridge === dashboardTicketBridge else { return }
         await openExpectedPresentedMaps()
     }
 
     /// How many profiles' exchanges run at once.
     static let presentedScreensAtOnce = 4
 
-    private func exchangePresentedScreens(profile: String, dashboard: String, bridge: DashboardTicketBridge) async {
+    private func exchangePresentedScreens(profile: String, dashboard: String, far: UUID?, bridge: DashboardTicketBridge) async {
         // Queued before a dashboard switch: it would clear the new one's cards.
         guard bridge === dashboardTicketBridge else { return }
         await presentedScreens.sync(
-            dashboard: dashboard, profile: profile, installationID: agentSettings.installationID,
+            dashboard: dashboard, profile: profile, installationID: agentSettings.installationID, far: far,
             // Asked as the answer lands: a call started on another
             // profile meanwhile never gets this one's cards.
             takesCards: { [weak self] in
@@ -101,6 +165,11 @@ extension AppState {
             // landing after the profile went brings nothing back.
             isCurrent: { [weak self] in
                 guard let self, bridge === self.dashboardTicketBridge else { return false }
+                // Another combined dashboard's: still kept on this bridge,
+                // and not on screen now (its own exchange asks it then).
+                if let far {
+                    return far != self.dashboardIDOnScreen && self.keptDashboardRuntimes[far]?.bridge === bridge
+                }
                 return self.profiles.isEmpty || self.profiles.contains { Self.profilesMatch($0, profile) }
             }
         ) { [weak self] path, body in
@@ -225,7 +294,7 @@ extension AppState {
         presentedScreens.answer(prompt, outcome: .confirmed, via: .auto)
         // Reported first, on its own round: Hermes hears the answer before
         // Maps opens. The expectation is spent, so that round opens nothing.
-        Task { [weak self] in await self?.syncPresentedScreens(profile: prompt.profile) }
+        Task { [weak self] in await self?.syncPresentedScreens(for: prompt) }
         await openPresentedMaps(prompt)
     }
 
@@ -264,6 +333,14 @@ extension AppState {
     /// The bot that asked for a confirmation, named on its panel when it
     /// isn't the one on screen (issue 4547).
     func presentedConfirmOtherBot(_ prompt: PresentedConfirm) -> String? {
+        // Another combined dashboard's: its bot and that dashboard, as the
+        // strip names them.
+        if let far = prompt.farDashboard {
+            let profile = prompt.profile.isEmpty ? "default" : prompt.profile
+            let bot = farBotRoster(in: far).first { Self.profilesMatch($0.name, profile) }?.displayName ?? profile
+            let dashboard = combinedDashboardBadge(far)?.name ?? ""
+            return dashboard.isEmpty ? bot : "\(bot) · \(dashboard)"
+        }
         guard !prompt.profile.isEmpty, !Self.profilesMatch(prompt.profile, activeProfile) else { return nil }
         return profileDisplayName(prompt.profile)
     }
@@ -271,7 +348,8 @@ extension AppState {
     /// Whether a call can answer the confirmation out loud: only one its own
     /// bot asked for, as its model is told only about those.
     func presentedConfirmAnswersAloud(_ prompt: PresentedConfirm) -> Bool {
-        callDashboardOffScreen == nil && (prompt.profile.isEmpty || Self.profilesMatch(prompt.profile, voiceCallProfile))
+        callDashboardOffScreen == nil && prompt.farDashboard == nil
+            && (prompt.profile.isEmpty || Self.profilesMatch(prompt.profile, voiceCallProfile))
     }
 
     /// The confirmations a call may hear about and answer: its own bot's,
@@ -291,7 +369,7 @@ extension AppState {
     /// An answer already taken: the host hears it, and a confirmed one
     /// opens its Maps directions.
     func reportPresentedAnswer(_ prompt: PresentedConfirm, outcome: PresentedConfirmOutcome) async {
-        await syncPresentedScreens(profile: prompt.profile)
+        await syncPresentedScreens(for: prompt)
         if outcome == .confirmed { await openPresentedMaps(prompt) }
     }
 
@@ -299,7 +377,13 @@ extension AppState {
     /// opens with the preview in the composer to rework and send.
     func editPresentedConfirm(_ prompt: PresentedConfirm) async {
         presentedScreens.answer(prompt, outcome: .edit, via: .tap)
-        Task { await syncPresentedScreens(profile: prompt.profile) }
+        Task { await syncPresentedScreens(for: prompt) }
+        // Another combined dashboard's: its chat opens there in place, with
+        // the preview in its composer, as its Chats row opens it.
+        if let far = prompt.farDashboard {
+            await editFarPresentedConfirm(prompt, on: far)
+            return
+        }
         // Another bot's confirmation: its chat and composer are in its own
         // profile, with or without a chat to open.
         if !prompt.profile.isEmpty, !Self.profilesMatch(prompt.profile, activeProfile) {
@@ -322,6 +406,31 @@ extension AppState {
                 }
                 return
             }
+        }
+        prefillComposer(Self.plainText(fromMarkdown: prompt.preview))
+    }
+
+    /// Edit for another combined dashboard's confirmation: its chat opens
+    /// in place on that dashboard's runtime, as a push for it opens, or,
+    /// with no chat named, its bot's Bot Chat; then the preview goes in the
+    /// composer. Hermes already heard the Edit.
+    private func editFarPresentedConfirm(_ prompt: PresentedConfirm, on far: UUID) async {
+        let profile = prompt.profile.isEmpty ? "default" : prompt.profile
+        var opened = false
+        if let session = prompt.sessionID {
+            let target = ConduitNotificationTarget(profile: profile, sessionId: session, dashboardID: far, type: nil, isChatLink: true)
+            dismissSidebarDrawer(opening: true)
+            opened = await openFarNotificationInPlace(target, in: far) == .opened
+        } else if let bot = farBotRoster(in: far).first(where: { Self.profilesMatch($0.name, profile) }),
+                  let open = openFarBotChatInPlace(of: bot, in: far) {
+            dismissSidebarDrawer(opening: true)
+            opened = await open.value
+        }
+        guard opened, farChat?.dashboardID == far else {
+            if errorMessage == nil {
+                errorMessage = AppLocalization.string("Couldn't open the chat to edit it. Hermes knows you want changes.", table: .chat)
+            }
+            return
         }
         prefillComposer(Self.plainText(fromMarkdown: prompt.preview))
     }
@@ -372,7 +481,7 @@ extension AppState {
             presentedScreens.answer(prompt, outcome: outcome, via: .voice)
             // Reported in the background: the call hears the outcome now.
             Task { [weak self] in
-                await self?.syncPresentedScreens(profile: prompt.profile)
+                await self?.syncPresentedScreens(for: prompt)
                 if outcome == .confirmed { await self?.openPresentedMaps(prompt) }
             }
         }
@@ -464,7 +573,7 @@ extension AppState {
         let supervisor = voiceBackgroundJobSupervisor
         guard callDashboardOffScreen == nil, supervisor.hostToolsMode == mode else { return }
         let callProfile = voiceCallProfile
-        for prompt in prompts where Self.profilesMatch(prompt.profile, callProfile) && !prompt.isExpired() {
+        for prompt in prompts where prompt.farDashboard == nil && Self.profilesMatch(prompt.profile, callProfile) && !prompt.isExpired() {
             supervisor.notePhoneChange(PresentVoiceTool.note(for: prompt, mode: mode))
         }
     }

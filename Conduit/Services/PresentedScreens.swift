@@ -187,6 +187,10 @@ struct PresentedConfirm: Identifiable, Equatable {
     /// The Hermes profile that asked, whose exchange it came down in and
     /// whose answer it is (issue 4547).
     var profile: String
+    /// Another combined dashboard kept connected that asked, exchanged
+    /// through its kept connection with no switch (#4551's gap); nil for
+    /// the dashboard on screen's.
+    var farDashboard: UUID?
 
     init(id: String, title: String, preview: String, actionLabel: String,
          spokenYes: [String] = [], sessionID: String? = nil, expiresAt: Date? = nil, maps: PresentedMapsTarget? = nil,
@@ -213,15 +217,18 @@ struct PresentedConfirm: Identifiable, Equatable {
     /// Whether it has something to confirm: a Link's question doesn't.
     var canConfirm: Bool { link?.share ?? true }
 
-    /// The same confirmation: its id from the same profile.
+    /// The same confirmation: its id from the same profile of the same
+    /// dashboard.
     func isSame(as other: PresentedConfirm) -> Bool {
-        id == other.id && PresentedScreensSync.sameProfile(profile, other.profile)
+        id == other.id && PresentedScreensSync.sameProfile(profile, other.profile) && farDashboard == other.farDashboard
     }
 
-    /// Its panel's identity: the profile and the id, so a panel's typed
-    /// text and timer never carry over to another profile's of the same id.
+    /// Its panel's identity: the dashboard, the profile and the id, so a
+    /// panel's typed text and timer never carry over to another profile's
+    /// (or another dashboard's) of the same id.
     var panelKey: String {
-        "\(profile.trimmingCharacters(in: .whitespacesAndNewlines).lowercased())|\(id)"
+        let key = "\(profile.trimmingCharacters(in: .whitespacesAndNewlines).lowercased())|\(id)"
+        return farDashboard.map { "\($0.uuidString)|\(key)" } ?? key
     }
 
     init?(json: Any) {
@@ -750,9 +757,10 @@ final class PresentedScreensSync: ObservableObject {
 
     /// What waits from `profile` alone, for a call on that profile: another
     /// bot's confirmation is answered on its panel, never through a call
-    /// with this one, whose model would hear what it says.
+    /// with this one, whose model would hear what it says. The dashboard on
+    /// screen's alone: another combined dashboard's waits on its panel too.
     func prompts(from profile: String) -> [PresentedConfirm] {
-        prompts.filter { Self.sameProfile($0.profile, profile) && !$0.isExpired() }
+        prompts.filter { $0.farDashboard == nil && Self.sameProfile($0.profile, profile) && !$0.isExpired() }
     }
 
     nonisolated static func sameProfile(_ lhs: String, _ rhs: String) -> Bool {
@@ -770,10 +778,14 @@ final class PresentedScreensSync: ObservableObject {
     /// the profile voice runs on, whose conduit_show cards are handed on,
     /// asked as the answer lands (a switch meanwhile may start a call on
     /// another).
-    func sync(dashboard: String, profile: String, installationID: String,
+    /// `far`: another combined dashboard kept connected, `dashboard` its id:
+    /// its confirmations are kept beside the screen's, marked with it, and
+    /// none of its cards are handed on (they're for a call's screen, which
+    /// shows the dashboard on screen's).
+    func sync(dashboard: String, profile: String, installationID: String, far: UUID? = nil,
               takesCards: @escaping @MainActor () -> Bool = { true },
               isCurrent: @escaping @MainActor () -> Bool = { true }, request: @escaping Request) async {
-        if self.dashboard != dashboard {
+        if far == nil, self.dashboard != dashboard {
             // Another host: its confirmations aren't this one's.
             self.dashboard = dashboard
             prompts = []
@@ -796,8 +808,8 @@ final class PresentedScreensSync: ObservableObject {
         // dropped. Rounds never ask for more themselves, so this ends.
         repeat {
             syncAgain.remove(key)
-            guard let current = self.dashboard, current == dashboard, let next = latest[key] else { return }
-            await syncOnce(dashboard: current, profile: profile, installationID: next.installationID,
+            guard far != nil || self.dashboard == dashboard, let next = latest[key] else { return }
+            await syncOnce(dashboard: dashboard, profile: profile, far: far, installationID: next.installationID,
                            takesCards: next.takesCards, isCurrent: next.isCurrent, request: next.request)
         } while syncAgain.contains(key)
     }
@@ -815,7 +827,7 @@ final class PresentedScreensSync: ObservableObject {
         for (key, turn) in userTurnWhenShown where folded.contains(turn) { userTurnWhenShown[key] = kept }
     }
 
-    private func syncOnce(dashboard: String, profile: String, installationID: String,
+    private func syncOnce(dashboard: String, profile: String, far: UUID?, installationID: String,
                           takesCards: @MainActor () -> Bool,
                           isCurrent: @MainActor () -> Bool, request: Request) async {
         let scope = Self.scope(dashboard: dashboard, profile: profile)
@@ -833,7 +845,7 @@ final class PresentedScreensSync: ObservableObject {
         } catch {
             return
         }
-        guard response["ok"] as? Bool == true, isCurrent(), self.dashboard == dashboard else { return }
+        guard response["ok"] as? Bool == true, isCurrent(), far != nil || self.dashboard == dashboard else { return }
         let sentIDs = Set(answers.compactMap { $0["id"] as? String })
         setResults(results(for: scope).filter { !sentIDs.contains($0["id"] as? String ?? "") }, for: scope)
         // Answered here, still listed there until the answer lands: not again.
@@ -844,23 +856,26 @@ final class PresentedScreensSync: ObservableObject {
             .map { prompt -> PresentedConfirm in
                 var prompt = prompt
                 prompt.profile = profile
+                prompt.farDashboard = far
                 return prompt
             }
         // This profile's list replaces its own, in place, so the one on
         // screen stays first; the other profiles' stay as they were.
         // A prompt is its profile's id: another profile's with the same id
         // is another confirmation.
+        // Another dashboard's of the same profile are its own.
+        let ours = { (prompt: PresentedConfirm) in Self.sameProfile(prompt.profile, profile) && prompt.farDashboard == far }
         let listedIDs = Set(listed.map(\.id))
-        var kept = prompts.filter { !Self.sameProfile($0.profile, profile) || listedIDs.contains($0.id) }
+        var kept = prompts.filter { !ours($0) || listedIDs.contains($0.id) }
         kept = kept.map { prompt in
-            guard Self.sameProfile(prompt.profile, profile) else { return prompt }
+            guard ours(prompt) else { return prompt }
             return listed.first { $0.id == prompt.id } ?? prompt
         }
-        let keptIDs = Set(kept.filter { Self.sameProfile($0.profile, profile) }.map(\.id))
+        let keptIDs = Set(kept.filter(ours).map(\.id))
         prompts = kept + listed.filter { !keptIDs.contains($0.id) }
         let stillListed = Set(prompts.map(\.panelKey))
         userTurnWhenShown = userTurnWhenShown.filter { stillListed.contains($0.key) }
-        if takesCards() { takeCards(response["cards"], profile: profile) }
+        if far == nil, takesCards() { takeCards(response["cards"], profile: profile) }
     }
 
     private func takeCards(_ json: Any?, profile: String) {
@@ -886,7 +901,8 @@ final class PresentedScreensSync: ObservableObject {
     func answer(_ prompt: PresentedConfirm, outcome: PresentedConfirmOutcome, via source: PresentedConfirmAnswerSource,
                 editText: String? = nil) {
         // The first answer wins: a second tap lands on a panel already gone.
-        guard let dashboard, prompts.contains(where: { $0.isSame(as: prompt) }) else { return }
+        guard let dashboard = prompt.farDashboard?.uuidString ?? dashboard,
+              prompts.contains(where: { $0.isSame(as: prompt) }) else { return }
         // Nothing to confirm (a Link's question): never sent as a Share.
         if outcome == .confirmed, !prompt.canConfirm { return }
         prompts.removeAll { $0.isSame(as: prompt) }
@@ -909,9 +925,17 @@ final class PresentedScreensSync: ObservableObject {
         userTurnWhenShown = userTurnWhenShown.filter { listed.contains($0.key) }
     }
 
-    /// A profile the dashboard no longer lists: its confirmations go.
-    func forget(profilesOtherThan listed: [String]) {
-        prompts.removeAll { prompt in !listed.contains { Self.sameProfile($0, prompt.profile) } }
+    /// A profile the dashboard (`far`: another combined one's) no longer
+    /// lists: its confirmations go.
+    func forget(profilesOtherThan listed: [String], far: UUID? = nil) {
+        prompts.removeAll { prompt in prompt.farDashboard == far && !listed.contains { Self.sameProfile($0, prompt.profile) } }
+    }
+
+    /// Another combined dashboard no longer kept connected (or no longer
+    /// combined, or now on screen): its confirmations go, as it's asked
+    /// again once it's kept or on screen.
+    func forget(farDashboardsOtherThan kept: Set<UUID>) {
+        prompts.removeAll { prompt in prompt.farDashboard.map { !kept.contains($0) } ?? false }
     }
 
     /// A profile switch: the confirmations stay while the dashboard is the
