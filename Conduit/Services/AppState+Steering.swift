@@ -309,6 +309,10 @@ extension AppState {
                 cachePresentationOnScreen()
                 return
             }
+            // A receipt come again for a message already joined into its
+            // batch's first bubble: its words are there.
+            let joinedInto = shownChat.startedAdmissionRowIDs[admissionID]
+            if let joinedInto, joinedInto != row.id, messages.contains(where: { $0.id == joinedInto }) { return }
             if !messages.contains(where: { $0.id == row.id }) {
                 // Above the rows its turn has already streamed: they follow
                 // the row that was last when it started.
@@ -437,6 +441,9 @@ extension AppState {
             if let more = follower.attachments, !more.isEmpty {
                 messages[index].attachments = (messages[index].attachments ?? []) + more
             }
+            // Its admission names the bubble holding its words, so its
+            // receipt come again adds nothing.
+            shownChat.startedAdmissionRowIDs[admissionID] = headRowID
             return
         }
         var follower = follower
@@ -466,7 +473,8 @@ extension AppState {
             for (admission, rowID) in shownChat.startedAdmissionRowIDs where rowID == follower.id {
                 shownChat.startedAdmissionRowIDs[admission] = headRowID
             }
-            let sequence = shownChat.batchFollowerSequences.removeValue(forKey: follower.id) ?? 0
+            // One whose place was trimmed goes after those joined so far.
+            let sequence = shownChat.batchFollowerSequences.removeValue(forKey: follower.id) ?? .max
             placeBatchFollower(follower, admissionID: head,
                                head: BatchFollowerHead(admissionID: head, joins: true, sequence: sequence))
         }
