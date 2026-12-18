@@ -140,6 +140,8 @@ struct ConnectorEventRules: Equatable {
     var sources: [String]
     /// The webhook routes and MCP event subscriptions a webhook rule can name.
     var webhookRoutes: [ConnectorWebhookRoute]
+    /// Whether this plugin can test a rule on a made-up sample (Test Rule).
+    var supportsPreview: Bool
 
     init?(response: [String: Any]) {
         guard let rules = response["rules"] as? [[String: Any]] else { return nil }
@@ -150,7 +152,45 @@ struct ConnectorEventRules: Equatable {
         let offered = (response["sources"] as? [Any] ?? []).compactMap { $0 as? String }
         sources = offered.isEmpty ? ConnectorEventSource.offered : offered
         webhookRoutes = (response["webhook_routes"] as? [[String: Any]] ?? []).compactMap(ConnectorWebhookRoute.init(json:))
+        supportsPreview = response["supports_preview"] as? Bool ?? false
     }
+}
+
+/// A made-up event to test a rule on (Test Rule). Only what that platform's
+/// events carry is sent: a webhook's route, event type and action, or
+/// another platform's sender and place. The plugin refuses a field of the
+/// other shape, so a route alone can't match an empty email.
+struct ConnectorEventSample: Equatable {
+    var sender = ""
+    var place = ""
+    var route = ""
+    var eventType = ""
+    var action = ""
+    var headline = ""
+    var text = ""
+
+    func fields(isWebhook: Bool) -> [String: String] {
+        var fields = ["headline": headline, "text": text]
+        if isWebhook {
+            fields["route"] = route
+            fields["event_type"] = eventType
+            fields["action"] = action
+        } else {
+            fields["sender"] = sender
+            fields["place"] = place
+        }
+        return fields.filter { !$0.value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+    }
+}
+
+/// What testing a rule on a sample answers (`POST /event-routes/preview`):
+/// matching and order only, never delivery.
+enum ConnectorEventPreviewOutcome: String, Equatable {
+    case match
+    case noMatch = "no_match"
+    /// An earlier rule matches the sample first, so this one never would.
+    case shadowed
+    case off
 }
 
 /// A webhook route the bot's deliveries come through, as the plugin lists
@@ -291,6 +331,20 @@ final class ConnectorEventsClient {
     @MainActor
     func remove(_ ruleID: String) async throws -> ConnectorEventRules {
         try Self.rules(try await request(route("/\(ruleID)"), "DELETE", nil))
+    }
+
+    /// Tests the unsaved rule on a made-up sample, in the saved rules' order
+    /// (a saved rule keeps its place; a new one comes after them all). No
+    /// event is sent, nothing is saved, no turn starts.
+    @MainActor
+    func preview(_ rule: ConnectorEventRule, sample: ConnectorEventSample) async throws -> ConnectorEventPreviewOutcome {
+        var body: [String: Any] = ["rule": rule.fields, "sample": sample.fields(isWebhook: rule.isWebhook)]
+        if !rule.id.isEmpty { body["rule_id"] = rule.id }
+        let answer = try await request(route("/preview"), "POST", body)
+        guard let outcome = (answer["outcome"] as? String).flatMap(ConnectorEventPreviewOutcome.init(rawValue:)) else {
+            throw BotWorkstreamsClient.Failure.malformed
+        }
+        return outcome
     }
 }
 

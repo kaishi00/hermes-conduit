@@ -150,4 +150,67 @@ final class ConnectorEventsTests: XCTestCase {
         XCTAssertTrue(rules.webhookRoutes[1].isMCP)
         XCTAssertEqual(rules.webhookRoutes[1].title, "tracker: ticket.created")
     }
+
+    // Test Rule (notifier event_routes.preview_rule): only the platform's
+    // own sample fields go, and only typed ones.
+    func testASampleSendsItsPlatformsFieldsOnly() {
+        var sample = ConnectorEventSample()
+        sample.sender = "alice@acme.com"
+        sample.route = "linear"
+        sample.headline = "  "
+        sample.text = "Please sign."
+        XCTAssertEqual(sample.fields(isWebhook: false), ["sender": "alice@acme.com", "text": "Please sign."])
+        XCTAssertEqual(sample.fields(isWebhook: true), ["route": "linear", "text": "Please sign."])
+    }
+
+    func testResponseSaysWhetherRulesCanBeTested() throws {
+        XCTAssertTrue(try XCTUnwrap(ConnectorEventRules(response: ["rules": [], "supports_preview": true])).supportsPreview)
+        // An older plugin says nothing: no Test Rule.
+        XCTAssertFalse(try XCTUnwrap(ConnectorEventRules(response: ["rules": []])).supportsPreview)
+    }
+
+    @MainActor
+    func testTestingARuleSendsTheUnsavedRuleAndReadsTheOutcome() async throws {
+        var sent: [(path: String, method: String, body: [String: Any]?)] = []
+        var answer: [String: Any] = ["ok": true, "outcome": "shadowed"]
+        let client = ConnectorEventsClient(profile: "Ops", parameter: "profile") { path, method, body in
+            sent.append((path, method, body))
+            return answer
+        }
+        var rule = ConnectorEventRule.new(source: "slack")
+        rule.words = ["deploy"]
+        var sample = ConnectorEventSample()
+        sample.place = "#deploys"
+        let outcome = try await client.preview(rule, sample: sample)
+        XCTAssertEqual(outcome, .shadowed)
+        XCTAssertEqual(sent.count, 1)
+        XCTAssertEqual(sent[0].method, "POST")
+        XCTAssertTrue(sent[0].path.hasPrefix(ConnectorEventsClient.path + "/preview"))
+        XCTAssertTrue(sent[0].path.contains("profile=Ops"))
+        // A new rule has no id: it's tested after every saved rule.
+        XCTAssertNil(sent[0].body?["rule_id"])
+        XCTAssertEqual(sent[0].body?["sample"] as? [String: String], ["place": "#deploys"])
+        XCTAssertEqual((sent[0].body?["rule"] as? [String: Any])?["words"] as? [String], ["deploy"])
+
+        rule = try XCTUnwrap(ConnectorEventRule(json: ["id": "er_1", "source": "slack"]))
+        answer = ["ok": true, "outcome": "no_match"]
+        let savedOutcome = try await client.preview(rule, sample: sample)
+        XCTAssertEqual(savedOutcome, .noMatch)
+        // A saved rule is tested in its own place.
+        XCTAssertEqual(sent[1].body?["rule_id"] as? String, "er_1")
+
+        answer = ["ok": true, "outcome": "delivered"]
+        do {
+            _ = try await client.preview(rule, sample: sample)
+            XCTFail("An outcome the app doesn't know is no answer")
+        } catch {}
+    }
+
+    func testEveryTestOutcomeHasItsWords() {
+        XCTAssertEqual(ConnectorEventRuleEditor.previewWords(.match), "This rule matches.")
+        XCTAssertEqual(ConnectorEventRuleEditor.previewWords(.noMatch), "This rule does not match.")
+        XCTAssertEqual(ConnectorEventRuleEditor.previewWords(.shadowed), "An earlier rule matches first.")
+        XCTAssertEqual(ConnectorEventRuleEditor.previewWords(.off), "This rule is off.")
+        XCTAssertEqual(ConnectorEventRuleEditor.previewWords(nil), "Couldn’t test the rule.")
+    }
 }
