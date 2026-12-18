@@ -651,6 +651,9 @@ extension AppState {
         left.ownSendRowIDs = screen.ownSendRowIDs
         left.startedAdmissionIDs = screen.startedAdmissionIDs
         left.startedAdmissionAnchors = screen.startedAdmissionAnchors
+        left.startedAdmissionRowIDs = screen.startedAdmissionRowIDs
+        left.turnAdmissionID = screen.turnAdmissionID
+        left.batchFollowerHeads = screen.batchFollowerHeads
         // A send about to start stays about to start, its grace going on here.
         left.authorityQueue.take(from: screen.authorityQueue)
         if !left.authorityQueue.starting.isEmpty { scheduleStartingGrace(for: left) }

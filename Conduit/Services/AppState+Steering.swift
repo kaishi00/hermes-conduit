@@ -287,6 +287,9 @@ extension AppState {
         shownChat.ownSendRowIDs = [:]
         shownChat.startedAdmissionIDs = []
         shownChat.startedAdmissionAnchors = [:]
+        shownChat.startedAdmissionRowIDs = [:]
+        shownChat.turnAdmissionID = nil
+        shownChat.batchFollowerHeads = [:]
     }
 
     /// Keeps a queued message's bubble for when its turn starts. One whose
@@ -294,6 +297,15 @@ extension AppState {
     /// stays in the transcript.
     func holdQueuedSendRow(_ row: ChatMessage, admissionID: String) {
         guard !shownChat.startedAdmissionIDs.contains(admissionID) else {
+            if let head = shownChat.batchFollowerHeads.removeValue(forKey: admissionID),
+               !messages.contains(where: { $0.id == row.id }) {
+                // Hermes ran it with the turn's first message before its
+                // bubble came: it goes where that turn's are.
+                placeBatchFollower(row, admissionID: admissionID, head: head)
+                scrollToLatestOnScreen()
+                cachePresentationOnScreen()
+                return
+            }
             if !messages.contains(where: { $0.id == row.id }) {
                 // Above the rows its turn has already streamed: they follow
                 // the row that was last when it started.
@@ -329,6 +341,7 @@ extension AppState {
     /// The user's sends the chat's queue lists as waiting (or cut off by a
     /// restart): their bubbles go to the dock until their turn starts.
     func adoptOwnQueuedSends(_ rows: [QueuedPrompt]) {
+        joinBatchedQueuedSends(rows)
         var moved = false
         // A row about to start stays where it is (applyAuthorityQueue).
         for row in rows where (row.status == .queued && !row.steering && !authorityQueue.starting.contains(row.admissionID))
@@ -340,6 +353,103 @@ extension AppState {
             moved = true
         }
         if moved { cachePresentationOnScreen() }
+    }
+
+    /// Hermes 1.0.7 runs one sender's waiting messages as one turn
+    /// (gateway/session_queue_batch.py): their words joined by a blank
+    /// line, the turn's `message.start` naming only the first, and the
+    /// queue then lists the rest `started` in that turn's generation. A
+    /// message of the user's among the rest comes back with the first:
+    /// into its bubble, as Hermes stores the turn's one message, or below
+    /// it on its own when the first isn't a bubble of the user's here or
+    /// either is automated. Only the turn whose start this chat saw: one
+    /// it missed brings back none, as it brings back no first message.
+    /// Hermes 1.0.6 runs one message a turn, so nothing changes for it.
+    private func joinBatchedQueuedSends(_ rows: [QueuedPrompt]) {
+        let inTurn = { (row: QueuedPrompt) in row.status == .started && !row.steering && row.executionGeneration != nil }
+        guard let turn = shownChat.turnAdmissionID,
+              let head = rows.first(where: { $0.admissionID == turn && inTurn($0) }) else { return }
+        var changed = false
+        for row in rows where row.admissionID != head.admissionID && inTurn(row)
+            && row.executionGeneration == head.executionGeneration && row.sequence > head.sequence
+            && !shownChat.startedAdmissionIDs.contains(row.admissionID) {
+            // Its start is the head's: a reply or a read after it never docks it.
+            let keptRowID = shownChat.ownSendRowIDs.removeValue(forKey: row.admissionID)
+            shownChat.startedAdmissionIDs.insert(row.admissionID)
+            let batchHead = BatchFollowerHead(admissionID: head.admissionID, joins: !head.automated && !row.automated)
+            if let follower = takeQueuedSendRow(admissionID: row.admissionID) {
+                placeBatchFollower(follower, admissionID: row.admissionID, head: batchHead)
+                changed = true
+            } else if let keptRowID {
+                // Still in the chat where it was sent: it stays there.
+                shownChat.startedAdmissionRowIDs[row.admissionID] = keptRowID
+            } else if let waiting = messages.firstIndex(where: { $0.isQueuedPrompt && !$0.queuedTurnStarted }) {
+                // A stored queued row (another client's, or one read back
+                // while it waited): Hermes runs the queue in order, so it's
+                // the first still waiting, as for a turn's own start.
+                placeBatchFollower(messages.remove(at: waiting), admissionID: row.admissionID, head: batchHead)
+                changed = true
+            } else {
+                // Its bubble isn't here yet (an Edit's receipt still on its
+                // way): it goes with this turn's when it comes (holdQueuedSendRow).
+                if shownChat.batchFollowerHeads.count >= 32 { shownChat.batchFollowerHeads.removeAll() }
+                shownChat.batchFollowerHeads[row.admissionID] = batchHead
+            }
+        }
+        if changed {
+            scrollToLatestOnScreen()
+            cachePresentationOnScreen()
+        }
+    }
+
+    /// A batched turn's later message, back with its first: into the
+    /// first's bubble when it joins it and that bubble is the user's here,
+    /// else on its own below the turn's last bubble of the user's.
+    private func placeBatchFollower(_ follower: ChatMessage, admissionID: String, head: BatchFollowerHead) {
+        if head.joins,
+           let headRowID = shownChat.startedAdmissionRowIDs[head.admissionID],
+           let index = messages.firstIndex(where: { $0.id == headRowID && $0.role == .user }) {
+            let into = messages[index]
+            messages[index].content = into.content + "\n\n" + follower.content
+            if into.rawContent != nil || follower.rawContent != nil {
+                messages[index].rawContent = (into.rawContent ?? into.content) + "\n\n" + (follower.rawContent ?? follower.content)
+            }
+            if let more = follower.attachments, !more.isEmpty {
+                messages[index].attachments = (messages[index].attachments ?? []) + more
+            }
+            return
+        }
+        var follower = follower
+        follower.timestamp = Self.localTimestamp()
+        follower.queuedTurnStarted = true
+        messages.insert(follower, at: batchFollowerIndex(head: head.admissionID))
+        shownChat.startedAdmissionRowIDs[admissionID] = follower.id
+    }
+
+    /// Where a batched turn's later message goes on its own: below the
+    /// turn's last bubble of the user's, above its replies.
+    private func batchFollowerIndex(head: String) -> Int {
+        let start = turnStart(of: head)
+        // The head's own bubble counts, also one that stayed in the chat
+        // (never held, so never marked as a queued turn's).
+        let headRow = shownChat.startedAdmissionRowIDs[head]
+        return messages[start...].lastIndex(where: { $0.role == .user && ($0.queuedTurnStarted || $0.id == headRow) })
+            .map { $0 + 1 } ?? start
+    }
+
+    /// Where `admissionID`'s turn begins in the chat: its bubble, else the
+    /// row it began after, else the end.
+    private func turnStart(of admissionID: String) -> Int {
+        if let rowID = shownChat.startedAdmissionRowIDs[admissionID],
+           let index = messages.firstIndex(where: { $0.id == rowID }) { return index }
+        switch shownChat.startedAdmissionAnchors[admissionID] {
+        case .some(.some(let anchorID)):
+            return messages.firstIndex(where: { $0.id == anchorID }).map { $0 + 1 } ?? messages.endIndex
+        case .some(.none):
+            return messages.startIndex
+        case .none:
+            return messages.endIndex
+        }
     }
 
     /// The chat on screen's presentation cache and scroll, never another
@@ -363,8 +473,9 @@ extension AppState {
     }
 
     private func releaseKeptQueuedSendRow(admissionID: String) {
-        shownChat.ownSendRowIDs.removeValue(forKey: admissionID)
+        let keptRowID = shownChat.ownSendRowIDs.removeValue(forKey: admissionID)
         shownChat.startedAdmissionIDs.insert(admissionID)
+        noteTurnAdmission(admissionID, rowID: keptRowID)
         // Listed waiting until the next push, its send never docked or not.
         dropStartedQueueRow(admissionID)
         guard var started = takeQueuedSendRow(admissionID: admissionID) else { return }
@@ -372,6 +483,15 @@ extension AppState {
         started.timestamp = Self.localTimestamp()
         started.queuedTurnStarted = true
         messages.append(started)
+        shownChat.startedAdmissionRowIDs[admissionID] = started.id
+    }
+
+    /// The turn `admissionID` began, and the user's bubble it ran from
+    /// when there is one: a batch's later messages join it.
+    private func noteTurnAdmission(_ admissionID: String, rowID: String?) {
+        shownChat.turnAdmissionID = admissionID
+        if shownChat.startedAdmissionRowIDs.count >= 64 { shownChat.startedAdmissionRowIDs.removeAll() }
+        if let rowID { shownChat.startedAdmissionRowIDs[admissionID] = rowID }
     }
 
     func takeQueuedSendRow(admissionID: String) -> ChatMessage? {
@@ -411,7 +531,35 @@ extension AppState {
             besideChatLive.moved(kept)
             return
         }
-        shownChat.ownSendRowIDs.removeValue(forKey: admissionID)
+        // A kept chat whose turn began with a message it doesn't hold
+        // (another client's, an automated one): it still learns the turn,
+        // so a later message of its own that Hermes ran in it comes back
+        // with its next queue push (joinBatchedQueuedSends).
+        if !eventBelongsToActiveSession(sessionID),
+           let kept = backgroundChats.first(where: { $0.dashboardID == activeDashboardID && $0.answers(to: sessionID) })
+               ?? followedChatIndex(reboundTo: sessionID).map({ backgroundChats[$0] })
+                   .flatMap({ $0.dashboardID == activeDashboardID ? $0 : nil }) {
+            act(on: kept) {
+                shownChat.startedAdmissionIDs.insert(admissionID)
+                shownChat.startedAdmissionAnchors[admissionID] = .some(messages.last?.id)
+                // A stored queued row starts it, as in the chat on screen:
+                // the first still waiting moves below the turn it waited in.
+                var rowID: String?
+                if let waiting = messages.firstIndex(where: { $0.isQueuedPrompt && !$0.queuedTurnStarted }) {
+                    var started = messages.remove(at: waiting)
+                    started.queuedTurnStarted = true
+                    messages.append(started)
+                    rowID = started.id
+                }
+                noteTurnAdmission(admissionID, rowID: rowID)
+            }
+            besideChatLive.moved(kept)
+            return
+        }
+        let keptRowID = shownChat.ownSendRowIDs.removeValue(forKey: admissionID)
+        // Only the open chat's own start names its turn: another chat's
+        // never takes the place of a batch it's in.
+        if eventBelongsToActiveSession(sessionID) { noteTurnAdmission(admissionID, rowID: keptRowID) }
         // A read can report the start before its `message.start` comes.
         let repeatedStart = shownChat.startedAdmissionIDs.contains(admissionID)
         if !repeatedStart, shownChat.startedAdmissionIDs.count >= 64 {
@@ -434,6 +582,8 @@ extension AppState {
                     var started = messages.remove(at: waiting)
                     started.queuedTurnStarted = true
                     messages.append(started)
+                    // A batch's later messages join it (joinBatchedQueuedSends).
+                    shownChat.startedAdmissionRowIDs[admissionID] = started.id
                     cacheMessagePresentation()
                 }
             }
@@ -447,6 +597,7 @@ extension AppState {
         // A held row read back with its stored flags starts its turn too.
         started.queuedTurnStarted = true
         messages.append(started)
+        shownChat.startedAdmissionRowIDs[admissionID] = started.id
         requestChatScrollToLatest()
         cacheMessagePresentation()
     }

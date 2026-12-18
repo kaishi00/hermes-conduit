@@ -6085,6 +6085,76 @@ final class OfflineChatCacheTests: XCTestCase {
         XCTAssertNil(kept.state.queuedSendRows["adm-2"])
     }
 
+    /// Hermes 1.0.7 runs a kept chat's waiting messages as one turn, begun
+    /// by a message it doesn't hold (another client's): it still learns
+    /// the turn, and its own later message comes back in its rows at the
+    /// push that lists it started, never in the chat on screen's.
+    func testAKeptChatsBatchedTurnBringsItsLaterMessageBack() throws {
+        let (state, _, _) = makeAppState()
+        let connection = HermesConnection(baseUrl: "https://one.example", ticket: "ticket")
+        state.connection = connection
+        state.client = HermesClient(connection: connection, profile: "default")
+        state.isConnected = true
+        state.sessions = [session("a"), session("b")]
+        state.setActiveSessionState(id: "a")
+        state.messages = [ChatMessage(id: "u1", role: .user, content: "Hi", timestamp: "1")]
+        state.turnState = .running
+        state.besideChatIDs = ["a"]
+        state.setActiveSessionState(id: "b")
+        let kept = try XCTUnwrap(state.besideChat)
+        // Its own message, waiting in its dock.
+        kept.state.queuedSendRows["adm-2"] = ChatMessage(id: "q1", role: .user, content: "Mine", timestamp: "2")
+        kept.state.queuedSendOrder = ["adm-2"]
+
+        state.noteQueuedTurnStarted(sessionID: "a", admissionID: "adm-1")
+        XCTAssertEqual(kept.state.turnAdmissionID, "adm-1", "the kept chat learns the turn")
+        XCTAssertNil(state.shownChat.turnAdmissionID, "never the chat on screen's")
+
+        let pending: AnyCodable = .array([
+            .object(["admission_id": .string("adm-1"), "status": .string("started"), "text": .string("Theirs"),
+                     "sequence": .number(1), "execution_generation": .number(4)]),
+            .object(["admission_id": .string("adm-2"), "status": .string("started"), "text": .string("Mine"),
+                     "sequence": .number(2), "execution_generation": .number(4)])
+        ])
+        state.handleStreamEvent(.sessionInfo(sessionId: "a", snapshot: SessionRuntimeSnapshot(object: ["pending": pending, "running": .bool(true)])))
+        XCTAssertEqual(kept.state.messages.map(\.id), ["u1", "q1"])
+        XCTAssertNil(kept.state.queuedSendRows["adm-2"])
+        XCTAssertFalse(state.messages.contains { $0.id == "q1" })
+    }
+
+    /// The same with the kept chat's waiting messages read back as stored
+    /// queued rows: the turn's start takes the first, and the batch's
+    /// later one joins it, so none stays behind looking queued.
+    func testAKeptChatsStoredQueuedRowsJoinTheirBatchedTurn() throws {
+        let (state, _, _) = makeAppState()
+        let connection = HermesConnection(baseUrl: "https://one.example", ticket: "ticket")
+        state.connection = connection
+        state.client = HermesClient(connection: connection, profile: "default")
+        state.isConnected = true
+        state.sessions = [session("a"), session("b")]
+        state.setActiveSessionState(id: "a")
+        var first = ChatMessage(id: "s1", role: .user, content: "First", timestamp: "2")
+        first.isQueuedPrompt = true
+        var second = ChatMessage(id: "s2", role: .user, content: "Second", timestamp: "3")
+        second.isQueuedPrompt = true
+        state.messages = [ChatMessage(id: "u1", role: .user, content: "Hi", timestamp: "1"), first, second]
+        state.turnState = .running
+        state.besideChatIDs = ["a"]
+        state.setActiveSessionState(id: "b")
+        let kept = try XCTUnwrap(state.besideChat)
+
+        state.noteQueuedTurnStarted(sessionID: "a", admissionID: "adm-1")
+        let pending: AnyCodable = .array([
+            .object(["admission_id": .string("adm-1"), "status": .string("started"), "text": .string("First"),
+                     "sequence": .number(1), "execution_generation": .number(4)]),
+            .object(["admission_id": .string("adm-2"), "status": .string("started"), "text": .string("Second"),
+                     "sequence": .number(2), "execution_generation": .number(4)])
+        ])
+        state.handleStreamEvent(.sessionInfo(sessionId: "a", snapshot: SessionRuntimeSnapshot(object: ["pending": pending, "running": .bool(true)])))
+        XCTAssertEqual(kept.state.messages.map(\.id), ["u1", "s1"])
+        XCTAssertEqual(kept.state.messages.last?.content, "First\n\nSecond")
+    }
+
     func testAKeptChatsComposerTagsItsOwnBotsAndDictatesIntoItsOwnField() async throws {
         let sent = SentPrompts()
         let (state, _, _) = makeAppState(
