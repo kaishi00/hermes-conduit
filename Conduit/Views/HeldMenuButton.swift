@@ -23,13 +23,13 @@ import UIKit
 struct HeldMenuButton<Label: View>: View {
     let accessibilityLabel: String
     let accessibilityValue: String
-    let items: (HeldMenu.Refresh) -> [UIMenuElement]
+    let items: (@escaping HeldMenu.Refresh) -> [UIMenuElement]
     let label: Label
 
     init(
         accessibilityLabel: String,
         accessibilityValue: String = "",
-        items: @escaping (HeldMenu.Refresh) -> [UIMenuElement],
+        items: @escaping (@escaping HeldMenu.Refresh) -> [UIMenuElement],
         @ViewBuilder label: () -> Label
     ) {
         self.accessibilityLabel = accessibilityLabel
@@ -159,7 +159,7 @@ enum HeldMenu {
 private struct HeldMenuButtonRepresentable: UIViewRepresentable {
     let accessibilityLabel: String
     let accessibilityValue: String
-    let items: (HeldMenu.Refresh) -> [UIMenuElement]
+    let items: (@escaping HeldMenu.Refresh) -> [UIMenuElement]
 
     func makeUIView(context: Context) -> HeldMenuUIButton {
         HeldMenuUIButton()
@@ -175,7 +175,7 @@ private struct HeldMenuButtonRepresentable: UIViewRepresentable {
 }
 
 final class HeldMenuUIButton: UIButton {
-    var items: (HeldMenu.Refresh) -> [UIMenuElement] = { _ in [] }
+    var items: (@escaping HeldMenu.Refresh) -> [UIMenuElement] = { _ in [] }
     /// Whether the menu is up. Tests read it.
     private(set) var isMenuOpen = false
 
