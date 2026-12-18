@@ -132,7 +132,10 @@ extension DashboardTicketBridge {
             if error.code == .cancelled || Task.isCancelled { throw CancellationError() }
             // What the page's fetch reports for a network failure or its
             // abort: status 0.
-            throw DashboardTicketBridgeError.http(status: 0, detail: error.localizedDescription)
+            throw DashboardTicketBridgeError.http(
+                status: 0,
+                detail: Self.droppedConnectionWords(error)
+            )
         }
         // invalidate() doesn't cancel this request: an answer that lands
         // after a dashboard switch is the old dashboard's, as on the page.
@@ -446,5 +449,15 @@ enum DashboardBackgroundSession {
             followed.setValue(value, forHTTPHeaderField: name)
         }
         return followed
+    }
+
+    /// A URLSession death's words for a status-0 answer: the localized
+    /// sentence, and beside it the error code spelled out. The sentence
+    /// alone is not a signal — a host without Foundation's friendly strings
+    /// (a test runner, a device whose language renames them) shows only the
+    /// generic form, which carries the number and nothing else. The number
+    /// is what survives every context, and the retry reads it (#4845).
+    static func droppedConnectionWords(_ error: URLError) -> String {
+        "\(error.localizedDescription) (NSURLErrorDomain error \(error.code.rawValue))"
     }
 }

@@ -1335,12 +1335,16 @@ final class DashboardTicketBridge: NSObject {
     }
 
     /// Whether a status-0 failure's words mean the request died in transport
-    /// rather than ran slowly or met a real answer. Matched from the same
-    /// fixed phrases `describe` matches case 0 from: the page path carries
-    /// only JavaScript's error string to Swift, so words are what there is.
-    /// A device whose system language renames these errors classifies as
-    /// unknown and keeps the old single-attempt behavior — never a wrong
-    /// retry, at worst a missed one.
+    /// rather than ran slowly or met a real answer. Two signals, by path: the
+    /// page carries JavaScript's fixed sentence ("TypeError: Load failed"),
+    /// and the native path carries the error code (`describe`'s case 0 never
+    /// reads it, so it rides along harmlessly). Matched on words alone, the
+    /// native form is unreliable — a host without Foundation's friendly
+    /// strings shows the generic NSError sentence, which names nothing but
+    /// the number; and numbers survive every locale the words don't.
+    /// Death codes: host, route, connection and interface (-1003, -1004,
+    /// -1005, -1009). The caller's time budget (-1001) is not transport
+    /// trouble and stays out.
     static func isDroppedFetchTransport(status: Int, detail: String) -> Bool {
         guard status == 0 else { return false }
         let lowered = detail.lowercased()
@@ -1352,11 +1356,15 @@ final class DashboardTicketBridge: NSObject {
             // types it before it reaches here, and this keeps it that way.
             return false
         }
-        return lowered.contains("load failed")
+        let words = lowered.contains("load failed")
             || lowered.contains("internet connection appears to be offline")
             || lowered.contains("network connection was lost")
             || lowered.contains("could not connect to the server")
             || lowered.contains("hostname could not be found")
+        let codes = ["-1003", "-1004", "-1005", "-1009"].contains {
+            lowered.contains("nsurlerrordomain error \($0)")
+        }
+        return words || codes
     }
 
     private func sendJSONOnce(

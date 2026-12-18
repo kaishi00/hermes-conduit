@@ -6,8 +6,8 @@
 //  more before the failure reaches the user (#4845). A device changing its
 //  network path — Wi-Fi or VPN flapping, a tablet waking — kills the request
 //  in flight; WebKit answers "TypeError: Load failed" and the page-free path
-//  answers URLSession's words for the connection going away. Neither says
-//  anything about the dashboard, and a read is safe to repeat. Writes are
+//  answers URLSession's words and error code for the connection going away.
+//  Neither says anything about the dashboard, and a read is safe to repeat. Writes are
 //  not, and stay single-send. Slow answers (aborts, timeouts) are a
 //  different condition and are not retried. Synthetic host only
 //  (dashboard.example.test); every request goes out through the page-free
@@ -33,6 +33,16 @@ final class DashboardDroppedReadRetryTests: XCTestCase {
         ] {
             XCTAssertTrue(DashboardTicketBridge.isDroppedFetchTransport(status: 0, detail: words), words)
         }
+        // The form a host without Foundation's friendly strings carries: the
+        // generic sentence, where the code is the only signal in it. The
+        // page-free path appends the code beside the sentence for exactly
+        // this reader (#4845).
+        for generic in [
+            "The operation couldn't be completed. (NSURLErrorDomain error -1005.)",
+            "The operation couldn't be completed. (NSURLErrorDomain error -1009.)"
+        ] {
+            XCTAssertTrue(DashboardTicketBridge.isDroppedFetchTransport(status: 0, detail: generic), generic)
+        }
     }
 
     func testTheClassifierLeavesSlowAnswersAndRealAnswersAlone() {
@@ -40,6 +50,7 @@ final class DashboardDroppedReadRetryTests: XCTestCase {
             (0, "AbortError: The user aborted a request."),
             (0, "The request timed out."),
             (0, "The operation timed out."),
+            (0, "The operation couldn't be completed. (NSURLErrorDomain error -1001.)"),  // the timeout's number, same as its words
             (0, "response_too_large"),
             (404, "The network connection was lost."), // a status means an answer came back
             (502, "Load failed from behind the proxy")
@@ -89,7 +100,8 @@ final class DashboardDroppedReadRetryTests: XCTestCase {
             XCTFail("the death of a write must reach the caller, not be replayed")
         } catch DashboardTicketBridgeError.http(let status, let detail) {
             XCTAssertEqual(status, 0)
-            XCTAssertTrue(detail.lowercased().contains("network connection was lost"), detail)
+            XCTAssertTrue(detail.lowercased().contains("network connection was lost")
+                || detail.contains("NSURLErrorDomain error -1005"), detail)
         }
         XCTAssertEqual(h.paths, ["/api/test/write"], "a write is never sent a second time")
     }
@@ -103,7 +115,8 @@ final class DashboardDroppedReadRetryTests: XCTestCase {
             XCTFail("a slow answer must reach the caller as the failure it is")
         } catch DashboardTicketBridgeError.http(let status, let detail) {
             XCTAssertEqual(status, 0)
-            XCTAssertTrue(detail.lowercased().contains("timed out"), detail)
+            XCTAssertTrue(detail.lowercased().contains("timed out")
+                || detail.contains("NSURLErrorDomain error -1001"), detail)
         }
         XCTAssertEqual(h.paths, ["/api/test/slow"], "a slow answer is not a dropped read")
     }
@@ -116,7 +129,8 @@ final class DashboardDroppedReadRetryTests: XCTestCase {
             XCTFail("the read must fail once its one retry died too")
         } catch DashboardTicketBridgeError.http(let status, let detail) {
             XCTAssertEqual(status, 0)
-            XCTAssertTrue(detail.lowercased().contains("network connection was lost"), detail)
+            XCTAssertTrue(detail.lowercased().contains("network connection was lost")
+                || detail.contains("NSURLErrorDomain error -1005"), detail)
         }
         XCTAssertEqual(h.paths.count, 2, "exactly one retry, never a loop")
     }
