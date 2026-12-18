@@ -88,7 +88,7 @@ extension AppState {
         if let active = activeDashboardID, twins.contains(active) {
             covered.formUnion(inboxWidgetSources.map(\.profile))
         }
-        let sources = held.sources.filter { !covered.contains($0.profile) }
+        let sources = held.sources.filter { store in !covered.contains { Self.profilesMatch($0, store.profile) } }
         guard !sources.isEmpty else { return nil }
         return InboxWidgetOtherDashboard(dashboardID: held.dashboardID, sources: sources, pass: held.pass)
     }
