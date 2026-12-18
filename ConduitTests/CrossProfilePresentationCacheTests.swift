@@ -3727,8 +3727,11 @@ extension CrossProfilePresentationCacheTests {
         // Read again only after its interval.
         await appState.refreshFarLiveSessionStatusesIfDue()
         XCTAssertEqual(counts.statusReads.count, 2)
+        // A chat at work there: read again at the list's own pace.
+        await appState.refreshFarLiveSessionStatusesIfDue(now: Date().addingTimeInterval(AppState.farLiveStatusWorkingInterval))
+        XCTAssertEqual(counts.statusReads.count, 4, "a working dashboard's read at the screen's pace")
         await appState.refreshFarLiveSessionStatusesIfDue(now: Date().addingTimeInterval(AppState.farLiveStatusInterval + 1))
-        XCTAssertEqual(counts.statusReads.count, 4)
+        XCTAssertEqual(counts.statusReads.count, 6)
         // Its connection down: nothing it read last stands.
         kept.runtime.isConnected = false
         XCTAssertNil(appState.sessionLiveStatus(atlasRow))

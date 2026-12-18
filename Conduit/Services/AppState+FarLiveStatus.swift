@@ -18,6 +18,9 @@ struct FarLiveStatus: Equatable {
     /// The connection the last read went through, whether or not it got
     /// anything: a read that failed waits its interval too.
     var readBy: ObjectIdentifier?
+    /// Whether the last read found a chat at work there: it's read again
+    /// at the screen's pace then (`farLiveStatusWorkingInterval`).
+    var working = false
 }
 
 extension AppState {
@@ -25,6 +28,10 @@ extension AppState {
     /// polls: more seldom than the one on screen's, since each read goes to
     /// another Hermes over a socket its chats also use.
     static let farLiveStatusInterval: TimeInterval = 8
+    /// While one of its chats is at work: the list's own pace, so a far
+    /// row's Running and its end show as soon as the screen's do (#3280's
+    /// audit, Eric 2026-12-17 "remove the remaining dashboard switches").
+    static let farLiveStatusWorkingInterval: TimeInterval = 4
 
     /// Reads, through each kept and connected combined dashboard's
     /// connection, the registry of every profile its listed rows name, at
@@ -42,13 +49,16 @@ extension AppState {
         for id in combinedDashboardChats.keys.sorted(by: { $0.uuidString < $1.uuidString }) {
             guard id != dashboardIDOnScreen, let kept = keptDashboardRuntimes[id], kept.runtime.isConnected,
                   kept.client.isConnected else { continue }
-            if let at = farLiveStatus[id]?.readAt, now.timeIntervalSince(at) < Self.farLiveStatusInterval,
+            let interval = farLiveStatus[id]?.working == true ? Self.farLiveStatusWorkingInterval : Self.farLiveStatusInterval
+            // A little under the pace: the list's poll ticks at it too.
+            if let at = farLiveStatus[id]?.readAt, now.timeIntervalSince(at) < interval - 0.5,
                farLiveStatus[id]?.readBy == ObjectIdentifier(kept.client) { continue }
             let client = kept.client
             var seen = Set<String>()
             let profiles = (combinedDashboardChats[id]?.sessions ?? []).map { $0.profile ?? "default" }
                 .filter { seen.insert(OtherProfilesLiveStatus.key($0)).inserted }
             var next = farLiveStatus[id] ?? FarLiveStatus()
+            var working = false
             for profile in profiles {
                 let read: [LiveSessionStatus]?
                 if let probe {
@@ -59,12 +69,14 @@ extension AppState {
                 guard let rows = read else { continue }
                 // Let go or replaced while the read was out: not this one's.
                 guard keptDashboardRuntimes[id]?.client === client else { break }
+                if rows.contains(where: { $0.status == "working" || $0.status == "starting" }) { working = true }
                 next.statuses.set(SessionLiveStatusIndex(rows: rows), for: profile, client: ObjectIdentifier(client))
             }
             guard keptDashboardRuntimes[id]?.client === client else { continue }
             next.statuses.keep(profiles)
             next.readAt = now
             next.readBy = ObjectIdentifier(client)
+            next.working = working
             var all = farLiveStatus
             all[id] = next
             // Assigned only on a change: every publish redraws the lists.
