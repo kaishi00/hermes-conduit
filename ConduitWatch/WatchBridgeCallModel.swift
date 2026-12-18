@@ -826,6 +826,7 @@ final class WatchBridgeCallModel: ObservableObject {
                 "briefingApplied": info.briefingApplied,
                 "greetingApplied": info.greetingApplied,
                 "gaEvents": info.gaEvents,
+                "voiceInstructions": info.voiceInstructions != nil,
             ])
             // The host's rates are fixed for wire version 1; other rates
             // would play at the wrong speed and send mis-framed audio.
@@ -851,6 +852,7 @@ final class WatchBridgeCallModel: ObservableObject {
             // a long briefing is dozens of appends at once, which would read
             // as a socket that stopped taking text.
             if info.gaEvents, let briefing, !briefing.isEmpty {
+                let briefing = GPTLiveProtocol.briefing(briefing, withVoiceInstructions: info.voiceInstructions)
                 for message in GPTLiveProtocol.contextAppendMessages(briefing, channel: .instructions, dialect: .ga) {
                     sendEvent(message, counted: false)
                 }

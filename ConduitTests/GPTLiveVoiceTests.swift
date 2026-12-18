@@ -95,6 +95,7 @@ final class FakeGPTLiveSessionControl: GPTLiveSessionControlling {
     var voiceNote: String?
     var briefingApplied = false
     var briefingRest: String?
+    var voiceInstructions: String?
     var greetingApplied = false
     var billing: GPTLiveBilling = .subscription
     var dialect: GPTLiveProtocol.Dialect = .frameless
@@ -307,6 +308,16 @@ extension HermesVoiceGatewayTimeoutTests {
         ])
         let unapplied = try await client.createSession(offer: "v=0 offer", history: [])
         XCTAssertNil(unapplied.briefingRest, "No rest without a briefing in the session: it all goes after the start")
+
+        // Issue 4846: the profile's voice instructions, handed back when the session didn't take the briefing.
+        reply = .success([
+            "ok": true, "auth": "subscription", "session": ["id": "rtc_abc"], "events": "ga",
+            "transport": ["type": "webrtc", "sdp": "v=0 answer"], "briefing_applied": false,
+            "voice_instructions": "<voice_instructions>\nCall me Captain.\n</voice_instructions>",
+        ])
+        let handedBack = try await client.createSession(offer: "v=0 offer", history: [])
+        XCTAssertEqual(handedBack.voiceInstructions, "<voice_instructions>\nCall me Captain.\n</voice_instructions>")
+        XCTAssertNil(part.voiceInstructions, "an older plugin, or a session that took them, sends none")
 
         let detail = "GPT-Live session was rejected (HTTP 403); check the Codex sign-in and the account's voice access. No API fallback was used."
         reply = .failure(DashboardTicketBridgeError.http(status: 502, detail: detail))
@@ -1605,6 +1616,26 @@ extension VoiceConversationControllerTests {
         XCTAssertEqual(session.appended.dropFirst().first?.text, "[greet]")
         XCTAssertTrue(LiveCallTrace.shared.steps.contains { $0.hasSuffix("Rest of the briefing sent after the start: 24 characters (1 piece, commentary)") })
         controller.stop()
+    }
+
+    func testGPTLiveSendsTheProfilesVoiceInstructionsWithABriefingTheHostDidntTake() async {
+        let (controller, session, _, _) = makeGPTController(clock: Date.init)
+        session.voiceInstructions = "<voice_instructions>\nCall me Captain.\n</voice_instructions>"
+        await controller.start()
+        session.becomeReady()
+        let sent = session.appended.filter { $0.channel == .instructions }.map(\.text).joined()
+        XCTAssertTrue(sent.contains("<voice_instructions>\nCall me Captain.\n</voice_instructions>"), "Issue 4846: they reach the model on the GA endpoint")
+        XCTAssertLessThan(sent.range(of: "</voice_instructions>")!.lowerBound, sent.range(of: "\nLanguage: ", options: .backwards)!.lowerBound,
+                          "the language rule still ends the briefing")
+        controller.stop()
+    }
+
+    func testVoiceInstructionsGoBeforeTheLanguageRule() {
+        XCTAssertEqual(GPTLiveProtocol.briefing("[Rules]\nLanguage: speak German.", withVoiceInstructions: "<v>\nX\n</v>"),
+                       "[Rules]\n<v>\nX\n</v>\nLanguage: speak German.")
+        XCTAssertEqual(GPTLiveProtocol.briefing("[Rules]", withVoiceInstructions: " <v>X</v> "), "[Rules]\n<v>X</v>")
+        XCTAssertEqual(GPTLiveProtocol.briefing("[Rules]", withVoiceInstructions: nil), "[Rules]")
+        XCTAssertEqual(GPTLiveProtocol.briefing("[Rules]", withVoiceInstructions: "  "), "[Rules]")
     }
 
     func testGPTLiveTracesABriefingAndOpeningThatCouldNotBeSent() async {
@@ -5401,7 +5432,7 @@ extension VoiceConversationControllerTests {
         _ = await empty.handleDelegation(id: "del_1", request: "book a table for Sam", userWords: "book a table for Sam")
         empty.modelFinishedTurn()
         let none = await empty.handleDelegation(id: "del_2", request: "Read back: the last reply", userWords: "No, read me the last reply")
-        let nothingYet = GPTLiveDelegationBridge.relay("Hermes hasn't replied in this chat yet. " + GPTLiveDelegationBridge.droppedBesideReadBack)
+        let nothingYet = GPTLiveDelegationBridge.relay(GPTLiveDelegationBridge.noReplyYet + " " + GPTLiveDelegationBridge.droppedBesideReadBack)
         guard case .delegationReply("del_2", nothingYet, .speakable)? = none.last else {
             return XCTFail("\(none)")
         }

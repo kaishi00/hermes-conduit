@@ -252,6 +252,9 @@ enum WatchAudioBridgeWire {
         /// (`events: "ga"`), which speaks the GA Live events and drops the
         /// briefing the request carried (issue 2236).
         var gaEvents: Bool = false
+        /// GPT-Live: the profile's own voice instructions, which the Watch
+        /// sends with the briefing it appends (issue 4846).
+        var voiceInstructions: String? = nil
 
         /// The event set a GPT-Live session on this start speaks.
         var gptLiveDialect: GPTLiveProtocol.Dialect { GPTLiveProtocol.Dialect(.subscription, gaEvents: gaEvents) }
@@ -293,7 +296,8 @@ enum WatchAudioBridgeWire {
                 briefingApplied: object["briefing_applied"] as? Bool ?? false,
                 greetingApplied: object["greeting_applied"] as? Bool ?? false,
                 sessionID: (object["session_id"] as? String).flatMap { $0.isEmpty ? nil : $0 },
-                gaEvents: object["events"] as? String == "ga"
+                gaEvents: object["events"] as? String == "ga",
+                voiceInstructions: (object["voice_instructions"] as? String).flatMap { $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : $0 }
             ))
         case "ended":
             return .ended(reason: object["reason"] as? String)
