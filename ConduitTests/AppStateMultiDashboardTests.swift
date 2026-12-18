@@ -1578,6 +1578,27 @@ final class AppStateMultiDashboardTests: XCTestCase {
         XCTAssertNotNil(store.summary(forServerURL: "https://new.example"))
     }
 
+    func testAnOriginADashboardIsMovingOntoKeepsItsClientCertificate() async {
+        let active = dashboard("Active", "https://active.example")
+        let leaving = dashboard("Leaving", "https://target.example")
+        let arriving = dashboard("Arriving", "https://elsewhere.example")
+        let appState = makeAppState(registry: SavedDashboardRegistry(activeDashboardID: active.id, dashboards: [active, leaving, arriving]))
+        appState.serverSignOutQueue = ServerSignOutQueue(send: { _ in nil }, load: { [] }, save: { _ in })
+        var saved: [String: StoredClientCertificate] = [:]
+        let store = ClientCertificateStore(load: { [:] }, persist: { saved = $0; return true })
+        appState.clientCertificateStore = store
+        guard case .success(let stored) = ClientCertificateReader.read(pkcs12: ClientCertificatesTests.pkcs12, password: "conduit") else { return XCTFail() }
+        store.setCertificate(stored, forServerURL: leaving.normalizedURL)
+
+        appState.stageDashboardMove(arriving.id, toNormalizedURL: "https://target.example")
+        appState.removeDashboard(leaving.id)
+        await appState.forgetUnusedClientCertificatesAfterSignOuts().value
+
+        // The staged move still needs the origin: not retired, not forgotten.
+        XCTAssertNotNil(store.summary(forServerURL: "https://target.example"))
+        XCTAssertNil(saved.values.first?.retired)
+    }
+
     func testRemoveInactiveDashboardNeverTouchesActiveOrOthers() throws {
         let mac = dashboard("Mac", "https://mac.tailnet.ts.net")
         let vps = dashboard("VPS", "https://hermes.example.com")
