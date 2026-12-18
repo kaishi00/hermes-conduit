@@ -166,13 +166,41 @@ extension AppState {
             let orderKey = BotCategories.storageKey(scope: scope)
             let savedOrder = BotOrder(defaults: defaults, key: orderKey)
             let changedOrder = order(savedOrder)
-            if changedOrder != savedOrder { changedOrder.save(to: defaults, key: orderKey) }
+            if changedOrder != savedOrder {
+                changedOrder.save(to: defaults, key: orderKey)
+                markSyncedKeysOwed([BotCategories.syncKey], dashboardID: dashboard.id)
+            }
             let roomsKey = BotCategories.roomStorageKey(scope: scope)
             let savedRooms = BotCategories.roomCategories(defaults.dictionary(forKey: roomsKey))
             let changedRooms = rooms(savedRooms)
             guard changedRooms != savedRooms else { continue }
             if changedRooms.isEmpty { defaults.removeObject(forKey: roomsKey) } else { defaults.set(changedRooms, forKey: roomsKey) }
+            markSyncedKeysOwed([BotCategories.roomSyncKey], dashboardID: dashboard.id)
         }
+    }
+
+    /// Sync keys changed here for a dashboard while it was off screen. Its
+    /// next sync sends them even when it's that dashboard's first, which
+    /// would otherwise take the host's copy over them and undo the change
+    /// (Greptile on #4844).
+    static func owedSyncedKeysStorageKey(_ dashboardID: UUID?) -> String {
+        "conduit.syncedPreferences.owedHere.\(dashboardPreferenceBucket(dashboardID))"
+    }
+
+    func owedSyncedKeys(_ dashboardID: UUID?) -> Set<String> {
+        Set(defaults.stringArray(forKey: Self.owedSyncedKeysStorageKey(dashboardID)) ?? [])
+    }
+
+    func markSyncedKeysOwed(_ keys: Set<String>, dashboardID: UUID?) {
+        let owed = owedSyncedKeys(dashboardID).union(keys)
+        defaults.set(owed.sorted(), forKey: Self.owedSyncedKeysStorageKey(dashboardID))
+    }
+
+    func clearSyncedKeysOwed(_ keys: Set<String>, dashboardID: UUID?) {
+        guard !keys.isEmpty else { return }
+        let owed = owedSyncedKeys(dashboardID).subtracting(keys)
+        let key = Self.owedSyncedKeysStorageKey(dashboardID)
+        if owed.isEmpty { defaults.removeObject(forKey: key) } else { defaults.set(owed.sorted(), forKey: key) }
     }
 
     /// One write per bot, in turn, then one read of each roster that

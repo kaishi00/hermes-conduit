@@ -161,6 +161,11 @@ final class BotCategoriesTests: XCTestCase {
         XCTAssertEqual(rooms(far.id), ["room-9": "Clients"])
         XCTAssertEqual(order(outside.id), ["Home", "Work"], "outside the group: untouched")
         XCTAssertEqual(rooms(outside.id), ["room-9": "Work"])
+        XCTAssertEqual(appState.owedSyncedKeys(far.id), [BotCategories.syncKey, BotCategories.roomSyncKey],
+                       "owed to its host on its next sync, its first included")
+        XCTAssertEqual(appState.owedSyncedKeys(outside.id), [])
+        appState.clearSyncedKeysOwed([BotCategories.syncKey], dashboardID: far.id)
+        XCTAssertEqual(appState.owedSyncedKeys(far.id), [BotCategories.roomSyncKey])
 
         _ = await appState.deleteBotCategory("Clients", items: [])
         XCTAssertEqual(rooms(far.id), [:], "a deleted heading takes its rooms out there too")

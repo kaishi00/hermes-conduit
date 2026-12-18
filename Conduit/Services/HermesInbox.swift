@@ -146,14 +146,23 @@ extension HermesInboxListResponse {
             let (total, overflow) = unread.addingReportingOverflow(count)
             unread = overflow ? Int.max : total
         }
+        // A run already listed (one Hermes saved twice, read through both
+        // addresses) is listed once, the first time, so a read or open of
+        // it never reaches the other copy's dashboard (Greptile on #4844).
+        var listed = Set(items.map(\.sessionID))
         for list in lists {
-            items += list.response.items.map { item in
+            var droppedUnread = 0
+            for item in list.response.items {
+                guard listed.insert(item.sessionID).inserted else {
+                    if item.unread { droppedUnread += 1 }
+                    continue
+                }
                 var tagged = item
                 tagged.profile = list.profile
                 tagged.dashboardID = list.dashboard
-                return tagged
+                items.append(tagged)
             }
-            add(list.response.unreadCount)
+            add(max(0, list.response.unreadCount - droppedUnread))
         }
         add(kept.filter(\.unread).count)
         items.sort {

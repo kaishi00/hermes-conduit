@@ -151,10 +151,14 @@ struct InboxWidgetSnapshot: Codable, Equatable {
     /// What each other combined dashboard gave (its rows are in `reports`,
     /// its count in `unread`); nil when none was read.
     var others: [InboxWidgetOtherRead]? = nil
+    /// Whether the one in use's own stores had more than they counted, kept
+    /// apart from `more` so another dashboard's going leaves it standing
+    /// (Greptile on #4844); nil in a read from before it was kept.
+    var ownStoresMore: Bool? = nil
 
     init(dashboardID: UUID, sources: [InboxWidgetSource], appLanguage: String, reports: [InboxWidgetReport],
          unread: Int, more: Bool, readAt: Date, needsConduit: Bool = false,
-         others: [InboxWidgetOtherRead]? = nil) {
+         others: [InboxWidgetOtherRead]? = nil, ownStoresMore: Bool? = nil) {
         schemaVersion = Self.currentSchemaVersion
         self.dashboardID = dashboardID
         self.sources = sources
@@ -165,6 +169,7 @@ struct InboxWidgetSnapshot: Codable, Equatable {
         self.readAt = readAt
         self.needsConduit = needsConduit
         self.others = others
+        self.ownStoresMore = ownStoresMore
     }
 
     /// Read from the stores the access names, on its dashboard: after a
@@ -199,15 +204,17 @@ struct InboxWidgetSnapshot: Codable, Equatable {
         return InboxWidgetSnapshot(dashboardID: dashboardID, sources: access.sources, appLanguage: appLanguage,
                                    reports: reports, unread: max(0, unread),
                                    more: gone.isEmpty ? more : (ownMore || kept.contains { $0.more }),
-                                   readAt: readAt, needsConduit: needsConduit, others: kept.isEmpty ? nil : kept)
+                                   readAt: readAt, needsConduit: needsConduit, others: kept.isEmpty ? nil : kept,
+                                   ownStoresMore: ownStoresMore)
     }
 
     /// Whether the one in use's stores had more than they counted.
-    private var ownMore: Bool { more && !(others ?? []).contains { $0.more } }
+    private var ownMore: Bool { ownStoresMore ?? (more && !(others ?? []).contains { $0.more }) }
 
     func with(needsConduit: Bool) -> InboxWidgetSnapshot {
         InboxWidgetSnapshot(dashboardID: dashboardID, sources: sources, appLanguage: appLanguage, reports: reports,
-                            unread: unread, more: more, readAt: readAt, needsConduit: needsConduit, others: others)
+                            unread: unread, more: more, readAt: readAt, needsConduit: needsConduit, others: others,
+                            ownStoresMore: ownStoresMore)
     }
 }
 
@@ -351,7 +358,8 @@ enum InboxWidgetFeed {
         let snapshot = InboxWidgetSnapshot(dashboardID: access.dashboardID, sources: access.sources,
                                            appLanguage: language, reports: reports, unread: unread,
                                            more: all.more || far.reads.contains { $0.more }, readAt: Date(),
-                                           others: far.reads.isEmpty ? nil : far.reads).relabeled(current)
+                                           others: far.reads.isEmpty ? nil : far.reads,
+                                           ownStoresMore: all.more).relabeled(current)
         try? store?.write(snapshot)
         return snapshot
     }

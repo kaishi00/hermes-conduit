@@ -322,9 +322,13 @@ extension AppState {
                 profile: item.profile ?? "default", sessionId: item.sessionID, dashboardID: far,
                 type: nil, isChatLink: true
             )
+            let dashboardID = activeDashboardID
             Task { @MainActor [weak self] in
                 if item.unread { await self?.markHermesInboxItemRead(item.sessionID, read: true) }
-                _ = await self?.openNotificationTarget(target)
+                // A dashboard switch while the read was out: the tap was on
+                // the page that's gone, so it opens nothing (Greptile on #4844).
+                guard let self, self.activeDashboardID == dashboardID else { return }
+                _ = await self.openNotificationTarget(target)
             }
             return
         }
