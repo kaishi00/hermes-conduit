@@ -61,6 +61,7 @@ struct GuestOpenTurn: Codable, Equatable, Sendable {
     let turn: String
     let chat: String
     let bot: String
+    let text: String
     var lastContiguous: Int
     let sentAt: Date
     let retryOf: String?
