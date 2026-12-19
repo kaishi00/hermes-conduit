@@ -287,11 +287,11 @@
     "req": "req_00000006",
     "ok": true,
     "data": {
-     "turn": "turn_0000000a",
+     "turn": "turn_0000000b",
      "chat": "20261219_120000_abcd"
     }
    },
-   "data": "{\"v\":1,\"link\":\"dev_mei_iphone\",\"from\":\"_Lx0XCxSKZCJFIu2WQvY2DTUtY4VCEGxgZNVrvljcXY\",\"to\":\"j7NnzfllScIIBFyLeTVZP1f809IgHm2E4lAJHLHiZVA\",\"id\":\"a.req_00000006\",\"kind\":\"guest.reply\",\"at\":1797600000,\"epk\":\"eKUD1s-DYMj0XosontsGvV6Dd_0Xc__29d-7huubmVA\",\"nonce\":\"CV29eWr_BSYeRXpM\",\"ct\":\"vzLnaEotK5251OE1t2MxjV30HV9RDfohH-Y95nly1VnzYoIC30o9P16EC2LsfRCBsfmYHsByn9guuaVXB5x97U0iWYdQeb2Jn55ST3z2ucw9__FnjfNqxG-U625qXfxCLevYuDaN76BV536ZhV8\",\"sig\":\"kN6gHKFh290die-Qowo3ISB7X1VgRkYuK8lnSrkUsUnAiOb87WlrvDqfO6xut_DqzKRwRiWLTJLacouS_6_gBQ\"}"
+   "data": "{\"v\":1,\"link\":\"dev_mei_iphone\",\"from\":\"_Lx0XCxSKZCJFIu2WQvY2DTUtY4VCEGxgZNVrvljcXY\",\"to\":\"j7NnzfllScIIBFyLeTVZP1f809IgHm2E4lAJHLHiZVA\",\"id\":\"a.req_00000006\",\"kind\":\"guest.reply\",\"at\":1797600000,\"epk\":\"eKUD1s-DYMj0XosontsGvV6Dd_0Xc__29d-7huubmVA\",\"nonce\":\"CV29eWr_BSYeRXpM\",\"ct\":\"vzLnaEotK5251OE1t2MxjV30HV9RDfohH-Y95nly1VnzYoIC30o9P16EC2LsfRCBsfmYHsByn9guuaVXBJx97U0iWYdQeb2Jn55ST3z2ucw9__FnjfNqxG-U625qXT6HxXlZ17NWFy_ex7OptBs\",\"sig\":\"We9kZdpi0yFVAbit6Sa5eboYivW-A9PdqfZ-MtPT-f_ZnCflIcAZYYt5dIv0L9O1aKVF90KvuMaWVoXwA7Z1DA\"}"
   },
   {
    "ephemeral_private": "RIQDz2mjA001vL23rpzw396E9wY2kpfwIv4MzFkuxL8",
