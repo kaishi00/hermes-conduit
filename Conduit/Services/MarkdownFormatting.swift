@@ -168,19 +168,20 @@ enum MarkdownFormatting {
         // blanks, as a closing fence must. `column` is a list item's content
         // column, where its fence's lines must stay.
         func fence(_ line: Line) -> (mark: unichar, count: Int, bare: Bool, depth: Int, indent: Int, column: Int?)? {
-            let (depth, lineIndent, text) = layout(line)
-            var indent = lineIndent
+            let (depth, indent, text) = layout(line)
             var at = text
             var column: Int?
-            var marker = 0
-            while marker < 9 && at + marker < line.end && (48...57).contains(source.character(at: at + marker)) { marker += 1 }
-            let bullet = marker == 0 && at < line.end
-                && [unichar(UInt8(ascii: "-")), unichar(UInt8(ascii: "+")), unichar(UInt8(ascii: "*"))].contains(source.character(at: at))
-            let ordered = marker > 0 && at + marker < line.end
-                && [unichar(UInt8(ascii: ".")), unichar(UInt8(ascii: ")"))].contains(source.character(at: at + marker))
-            let width = bullet ? 1 : ordered ? marker + 1 : 0
-            if width > 0, at + width < line.end, [space, tab].contains(source.character(at: at + width)) {
-                var content = indent + width
+            // Each list marker in turn, as in `- - ~~~`, moves the content column on.
+            while true {
+                var marker = 0
+                while marker < 9 && at + marker < line.end && (48...57).contains(source.character(at: at + marker)) { marker += 1 }
+                let bullet = marker == 0 && at < line.end
+                    && [unichar(UInt8(ascii: "-")), unichar(UInt8(ascii: "+")), unichar(UInt8(ascii: "*"))].contains(source.character(at: at))
+                let ordered = marker > 0 && at + marker < line.end
+                    && [unichar(UInt8(ascii: ".")), unichar(UInt8(ascii: ")"))].contains(source.character(at: at + marker))
+                let width = bullet ? 1 : ordered ? marker + 1 : 0
+                guard width > 0, at + width < line.end, [space, tab].contains(source.character(at: at + width)) else { break }
+                var content = (column ?? indent) + width
                 at += width
                 while at < line.end && [space, tab].contains(source.character(at: at)) {
                     content += source.character(at: at) == tab ? 4 - content % 4 : 1
@@ -196,7 +197,6 @@ enum MarkdownFormatting {
             guard count >= 3 else { return nil }
             var rest = at + count
             while rest < line.end && [space, tab].contains(source.character(at: rest)) { rest += 1 }
-            if column != nil { indent = 0 }
             return (mark, count, rest == line.end, depth, indent, column)
         }
         let current: Line = (lineStart, lineEnd)
