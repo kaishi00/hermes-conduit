@@ -230752,84 +230752,84 @@
         }
       }
     },
-    "A link needs a web address that starts with http:// or https://." : {
+    "A link needs a valid http:// or https:// web address." : {
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ein Link braucht eine Webadresse, die mit http:// oder https:// beginnt."
+            "value" : "Ein Link braucht eine gültige Webadresse mit http:// oder https://."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Un enlace necesita una dirección web que empiece por http:// o https://."
+            "value" : "Un enlace necesita una dirección web válida con http:// o https://."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Un lien a besoin d’une adresse web commençant par http:// ou https://."
+            "value" : "Un lien a besoin d’une adresse web valide en http:// ou https://."
           }
         },
         "id" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Tautan memerlukan alamat web yang diawali http:// atau https://."
+            "value" : "Tautan memerlukan alamat web http:// atau https:// yang valid."
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Un link richiede un indirizzo web che inizi con http:// o https://."
+            "value" : "Un link richiede un indirizzo web http:// o https:// valido."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "リンクには http:// または https:// で始まるWebアドレスが必要です。"
+            "value" : "リンクには有効な http:// または https:// のWebアドレスが必要です。"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "링크에는 http:// 또는 https://로 시작하는 웹 주소가 필요해요."
+            "value" : "링크에는 올바른 http:// 또는 https:// 웹 주소가 필요해요."
           }
         },
         "pl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Link wymaga adresu internetowego zaczynającego się od http:// lub https://."
+            "value" : "Link wymaga prawidłowego adresu internetowego http:// lub https://."
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Um link precisa de um endereço web que comece com http:// ou https://."
+            "value" : "Um link precisa de um endereço web http:// ou https:// válido."
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Для ссылки нужен веб-адрес, начинающийся с http:// или https://."
+            "value" : "Для ссылки нужен действительный веб-адрес http:// или https://."
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Bir bağlantı için http:// veya https:// ile başlayan bir web adresi gerekir."
+            "value" : "Bir bağlantı için geçerli bir http:// veya https:// web adresi gerekir."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "链接需要以 http:// 或 https:// 开头的网址。"
+            "value" : "链接需要有效的 http:// 或 https:// 网址。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "連結需要以 http:// 或 https:// 開頭的網址。"
+            "value" : "連結需要有效的 http:// 或 https:// 網址。"
           }
         }
       }

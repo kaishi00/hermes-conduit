@@ -338,7 +338,7 @@ struct V2ProjectPinEditor: View {
         guard !body.isEmpty, fields == nil else { return nil }
         if draft.kind == .note { return "A pinned note can be up to 8,000 characters." }
         return body.count > ProjectPinsClient.maxURL ? "A pinned link's address can be up to 2,048 characters."
-            : "A link needs a web address that starts with http:// or https://."
+            : "A link needs a valid http:// or https:// web address."
     }
 
     var body: some View {
