@@ -2477,6 +2477,42 @@ final class HermesClientTests: XCTestCase {
             XCTFail("a refusal naming another key goes no further")
         } catch is RpcError {}
         XCTAssertEqual(listenerSocket.sentTexts.count, sent + 1, "nothing resent")
+
+        // Issue 4927: the authority's check naming always in data.fields goes again without it.
+        sent = listenerSocket.sentTexts.count
+        let named = Task { try await listener.reloadMCP(sessionId: "runtime-1", confirm: true, always: true) }
+        try await answerRequest(on: listenerSocket, after: sent, method: "reload.mcp", error: [
+            "code": 4001, "message": "invalid params", "data": ["reason": "invalid_params", "fields": ["always"]]
+        ])
+        let namedAgain = try await answerRequest(
+            on: listenerSocket, after: sent + 1, method: "reload.mcp", result: ["status": "reloaded"]
+        )
+        _ = try await named.value
+        XCTAssertNil(namedAgain["always"])
+
+        // A verb the authority doesn't have: one request, and it throws.
+        sent = listenerSocket.sentTexts.count
+        let missing = Task { try await listener.reloadMCP(sessionId: "runtime-1", confirm: true, always: true) }
+        try await answerRequest(on: listenerSocket, after: sent, method: "reload.mcp", error: [
+            "code": -32601, "message": "method not found"
+        ])
+        do {
+            _ = try await missing.value
+            XCTFail("a missing verb goes no further")
+        } catch is RpcError {}
+        XCTAssertEqual(listenerSocket.sentTexts.count, sent + 1, "one reload.mcp")
+
+        // A 4000 naming another key isn't about always either: it stands.
+        sent = listenerSocket.sentTexts.count
+        let otherParam = Task { try await listener.reloadMCP(sessionId: "runtime-1", confirm: true, always: true) }
+        try await answerRequest(on: listenerSocket, after: sent, method: "reload.mcp", error: [
+            "code": 4000, "message": "invalid params for reload.mcp: rev: Extra inputs are not permitted"
+        ])
+        do {
+            _ = try await otherParam.value
+            XCTFail("a 4000 naming another key goes no further")
+        } catch is RpcError {}
+        XCTAssertEqual(listenerSocket.sentTexts.count, sent + 1, "nothing resent")
         listener.disconnect()
     }
 
