@@ -60,6 +60,9 @@ final class MarkdownFormattingTests: XCTestCase {
         // Bold and italic together: each button takes out only its own mark.
         XCTAssertEqual(at("***word here***", "here", .italic), "***word* here**")
         XCTAssertEqual(at("***word here***", "word", .bold), "*word **here***")
+        // The run's leftover star pairs with the closing one: here stays
+        // italic, word stays bold and italic.
+        XCTAssertEqual(at("***word here***", "here", .bold), "***word** here*")
         // Outside any phrase, or across lines, it still wraps the selection.
         XCTAssertEqual(at("**hello** world", "world", .bold), "**hello** **world**")
         XCTAssertEqual(at("**a\nb c**", "b", .bold), "**a\n**b** c**")
