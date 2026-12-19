@@ -185,7 +185,15 @@ struct GroupRoomComposer: View {
         colorScheme == .dark ? Color.white.opacity(0.14) : Color.black.opacity(0.09)
     }
 
+    // The composer's type is cut into stages, each over an erased view, so
+    // no one type is long: iOS 27 decodes a view's type on the main
+    // thread's stack as it first draws, and the chat composer's, spelled
+    // out whole, ran it past its end (issue 4539, #4993).
     var body: some View {
+        pickerStage(AnyView(handlerStage(AnyView(chromeStage(AnyView(stack))))))
+    }
+
+    private var stack: some View {
         VStack(spacing: 0) {
             notices
             if !mentionCandidates.isEmpty {
@@ -228,6 +236,10 @@ struct GroupRoomComposer: View {
                     .transition(.move(edge: .bottom).combined(with: .opacity))
             }
         }
+    }
+
+    private func chromeStage(_ content: AnyView) -> some View {
+        content
         .background(foundation, in: RoundedRectangle(cornerRadius: 30, style: .continuous))
         .overlay {
             RoundedRectangle(cornerRadius: 30, style: .continuous)
@@ -240,6 +252,10 @@ struct GroupRoomComposer: View {
         .padding(.horizontal, 12)
         .padding(.top, 8)
         .padding(.bottom, 10)
+    }
+
+    private func handlerStage(_ content: AnyView) -> some View {
+        content
         // The view is keyed by room, so appear/change bracket exactly one
         // room: the draft and its files come back on reopen and are kept
         // as they change.
@@ -318,6 +334,10 @@ struct GroupRoomComposer: View {
             // A transcript paste still waiting for focus belongs to this room.
             ReturnKeyTextView.cancelPendingPaste()
         }
+    }
+
+    private func pickerStage(_ content: AnyView) -> some View {
+        content
         .photosPicker(
             isPresented: $showPhotoPicker,
             selection: $photoItems,
