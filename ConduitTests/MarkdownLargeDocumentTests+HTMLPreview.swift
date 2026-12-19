@@ -341,6 +341,9 @@ extension MarkdownLargeDocumentTests {
         // After `<plaintext>` nothing is a tag: the prelude and the scripts go before it.
         let plain = HTMLPreviewPage.framed("<!doctype html><plaintext><head></head></body>", theme: HTMLPreviewTheme(light: true), presentation: .inline)
         XCTAssertTrue(plain.hasSuffix("</script><plaintext><head></head></body>"), plain)
+        // A body end inside a template's content is the template's.
+        let templated = HTMLPreviewPage.framed("<!doctype html><template></body></template><plaintext>x", theme: HTMLPreviewTheme(light: true), presentation: .inline)
+        XCTAssertTrue(templated.hasSuffix("</script><plaintext>x"), templated)
     }
 
     // Comments the parser closes at once, and bogus ones such as an XML

@@ -121,7 +121,7 @@ struct HTMLTagScan {
             switch (name, closing) {
             case ("head", false) where head == nil && topLevel: head = index(end)
             case ("html", false) where html == nil && topLevel: html = index(end)
-            case ("body", true): bodyClose = index(at)
+            case ("body", true) where template == 0: bodyClose = index(at)
             default: break
             }
             if !closing, !foreign, name == "plaintext" {
