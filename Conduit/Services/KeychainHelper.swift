@@ -499,9 +499,12 @@ enum KeychainHelper {
         return stored
     }
 
-    static func saveCloudflareKeychainRecord(_ record: CloudflareAccessKeychainRecord, dashboardID: UUID) {
-        guard let data = try? JSONEncoder().encode(record) else { return }
-        save(
+    /// Whether the Keychain took it (issue 4972: the migration keeps the old
+    /// record when the copy didn't land).
+    @discardableResult
+    static func saveCloudflareKeychainRecord(_ record: CloudflareAccessKeychainRecord, dashboardID: UUID) -> Bool {
+        guard let data = try? JSONEncoder().encode(record) else { return false }
+        return save(
             data,
             account: scopedAccount(cloudflareAccessKey, dashboardID: dashboardID),
             accessibility: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly

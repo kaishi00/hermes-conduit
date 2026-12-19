@@ -726,8 +726,9 @@ enum SavedDashboardMigrator {
             adoptLeftoverCredentials(into: existing, keepingUnmatched: keeping)
             // The old ticket, cookies and Cloudflare token may be a set-aside
             // dashboard's too: they wait with the password (issue 4710).
+            let cloudflareMayGo = adoptLeftoverCloudflare(into: existing)
             if !keeping, !LegacyDashboardReader.read(defaults: defaults).isEmpty {
-                LegacyDashboardReader.retireLegacy(keepingCredentials: true)
+                LegacyDashboardReader.retireLegacy(keepingCredentials: true, keepingCloudflare: !cloudflareMayGo)
             }
             return existing
         }
@@ -769,14 +770,19 @@ enum SavedDashboardMigrator {
         if let connection = legacy.connection, plan.writesConnection {
             KeychainHelper.saveConnection(connection, dashboardID: plan.dashboardID)
         }
+        // A copy the Keychain refused keeps its old record (issue 4972): the
+        // password waits for adoptLeftoverCredentials, the Cloudflare token
+        // for adoptLeftoverCloudflare, as an unreadable password already does.
+        var copiedCredentials = true
         if let credentials = legacy.credentials, plan.writesCredentials {
-            KeychainHelper.saveCredentials(credentials, dashboardID: plan.dashboardID)
+            copiedCredentials = KeychainHelper.saveCredentials(credentials, dashboardID: plan.dashboardID)
         }
         if let cookies = legacy.cookieMirror, plan.writesCookies {
             KeychainHelper.saveDashboardCookies(cookies, dashboardID: plan.dashboardID)
         }
+        var copiedCloudflare = true
         if let cloudflare = legacy.cloudflare, plan.writesCloudflare {
-            KeychainHelper.saveCloudflareKeychainRecord(cloudflare, dashboardID: plan.dashboardID)
+            copiedCloudflare = KeychainHelper.saveCloudflareKeychainRecord(cloudflare, dashboardID: plan.dashboardID)
         }
         if plan.relabelsServerIdentity {
             defaults.set(plan.dashboardID.uuidString, forKey: AppState.chatResumeServerIdentityKey)
@@ -798,7 +804,10 @@ enum SavedDashboardMigrator {
             // builds saved it readable only while unlocked, and a call can
             // launch Conduit on a locked phone. It stays until a later load
             // reads it (adoptLeftoverCredentials).
-            LegacyDashboardReader.retireLegacy(keepingCredentials: legacy.credentials == nil)
+            LegacyDashboardReader.retireLegacy(
+                keepingCredentials: legacy.credentials == nil || !copiedCredentials,
+                keepingCloudflare: !copiedCloudflare
+            )
         }
         return registry
     }
@@ -824,10 +833,48 @@ enum SavedDashboardMigrator {
             if !keepingUnmatched { KeychainHelper.clearCredentials() }
             return
         }
-        if KeychainHelper.loadCredentials(dashboardID: dashboardID) == nil {
-            KeychainHelper.saveCredentials(credentials, dashboardID: dashboardID)
+        // A copy the Keychain refused keeps the only one for the next try
+        // (issue 4972).
+        if KeychainHelper.loadCredentials(dashboardID: dashboardID) == nil,
+           !KeychainHelper.saveCredentials(credentials, dashboardID: dashboardID) {
+            return
         }
         KeychainHelper.clearCredentials()
+    }
+
+    /// A legacy password, or with `cloudflare` a Cloudflare token, kept for
+    /// a dashboard's address because its copy was refused goes when the
+    /// dashboard's own is cleared (a sign-out, a removal), so a later load
+    /// never adopts it back (issue 4972). A password the Keychain can't
+    /// read now stays, as it does for adoptLeftoverCredentials.
+    static func forgetLeftovers(atNormalizedURL url: String, password: Bool = true, cloudflare: Bool) {
+        if password, let credentials = KeychainHelper.loadCredentials(),
+           SavedDashboardAddress.isSameListener((try? ConnectionURLPolicy.normalizedBaseURL(credentials.baseURL)) ?? credentials.baseURL, url) {
+            KeychainHelper.clearCredentials()
+        }
+        if cloudflare, let record = KeychainHelper.loadCloudflareKeychainRecord(),
+           SavedDashboardAddress.isSameListener(record.origin, url) {
+            KeychainHelper.clearCloudflareAccess()
+        }
+    }
+
+    /// The Cloudflare token a migration couldn't copy joins the dashboard
+    /// saved for its address, bound to that dashboard's own spelling of it,
+    /// unless that dashboard has one of its own. Once the dashboard has a
+    /// token the old record is gone, so turning the token off stays off.
+    /// Whether the old record may go: false only while a copy it needs was
+    /// refused (issue 4972).
+    static func adoptLeftoverCloudflare(into registry: SavedDashboardRegistry) -> Bool {
+        guard let record = KeychainHelper.loadCloudflareKeychainRecord(),
+              let dashboard = registry.dashboard(atNormalizedURL: record.origin) else { return true }
+        if KeychainHelper.loadCloudflareKeychainRecord(dashboardID: dashboard.id) == nil {
+            let bound = CloudflareAccessKeychainRecord(
+                clientID: record.clientID, clientSecret: record.clientSecret, origin: dashboard.normalizedURL
+            )
+            guard KeychainHelper.saveCloudflareKeychainRecord(bound, dashboardID: dashboard.id) else { return false }
+        }
+        KeychainHelper.clearCloudflareAccess()
+        return true
     }
 }
 
@@ -848,11 +895,13 @@ enum LegacyDashboardReader {
     /// Deletes the legacy global records. The installation-wide push
     /// registration is deliberately untouched: push pairing is per-device,
     /// not per-dashboard.
-    static func retireLegacy(keepingCredentials: Bool = false) {
+    static func retireLegacy(keepingCredentials: Bool = false, keepingCloudflare: Bool = false) {
         KeychainHelper.clearConnection()
         if !keepingCredentials {
             KeychainHelper.clearCredentials()
         }
-        KeychainHelper.clearCloudflareAccess()
+        if !keepingCloudflare {
+            KeychainHelper.clearCloudflareAccess()
+        }
     }
 }

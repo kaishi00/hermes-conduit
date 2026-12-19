@@ -35,6 +35,14 @@ final class InMemoryKeychainBackend: KeychainHelper.Backend {
     /// Accounts whose writes fail, as a full or broken Keychain's would.
     var failingAccounts: Set<String> = []
 
+    /// Account prefixes whose writes fail: a dashboard's scoped record
+    /// (`base.<id>`) before the test knows the id.
+    var failingAccountPrefixes: Set<String> = []
+
+    private func failing(_ account: String) -> Bool {
+        failingAccounts.contains(account) || failingAccountPrefixes.contains { account.hasPrefix($0) }
+    }
+
     /// Called with the account after each write that landed, so a test can
     /// fail the next one.
     var afterWrite: ((String) -> Void)?
@@ -66,7 +74,7 @@ final class InMemoryKeychainBackend: KeychainHelper.Backend {
             return errSecItemNotFound
         }
         guard readableNow(key) else { return errSecInteractionNotAllowed }
-        guard !failingAccounts.contains(key.account) else { return errSecIO }
+        guard !failing(key.account) else { return errSecIO }
         storage[key] = data
         afterWrite?(key.account)
         return errSecSuccess
@@ -76,7 +84,7 @@ final class InMemoryKeychainBackend: KeychainHelper.Backend {
         guard let key = key(for: query) else { return errSecParam }
         let accessibility = query[kSecAttrAccessible as String] as? String
         guard availableNow(accessibility: accessibility) else { return errSecInteractionNotAllowed }
-        guard !failingAccounts.contains(key.account) else { return errSecIO }
+        guard !failing(key.account) else { return errSecIO }
         storage[key] = query[kSecValueData as String] as? Data
         accessibilityClasses[key] = accessibility
         afterWrite?(key.account)
