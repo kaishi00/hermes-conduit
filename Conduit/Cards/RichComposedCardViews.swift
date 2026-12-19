@@ -159,7 +159,8 @@ private struct RichComposedNode: View {
                 switch section.layout {
                 case .tabs:
                     let at = min(tab, inside.count - 1)
-                    Picker(selection: $tab) {
+                    // The picker shows the tab drawn, even once Show less folds the one picked.
+                    Picker(selection: Binding(get: { at }, set: { tab = $0 })) {
                         ForEach(inside.indices, id: \.self) { index in
                             Text(verbatim: inside[index].section.label ?? String(index + 1)).tag(index)
                         }
