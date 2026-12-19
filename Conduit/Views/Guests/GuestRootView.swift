@@ -11,6 +11,7 @@
 import SwiftUI
 
 struct GuestRootView: View {
+    @EnvironmentObject private var appState: AppState
     @ObservedObject var appLanguage = AppLanguageStore.shared
     @ObservedObject var app: GuestApp
     /// The full app's Shared with you: Done closes it, and there's no "connect your own Hermes".
@@ -51,6 +52,7 @@ struct GuestRootView: View {
         }
         .sheet(isPresented: $showsSettings) {
             GuestSettingsView(app: app, insideFullApp: insideFullApp)
+                .environmentObject(appState)
         }
         .sheet(isPresented: $joining) {
             GuestJoinView(app: app)
