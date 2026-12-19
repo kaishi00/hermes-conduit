@@ -124,6 +124,22 @@ final class ReplySpeedsTests: XCTestCase {
         XCTAssertNil(state.replyProviders(for: ChatMessage(id: "live", role: .assistant, content: "Streamed", timestamp: "t2")))
     }
 
+    /// The next turn's streamed reply never borrows the last read's newest
+    /// row: its speed or provider belongs to the turn before.
+    func testANewTurnDropsTheNewestRowSoTheNextReplyBorrowsNothing() {
+        var speeds = ReplySpeeds(chatID: "chat", response: ["replies": [
+            ["row_id": 15, "tokens_per_s": 61.2, "providers": ["DeepInfra"]] as [String: Any],
+        ]])
+        speeds.dropUnsaved()
+        XCTAssertNil(speeds.newestRow)
+        speeds.lendNewestToStreamedReply(rowsOnScreen: [
+            ChatMessage(id: "next", role: .assistant, content: "Next turn", timestamp: "t3"),
+        ])
+        XCTAssertNil(speeds.unsaved)
+        XCTAssertNil(speeds.unsavedProviders)
+        XCTAssertEqual(speeds.byRow, [15: 61.2], "the saved row keeps its own")
+    }
+
     func testTheProviderLabelNamesEach() {
         XCTAssertTrue(ReplySpeeds.providerLabel(["DeepInfra"]).contains("DeepInfra"))
         let both = ReplySpeeds.providerLabel(["DeepInfra", "Together"])
