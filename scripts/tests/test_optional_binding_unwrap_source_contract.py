@@ -14,7 +14,7 @@ import re
 import unittest
 
 ROOT = Path(__file__).resolve().parents[2]
-SOURCE_DIRS = ["Conduit", "Shared", "ConduitWatch", "ConduitWidgets", "ConduitNotificationService"]
+SOURCE_DIRS = ["Conduit", "Shared", "ConduitWatch", "ConduitWidgets", "ConduitNotificationService", "ConduitShareExtension"]
 UNWRAP = re.compile(r"\bBinding\(\s*\$")
 
 
