@@ -76,6 +76,12 @@ final class MarkdownFormattingTests: XCTestCase {
         XCTAssertEqual(at("**hello, world**", "hello", .bold), "****hello**, world**")
         XCTAssertEqual(at(#"**hello\ world**"#, "world", .bold), #"**hello\ **world****"#)
         XCTAssertEqual(at("2 * 3 * 4", "3", .italic), "2 * *3* * 4")
+        // A line with a code span, or a phrase holding an underscore mark,
+        // wraps; an emoji beside a moved mark is a symbol, so the mark
+        // wouldn't count there either.
+        XCTAssertEqual(at("`**hello world**`", "world", .bold), "`**hello **world****`")
+        XCTAssertEqual(at("**hello _big tall world_ now**", "tall", .bold), "**hello _big **tall** world_ now**")
+        XCTAssertEqual(at("**hello🙂world**", "world", .bold), "**hello🙂**world****")
         XCTAssertEqual(at("**hello world\\\nnext**", "hello", .bold), "****hello** world\\\nnext**")
         // UTF-16 offsets, as the text view counts.
         XCTAssertEqual(at("**🙂 hi there**", "there", .bold), "**🙂 hi** there")

@@ -46,6 +46,11 @@ enum MarkdownFormatting {
         if right > left && source.character(at: right - 1) == backslash { return nil }
         var lineStart = left
         while lineStart > 0 && source.character(at: lineStart - 1) != newline { lineStart -= 1 }
+        var lineEnd = right
+        while lineEnd < length && source.character(at: lineEnd) != newline { lineEnd += 1 }
+        // Stars in a code span are code, so a line with one is wrapped as before.
+        let backtick = unichar(UInt8(ascii: "`"))
+        for index in lineStart..<lineEnd where source.character(at: index) == backtick { return nil }
         var on = false
         var open = -1
         var index = lineStart
@@ -79,11 +84,12 @@ enum MarkdownFormatting {
             // Only a phrase with no other marks in it: one that holds another
             // (an italic inside the bold) or ends inside the selection is
             // wrapped as before, since splitting it would cross those marks.
-            // An escaped star is no mark.
+            // Underscores count as marks too; an escaped star is no mark.
+            let underscore = unichar(UInt8(ascii: "_"))
             var inside = open
             while inside < index {
                 if source.character(at: inside) == backslash { inside += 2; continue }
-                if source.character(at: inside) == star { return nil }
+                if source.character(at: inside) == star || source.character(at: inside) == underscore { return nil }
                 inside += 1
             }
             return (open, index)
@@ -91,34 +97,52 @@ enum MarkdownFormatting {
         return nil
     }
 
-    private static func blank(_ character: unichar?) -> Bool {
-        guard let character else { return true }
-        guard let scalar = Unicode.Scalar(character) else { return false }
+    /// No character (the text's edge) counts as blank.
+    private static func blank(_ scalar: Unicode.Scalar?) -> Bool {
+        guard let scalar else { return true }
         return CharacterSet.whitespacesAndNewlines.contains(scalar)
     }
 
-    private static func punctuation(_ character: unichar?) -> Bool {
-        guard let character, let scalar = Unicode.Scalar(character) else { return false }
+    private static func punctuation(_ scalar: Unicode.Scalar?) -> Bool {
+        guard let scalar else { return false }
         return CharacterSet.punctuationCharacters.union(.symbols).contains(scalar)
     }
 
-    private static func character(_ source: NSString, _ index: Int) -> unichar? {
-        index >= 0 && index < source.length ? source.character(at: index) : nil
+    /// The whole character (an emoji's both halves) at a UTF-16 index, or
+    /// just before it.
+    private static func scalar(_ source: NSString, at index: Int) -> Unicode.Scalar? {
+        guard index >= 0 && index < source.length else { return nil }
+        let unit = source.character(at: index)
+        if UTF16.isLeadSurrogate(unit), index + 1 < source.length {
+            let trail = source.character(at: index + 1)
+            if UTF16.isTrailSurrogate(trail) { return String(utf16CodeUnits: [unit, trail], count: 2).unicodeScalars.first }
+        }
+        return Unicode.Scalar(unit) ?? "\u{FFFD}"
+    }
+
+    private static func scalar(_ source: NSString, before index: Int) -> Unicode.Scalar? {
+        guard index >= 1 && index <= source.length else { return nil }
+        let unit = source.character(at: index - 1)
+        if UTF16.isTrailSurrogate(unit), index >= 2 {
+            let lead = source.character(at: index - 2)
+            if UTF16.isLeadSurrogate(lead) { return String(utf16CodeUnits: [lead, unit], count: 2).unicodeScalars.first }
+        }
+        return Unicode.Scalar(unit) ?? "\u{FFFD}"
     }
 
     /// CommonMark's flanking rules for the star run at `from..<to`: whether
     /// it can open emphasis. A run after a backslash is escaped. As desktop's
     /// `canOpen`.
     static func canOpen(_ source: NSString, _ from: Int, _ to: Int) -> Bool {
-        let before = character(source, from - 1), after = character(source, to)
-        return before != unichar(UInt8(ascii: "\\")) && !blank(after)
+        let before = scalar(source, before: from), after = scalar(source, at: to)
+        return before != "\\" && !blank(after)
             && (!punctuation(after) || blank(before) || punctuation(before))
     }
 
     /// Whether the star run at `from..<to` can close emphasis.
     static func canClose(_ source: NSString, _ from: Int, _ to: Int) -> Bool {
-        let before = character(source, from - 1), after = character(source, to)
-        return before != unichar(UInt8(ascii: "\\")) && !blank(before)
+        let before = scalar(source, before: from), after = scalar(source, at: to)
+        return before != "\\" && !blank(before)
             && (!punctuation(before) || blank(after) || punctuation(after))
     }
 
