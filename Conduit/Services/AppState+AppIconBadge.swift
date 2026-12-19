@@ -71,7 +71,9 @@ extension AppState {
 
     /// Writes the ledger the extension counts from under a background task:
     /// the write holds a `flock` on a file in the App Group, and iOS kills an
-    /// app suspended while it holds one (0xdead10cc, build 301).
+    /// app suspended while it holds one (0xdead10cc, build 301). A task iOS
+    /// refuses, or one that expires mid-write, leaves the old exposure for
+    /// that write only; the lock wait is bounded at 100 ms.
     private func persistAppIconBadgeLedger(_ ledger: AppIconBadge.Ledger) async {
         let endBackground = BackgroundTaskHold.begin("conduit.appIconBadge.ledger")
         defer { endBackground() }
