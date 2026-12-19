@@ -26,8 +26,13 @@ class OptionalBindingUnwrapSourceContract(unittest.TestCase):
             if not folder.is_dir():
                 continue
             for path in sorted(folder.rglob("*.swift")):
-                for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
-                    if UNWRAP.search(line) and not line.lstrip().startswith("//"):
+                source = path.read_text(encoding="utf-8")
+                lines = source.splitlines()
+                # The whole text, so `Binding(` with `$x` on the next line is caught too.
+                for match in UNWRAP.finditer(source):
+                    number = source.count("\n", 0, match.start()) + 1
+                    line = lines[number - 1]
+                    if not line.lstrip().startswith("//"):
                         found.append(f"{path.relative_to(ROOT)}:{number}: {line.strip()}")
         self.assertEqual(
             found,
