@@ -3501,6 +3501,36 @@ struct BotChatWorkReply: View {
     }
 }
 
+/// A reply's speed and provider (ReplySpeeds), redrawn in a new App
+/// Language on its own, as MessageTimestampLabel is: the bubble around it
+/// redraws only when its row does.
+private struct ReplyDetailsLabel: View {
+    let rate: Double?
+    let providers: [String]?
+    @ObservedObject private var appLanguage = AppLanguageStore.shared
+
+    var body: some View {
+        if let rate {
+            Text(verbatim: ReplySpeeds.label(rate))
+                .scaledFont(.caption)
+                .monospacedDigit()
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+                .padding(.leading, 4)
+                .accessibilityLabel(Text(verbatim: ReplySpeeds.spokenLabel(rate)))
+        }
+        if let providers {
+            Text(verbatim: ReplySpeeds.providerLabel(providers))
+                .scaledFont(.caption)
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+                .truncationMode(.tail)
+                .padding(.leading, 4)
+                .accessibilityLabel(Text(verbatim: ReplySpeeds.spokenProviderLabel(providers)))
+        }
+    }
+}
+
 struct AssistantBubble: View {
     let message: ChatMessage
     /// Held as a plain reference (not @ObservedObject): forwarding a
@@ -3567,14 +3597,11 @@ struct AssistantBubble: View {
                     PulseMessageMark { appState.openPulse(card: card) }
                 }
                 // Show reply speed: how fast Hermes wrote it (ReplySpeeds).
-                if message.role == .assistant, let rate = rowState.replySpeed(for: message) {
-                    Text(verbatim: ReplySpeeds.label(rate))
-                        .scaledFont(.caption)
-                        .monospacedDigit()
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                        .padding(.leading, 4)
-                        .accessibilityLabel(Text(verbatim: ReplySpeeds.spokenLabel(rate)))
+                // Show reply speed and Show provider: how fast Hermes wrote it,
+                // and who an aggregator such as OpenRouter sent it to.
+                if message.role == .assistant {
+                    ReplyDetailsLabel(rate: rowState.replySpeed(for: message),
+                                      providers: rowState.replyProviders(for: message))
                 }
                 // When it was sent, at the end of the reply where the reading
                 // ends rather than above it, as under your own message
@@ -5767,7 +5794,7 @@ struct ApprovalCard: View {
         switch choice {
         case "once": return AppLocalization.string("Approved once", table: .chat)
         case "session": return AppLocalization.string("Approved for this session", table: .chat)
-        case "always": return AppLocalization.string("Always allowed", table: .chat)
+        case "always": return AppLocalization.string("Always allowed")
         case "deny": return AppLocalization.string("Rejected", table: .chat)
         default: return choice
         }

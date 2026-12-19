@@ -1351,6 +1351,16 @@ final class OfflineChatCacheTests: XCTestCase {
         appState.networkPathUsable = true
     }
 
+    /// Guest access stage 2 (#5002 review): a Private guest's chat saved in the
+    /// list before it was known as one stays out once it is.
+    func testTheSavedListLeavesOutPrivateGuestChats() throws {
+        let (appState, store, dashboard) = makeAppState()
+        seedChatList(store, dashboard: dashboard, sessions: [session("stored-a"), session("mei-private")])
+        appState.presentOfflineChatIfAvailable(dashboardID: dashboard)
+        appState.guestPrivateSessions[dashboard] = ["mei-private"]
+        XCTAssertEqual(appState.listedSessions.map(\.id), ["stored-a"])
+    }
+
     /// A chat tapped in the saved list shows at once (its saved copy, or its
     /// title while it opens) and opens nothing until the live list lands.
     func testPickingASavedChatShowsItAtOnceWithoutOpeningIt() throws {

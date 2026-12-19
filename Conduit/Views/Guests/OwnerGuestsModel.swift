@@ -1,0 +1,204 @@
+//
+//  OwnerGuestsModel.swift
+//  Conduit
+//
+//  The owner's guests (Settings > Multiplayer > Guests): the list, and each
+//  change as one PATCH that shows at once and is put back, with the
+//  error's words, when it fails.
+//
+
+import Foundation
+
+@MainActor
+final class OwnerGuestsModel: ObservableObject {
+    /// Daily limit choices: nil is Off.
+    static let dailyLimits: [Int?] = [nil, 10, 25, 50, 100]
+
+    @Published private(set) var guests: [OwnerGuest] = []
+    @Published private(set) var privateSessions: Set<String> = []
+    @Published private(set) var loaded = false
+    @Published private(set) var loadError: String?
+    /// The last change's failure, under the guest it was for.
+    @Published private(set) var errors: [String: String] = [:]
+    /// A Revoke or Remove device the guest's running reply held up: Try again.
+    @Published private(set) var stillStopping: [String: String] = [:]
+    @Published private(set) var working: Set<String> = []
+    /// What a "still stopping" notice's Try again repeats: the revoke, or the device removal, it came from.
+    enum StoppingAgain: Equatable {
+        case revoke(deletePrivateChats: Bool)
+        case removeDevice(String)
+    }
+    private(set) var stoppingAgain: [String: StoppingAgain] = [:]
+
+    let client: GuestsClient
+
+    init(client: GuestsClient) {
+        self.client = client
+    }
+
+    func guest(_ id: String) -> OwnerGuest? { guests.first { $0.id == id } }
+
+    func load() async {
+        do {
+            let list = try await client.list()
+            guests = list.guests.filter { !$0.revoked }
+            confirmed = Dictionary(guests.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+            privateSessions = list.privateSessions
+            loadError = nil
+        } catch {
+            loadError = GuestsError.message(for: error)
+        }
+        loaded = true
+    }
+
+    // MARK: - Changes
+
+    func setCommands(_ id: String, _ on: Bool) async {
+        await change(id, { $0.commands = on }) { try await self.client.update(id, commands: on) }
+    }
+
+    func setName(_ id: String, _ name: String) async {
+        let trimmed = String(name.trimmingCharacters(in: .whitespacesAndNewlines).prefix(64))
+        guard !trimmed.isEmpty, guest(id)?.name != trimmed else { return }
+        await change(id, { $0.name = trimmed }) { try await self.client.update(id, name: trimmed) }
+    }
+
+    func setMode(_ id: String, _ mode: GuestMode) async {
+        await change(id, { $0.mode = mode }) { try await self.client.update(id, mode: mode) }
+    }
+
+    func setBots(_ id: String, _ bots: [String]) async {
+        guard !bots.isEmpty else { return }
+        await change(id, { $0.bots = bots }) { try await self.client.update(id, bots: bots) }
+    }
+
+    func setDailyLimit(_ id: String, _ limit: Int?) async {
+        await change(id, { $0.capPerDay = limit }) { try await self.client.update(id, capPerDay: .some(limit)) }
+    }
+
+    func clearAllowed(_ id: String, _ allowed: OwnerGuest.Allowed) async {
+        await change(id, { $0.allowed.removeAll { $0 == allowed } }) {
+            try await self.client.clearAllowed(id, bot: allowed.bot, pattern: allowed.pattern)
+        }
+    }
+
+    /// False while the guest's reply is still stopping (Try again) or when it failed.
+    @discardableResult
+    func revoke(_ id: String, deletePrivateChats: Bool) async -> Bool {
+        let name = guest(id)?.name
+        working.insert(id)
+        defer { working.remove(id) }
+        do {
+            try await client.revoke(id, deletePrivateChats: deletePrivateChats)
+            guests.removeAll { $0.id == id }
+            stillStopping[id] = nil
+            stoppingAgain[id] = nil
+            errors[id] = nil
+            return true
+        } catch {
+            take(error, for: id, guestName: name, again: .revoke(deletePrivateChats: deletePrivateChats))
+            return false
+        }
+    }
+
+    @discardableResult
+    func removeDevice(_ id: String, device: String) async -> Bool {
+        let name = guest(id)?.name
+        working.insert(id)
+        defer { working.remove(id) }
+        do {
+            try await client.removeDevice(guest: id, device: device)
+            if let index = guests.firstIndex(where: { $0.id == id }) { guests[index].devices.removeAll { $0.id == device } }
+            stillStopping[id] = nil
+            stoppingAgain[id] = nil
+            errors[id] = nil
+            return true
+        } catch {
+            take(error, for: id, guestName: name, again: .removeDevice(device))
+            return false
+        }
+    }
+
+    // MARK: - Copy
+
+    static func commandsCaption(_ name: String) -> String {
+        String(format: AppLocalization.string(
+            "Lets %1$@'s turns use the terminal, run code, schedule jobs and control the desktop, and reach the Hermes folder. Off keeps those out; the bot tells %2$@ why.",
+            table: .rooms), name, name)
+    }
+
+    static func usageLine(_ guest: OwnerGuest) -> String {
+        String(format: AppLocalization.string("%lld turns this month", table: .rooms), guest.turnsThisMonth)
+    }
+
+    static func modeName(_ mode: GuestMode) -> String {
+        switch mode {
+        case .shared: AppLocalization.string("Shared", table: .rooms)
+        case .privateChats: AppLocalization.string("Private")
+        }
+    }
+
+    static func dailyLimitName(_ limit: Int?) -> String {
+        guard let limit else { return AppLocalization.string("Off") }
+        return String(format: AppLocalization.string("%lld turns", table: .rooms), limit)
+    }
+
+    // MARK: - Helpers
+
+    /// Shows `apply` at once, then PATCHes; a failure puts the guest back and says why.
+    /// One guest's changes go to Hermes one at a time, so each answer is the row with every change before it.
+    private var sending: [String: Task<Void, Never>] = [:]
+    private var generation: [String: Int] = [:]
+    /// Each guest's row as Hermes last confirmed it: what a failed change goes back to.
+    private var confirmed: [String: OwnerGuest] = [:]
+
+    /// Shows the change at once and sends it after the guest's earlier ones. The newest change's
+    /// answer is shown; a failure goes back to Hermes' last word, unless a newer change is still to answer.
+    private func change(_ id: String, _ apply: (inout OwnerGuest) -> Void, _ send: @escaping () async throws -> OwnerGuest) async {
+        guard let index = guests.firstIndex(where: { $0.id == id }) else { return }
+        let before = guests[index]
+        if confirmed[id] == nil { confirmed[id] = before }
+        apply(&guests[index])
+        errors[id] = nil
+        let mine = (generation[id] ?? 0) + 1
+        generation[id] = mine
+        let previous = sending[id]
+        let task = Task { @MainActor [weak self] in
+            await previous?.value
+            guard let self else { return }
+            do {
+                let after = try await send()
+                self.confirmed[id] = after
+                if self.generation[id] == mine, let index = self.guests.firstIndex(where: { $0.id == id }) { self.guests[index] = after }
+            } catch {
+                if self.generation[id] == mine, let index = self.guests.firstIndex(where: { $0.id == id }) {
+                    self.guests[index] = self.confirmed[id] ?? before
+                }
+                self.errors[id] = GuestsError.message(for: error, guest: before.name)
+            }
+        }
+        sending[id] = task
+        await task.value
+        if generation[id] == mine { sending[id] = nil }
+    }
+
+    /// Try again on a "still stopping" notice: repeats the revoke, or the device removal, it came from.
+    @discardableResult
+    func stopAgain(_ id: String) async -> Bool {
+        switch stoppingAgain[id] {
+        case .revoke(let deletePrivateChats)?: await revoke(id, deletePrivateChats: deletePrivateChats)
+        case .removeDevice(let device)?: await removeDevice(id, device: device)
+        case nil: false
+        }
+    }
+
+    private func take(_ error: Error, for id: String, guestName: String?, again: StoppingAgain) {
+        if GuestsError.from(error)?.code == "run_still_going" {
+            stoppingAgain[id] = again
+            stillStopping[id] = GuestsError.message(for: error, guest: guestName)
+            errors[id] = nil
+        } else {
+            errors[id] = GuestsError.message(for: error, guest: guestName)
+        }
+    }
+}

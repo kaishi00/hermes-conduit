@@ -1561,6 +1561,18 @@ final class AppState: ObservableObject {
 
     /// Bumped on every write to `sessions`.
     var sessionsRevision = 0
+    /// Private guest chats each dashboard's plugin lists (GET /guests'
+    /// private_sessions): the owner's Chats list leaves them out.
+    var guestPrivateSessions: [UUID: Set<String>] = [:] {
+        didSet {
+            guard guestPrivateSessions != oldValue else { return }
+            activeProfileSessionsCache = nil
+            listedSessionsCache = nil
+            objectWillChange.send()
+        }
+    }
+    /// When each dashboard's Private guest chats were last asked for, so a chat list read asks again at most every 10 s.
+    var guestPrivateReadAt: [UUID: Date] = [:]
     /// Each profile's archived calls as last read, which a catalog read
     /// within their lifetime takes again (issue 2357).
     var archivedCallsReads: [String: ArchivedCallsRead] = [:]

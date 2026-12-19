@@ -1706,7 +1706,7 @@ struct V2ChatsView: View {
             + (appState.isAllProfilesChatsOn
                 ? listed.sessions.filter { appState.isOtherProfileRow($0) || $0.combinedDashboardID != nil } : [])
         let rows = SessionContentSearch.rows(
-            hits: contentSearch.hits,
+            hits: appState.withoutGuestPrivateHits(contentSearch.hits),
             listed: displayed,
             known: known,
             // Narrowed to a far profile, only its chats, as the list above.
@@ -1979,6 +1979,11 @@ struct V2ChatsView: View {
         .onAppear {
             revealActiveNestAncestors()
             revealActiveSection()
+        }
+        // Private guests' chats are theirs: read which they are, so the list leaves them out.
+        .task(id: "guests|\(appState.activeDashboardID?.uuidString ?? "")|\(appState.isConnected)|\(scenePhase == .active)") {
+            guard appState.isConnected, scenePhase == .active else { return }
+            await appState.refreshGuestPrivateSessions()
         }
         // Again on coming back to the app, so a later day counts in a long session.
         .task(id: "\(appState.activeDashboardID?.uuidString ?? "")|\(appState.isConnected)|\(scenePhase == .active)") {

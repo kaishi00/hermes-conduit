@@ -2134,11 +2134,13 @@ private struct StepSummarySettings: View {
 }
 
 /// Show reply speed (Reply speed in the feature map): each reply's tokens
-/// per second at the start of its row, as the plugin measured it. Kept on
-/// this device, off by default.
+/// per second at the start of its row, as the plugin measured it; Show
+/// provider names who served it when an aggregator picked one. Each kept
+/// on this device, off by default.
 private struct ReplySpeedSettings: View {
     @ObservedObject var appLanguage = AppLanguageStore.shared
     @AppStorage(ReplySpeeds.preferenceKey) private var enabled = false
+    @AppStorage(ReplySpeeds.providerPreferenceKey) private var providerShown = false
 
     var body: some View {
         ConduitSettingsSection(
@@ -2150,6 +2152,11 @@ private struct ReplySpeedSettings: View {
                 .scaledFont(.footnote)
                 .foregroundStyle(.secondary)
             Toggle(AppLocalization.string("Show reply speed", table: .settings), isOn: $enabled)
+                .tint(.conduitAccent)
+            Text(AppLocalization.string("When OpenRouter or another service that routes requests picks the provider, names the one that answered each reply, after its speed. Needs a Conduit plugin update; replies from before it show none.", table: .settings))
+                .scaledFont(.footnote)
+                .foregroundStyle(.secondary)
+            Toggle(AppLocalization.string("Show provider", table: .settings), isOn: $providerShown)
                 .tint(.conduitAccent)
         }
     }

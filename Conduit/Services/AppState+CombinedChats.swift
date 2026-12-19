@@ -178,6 +178,25 @@ extension AppState {
                     cronAt = now
                 }
             }
+            // Its Private guests' chats, which the merged list leaves out as
+            // the dashboard on screen does (design: Private guests). At most
+            // every 10 s; a failed read keeps what was known.
+            if guestPrivateReadAt[id].map({ now.timeIntervalSince($0) >= 10 }) ?? true {
+                guestPrivateReadAt[id] = now
+                if let response = try? await readKeptDashboardJSON(runtime.bridge, path: GuestsClient.path),
+                   keptDashboardRuntimes[id]?.bridge === runtime.bridge, let listed = response["private_sessions"] as? [String] {
+                    guestPrivateSessions[id] = Set(listed)
+                }
+                guard keptDashboardRuntimes[id]?.bridge === runtime.bridge, activeDashboardID != id,
+                      isInCombinedGroup(id),
+                      !(combinedDashboardChats[id].map { $0.at > now || ($0.seededAt.map { $0 > now } ?? false) } ?? false) else {
+                    continue
+                }
+            }
+            // Kept without them, so every surface that reads the kept list
+            // (widgets, Spotlight, Siri, the inbox) leaves them out too.
+            let hidden = guestPrivateSessions[id] ?? []
+            sessions = sessions.filter { !GuestsClient.isPrivate($0, in: hidden) }
             combinedDashboardChats[id] = CombinedDashboardChats(
                 bridge: bridge,
                 profiles: profiles,
@@ -220,8 +239,9 @@ extension AppState {
             let feed = combinedDashboardPulse[dashboard.id]
             let home = feed?.homeChatID.map { ($0, feed?.profile) }
                 ?? pulseRememberedHomes[key].map { ($0, pulseRememberedProfiles[key]) }
+            let hidden = guestPrivateSessions[dashboard.id] ?? []
             let fresh = chats.sessions.filter { row in
-                guard !taken.contains(row.id) else { return false }
+                guard !taken.contains(row.id), !GuestsClient.isPrivate(row, in: hidden) else { return false }
                 guard let home, profilesMatch(row.profile ?? "", home.1 ?? row.profile ?? "") else { return true }
                 return !row.nestingIDs.contains(home.0)
             }
