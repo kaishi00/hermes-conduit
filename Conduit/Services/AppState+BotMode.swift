@@ -2200,13 +2200,6 @@ extension AppState {
         botAvatarFetchedGeneration.removeAll()
         botAvatarFetchInflight.removeAll()
         botPictureRevisions = [:]
-        // Another server's pictures: its first answer is a first sight,
-        // not a move of every picture the last server had.
-        if let dashboardID = activeDashboardID {
-            let prefix = Self.botPictureKey("", dashboardID: dashboardID)
-            botPictureSeenRevisions = botPictureSeenRevisions.filter { !$0.key.hasPrefix(prefix) }
-            botPictureMoves = botPictureMoves.filter { !$0.key.hasPrefix(prefix) }
-        }
         botRosterSupportsProtocol = false
         botRosterRefreshToken = nil
         // The in-flight refresh, if any, still completes but its epoch guard
