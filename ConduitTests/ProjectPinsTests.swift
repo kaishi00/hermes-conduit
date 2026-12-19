@@ -36,6 +36,7 @@ final class ProjectPinsTests: XCTestCase {
         XCTAssertNil(ProjectPinsClient.fields(kind: .link, title: "", text: "javascript:alert(1)", line: ""))
         // Issue 4970: an address at the 2,048-character cap is taken; one past it isn't.
         let base = "https://example.com/"
+        XCTAssertEqual(ProjectPinsClient.maxURL, 2048, "the editor says up to 2,048 characters")
         let atCap = base + String(repeating: "a", count: ProjectPinsClient.maxURL - base.count)
         XCTAssertEqual(ProjectPinsClient.fields(kind: .link, title: "", text: atCap, line: "")?["url"] as? String, atCap)
         XCTAssertNil(ProjectPinsClient.fields(kind: .link, title: "", text: atCap + "a", line: ""))
