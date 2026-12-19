@@ -171,7 +171,8 @@ struct NeedsYouItem: Identifiable, Equatable {
     }
 
     /// One of the list's `questions` (notifier 0.189.0+); nil when it isn't
-    /// open or names no chat to open.
+    /// open or names no chat to open. The last clause keeps an older
+    /// plugin's kept clarify (no "words"), answered in its chat.
     init?(question row: [String: Any], profile: String) {
         guard let asked = BotWorkCoordination.Item(row: row), asked.kind == .proposal,
               asked.canAnswer || asked.canAnswerInOwnWords || (asked.answersInWords && asked.status == "open") else { return nil }
