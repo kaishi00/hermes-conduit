@@ -11,15 +11,25 @@ extension AppState {
         else { return nil }
         return CodeWorkspace(dashboard: id, baseURL: saved.normalizedURL, profile: workspaceProfile, folder: folder)
     }
-    /// Resume is available on the selected dashboard and profile, even
-    /// before opening a chat. Never fall back from a room or docked chat.
+    /// UI ownership survives a temporary chat-opening fence or disconnect.
+    /// A new dashboard, address, selected profile, account, or the sign-in
+    /// screen invalidates the retained viewer and its local scrollback.
+    var codeResumeOwner: CodeResumeScope? {
+        let profile = runtimeOnScreen.activeProfile
+        guard !showLogin, let id = dashboardIDOnScreen,
+              let saved = savedDashboardRegistry.dashboard(with: id), !profile.isEmpty else { return nil }
+        return CodeResumeScope(dashboard: id, baseURL: saved.normalizedURL,
+                               profile: profile, account: saved.username)
+    }
+
+    /// The connection fence is stricter than UI ownership: pending
+    /// transitions may neither discover, attach nor send terminal input.
     var codeResumeScope: CodeResumeScope? {
         guard actingOnRuntimeOnScreen, farChat == nil, activeRoomSurface == nil,
-              !showLogin, !isProfileSwitching, !chatScreenAwaitsAnotherChat,
-              let id = activeDashboardID, let saved = savedDashboardRegistry.dashboard(with: id),
-              !activeProfile.isEmpty
-        else { return nil }
-        return CodeResumeScope(dashboard: id, baseURL: saved.normalizedURL, profile: activeProfile)
+              !isProfileSwitching, !chatScreenAwaitsAnotherChat,
+              let owner = codeResumeOwner, activeDashboardID == owner.dashboard,
+              activeProfile == owner.profile else { return nil }
+        return owner
     }
 }
 
@@ -97,8 +107,7 @@ final class DashboardCodeHost: CodeHost {
         if let resumeScope {
             guard app.codeResumeScope == resumeScope else { return nil }
         } else {
-            guard let current = app.codeWorkspace, current == workspace,
-                  current.folder.utf8.elementsEqual(workspace.folder.utf8) else { return nil }
+            guard app.codeWorkspace == workspace else { return nil }
         }
         return codeBridge(app, dashboard: workspace.dashboard, baseURL: workspace.baseURL)
     }

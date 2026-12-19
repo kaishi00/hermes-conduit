@@ -6,7 +6,10 @@ struct CodeWorkspace: Hashable {
     let dashboard: UUID
     let baseURL: String
     let profile: String
-    let folder: String
+    // A host path is an operating-system identity, not human-readable text.
+    // Swift String equality treats canonically equivalent spellings as equal.
+    private let folderBytes: [UInt8]
+    var folder: String { String(decoding: folderBytes, as: UTF8.self) }
 
     init?(dashboard: UUID, baseURL: String, profile: String, folder: String) {
         guard !profile.isEmpty, folder.hasPrefix("/"), !folder.utf8.contains(0),
@@ -14,7 +17,7 @@ struct CodeWorkspace: Hashable {
         self.dashboard = dashboard
         self.baseURL = baseURL
         self.profile = profile
-        self.folder = folder
+        folderBytes = Array(folder.utf8)
     }
 
     static let path = "/api/plugins/conduit_push/terminals"
@@ -57,6 +60,15 @@ struct CodeResumeScope: Hashable {
     let dashboard: UUID
     let baseURL: String
     let profile: String
+    // Local account identity only; never used as a request parameter.
+    let account: String?
+
+    init(dashboard: UUID, baseURL: String, profile: String, account: String? = nil) {
+        self.dashboard = dashboard
+        self.baseURL = baseURL
+        self.profile = profile
+        self.account = account
+    }
 
     var listPath: String {
         DashboardPath.withExplicitProfile(CodeWorkspace.path, profile: profile,
@@ -82,17 +94,24 @@ struct CodeResumeTarget: Hashable, Identifiable {
 
     var id: String { shell.id }
     static func == (lhs: Self, rhs: Self) -> Bool {
-        lhs.scope == rhs.scope && lhs.id == rhs.id
-            && lhs.workspace.folder.utf8.elementsEqual(rhs.workspace.folder.utf8)
+        lhs.scope == rhs.scope && lhs.id == rhs.id && lhs.workspace == rhs.workspace
     }
     func hash(into hasher: inout Hasher) {
         hasher.combine(scope)
         hasher.combine(id)
-        hasher.combine(Array(workspace.folder.utf8))
+        hasher.combine(workspace)
     }
 }
 
 enum CodeFailure: Error { case invalid, unavailable, changed, disconnected }
+
+enum CodeResumeDiscoveryStatus {
+    case loading, running([CodeResumeTarget]), unavailable, disconnected
+
+    init(failure: Error) {
+        self = failure as? CodeFailure == .unavailable ? .unavailable : .disconnected
+    }
+}
 
 struct CodeShell: Decodable, Equatable, Identifiable {
     let id: String

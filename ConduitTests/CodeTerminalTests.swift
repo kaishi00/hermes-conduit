@@ -92,6 +92,76 @@ private final class ScratchHost: CodeHost {
 }
 
 final class CodeTerminalTests: XCTestCase {
+    func testWorkspaceIdentityUsesExactFolderBytes() throws {
+        let composed = "/a/café"
+        let decomposed = "/a/cafe\u{301}"
+        XCTAssertEqual(composed, decomposed)
+        let one = try XCTUnwrap(CodeWorkspace(dashboard: folder.dashboard, baseURL: folder.baseURL,
+                                              profile: folder.profile, folder: composed))
+        let two = try XCTUnwrap(CodeWorkspace(dashboard: folder.dashboard, baseURL: folder.baseURL,
+                                              profile: folder.profile, folder: decomposed))
+        XCTAssertNotEqual(one, two)
+        XCTAssertEqual(Set([one, two]).count, 2)
+        XCTAssertTrue(two.folder.utf8.elementsEqual(decomposed.utf8))
+        XCTAssertNotEqual(try one.listPath(), try two.listPath())
+    }
+
+    func testDiscoveryDistinguishesUnavailableFromConnectionFailure() {
+        guard case .unavailable = CodeResumeDiscoveryStatus(failure: CodeFailure.unavailable) else {
+            return XCTFail("A connected host can decline terminals")
+        }
+        guard case .disconnected = CodeResumeDiscoveryStatus(failure: URLError(.notConnectedToInternet)) else {
+            return XCTFail("A transport failure should remain retryable")
+        }
+    }
+
+    @MainActor
+    func testBotChatOpeningParksTheViewerButPreservesOwnershipAndReplayOffset() async throws {
+        let name = "CodeHostScope-" + UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: name))
+        defer { defaults.removePersistentDomain(forName: name) }
+        let app = AppState(defaults: defaults, loadSavedConnection: false)
+        let saved = SavedDashboard(id: folder.dashboard, label: "Home", normalizedURL: folder.baseURL,
+                                   username: "one")
+        app.savedDashboardRegistry = SavedDashboardRegistry(activeDashboardID: saved.id, dashboards: [saved])
+        app.activeProfile = folder.profile
+        app.showLogin = false
+
+        let scope = try XCTUnwrap(app.codeResumeScope)
+        let host = ScratchHost()
+        let viewer = CodeSession(host: host, resuming: row)
+        var bytes = Data()
+        viewer.draw = { bytes.append($0) }
+        viewer.activate(true)
+        await settle { viewer.phase == .live && bytes == Data("ok".utf8) }
+
+        let generation = app.beginExplicitChatViewportTransition()
+        app.noteChatScreenOpening(.botChat("Another bot"), generation: generation)
+        XCTAssertTrue(app.chatScreenAwaitsAnotherChat)
+        XCTAssertNil(app.codeResumeScope)
+        XCTAssertEqual(app.codeResumeOwner, scope)
+        viewer.activate(false)
+        XCTAssertEqual(viewer.selected?.id, row.id)
+        XCTAssertTrue(host.sockets.first?.cancelled == true)
+
+        app.finishChatViewportTransition(generation: generation)
+        XCTAssertEqual(app.codeResumeScope, scope)
+        viewer.activate(true)
+        await settle { viewer.phase == .live && host.offsets.count == 2 }
+        XCTAssertEqual(host.offsets, [0, 2])
+        XCTAssertEqual(bytes, Data("ok".utf8))
+        XCTAssertEqual(host.creations, 0)
+        viewer.activate(false)
+
+        app.activeProfile = "different"
+        XCTAssertNotEqual(app.codeResumeOwner, scope)
+        app.activeProfile = folder.profile
+        app.savedDashboardRegistry.dashboards[0].username = "two"
+        XCTAssertNotEqual(app.codeResumeOwner, scope)
+        app.showLogin = true
+        XCTAssertNil(app.codeResumeOwner)
+    }
+
     func testDiscoveryTargetsOnlyExactRunningHostRowsWithoutChatFolder() throws {
         let scope = CodeResumeScope(dashboard: folder.dashboard, baseURL: folder.baseURL, profile: folder.profile)
         let query = try XCTUnwrap(URLComponents(string: scope.listPath)?.queryItems)

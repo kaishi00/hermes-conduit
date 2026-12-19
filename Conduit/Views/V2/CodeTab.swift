@@ -9,6 +9,7 @@ struct CodeTab: View {
     @State private var resumeVisit = UUID()
 
     private var scope: CodeResumeScope? { appState.codeResumeScope }
+    private var owner: CodeResumeScope? { appState.codeResumeOwner }
     private var supported: Bool { appState.notifierPlugin.reports("terminals") }
 
     var body: some View {
@@ -28,25 +29,27 @@ struct CodeTab: View {
                 .padding(.horizontal)
                 .padding(.vertical, 8)
             }
-            if let resumed, resumed.scope == scope {
-                terminal(host: DashboardCodeHost(app: appState, resume: resumed), resuming: resumed.shell)
-                    .id(resumeVisit)
+            if let resumed, resumed.scope == owner {
+                let eligible = resumed.scope == scope
+                ZStack {
+                    terminal(host: DashboardCodeHost(app: appState, resume: resumed),
+                             resuming: resumed.shell, eligible: eligible)
+                        .id(resumeVisit)
+                        .opacity(eligible ? 1 : 0)
+                        .allowsHitTesting(eligible)
+                        .accessibilityHidden(!eligible)
+                    if !eligible { noChatTerminal }
+                }
             } else if let workspace = appState.codeWorkspace {
                 terminal(host: DashboardCodeHost(app: appState, workspace: workspace))
                     .id(workspace)
             } else {
-                ContentUnavailableView {
-                    Label(AppLocalization.string("Code", table: .chat), systemImage: "terminal")
-                } description: {
-                    Text(AppLocalization.string("Open a chat with a working folder on this dashboard."))
-                }
+                noChatTerminal
             }
         }
         .accessibilityIdentifier("code.tab")
-        .onChange(of: scope) {
-            showingResume = false
-            resumed = nil
-        }
+        .onChange(of: scope) { showingResume = false }
+        .onChange(of: owner) { resumed = nil }
         .sheet(isPresented: $showingResume) {
             if let scope {
                 CodeResumePicker(appState: appState, scope: scope) { target in
@@ -61,8 +64,17 @@ struct CodeTab: View {
         }
     }
 
-    private func terminal(host: CodeHost, resuming shellToResume: CodeShell? = nil) -> some View {
-        CodeTerminalPage(host: host, active: shell.isTabActive && !showingResume,
+    private var noChatTerminal: some View {
+        ContentUnavailableView {
+            Label(AppLocalization.string("Code", table: .chat), systemImage: "terminal")
+        } description: {
+            Text(AppLocalization.string("Open a chat with a working folder on this dashboard."))
+        }
+    }
+
+    private func terminal(host: CodeHost, resuming shellToResume: CodeShell? = nil,
+                          eligible: Bool = true) -> some View {
+        CodeTerminalPage(host: host, active: eligible && shell.isTabActive && !showingResume,
                          connected: appState.isConnected, supported: supported,
                          pending: appState.notifierPlugin.mayServe("terminals") && !supported,
                          resuming: shellToResume)
@@ -72,8 +84,7 @@ struct CodeTab: View {
 private struct CodeResumePicker: View {
     @ObservedObject var appState: AppState
     @Environment(\.dismiss) private var dismiss
-    @State private var targets: [CodeResumeTarget]?
-    @State private var failed = false
+    @State private var status = CodeResumeDiscoveryStatus.loading
     @State private var attempt = 0
     private struct Fetch: Equatable {
         let attempt: Int
@@ -82,6 +93,8 @@ private struct CodeResumePicker: View {
     let scope: CodeResumeScope
     let select: (CodeResumeTarget) -> Void
 
+    private var mayDiscover: Bool { appState.codeResumeScope == scope && appState.isConnected }
+
     var body: some View {
         NavigationStack {
             VStack(spacing: 0) {
@@ -89,14 +102,18 @@ private struct CodeResumePicker: View {
                     .font(.caption).foregroundStyle(.secondary)
                     .lineLimit(1).truncationMode(.middle)
                     .padding(.horizontal)
-                if appState.codeResumeScope != scope || !appState.isConnected || failed {
+                switch mayDiscover ? status : .disconnected {
+                case .disconnected:
                     ContentUnavailableView {
                         Label(AppLocalization.string("Disconnected"), systemImage: "terminal")
                     } actions: {
                         Button(AppLocalization.string("Retry")) { attempt += 1 }
-                            .disabled(appState.codeResumeScope != scope || !appState.isConnected)
+                            .disabled(!mayDiscover)
                     }
-                } else if let targets {
+                case .unavailable:
+                    ContentUnavailableView(AppLocalization.string("Terminals are unavailable on this host or profile."),
+                                           systemImage: "terminal")
+                case .running(let targets):
                     if targets.isEmpty {
                         ContentUnavailableView(AppLocalization.string("No Running Terminals"),
                                                systemImage: "terminal")
@@ -116,7 +133,7 @@ private struct CodeResumePicker: View {
                             .accessibilityIdentifier("code.resume.attach")
                         }
                     }
-                } else {
+                case .loading:
                     ProgressView()
                 }
             }
@@ -128,7 +145,7 @@ private struct CodeResumePicker: View {
                 }
                 ToolbarItem(placement: .primaryAction) {
                     Button(AppLocalization.string("Refresh"), systemImage: "arrow.clockwise") { attempt += 1 }
-                        .disabled(appState.codeResumeScope != scope || !appState.isConnected)
+                        .disabled(!mayDiscover)
                 }
             }
         }
@@ -136,15 +153,14 @@ private struct CodeResumePicker: View {
     }
 
     private func load() async {
-        targets = nil
-        failed = false
-        guard appState.isConnected else { return }
+        status = .loading
+        guard mayDiscover else { return }
         do {
             let result = try await discoverCodeTerminals(app: appState, scope: scope)
-            guard !Task.isCancelled, appState.codeResumeScope == scope else { return }
-            targets = result
+            guard !Task.isCancelled, mayDiscover else { return }
+            status = .running(result)
         } catch {
-            if !Task.isCancelled { failed = true }
+            if !Task.isCancelled, mayDiscover { status = CodeResumeDiscoveryStatus(failure: error) }
         }
     }
 }
