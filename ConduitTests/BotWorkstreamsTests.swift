@@ -640,7 +640,19 @@ extension BotModeTests {
         XCTAssertEqual(asked.suffix(2), ["/api/plugins/conduit_push/workstreams?sessions_rev=def456&profile=furina",
                                          "/api/plugins/conduit_push/workstreams?profile=furina"])
         XCTAssertEqual(again.knownSessionIDs.count, 3)
-        // Left out on the plain ask too, or under an empty revision, it's refused.
+        // Left out on that plain ask too, it's refused, after the two asks alone.
+        answers = [lean, lean]
+        let before = asked.count
+        do {
+            _ = try await client.list(holding: third)
+            XCTFail("a list left out on the plain ask too was read as empty")
+        } catch BotWorkstreamsClient.Failure.unheldSessions {
+        } catch {
+            XCTFail("refused for another reason: \(error)")
+        }
+        XCTAssertEqual(Array(asked[before...]), ["/api/plugins/conduit_push/workstreams?sessions_rev=def456&profile=furina",
+                                                 "/api/plugins/conduit_push/workstreams?profile=furina"])
+        // Left out on a first ask that was plain, or under an empty revision, it's refused.
         var blank = workResponse()
         blank["workstream_sessions_rev"] = ""
         for answer in [lean, blank] {
