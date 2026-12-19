@@ -15189,7 +15189,7 @@ An owner shares one or more bots with people who have no Hermes (a spouse, kids,
 - Guest copy says they/their: an invite carries no guest name, so the join card names the owner and the bots only (#5002).
 - Revoked shows as an alert naming who stopped sharing; the guest's record and keys go at once, and a stopped session never writes them back (#5002).
 - A guest's turns are kept by the session (iPhone) or the main process (desktop) from the moment they're sent until the page holds them, so a chat opened again, a second window or a relaunch draws the message, the reply, Stop and its approval; a refused message goes back in the box. Only a finished reply is left to the page, once the page holds its words or a message sent after it: a running, failed or lost one stays drawn with its notice and Retry, and once the page shows its message only the reply is drawn below it (#5002, desktop#2144).
-- Times: a request waits 15 s, a turn silent for 20 s is synced, "taking a moment" after 4 s, a join waits 60 s, Shared chats refresh every 30 s, the owner's list of Private guests' chats is read again with a chat list read at most every 10 s, each combined dashboard's too (#5002).
+- Times: a request waits 15 s, a turn silent for 20 s is synced, "taking a moment" after 4 s, a join waits 60 s, Shared chats refresh every 30 s, the owner's list of Private guests' chats is read again with a chat list read at most every 10 s, each combined dashboard's too, and a background join finish gets up to 5 attempts, 15 s apart (#5002, #5016).
 - Stage 2 is text-only for guests: no +, mic, Notifications, Voice or Reminders rows yet (#5002).
 
 **Open gaps**
@@ -15197,4 +15197,4 @@ An owner shares one or more bots with people who have no Hermes (a spouse, kids,
 - Bot faces on the join card and guest home are starter faces: the plugin sends no avatars yet.
 - Stages 3-7 (everything a chat has, calls, reminders, the guest's phone, Watch and CarPlay): not built.
 
-**Checked:** 2026-12-19, #5002 (stage 2 app: guest app, Share with a guest, Guests with the commands switch)
+**Checked:** 2026-12-19, #5016 (Times: background join finish attempts), #5002 (stage 2 app: guest app, Share with a guest, Guests with the commands switch)
