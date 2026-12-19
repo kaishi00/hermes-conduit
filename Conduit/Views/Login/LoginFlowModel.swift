@@ -724,7 +724,7 @@ final class LoginFlowModel {
                 if let cloudflare = target.cloudflare {
                     KeychainHelper.saveCloudflareAccess(cloudflare, origin: target.baseURL, dashboardID: dashboardID)
                 } else {
-                    KeychainHelper.clearCloudflareAccess(dashboardID: dashboardID)
+                    appState.clearCloudflareAccess(dashboardID: dashboardID)
                 }
                 appState.rememberDashboardUsername(username, dashboardID: dashboardID)
                 authenticated.commitCookies(dashboardID: dashboardID)
@@ -958,7 +958,7 @@ final class LoginFlowModel {
             return
         }
         if request.cloudflare == nil {
-            KeychainHelper.clearCloudflareAccess(dashboardID: request.dashboardID)
+            appState.clearCloudflareAccess(dashboardID: request.dashboardID)
         }
         finishSignIn(at: request.baseURL)
     }

@@ -267,6 +267,16 @@ extension AppState {
         relockFaceID(dashboardID: dashboardID)
     }
 
+    /// Drops the dashboard's Cloudflare token, and the old one a refused
+    /// migration copy kept for its address, so no later launch brings a
+    /// token the user turned off back (issue 4972).
+    func clearCloudflareAccess(dashboardID: UUID) {
+        KeychainHelper.clearCloudflareAccess(dashboardID: dashboardID)
+        if let url = savedDashboardRegistry.dashboard(with: dashboardID)?.normalizedURL {
+            SavedDashboardMigrator.forgetLeftovers(atNormalizedURL: url, password: false, cloudflare: true)
+        }
+    }
+
     /// The dashboard's next sign-in with a saved password asks for Face ID
     /// again, whatever the launch's unlock.
     func relockFaceID(dashboardID: UUID) {

@@ -847,8 +847,8 @@ enum SavedDashboardMigrator {
     /// dashboard's own is cleared (a sign-out, a removal), so a later load
     /// never adopts it back (issue 4972). A password the Keychain can't
     /// read now stays, as it does for adoptLeftoverCredentials.
-    static func forgetLeftovers(atNormalizedURL url: String, cloudflare: Bool) {
-        if let credentials = KeychainHelper.loadCredentials(),
+    static func forgetLeftovers(atNormalizedURL url: String, password: Bool = true, cloudflare: Bool) {
+        if password, let credentials = KeychainHelper.loadCredentials(),
            SavedDashboardAddress.isSameListener((try? ConnectionURLPolicy.normalizedBaseURL(credentials.baseURL)) ?? credentials.baseURL, url) {
             KeychainHelper.clearCredentials()
         }

@@ -413,6 +413,19 @@ final class SavedDashboardRegistryTests: XCTestCase {
         XCTAssertNil(KeychainHelper.loadCloudflareKeychainRecord())
     }
 
+    /// Issue 4972 review: turning a dashboard's token off takes the token a
+    /// refused copy kept for its address, and leaves the password.
+    func testTurningTheTokenOffForgetsTheKeptTokenOnly() {
+        KeychainHelper.saveCredentials(legacyCredentials)
+        KeychainHelper.saveCloudflareAccess(
+            CloudflareAccessCredentials.from(clientID: "cid", clientSecret: "csecret")!,
+            origin: legacyURL
+        )
+        SavedDashboardMigrator.forgetLeftovers(atNormalizedURL: legacyURL, password: false, cloudflare: true)
+        XCTAssertNil(KeychainHelper.loadCloudflareKeychainRecord())
+        XCTAssertEqual(KeychainHelper.loadCredentials(), legacyCredentials)
+    }
+
     /// Issue 4972 review: a leftover token joins a dashboard saved under
     /// another spelling of its address bound to that spelling, so the
     /// dashboard's reads find it, and the old record goes once it's copied.

@@ -232,7 +232,7 @@ extension AppState {
                 KeychainHelper.saveCloudflareAccess(access, origin: normalized, dashboardID: dashboardID)
             }
         } else if let dashboardID = activeDashboardID {
-            KeychainHelper.clearCloudflareAccess(dashboardID: dashboardID)
+            clearCloudflareAccess(dashboardID: dashboardID)
         }
         if let baseURL = connection?.baseUrl { prepareDashboardBridge(for: baseURL) }
     }
@@ -252,7 +252,7 @@ extension AppState {
 
     func removeCloudflareAccess() {
         if let dashboardID = activeDashboardID {
-            KeychainHelper.clearCloudflareAccess(dashboardID: dashboardID)
+            clearCloudflareAccess(dashboardID: dashboardID)
         }
         if let baseURL = connection?.baseUrl { prepareDashboardBridge(for: baseURL) }
     }
