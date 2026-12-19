@@ -180,4 +180,30 @@ final class ClientCertificatesTests: XCTestCase {
         XCTAssertEqual(answered, .performDefaultHandling)
         XCTAssertEqual(ClientCertificateChallenge.resolution(for: challenge(host: "a.example"), store: store).disposition, .performDefaultHandling)
     }
+
+    /// `bytes(for:)` and `upload(for:)` ask a task's delegate for the client
+    /// certificate and never the session-level method: a session (iOS 27.2)
+    /// answering only there sent none, and the proxy refused the handshake
+    /// before any request (an mTLS dashboard's reads all failed, 2026-12-19).
+    /// Every session that reaches the dashboard answers at the task level too.
+    func testEveryDashboardSessionAnswersTheCertificatePerTask() {
+        let taskLevel = #selector(URLSessionTaskDelegate.urlSession(_:task:didReceive:completionHandler:))
+        let delegates: [(String, AnyObject?)] = [
+            ("page-free reads, files, streams", DashboardBackgroundSession.shared.delegate),
+            ("shared dashboard session", URLSession.dashboardShared.delegate),
+            ("readiness probe", ClientCertificateSessionDelegate.shared),
+            ("sign-in and native OAuth", SecureRedirectDelegate(passwordLoginURL: nil)),
+            ("WebSocket", DashboardWebSocketDelegate()),
+        ]
+        for (name, delegate) in delegates {
+            XCTAssertTrue(delegate?.responds(to: taskLevel) == true, "\(name) answers the certificate per task")
+        }
+    }
+
+    func testTheTaskLevelAnswerLeavesOtherChallengesToTheSystem() {
+        let task = URLSession.shared.dataTask(with: URL(string: "https://a.example")!)
+        var answered: URLSession.AuthChallengeDisposition?
+        ClientCertificateSessionDelegate.shared.urlSession(.shared, task: task, didReceive: challenge(host: "a.example", method: NSURLAuthenticationMethodServerTrust)) { d, _ in answered = d }
+        XCTAssertEqual(answered, .performDefaultHandling)
+    }
 }
