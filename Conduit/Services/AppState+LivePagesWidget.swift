@@ -200,7 +200,7 @@ private struct LivePagesWidgetDestination: View {
             }
         }
         .overlay {
-            if RootView.shouldShowPrivacyShield(
+            if ScenePrivacyShield.isRequired(
                 scenePhase: scenePhase, showLogin: false, showingContent: true,
                 requiresBiometricLock: appState.activeDashboardRequiresBiometricLock
                     || appState.floatingCardDashboardRequiresBiometricLock,
