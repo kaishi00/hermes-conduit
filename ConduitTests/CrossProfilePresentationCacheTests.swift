@@ -2081,6 +2081,46 @@ extension CrossProfilePresentationCacheTests {
         XCTAssertEqual(AppState.troubleAfterCombinedSignIn(URLError(.timedOut)), .down)
     }
 
+    /// Issue 4939: a kept dashboard whose waits read fails with waits still
+    /// listed holds the widget's failure for that pass; a pass left early
+    /// (the scene went inactive) keeps it held, and one that runs to its end
+    /// reading clean lets it go.
+    func testAFarWaitsReadThatFailsHoldsTheWidgetsFailureUntilAPassRunsClean() async throws {
+        let (appState, mac, vps, _, _) = try await combinedDashboards(operations: switchLifecycleOperations(workCatalog: []) { _ in [] })
+        await appState.switchDashboard(to: vps.id)
+        _ = try XCTUnwrap(appState.keptDashboardRuntimes[mac.id])
+        var waitsFail = false
+        appState.keptDashboardJSONReader = { _, path in
+            if path == "/api/profiles" { return ["profiles": [["name": "default"]]] }
+            if path == NotifierPluginStatus.path { return ["ok": true, "capabilities": [String]()] }
+            if path.hasPrefix(NeedsYouStore.path) {
+                if waitsFail { throw URLError(.timedOut) }
+                return ["waiting": [["id": "far", "kind": "approval", "session_ids": ["far-chat"]]]]
+            }
+            return [:]
+        }
+        appState.isSceneActive = true
+        await appState.readOtherCombinedDashboardsNeedsYou()
+        XCTAssertEqual(appState.needsYou.otherDashboards[mac.id]?.map(\.waitID), ["far"])
+        XCTAssertFalse(appState.needsYouWidgetFarReadFailed)
+
+        // Its waits still listed and the read fails: the count is stale.
+        waitsFail = true
+        await appState.readOtherCombinedDashboardsNeedsYou()
+        XCTAssertTrue(appState.needsYouWidgetFarReadFailed, "a failed read with waits listed holds the failure")
+
+        // A pass left early, off screen, keeps it held.
+        waitsFail = false
+        appState.isSceneActive = false
+        await appState.readOtherCombinedDashboardsNeedsYou()
+        XCTAssertTrue(appState.needsYouWidgetFarReadFailed, "a pass left early says nothing of the far waits")
+
+        // One that runs to its end and reads clean lets it go.
+        appState.isSceneActive = true
+        await appState.readOtherCombinedDashboardsNeedsYou()
+        XCTAssertFalse(appState.needsYouWidgetFarReadFailed)
+    }
+
     /// Issue 3282: the poll reads another combined dashboard's waits at most
     /// once a minute per profile and kept connection; a push, the open list
     /// or a new connection reads at once.
