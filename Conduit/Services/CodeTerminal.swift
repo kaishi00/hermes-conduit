@@ -87,20 +87,12 @@ struct CodeResumeScope: Hashable {
     }
 }
 
-struct CodeResumeTarget: Hashable, Identifiable {
+struct CodeResumeTarget: Identifiable {
     let scope: CodeResumeScope
     let workspace: CodeWorkspace
     let shell: CodeShell
 
     var id: String { shell.id }
-    static func == (lhs: Self, rhs: Self) -> Bool {
-        lhs.scope == rhs.scope && lhs.id == rhs.id && lhs.workspace == rhs.workspace
-    }
-    func hash(into hasher: inout Hasher) {
-        hasher.combine(scope)
-        hasher.combine(id)
-        hasher.combine(workspace)
-    }
 }
 
 enum CodeFailure: Error { case invalid, unavailable, changed, disconnected }

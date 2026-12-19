@@ -181,7 +181,9 @@ final class CodeTerminalTests: XCTestCase {
         XCTAssertEqual(targets.last?.shell.title, "Claude Code")
         let twoEncodings = scope.targets([CodeShell(id: "z", root: "/a/café", title: "A", exited: false)])
         let another = scope.targets([CodeShell(id: "z", root: "/a/cafe\u{301}", title: "A", exited: false)])
-        XCTAssertNotEqual(twoEncodings, another)
+        XCTAssertEqual(twoEncodings.count, 1)
+        XCTAssertEqual(another.count, 1)
+        XCTAssertNotEqual(twoEncodings.first?.workspace, another.first?.workspace)
     }
 
     @MainActor
