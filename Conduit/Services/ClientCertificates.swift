@@ -34,8 +34,9 @@ struct StoredClientCertificate: Codable, Equatable {
     var pkcs12: Data
     var password: String
     var summary: ClientCertificateSummary
-    /// Set when the last saved dashboard on its origin was removed: forgotten
-    /// once nothing uses the origin (its sign-out has reached the server).
+    /// Set when the last saved dashboard on its origin was removed or moved
+    /// to another origin: forgotten once nothing uses the origin (its
+    /// sign-out has reached the server).
     /// A certificate chosen on the sign-in screen has none, so a sweep never
     /// takes one whose dashboard isn't saved yet.
     var retired: Bool? = nil
@@ -370,7 +371,7 @@ enum ClientCertificateChallenge {
 
 /// A delegate for a session that had none: it answers client-certificate
 /// challenges and leaves everything else to the system.
-final class ClientCertificateSessionDelegate: NSObject, URLSessionDelegate, @unchecked Sendable {
+final class ClientCertificateSessionDelegate: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
     static let shared = ClientCertificateSessionDelegate()
 
     func urlSession(
@@ -379,6 +380,18 @@ final class ClientCertificateSessionDelegate: NSObject, URLSessionDelegate, @unc
         completionHandler: @escaping (URLSession.AuthChallengeDisposition, URLCredential?) -> Void
     ) {
         ClientCertificateChallenge.handle(challenge, completionHandler: completionHandler)
+    }
+
+    /// The async calls (`bytes(for:)`, `upload(for:)`) ask for the client
+    /// certificate here, per task, and never at the session level above:
+    /// without this their handshake fails before any request is sent.
+    func urlSession(
+        _ session: URLSession,
+        task: URLSessionTask,
+        didReceive challenge: URLAuthenticationChallenge,
+        completionHandler: @escaping (URLSession.AuthChallengeDisposition, URLCredential?) -> Void
+    ) {
+        urlSession(session, didReceive: challenge, completionHandler: completionHandler)
     }
 }
 
