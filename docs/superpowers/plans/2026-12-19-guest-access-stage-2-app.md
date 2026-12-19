@@ -67,7 +67,7 @@
 **Files:**
 - Create: `Conduit/Services/Guests/RoomEnvelope.swift`, `Conduit/Services/MailboxRequestSigner.swift`, `ConduitTests/Fixtures/guest_vectors.json` (copied from Task 1, with its notifier commit in `ConduitTests/Fixtures/README.md`)
 - Modify: `Conduit/Services/ComputerSignIn.swift` (uses `MailboxRequestSigner`; behavior unchanged)
-- Test: `ConduitTests/RoomEnvelopeTests.swift`, `ConduitTests/MailboxRequestSignerTests.swift`, `ComputerSignInTests` stay green
+- Test: `ConduitTests/RoomEnvelopeTests.swift`, `ConduitTests/MailboxRequestSignerTests.swift`, the computer sign-in tests (`ConduitTests/ConnectionSetupSettingsTests+ComputerSignIn.swift`) stay green
 
 **Interfaces:**
 - Produces:
@@ -80,7 +80,7 @@
 - [ ] **Step 1: Write the failing tests:** `testSealMatchesEveryVector` (fixed ephemeral and nonce give the vector's bytes except `sig`; CryptoKit signatures are randomized, so `sig` is checked by verifying it), `testOpenReadsEveryVector`, `testOpenRefusalsMatchTheirCodes` (each `open_only` case gives its `EnvelopeError`), `testInboxIsSha256OfSignKey`, `testSignerMatchesEveryMailboxAuthVector`, `testTooLargeIsRefusedBeforeSealing`.
 - [ ] **Step 2: Run** `xcodebuild test -only-testing:ConduitTests/RoomEnvelopeTests -only-testing:ConduitTests/MailboxRequestSignerTests` (through `scripts/plan-tests.py` as CI does). They fail: types not defined.
 - [ ] **Step 3: Implement** both files and move `ComputerSignIn`'s signing (its `authorization`/`signedMessage`, l.103-108) onto `MailboxRequestSigner`. The body key is HKDF-SHA256 exactly as `room_envelope._body_key` (salt sha256(LABEL), info LABEL + "\nbody\n" + epk + recipient seal key, 32 bytes).
-- [ ] **Step 4: Run** them and `ComputerSignInTests`. All pass. Add the new classes to `scripts/test-timings.json` and run `python3 scripts/plan-tests.py validate --repo-root . --baseline scripts/test-timings.json`.
+- [ ] **Step 4: Run** them and the computer sign-in tests (`ConnectionSetupSettingsTests+ComputerSignIn.swift`). All pass. Add the new classes to `scripts/test-timings.json` and run `python3 scripts/plan-tests.py validate --repo-root . --baseline scripts/test-timings.json`.
 - [ ] **Step 5: Commit.**
 
 ### Task 3: `GuestMailbox`, `GuestInvite` and the Keychain record
@@ -170,7 +170,7 @@
 
 **Files:**
 - Create: `Conduit/Views/Guests/GuestJoinView.swift`, `Conduit/Views/Guests/GuestRootView.swift`
-- Modify: `Conduit/Views/Login/LoginScreens.swift` (Join as guest under Connect to my Hermes, LoginAddressStep l.30), `Conduit/Views/Login/DashboardCodeScanner.swift` (`CodeScanPurpose.guestInvite`), `Conduit/RootView.swift` (l.51 routing), `Conduit/Resources/Localizable.xcstrings`
+- Modify: `Conduit/Views/Login/LoginScreens.swift` (Join as guest under Connect to my Hermes, LoginAddressStep l.30), `Conduit/Views/Login/DashboardCodeScanner.swift` (`CodeScanPurpose.guestInvite`), `Conduit/Views/RootView.swift` (l.51 routing), `Conduit/Localizable.xcstrings`
 - Test: `ConduitTests/GuestRootRoutingTests.swift`, `ConduitTests/GuestJoinViewModelTests.swift`
 
 **Interfaces:**
@@ -234,7 +234,7 @@
 
 **Files:**
 - Create: `Conduit/Services/GuestsClient.swift`, `Conduit/Views/Guests/ShareWithGuestSheet.swift`
-- Modify: `Conduit/Views/BotRosterView.swift` (BotRosterMenu l.2994), `Conduit/Views/V2BotsHome.swift` (BotOverviewSheet l.2033), `Conduit/Views/BotEditorSheet.swift`, `Conduit/Views/V2ConversationScreen.swift` (chat ⋯ ~l.1377), `Localizable.xcstrings`
+- Modify: `Conduit/Views/BotRosterView.swift` (BotRosterMenu l.2994), `Conduit/Views/V2/V2BotsHome.swift` (BotOverviewSheet l.2033), `Conduit/Views/BotEditorSheet.swift`, `Conduit/Views/V2/V2ConversationScreen.swift` (chat ⋯ ~l.1377), `Localizable.xcstrings`
 - Test: `ConduitTests/GuestsClientTests.swift`, `ConduitTests/ShareWithGuestModelTests.swift`
 
 **Interfaces:**
