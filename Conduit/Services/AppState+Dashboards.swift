@@ -1454,6 +1454,7 @@ extension AppState {
             KeychainHelper.clearConnection(dashboardID: other)
             KeychainHelper.clearCredentials(dashboardID: other)
             KeychainHelper.clearCloudflareAccess(dashboardID: other)
+            forgetLivePagesWidgetHost(dashboardID: other)
         }
         if pendingSetAsideForgets.isEmpty, !forgotten.isEmpty { endSharingWithRemovedDashboards() }
     }
