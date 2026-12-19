@@ -5661,7 +5661,9 @@ final class HermesClient: ObservableObject {
             let result = try await rpc("reload.mcp", params: params, timeout: Self.mcpReloadTimeout, scoped: false)
             return MCPReloadOutcome(from: result)
         } catch let error as RpcError where always && speaksSessionAuthority
-            && (error.refusesUnknownParam("always") || (error.refusesShape && error.code != Self.methodNotFoundCode
+            // The refusal names always, or is the authority's contract check with no key named (before
+            // Hermes 1.0.4); a 4000 names its key, so one naming another stands (issue 4927).
+            && (error.refusesUnknownParam("always") || (error.code == 4001 && error.reason == "invalid_params"
                 && (error.fields?.isEmpty ?? true))) {
             params.removeValue(forKey: "always")
             let result = try await rpc("reload.mcp", params: params, timeout: Self.mcpReloadTimeout, scoped: false)
