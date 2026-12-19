@@ -10065,7 +10065,7 @@ row actions; Projects under All lists each project once a folder and opens
 this page) · the Projects list and the Chats list,
 which keep the profile row above them · each chat's composer ("Message
 Atlas…") · unread dots and the Running signal on the rows · the open chat's
-row beside the list · VoiceOver · README.md
+row beside the list · its Pinned section (Project pinboard) · VoiceOver · README.md
 
 **Desktop app:** has it: a project's page (`desktop/src/renderer/src/components/ProjectsPane.tsx`, desktop#40); under All with more than one profile, Projects lists every profile's projects together, each row and page naming its profile (desktop#491).
 
@@ -10093,7 +10093,7 @@ row beside the list · VoiceOver · README.md
 - The classic drawer's sheet lists the profile in use's chats and names it; it doesn't gather profiles, as the classic drawer has no All.
 - A project with several folders matches by its main folder only: the project tree gives Conduit no others.
 
-**Checked:** 2026-12-05, #3995 (issue 3910: other profiles reload without the 20 s throttle when another profile is active or started a new chat; swapped gold New Chat button targets the project's listed profile under All); 2026-12-04, #3887 (opened from Projects under All, in its listed profile); 2026-11-13, #2392 (other profiles' rows show Running and approval from their own profiles' registries, read by name while the page shows; gap closed); 2026-11-12, #2313 (the classic sheet's failure state takes the V2 page's title and disables Try Again offline, review follow-up to #2307); 2026-11-12, #2307 (carries #1930: the classic drawer's sheet says a failed read couldn't load the project's conversations and offers Try Again, issue 1000 F1-40; Rulings); 2026-11-12, #2300 (the code it lists moved out of AppState.swift, issue 828); 2026-11-12, #2269 (the code it lists moved out of AppState.swift, issue 828); 2026-11-07, #1977 (the parallel reads' fold tested, review follow-up to #1972; Tests); 2026-11-07, #1972 (the other profiles read at once, issue 1966); 2026-11-05, #1784 (the other profiles' chats show when the page's own read fails); added at #1773.
+**Checked:** 2026-12-19, #4955 (the Pinned section above the lanes, Project pinboard); 2026-12-05, #3995 (issue 3910: other profiles reload without the 20 s throttle when another profile is active or started a new chat; swapped gold New Chat button targets the project's listed profile under All); 2026-12-04, #3887 (opened from Projects under All, in its listed profile); 2026-11-13, #2392 (other profiles' rows show Running and approval from their own profiles' registries, read by name while the page shows; gap closed); 2026-11-12, #2313 (the classic sheet's failure state takes the V2 page's title and disables Try Again offline, review follow-up to #2307); 2026-11-12, #2307 (carries #1930: the classic drawer's sheet says a failed read couldn't load the project's conversations and offers Try Again, issue 1000 F1-40; Rulings); 2026-11-12, #2300 (the code it lists moved out of AppState.swift, issue 828); 2026-11-12, #2269 (the code it lists moved out of AppState.swift, issue 828); 2026-11-07, #1977 (the parallel reads' fold tested, review follow-up to #1972; Tests); 2026-11-07, #1972 (the other profiles read at once, issue 1966); 2026-11-05, #1784 (the other profiles' chats show when the page's own read fails); added at #1773.
 
 ## Project pinboard
 
@@ -10135,7 +10135,7 @@ README.md (the plugin's Project pinboard section)
 - A note edited straight in the file (the Folder tab, the bot) changes what new chats are told but sends open chats no change line, since only the routes count revisions.
 - Save to project from a reply's or an artifact's menu, Use on a saved brief and the bot's own `project_pin` tool are stage 2 (design doc).
 
-**Checked:** 2026-12-19, #PRNUM.
+**Checked:** 2026-12-19, #4955 (added, with notifier#1742 and desktop#2119).
 
 ## New project
 
