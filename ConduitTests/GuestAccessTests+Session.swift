@@ -249,6 +249,11 @@ extension GuestAccessTests {
             XCTAssertEqual(error, .unavailable)
         }
         XCTAssertNotNil(store.all.first?.pendingJoin)
+        // Read once: a try after the owner recovers reaches its welcome, not this refusal again.
+        mailbox.respond = Self.welcome
+        let saved = try XCTUnwrap(store.all.first)
+        let joined = try await GuestJoin.finish(saved, store: store, mailbox: mailbox, now: { clock.now })
+        XCTAssertTrue(joined.isJoined)
     }
 
     @MainActor

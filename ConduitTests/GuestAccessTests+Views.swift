@@ -397,6 +397,36 @@ extension GuestAccessTests {
         XCTAssertEqual(model.turns.map(\.text), ["Hi"])
     }
 
+    /// A send that stopped waiting and is then refused shows the refusal, not "didn't reach the bot".
+    @MainActor
+    func testALateRefusalShowsOnItsTurn() async throws {
+        let (model, turn) = try await lateRefusal("cap_reached")
+        guard case .refused = model.reply(turn) else { return XCTFail("\(model.reply(turn))") }
+    }
+
+    /// A message that never reached the bot keeps Retry, as its words say.
+    @MainActor
+    func testANotSentReplyKeepsRetry() async throws {
+        let (model, turn) = try await lateRefusal("not_sent")
+        XCTAssertEqual(model.reply(turn), .didntFinish(text: "", tools: []))
+    }
+
+    @MainActor
+    private func lateRefusal(_ code: String) async throws -> (GuestChatModel, String) {
+        let (session, mailbox, _, clock) = try sessionFixture(requestWait: 0.05)
+        session.start()
+        addTeardownBlock { @MainActor in session.stop() }
+        let model = GuestChatModel(session: session, bot: GuestBot(id: "furina", name: "Furina"), chat: nil, now: { clock.now })
+        _ = await model.send("Hi")
+        let send = try XCTUnwrap(mailbox.sent.last { $0.opened.kind == "guest.send" }?.opened)
+        try mailbox.deliver(kind: "guest.reply", body: .obj(["req": send.body["req"] ?? .null, "ok": .bool(false),
+                                                             "code": .string(code)]),
+                            link: "dev_owner")
+        let turn = try XCTUnwrap(send.body["turn"]?.string)
+        try await waitUntil { session.transcripts[turn]?.state == .failed(code: code, tools: nil) }
+        return (model, turn)
+    }
+
     /// A message shows as soon as it's sent, before the owner's accept.
     @MainActor
     func testAMessageShowsBeforeTheAccept() async throws {
