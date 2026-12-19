@@ -43,11 +43,12 @@ extension AppState {
         return WidgetWorkspaceID(dashboardID: id, profile: activeProfile)
     }
 
-    /// Whether the snapshot was written.
+    /// Whether the file now holds the snapshot: written, or already the same.
+    /// Only a failed write answers false.
     @discardableResult
     func replaceLivePagesWidget(_ snapshot: LivePagesWidgetSnapshot?) -> Bool {
-        guard (try? LivePagesWidgetSnapshot.replace(snapshot)) == true else { return false }
-        WidgetCenter.shared.reloadTimelines(ofKind: ConduitWidgetKind.livePages)
+        guard let changed = try? LivePagesWidgetSnapshot.replace(snapshot) else { return false }
+        if changed { WidgetCenter.shared.reloadTimelines(ofKind: ConduitWidgetKind.livePages) }
         return true
     }
 
