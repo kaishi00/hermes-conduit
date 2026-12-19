@@ -577,7 +577,7 @@ extension GuestAccessTests {
     // MARK: - Helpers
 
     @MainActor
-    func waitUntil(timeout: TimeInterval = 3, _ condition: () -> Bool) async throws {
+    func waitUntil(timeout: TimeInterval = 3, _ condition: @escaping @MainActor () -> Bool) async throws {
         let until = Date().addingTimeInterval(timeout)
         while !condition() {
             guard Date() < until else { return XCTFail("timed out") }

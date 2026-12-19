@@ -49,10 +49,10 @@ struct GuestRequestError: Error, Equatable {
 /// (`guest.sync`): Recover or Reconnect, never a second run.
 @MainActor
 final class GuestSession: ObservableObject {
-    static let requestWait: TimeInterval = 15
-    static let leaveWait: TimeInterval = 5
-    static let syncEvery: TimeInterval = 20
-    static let maxText = 32_000
+    nonisolated static let requestWait: TimeInterval = 15
+    nonisolated static let leaveWait: TimeInterval = 5
+    nonisolated static let syncEvery: TimeInterval = 20
+    nonisolated static let maxText = 32_000
 
     @Published private(set) var access: GuestAccess
     @Published private(set) var transcripts: [String: GuestTranscript] = [:]

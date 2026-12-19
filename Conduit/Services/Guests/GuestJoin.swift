@@ -39,10 +39,10 @@ extension GuestAccess {
 @MainActor
 enum GuestJoin {
     /// The sender the owner's lane sends into the guest's inbox as.
-    static let laneSender = "lane"
-    static let answerWait: TimeInterval = 20
-    static let totalWait: TimeInterval = 60
-    static let maxDeviceName = 80
+    nonisolated static let laneSender = "lane"
+    nonisolated static let answerWait: TimeInterval = 20
+    nonisolated static let totalWait: TimeInterval = 60
+    nonisolated static let maxDeviceName = 80
 
     static func join(_ invite: GuestInvite, deviceName: String, store: GuestAccessStore, mailbox: GuestMailboxing,
                      now: @escaping () -> Date = Date.init) async throws -> GuestAccess {
@@ -145,7 +145,7 @@ enum GuestJoin {
     }
 
     /// `count` random base64url characters.
-    static func randomID(_ count: Int) -> String {
+    nonisolated static func randomID(_ count: Int) -> String {
         var generator = SystemRandomNumberGenerator()
         let bytes = Data((0..<((count * 3 + 3) / 4)).map { _ in UInt8.random(in: .min ... .max, using: &generator) })
         return String(bytes.base64URLEncoded().prefix(count))
