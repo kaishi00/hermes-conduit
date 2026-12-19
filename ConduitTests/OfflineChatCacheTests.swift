@@ -6662,6 +6662,16 @@ final class OfflineChatCacheTests: XCTestCase {
         XCTAssertNil(state.studioRoom, "A switch closes it with the pane and the windows")
         XCTAssertTrue(state.backgroundChats.isEmpty, "An idle copy is let go")
 
+        // A copy a window still shows stays when the Room lets it go.
+        state.windowChatIDs = [["f1"]]
+        state.studioRoom = room(["f1"])
+        state.backgroundChats = BackgroundChat.adding(idle, to: [], keeping: state.keptChatIDs)
+        state.closeStudioRoomChat()
+        XCTAssertNil(state.studioRoom)
+        XCTAssertEqual(state.backgroundChats.count, 1, "The window still draws it")
+        state.windowChatIDs = []
+        state.backgroundChats = []
+
         // Its copy gone (opened in Conduit's chats, deleted): the Room offers it again.
         state.studioRoom = room(["f1"])
         state.closeBesideChatWithoutItsChat()

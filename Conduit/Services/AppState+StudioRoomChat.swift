@@ -140,11 +140,14 @@ extension AppState {
     }
 
     /// A profile or dashboard switch (`closeKeptChats`), or the Room
-    /// leaving: the chat it showed is let go unless a reply still runs. An
-    /// open under way carries on, as the Room's own switch is one.
+    /// leaving: the chat it showed is let go unless a reply still runs, or
+    /// the pane, the Work panel or a window still shows the same copy (the
+    /// Room adopts one already followed). An open under way carries on, as
+    /// the Room's own switch is one.
     func letGoOfStudioRoomChat() {
         guard let shown = studioRoom else { return }
         studioRoom = nil
+        guard !isKeptChat(dashboardID: shown.dashboardID, profile: shown.profile, answering: shown.ids) else { return }
         letGoOfIdleFollowedChat(answering: shown.ids, dashboardID: shown.dashboardID, profile: shown.profile)
     }
 
