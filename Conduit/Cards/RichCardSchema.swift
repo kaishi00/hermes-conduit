@@ -665,7 +665,7 @@ struct RichCardSchema {
         "new", "null", "return", "super", "switch", "this", "throw", "true", "try", "typeof", "var", "void",
         "while", "with", "yield", "let", "static", "implements", "interface", "package", "private", "protected",
         "public", "await", "async", "arguments", "eval", "undefined", "NaN", "Infinity", "globalThis", "self",
-        "state", "derive", "value",
+        "state", "derive", "value", "__proto__",
     ]
     private static let stateValueKeys = ["number", "text", "on", "numbers", "texts"]
     private static let elementNeeds: [String: [String]] = [
