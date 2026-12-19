@@ -370,6 +370,43 @@ final class CodeTerminalTests: XCTestCase {
     }
 
     @MainActor
+    func testAlternateScreenRoundTripInOneChunkRestoresLatestNormalOutput() {
+        let view = CodeTerminalView.fresh(frame: CGRect(x: 0, y: 0, width: 360, height: 440))
+        defer { view.retire() }
+        view.feedOutput(Data(String(repeating: "history\r\n", count: 120).utf8))
+        let originalTail = view.contentOffset.y
+        XCTAssertGreaterThan(originalTail, view.bounds.height)
+        view.setContentOffset(CGPoint(x: 0, y: 80), animated: false)
+        view.feedOutput(Data("\u{1b}[?1049h\u{1b}[Hfull-screen\u{1b}[?1049l".utf8))
+        XCTAssertFalse(view.getTerminal().isCurrentBufferAlternate)
+        XCTAssertEqual(view.contentOffset.y, originalTail, accuracy: 1)
+    }
+
+    @MainActor
+    func testFullScrollbackKeepsVisibleRetainedRows() throws {
+        let view = CodeTerminalView.fresh(frame: CGRect(x: 0, y: 0, width: 360, height: 440))
+        defer { view.retire() }
+        let terminal = view.getTerminal()
+        terminal.changeHistorySize(40)
+        let pitch = view.getOptimalFrameSize().height / CGFloat(terminal.rows)
+        func append(_ lines: Range<Int>) {
+            view.feedOutput(Data(lines.map { "line \($0)\r\n" }.joined().utf8))
+        }
+        append(0..<(40 + terminal.rows - 1))
+        XCTAssertNotNil(terminal.getScrollInvariantLine(row: 0))
+        let readingRow = 25
+        let fraction = pitch / 3
+        let visible = try XCTUnwrap(terminal.getScrollInvariantLine(row: readingRow)).translateToString(trimRight: true)
+        XCTAssertEqual(visible, "line 25")
+        view.setContentOffset(CGPoint(x: 0, y: CGFloat(readingRow) * pitch + fraction), animated: false)
+        append((40 + terminal.rows - 1)..<(40 + terminal.rows + 3))
+        XCTAssertNil(terminal.getScrollInvariantLine(row: 3))
+        XCTAssertNotNil(terminal.getScrollInvariantLine(row: 4))
+        XCTAssertEqual(terminal.getScrollInvariantLine(row: readingRow)?.translateToString(trimRight: true), visible)
+        XCTAssertEqual(view.contentOffset.y, CGFloat(readingRow - 4) * pitch + fraction, accuracy: 1)
+    }
+
+    @MainActor
     func testOnlyRetiredRenderersAreReleased() async throws {
         let model = CodeSession(host: ScratchHost())
         weak var first: CodeTerminalView?

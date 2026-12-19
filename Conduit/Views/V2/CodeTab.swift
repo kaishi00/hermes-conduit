@@ -546,6 +546,8 @@ final class CodeTerminalView: TerminalView {
     }
 
     private var holdingScrollbackDuringOutput = false
+    private weak var trackedNormalBuffer: Buffer?
+    private var oldestNormalRow = 0
 
     private var latestOutputOffset: CGFloat {
         max(0, contentSize.height - bounds.height)
@@ -574,12 +576,50 @@ final class CodeTerminalView: TerminalView {
         }
     }
 
+    override func bufferActivated(source terminal: Terminal) {
+        // SwiftTerm resizes and restores the active buffer's scroll view.
+        // A single feed can enter and leave the alternate screen.
+        holdingScrollbackDuringOutput = false
+        super.bufferActivated(source: terminal)
+    }
+
+    override func scrolled(source terminal: Terminal, yDisp: Int) {
+        if !terminal.isCurrentBufferAlternate {
+            if trackedNormalBuffer !== terminal.buffer
+                || (oldestNormalRow > 0 && terminal.getScrollInvariantLine(row: 0) != nil) {
+                // A hard reset replaces the buffer; clearing scrollback
+                // restarts its absolute row numbering in the same buffer.
+                trackedNormalBuffer = terminal.buffer
+                oldestNormalRow = 0
+                holdingScrollbackDuringOutput = false
+            }
+            // Each normal scroll callback can evict at most one oldest row.
+            if terminal.getScrollInvariantLine(row: oldestNormalRow) == nil,
+               terminal.getScrollInvariantLine(row: oldestNormalRow + 1) != nil {
+                oldestNormalRow += 1
+            }
+        }
+        super.scrolled(source: terminal, yDisp: yDisp)
+    }
+
     func feedOutput(_ bytes: Data) {
-        holdingScrollbackDuringOutput = !getTerminal().isCurrentBufferAlternate
+        let terminal = getTerminal()
+        let oldFirstRow = oldestNormalRow
+        holdingScrollbackDuringOutput = !terminal.isCurrentBufferAlternate
             && latestOutputOffset > 0
             && contentOffset.y < latestOutputOffset - 1
         feed(byteArray: Array(bytes)[...])
+        let evictedRows = holdingScrollbackDuringOutput ? oldestNormalRow - oldFirstRow : 0
         holdingScrollbackDuringOutput = false
+
+        if evictedRows > 0 {
+            // The viewport's pixel extent is unchanged at history capacity,
+            // but the same text now sits closer to its first retained row.
+            let rowHeight = getOptimalFrameSize().height / CGFloat(terminal.rows)
+            var offset = contentOffset
+            offset.y = max(0, offset.y - CGFloat(evictedRows) * rowHeight)
+            setContentOffset(offset, animated: false)
+        }
     }
 
     func jumpToLatestOutput() {
