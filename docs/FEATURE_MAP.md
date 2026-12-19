@@ -12790,7 +12790,7 @@ plugin adds nothing; no notifier route)
 - `conduit_pet_say` is offered only while a Conduit uses the profile and the bot has a pet; its line is an aside, never the reply. On the phone it shows in the working line in place of the step (no bubble), so a line said after the turn ends isn't seen there.
 
 **Open gaps**
-- A popped-out pet's own window takes no dropped files. The phone has no free pet, so neither a drop, wandering nor a reply bubble applies there. A popped-out pet strolls on its screen's bottom only, not on other apps' windows. A reply shows once the bot's registry says it stopped, read every 4 s while its pet is out, so a turn shorter than that can go unsaid.
+- A popped-out pet's own window takes no dropped files. The phone has no free pet, so neither a drop, wandering nor a reply bubble applies there. A popped-out pet strolls on its screen's bottom only, not on other apps' windows. A reply shows once the bot's registry says that chat stopped, read every 4 s while its pet is out, so a turn shorter than that can go unsaid.
 - The phone's hatching shows no step-by-step progress (Hermes streams `pet.hatch.progress`; the desktop shows it) and doesn't carry on once its sheet closes; the desktop's does. Stop while the four looks are drawn closes the sheet but can't stop Hermes' drawing: Hermes names the drawing's token only in `pet.generate.progress`, which the phone doesn't hear (the drafts are swept by Hermes); Stop while hatching cancels.
 - A call from a chat's own desktop window, or a chat on another dashboard, shows no pet by its bars. On the phone the V1 call screens show none.
 - A pet standing in for a bot's picture keeps its idle pose; the status poses stay with the small pets.
