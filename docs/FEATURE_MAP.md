@@ -10150,7 +10150,7 @@ README.md (the plugin's Project pinboard section)
 - A note edited straight in the file (the Folder tab, the bot) changes what new chats are told but sends open chats no change line, since only the routes count revisions.
 - Save to project from a reply's or an artifact's menu, Use on a saved brief and the bot's own `project_pin` tool are stage 2 (design doc).
 
-**Checked:** 2026-12-19, #4982 (issue 4970: the editor says a link needs a valid http:// or https:// address, in every language; the 2,048-character cap tested at and past it; the seal ruling worded as what this host can't check, and an unreadable key an error, notifier#1754; desktop#2130 has the same test and wording); 2026-12-19, #4969 (seal ruling; review leftovers: cancelled reads, the editor says why Save is off, 2,048-character addresses, with notifier#1749 and desktop#2124); #4955 (added, with notifier#1742 and desktop#2119).
+**Checked:** 2026-12-19, #4982 (issue 4970: the editor says a link needs a valid http:// or https:// address, in every language; the 2,048-character cap tested at and past it; the seal ruling worded as what this host can't check, and an unreadable key an error, notifier#1754; desktop#2131 has the same test and wording); 2026-12-19, #4969 (seal ruling; review leftovers: cancelled reads, the editor says why Save is off, 2,048-character addresses, with notifier#1749 and desktop#2124); #4955 (added, with notifier#1742 and desktop#2119).
 
 ## New project
 
