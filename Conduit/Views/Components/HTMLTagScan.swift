@@ -34,16 +34,21 @@ struct HTMLTagScan {
         "math": ["mi", "mo", "mn", "ms", "mtext", "annotation-xml"],
     ]
     /// HTML tags that end SVG or MathML content where they stand (the
-    /// parser's breakout tags). A start tag always does; of end tags the
-    /// parser breaks out at `</p>` and `</br>`, and the others close an
-    /// HTML element holding the SVG, which this scan doesn't keep, so it
-    /// takes them as that element's close too (issue 4973).
+    /// parser's breakout tags). A start tag always does. Of end tags, `</p>`,
+    /// `</br>` and `</body>` always do; another does only when it closes an
+    /// HTML element of its name that is open outside the SVG, and the parser
+    /// ignores one that closes nothing, so the SVG stays open (issue 4973).
     private static let breakout: Set<String> = [
         "b", "big", "blockquote", "body", "br", "center", "code", "dd", "div", "dl", "dt", "em", "embed",
         "h1", "h2", "h3", "h4", "h5", "h6", "head", "hr", "i", "img", "li", "listing", "menu", "meta",
         "nobr", "ol", "p", "pre", "ruby", "s", "small", "span", "strong", "strike", "sub", "sup", "table",
         "tt", "u", "ul", "var",
     ]
+
+    /// Breakout end tags the parser takes out of SVG whatever is open.
+    private static let alwaysOpen: Set<String> = ["p", "br", "body"]
+    /// Breakout elements that never stay open.
+    private static let void: Set<String> = ["br", "embed", "hr", "img", "meta"]
 
     init(_ document: String) {
         let page = Bytes(document)
@@ -62,6 +67,9 @@ struct HTMLTagScan {
             for entry in nesting[depth...] { nested[entry.name, default: 1] -= 1 }
             nesting.removeSubrange(depth...)
         }
+        // How many HTML elements of each breakout name are open outside
+        // SVG and MathML, so an end tag that closes none leaves SVG open.
+        var openHTML: [String: Int] = [:]
         var at = 0
         while at < page.count {
             guard page[at] == 0x3C else {
@@ -102,14 +110,23 @@ struct HTMLTagScan {
             let selfClosing = tagged.selfClosing
             if name == "template" { template = closing ? max(0, template - 1) : template + 1 }
             // A breakout tag ends the SVG or MathML it stands in, an end tag
-            // too (`<p><svg>…</p>` leaves the SVG at `</p>`).
-            if Self.breakout.contains(name), (nesting.last?.space ?? "html") != "html" {
+            // that closes an open HTML element too (`<p><svg>…</p>` leaves the
+            // SVG at `</p>`, `<svg></span>` stays in it).
+            if Self.breakout.contains(name), (nesting.last?.space ?? "html") != "html",
+               !closing || Self.alwaysOpen.contains(name) || openHTML[name, default: 0] > 0 {
                 let depth = (nesting.lastIndex(where: { $0.space == "html" }) ?? -1) + 1
                 pop(to: depth)
             }
             // The element's own space decides raw text; its content's goes on the stack.
             let space = nesting.last?.space ?? "html"
             let foreign = space != "html"
+            if !foreign, Self.breakout.contains(name), !Self.void.contains(name) {
+                if closing {
+                    openHTML[name] = max(0, openHTML[name, default: 0] - 1)
+                } else if !selfClosing {
+                    openHTML[name, default: 0] += 1
+                }
+            }
             if closing {
                 if nested[name, default: 0] > 0, let open = nesting.lastIndex(where: { $0.name == name }) { pop(to: open) }
             } else if !selfClosing {

@@ -329,6 +329,8 @@ extension MarkdownLargeDocumentTests {
             "<p><svg width=\"16\"><path d=\"M0 0\"/></p><script>var s = \"<head></body>\";</script>",
             "<svg><g></br><script>var s = \"<head></body>\";</script>",
             "<div><svg><g></div><script>var s = \"<head></body>\";</script>",
+            // An end tag that closes nothing is ignored: the SVG stays open and its CDATA is text.
+            "<svg></span><![CDATA[x > <head></body>]]></svg>",
         ]
         for sample in samples {
             let document = "<!doctype html>" + sample + "<html><head></head><body>x</body></html>"
