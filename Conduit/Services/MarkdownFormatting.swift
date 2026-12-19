@@ -2,7 +2,9 @@ import Foundation
 
 /// The Markdown editors' formatting buttons (desktop#2066, carried in
 /// desktop#2090): each formats only the selection, and leaves the rest of
-/// the document as it was, byte for byte. The desktop's
+/// the document as it was, byte for byte, except that Bold or Italic on part
+/// of a phrase in that mark moves the phrase's own marks to the words kept in
+/// it (desktop#2096). The desktop's
 /// `desktop/src/renderer/src/state/documentFormat.ts` does the same, so a
 /// file formatted on either reads the same on the other. Ranges are UTF-16,
 /// as `UITextView.selectedRange` is.
