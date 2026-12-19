@@ -43,7 +43,12 @@ final class CodeSession: ObservableObject {
     private var size: (columns: Int, rows: Int)?
     var draw: ((Data) -> Void)?
 
-    init(host: CodeHost) { self.host = host }
+    private var initialResume: CodeShell?
+
+    init(host: CodeHost, resuming shell: CodeShell? = nil) {
+        self.host = host
+        if let shell, shell.matches(host.workspace), !shell.exited { initialResume = shell }
+    }
 
     func activate(_ active: Bool) {
         guard active != visible else { return }
@@ -179,6 +184,11 @@ final class CodeSession: ObservableObject {
 
     func resume() {
         guard visible, !cursor.exited, !ending else { return }
+        if let shell = initialResume {
+            guard host.current else { phase = .disconnected; return }
+            initialResume = nil
+            select(shell)
+        }
         run(create: false)
     }
 

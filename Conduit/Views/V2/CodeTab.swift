@@ -4,15 +4,35 @@ import SwiftTerm
 struct CodeTab: View {
     @ObservedObject var appState: AppState
     @Environment(\.v2Shell) private var shell
+    @State private var showingResume = false
+    @State private var resumed: CodeResumeTarget?
+    @State private var resumeVisit = UUID()
+
+    private var scope: CodeResumeScope? { appState.codeResumeScope }
+    private var supported: Bool { appState.notifierPlugin.reports("terminals") }
 
     var body: some View {
-        Group {
-            if let workspace = appState.codeWorkspace {
-                CodeTerminalPage(host: DashboardCodeHost(app: appState, workspace: workspace),
-                                 active: shell.isTabActive, connected: appState.isConnected,
-                                 supported: appState.notifierPlugin.reports("terminals"),
-                                 pending: appState.notifierPlugin.mayServe("terminals")
-                                     && !appState.notifierPlugin.reports("terminals"))
+        VStack(spacing: 0) {
+            if let scope, appState.isConnected, supported {
+                HStack {
+                    if resumed?.scope == scope {
+                        Button(AppLocalization.string("Back to Chat Terminal")) { resumed = nil }
+                    }
+                    Spacer()
+                    Button { showingResume = true } label: {
+                        Label(AppLocalization.string("Resume Terminal"), systemImage: "arrow.uturn.forward")
+                    }
+                    .accessibilityIdentifier("code.resume")
+                }
+                .font(.subheadline)
+                .padding(.horizontal)
+                .padding(.vertical, 8)
+            }
+            if let resumed, resumed.scope == scope {
+                terminal(host: DashboardCodeHost(app: appState, resume: resumed), resuming: resumed.shell)
+                    .id(resumeVisit)
+            } else if let workspace = appState.codeWorkspace {
+                terminal(host: DashboardCodeHost(app: appState, workspace: workspace))
                     .id(workspace)
             } else {
                 ContentUnavailableView {
@@ -23,6 +43,109 @@ struct CodeTab: View {
             }
         }
         .accessibilityIdentifier("code.tab")
+        .onChange(of: scope) {
+            showingResume = false
+            resumed = nil
+        }
+        .sheet(isPresented: $showingResume) {
+            if let scope {
+                CodeResumePicker(appState: appState, scope: scope) { target in
+                    guard appState.codeResumeScope == target.scope,
+                          appState.isConnected, supported else { return }
+                    resumed = target
+                    resumeVisit = UUID()
+                    showingResume = false
+                }
+                .id(scope)
+            }
+        }
+    }
+
+    private func terminal(host: CodeHost, resuming shellToResume: CodeShell? = nil) -> some View {
+        CodeTerminalPage(host: host, active: shell.isTabActive && !showingResume,
+                         connected: appState.isConnected, supported: supported,
+                         pending: appState.notifierPlugin.mayServe("terminals") && !supported,
+                         resuming: shellToResume)
+    }
+}
+
+private struct CodeResumePicker: View {
+    @ObservedObject var appState: AppState
+    @Environment(\.dismiss) private var dismiss
+    @State private var targets: [CodeResumeTarget]?
+    @State private var failed = false
+    @State private var attempt = 0
+    private struct Fetch: Equatable {
+        let attempt: Int
+        let connected: Bool
+    }
+    let scope: CodeResumeScope
+    let select: (CodeResumeTarget) -> Void
+
+    var body: some View {
+        NavigationStack {
+            VStack(spacing: 0) {
+                Text(verbatim: "\(scope.baseURL) · \(scope.profile)")
+                    .font(.caption).foregroundStyle(.secondary)
+                    .lineLimit(1).truncationMode(.middle)
+                    .padding(.horizontal)
+                if appState.codeResumeScope != scope || !appState.isConnected || failed {
+                    ContentUnavailableView {
+                        Label(AppLocalization.string("Disconnected"), systemImage: "terminal")
+                    } actions: {
+                        Button(AppLocalization.string("Retry")) { attempt += 1 }
+                            .disabled(appState.codeResumeScope != scope || !appState.isConnected)
+                    }
+                } else if let targets {
+                    if targets.isEmpty {
+                        ContentUnavailableView(AppLocalization.string("No Running Terminals"),
+                                               systemImage: "terminal")
+                    } else {
+                        List(targets) { target in
+                            Button { select(target) } label: {
+                                VStack(alignment: .leading, spacing: 4) {
+                                    Text(verbatim: target.shell.title)
+                                    Text(verbatim: target.workspace.folder)
+                                        .font(.caption).foregroundStyle(.secondary)
+                                        .truncationMode(.middle)
+                                }
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityIdentifier("code.resume.attach")
+                        }
+                    }
+                } else {
+                    ProgressView()
+                }
+            }
+            .navigationTitle(AppLocalization.string("Resume Terminal"))
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button(AppLocalization.string("Cancel")) { dismiss() }
+                }
+                ToolbarItem(placement: .primaryAction) {
+                    Button(AppLocalization.string("Refresh"), systemImage: "arrow.clockwise") { attempt += 1 }
+                        .disabled(appState.codeResumeScope != scope || !appState.isConnected)
+                }
+            }
+        }
+        .task(id: Fetch(attempt: attempt, connected: appState.isConnected)) { await load() }
+    }
+
+    private func load() async {
+        targets = nil
+        failed = false
+        guard appState.isConnected else { return }
+        do {
+            let result = try await discoverCodeTerminals(app: appState, scope: scope)
+            guard !Task.isCancelled, appState.codeResumeScope == scope else { return }
+            targets = result
+        } catch {
+            if !Task.isCancelled { failed = true }
+        }
     }
 }
 
@@ -44,13 +167,16 @@ struct CodeTerminalPage: View {
     let supported: Bool
     /// The plugin hasn't said yet whether it serves terminals.
     let pending: Bool
+    private let mayCreate: Bool
 
-    init(host: CodeHost, active: Bool, connected: Bool, supported: Bool, pending: Bool = false) {
-        _session = StateObject(wrappedValue: CodeSession(host: host))
+    init(host: CodeHost, active: Bool, connected: Bool, supported: Bool, pending: Bool = false,
+         resuming shell: CodeShell? = nil) {
+        _session = StateObject(wrappedValue: CodeSession(host: host, resuming: shell))
         self.active = active
         self.connected = connected
         self.supported = supported
         self.pending = pending
+        mayCreate = shell == nil
     }
 
     private var watching: Bool { active && connected && supported && scene == .active }
@@ -346,12 +472,14 @@ struct CodeTerminalPage: View {
     private var picker: some View {
         ScrollView {
             VStack(spacing: 12) {
-                Button { session.newTerminal() } label: {
-                    Label(AppLocalization.string("New Terminal"), systemImage: "plus")
-                        .frame(maxWidth: .infinity, minHeight: 32)
+                if mayCreate {
+                    Button { session.newTerminal() } label: {
+                        Label(AppLocalization.string("New Terminal"), systemImage: "plus")
+                            .frame(maxWidth: .infinity, minHeight: 32)
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .accessibilityIdentifier("code.new")
                 }
-                .buttonStyle(.borderedProminent)
-                .accessibilityIdentifier("code.new")
                 ForEach(session.shells) { row in
                     Button { session.choose(row) } label: {
                         HStack {

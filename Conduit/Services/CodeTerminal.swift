@@ -51,6 +51,47 @@ struct CodeWorkspace: Hashable {
     }
 }
 
+/// A resume request names an already-authorized dashboard and profile. It
+/// intentionally has no chat, folder, new command, or shareable link.
+struct CodeResumeScope: Hashable {
+    let dashboard: UUID
+    let baseURL: String
+    let profile: String
+
+    var listPath: String {
+        DashboardPath.withExplicitProfile(CodeWorkspace.path, profile: profile,
+                                          parameter: DashboardPath.conduitProfileParameter)
+    }
+
+    func targets(_ rows: [CodeShell]) -> [CodeResumeTarget] {
+        let counts = Dictionary(grouping: rows, by: \.id)
+        return rows.compactMap { row in
+            guard counts[row.id]?.count == 1, !row.exited, !row.id.isEmpty,
+                  let workspace = CodeWorkspace(dashboard: dashboard, baseURL: baseURL,
+                                                profile: profile, folder: row.root)
+            else { return nil }
+            return CodeResumeTarget(scope: self, workspace: workspace, shell: row)
+        }
+    }
+}
+
+struct CodeResumeTarget: Hashable, Identifiable {
+    let scope: CodeResumeScope
+    let workspace: CodeWorkspace
+    let shell: CodeShell
+
+    var id: String { shell.id }
+    static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.scope == rhs.scope && lhs.id == rhs.id
+            && lhs.workspace.folder.utf8.elementsEqual(rhs.workspace.folder.utf8)
+    }
+    func hash(into hasher: inout Hasher) {
+        hasher.combine(scope)
+        hasher.combine(id)
+        hasher.combine(Array(workspace.folder.utf8))
+    }
+}
+
 enum CodeFailure: Error { case invalid, unavailable, changed, disconnected }
 
 struct CodeShell: Decodable, Equatable, Identifiable {

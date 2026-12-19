@@ -92,6 +92,60 @@ private final class ScratchHost: CodeHost {
 }
 
 final class CodeTerminalTests: XCTestCase {
+    func testDiscoveryTargetsOnlyExactRunningHostRowsWithoutChatFolder() throws {
+        let scope = CodeResumeScope(dashboard: folder.dashboard, baseURL: folder.baseURL, profile: folder.profile)
+        let query = try XCTUnwrap(URLComponents(string: scope.listPath)?.queryItems)
+        XCTAssertEqual(query.map(\.name), [DashboardPath.conduitProfileParameter])
+        XCTAssertEqual(query.first?.value, folder.profile)
+        let remote = CodeShell(id: "t2", root: "/another/project", title: "Claude Code", exited: false)
+        let rows = [row, remote,
+                    CodeShell(id: "", root: "/other", title: "Empty", exited: false),
+                    CodeShell(id: "t3", root: "/closed", title: "Closed", exited: true),
+                    CodeShell(id: "t4", root: "../other", title: "Relative", exited: false),
+                    CodeShell(id: "t5", root: "/one", title: "Ambiguous", exited: false),
+                    CodeShell(id: "t5", root: "/two", title: "Ambiguous", exited: false)]
+        let targets = scope.targets(rows)
+        XCTAssertEqual(targets.map(\.id), ["t1", "t2"])
+        XCTAssertEqual(targets.last?.workspace.folder, "/another/project")
+        XCTAssertEqual(targets.last?.workspace.profile, scope.profile)
+        XCTAssertEqual(targets.last?.shell.title, "Claude Code")
+        let twoEncodings = scope.targets([CodeShell(id: "z", root: "/a/café", title: "A", exited: false)])
+        let another = scope.targets([CodeShell(id: "z", root: "/a/cafe\u{301}", title: "A", exited: false)])
+        XCTAssertNotEqual(twoEncodings, another)
+    }
+
+    @MainActor
+    func testResumeFromSecondClientOpensSameShellAndReplaysWithoutCreating() async {
+        let host = ScratchHost()
+        let first = await attached(host)
+        let handset = CodeSession(host: host, resuming: row)
+        var output = Data()
+        handset.draw = { output.append($0) }
+        handset.activate(true)
+        await settle { handset.phase == .live && output == Data("ok".utf8) }
+        XCTAssertEqual(handset.selected?.id, first.selected?.id)
+        XCTAssertEqual(handset.selected?.root, first.selected?.root)
+        XCTAssertEqual(host.offsets, [0, 0])
+        XCTAssertEqual(host.creations, 0)
+        XCTAssertTrue(host.ended.isEmpty)
+        handset.activate(false)
+        first.activate(false)
+    }
+
+    @MainActor
+    func testStaleResumeDoesNotCreateOrSwitchToAnotherShell() async {
+        let host = ScratchHost()
+        host.rows = []
+        host.failOpen = true
+        let handset = CodeSession(host: host, resuming: row)
+        handset.activate(true)
+        await settle { handset.phase == .disconnected }
+        XCTAssertEqual(handset.selected?.id, row.id)
+        XCTAssertTrue(host.sockets.isEmpty)
+        XCTAssertEqual(host.creations, 0)
+        handset.activate(false)
+    }
+
     @MainActor
     func testCreatingKeepsOwnershipUntilReplyEvenIfParkedTabTapped() async {
         let host = ScratchHost()
