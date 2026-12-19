@@ -147,8 +147,9 @@ struct LivePagesWidgetHost: ViewModifier {
         let signedIn: Bool
 
         /// Whether it still waits: not once the workspace on screen is
-        /// another than the one it was made in (one made before there was
-        /// any takes the first), nor once the sign-in screen comes up after
+        /// another than the one it was made in, or there stops being one
+        /// (one made before there was any takes the first), nor once the
+        /// sign-in screen comes up after
         /// it was made signed in. A tap made on the sign-in screen waits for
         /// that sign-in.
         func stays(workspace now: WidgetWorkspaceID?, signInShown: Bool) -> Bool {
@@ -180,7 +181,8 @@ struct LivePagesWidgetHost: ViewModifier {
             .onChange(of: reading) { _, value in
                 // A tap still held is for the workspace it was made in: one
                 // that's gone drops it rather than open there later.
-                if presented == nil, appState.livePagesWidgetLink != nil, var waiting = tap {
+                // (A sheet already up doesn't stop a newer tap held behind it.)
+                if appState.livePagesWidgetLink != nil, appState.livePagesWidgetLink != presented, var waiting = tap {
                     guard waiting.stays(workspace: value.workspace, signInShown: appState.showLogin) else {
                         appState.livePagesWidgetLink = nil
                         return
@@ -195,8 +197,11 @@ struct LivePagesWidgetHost: ViewModifier {
                 if let presented {
                     if appState.livePagesWidgetLink == presented { appState.livePagesWidgetLink = nil }
                     self.presented = nil
-                } else if let waiting = tap, !waiting.stays(workspace: reading.workspace, signInShown: true) {
-                    // A tap held while signed in goes with the sign-out.
+                }
+                // A tap held while signed in goes with the sign-out, one held
+                // behind an open sheet too.
+                if appState.livePagesWidgetLink != nil, let waiting = tap,
+                   !waiting.stays(workspace: reading.workspace, signInShown: true) {
                     appState.livePagesWidgetLink = nil
                 }
             }
