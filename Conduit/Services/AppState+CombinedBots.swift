@@ -743,7 +743,7 @@ extension AppState {
             guard let self else { throw DashboardTicketBridgeError.notReady }
             return try await self.readKeptDashboardJSON(bridge, path: path)
         }
-        guard let snapshot = try? await client.list(),
+        guard let snapshot = try? await client.list(holding: combinedDashboardBotWork[id]?[profile.lowercased()]),
               // Let go, opened, or out of the group while the read was out.
               keptDashboardRuntimes[id]?.bridge === bridge, keptDashboardRuntimes[id]?.keptAt == keptAt,
               activeDashboardID != id, isInCombinedGroup(id) else { return }
