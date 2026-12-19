@@ -21,6 +21,8 @@ struct V2ProjectPins: View {
     let appState: AppState
     let folder: String
     let profile: String
+    /// Changes when the page is pulled to refresh or reads itself again: the board is read again too.
+    var refresh = 0
 
     @State private var pins: [ProjectPin]?
     @State private var failure: String?
@@ -63,7 +65,7 @@ struct V2ProjectPins: View {
                     .listRowInsets(EdgeInsets(top: 2, leading: 16, bottom: 2, trailing: 16))
             }
         }
-        .task(id: "\(folder)|\(profile)|\(appState.isConnected)") { await reload() }
+        .task(id: "\(folder)|\(profile)|\(appState.isConnected)|\(refresh)") { await reload() }
         .sheet(item: $editing) { draft in
             V2ProjectPinEditor(draft: draft) { fields in
                 await save(draft, fields: fields)
@@ -174,34 +176,34 @@ struct V2ProjectPins: View {
 
     // MARK: - Reading and changing
 
-    private func reload() async {
+    /// Reads the board; a change's failure stays shown through the read that follows it.
+    private func reload(keeping kept: String? = nil) async {
         guard appState.isConnected else { return }
         do {
             pins = try await client.list(folder: folder, profile: profile)
-            failure = nil
+            failure = kept
         } catch {
-            failure = Self.failureText(error)
+            failure = kept ?? Self.failureText(error)
         }
     }
 
-    /// Runs one change, then reads the board again whatever happened.
+    /// Runs one change, then reads the board again whatever happened; nil
+    /// when it was made, else what went wrong.
     @discardableResult
-    private func change(_ step: () async throws -> Void) async -> Bool {
+    private func change(_ step: () async throws -> Void) async -> String? {
         busy = true
         defer { busy = false }
-        var done = true
+        var problem: String?
         do {
             try await step()
-            failure = nil
         } catch {
-            failure = Self.failureText(error)
-            done = false
+            problem = Self.failureText(error)
         }
-        await reload()
-        return done
+        await reload(keeping: problem)
+        return problem
     }
 
-    private func save(_ draft: PinDraft, fields: [String: Any]) async -> Bool {
+    private func save(_ draft: PinDraft, fields: [String: Any]) async -> String? {
         if let pin = draft.pin {
             return await change { try await client.edit(pin, fields: fields, folder: folder, profile: profile) }
         }
@@ -213,9 +215,18 @@ struct V2ProjectPins: View {
 
     private func pinFiles(_ urls: [URL]) async {
         for url in urls {
-            let scoped = url.startAccessingSecurityScopedResource()
-            defer { if scoped { url.stopAccessingSecurityScopedResource() } }
-            guard let data = try? Data(contentsOf: url) else {
+            // Its size first: a file past the host's limit is never read.
+            let size = (try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
+            guard size <= ProjectPinsClient.maxFileBytes else {
+                failure = AppLocalization.string("Too large to open on this phone")
+                return
+            }
+            let data = await Task.detached(priority: .userInitiated) { () -> Data? in
+                let scoped = url.startAccessingSecurityScopedResource()
+                defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+                return try? Data(contentsOf: url)
+            }.value
+            guard let data else {
                 failure = AppLocalization.string("This file couldn't be opened.", table: .chat)
                 return
             }
@@ -229,8 +240,9 @@ struct V2ProjectPins: View {
             failure = AppLocalization.string("Too large to open on this phone")
             return false
         }
-        let body: [String: Any] = ["kind": "file", "name": name, "data": data.base64EncodedString(), "by": Self.pinnedBy]
-        return await change { try await client.add(body, folder: folder, profile: profile) }
+        let encoded = await Task.detached(priority: .userInitiated) { data.base64EncodedString() }.value
+        let body: [String: Any] = ["kind": "file", "name": name, "data": encoded, "by": Self.pinnedBy]
+        return await change { try await client.add(body, folder: folder, profile: profile) } == nil
     }
 
     private func open(_ pin: ProjectPin) {
@@ -294,14 +306,16 @@ struct PinDraft: Identifiable {
 /// A note's title and text, or a link's title, address and line.
 struct V2ProjectPinEditor: View {
     let draft: PinDraft
-    let onSave: ([String: Any]) async -> Bool
+    /// Saves; nil when saved, else what went wrong, which the sheet shows.
+    let onSave: ([String: Any]) async -> String?
+    @State private var problem: String?
     @State private var title: String
     @State private var text: String
     @State private var line: String
     @State private var saving = false
     @Environment(\.dismiss) private var dismiss
 
-    init(draft: PinDraft, onSave: @escaping ([String: Any]) async -> Bool) {
+    init(draft: PinDraft, onSave: @escaping ([String: Any]) async -> String?) {
         self.draft = draft
         self.onSave = onSave
         _title = State(initialValue: draft.pin?.title ?? "")
@@ -316,6 +330,10 @@ struct V2ProjectPinEditor: View {
     var body: some View {
         NavigationStack {
             Form {
+                if let problem {
+                    Text(verbatim: problem)
+                        .foregroundStyle(.red)
+                }
                 Section("Title") {
                     TextField("Title", text: $title)
                 }
@@ -347,9 +365,9 @@ struct V2ProjectPinEditor: View {
                         guard let fields else { return }
                         saving = true
                         Task {
-                            let saved = await onSave(fields)
+                            problem = await onSave(fields)
                             saving = false
-                            if saved { dismiss() }
+                            if problem == nil { dismiss() }
                         }
                     }
                     .disabled(fields == nil || saving)
