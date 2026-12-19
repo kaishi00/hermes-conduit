@@ -248,7 +248,7 @@ final class GuestChatModel: ObservableObject {
         switch message.author {
         case .owner?: ownerName
         case .guest(let id, let name)?:
-            id != nil && id == session.access.guestID ? AppLocalization.string("You", table: .rooms) : name
+            id != nil && id == session.access.guestID ? AppLocalization.string("You") : name
         case nil: nil
         }
     }

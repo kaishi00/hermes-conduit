@@ -50,7 +50,7 @@ struct CodeScanPurpose {
     /// A guest invite's QR code, on the owner's screen (Join as guest).
     static var guestInvite: CodeScanPurpose {
         CodeScanPurpose(
-            title: AppLocalization.string("Scan the invite code", table: .connection),
+            title: AppLocalization.string("Scan the invite code"),
             hint: AppLocalization.string("Point the camera at the code on the screen of the person sharing their bots.", table: .connection),
             unreadable: AppLocalization.string("That code isn't a guest invite.", table: .connection),
             unsupported: AppLocalization.string("This device can't scan codes. Paste the invite instead.", table: .connection),

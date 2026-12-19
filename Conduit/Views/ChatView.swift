@@ -5767,7 +5767,7 @@ struct ApprovalCard: View {
         switch choice {
         case "once": return AppLocalization.string("Approved once", table: .chat)
         case "session": return AppLocalization.string("Approved for this session", table: .chat)
-        case "always": return AppLocalization.string("Always allowed", table: .chat)
+        case "always": return AppLocalization.string("Always allowed")
         case "deny": return AppLocalization.string("Rejected", table: .chat)
         default: return choice
         }

@@ -60,7 +60,7 @@ struct GuestJoinView: View {
                     .padding(16)
                 }
             }
-            .navigationTitle(Text(AppLocalization.string("Join as guest", table: .rooms)))
+            .navigationTitle(Text(AppLocalization.string("Join as guest")))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
@@ -90,12 +90,12 @@ struct GuestJoinView: View {
                 .foregroundStyle(.secondary)
                 .accessibilityHidden(true)
             Text(AppLocalization.string(
-                "Someone shared a bot with you? Scan the code on their screen. You don't need a Hermes of your own.", table: .rooms))
+                "Someone shared a bot with you? Scan the code on their screen. You don't need a Hermes of your own."))
                 .scaledFont(.subheadline)
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
-            LoginPrimaryButton(title: AppLocalization.string("Scan the invite code", table: .rooms)) { scanning = true }
+            LoginPrimaryButton(title: AppLocalization.string("Scan the invite code")) { scanning = true }
                 .accessibilityIdentifier("guest.scan")
             // The system paste control: it reads the clipboard only when tapped, so iOS asks nothing first.
             PasteButton(payloadType: String.self) { strings in

@@ -161,7 +161,9 @@ final class GuestJoinModel: ObservableObject {
         if invite.bots.count == 1, let bot = invite.bots.first {
             return String(format: AppLocalization.string("%1$@ is sharing %2$@ with you", table: .rooms), invite.owner, bot.name)
         }
-        return String(format: AppLocalization.string("%1$@ is sharing %2$lld bots with you", table: .rooms), invite.owner, invite.bots.count)
+        // The count gets its own plural string, joined in as the name is.
+        let bots = String(format: AppLocalization.string("%lld bots", table: .rooms), invite.bots.count)
+        return String(format: AppLocalization.string("%1$@ is sharing %2$@ with you", table: .rooms), invite.owner, bots)
     }
 
     static func privacyNote(_ invite: GuestInvite) -> String {

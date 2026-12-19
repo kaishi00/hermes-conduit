@@ -44,7 +44,7 @@ struct GuestOwnerSection: View {
                 Button {
                     newChat = true
                 } label: {
-                    Label(AppLocalization.string("New chat", table: .rooms), systemImage: "square.and.pencil")
+                    Label(AppLocalization.string("New chat"), systemImage: "square.and.pencil")
                 }
                 .accessibilityIdentifier("guest.new-chat")
                 ForEach(chats) { row in
@@ -100,7 +100,7 @@ struct GuestChatRowView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 3) {
             HStack {
-                Text(verbatim: row.title.isEmpty ? AppLocalization.string("New chat", table: .rooms) : row.title)
+                Text(verbatim: row.title.isEmpty ? AppLocalization.string("New chat") : row.title)
                     .scaledFont(.body.weight(.medium))
                     .lineLimit(1)
                 Spacer()

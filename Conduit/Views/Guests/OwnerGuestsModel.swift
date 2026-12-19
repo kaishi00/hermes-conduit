@@ -125,12 +125,12 @@ final class OwnerGuestsModel: ObservableObject {
     static func modeName(_ mode: GuestMode) -> String {
         switch mode {
         case .shared: AppLocalization.string("Shared", table: .rooms)
-        case .privateChats: AppLocalization.string("Private", table: .rooms)
+        case .privateChats: AppLocalization.string("Private")
         }
     }
 
     static func dailyLimitName(_ limit: Int?) -> String {
-        guard let limit else { return AppLocalization.string("Off", table: .rooms) }
+        guard let limit else { return AppLocalization.string("Off") }
         return String(format: AppLocalization.string("%lld turns", table: .rooms), limit)
     }
 

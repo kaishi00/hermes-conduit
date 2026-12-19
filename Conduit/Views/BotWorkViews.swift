@@ -2268,7 +2268,7 @@ private struct WorkstreamApprovalBox: View {
                     if approval.isApprovable {
                         answerButton(approval, AppLocalization.string("Approve"), approve: true)
                     }
-                    answerButton(approval, AppLocalization.string("Deny", table: .bots), approve: false)
+                    answerButton(approval, AppLocalization.string("Deny"), approve: false)
                 }
                 .disabled(isActing || !targetIsConnected)
             }

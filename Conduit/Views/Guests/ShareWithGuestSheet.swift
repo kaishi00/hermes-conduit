@@ -127,7 +127,7 @@ struct ShareWithGuestSheet: View {
                     ask
                 }
             }
-            .navigationTitle(Text(AppLocalization.string("Share with a guest", table: .rooms)))
+            .navigationTitle(Text(AppLocalization.string("Share with a guest")))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
@@ -162,7 +162,7 @@ struct ShareWithGuestSheet: View {
             ConduitSettingsSection(title: model.howTheyShare, symbol: "person.2", tint: .conduitAccent) {
                 Picker(model.howTheyShare, selection: $model.mode) {
                     Text(AppLocalization.string("Shared", table: .rooms)).tag(GuestMode.shared)
-                    Text(AppLocalization.string("Private", table: .rooms)).tag(GuestMode.privateChats)
+                    Text(AppLocalization.string("Private")).tag(GuestMode.privateChats)
                 }
                 .pickerStyle(.segmented)
                 .disabled(model.guestID != nil)
@@ -174,7 +174,7 @@ struct ShareWithGuestSheet: View {
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
-            ConduitSettingsSection(title: AppLocalization.string("Bots", table: .rooms), symbol: "face.smiling", tint: .conduitAccent) {
+            ConduitSettingsSection(title: AppLocalization.string("Bots"), symbol: "face.smiling", tint: .conduitAccent) {
                 ForEach(model.bots, id: \.id) { shared in
                     HStack {
                         Text(verbatim: shared.name)
@@ -183,7 +183,7 @@ struct ShareWithGuestSheet: View {
                             Button(role: .destructive) { model.remove(shared) } label: {
                                 Image(systemName: "minus.circle.fill")
                             }
-                            .accessibilityLabel(Text(String(format: AppLocalization.string("Remove %@", table: .rooms), shared.name)))
+                            .accessibilityLabel(Text(String(format: AppLocalization.string("Remove %@"), shared.name)))
                         }
                     }
                 }
@@ -230,7 +230,7 @@ struct GuestInviteCodeSection: View {
                 UIPasteboard.general.string = made.url
                 copied = true
             } label: {
-                Label(copied ? AppLocalization.string("Copied", table: .rooms) : AppLocalization.string("Copy invite", table: .rooms),
+                Label(copied ? AppLocalization.string("Copied") : AppLocalization.string("Copy invite", table: .rooms),
                       systemImage: copied ? "checkmark" : "doc.on.doc")
             }
             .accessibilityIdentifier("share-guest.copy")

@@ -88,7 +88,7 @@ struct GuestChatView: View {
             isPresented: Binding(get: { model.retryAsk != nil }, set: { if !$0 { model.retryAsk = nil } }),
             titleVisibility: .visible
         ) {
-            Button(AppLocalization.string("Retry", table: .rooms)) { Task { await model.confirmRetry() } }
+            Button(AppLocalization.string("Retry")) { Task { await model.confirmRetry() } }
             Button(AppLocalization.string("Cancel"), role: .cancel) { model.retryAsk = nil }
         }
     }
@@ -171,7 +171,7 @@ struct GuestTurnRow: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             VStack(alignment: .trailing, spacing: 4) {
-                Text(AppLocalization.string("You", table: .rooms)).scaledFont(.caption).foregroundStyle(.secondary)
+                Text(AppLocalization.string("You")).scaledFont(.caption).foregroundStyle(.secondary)
                 MarkdownText(source: turn.text)
                     .padding(10)
                     .background(Color.conduitAccent.opacity(0.18), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
@@ -197,7 +197,7 @@ struct GuestTurnRow: View {
             HStack {
                 Text(AppLocalization.string("Checking on this reply…", table: .rooms)).scaledFont(.footnote).foregroundStyle(.secondary)
                 if canCheckAgain {
-                    Button(AppLocalization.string("Check again", table: .rooms)) { model.checkAgain(turn.id) }.scaledFont(.footnote)
+                    Button(AppLocalization.string("Check again")) { model.checkAgain(turn.id) }.scaledFont(.footnote)
                 }
             }
         case .done(let text):
@@ -210,7 +210,7 @@ struct GuestTurnRow: View {
                     Text(verbatim: line).scaledFont(.footnote).foregroundStyle(.secondary)
                 }
                 if !turn.retried {
-                    Button(AppLocalization.string("Retry", table: .rooms)) { Task { await model.retry(turn.id) } }
+                    Button(AppLocalization.string("Retry")) { Task { await model.retry(turn.id) } }
                         .scaledFont(.footnote)
                         .accessibilityIdentifier("guest.retry")
                 }
@@ -224,7 +224,7 @@ struct GuestTurnRow: View {
     private func promptCard(_ prompt: GuestTranscript.Prompt) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             if prompt.kind == "approval" {
-                Text(AppLocalization.string("APPROVAL NEEDED", table: .rooms))
+                Text(AppLocalization.string("APPROVAL NEEDED"))
                     .scaledFont(.caption.weight(.bold))
                     .foregroundStyle(.orange)
             }
@@ -236,9 +236,9 @@ struct GuestTurnRow: View {
                 HStack {
                     Button(AppLocalization.string("Allow once", table: .rooms)) { answer(prompt, "once") }
                     if GuestChatModel.offersAlways(prompt) {
-                        Button(AppLocalization.string("Always allow", table: .rooms)) { answer(prompt, "always") }
+                        Button(AppLocalization.string("Always allow")) { answer(prompt, "always") }
                     }
-                    Button(AppLocalization.string("Deny", table: .rooms), role: .destructive) { answer(prompt, "deny") }
+                    Button(AppLocalization.string("Deny"), role: .destructive) { answer(prompt, "deny") }
                 }
                 .buttonStyle(.bordered)
             } else if prompt.choices.isEmpty {

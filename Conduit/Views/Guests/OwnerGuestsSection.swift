@@ -45,7 +45,7 @@ struct OwnerGuestsSection: View {
             Button {
                 inviting = true
             } label: {
-                Label(AppLocalization.string("Share with a guest", table: .rooms), systemImage: "person.badge.plus")
+                Label(AppLocalization.string("Share with a guest"), systemImage: "person.badge.plus")
             }
             .accessibilityIdentifier("multiplayer.share-with-guest")
         }
@@ -127,15 +127,15 @@ struct OwnerGuestDetailView: View {
             if let stopping = model.stillStopping[guestID] {
                 Section {
                     Text(verbatim: stopping)
-                    Button(AppLocalization.string("Try again", table: .rooms)) { revoking = true }
+                    Button(AppLocalization.string("Try again")) { revoking = true }
                 }
             }
-            Section(AppLocalization.string("Name", table: .rooms)) {
+            Section(AppLocalization.string("Name")) {
                 TextField(AppLocalization.string("Guest's name", table: .rooms), text: $name)
                     .onSubmit { Task { await model.setName(guestID, name) } }
                     .submitLabel(.done)
             }
-            Section(AppLocalization.string("Bots", table: .rooms)) {
+            Section(AppLocalization.string("Bots")) {
                 ForEach(ownBots, id: \.id) { bot in
                     Toggle(bot.name, isOn: Binding(
                         get: { guest.bots.contains(bot.id) },
@@ -148,10 +148,10 @@ struct OwnerGuestDetailView: View {
                 }
             }
             Section {
-                Picker(AppLocalization.string("Chats", table: .rooms), selection: Binding(
+                Picker(AppLocalization.string("Chats"), selection: Binding(
                     get: { guest.mode }, set: { mode in Task { await model.setMode(guestID, mode) } })) {
                     Text(AppLocalization.string("Shared", table: .rooms)).tag(GuestMode.shared)
-                    Text(AppLocalization.string("Private", table: .rooms)).tag(GuestMode.privateChats)
+                    Text(AppLocalization.string("Private")).tag(GuestMode.privateChats)
                 }
             } footer: {
                 Text(verbatim: String(format: AppLocalization.string("Applies to %@'s new chats.", table: .rooms), guest.name))
@@ -170,7 +170,7 @@ struct OwnerGuestDetailView: View {
                 Text(verbatim: OwnerGuestsModel.commandsCaption(guest.name))
             }
             if !guest.allowed.isEmpty {
-                Section(AppLocalization.string("Always allowed", table: .rooms)) {
+                Section(AppLocalization.string("Always allowed")) {
                     ForEach(guest.allowed, id: \.self) { allowed in
                         HStack {
                             VStack(alignment: .leading) {
@@ -179,7 +179,7 @@ struct OwnerGuestDetailView: View {
                                     .scaledFont(.caption).foregroundStyle(.secondary)
                             }
                             Spacer()
-                            Button(AppLocalization.string("Clear", table: .rooms)) { Task { await model.clearAllowed(guestID, allowed) } }
+                            Button(AppLocalization.string("Clear")) { Task { await model.clearAllowed(guestID, allowed) } }
                         }
                     }
                 }
@@ -220,7 +220,7 @@ struct OwnerGuestDetailView: View {
             Text(AppLocalization.string("Their devices are signed out at once and any reply they're waiting on stops.", table: .rooms))
         }
         .confirmationDialog(
-            Text(verbatim: String(format: AppLocalization.string("Remove %@?", table: .rooms), removing?.name ?? "")),
+            Text(verbatim: String(format: AppLocalization.string("Remove %@?"), removing?.name ?? "")),
             isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }),
             titleVisibility: .visible
         ) {

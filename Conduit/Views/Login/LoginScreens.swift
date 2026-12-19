@@ -1585,7 +1585,7 @@ struct GuestJoinEntry: View {
             Button {
                 joining = true
             } label: {
-                Label(AppLocalization.string("Join as guest", table: .connection), systemImage: "person.badge.plus")
+                Label(AppLocalization.string("Join as guest"), systemImage: "person.badge.plus")
                     .scaledFont(.body.weight(.semibold))
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 12)
@@ -1594,7 +1594,7 @@ struct GuestJoinEntry: View {
             .tint(.conduitAccent)
             .accessibilityIdentifier("login.join-as-guest")
             Text(AppLocalization.string(
-                "Someone shared a bot with you? Scan the code on their screen. You don't need a Hermes of your own.", table: .connection))
+                "Someone shared a bot with you? Scan the code on their screen. You don't need a Hermes of your own."))
                 .scaledFont(.footnote)
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)

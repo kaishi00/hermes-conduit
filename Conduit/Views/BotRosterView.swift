@@ -3056,7 +3056,7 @@ private struct BotRosterMenu: View {
         }
         if let share = actions.shareWithGuest {
             Button(action: share) {
-                Label(AppLocalization.string("Share with a guest", table: .bots), systemImage: "person.badge.plus")
+                Label(AppLocalization.string("Share with a guest"), systemImage: "person.badge.plus")
             }
         }
         if let reorder = actions.reorder {
