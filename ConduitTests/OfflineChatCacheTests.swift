@@ -5394,17 +5394,18 @@ final class OfflineChatCacheTests: XCTestCase {
         XCTAssertFalse(kept.state.messages.last?.isSteer == true)
         XCTAssertTrue(sent.prompts.isEmpty)
 
-        // A redirect the ended turn rejects goes as the next turn.
+        // A redirect rejected while the turn is still running stops it first, then sends.
         redirectOutcome = .rejected
-        let afterEnd = await state.sendInKeptChat(kept, text: "Then this")
-        XCTAssertTrue(afterEnd)
+        let whileRunning = await state.sendInKeptChat(kept, text: "Then this")
+        XCTAssertTrue(whileRunning)
+        XCTAssertEqual(interrupts, ["a"])
         XCTAssertEqual(sent.prompts.map(\.text), ["Then this"])
 
         // A Hermes without redirect: the turn stops, then the words go.
         redirectError = RpcError(code: -32601, message: "unknown method: session.redirect")
         let legacy = await state.sendInKeptChat(kept, text: "Instead this")
         XCTAssertTrue(legacy)
-        XCTAssertEqual(interrupts, ["a"])
+        XCTAssertEqual(interrupts, ["a", "a"])
         XCTAssertEqual(sent.prompts.map(\.text), ["Then this", "Instead this"])
         redirectError = nil
 
@@ -5445,11 +5446,11 @@ final class OfflineChatCacheTests: XCTestCase {
         // Stop interrupts the kept chat's own turn, not the chat on screen's.
         let stopped = await state.stopKeptChatTurn(kept)
         XCTAssertTrue(stopped)
-        XCTAssertEqual(interrupts, ["a", "a"])
+        XCTAssertEqual(interrupts, ["a", "a", "a"])
         state.act(on: kept) { state.setRunning(false) }
         let idle = await state.stopKeptChatTurn(kept)
         XCTAssertFalse(idle, "nothing runs to stop")
-        XCTAssertEqual(interrupts, ["a", "a"])
+        XCTAssertEqual(interrupts, ["a", "a", "a"])
     }
 
     func testAKeptChatsComposerWritesToThatChat() async throws {
@@ -5686,12 +5687,16 @@ final class OfflineChatCacheTests: XCTestCase {
     /// mark it idle.
     func testAFailedSendAfterANewerTurnStartedKeepsItRunning() async throws {
         var onSend: (() -> Void)?
+        var onRedirect: (() -> Void)?
         let operations = ChatResumeLifecycleOperations(
             sendPrompt: { _, _, _ in
                 onSend?()
                 throw HermesError.timeout("prompt.submit")
             },
-            redirect: { _, _, _ in .rejected }
+            redirect: { _, _, _ in
+                onRedirect?()
+                return .rejected
+            }
         )
         let (state, _, _) = makeAppState(lifecycleOperations: operations)
         let connection = HermesConnection(baseUrl: "https://one.example", ticket: "ticket")
@@ -5707,6 +5712,7 @@ final class OfflineChatCacheTests: XCTestCase {
         let kept = try XCTUnwrap(state.besideChat)
 
         state.act(on: kept) { state.setRunning(true) }
+        onRedirect = { state.act(on: kept) { state.setRunning(false) } }
         onSend = { state.handleStreamEvent(.messageStart(sessionId: "a")) }
         let sent = await state.sendInKeptChat(kept, text: "Next", busyMode: .interrupt)
         XCTAssertFalse(sent)
@@ -5791,12 +5797,16 @@ final class OfflineChatCacheTests: XCTestCase {
     /// streaming after the ended turn was settled into its rows.
     func testAFailedNewTurnSendThatStreamsKeepsItsRow() async throws {
         var onSend: (() -> Void)?
+        var onRedirect: (() -> Void)?
         let operations = ChatResumeLifecycleOperations(
             sendPrompt: { _, _, _ in
                 onSend?()
                 throw HermesError.timeout("prompt.submit")
             },
-            redirect: { _, _, _ in .rejected }
+            redirect: { _, _, _ in
+                onRedirect?()
+                return .rejected
+            }
         )
         let (state, _, _) = makeAppState(lifecycleOperations: operations)
         let connection = HermesConnection(baseUrl: "https://one.example", ticket: "ticket")
@@ -5812,6 +5822,7 @@ final class OfflineChatCacheTests: XCTestCase {
         let kept = try XCTUnwrap(state.besideChat)
 
         state.act(on: kept) { state.setRunning(true) }
+        onRedirect = { state.act(on: kept) { state.setRunning(false) } }
         onSend = {
             state.handleStreamEvent(.messageDelta(sessionId: "a", text: "On it."))
         }
@@ -5820,6 +5831,104 @@ final class OfflineChatCacheTests: XCTestCase {
         XCTAssertTrue(kept.isRunning)
         XCTAssertEqual(kept.state.messages.filter { $0.content == "Instead this" }.count, 1)
         XCTAssertFalse(kept.state.streamingBuffer.isEmpty)
+    }
+
+    func testKeptChatInterruptFallsBackToInterruptOnRejectedAndAuthorityRefusalsWhileRunning() async throws {
+        let sent = SentPrompts()
+        var redirects: [String] = []
+        var interrupts: [String] = []
+        var redirectBehavior: @MainActor () throws -> SessionRedirectOutcome = { .rejected }
+        var interruptError: Error?
+        var steerError: Error?
+        let operations = ChatResumeLifecycleOperations(
+            sendPrompt: { _, sessionID, text in
+                sent.prompts.append((sessionID, text))
+                return .accepted
+            },
+            steer: { _, _, _ in
+                if let steerError { throw steerError }
+            },
+            redirect: { _, _, text in
+                redirects.append(text)
+                return try redirectBehavior()
+            },
+            interrupt: { _, sessionID in
+                interrupts.append(sessionID)
+                if let interruptError { throw interruptError }
+            }
+        )
+        let (state, _, _) = makeAppState(lifecycleOperations: operations)
+        let connection = HermesConnection(baseUrl: "https://one.example", ticket: "ticket")
+        state.connection = connection
+        state.client = HermesClient(connection: connection, profile: "default")
+        state.sessions = [session("a"), session("b")]
+        state.isConnected = true
+        state.setActiveSessionState(id: "a")
+        state.messages = [ChatMessage(id: "u1", role: .user, content: "Hi", timestamp: "1")]
+        state.turnState = .idle
+        state.besideChatIDs = ["a"]
+        state.setActiveSessionState(id: "b")
+        let kept = try XCTUnwrap(state.besideChat)
+        state.busyInputMode = .interrupt
+
+        // 1. Rejected while still running -> interrupts first, then submits replacement.
+        state.act(on: kept) { state.setRunning(true) }
+        redirectBehavior = { .rejected }
+        let rejectedWhileRunning = await state.sendInKeptChat(kept, text: "Do this instead")
+        XCTAssertTrue(rejectedWhileRunning)
+        XCTAssertEqual(interrupts, ["a"])
+        XCTAssertEqual(sent.prompts.map(\.text), ["Do this instead"])
+
+        // 2. Rejected because the turn already ended -> skips interrupt, submits directly.
+        redirectBehavior = {
+            state.act(on: kept) { state.setRunning(false) }
+            return .rejected
+        }
+        let rejectedAfterEnd = await state.sendInKeptChat(kept, text: "Fresh turn")
+        XCTAssertTrue(rejectedAfterEnd)
+        XCTAssertEqual(interrupts, ["a"], "ended turn does not need session.interrupt")
+        XCTAssertEqual(sent.prompts.map(\.text), ["Do this instead", "Fresh turn"])
+
+        // 3. Authority refusals (`execution_not_ready`, `unsupported_control`) -> interrupt, then submit.
+        for reason in ["execution_not_ready", "unsupported_control"] {
+            state.act(on: kept) { state.setRunning(true) }
+            redirectBehavior = { throw RpcError(code: 4001, message: reason, reason: reason) }
+            let ok = await state.sendInKeptChat(kept, text: "After \(reason)")
+            XCTAssertTrue(ok, reason)
+        }
+        XCTAssertEqual(interrupts, ["a", "a", "a"])
+        XCTAssertEqual(sent.prompts.map(\.text), [
+            "Do this instead", "Fresh turn", "After execution_not_ready", "After unsupported_control"
+        ])
+
+        // 4. If `session.interrupt` itself is unsupported, fall through to `prompt.submit`
+        // without prematurely settling the still-running turn's streaming buffer.
+        state.act(on: kept) { state.setRunning(true) }
+        state.handleStreamEvent(.messageDelta(sessionId: "a", text: "Still writing"))
+        redirectBehavior = { .rejected }
+        interruptError = RpcError(code: 4001, message: "unsupported_control", reason: "unsupported_control")
+        let fellThrough = await state.sendInKeptChat(kept, text: "Fall through")
+        XCTAssertTrue(fellThrough)
+        XCTAssertEqual(kept.state.streamingBuffer, "Still writing")
+        XCTAssertEqual(sent.prompts.last?.text, "Fall through")
+        interruptError = nil
+
+        // 5. `tool.start` without `message.start` marks the kept chat running so Interrupt redirects.
+        state.act(on: kept) { state.setRunning(false) }
+        state.handleStreamEvent(.toolStart(sessionId: "a", toolName: "terminal", toolInput: "pwd", toolID: "k1"))
+        XCTAssertTrue(kept.isRunning)
+        redirectBehavior = { .redirected }
+        let afterTool = await state.sendInKeptChat(kept, text: "Stop tool")
+        XCTAssertTrue(afterTool)
+        XCTAssertEqual(redirects.last, "Stop tool")
+        XCTAssertEqual(sent.prompts.last?.text, "Fall through", "redirected in place without prompt.submit")
+
+        // 6. Steer never escalates to session.interrupt.
+        let interruptsBeforeSteer = interrupts.count
+        steerError = HermesError.steerRejected
+        let failedSteer = await state.sendInKeptChat(kept, text: "Gentle nudge", busyMode: .steer)
+        XCTAssertFalse(failedSteer)
+        XCTAssertEqual(interrupts.count, interruptsBeforeSteer)
     }
 
     func testAKeptChatsComposerSendsFilesBetweenTurns() async throws {

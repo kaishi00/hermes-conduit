@@ -101,6 +101,7 @@ extension AppState {
         attachments: [Attachment] = [],
         context: ComposerSubmissionContext? = nil,
         queued: Bool = false,
+        preservesRunningTurn: Bool = false,
         afterReplacingLostChat: Bool = false,
         afterResumingStoredChat: Bool = false,
         voiceTurn: Bool = false,
@@ -111,6 +112,7 @@ extension AppState {
         if let done = await onChatRuntime(unreachable: false, {
             await self.sendMessage(
                 text, attachments: attachments, context: context, queued: queued,
+                preservesRunningTurn: preservesRunningTurn,
                 afterReplacingLostChat: afterReplacingLostChat, afterResumingStoredChat: afterResumingStoredChat,
                 voiceTurn: voiceTurn, turnSurface: turnSurface
             )
@@ -151,7 +153,7 @@ extension AppState {
             showSendFailure(HermesClient.QueueUnsupportedError.attachmentsMessage)
             return false
         }
-        let joinsRunningTurn = queued && turnState.isRunning
+        let joinsRunningTurn = (queued || preservesRunningTurn) && turnState.isRunning
         continueOpenConnections(beforeSendingIn: sessionId)
         cancelChatResumeRestoration()
         if !joinsRunningTurn { resetResponseHapticTurn() }
