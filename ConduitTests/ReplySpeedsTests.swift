@@ -70,6 +70,82 @@ final class ReplySpeedsTests: XCTestCase {
         XCTAssertNil(catchingUp.unsaved, "an older saved reply never takes the newest turn's speed")
     }
 
+    /// Show provider: who an aggregator such as OpenRouter sent each turn to,
+    /// beside or without its speed.
+    func testProvidersGoByRowAndATurnWithoutASpeedStillNamesItsOwn() {
+        let speeds = ReplySpeeds(chatID: "chat", response: ["replies": [
+            ["row_id": 12, "tokens_per_s": 48.6, "providers": ["DeepInfra"]] as [String: Any],
+            ["row_id": 13, "tokens_per_s": NSNull(), "providers": [" Together ", "", "Together", 4]] as [String: Any],
+            ["row_id": 14, "tokens_per_s": NSNull(), "providers": [] as [Any]] as [String: Any],  // neither: nothing
+            ["row_id": NSNull(), "tokens_per_s": NSNull(), "providers": ["Groq"]] as [String: Any],
+        ]])
+        XCTAssertEqual(speeds.byRow, [12: 48.6])
+        XCTAssertEqual(speeds.providersByRow, [12: ["DeepInfra"], 13: ["Together"]])
+        XCTAssertNil(speeds.unsaved)
+        XCTAssertEqual(speeds.unsavedProviders, ["Groq"])
+        XCTAssertTrue(speeds.hasUnsaved)
+
+        var dropped = speeds
+        dropped.dropUnsaved()
+        XCTAssertFalse(dropped.hasUnsaved)
+    }
+
+    func testOnlyWhatASwitchShowsIsKept() {
+        let answer = ReplySpeeds(chatID: "chat", response: ["replies": [
+            ["row_id": 12, "tokens_per_s": 48.6, "providers": ["DeepInfra"]] as [String: Any],
+        ]])
+        var speedOnly = answer
+        speedOnly.keepOnly(speeds: true, providers: false)
+        XCTAssertEqual(speedOnly.byRow, [12: 48.6])
+        XCTAssertTrue(speedOnly.providersByRow.isEmpty)
+        var providerOnly = answer
+        providerOnly.keepOnly(speeds: false, providers: true)
+        XCTAssertTrue(providerOnly.byRow.isEmpty)
+        XCTAssertEqual(providerOnly.providersByRow, [12: ["DeepInfra"]])
+    }
+
+    func testTheNewestStreamedReplyTakesItsTurnsProviders() {
+        var speeds = ReplySpeeds(chatID: "chat", response: ["replies": [
+            ["row_id": 15, "tokens_per_s": NSNull(), "providers": ["DeepInfra"]] as [String: Any],
+        ]])
+        speeds.lendNewestToStreamedReply(rowsOnScreen: [
+            ChatMessage(id: "live", role: .assistant, content: "Streamed", timestamp: "t2"),
+        ])
+        XCTAssertEqual(speeds.unsavedProviders, ["DeepInfra"])
+        XCTAssertNil(speeds.unsaved)
+
+        var state = ChatRowState()
+        state.replyProviders = [7: ["Fireworks"]]
+        state.unsavedReplyProviders = ["DeepInfra"]
+        state.latestAssistantMessageID = "live"
+        XCTAssertEqual(state.replyProviders(for: ChatMessage(id: "7", role: .assistant, content: "Saved", timestamp: "t1", rowId: 7)), ["Fireworks"])
+        XCTAssertEqual(state.replyProviders(for: ChatMessage(id: "live", role: .assistant, content: "Streamed", timestamp: "t2")), ["DeepInfra"])
+        state.isBusy = true
+        XCTAssertNil(state.replyProviders(for: ChatMessage(id: "live", role: .assistant, content: "Streamed", timestamp: "t2")))
+    }
+
+    /// The next turn's streamed reply never borrows the last read's newest
+    /// row: its speed or provider belongs to the turn before.
+    func testANewTurnDropsTheNewestRowSoTheNextReplyBorrowsNothing() {
+        var speeds = ReplySpeeds(chatID: "chat", response: ["replies": [
+            ["row_id": 15, "tokens_per_s": 61.2, "providers": ["DeepInfra"]] as [String: Any],
+        ]])
+        speeds.dropUnsaved()
+        XCTAssertNil(speeds.newestRow)
+        speeds.lendNewestToStreamedReply(rowsOnScreen: [
+            ChatMessage(id: "next", role: .assistant, content: "Next turn", timestamp: "t3"),
+        ])
+        XCTAssertNil(speeds.unsaved)
+        XCTAssertNil(speeds.unsavedProviders)
+        XCTAssertEqual(speeds.byRow, [15: 61.2], "the saved row keeps its own")
+    }
+
+    func testTheProviderLabelNamesEach() {
+        XCTAssertTrue(ReplySpeeds.providerLabel(["DeepInfra"]).contains("DeepInfra"))
+        let both = ReplySpeeds.providerLabel(["DeepInfra", "Together"])
+        XCTAssertTrue(both.contains("DeepInfra") && both.contains("Together"))
+    }
+
     func testTheLabelKeepsADecimalOnlyUnderTen() {
         let locale = AppLocalization.formattingLocale
         XCTAssertEqual(ReplySpeeds.number(41.6), 42.0.formatted(.number.precision(.fractionLength(0)).locale(locale)))

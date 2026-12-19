@@ -512,6 +512,43 @@ final class AuthorityQueueAppStateTests: XCTestCase {
         XCTAssertTrue(appState.messages[1].queuedTurnStarted)
     }
 
+    /// A batch whose later message was being edited when Hermes ran it: its
+    /// bubble is away (the Edit's receipt still on its way), and a stored
+    /// queued row is read back, so the push's start takes that row by
+    /// position for the later admission and joins its words into the
+    /// first's bubble.
+    private func editedFollower() -> AppState {
+        let appState = twoHeld()
+        _ = appState.takeQueuedSendRow(admissionID: "adm-2")
+        var stored = ChatMessage(id: "s2", role: .user, content: "Second", timestamp: "2")
+        stored.isQueuedPrompt = true
+        appState.messages.append(stored)
+        appState.noteQueuedTurnStarted(sessionID: "sess-q", admissionID: "adm-1")
+        appState.handleStreamEvent(.sessionInfo(sessionId: "sess-q", snapshot: Self.batchSnapshot([
+            ("adm-1", "started", 7), ("adm-2", "started", 7)
+        ])))
+        return appState
+    }
+
+    /// The edited message's receipt comes after its admission was matched
+    /// to the stored row: its words aren't the ones joined for it, so it
+    /// isn't taken for a receipt come again, and the replacement still
+    /// goes in (#4912, issue 4884). Its receipt delivered again adds nothing.
+    func testAnEditedLaterMessagesLateReceiptStillGoesInAfterAPositionalMatch() {
+        let appState = editedFollower()
+        XCTAssertEqual(appState.messages.map(\.id), ["r0", "local-1"], "the stored row joined the first's bubble")
+        XCTAssertEqual(appState.messages.last?.content, "First\n\nSecond")
+
+        appState.holdQueuedSendRow(ChatMessage(id: "local-2", role: .user, content: "Second, edited", timestamp: "2"), admissionID: "adm-2")
+        XCTAssertEqual(appState.messages.map(\.id), ["r0", "local-1", "local-2"])
+        XCTAssertEqual(appState.messages.last?.content, "Second, edited")
+        XCTAssertEqual(appState.messages.last?.queuedTurnStarted, true)
+        XCTAssertNil(appState.takeQueuedSendRow(admissionID: "adm-2"), "its turn started, so it isn't held")
+
+        appState.holdQueuedSendRow(ChatMessage(id: "local-2", role: .user, content: "Second, edited", timestamp: "2"), admissionID: "adm-2")
+        XCTAssertEqual(appState.messages.map(\.id), ["r0", "local-1", "local-2"])
+    }
+
     /// A stored queued row (read back while it waited) that Hermes ran in
     /// the batch joins the first's stored row, instead of staying behind
     /// looking queued for a later turn to take.

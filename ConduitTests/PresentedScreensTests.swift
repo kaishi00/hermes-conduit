@@ -450,7 +450,7 @@ extension AppStateVoiceCapabilityTests {
             sent = body
             return ["ok": true, "prompts": []]
         }
-        XCTAssertEqual(sent["features"] as? [String], ["maps-navigate", "show-cards", "chat-cards", "info-cards", "media-cards", "live-cards", "text-drafts", "email-texts", "board-cards", "room-boards", "diff-cards", "composed-cards", "review-cards", "room-asks", "link-asks", "room-work", "pulse-looks", "pulse-more-shapes", "placed-boards", "reply-html", "pc-asks", "pulse-added", "local-card-media", "live-card-frames", "pulse-prep"])
+        XCTAssertEqual(sent["features"] as? [String], ["maps-navigate", "show-cards", "chat-cards", "info-cards", "media-cards", "live-cards", "text-drafts", "email-texts", "board-cards", "room-boards", "diff-cards", "composed-cards", "review-cards", "room-asks", "link-asks", "room-work", "pulse-looks", "pulse-more-shapes", "placed-boards", "reply-html", "pc-asks", "pulse-added", "local-card-media", "live-card-frames", "pulse-prep", "card-code"])
     }
 
     func testRunWorksAskIsARoomsAskToStartWork() throws {

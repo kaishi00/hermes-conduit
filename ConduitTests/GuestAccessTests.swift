@@ -1,0 +1,165 @@
+//
+//  GuestAccessTests.swift
+//  ConduitTests
+//
+//  Guest access, stage 2 (docs/superpowers/plans/2026-12-19-guest-access-stage-2-app.md).
+//  The protocol checks read the plugin's vectors: hermes-conduit-notifier
+//  tests/fixtures/guest_vectors.json (made by scripts/guest_vectors.py, notifier#1771),
+//  copied to Fixtures/. Copy it again when the plugin changes it.
+//
+
+import CryptoKit
+import XCTest
+@testable import Conduit
+
+final class GuestAccessTests: XCTestCase {
+    override func setUp() {
+        super.setUp()
+        KeychainHelper.useBackendForTesting(InMemoryKeychainBackend())
+        GuestMailboxURLProtocolStub.handler = nil
+        GuestMailboxURLProtocolStub.requests = []
+    }
+
+    override func tearDown() {
+        GuestMailboxURLProtocolStub.handler = nil
+        GuestMailboxURLProtocolStub.requests = []
+        super.tearDown()
+    }
+
+    static func vectors() throws -> GuestJSON {
+        let url = try XCTUnwrap(Bundle(for: GuestAccessTests.self).url(forResource: "guest_vectors", withExtension: "json"))
+        return try GuestJSON.parse(Data(contentsOf: url))
+    }
+
+    static func keys(_ name: String) throws -> GuestKeys {
+        let identity = try XCTUnwrap(try vectors()["identities"]?[name])
+        return try GuestKeys(signPrivate: XCTUnwrap(Data(base64URL: XCTUnwrap(identity["sign_private"]?.string))),
+                             sealPrivate: XCTUnwrap(Data(base64URL: XCTUnwrap(identity["seal_private"]?.string))))
+    }
+
+    static func data(_ text: String?) throws -> Data {
+        try XCTUnwrap(Data(base64URL: XCTUnwrap(text)))
+    }
+
+    // MARK: - RoomEnvelope
+
+    func testIdentitiesMatchTheirVectorPublics() throws {
+        for name in ["owner", "guest", "stranger"] {
+            let identity = try XCTUnwrap(try Self.vectors()["identities"]?[name])
+            let keys = try Self.keys(name)
+            XCTAssertEqual(keys.signPublic.base64URLEncoded(), identity["sign_public"]?.string, name)
+            XCTAssertEqual(keys.sealPublic.base64URLEncoded(), identity["seal_public"]?.string, name)
+        }
+    }
+
+    func testInboxIsSha256OfSignKey() throws {
+        let identity = try XCTUnwrap(try Self.vectors()["identities"]?["guest"])
+        XCTAssertEqual(try Self.keys("guest").inbox, identity["inbox"]?.string)
+        XCTAssertEqual(try Self.keys("guest").inbox.count, 43)
+    }
+
+    func testSealMatchesEveryVector() throws {
+        let cases = try XCTUnwrap(try Self.vectors()["envelopes"]?.array)
+        XCTAssertGreaterThanOrEqual(cases.count, 17)
+        for vector in cases {
+            let kind = try XCTUnwrap(vector["kind"]?.string)
+            let from = try Self.keys(XCTUnwrap(vector["from"]?.string))
+            let to = try Self.keys(XCTUnwrap(vector["to"]?.string))
+            let sealed = try RoomEnvelope.seal(
+                XCTUnwrap(vector["body"]), kind: kind, id: XCTUnwrap(vector["id"]?.string),
+                link: XCTUnwrap(vector["link"]?.string), from: from, toSign: to.signPublic, toSeal: to.sealPublic,
+                at: XCTUnwrap(vector["at"]?.int),
+                ephemeral: Curve25519.KeyAgreement.PrivateKey(rawRepresentation: Self.data(vector["ephemeral_private"]?.string)),
+                nonce: ChaChaPoly.Nonce(data: Self.data(vector["nonce"]?.string)))
+            let ours = try GuestJSON.parse(sealed)
+            let theirs = try GuestJSON.parse(Data(XCTUnwrap(vector["data"]?.string).utf8))
+            // CryptoKit's Ed25519 signatures are randomized, so sig is checked by opening; every other byte matches.
+            XCTAssertEqual(ours.setting("sig", .null), theirs.setting("sig", .null), kind)
+            XCTAssertNoThrow(try RoomEnvelope.open(sealed, as: to, senderSign: from.signPublic), kind)
+        }
+    }
+
+    func testOpenReadsEveryVector() throws {
+        for vector in try XCTUnwrap(try Self.vectors()["envelopes"]?.array) {
+            let kind = try XCTUnwrap(vector["kind"]?.string)
+            let to = try Self.keys(XCTUnwrap(vector["to"]?.string))
+            let senderSign = try (vector["sender_sign"]?.string).map { try Self.data($0) }
+            let opened = try RoomEnvelope.open(Data(XCTUnwrap(vector["data"]?.string).utf8), as: to, senderSign: senderSign)
+            XCTAssertEqual(opened.kind, kind)
+            XCTAssertEqual(opened.body, vector["body"], kind)
+            XCTAssertEqual(opened.senderSign, try Self.keys(XCTUnwrap(vector["from"]?.string)).signPublic, kind)
+        }
+    }
+
+    func testOpenRefusalsMatchTheirCodes() throws {
+        var codes = Set<String>()
+        for vector in try XCTUnwrap(try Self.vectors()["open_only"]?.array) {
+            let code = try XCTUnwrap(vector["code"]?.string)
+            let keys = try Self.keys(XCTUnwrap(vector["as"]?.string))
+            let senderSign = try (vector["sender_sign"]?.string).map { try Self.data($0) }
+            XCTAssertThrowsError(try RoomEnvelope.open(Data(XCTUnwrap(vector["data"]?.string).utf8), as: keys, senderSign: senderSign,
+                                                       now: vector["now"]?.int)) {
+                XCTAssertEqual(($0 as? EnvelopeError)?.code, code)
+            }
+            codes.insert(code)
+        }
+        XCTAssertEqual(codes, ["bad_signature", "bad_seal", "not_for_me", "wrong_sender", "malformed", "stale"])
+    }
+
+    func testTooLargeIsRefusedBeforeSealing() throws {
+        let owner = try Self.keys("owner"), guest = try Self.keys("guest")
+        let body = GuestJSON.obj(["req": .string("req_00000001"), "text": .string(String(repeating: "a", count: 300_000))])
+        XCTAssertThrowsError(try RoomEnvelope.seal(body, kind: "guest.send", id: "r.req_00000001", link: "dev_1", from: guest,
+                                                   toSign: owner.signPublic, toSeal: owner.sealPublic, at: 1_797_600_000)) {
+            XCTAssertEqual($0 as? EnvelopeError, .tooLarge)
+        }
+    }
+
+    func testAStaleEnvelopeIsRefused() throws {
+        let vector = try XCTUnwrap(try Self.vectors()["envelopes"]?.array?.first)
+        let owner = try Self.keys("owner")
+        let data = Data(try XCTUnwrap(vector["data"]?.string).utf8)
+        let at = try XCTUnwrap(vector["at"]?.int)
+        XCTAssertNoThrow(try RoomEnvelope.open(data, as: owner, senderSign: nil, now: at + 60))
+        XCTAssertThrowsError(try RoomEnvelope.open(data, as: owner, senderSign: nil, now: at + RoomEnvelope.maxAge + 1)) {
+            XCTAssertEqual($0 as? EnvelopeError, .stale)
+        }
+    }
+
+    // MARK: - GuestJSON
+
+    func testGuestJSONWritesAsPythonDoes() throws {
+        let body = GuestJSON.obj(["b": .string("é\"\\\n\t\u{01}😀"), "a": .int(-3), "c": .array([.bool(true), .null])])
+        XCTAssertEqual(body.text(), "{\"b\":\"é\\\"\\\\\\n\\t\\u0001😀\",\"a\":-3,\"c\":[true,null]}")
+        XCTAssertEqual(try GuestJSON.parse(body.encoded()), body)
+    }
+
+    func testGuestJSONParsesSurrogatePairsAndRefusesJunk() throws {
+        XCTAssertEqual(try GuestJSON.parse(Data("\"\\ud83d\\ude00\"".utf8)), .string("😀"))
+        for junk in ["", "{", "[1,]", "{\"a\" 1}", "tru", "\"\u{01}\"", "1 2"] {
+            XCTAssertThrowsError(try GuestJSON.parse(Data(junk.utf8)), junk)
+        }
+    }
+
+    // MARK: - MailboxRequestSigner
+
+    func testSignerMatchesEveryMailboxAuthVector() throws {
+        let guest = try Self.keys("guest")
+        let publicKey = try Curve25519.Signing.PublicKey(rawRepresentation: guest.signPublic)
+        for vector in try XCTUnwrap(try Self.vectors()["mailbox_auth"]?.array) {
+            let method = try XCTUnwrap(vector["method"]?.string), target = try XCTUnwrap(vector["target"]?.string)
+            let ts = try XCTUnwrap(vector["ts"]?.int), nonce = try XCTUnwrap(vector["nonce"]?.string)
+            let body = try XCTUnwrap(Data(base64URL: XCTUnwrap(vector["body_b64u"]?.string)))
+            let host = try XCTUnwrap(vector["host"]?.string)
+            let message = MailboxRequestSigner.signedMessage(method: method, host: host, target: target, ts: ts, nonce: nonce, body: body)
+            XCTAssertEqual(String(decoding: message, as: UTF8.self), vector["signed_string"]?.string, target)
+            let header = try MailboxRequestSigner.authorization(guest.signingKey(), method: method, host: host, target: target,
+                                                                body: body, ts: ts, nonce: nonce)
+            let prefix = "Mailbox-Ed25519 ts=\(ts),nonce=\(nonce),sig="
+            XCTAssertTrue(header.hasPrefix(prefix), header)
+            XCTAssertTrue(publicKey.isValidSignature(try XCTUnwrap(Data(base64URL: String(header.dropFirst(prefix.count)))), for: message))
+            let theirs = try XCTUnwrap(vector["authorization"]?.string)
+            XCTAssertTrue(publicKey.isValidSignature(try XCTUnwrap(Data(base64URL: String(theirs.dropFirst(prefix.count)))), for: message))
+        }
+    }
+}

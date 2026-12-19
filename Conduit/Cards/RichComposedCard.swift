@@ -25,7 +25,7 @@ enum RichTone: String, Hashable {
 }
 
 struct RichButton: Equatable, Hashable {
-    enum Action: String { case open, copy, send, tap }
+    enum Action: String { case open, copy, send, tap, run }
     enum Style: String { case primary, plain, destructive }
 
     let label: String
@@ -38,8 +38,13 @@ struct RichButton: Equatable, Hashable {
     let style: Style
     /// Asked before it goes.
     let confirm: String?
+    /// run: the function in the card's code it calls.
+    let on: String?
+    /// Its place in the card's actions (or its section's items), as the
+    /// card's code names it, however many before it couldn't be drawn.
+    let place: Int
 
-    init?(json: [String: Any]) {
+    init?(json: [String: Any], place: Int = 0) {
         guard let label = json["label"] as? String,
               let action = (json["action"] as? String).flatMap(Action.init(rawValue:)) else { return nil }
         self.label = label
@@ -49,9 +54,12 @@ struct RichButton: Equatable, Hashable {
         symbol = json["symbol"] as? String
         style = (json["style"] as? String).flatMap(Style.init(rawValue:)) ?? .plain
         confirm = json["confirm"] as? String
+        on = json["on"] as? String
+        self.place = place
         switch action {
         case .tap: guard id != nil else { return nil }
         case .open, .copy, .send: guard target != nil else { return nil }
+        case .run: guard on != nil else { return nil }
         }
     }
 
@@ -63,7 +71,7 @@ struct RichButton: Equatable, Hashable {
 }
 
 struct RichField: Equatable, Hashable {
-    enum Input: String { case text, choice, toggle, date, number }
+    enum Input: String { case text, choice, toggle, date, number, slider, stepper, segmented }
 
     /// What the host keeps of a text field's value (the plugin's
     /// MAX_VALUE_CHARS), so a field holds no more.
@@ -77,6 +85,8 @@ struct RichField: Equatable, Hashable {
     let options: [String]
     let min: Double?
     let max: Double?
+    /// slider and stepper: how far one move goes.
+    let step: Double
     let placeholder: String?
 
     init?(json: [String: Any]) {
@@ -90,7 +100,64 @@ struct RichField: Equatable, Hashable {
         options = json["options"] as? [String] ?? []
         min = (json["min"] as? NSNumber)?.doubleValue
         max = (json["max"] as? NSNumber)?.doubleValue
+        step = (json["step"] as? NSNumber).map(\.doubleValue).flatMap { $0 > 0 && $0.isFinite ? $0 : nil } ?? 1
         placeholder = json["placeholder"] as? String
+    }
+
+    /// A number as the card writes it (as JavaScript's String does for the
+    /// numbers a card holds): whole ones with no point.
+    /// Always plain digits, never an exponent, as the host's number shape
+    /// (`^-?[0-9]+(\.[0-9]+)?$`) takes them.
+    static func written(_ value: Double) -> String {
+        guard value.isFinite else { return "0" }
+        if value == value.rounded() { return abs(value) < 1e15 ? String(Int64(value)) : String(format: "%.0f", value) }
+        var text = String(format: "%.\(decimals(value))f", value)
+        while text.hasSuffix("0") { text.removeLast() }
+        if text.hasSuffix(".") { text.removeLast() }
+        return text
+    }
+
+    /// How many decimals a number is written with, an exponent's (1e-07) counted.
+    static func decimals(_ value: Double) -> Int {
+        let text = String(value)
+        let parts = text.split(separator: "e", maxSplits: 1)
+        let fraction = parts.first.map { $0.split(separator: ".").dropFirst().first?.count ?? 0 } ?? 0
+        let exponent = parts.count == 2 && parts[1].hasPrefix("-") ? Int(parts[1].dropFirst()) ?? 0 : 0
+        return Swift.min(20, exponent + (value == value.rounded() && exponent == 0 ? 0 : fraction))
+    }
+
+    /// A slider's or stepper's value as a number, or where it starts with
+    /// none (its min, or 0) when it isn't one, so it never sticks.
+    func number(_ text: String) -> Double {
+        if let value = Double(text.trimmingCharacters(in: .whitespaces)), value.isFinite { return value }
+        return Double(startingNumber)
+    }
+
+    private var startingNumber: Double {
+        let low = min ?? 0
+        return max.map { Swift.min(low, $0) } ?? low
+    }
+
+    /// A stepper's next value, written with no more decimals than its step
+    /// and its min have, so 0.1 + 0.2 reads 0.3 and a stepper from 0.05 by
+    /// 0.1 goes 0.15, 0.25 (as on desktop).
+    func stepped(_ value: Double, up: Bool) -> Double {
+        rounded(value + (up ? step : -step))
+    }
+
+    /// A value written with no more decimals than the field's step and min.
+    func rounded(_ value: Double) -> Double {
+        let places = Swift.max(Self.decimals(step), min.map(Self.decimals) ?? 0)
+        let scale = pow(10, Double(places))
+        return (value * scale).rounded() / scale
+    }
+
+    /// A slider's range: min (0 with none) to max (100 with none, or the
+    /// value when it's past that, as on desktop).
+    func sliderRange(_ value: Double) -> ClosedRange<Double> {
+        let low = min ?? 0
+        let high = Swift.max(low, max ?? Swift.max(100, value))
+        return low...high
     }
 
     /// Compiled once: a tap button checks every number field each time
@@ -129,10 +196,18 @@ struct RichField: Equatable, Hashable {
     /// day holds none, and shows Not set until one is picked, so a tap
     /// never sends a day the user didn't choose.
     var startingValue: String {
+        // A slider or stepper starts within its ends, so what it shows is what a tap sends.
+        if input == .slider || input == .stepper {
+            // With no value too: a slider with a max below 0 and no min starts at 0, as it shows.
+            let given = value.flatMap { Double($0) }.flatMap { $0.isFinite ? $0 : nil } ?? startingNumber
+            let low = min ?? (input == .slider ? 0 : -Double.infinity)
+            return Self.written(Swift.min(Swift.max(given, low), Swift.max(low, max ?? .infinity)))
+        }
         if let value { return value }
         switch input {
         case .toggle: return "off"
-        case .date, .text, .choice, .number: return ""
+        case .slider, .stepper: return Self.written(startingNumber)
+        case .date, .text, .choice, .number, .segmented: return ""
         }
     }
 }
@@ -154,10 +229,14 @@ struct RichElement: Equatable, Hashable {
     let progress: Double?
     let field: RichField?
     let button: RichButton?
+    /// Its place in its section's items, as the card's code names it
+    /// ("sections.S.items.I"), however many before it couldn't be drawn.
+    let place: Int
 
-    init?(json: [String: Any]) {
+    init?(json: [String: Any], place: Int = 0) {
         guard let kind = (json["kind"] as? String).flatMap(Kind.init(rawValue:)) else { return nil }
         self.kind = kind
+        self.place = place
         text = json["text"] as? String
         role = (json["role"] as? String).flatMap(Role.init(rawValue:)) ?? .body
         tone = RichTone(json: json["tone"])
@@ -174,7 +253,7 @@ struct RichElement: Equatable, Hashable {
         }
         progress = (json["progress"] as? NSNumber)?.doubleValue
         field = kind == .field ? RichField(json: json) : nil
-        button = kind == .button ? RichButton(json: json) : nil
+        button = kind == .button ? RichButton(json: json, place: place) : nil
         switch kind {
         case .text, .badge: guard text != nil else { return nil }
         case .metric: guard value != nil else { return nil }
@@ -189,17 +268,59 @@ struct RichElement: Equatable, Hashable {
 }
 
 struct RichSection: Equatable, Hashable {
-    let row: Bool
+    enum Layout: String { case column, row, grid, tabs }
+
+    let layout: Layout
     /// Folded until the card is opened.
     let more: Bool
     let elements: [RichElement]
+    /// Its name, for a later section to sit inside (`in`).
+    let id: String?
+    /// The earlier section it sits inside, after that one's own elements.
+    let parent: String?
+    /// grid: its columns, 2 to 4.
+    let columns: Int
+    /// Inside a tabs section: its tab's label.
+    let label: String?
+    /// Its place in the card's sections, as the card's code names it.
+    let place: Int
 
-    init?(json: [String: Any]) {
-        row = json["layout"] as? String == "row"
+    var row: Bool { layout == .row }
+
+    init?(json: [String: Any], place: Int = 0) {
+        layout = (json["layout"] as? String).flatMap(Layout.init(rawValue:)) ?? .column
         more = json["more"] as? Bool ?? false
-        elements = (json["items"] as? [[String: Any]] ?? []).compactMap(RichElement.init(json:))
-        guard !elements.isEmpty else { return nil }
+        elements = (json["items"] as? [[String: Any]] ?? []).enumerated().compactMap { RichElement(json: $1, place: $0) }
+        id = json["id"] as? String
+        parent = json["in"] as? String
+        columns = Swift.min(4, Swift.max(2, (json["columns"] as? Int) ?? 2))
+        label = json["label"] as? String
+        self.place = place
+        // A section with nothing of its own may still hold others.
+        guard !elements.isEmpty || id != nil else { return nil }
     }
+
+    /// The card's sections as they nest: each with the sections inside it,
+    /// in order. An `in` naming no earlier section puts it at the top, as
+    /// the host does (and desktop's sectionTree).
+    static func tree(_ sections: [RichSection]) -> [RichSectionNode] {
+        var owner: [Int] = []
+        var named: [String: Int] = [:]
+        for (index, section) in sections.enumerated() {
+            owner.append(section.parent.flatMap { named[$0] } ?? -1)
+            if let id = section.id, named[id] == nil { named[id] = index }
+        }
+        func inside(_ parent: Int) -> [RichSectionNode] {
+            sections.indices.filter { owner[$0] == parent }.map { RichSectionNode(section: sections[$0], inside: inside($0)) }
+        }
+        return inside(-1)
+    }
+}
+
+/// A section with the sections inside it.
+struct RichSectionNode: Equatable, Hashable {
+    let section: RichSection
+    let inside: [RichSectionNode]
 }
 
 // MARK: - Taps
@@ -234,6 +355,10 @@ struct RichCardActionContext {
     /// The profile whose store owns this chat's host state (for a Bot Chat,
     /// the bot's own profile rather than the workspace profile encoded in `chat`).
     var storeProfile: String? = nil
+    /// Where an interactive card keeps its state (CardProgram): the chat's
+    /// host, while its plugin has /boards/card-state; nil otherwise, and the
+    /// card's code starts from the card's own values each time.
+    var cardState: RichCardStateAccess? = nil
 
     static let capability = "card-taps"
     /// The plugin forgets a tap whose message didn't go (DELETE

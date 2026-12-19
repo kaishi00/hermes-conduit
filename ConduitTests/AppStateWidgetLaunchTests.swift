@@ -14,9 +14,9 @@ final class AppStateWidgetLaunchTests: XCTestCase {
                                                 summary: "", version: 1, updated: nil)
         let pin = LivePagesWidgetLink(page: page)
 
-        XCTAssertTrue(appState.routeWidgetLaunchURL(pin.url))
+        XCTAssertTrue(appState.routeWidgetLaunchURL(try XCTUnwrap(pin.url)))
         XCTAssertEqual(appState.livePagesWidgetLink, pin)
-        XCTAssertTrue(appState.routeWidgetLaunchURL(LivePagesWidgetLink.list.url))
+        XCTAssertTrue(appState.routeWidgetLaunchURL(try XCTUnwrap(LivePagesWidgetLink.list.url)))
         XCTAssertEqual(appState.livePagesWidgetLink, .list)
 
         appState.livePagesWidgetLink = nil

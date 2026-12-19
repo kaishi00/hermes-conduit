@@ -1305,9 +1305,13 @@ final class AppStateMultiDashboardTests: XCTestCase {
             KeychainHelper.clearCredentials(dashboardID: older)
         }
 
+        // A Live Pages host count of its own (#5014).
+        appState.noteLivePagesWidgetHostMoved(dashboardID: older)
+
         XCTAssertTrue(appState.removeDashboard(vps.id))
         XCTAssertEqual(appState.savedDashboardRegistry.dashboards.map(\.id), [mac.id])
         XCTAssertTrue(appState.savedDashboardsUnsaved, "What's aside still holds it")
+        XCTAssertEqual(appState.livePagesWidgetHost(for: older), 1, "Kept while it's still aside")
         XCTAssertEqual(SavedDashboardRegistryStore.unreadableDashboardIDs(), [older])
         XCTAssertEqual(appState.pendingSetAsideForgets.first?.aside, [older], "Not counted as saved meanwhile")
 
@@ -1321,6 +1325,7 @@ final class AppStateMultiDashboardTests: XCTestCase {
         XCTAssertTrue(appState.pendingSetAsideForgets.isEmpty)
         XCTAssertEqual(SavedDashboardRegistryStore.unreadableDashboardIDs(), [])
         XCTAssertNil(KeychainHelper.loadCredentials(dashboardID: older), "Its records go with it")
+        XCTAssertEqual(appState.livePagesWidgetHost(for: older), 0, "and so does its Live Pages host count")
     }
 
     /// Issue 4710: a saved password is sent only to its dashboard's own

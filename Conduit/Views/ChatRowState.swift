@@ -62,6 +62,10 @@ struct ChatRowState: Equatable {
     /// Hermes' message id, and the newest turn's while its reply isn't saved.
     var replySpeeds: [Int: Double] = [:]
     var unsavedReplySpeed: Double?
+    /// Who served each reply while Show provider is on (ReplySpeeds), the
+    /// same way.
+    var replyProviders: [Int: [String]] = [:]
+    var unsavedReplyProviders: [String]?
     /// Replies can be pinned here (#918), and the rows that are.
     var canPinReplies = false
     var pinnedMessageIDs: Set<String> = []
@@ -109,6 +113,13 @@ struct ChatRowState: Equatable {
         return unsavedReplySpeed
     }
 
+    /// Who served a reply, found as its speed is.
+    func replyProviders(for message: ChatMessage) -> [String]? {
+        if let row = message.rowId, let names = replyProviders[row] { return names }
+        guard !isBusy, message.id == latestAssistantMessageID else { return nil }
+        return unsavedReplyProviders
+    }
+
     /// The dashboard a chat's bot's pet is read on: none (the one on screen)
     /// for a chat in scope, else the far chat's own.
     static func petDashboard(inScope: Bool, chatDashboard: UUID?) -> UUID? {
@@ -147,6 +158,8 @@ struct ChatRowState: Equatable {
         if appState.savedCopyScrollSessionKey == nil, let speeds = appState.replySpeedsOnScreen {
             replySpeeds = speeds.byRow
             unsavedReplySpeed = speeds.unsaved
+            replyProviders = speeds.providersByRow
+            unsavedReplyProviders = speeds.unsavedProviders
         }
         canPinReplies = appState.canPinReplies
         pinnedMessageIDs = appState.openChatPinnedMessageIDs

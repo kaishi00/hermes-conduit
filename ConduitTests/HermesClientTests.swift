@@ -719,6 +719,69 @@ final class HermesClientTests: XCTestCase {
         client.disconnect()
     }
 
+    /// A connect card names its chat only as the `owner`: its answers go to
+    /// the profile the chat was opened under, as the gateway finds the
+    /// session there and nowhere else (4001 not_found on the default one).
+    func testConnectCardAnswersNameTheOwnerChatsProfile() async throws {
+        let transport = FakeTransport()
+        let socket = FakeSocket()
+        transport.nextSocket = { socket }
+        let client = makeClient(transport: transport)
+        let connectTask = Task { try? await client.connect() }
+        transport.open(socket)
+        try await awaitCompletion(of: connectTask, "connect() to complete after the handshake")
+
+        func lastRequest() throws -> [String: Any] {
+            try XCTUnwrap(
+                JSONSerialization.jsonObject(with: Data(try XCTUnwrap(socket.sentTexts.last).utf8)) as? [String: Any]
+            )
+        }
+        func answer(_ request: [String: Any], _ result: [String: Any]) throws {
+            let id = try XCTUnwrap(request["id"] as? Int)
+            let response: [String: Any] = ["jsonrpc": "2.0", "id": id, "result": result]
+            socket.deliver(try XCTUnwrap(String(data: try JSONSerialization.data(withJSONObject: response), encoding: .utf8)))
+        }
+        func expectSend() -> Gate {
+            let gate = Gate()
+            socket.onSend = { gate.signal() }
+            return gate
+        }
+
+        var sent = expectSend()
+        let openTask = Task<SessionResumeResult, Error> {
+            try await client.openSession("runtime-1", profile: "beverly")
+        }
+        try await sent.wait("the other profile's session.resume to be sent")
+        try answer(try lastRequest(), ["session_id": "runtime-1", "stored_session_id": "stored-1", "messages": [Any]()])
+        _ = try await awaitResult(of: openTask, "the other profile's resume response")
+
+        func expectProfile(_ method: String, _ profile: String?, _ call: @escaping () async throws -> Void) async throws {
+            let sent = expectSend()
+            let task = Task { try await call() }
+            try await sent.wait("\(method) to be sent")
+            let request = try lastRequest()
+            XCTAssertEqual(request["method"] as? String, method)
+            let params = try XCTUnwrap(request["params"] as? [String: Any])
+            XCTAssertEqual(params["profile"] as? String, profile, "\(method) names the owner chat's profile")
+            try answer(request, ["status": "ok"])
+            try await task.value
+        }
+        try await expectProfile("connection.respond", "beverly") {
+            try await client.respondToConnection(opID: "op-1", sessionId: "runtime-1", targets: [["name": "mac-contacts", "action": "approve"]])
+        }
+        try await expectProfile("connectors.connect", "beverly") {
+            try await client.reissueConnection(sessionId: "runtime-1", name: "mac-contacts")
+        }
+        try await expectProfile("connectors.operation.wake", "beverly") {
+            try await client.wakeConnection(opID: "op-1", sessionId: "stored-1")
+        }
+        // A chat of the client's own profile still names none.
+        try await expectProfile("connection.respond", nil) {
+            try await client.respondToConnection(opID: "op-2", sessionId: "runtime-own", continues: true)
+        }
+        client.disconnect()
+    }
+
     func testExplicitProfileInParamsWinsOverClientScope() async throws {
         let transport = FakeTransport()
         let socket = FakeSocket()

@@ -197,6 +197,24 @@ enum KeychainHelper {
         save(data, account: customHeadersKey, accessibility: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly)
     }
 
+    /// Guest access (GuestAccessStore): every owner who shares bots with
+    /// this device, with this device's keys for each. Never synced: a
+    /// guest's keys stay on the device that joined.
+    static let guestAccessKey = "hermes-conduit.guest-access.v1"
+
+    @discardableResult
+    static func saveGuestAccess(_ data: Data) -> Bool {
+        save(data, account: guestAccessKey, accessibility: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly)
+    }
+
+    static func loadGuestAccess() -> Data? {
+        load(query: scopedQuery(account: guestAccessKey))
+    }
+
+    static func clearGuestAccess() {
+        delete(account: guestAccessKey)
+    }
+
     static func loadCustomHeaders() -> [String: [CustomHeader]] {
         guard let data = load(account: customHeadersKey),
               let headers = try? JSONDecoder().decode([String: [CustomHeader]].self, from: data) else { return [:] }

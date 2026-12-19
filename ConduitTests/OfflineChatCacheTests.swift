@@ -1351,6 +1351,16 @@ final class OfflineChatCacheTests: XCTestCase {
         appState.networkPathUsable = true
     }
 
+    /// Guest access stage 2 (#5002 review): a Private guest's chat saved in the
+    /// list before it was known as one stays out once it is.
+    func testTheSavedListLeavesOutPrivateGuestChats() throws {
+        let (appState, store, dashboard) = makeAppState()
+        seedChatList(store, dashboard: dashboard, sessions: [session("stored-a"), session("mei-private")])
+        appState.presentOfflineChatIfAvailable(dashboardID: dashboard)
+        appState.guestPrivateSessions[dashboard] = ["mei-private"]
+        XCTAssertEqual(appState.listedSessions.map(\.id), ["stored-a"])
+    }
+
     /// A chat tapped in the saved list shows at once (its saved copy, or its
     /// title while it opens) and opens nothing until the live list lands.
     func testPickingASavedChatShowsItAtOnceWithoutOpeningIt() throws {
@@ -6265,6 +6275,58 @@ final class OfflineChatCacheTests: XCTestCase {
         XCTAssertEqual(kept.state.messages.last?.content, "First\n\nSecond")
     }
 
+    /// A kept chat's turn starting under a runtime id Hermes bound to it
+    /// while it was away (`followedChatIndex(reboundTo:)`, issue 4884): its
+    /// held message takes its place in its rows, and a turn begun by one it
+    /// doesn't hold claims its first stored queued row once, a start come
+    /// again claiming no other.
+    func testAKeptChatsTurnStartsUnderAnIdHermesReboundToIt() throws {
+        let (state, _, _) = makeAppState()
+        let connection = HermesConnection(baseUrl: "https://one.example", ticket: "ticket")
+        state.connection = connection
+        state.client = HermesClient(connection: connection, profile: "default")
+        state.isConnected = true
+        state.sessions = [session("a"), session("b")]
+        state.setActiveSessionState(id: "a")
+        state.messages = [ChatMessage(id: "u1", role: .user, content: "Hi", timestamp: "1")]
+        state.turnState = .running
+        state.besideChatIDs = ["a"]
+        state.setActiveSessionState(id: "b")
+        let kept = try XCTUnwrap(state.besideChat)
+        XCTAssertFalse(kept.answers(to: "rt-a"), "the start's id isn't one the chat lists")
+        state.conversationIdentityIndex.recordAuthoritative(runtimeID: "rt-a", durableID: "a", profile: kept.profile, source: .resume)
+        XCTAssertNotNil(state.followedChatIndex(reboundTo: "rt-a"))
+
+        // Its own message, waiting in its dock.
+        kept.state.queuedSendRows["adm-1"] = ChatMessage(id: "q1", role: .user, content: "Mine", timestamp: "2")
+        kept.state.queuedSendOrder = ["adm-1"]
+        state.noteQueuedTurnStarted(sessionID: "rt-a", admissionID: "adm-1")
+        XCTAssertEqual(kept.state.messages.map(\.id), ["u1", "q1"])
+        XCTAssertNil(kept.state.queuedSendRows["adm-1"])
+        XCTAssertFalse(state.messages.contains { $0.id == "q1" }, "never the chat on screen's")
+        XCTAssertFalse(state.shownChat.startedAdmissionIDs.contains("adm-1"))
+
+        // Its waiting messages read back as stored queued rows, and a turn
+        // begun by one it doesn't hold: the first still waiting starts it.
+        var first = ChatMessage(id: "s1", role: .user, content: "First", timestamp: "3")
+        first.isQueuedPrompt = true
+        var second = ChatMessage(id: "s2", role: .user, content: "Second", timestamp: "4")
+        second.isQueuedPrompt = true
+        kept.state.messages += [first, second]
+        state.noteQueuedTurnStarted(sessionID: "rt-a", admissionID: "adm-2")
+        XCTAssertEqual(kept.state.turnAdmissionID, "adm-2", "the kept chat learns the turn")
+        XCTAssertNil(state.shownChat.turnAdmissionID, "never the chat on screen's")
+        XCTAssertEqual(kept.state.messages.map(\.id), ["u1", "q1", "s2", "s1"])
+        XCTAssertEqual(kept.state.startedAdmissionRowIDs["adm-2"], "s1")
+
+        // The same start come again (a read, then its `message.start`)
+        // leaves the next one waiting.
+        state.noteQueuedTurnStarted(sessionID: "rt-a", admissionID: "adm-2")
+        XCTAssertEqual(kept.state.messages.map(\.id), ["u1", "q1", "s2", "s1"])
+        XCTAssertEqual(kept.state.messages.first { $0.id == "s2" }?.queuedTurnStarted, false)
+        XCTAssertEqual(kept.state.startedAdmissionRowIDs["adm-2"], "s1")
+    }
+
     func testAKeptChatsComposerTagsItsOwnBotsAndDictatesIntoItsOwnField() async throws {
         let sent = SentPrompts()
         let (state, _, _) = makeAppState(
@@ -6610,6 +6672,107 @@ final class OfflineChatCacheTests: XCTestCase {
                                           farDashboardID: nil, isOpening: true)
         state.closeBesideChatWithoutItsChat()
         XCTAssertNotNil(state.workBeside)
+    }
+
+    /// A bot's film chat in Studio's Room (Eric 2026-12-19) is followed as
+    /// the Work panel's workstream is: kept with no reply running, live from
+    /// its events, let go when the Room goes unless a reply still runs,
+    /// closed with the other kept chats on a switch, and given up once its
+    /// copy is gone.
+    func testAFilmChatInStudiosRoomIsKeptLikeTheWorkPanelsWorkstream() throws {
+        let (state, _, dashboard) = makeAppState()
+        state.isConnected = true
+        let profile = state.runtimeOnScreen.activeProfile
+        func room(_ ids: Set<String>, opening: Bool = false) -> StudioRoomChat {
+            StudioRoomChat(ids: ids, session: "f1", profile: profile, title: "Duel · Studio",
+                           dashboardID: dashboard, isOpening: opening)
+        }
+        let copy = BackgroundChat(sessionIDs: ["f1", "rt-f1"], durableSessionID: "f1", title: "Duel · Studio",
+                                  dashboardID: dashboard, profile: profile, isBotChat: false, state: ChatState())
+        state.studioRoom = room(copy.sessionIDs)
+        state.backgroundChats = BackgroundChat.adding(copy, to: [], keeping: state.keptChatIDs)
+        XCTAssertEqual(state.keptChatIDs, ["f1", "rt-f1"])
+        XCTAssertNotNil(state.studioRoomChat)
+        XCTAssertTrue(state.isKeptChat(copy))
+        // A window or the pane letting the same chat go leaves the Room's copy.
+        state.letGoOfIdleFollowedChat(answering: copy.sessionIDs, dashboardID: dashboard, profile: profile)
+        XCTAssertNotNil(state.studioRoomChat)
+        XCTAssertTrue(state.applyBackgroundChatEvent(.sessionBusy(sessionId: "rt-f1", busy: true)))
+        XCTAssertEqual(state.studioRoomChat?.isRunning, true, "Its turns reach the copy the Room draws")
+
+        state.closeStudioRoomChat()
+        XCTAssertNil(state.studioRoom)
+        XCTAssertEqual(state.backgroundChats.count, 1, "A reply still coming is followed as any left chat's")
+        state.stopFollowingChats(dashboardID: nil)
+        state.backgroundChats = []
+
+        let idle = BackgroundChat(sessionIDs: ["f1"], durableSessionID: "f1", title: "Duel · Studio",
+                                  dashboardID: dashboard, profile: profile, isBotChat: false, state: ChatState())
+        state.studioRoom = room(["f1"])
+        state.backgroundChats = BackgroundChat.adding(idle, to: [], keeping: state.keptChatIDs)
+        state.closeKeptChats()
+        XCTAssertNil(state.studioRoom, "A switch closes it with the pane and the windows")
+        XCTAssertTrue(state.backgroundChats.isEmpty, "An idle copy is let go")
+
+        // A copy a window still shows stays when the Room lets it go.
+        state.windowChatIDs = [["f1"]]
+        state.studioRoom = room(["f1"])
+        state.backgroundChats = BackgroundChat.adding(idle, to: [], keeping: state.keptChatIDs)
+        state.closeStudioRoomChat()
+        XCTAssertNil(state.studioRoom)
+        XCTAssertEqual(state.backgroundChats.count, 1, "The window still draws it")
+        state.windowChatIDs = []
+        state.backgroundChats = []
+
+        // Its copy gone (opened in Conduit's chats, deleted): the Room offers it again.
+        state.studioRoom = room(["f1"])
+        state.closeBesideChatWithoutItsChat()
+        XCTAssertNil(state.studioRoom)
+        // Still opening, it waits for its resume.
+        state.studioRoom = room(["f1"], opening: true)
+        state.closeBesideChatWithoutItsChat()
+        XCTAssertNotNil(state.studioRoom)
+    }
+
+    /// The Room's open says why it can't show a chat, and shows a copy
+    /// already followed as it is (DeepSeek on #5022).
+    func testTheRoomsOpenSaysWhyAndAdoptsACopyAlreadyFollowed() async throws {
+        let (state, _, dashboard) = makeAppState()
+        let profile = state.runtimeOnScreen.activeProfile
+        let gone = AppLocalization.string("That chat is no longer available.")
+        let offline = AppLocalization.string(
+            "Conduit isn't connected to Hermes right now. It reconnects on its own, so try again in a moment."
+        )
+        let elsewhere = await state.openStudioRoomChat(session: "f1", profile: profile, title: "Duel", dashboardID: UUID())
+        XCTAssertEqual(elsewhere, gone, "A film read on another dashboard isn't this one's")
+        let disconnected = await state.openStudioRoomChat(session: "f1", profile: profile, title: "Duel", dashboardID: dashboard)
+        XCTAssertEqual(disconnected, offline)
+        XCTAssertNil(state.studioRoom)
+        XCTAssertNil(state.studioRoomRequest)
+        // A profile the saved list doesn't name yet is read for first; a
+        // list that can't be read says nothing about it.
+        let unlisted = "not-\(profile)"
+        XCTAssertFalse(state.profiles.contains(unlisted))
+        let unread = await state.openStudioRoomChat(session: "f1", profile: unlisted, title: "Duel", dashboardID: dashboard)
+        XCTAssertEqual(unread, offline, "Not \"no longer available\" while the list can't be read")
+        XCTAssertEqual(state.runtimeOnScreen.activeProfile, profile)
+
+        state.isConnected = true
+        let copy = BackgroundChat(sessionIDs: ["f1", "rt-f1"], durableSessionID: "f1", title: "Duel",
+                                  dashboardID: dashboard, profile: profile, isBotChat: false, state: ChatState())
+        state.backgroundChats = [copy]
+        let adopted = await state.openStudioRoomChat(session: "f1", profile: profile, title: "Duel", dashboardID: dashboard)
+        XCTAssertNil(adopted)
+        XCTAssertEqual(state.studioRoom?.ids, ["f1", "rt-f1"])
+        XCTAssertEqual(state.studioRoom?.isOpening, false)
+        XCTAssertNotNil(state.studioRoomChat)
+        let shown = state.studioRoom
+        let again = await state.openStudioRoomChat(session: "f1", profile: profile, title: "Duel", dashboardID: dashboard)
+        XCTAssertNil(again)
+        XCTAssertEqual(state.studioRoom, shown, "The one shown stays as it is")
+        state.closeStudioRoomChat()
+        XCTAssertNil(state.studioRoom)
+        XCTAssertTrue(state.backgroundChats.isEmpty, "Left idle, the copy is let go")
     }
 
     /// A chat window (or the pane) whose copy the Work panel adopted closes:

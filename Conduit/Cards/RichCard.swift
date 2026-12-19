@@ -94,6 +94,9 @@ struct RichCard: Identifiable, Equatable, Hashable {
     let sections: [RichSection]
     /// Buttons at any card's foot.
     let actions: [RichButton]
+    /// A composed card with state or code: its code runs on the device
+    /// (CardRuntime.swift), changing the card as its fields move.
+    let runsCode: Bool
     /// The card as the chat holds it, normalized: what a tap sends back.
     let normalizedJSON: String
 
@@ -135,8 +138,9 @@ struct RichCard: Identifiable, Equatable, Hashable {
         callout = RichCallout(json: json["callout"])
         diff = RichDiff(json: json["diff"])
         review = RichReview(json: json["review"])
-        sections = (json["sections"] as? [[String: Any]] ?? []).compactMap(RichSection.init(json:))
-        actions = (json["actions"] as? [[String: Any]] ?? []).compactMap(RichButton.init(json:))
+        sections = (json["sections"] as? [[String: Any]] ?? []).enumerated().compactMap { RichSection(json: $1, place: $0) }
+        runsCode = json["state"] != nil || json["code"] != nil
+        actions = (json["actions"] as? [[String: Any]] ?? []).enumerated().compactMap { RichButton(json: $1, place: $0) }
         // Exclude host-maintained `frames` history from `normalizedJSON` so new
         // frames appended to a live composed card never reset user-typed fields,
         // fold state, or `RichCardTapMemory` / `RichCardFieldMemory` keys.

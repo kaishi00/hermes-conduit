@@ -54,19 +54,28 @@ enum SpeechRecognitionLocale {
                 candidate.language.languageCode == language
                     && (script == nil || maximal(candidate).script == nil || maximal(candidate).script == script)
             }
-            .filter(accepts)
             .sorted { $0.identifier < $1.identifier }
-        guard !candidates.isEmpty else { return nil }
+        // `accepts` can be costly (`recognizesOnDevice` builds a recognizer,
+        // and this runs on the main thread at launch), so it's asked only of
+        // the candidates in the order they'd be picked, stopping at the
+        // first it accepts: English alone has a dozen regions.
         // The person's own region first, then the device region, then the
         // language's home region (ru → ru-RU, en → en-US).
         let home = Locale(identifier: script.map { "\(language.identifier)-\($0.identifier)" } ?? language.identifier)
         let regions = [wanted.region, current.region, maximal(home).region].compactMap { $0 }
+        var asked: [Locale: Bool] = [:]
+        func accepted(_ candidate: Locale) -> Bool {
+            if let known = asked[candidate] { return known }
+            let answer = accepts(candidate)
+            asked[candidate] = answer
+            return answer
+        }
         for region in regions {
-            if let match = candidates.first(where: { $0.region == region }) {
+            if let match = candidates.first(where: { $0.region == region && accepted($0) }) {
                 return match
             }
         }
-        return candidates.first
+        return candidates.first(where: accepted)
     }
 
     /// The language with its likely script and region filled in

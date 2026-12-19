@@ -943,6 +943,13 @@ struct ConnectorEditSheet: View {
     @State private var problem: String?
     @State private var saving = false
 
+    /// The form's entry, never a `Binding($edit)` unwrap, which traps if a
+    /// field's UIKit view reads it once more after `edit` is nil (as the
+    /// document editor did, builds 301-306).
+    private var editBinding: Binding<ConnectorServerEdit> {
+        Binding(get: { edit ?? .newServer() }, set: { if edit != nil { edit = $0 } })
+    }
+
     var body: some View {
         NavigationStack {
             SettingsDetailContainer {
@@ -957,9 +964,9 @@ struct ConnectorEditSheet: View {
                         }
                         .buttonStyle(.settings)
                     }
-                } else if let edit = Binding($edit) {
+                } else if edit != nil {
                     ConnectorEntryForm(
-                        edit: edit,
+                        edit: editBinding,
                         showingJSON: $showingJSON,
                         problem: $problem,
                         auth: auth,

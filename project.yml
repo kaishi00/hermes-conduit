@@ -58,7 +58,12 @@ targets:
       - path: Conduit
         excludes:
           - "Resources/AlternateIcons/**"
+          - "Cards/card-runtime.js"
       - path: Conduit/Resources/AlternateIcons
+        buildPhase: resources
+      # The card runtime the hidden web view's workers run (CardRuntime.swift):
+      # a resource, never a source to compile.
+      - path: Conduit/Cards/card-runtime.js
         buildPhase: resources
       # End-to-end encrypted notifications (#431), shared with the
       # Notification Service Extension. Also the Apple Watch app's link

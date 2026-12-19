@@ -1,6 +1,88 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+    "Show provider" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Anbieter anzeigen"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mostrar proveedor"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Afficher le fournisseur"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tampilkan penyedia"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mostra il provider"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "プロバイダを表示"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "제공업체 표시"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pokazuj dostawcę"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mostrar provedor"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Показывать провайдера"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sağlayıcıyı göster"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "显示服务商"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "顯示服務商"
+          }
+        }
+      }
+    },
     "Talk to Hermes" : {
       "localizations" : {
         "de" : {
@@ -735,6 +817,88 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "主機上的快速模型：%@。"
+          }
+        }
+      }
+    },
+    "When OpenRouter or another service that routes requests picks the provider, names the one that answered each reply, after its speed. Needs a Conduit plugin update; replies from before it show none." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wenn OpenRouter oder ein anderer Dienst, der Anfragen weiterleitet, den Anbieter wählt, wird bei jeder Antwort nach ihrer Geschwindigkeit genannt, welcher Anbieter geantwortet hat. Erfordert ein Update des Conduit-Plugins; ältere Antworten zeigen nichts."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cuando OpenRouter u otro servicio que enruta solicitudes elige el proveedor, indica cuál respondió cada respuesta, después de su velocidad. Requiere actualizar el plugin de Conduit; las respuestas anteriores no muestran ninguno."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Quand OpenRouter ou un autre service qui route les requêtes choisit le fournisseur, indique celui qui a répondu à chaque réponse, après sa vitesse. Nécessite une mise à jour du plugin Conduit ; les réponses antérieures n’en affichent aucun."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Saat OpenRouter atau layanan lain yang meneruskan permintaan memilih penyedia, menyebutkan penyedia yang menjawab setiap balasan, setelah kecepatannya. Perlu pembaruan plugin Conduit; balasan sebelumnya tidak menampilkannya."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Quando OpenRouter o un altro servizio che instrada le richieste sceglie il provider, indica quello che ha risposto a ogni risposta, dopo la sua velocità. Richiede un aggiornamento del plugin Conduit; le risposte precedenti non ne mostrano nessuno."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "OpenRouter などリクエストを振り分けるサービスがプロバイダを選ぶとき、各返信に答えたプロバイダを速度の後に表示します。Conduit プラグインの更新が必要です。それ以前の返信には表示されません。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "OpenRouter 등 요청을 라우팅하는 서비스가 제공업체를 고르면, 각 답장에 응답한 제공업체를 속도 뒤에 표시합니다. Conduit 플러그인 업데이트가 필요하며, 그 이전 답장에는 표시되지 않습니다."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gdy OpenRouter lub inna usługa kierująca żądania wybiera dostawcę, podaje, który odpowiedział na każdą odpowiedź, po jej szybkości. Wymaga aktualizacji wtyczki Conduit; wcześniejsze odpowiedzi go nie pokazują."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Quando o OpenRouter ou outro serviço que roteia solicitações escolhe o provedor, mostra qual respondeu cada resposta, depois da velocidade. Requer uma atualização do plugin do Conduit; respostas anteriores não mostram nenhum."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Когда OpenRouter или другой сервис, распределяющий запросы, выбирает провайдера, после скорости каждого ответа указывается, какой провайдер на него ответил. Нужно обновить плагин Conduit; у более ранних ответов ничего не показывается."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "OpenRouter veya istekleri yönlendiren başka bir hizmet sağlayıcıyı seçtiğinde, her yanıtı hangi sağlayıcının verdiğini hızından sonra gösterir. Conduit eklentisinin güncellenmesi gerekir; önceki yanıtlarda gösterilmez."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "当 OpenRouter 或其他转发请求的服务选择服务商时，在每条回复的速度后注明是哪家服务商作答。需要更新 Conduit 插件；更新前的回复不显示。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "當 OpenRouter 或其他轉送請求的服務選擇服務商時，在每則回覆的速度後註明是哪家服務商作答。需要更新 Conduit 外掛；更新前的回覆不顯示。"
           }
         }
       }

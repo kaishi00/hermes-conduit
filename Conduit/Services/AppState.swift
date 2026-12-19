@@ -660,6 +660,12 @@ final class AppState: ObservableObject {
     @Published var livePagesWidgetLink: LivePagesWidgetLink?
     var livePagesWidgetInstalled = false
     var livePagesReads = LivePagesWidgetReads()
+    /// The Live Pages widget's file, whether it's installed and the stores'
+    /// reads, for tests (AppState+LivePagesWidget). `.some(nil)` is a phone
+    /// with no App Group container.
+    var livePagesWidgetURLOverride: URL??
+    var livePagesWidgetInstalledOverride: Bool?
+    var pagesClientOverride: ((PageSource) -> PagesClient)?
     /// The Pulse widget's file and reload, for tests (AppState+PulseWidget).
     var pulseWidgetStoreOverride: PulseWidgetStore?
     var pulseWidgetReloadOverride: (() -> Void)?
@@ -1227,6 +1233,15 @@ final class AppState: ObservableObject {
     /// the panel sits beside the chat (issue 3771, mockup A;
     /// AppState+WorkBeside.swift). Followed like the pane's chat.
     @Published var workBeside: WorkBesideChat?
+    /// A bot's film chat shown in Studio's Room itself (Eric 2026-12-19;
+    /// AppState+StudioRoomChat.swift). Followed like the pane's chat.
+    @Published var studioRoom: StudioRoomChat?
+    /// The Room's open under way (AppState+StudioRoomChat.swift): a newer
+    /// one, or the Room leaving, clears it, and the older open shows nothing.
+    var studioRoomRequest: UUID?
+    /// Counts the times Studio's Room sent its film chat to Conduit's chats:
+    /// Studio over the app closes for it.
+    @Published var studioOpensChatGeneration: UInt64 = 0
     /// A workstream's Back beside the list asked for its Bot Chat's Work
     /// list (AppState+WorkBeside.swift); not published, read as it lands.
     var botChatOpensWithWork: BotChatOpensWithWork?
@@ -1555,6 +1570,18 @@ final class AppState: ObservableObject {
 
     /// Bumped on every write to `sessions`.
     var sessionsRevision = 0
+    /// Private guest chats each dashboard's plugin lists (GET /guests'
+    /// private_sessions): the owner's Chats list leaves them out.
+    var guestPrivateSessions: [UUID: Set<String>] = [:] {
+        didSet {
+            guard guestPrivateSessions != oldValue else { return }
+            activeProfileSessionsCache = nil
+            listedSessionsCache = nil
+            objectWillChange.send()
+        }
+    }
+    /// When each dashboard's Private guest chats were last asked for, so a chat list read asks again at most every 10 s.
+    var guestPrivateReadAt: [UUID: Date] = [:]
     /// Each profile's archived calls as last read, which a catalog read
     /// within their lifetime takes again (issue 2357).
     var archivedCallsReads: [String: ArchivedCallsRead] = [:]

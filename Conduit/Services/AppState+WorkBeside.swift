@@ -114,26 +114,54 @@ extension AppState {
     /// Work panel's, as a chat window reopens its chat
     /// (`reopenChatWindow`). A failure goes back to the list and says so.
     private func followWorkBeside(_ opening: WorkBesideChat, on runtime: DashboardRuntime) async {
-        let profile = opening.botProfile
-        let target = opening.item.sessionID
-        let resumed: SessionResumeResult
+        guard let chatDashboard = opening.owner?.dashboardID ?? dashboardIDOnScreen else {
+            if workBeside == opening { workBeside = nil }
+            return
+        }
         do {
-            resumed = try await actAcrossAwaits(onRuntime: runtime) { () async throws -> SessionResumeResult in
-                guard let client else { throw CancellationError() }
-                return try await resumeFollowedChat(target, using: client, profile: profile)
+            try await resumeAndFollow(
+                opening.item.sessionID,
+                title: opening.item.shownTitle,
+                dashboardID: chatDashboard,
+                profile: opening.owner?.profile ?? runtimeOnScreen.activeProfile,
+                botProfile: opening.botProfile,
+                on: runtime,
+                // Back, another workstream, or a switch while it resumed.
+                stillWanted: { [weak self] in self?.workBeside == opening }
+            ) { [weak self] ids in
+                var shown = opening
+                shown.ids = ids
+                shown.isOpening = false
+                self?.workBeside = shown
             }
         } catch {
             guard workBeside == opening else { return }
             workBeside = nil
             showChatOpenFailure(AppLocalization.string("Couldn't open that chat. Try again."))
-            return
         }
-        // Back, another workstream, or a switch while it resumed.
-        guard workBeside == opening else { return }
-        guard let chatDashboard = opening.owner?.dashboardID ?? dashboardIDOnScreen else {
-            workBeside = nil
-            return
+    }
+
+    /// Resumes `target` on `runtime` and follows it as a panel's copy (the
+    /// Work panel's workstream, the film chat in Studio's Room): `adopt`
+    /// names the panel's ids before the copy joins the followed chats, so
+    /// it's kept as one on show. Nothing is followed once `stillWanted`
+    /// says the panel moved on while it resumed. Throws the resume's
+    /// failure.
+    func resumeAndFollow(
+        _ target: String,
+        title: String,
+        dashboardID chatDashboard: UUID,
+        profile chatProfile: String,
+        botProfile profile: String,
+        on runtime: DashboardRuntime,
+        stillWanted: () -> Bool,
+        adopt: (Set<String>) -> Void
+    ) async throws {
+        let resumed: SessionResumeResult = try await actAcrossAwaits(onRuntime: runtime) { () async throws -> SessionResumeResult in
+            guard let client else { throw CancellationError() }
+            return try await resumeFollowedChat(target, using: client, profile: profile)
         }
+        guard stillWanted() else { return }
         let stored = resumed.storedSessionId ?? target
         runtime.conversationIdentityIndex.recordAuthoritative(
             runtimeID: resumed.sessionId,
@@ -146,16 +174,13 @@ extension AppState {
         let chat = BackgroundChat(
             sessionIDs: ids,
             durableSessionID: stored,
-            title: opening.item.shownTitle,
+            title: title,
             dashboardID: chatDashboard,
-            profile: opening.owner?.profile ?? runtimeOnScreen.activeProfile,
+            profile: chatProfile,
             isBotChat: false,
             state: state
         )
-        var shown = opening
-        shown.ids = ids
-        shown.isOpening = false
-        workBeside = shown
+        adopt(ids)
         backgroundChats = BackgroundChat.adding(chat, to: currentBackgroundChats(), keeping: keptChatIDs)
         besideChatLive.moved(keeping: backgroundChats)
         await rereadFollowedTurn(resumed, seeded: state, on: runtime, profile: profile)
