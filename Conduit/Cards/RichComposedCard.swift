@@ -198,9 +198,10 @@ struct RichField: Equatable, Hashable {
     var startingValue: String {
         // A slider or stepper starts within its ends, so what it shows is what a tap sends.
         if input == .slider || input == .stepper {
-            guard let value, let number = Double(value), number.isFinite else { return Self.written(startingNumber) }
+            // With no value too: a slider with a max below 0 and no min starts at 0, as it shows.
+            let given = value.flatMap { Double($0) }.flatMap { $0.isFinite ? $0 : nil } ?? startingNumber
             let low = min ?? (input == .slider ? 0 : -Double.infinity)
-            return Self.written(Swift.min(Swift.max(number, low), Swift.max(low, max ?? .infinity)))
+            return Self.written(Swift.min(Swift.max(given, low), Swift.max(low, max ?? .infinity)))
         }
         if let value { return value }
         switch input {
@@ -354,6 +355,10 @@ struct RichCardActionContext {
     /// The profile whose store owns this chat's host state (for a Bot Chat,
     /// the bot's own profile rather than the workspace profile encoded in `chat`).
     var storeProfile: String? = nil
+    /// Where an interactive card keeps its state (CardProgram): the chat's
+    /// host, while its plugin has /boards/card-state; nil otherwise, and the
+    /// card's code starts from the card's own values each time.
+    var cardState: RichCardStateAccess? = nil
 
     static let capability = "card-taps"
     /// The plugin forgets a tap whose message didn't go (DELETE

@@ -27,6 +27,8 @@ PLUGIN_RAW = "https://raw.githubusercontent.com/kaishi00/hermes-conduit-notifier
 COPIES = {
     os.path.join("Conduit", "Cards", "card-schema.json"): "cards/card-schema.json",
     os.path.join("ConduitTests", "Fixtures", "card-vectors.json"): "cards/card-vectors.json",
+    # The card runtime interactive cards' code runs in (CardRuntime.swift).
+    os.path.join("Conduit", "Cards", "card-runtime.js"): "cards/runtime.js",
 }
 UNREACHABLE = (OSError, http.client.HTTPException)
 

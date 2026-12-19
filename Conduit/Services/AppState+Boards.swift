@@ -72,9 +72,11 @@ extension AppState {
                                           sessionID: durableComposerSessionID(for: activeSessionId))
     }
 
-    func richCardActionContext(canSend: Bool) -> RichCardActionContext? {
+    func richCardActionContext(canSend: Bool, keepsCardState: Bool = true) -> RichCardActionContext? {
         // A far chat's cards tap through its own dashboard's plugin.
-        guard chatOnScreenIsInScope else { return onChatRuntimeValue(unreachable: nil) { richCardActionContext(canSend: canSend) } }
+        guard chatOnScreenIsInScope else {
+            return onChatRuntimeValue(unreachable: nil) { richCardActionContext(canSend: canSend, keepsCardState: keepsCardState) }
+        }
         guard offlineChatPresentation == nil else { return nil }
         let sessionIDs = activeChatArtifactSessionIDs
         guard !sessionIDs.isEmpty,
@@ -116,6 +118,25 @@ extension AppState {
                                             tap: tap)
         context.sameChat = { [weak self] old, new in self?.richCardChatsAreSame(old, new) ?? (old == new) }
         context.storeProfile = profile
+        if keepsCardState, notifierPlugin.reports(RichCardStateAccess.capability) {
+            let readPath = RichCardStateAccess.readPath(profile: profile, sessionIDs: sessionIDs)
+            let savePath = RichCardStateAccess.savePath(profile: profile)
+            context.cardState = RichCardStateAccess(
+                read: { [weak self] in
+                    // The chat's own dashboard's, as for a tap; the card starts
+                    // from its own values when it can't be read.
+                    guard let bridge = try? self?.richChecklistBridge(for: dashboardID) else { return nil }
+                    let answer: [String: Any]? = try? await bridge.requestJSON(path: readPath, timeoutMilliseconds: 5000)
+                    return answer?["states"] as? [String: Any]
+                },
+                save: { [weak self] body in
+                    guard let bridge = try? self?.richChecklistBridge(for: dashboardID) else { return false }
+                    var body = body
+                    body["sessions"] = Array(sessionIDs.prefix(4))
+                    let answer: [String: Any]? = try? await bridge.requestJSON(path: savePath, method: "POST", body: body)
+                    return answer != nil
+                })
+        }
         return context
     }
 

@@ -397,4 +397,83 @@ extension AppStateVoiceCapabilityTests {
         XCTAssertEqual(RichFieldDates.text(date, timed: false), "2026-11-08")
         XCTAssertNil(RichFieldDates.date("Friday"))
     }
+
+    // MARK: Card code (CardProgram.swift), as desktop's cardRuntime.ts checks it
+
+    private var codeCard: [String: Any] {
+        [
+            "type": "composed", "title": "Tip Split ", "state": [["name": "people", "number": 2], ["name": "round", "on": false]],
+            "code": "derive.each = 1",
+            "sections": [["items": [
+                ["kind": "metric", "label": "Each", "value": "0", "bind": [["to": "value", "expr": "each"]]],
+                ["kind": "progress", "value": 0, "bind": [["to": "progress", "expr": "people"]]],
+                ["kind": "field", "id": "people", "input": "stepper", "value": "2"],
+                ["kind": "text", "text": "Unbound"],
+            ]]],
+            "actions": [["label": "Send", "action": "send", "target": "Split it", "bind": [["to": "target", "expr": "msg"]]]],
+        ]
+    }
+
+    func testACardsCodeChangesOnlyWhatItsBindsMaySet() throws {
+        let drawn: [String: Any] = [
+            "sections": [["items": [
+                ["kind": "metric", "value": "12.50\u{202E}", "label": "Hacked"],
+                ["kind": "progress", "progress": 7],
+                ["kind": "field", "value": "3", "label": "Hacked"],
+                ["kind": "text", "text": "Changed"],
+            ]]],
+            "actions": [["label": "Send", "action": "send", "target": "/reset"]],
+        ]
+        let checked = CardCode.checkedCard(codeCard, drawn: drawn)
+        let items = try XCTUnwrap((checked["sections"] as? [[String: Any]])?.first?["items"] as? [[String: Any]])
+        XCTAssertEqual(items[0]["value"] as? String, "12.50")
+        XCTAssertEqual(items[0]["label"] as? String, "Each", "a label no bind sets stays")
+        XCTAssertEqual(items[1]["progress"] as? Double, 1)
+        XCTAssertEqual(items[2]["value"] as? String, "3", "a field's value is the code's")
+        XCTAssertNil(items[2]["label"])
+        XCTAssertEqual(items[3]["text"] as? String, "Unbound")
+        let actions = try XCTUnwrap(checked["actions"] as? [[String: Any]])
+        XCTAssertEqual(actions[0]["target"] as? String, "Split it", "a send never says a command")
+        XCTAssertNotNil(RichCard(normalized: checked, id: 0))
+        XCTAssertEqual(CardCode.checkedCard(codeCard, drawn: nil)["title"] as? String, "Tip Split ")
+    }
+
+    func testACardsStateIsKeptInItsOwnShape() {
+        let state: [String: Any] = ["people": 4, "round": true, "other": "x"]
+        let entries = CardCode.stateEntries(codeCard, state: state)
+        XCTAssertEqual(entries.count, 2)
+        XCTAssertEqual(entries[0]["name"] as? String, "people")
+        XCTAssertEqual(entries[0]["number"] as? Double, 4)
+        XCTAssertEqual(entries[1]["on"] as? Bool, true)
+        // A true is never a number, nor a number an on (as JSON reads them).
+        let parsed = try? JSONSerialization.jsonObject(with: Data(#"{"people":true,"round":1}"#.utf8))
+        XCTAssertTrue(CardCode.stateEntries(codeCard, state: parsed).isEmpty)
+        let saved = CardCode.savedState(entries)
+        XCTAssertEqual(saved["people"] as? Double, 4)
+        XCTAssertEqual(saved["round"] as? Bool, true)
+        XCTAssertEqual(CardCode.stateKey(codeCard), "tip split")
+        XCTAssertEqual(CardCode.stateKey(["live": " Tips\u{0007}Now ", "title": "x"]), "tips now")
+        XCTAssertEqual(CardCode.stateKey([:]), "card")
+        XCTAssertTrue(CardCode.drawnBy(["card": [String: Any](), "state": [String: Any]()]))
+        XCTAssertFalse(CardCode.drawnBy(["errors": ["nothing loaded"]]))
+        XCTAssertEqual(RichCardStateAccess.readPath(profile: "default", sessionIDs: ["a", "b"]),
+                       "/api/plugins/conduit_push/boards/card-state?profile=default&session=a&session=b")
+    }
+
+    func testASliderBelowZeroWithNoValueStartsAtWhatItShows() throws {
+        let field = try XCTUnwrap(RichField(json: ["id": "t", "input": "slider", "max": -5]))
+        XCTAssertEqual(field.startingValue, "0")
+    }
+
+    func testTheCardRuntimePageRunsOnlyItsOwnScript() throws {
+        let runtime = try XCTUnwrap(CardRuntime.runtimeSource, "card-runtime.js ships in the app")
+        XCTAssertTrue(runtime.contains("ConduitCardRuntime"))
+        let script = CardRuntime.pageScript(runtime: runtime)
+        XCTAssertFalse(script.contains("</script"))
+        let policy = CardRuntime.pagePolicy(script: script)
+        XCTAssertTrue(policy.hasPrefix("default-src 'none'; script-src 'sha256-"))
+        XCTAssertTrue(policy.contains("'unsafe-eval'"))
+        XCTAssertTrue(policy.contains("worker-src blob:"))
+        XCTAssertTrue(CardRuntime.pageHTML(script: script).contains(policy))
+    }
 }

@@ -697,10 +697,13 @@ final class PresentedScreensSync: ObservableObject {
     /// live media and composed cards carry a bounded ring of recent local
     /// screenshot frames for scrubbing past frames (issue 4701 follow-up).
     /// "pulse-prep": a calendar entry's card draws its prep lines (notifier#1680).
+    /// "card-code": a composed card's state, code, binds and run buttons run
+    /// on the device (CardProgram); until every Conduit says so, the host
+    /// sends cards without them (card_schema.without_code).
     static let features = ["maps-navigate", "show-cards", "chat-cards", "info-cards", "media-cards", "live-cards",
                            "text-drafts", "email-texts", "board-cards", "room-boards", "diff-cards", "composed-cards", "review-cards", "room-asks", "link-asks",
                            "room-work", "pulse-looks", "pulse-more-shapes", "placed-boards", "reply-html", "pc-asks", "pulse-added", "local-card-media", "live-card-frames",
-                           "pulse-prep"]
+                           "pulse-prep", "card-code"]
     /// The longest Say instead the host keeps.
     static let maxEditText = 2_000
     /// Card ids remembered as seen, so a card is shown at most once.
