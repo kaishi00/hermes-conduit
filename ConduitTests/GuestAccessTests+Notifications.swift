@@ -184,7 +184,8 @@ extension GuestAccessTests {
         context.send("Show me more")
         XCTAssertEqual(sent, ["Show me more"])
         // The view's follow-up sends through the model, as the guest's own words, with no files.
-        XCTAssertTrue(await model.send(text: "Show me more", uploads: [], voice: nil))
+        let sentMore = await model.send(text: "Show me more", uploads: [], voice: nil)
+        XCTAssertTrue(sentMore)
         XCTAssertEqual(mailbox.sent.last?.opened.body["text"]?.string, "Show me more")
         XCTAssertNil(mailbox.sent.last?.opened.body["files"])
     }
@@ -238,7 +239,8 @@ extension GuestAccessTests {
             }
         }
         let item = try XCTUnwrap(model.stage(try Self.sampleFile(10), name: "a.png"))
-        XCTAssertTrue(await model.send(text: "", uploads: [item.id], voice: nil))
+        let sentPicture = await model.send(text: "", uploads: [item.id], voice: nil)
+        XCTAssertTrue(sentPicture)
         try await waitUntil { model.turns.first.map { model.reply($0.id) } == .done(text: "Nice", files: [], cards: nil) }
         // The page now holds the picture-only message: it matches the turn by its file's name.
         mailbox.respond = { opened in

@@ -143,7 +143,8 @@ extension GuestAccessTests {
         owner.of = 3
         owner.chunks = []
         let relaunched = GuestUploads(owner: Self.owner, root: root, session: owner)
-        XCTAssertNoThrow(try (await relaunched.storeAll([item.id])).get())
+        let stored = await relaunched.storeAll([item.id])
+        XCTAssertNoThrow(try stored.get())
         XCTAssertEqual(owner.chunks.map(\.i), [1])
     }
 

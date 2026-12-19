@@ -199,7 +199,8 @@ extension GuestAccessTests {
         })
         session.start()
         defer { session.stop() }
-        let message = try XCTUnwrap(try await session.page(chat: "c_1").messages.first)
+        let page = try await session.page(chat: "c_1")
+        let message = try XCTUnwrap(page.messages.first)
         XCTAssertEqual(message.files.map(\.name), ["chart.png"])
         XCTAssertEqual(message.files.first?.kind, .image)
         XCTAssertEqual(message.cards?.next, ["Show me more"])
@@ -209,7 +210,7 @@ extension GuestAccessTests {
 
     func testDoneLastPartCarriesFilesAndCards() throws {
         let body = try Self.vectorBody("guest.done") { $0["files"] != nil }
-        var transcript = GuestTranscript(turn: XCTUnwrap(body["turn"]?.string))
+        var transcript = GuestTranscript(turn: try XCTUnwrap(body["turn"]?.string))
         transcript.place(kind: "guest.done", body: body)
         XCTAssertEqual(transcript.files.count, 1)
         XCTAssertEqual(transcript.files.first?.kind, .image)
