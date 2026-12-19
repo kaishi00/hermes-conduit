@@ -460,6 +460,11 @@ extension AppStateVoiceCapabilityTests {
                        "/api/plugins/conduit_push/boards/card-state?profile=default&session=a&session=b")
     }
 
+    func testASliderBelowZeroWithNoValueStartsAtWhatItShows() throws {
+        let field = try XCTUnwrap(RichField(json: ["id": "t", "input": "slider", "max": -5]))
+        XCTAssertEqual(field.startingValue, "0")
+    }
+
     func testTheCardRuntimePageRunsOnlyItsOwnScript() throws {
         let runtime = try XCTUnwrap(CardRuntime.runtimeSource, "card-runtime.js ships in the app")
         XCTAssertTrue(runtime.contains("ConduitCardRuntime"))

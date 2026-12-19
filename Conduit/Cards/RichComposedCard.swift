@@ -198,9 +198,10 @@ struct RichField: Equatable, Hashable {
     var startingValue: String {
         // A slider or stepper starts within its ends, so what it shows is what a tap sends.
         if input == .slider || input == .stepper {
-            guard let value, let number = Double(value), number.isFinite else { return Self.written(startingNumber) }
+            // With no value too: a slider with a max below 0 and no min starts at 0, as it shows.
+            let given = value.flatMap { Double($0) }.flatMap { $0.isFinite ? $0 : nil } ?? startingNumber
             let low = min ?? (input == .slider ? 0 : -Double.infinity)
-            return Self.written(Swift.min(Swift.max(number, low), Swift.max(low, max ?? .infinity)))
+            return Self.written(Swift.min(Swift.max(given, low), Swift.max(low, max ?? .infinity)))
         }
         if let value { return value }
         switch input {
