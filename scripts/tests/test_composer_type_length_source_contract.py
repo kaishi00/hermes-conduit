@@ -28,8 +28,8 @@ STAGES = (
 
 ROOM_STAGES = ("chromeStage", "handlerStage", "pickerStage")
 
-# Headroom over today's longest stage (11 modifiers, layoutStage and
-# chromeStage). Past this, cut another stage.
+# Headroom over today's longest stage (12 modifiers, the room's
+# handlerStage). Past this, cut another stage.
 MAX_MODIFIERS_PER_STAGE = 14
 
 
