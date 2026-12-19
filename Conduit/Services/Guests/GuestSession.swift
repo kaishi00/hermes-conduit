@@ -61,6 +61,8 @@ final class GuestSession: ObservableObject {
     /// What each of this device's turns sent, kept after it closes, so a chat opened again (or after a
     /// relaunch) still draws the message and its reply. A refused send is dropped.
     @Published private(set) var sentTurns: [String: GuestOpenTurn] = [:]
+    /// The order turns were sent in, for two sent within the same clock tick.
+    private var sendOrder: [String: Int] = [:]
     @Published private(set) var revoked = false
     /// Bumped whenever an envelope from the owner arrives (a Shared chat may have news).
     @Published private(set) var heardAt: Date?
@@ -96,6 +98,7 @@ final class GuestSession: ObservableObject {
         for open in access.openTurns {
             transcripts[open.turn] = GuestTranscript(turn: open.turn)
             sentTurns[open.turn] = open
+            sendOrder[open.turn] = sendOrder.count
             if open.chat != "new" { chatOfTurn[open.turn] = open.chat }
         }
     }
@@ -108,7 +111,7 @@ final class GuestSession: ObservableObject {
             if let chat, chat != "new" { return runsIn == chat }
             return runsIn == "new" && sent.bot == bot
         }
-        .sorted { $0.sentAt < $1.sentAt }
+        .sorted { ($0.sentAt, sendOrder[$0.turn] ?? 0) < ($1.sentAt, sendOrder[$1.turn] ?? 0) }
     }
 
     // MARK: - Running
@@ -264,6 +267,7 @@ final class GuestSession: ObservableObject {
         access.openTurns.append(sent)
         transcripts[turn] = GuestTranscript(turn: turn)
         sentTurns[turn] = sent
+        sendOrder[turn] = sendOrder.count
         persist()
         do {
             let data = try await sendTurn(turn: turn, chat: chat, bot: bot, text: text, retryOf: retryOf)
