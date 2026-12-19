@@ -12,6 +12,7 @@
 //  Share and Reload, and keeps its data on the host (PageStorageBridge).
 //
 
+import Combine
 import SwiftUI
 
 /// Live Pages, mounted the way Artifacts is: its page follows the gate's
@@ -104,10 +105,12 @@ struct PagesListContent: View {
                 guard !reading.sources.isEmpty else { return }
                 await model.reload(reading.sources, client: appState.pagesClient(for:))
             }
-            .onChange(of: appState.activeDashboardID) { _, _ in
-                // A confirmation still up is for the last dashboard's page, and so is a page
-                // still open: its reads and its storage would go through a client the switch
-                // outdated, or to the next dashboard's page of the same profile and id.
+            // From the registry itself, not a read of `appState` in this body: pushed in a bot's
+            // overview or a card's All Live Pages, nothing above this list need draw again on a
+            // switch, and `onChange` runs only when the body does.
+            .onReceive(appState.$savedDashboardRegistry.map(\.activeDashboardID).removeDuplicates().dropFirst()) { _ in
+                // A confirmation still up is for the page of the dashboard it opened under, and so
+                // is a page still open: their client is one the switch outdated.
                 deleting = nil
                 open = nil
                 model.reset()
@@ -430,12 +433,13 @@ struct PageViewerSheet: View {
         return parts.joined(separator: " · ")
     }
 
-    /// The page's versions and the HTML of the one showing. `reloading`
-    /// reads both again over a page already drawn.
     /// Whether the viewer draws a page this size: up to what a card or a written page draws.
     static func draws(_ page: String) -> Bool {
         page.utf8.count <= HTMLPreviewPage.maximumDocumentBytes
     }
+
+    /// The page's versions and the HTML of the one showing. `reloading`
+    /// reads both again over a page already drawn.
 
     private func load(reloading: Bool = false) async {
         failure = nil
