@@ -93,6 +93,13 @@ struct CodeResumeTarget: Identifiable {
     let shell: CodeShell
 
     var id: String { shell.id }
+
+    /// Whether choosing `other` would show this target's already-mounted
+    /// viewer: the same dashboard, profile, folder and shell.
+    func sharesViewer(with other: CodeResumeTarget?) -> Bool {
+        guard let other else { return false }
+        return scope == other.scope && workspace == other.workspace && shell.id == other.shell.id
+    }
 }
 
 enum CodeFailure: Error { case invalid, unavailable, changed, disconnected }

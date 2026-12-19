@@ -7,44 +7,72 @@ struct CodeTab: View {
     @State private var showingResume = false
     @State private var resumed: CodeResumeTarget?
     @State private var resumeVisit = UUID()
+    /// Each mounted page's session reports whether it holds an End, rename or
+    /// create in flight. Neither the resume nor the back button swaps the page
+    /// out until it settles: replacing the session would drop the outcome of a
+    /// confirmed End and its input pause.
+    @State private var chatBusy = false
+    @State private var resumeBusy = false
 
     private var scope: CodeResumeScope? { appState.codeResumeScope }
     private var owner: CodeResumeScope? { appState.codeResumeOwner }
     private var supported: Bool { appState.notifierPlugin.reports("terminals") }
+    private var shownResumed: CodeResumeTarget? { resumed.flatMap { $0.scope == owner ? $0 : nil } }
+    private var busy: Bool { chatBusy || resumeBusy }
 
     var body: some View {
         VStack(spacing: 0) {
-            if let scope, appState.isConnected, supported {
+            // The back button only needs the owner (it is local); the resume
+            // button and discovery need the stricter connection fence.
+            if owner != nil, appState.isConnected, supported {
                 HStack {
-                    if resumed?.scope == scope {
-                        Button(AppLocalization.string("Back to Chat Terminal")) { resumed = nil }
+                    if let resumed = shownResumed {
+                        Button(AppLocalization.string("Back to Chat Terminal")) {
+                            guard !busy else { return }
+                            self.resumed = nil
+                        }
+                        .disabled(busy)
                     }
                     Spacer()
-                    Button { showingResume = true } label: {
-                        Label(AppLocalization.string("Resume Terminal"), systemImage: "arrow.uturn.forward")
+                    if scope != nil {
+                        Button { showingResume = true } label: {
+                            Label(AppLocalization.string("Resume Terminal"), systemImage: "arrow.uturn.forward")
+                        }
+                        .disabled(busy)
+                        .accessibilityIdentifier("code.resume")
                     }
-                    .accessibilityIdentifier("code.resume")
                 }
                 .scaledFont(.subheadline)
                 .padding(.horizontal)
                 .padding(.vertical, 8)
             }
-            if let resumed, resumed.scope == owner {
-                let eligible = resumed.scope == scope
-                ZStack {
-                    terminal(host: DashboardCodeHost(app: appState, resume: resumed),
-                             resuming: resumed.shell, eligible: eligible)
-                        .id(resumeVisit)
-                        .opacity(eligible ? 1 : 0)
-                        .allowsHitTesting(eligible)
-                        .accessibilityHidden(!eligible)
-                    if !eligible { noChatTerminal }
+            ZStack {
+                // The chat's terminal page stays mounted while a resumed
+                // terminal is on screen, so its tabs, order and local
+                // scrollback are there when Back returns to it.
+                if let workspace = appState.codeWorkspace {
+                    let visible = shownResumed == nil
+                    terminal(host: DashboardCodeHost(app: appState, workspace: workspace),
+                             eligible: visible, onBusy: { chatBusy = $0 })
+                        .id(workspace)
+                        .opacity(visible ? 1 : 0)
+                        .allowsHitTesting(visible)
+                        .accessibilityHidden(!visible)
+                } else if shownResumed == nil {
+                    noChatTerminal
                 }
-            } else if let workspace = appState.codeWorkspace {
-                terminal(host: DashboardCodeHost(app: appState, workspace: workspace))
-                    .id(workspace)
-            } else {
-                noChatTerminal
+                if let resumed = shownResumed {
+                    let eligible = resumed.scope == scope
+                    ZStack {
+                        terminal(host: DashboardCodeHost(app: appState, resume: resumed),
+                                 resuming: resumed.shell, eligible: eligible, onBusy: { resumeBusy = $0 })
+                            .id(resumeVisit)
+                            .opacity(eligible ? 1 : 0)
+                            .allowsHitTesting(eligible)
+                            .accessibilityHidden(!eligible)
+                        if !eligible { resumeFenced }
+                    }
+                }
             }
         }
         .accessibilityIdentifier("code.tab")
@@ -53,8 +81,12 @@ struct CodeTab: View {
         .sheet(isPresented: $showingResume) {
             if let scope {
                 CodeResumePicker(appState: appState, scope: scope) { target in
-                    guard appState.codeResumeScope == target.scope,
+                    guard !busy, appState.codeResumeScope == target.scope,
                           appState.isConnected, supported else { return }
+                    if let current = resumed, current.sharesViewer(with: target) {
+                        showingResume = false
+                        return
+                    }
                     resumed = target
                     resumeVisit = UUID()
                     showingResume = false
@@ -72,12 +104,22 @@ struct CodeTab: View {
         }
     }
 
+    /// A resumed viewer the connection fence has parked: its scrollback is
+    /// kept, and it resumes once the fence lifts.
+    private var resumeFenced: some View {
+        ContentUnavailableView {
+            Label(AppLocalization.string("Terminal"), systemImage: "terminal")
+        } description: {
+            Text(AppLocalization.string("Terminal unavailable right now."))
+        }
+    }
+
     private func terminal(host: CodeHost, resuming shellToResume: CodeShell? = nil,
-                          eligible: Bool = true) -> some View {
-        CodeTerminalPage(host: host, active: eligible && shell.isTabActive && !showingResume,
+                          eligible: Bool = true, onBusy: @escaping (Bool) -> Void = { _ in }) -> some View {
+        CodeTerminalPage(host: host, active: eligible && shell.isTabActive,
                          connected: appState.isConnected, supported: supported,
                          pending: appState.notifierPlugin.mayServe("terminals") && !supported,
-                         resuming: shellToResume)
+                         resuming: shellToResume, onBusy: onBusy)
     }
 }
 
@@ -184,15 +226,18 @@ struct CodeTerminalPage: View {
     /// The plugin hasn't said yet whether it serves terminals.
     let pending: Bool
     private let mayCreate: Bool
+    /// Tells the tab whether this session holds an End, rename or create in flight.
+    private let onBusy: (Bool) -> Void
 
     init(host: CodeHost, active: Bool, connected: Bool, supported: Bool, pending: Bool = false,
-         resuming shell: CodeShell? = nil) {
+         resuming shell: CodeShell? = nil, onBusy: @escaping (Bool) -> Void = { _ in }) {
         _session = StateObject(wrappedValue: CodeSession(host: host, resuming: shell))
         self.active = active
         self.connected = connected
         self.supported = supported
         self.pending = pending
         mayCreate = shell == nil
+        self.onBusy = onBusy
     }
 
     private var watching: Bool { active && connected && supported && scene == .active }
@@ -235,11 +280,13 @@ struct CodeTerminalPage: View {
             }
         }
         .onAppear {
+            onBusy(session.updating)
             if watching {
                 display.bind(session)
                 session.activate(true)
             }
         }
+        .onChange(of: session.updating) { _, value in onBusy(value) }
         .onChange(of: watching) { _, value in
             if value {
                 display.bind(session)
@@ -295,6 +342,7 @@ struct CodeTerminalPage: View {
         }
         .alert(AppLocalization.string("Paste exceeds 16 KiB."), isPresented: $display.tooLarge) {}
         .onDisappear {
+            onBusy(false)
             resign()
             session.activate(false)
         }

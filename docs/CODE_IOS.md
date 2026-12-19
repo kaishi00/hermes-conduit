@@ -13,9 +13,11 @@ Code is an optional tab for the Hermes host's terminals, the same ones Conduit f
 
 ## Resume a running terminal from another device
 
-On the same dashboard and profile, open **Code → Resume Terminal**. Pick the existing terminal by name and folder. You do not need to find the chat that opened it. You'll see the shell's retained output and can continue typing after it reconnects. This attaches to the original shell on the host, not a copy and not a new terminal. If it already ended it won't appear after a refresh. Open the original chat to create a new terminal in its folder.
+On the same dashboard and profile, open **Code → Resume Terminal**. Pick the existing terminal by name and folder. You do not need to find the chat that opened it. You'll see the shell's retained output and can continue typing after it reconnects. This attaches to the original shell on the host, not a copy and not a new terminal. If it already ended it won't appear after a refresh. Open the original chat to create a new terminal in its folder. The chat's own terminal page is kept while a resumed terminal is shown: **Back to Chat Terminal** returns to its tabs, order and local scrollback. Picking the target already on screen keeps its viewer; a different target starts its viewer from the host's retained output.
 
 For example, if Conduit on your laptop starts a shell on your always-on Mac, use that Mac's dashboard and the same profile on your phone. There is nothing to copy between devices. A separate local Terminal or iTerm window is not a Conduit terminal; tab order, pane layout, and font size remain local.
+
+**Resume Terminal** shows only while the shell's dashboard is on screen and its profile is selected. It hides while a group room or a docked chat is on screen, a profile switch or another chat is opening, or the sign-in screen shows; a resumed terminal that is already open stays with a short notice and returns when its dashboard is back. While a terminal's End, rename or New Terminal is still being answered, **Resume Terminal** and **Back to Chat Terminal** wait for that answer, so its outcome isn't lost.
 
 ## Leave a terminal or end it
 
@@ -23,6 +25,6 @@ For example, if Conduit on your laptop starts a shell on your always-on Mac, use
 - **Detach** closes this tab and its local scrollback and leaves the shell running. Choose it from the list to attach again.
 - **End terminal** asks first, then stops that host shell and its running commands for every attached client and closes the tab. Typing stops while the request is out. If Hermes refuses, the tab stays and Code says so, or says so when you come back to Code if you'd left it meanwhile; it never retries on its own.
 
-The notifier must already report `terminals`, and the host must allow terminals. Hosted installs, Windows hosts and SSH profiles can refuse them. This client never changes those settings. It uses the selected dashboard’s existing sign-in, proxy headers, single-use ticket, origin checks and redirect policy. The server owns shell lifetime and scrollback. If the app restarts, select a still-running shell again. A new shell requires an eligible chat and a connection. Resume needs only a connection to the shell's dashboard and profile.
+The notifier must already report `terminals`, and the host must allow terminals. Hosted installs, Windows hosts and SSH profiles can refuse them. This client never changes those settings. It uses the selected dashboard’s existing sign-in, proxy headers, single-use ticket, origin checks and redirect policy. The server owns shell lifetime and scrollback. If the app restarts, select a still-running shell again. A new shell requires an eligible chat and a connection. Resume needs only a connection to the shell's dashboard and profile, with that dashboard on screen.
 
 Conduit pins the MIT-licensed SwiftTerm iOS renderer at 5c83a9d214e7354697624c11deb4e488bdcfabad. The app bundles its license. No additional terminal server, credential store or shell startup command is required.

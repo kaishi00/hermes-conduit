@@ -186,8 +186,25 @@ final class CodeTerminalTests: XCTestCase {
         XCTAssertNotEqual(twoEncodings.first?.workspace, another.first?.workspace)
     }
 
+    func testPickingTheShownResumeTargetAgainKeepsItsViewer() throws {
+        let scope = CodeResumeScope(dashboard: folder.dashboard, baseURL: folder.baseURL, profile: folder.profile)
+        let shown = CodeResumeTarget(scope: scope, workspace: folder, shell: row)
+        let same = CodeResumeTarget(scope: scope, workspace: folder, shell: row)
+        let renamed = CodeResumeTarget(scope: scope, workspace: folder,
+                                       shell: CodeShell(id: row.id, root: row.root, title: "Build", exited: false))
+        let otherFolder = scope.targets([row, CodeShell(id: "t2", root: "/other", title: "Other", exited: false)])
+        XCTAssertTrue(shown.sharesViewer(with: same))
+        XCTAssertTrue(shown.sharesViewer(with: renamed))
+        XCTAssertFalse(shown.sharesViewer(with: otherFolder.last))
+        XCTAssertFalse(shown.sharesViewer(with: CodeResumeTarget(
+            scope: CodeResumeScope(dashboard: folder.dashboard, baseURL: folder.baseURL,
+                                   profile: folder.profile, account: "two"),
+            workspace: folder, shell: row)))
+        XCTAssertFalse(shown.sharesViewer(with: nil))
+    }
+
     @MainActor
-    func testResumeFromSecondClientOpensSameShellAndReplaysWithoutCreating() async {
+    func testResumeFromSecondClientOpensSameShellAndReplaysWithoutCreating() async throws {
         let host = ScratchHost()
         let first = await attached(host)
         let handset = CodeSession(host: host, resuming: row)
