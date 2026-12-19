@@ -184,10 +184,10 @@ final class GuestChatModel: ObservableObject {
     }
 
     /// Retry: a new turn naming the one that didn't finish. When tools ran, it asks first.
-    func retry(_ turn: String) async {
+    func retry(_ turn: String, confirmed: Bool = false) async {
         guard let sent = turns.first(where: { $0.id == turn }), !sent.retried else { return }
         let lines = toolLines(turn)
-        if !lines.isEmpty, retryAsk?.turn != turn {
+        if !lines.isEmpty, !confirmed, retryAsk?.turn != turn {
             retryAsk = RetryAsk(turn: turn, question: AppLocalization.string("Try again anyway?", table: .rooms)
                 + "\n" + lines.joined(separator: "\n"))
             return
@@ -196,9 +196,11 @@ final class GuestChatModel: ObservableObject {
         await send(sent.text, retryOf: turn)
     }
 
-    func confirmRetry() async {
-        guard let ask = retryAsk else { return }
-        await retry(ask.turn)
+    /// The dialog's Retry: the turn it asked about, taken as it was tapped, since the
+    /// dialog clears its ask as it closes, before this runs.
+    func confirmRetry(_ turn: String? = nil) async {
+        guard let turn = turn ?? retryAsk?.turn else { return }
+        await retry(turn, confirmed: true)
     }
 
     /// "Check again" on a reply that's still being checked.

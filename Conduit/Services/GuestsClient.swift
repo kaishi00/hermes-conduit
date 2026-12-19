@@ -227,6 +227,14 @@ extension AppState {
         return GuestsClient.isPrivate(session, in: hidden)
     }
 
+    /// Content search hits outside a Private guest's chats, on the dashboard each was found on.
+    func withoutGuestPrivateHits(_ hits: [SessionContentSearchHit]) -> [SessionContentSearchHit] {
+        hits.filter { hit in
+            guard let dashboard = hit.dashboardID ?? activeDashboardID, let hidden = guestPrivateSessions[dashboard] else { return true }
+            return hidden.isDisjoint(with: hit.identities)
+        }
+    }
+
     /// Reads which chats are Private guests' on the dashboard on screen. A failed read keeps what was known.
     func refreshGuestPrivateSessions() async {
         guard canShareWithGuests, let dashboard = activeDashboardID,

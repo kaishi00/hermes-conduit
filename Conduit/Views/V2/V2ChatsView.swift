@@ -1706,7 +1706,7 @@ struct V2ChatsView: View {
             + (appState.isAllProfilesChatsOn
                 ? listed.sessions.filter { appState.isOtherProfileRow($0) || $0.combinedDashboardID != nil } : [])
         let rows = SessionContentSearch.rows(
-            hits: contentSearch.hits,
+            hits: appState.withoutGuestPrivateHits(contentSearch.hits),
             listed: displayed,
             known: known,
             // Narrowed to a far profile, only its chats, as the list above.

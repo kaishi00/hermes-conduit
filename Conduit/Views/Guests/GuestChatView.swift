@@ -88,7 +88,10 @@ struct GuestChatView: View {
             isPresented: Binding(get: { model.retryAsk != nil }, set: { if !$0 { model.retryAsk = nil } }),
             titleVisibility: .visible
         ) {
-            Button(AppLocalization.string("Retry")) { Task { await model.confirmRetry() } }
+            Button(AppLocalization.string("Retry")) {
+                let turn = model.retryAsk?.turn
+                Task { await model.confirmRetry(turn) }
+            }
             Button(AppLocalization.string("Cancel"), role: .cancel) { model.retryAsk = nil }
         }
     }

@@ -363,7 +363,8 @@ extension AppState {
     /// decision reads `activeProfileSessions`.
     var listedSessions: [SessionSummary] {
         guard let saved = savedChatListForActiveScope else { return activeProfileSessions }
-        guard let kept = saved.keptPinnedRows else { return saved.list.sessions }
+        // Saved before a Private guest's chat was known as one: it stays out now.
+        guard let kept = saved.keptPinnedRows else { return saved.list.sessions.filter { !isGuestPrivateRow($0) } }
         guard !kept.isEmpty else { return activeProfileSessions }
         let key = ListedSessionsKey(
             rows: ActiveProfileSessionsKey(
@@ -375,7 +376,7 @@ extension AppState {
             savedChatListRevision: savedChatListRevision
         )
         if let cached = listedSessionsCache, cached.key == key { return cached.rows }
-        let rows = saved.listedRows(live: activeProfileSessions)
+        let rows = saved.listedRows(live: activeProfileSessions).filter { !isGuestPrivateRow($0) }
         listedSessionsCache = (key, rows)
         return rows
     }

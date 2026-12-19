@@ -58,8 +58,13 @@ final class GuestApp: ObservableObject {
         self.store = store ?? GuestAccessStore()
         self.mailbox = mailbox
         self.finishRetryDelay = finishRetryDelay
+        // Whatever reads the app (its route, Shared with you) reads the store through it,
+        // so a record forgotten in the background redraws them too.
         watching = self.store.$all.sink { [weak self] _ in
-            Task { @MainActor in self?.refresh() }
+            Task { @MainActor in
+                self?.objectWillChange.send()
+                self?.refresh()
+            }
         }
     }
 
