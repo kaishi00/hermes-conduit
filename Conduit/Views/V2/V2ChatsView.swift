@@ -1996,7 +1996,11 @@ struct V2ChatsView: View {
             guard !reading.sources.isEmpty else { return pageSearch.reset() }
             await pageSearch.reload(reading.sources, client: appState.pagesClient(for:))
         }
-        .onChange(of: appState.activeDashboardID) { _, _ in pageSearch.reset() }
+        .onChange(of: appState.activeDashboardID) { _, _ in
+            // A page opened from the search is the last dashboard's, as in Live Pages.
+            openPage = nil
+            pageSearch.reset()
+        }
         .sheet(item: $openPage) { row in
             PageViewerSheet(summary: row.page, client: appState.pagesClient(for: row.source))
         }

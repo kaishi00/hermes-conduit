@@ -105,8 +105,11 @@ struct PagesListContent: View {
                 await model.reload(reading.sources, client: appState.pagesClient(for:))
             }
             .onChange(of: appState.activeDashboardID) { _, _ in
-                // A confirmation still up is for the last dashboard's page.
+                // A confirmation still up is for the last dashboard's page, and so is a page
+                // still open: its reads and its storage would go through a client the switch
+                // outdated, or to the next dashboard's page of the same profile and id.
                 deleting = nil
+                open = nil
                 model.reset()
             }
             .sheet(item: $open) { row in
@@ -429,6 +432,11 @@ struct PageViewerSheet: View {
 
     /// The page's versions and the HTML of the one showing. `reloading`
     /// reads both again over a page already drawn.
+    /// Whether the viewer draws a page this size: up to what a card or a written page draws.
+    static func draws(_ page: String) -> Bool {
+        page.utf8.count <= HTMLPreviewPage.maximumDocumentBytes
+    }
+
     private func load(reloading: Bool = false) async {
         failure = nil
         if !reloading { html = nil }
@@ -444,6 +452,13 @@ struct PageViewerSheet: View {
             title = read.summary.title
             let page = try await client.html(id, version: wanted)
             guard load == loads else { return }
+            // Past what a card draws, the viewer doesn't draw it either: it's framed again on
+            // the main thread each time the sheet's body runs (Yelan audit 4904).
+            guard Self.draws(page) else {
+                html = nil
+                failure = AppLocalization.string("This page is too large to show here.", table: .chat)
+                return
+            }
             // A new storage for what's drawn now: it reads the host's data
             // again, which another device may have changed.
             storages.reset()
