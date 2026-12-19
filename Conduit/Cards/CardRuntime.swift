@@ -116,7 +116,9 @@ final class CardRuntime: NSObject {
     /// Sends a card's worker a message, once the page is ready; false when it
     /// can't start (no window, no runtime).
     func post(_ card: String, message: [String: Any]) async -> Bool {
-        guard await start(), let webView else { return false }
+        // A card stopped while the page started has no listener left: its
+        // load would start a worker nothing stops.
+        guard await start(), let webView, listeners[card] != nil else { return false }
         send(["card": card, "message": message], to: webView)
         return true
     }

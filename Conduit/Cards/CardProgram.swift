@@ -16,6 +16,7 @@
 //  (desktop src/renderer/src/state/cardRuntime.ts): its rules are these.
 //
 
+import Combine
 import Foundation
 
 /// How a card's state reaches the chat's host (GET and POST
@@ -25,8 +26,9 @@ struct RichCardStateAccess {
     /// The states the host kept for the chat, by card key; nil when it
     /// couldn't say.
     let read: @MainActor () async -> [String: Any]?
-    /// Saves one card's state: {key, title, state}; the chat's ids go with it.
-    let save: @MainActor (_ body: [String: Any]) -> Void
+    /// Saves one card's state: {key, title, state}; the chat's ids go with
+    /// it. False when it didn't reach the host, so the change stays to save.
+    let save: @MainActor (_ body: [String: Any]) async -> Bool
 
     static let capability = "card-state"
     static let path = "/api/plugins/conduit_push/boards/card-state"
@@ -229,6 +231,9 @@ final class CardProgram: ObservableObject {
     /// The code stopped (it took too long, or failed): the card shows as it
     /// came, its run buttons off.
     @Published private(set) var stopped = false
+    /// Counts the code's answers, so a field catches up with one even when
+    /// the card it drew is the same (a change the code refused).
+    @Published private(set) var answers = 0
 
     private var card: RichCard?
     private var json: [String: Any] = [:]
@@ -249,6 +254,10 @@ final class CardProgram: ObservableObject {
 
     /// Whether the code is running and drew the card: its run buttons work.
     var running: Bool { drawn != nil && !stopped }
+
+    /// Whether a field's change goes to the code: once it's started, until it
+    /// stops; one made while it loads waits for the load.
+    var takesChanges: Bool { worker != nil && !stopped }
 
     /// A field changed by the user whose newest change the code hasn't
     /// answered: the field shows what was typed, not what was drawn.
@@ -274,7 +283,8 @@ final class CardProgram: ObservableObject {
         stopWorker()
         if let pending = saving {
             pending.task.cancel()
-            save(pending.entries, through: pending.access)
+            let entries = pending.entries
+            Task { @MainActor in _ = await self.save(entries, through: pending.access) }
             saving = nil
         }
         card = nil
@@ -313,14 +323,17 @@ final class CardProgram: ObservableObject {
                 saved = CardCode.savedState(kept)
             }
             guard let self, self.worker == worker else { return }
-            if readsHost {
-                self.lastSaved = saved.map { CardCode.sortedJSON(CardCode.stateEntries(json, state: $0)) }
-            }
             var message: [String: Any] = ["op": "load", "card": json]
             if let saved { message["saved"] = saved }
             let answer = await self.ask(worker, message, limit: CardCode.loadLimit)
             guard self.worker == worker else { return }
             guard CardCode.drawnBy(answer), let answer else { return self.fail(card) }
+            // The values it starts with are kept already, or the card's own:
+            // only the user's changes are saved (a read that failed never
+            // resets what the host kept).
+            if readsHost {
+                self.lastSaved = CardCode.sortedJSON(CardCode.stateEntries(json, state: answer["state"]))
+            }
             self.answered(answer)
         }
     }
@@ -387,10 +400,15 @@ final class CardProgram: ObservableObject {
             if let id = (answer["id"] as? NSNumber)?.intValue { resume(id, with: answer) }
         case .failed:
             resumeAll()
+            if let card { fail(card) }
         case .pageLost:
             // Another card may have taken the page down: this one starts
             // again, once, from the state it last had.
-            guard !restarted, card != nil else { return resumeAll() }
+            guard !restarted, card != nil else {
+                resumeAll()
+                if let card { fail(card) }
+                return
+            }
             restarted = true
             let state = lastState
             self.worker = nil
@@ -416,6 +434,7 @@ final class CardProgram: ObservableObject {
         guard let card else { return }
         let checked = CardCode.checkedCard(json, drawn: answer["card"])
         drawn = RichCard(normalized: checked, id: card.id) ?? card
+        answers += 1
         let state = answer["state"] as? [String: Any]
         lastState = state
         guard let access else { return }
@@ -430,15 +449,16 @@ final class CardProgram: ObservableObject {
             try? await Task.sleep(for: CardCode.saveAfter)
             guard !Task.isCancelled, let self else { return }
             self.saving = nil
-            self.lastSaved = written
-            self.save(entries, through: access)
+            // Kept as saved only once the host has it, so a failed save
+            // goes again with the next change.
+            if await self.save(entries, through: access) { self.lastSaved = written }
         }
         saving = (task, entries, access)
     }
 
-    private func save(_ entries: [[String: Any]], through access: RichCardStateAccess) {
+    private func save(_ entries: [[String: Any]], through access: RichCardStateAccess) async -> Bool {
         var body: [String: Any] = ["key": CardCode.stateKey(json), "state": entries]
         if let title = json["title"] as? String { body["title"] = title }
-        access.save(body)
+        return await access.save(body)
     }
 }

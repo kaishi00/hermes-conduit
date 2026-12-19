@@ -73,7 +73,7 @@ struct RichComposedCard: View {
         Binding(get: { values }, set: { new in
             let old = values
             values = new
-            guard card.runsCode, program.running else { return }
+            guard card.runsCode, program.takesChanges else { return }
             let paths = fieldPaths
             for (id, value) in new where old[id] != value {
                 if let path = paths[id] { program.change(path: path, fieldID: id, value: value) }
@@ -125,7 +125,7 @@ struct RichComposedCard: View {
         .onDisappear { program.end() }
         .onChange(of: card.normalizedJSON) { _, _ in restart() }
         // What the code drew shows in each field the user isn't moving now.
-        .onChange(of: program.drawn?.normalizedJSON) { _, _ in
+        .onChange(of: program.answers) { _, _ in
             guard card.runsCode, let drawn = program.drawn else { return }
             for section in drawn.sections {
                 for element in section.elements {

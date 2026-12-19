@@ -128,12 +128,11 @@ extension AppState {
                     return answer?["states"] as? [String: Any]
                 },
                 save: { [weak self] body in
-                    guard let bridge = try? self?.richChecklistBridge(for: dashboardID) else { return }
+                    guard let bridge = try? self?.richChecklistBridge(for: dashboardID) else { return false }
                     var body = body
                     body["sessions"] = Array(sessionIDs.prefix(4))
-                    Task { @MainActor in
-                        let _: [String: Any]? = try? await bridge.requestJSON(path: savePath, method: "POST", body: body)
-                    }
+                    let answer: [String: Any]? = try? await bridge.requestJSON(path: savePath, method: "POST", body: body)
+                    return answer != nil
                 })
         }
         return context
