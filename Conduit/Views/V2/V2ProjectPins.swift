@@ -222,8 +222,9 @@ struct V2ProjectPins: View {
             let read = await Task.detached(priority: .userInitiated) { () -> (tooLarge: Bool, data: Data?) in
                 let scoped = url.startAccessingSecurityScopedResource()
                 defer { if scoped { url.stopAccessingSecurityScopedResource() } }
-                guard let size = try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize,
-                      size <= ProjectPinsClient.maxFileBytes else { return (true, nil) }
+                // One whose size can't be told is treated as unreadable.
+                guard let size = try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize else { return (false, nil) }
+                guard size <= ProjectPinsClient.maxFileBytes else { return (true, nil) }
                 return (false, try? Data(contentsOf: url))
             }.value
             if read.tooLarge {
@@ -335,7 +336,8 @@ struct V2ProjectPinEditor: View {
     private var invalid: LocalizedStringKey? {
         let body = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !body.isEmpty, fields == nil else { return nil }
-        return draft.kind == .note ? "A pinned note can be up to 8,000 characters."
+        if draft.kind == .note { return "A pinned note can be up to 8,000 characters." }
+        return body.count > ProjectPinsClient.maxURL ? "A pinned link's address can be up to 2,048 characters."
             : "A link needs a web address that starts with http:// or https://."
     }
 
