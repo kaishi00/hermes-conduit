@@ -4,7 +4,8 @@
 //
 //  Guest settings (Settings mockup, stage 2 rows): Appearance, who's
 //  sharing with this device, Leave, Join another invite, and connecting a
-//  Hermes of one's own. Notifications and Voice come with stages 3 and 4.
+//  Hermes of one's own. Stage 3 adds Notifications, per owner whose plugin
+//  takes them; Voice comes with stage 4.
 //
 
 import SwiftUI
@@ -17,6 +18,9 @@ struct GuestSettingsView: View {
     var insideFullApp = false
     @State private var leaving: GuestAccess?
     @State private var joining = false
+    /// Owners whose Notifications switch is being turned on or off now.
+    @State private var turning: Set<String> = []
+    @State private var notificationError: [String: String] = [:]
 
     var body: some View {
         NavigationStack {
@@ -39,6 +43,20 @@ struct GuestSettingsView: View {
                                 .scaledFont(.caption)
                                 .foregroundStyle(.secondary)
                         }
+                    }
+                }
+                ForEach(app.joined.filter(\.takesPush)) { access in
+                    Section {
+                        Toggle(AppLocalization.string("Notifications"), isOn: Binding(
+                            get: { access.pushKid != nil },
+                            set: { on in setNotifications(on, for: access.ownerInbox) }
+                        ))
+                        .disabled(turning.contains(access.ownerInbox) || app.session(ownerInbox: access.ownerInbox) == nil)
+                        .accessibilityIdentifier("guest.notifications")
+                    } header: {
+                        if app.joined.filter(\.takesPush).count > 1 { Text(verbatim: access.ownerName) }
+                    } footer: {
+                        Text(verbatim: notificationError[access.ownerInbox] ?? Self.notificationsCaption(access))
                     }
                 }
                 ForEach(app.store.all) { access in
@@ -87,6 +105,26 @@ struct GuestSettingsView: View {
             }
         }
         .sheet(isPresented: $joining) { GuestJoinView(app: app) }
+    }
+
+    private func setNotifications(_ on: Bool, for owner: String) {
+        guard let session = app.session(ownerInbox: owner), !turning.contains(owner) else { return }
+        turning.insert(owner)
+        notificationError[owner] = nil
+        Task {
+            if on {
+                notificationError[owner] = await GuestNotifications.turnOn(session, push: PushNotificationService.shared)
+            } else {
+                GuestNotifications.turnOff(session, push: PushNotificationService.shared)
+            }
+            turning.remove(owner)
+        }
+    }
+
+    /// "Get a notification for replies and questions from Furina and Zhongli."
+    static func notificationsCaption(_ access: GuestAccess) -> String {
+        let names = ListFormatter.localizedString(byJoining: access.bots.map(\.name))
+        return String(format: AppLocalization.string("Get a notification for replies and questions from %@.", table: .rooms), names)
     }
 
     /// "Furina, Zhongli": the bots this owner shares.

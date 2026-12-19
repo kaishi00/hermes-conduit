@@ -2449,6 +2449,34 @@ final class PushNotificationService: ObservableObject {
     /// This iPhone's relay installation, which a profile's pairing names.
     var installationID: String? { registration?.installationID }
 
+    // MARK: - Guest notifications (guest access stage 3)
+
+    /// A pairing code for a guest's notifications from one owner, minted under that owner's own
+    /// `dashboardID` (a UUID made for this pairing only). Turns notifications on first when this
+    /// device has no relay registration, asking iOS as the full app does.
+    func guestPairing(dashboardID: UUID) async throws -> (code: String, relayURL: URL, installationID: String) {
+        if registration == nil { await enable() }
+        guard let registration else { throw PushNotificationError.permissionDenied }
+        let relay = relayURL
+        let pairing = try await requestPairingCode(registration: registration, dashboardID: dashboardID)
+        return (pairing.pairingCode, relay, registration.installationID)
+    }
+
+    /// Saves a guest pairing's key under the gateway the owner's reply named. Its profile is nil:
+    /// a guest push names its bot inside, never a profile of a dashboard here.
+    @discardableResult
+    func saveGuestKey(kid: String, secret: Data, installationID: String, gatewayID: String, dashboardID: UUID) -> Bool {
+        let record = E2EKeyRecord(kid: kid, secret: secret, installationID: installationID, gatewayID: gatewayID,
+                                  dashboardID: dashboardID.uuidString, profile: nil, createdAt: Date())
+        // The marker first: with it unwritten, no key may be stored.
+        guard NotificationSharedSettings.markKeysProvisioned() else { return false }
+        return Self.e2eKeyStore.save(record)
+    }
+
+    func removeGuestKey(kid: String) {
+        Self.e2eKeyStore.remove(kid: kid)
+    }
+
     static let pairPath = "/api/plugins/conduit_push/pair"
     static let pairRemovePath = "/api/plugins/conduit_push/pair/remove"
     static let pairMainPath = "/api/plugins/conduit_push/pair/main"

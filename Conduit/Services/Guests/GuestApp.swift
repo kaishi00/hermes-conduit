@@ -38,6 +38,10 @@ final class GuestApp: ObservableObject {
 
     let store: GuestAccessStore
     @Published private(set) var sessions: [String: GuestSession] = [:]
+    /// Each joined owner's files and bot pictures, shared by its chats (stage 3).
+    @Published private(set) var downloads: [String: GuestDownloads] = [:]
+    /// A tapped notification's chat, for the guest app to open.
+    @Published var openRoute: GuestRoute?
     @Published var revokedNotice: GuestRevokedNotice?
     /// Guest settings' "Have your own Hermes?": the sign-in screen over the guest app.
     @Published var wantsOwnLogin = false
@@ -89,13 +93,17 @@ final class GuestApp: ObservableObject {
         for (inbox, session) in sessions where !inboxes.contains(inbox) {
             session.stop()
             sessions.removeValue(forKey: inbox)
+            forgetFiles(of: session.access)
         }
         for access in joined where sessions[access.ownerInbox] == nil {
             let session = GuestSession(access: access, store: store, mailbox: mailbox(access.mailbox))
             session.onRevoked = { [weak self] gone in
                 self?.revokedNotice = GuestRevokedNotice(ownerName: gone.ownerName, bots: gone.bots)
+                self?.forgetFiles(of: gone)
             }
             sessions[access.ownerInbox] = session
+            downloads[access.ownerInbox] = GuestDownloads(owner: access.ownerInbox, session: session)
+            GuestUploads(owner: access.ownerInbox, session: session).sweep()
             session.start()
         }
         for access in store.all where access.pendingJoin != nil && !finishing.contains(access.ownerInbox)
@@ -123,13 +131,39 @@ final class GuestApp: ObservableObject {
 
     func session(ownerInbox: String) -> GuestSession? { sessions[ownerInbox] }
 
+    /// The owner's files and bot pictures.
+    func downloads(for ownerInbox: String) -> GuestDownloads? { downloads[ownerInbox] }
+
     func leave(ownerInbox: String) async {
+        let access = store.access(ownerInbox: ownerInbox)
         if let session = sessions[ownerInbox] {
             await session.leave()
         } else {
             store.remove(ownerInbox: ownerInbox)
         }
         sessions.removeValue(forKey: ownerInbox)
+        if let access { forgetFiles(of: access) }
+    }
+
+    /// A tapped notification: the chat it names, or the guest home for an owner this device no longer has.
+    func open(_ route: GuestRoute) {
+        guard store.joined.contains(where: { $0.ownerInbox == route.owner }) else {
+            openRoute = GuestRoute(owner: route.owner, bot: nil, chat: nil)
+            return
+        }
+        openRoute = route
+    }
+
+    /// Leave or revoke: this owner's notification key, fetched files and staged uploads go.
+    private func forgetFiles(of access: GuestAccess) {
+        if let kid = access.pushKid { GuestNotifications.removeKey(kid: kid) }
+        let inbox = access.ownerInbox
+        if let kept = downloads.removeValue(forKey: inbox) {
+            kept.wipe()
+        } else {
+            try? FileManager.default.removeItem(at: GuestDownloads.defaultRoot.appendingPathComponent(inbox, isDirectory: true))
+        }
+        try? FileManager.default.removeItem(at: GuestUploads.defaultRoot.appendingPathComponent(inbox, isDirectory: true))
     }
 }
 

@@ -355,7 +355,7 @@ struct MarkdownDocumentSheet: View {
             }
             let shown = await revealFallback()
             if !shown, !Task.isCancelled {
-                editFailure = AppLocalization.string("This file couldn't be opened.", table: .chat)
+                editFailure = AppLocalization.string("This file couldn't be opened.")
             }
         }
     }

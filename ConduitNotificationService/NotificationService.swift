@@ -146,6 +146,11 @@ final class NotificationService: UNNotificationServiceExtension {
             ) {
                 content.categoryIdentifier = ChatReplyNotifications.categoryIdentifier
             }
+            // A guest's push (guest access stage 3) is answered in the guest chat a tap opens: no
+            // Approve, Reject or Reply button, which would act on a dashboard this device doesn't have.
+            if verified.content["guest"] is String {
+                content.categoryIdentifier = ""
+            }
             // Pulse brought something up: the Pulse widget reads its cards
             // again, without Conduit running (issue 2190).
             if PulseNotifications.isPulse(titleLabel: verified.content["title_label"] as? String) {

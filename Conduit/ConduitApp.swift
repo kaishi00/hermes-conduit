@@ -181,6 +181,16 @@ final class ConduitAppDelegate: NSObject, UIApplicationDelegate, UNUserNotificat
         withCompletionHandler completionHandler: @escaping () -> Void
     ) {
         let request = response.notification.request
+        // A guest's notification (guest access stage 3) opens the guest chat it's for, never a
+        // dashboard: no launch dashboard pick, and no dashboard routing.
+        if request.trigger is UNPushNotificationTrigger, response.actionIdentifier != UNNotificationDismissActionIdentifier,
+           let route = GuestNotifications.route(userInfo: request.content.userInfo) {
+            Task { @MainActor in
+                GuestApp.shared.open(route)
+                completionHandler()
+            }
+            return
+        }
         // Ask Which Dashboard at Launch (#1908): whatever a tapped
         // notification or its button does next needs Hermes, so a launch
         // waiting for a dashboard pick signs in for it. Not for a dismissal,

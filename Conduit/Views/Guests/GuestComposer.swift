@@ -1,0 +1,229 @@
+//
+//  GuestComposer.swift
+//  Conduit
+//
+//  A guest chat's composer (Chat mockup): the words, Send or Stop while a reply
+//  runs, and for an owner whose plugin takes files (stage 3) the + menu
+//  (Photos, Camera, File), the staged files with a remove each, and the mic,
+//  held to record a voice message.
+//
+
+import PhotosUI
+import SwiftUI
+import UniformTypeIdentifiers
+
+struct GuestComposer: View {
+    @ObservedObject var model: GuestChatModel
+    @ObservedObject var uploads: GuestUploads
+    @ObservedObject private var recorder = VoiceMessageRecorder.shared
+    @Binding var draft: String
+    @State private var photos: [PhotosPickerItem] = []
+    @State private var choosingPhotos = false
+    @State private var choosingFile = false
+    @State private var usingCamera = false
+
+    init(model: GuestChatModel, draft: Binding<String>) {
+        self.model = model
+        self.uploads = model.uploads
+        _draft = draft
+    }
+
+    /// Send waits for a file still being copied or sent.
+    static func canSend(draft: String, items: [GuestUploadItem], sending: Bool) -> Bool {
+        guard !sending else { return false }
+        if items.contains(where: { if case .sending = $0.state { return true } else { return false } }) { return false }
+        return !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !items.isEmpty
+    }
+
+    var body: some View {
+        VStack(spacing: 6) {
+            if model.takesFiles, !uploads.items.isEmpty { staged }
+            HStack(alignment: .bottom, spacing: 10) {
+                if model.takesFiles { plus }
+                TextField(text: $draft, axis: .vertical) {
+                    Text(verbatim: String(format: AppLocalization.string("Message %@", table: .rooms), model.bot.name))
+                }
+                .lineLimit(1...6)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 9)
+                .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+                .accessibilityIdentifier("guest.composer")
+                if model.runningTurn != nil {
+                    Button {
+                        Task { await model.stop() }
+                    } label: {
+                        Image(systemName: "stop.circle.fill").scaledFont(.title)
+                    }
+                    .accessibilityLabel(Text(AppLocalization.string("Stop")))
+                    .accessibilityIdentifier("guest.stop")
+                } else if model.takesFiles, draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, uploads.items.isEmpty {
+                    mic
+                } else {
+                    send
+                }
+            }
+        }
+        .tint(.conduitAccent)
+        .padding(.horizontal, 12)
+        .padding(.vertical, 8)
+        .background(.bar)
+        .photosPicker(isPresented: $choosingPhotos, selection: $photos, maxSelectionCount: GuestFilesProtocol.maxFilesPerSend,
+                      matching: .any(of: [.images, .videos, .screenshots]))
+        .onChange(of: photos) { _, picked in
+            guard !picked.isEmpty else { return }
+            photos = []
+            Task { await stagePhotos(picked) }
+        }
+        .fileImporter(isPresented: $choosingFile, allowedContentTypes: [.item], allowsMultipleSelection: true) { result in
+            guard case .success(let urls) = result else { return }
+            for url in urls {
+                let scoped = url.startAccessingSecurityScopedResource()
+                model.stage(url, name: url.lastPathComponent)
+                if scoped { url.stopAccessingSecurityScopedResource() }
+            }
+        }
+        .fullScreenCover(isPresented: $usingCamera) {
+            CameraCapture { image in
+                guard let data = image.jpegData(compressionQuality: 0.9) else { return }
+                let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".jpg")
+                guard (try? data.write(to: url)) != nil else { return }
+                model.stage(url, name: "Photo.jpg")
+                try? FileManager.default.removeItem(at: url)
+            }
+            .ignoresSafeArea()
+        }
+    }
+
+    private var send: some View {
+        Button {
+            let text = draft
+            draft = ""
+            Task {
+                // Refused (busy, too long, a file the owner didn't take, unreachable): the words go back in the box.
+                if !(await model.send(text)), draft.isEmpty { draft = text }
+            }
+        } label: {
+            Image(systemName: "arrow.up.circle.fill").scaledFont(.title)
+        }
+        .disabled(!Self.canSend(draft: draft, items: uploads.items, sending: model.sending))
+        .accessibilityLabel(Text(AppLocalization.string("Send")))
+        .accessibilityIdentifier("guest.send")
+    }
+
+    private var plus: some View {
+        Menu {
+            Button { choosingPhotos = true } label: {
+                Label(AppLocalization.string("Photo Library"), systemImage: "photo.on.rectangle")
+            }
+            if CameraCapture.isAvailable {
+                Button { usingCamera = true } label: {
+                    Label(AppLocalization.string("Camera"), systemImage: "camera")
+                }
+            }
+            Button { choosingFile = true } label: {
+                Label(AppLocalization.string("Document"), systemImage: "doc")
+            }
+        } label: {
+            Image(systemName: "plus.circle.fill").scaledFont(.title)
+        }
+        .disabled(uploads.items.count >= GuestFilesProtocol.maxFilesPerSend || model.sending)
+        .accessibilityLabel(Text(AppLocalization.string("Attach")))
+        .accessibilityIdentifier("guest.attach")
+    }
+
+    /// Held to record; let go to send. A recording too short to be a message is thrown away.
+    private var mic: some View {
+        let recording = recorder.phase == .recording || recorder.phase == .starting
+        return Image(systemName: recording ? "waveform.circle.fill" : "mic.circle.fill")
+            .scaledFont(.title)
+            .foregroundStyle(recording ? Color.red : Color.conduitAccent)
+            .contentShape(Rectangle())
+            .gesture(DragGesture(minimumDistance: 0)
+                .onChanged { _ in
+                    guard recorder.phase == .idle, !model.sending else { return }
+                    Task { await recorder.start(sessionID: "guest:" + (model.chat ?? "new")) }
+                }
+                .onEnded { _ in Task { await finishRecording() } })
+            .accessibilityLabel(Text(AppLocalization.string("Hold to record a voice message", table: .rooms)))
+            .accessibilityIdentifier("guest.mic")
+            .overlay(alignment: .top) {
+                if let error = recorder.errorMessage {
+                    Text(verbatim: error).scaledFont(.caption2).foregroundStyle(.secondary).fixedSize().offset(y: -22)
+                }
+            }
+    }
+
+    private var staged: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                ForEach(uploads.items) { item in
+                    HStack(spacing: 6) {
+                        Image(systemName: item.kind == .image ? "photo" : item.kind == .audio ? "waveform" : "doc")
+                        Text(verbatim: item.name).lineLimit(1).frame(maxWidth: 140)
+                        if case .sending(let sent, let of) = item.state, of > 0 {
+                            ProgressView(value: Double(sent), total: Double(of)).frame(width: 36)
+                        }
+                        Button {
+                            uploads.remove(item.id)
+                        } label: {
+                            Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary)
+                        }
+                        .buttonStyle(.plain)
+                        .disabled(item.state != .staged && item.state != .stored && !Self.failed(item.state))
+                        .accessibilityLabel(Text(verbatim: String(format: AppLocalization.string("Remove %@"), item.name)))
+                    }
+                    .scaledFont(.caption)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 6)
+                    .background(.regularMaterial, in: Capsule())
+                }
+            }
+        }
+    }
+
+    private static func failed(_ state: GuestUploadItem.State) -> Bool {
+        if case .failed = state { return true }
+        return false
+    }
+
+    private func finishRecording() async {
+        guard recorder.phase == .recording || recorder.phase == .starting || recorder.phase == .paused else { return }
+        guard let recording = await recorder.stop() else { return }
+        let words = recording.transcriptIsComplete && !recording.transcript.isEmpty ? recording.transcript : nil
+        let name = "Voice message." + (recording.url.pathExtension.isEmpty ? "m4a" : recording.url.pathExtension)
+        guard let item = model.stage(recording.url, name: name) else {
+            recorder.cancel()
+            return
+        }
+        // The staged copy is the message now; the recorder's own goes.
+        recorder.finishSending()
+        let others = uploads.items.map(\.id).filter { $0 != item.id }
+        if !(await model.send(text: "", uploads: others, voice: (id: item.id, name: item.name, words: words))) {
+            // Kept on the draft to send again by hand.
+            return
+        }
+    }
+
+    private func stagePhotos(_ picked: [PhotosPickerItem]) async {
+        for item in picked {
+            guard let data = try? await item.loadTransferable(type: Data.self) else { continue }
+            let type = item.supportedContentTypes.first
+            let ext = type?.preferredFilenameExtension ?? "jpg"
+            let source = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + "." + ext)
+            guard (try? data.write(to: source)) != nil else { continue }
+            defer { try? FileManager.default.removeItem(at: source) }
+            // A picture the owner can't hand the model as one goes as JPEG; HEIC goes as it is (a file reference).
+            let kept = ["jpg", "jpeg", "png", "webp", "gif", "heic", "heif"]
+            if type?.conforms(to: .image) == true, !kept.contains(ext.lowercased()) {
+                let jpeg = source.deletingPathExtension().appendingPathExtension("jpg")
+                defer { try? FileManager.default.removeItem(at: jpeg) }
+                if AttachmentStaging.writeJPEG(from: source, to: jpeg) {
+                    model.stage(jpeg, name: "Photo.jpg")
+                    continue
+                }
+            }
+            let name = type?.conforms(to: .movie) == true ? "Video." + ext : "Photo." + ext
+            model.stage(source, name: name)
+        }
+    }
+}

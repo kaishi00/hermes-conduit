@@ -22,7 +22,7 @@ final class GuestChatModel: ObservableObject {
         case takingAMoment
         case arriving(text: String)
         case checking(text: String, canCheckAgain: Bool)
-        case done(text: String)
+        case done(text: String, files: [GuestFile], cards: GuestCards?)
         /// It stopped short: "This reply didn't finish." and its tool lines, with Retry.
         case didntFinish(text: String, tools: [String])
         /// The owner refused it before it ran (busy, cap_reached, already_retried…).
@@ -34,6 +34,9 @@ final class GuestChatModel: ObservableObject {
         let id: String
         let text: String
         let sentAt: Date
+        /// The files and voice message it sent.
+        var files: [GuestUploadRef] = []
+        var voice: GuestVoiceRef?
         /// A retry of it was sent: no second Retry.
         var retried = false
         /// The page above already shows its message, so only the reply is drawn.
@@ -48,6 +51,10 @@ final class GuestChatModel: ObservableObject {
 
     let session: GuestSession
     let bot: GuestBot
+    /// The draft's files on their way to the owner (stage 3).
+    let uploads: GuestUploads
+    /// The owner's files and bot pictures, shared with the owner's other chats.
+    let downloads: GuestDownloads?
     @Published private(set) var chat: String?
     /// Others can post here (the owner or another guest started it).
     let isShared: Bool
@@ -66,14 +73,20 @@ final class GuestChatModel: ObservableObject {
     private var readCloses: Set<String> = []
     private var watching: AnyCancellable?
 
-    init(session: GuestSession, bot: GuestBot, chat: String?, isShared: Bool = false, now: @escaping () -> Date = Date.init) {
+    init(session: GuestSession, bot: GuestBot, chat: String?, isShared: Bool = false, downloads: GuestDownloads? = nil,
+         uploadsRoot: URL = GuestUploads.defaultRoot, now: @escaping () -> Date = Date.init) {
         self.session = session
         self.bot = bot
+        self.downloads = downloads
+        self.uploads = GuestUploads(owner: session.access.ownerInbox, root: uploadsRoot, session: session, now: now)
         self.chat = chat
         self.isShared = isShared
         self.now = now
-        watching = session.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() }
+        watching = session.objectWillChange.merge(with: uploads.objectWillChange).sink { [weak self] _ in self?.objectWillChange.send() }
     }
+
+    /// The +, the mic and file pastes: only for an owner whose plugin takes files.
+    var takesFiles: Bool { session.access.takesFiles }
 
     var ownerName: String { session.access.ownerName }
 
@@ -84,26 +97,34 @@ final class GuestChatModel: ObservableObject {
     var turns: [Turn] {
         let retried = Set(session.sentTurns.values.compactMap(\.retryOf))
         var onPage: [String: Int] = [:]
-        for message in messages where message.role == "user" { onPage[message.text, default: 0] += 1 }
+        for message in messages where message.role == "user" { onPage[Self.pageKey(message.text, files: message.files.map(\.name)), default: 0] += 1 }
         let newestOnPage = messages.map(\.at).max() ?? .distantPast
-        func take(_ text: String) -> Bool {
-            guard let left = onPage[text], left > 0 else { return false }
-            onPage[text] = left - 1
+        func take(_ key: String) -> Bool {
+            guard let left = onPage[key], left > 0 else { return false }
+            onPage[key] = left - 1
             return true
         }
         return session.sentTurns(inChat: chat, bot: bot.id).compactMap { sent in
-            let turn = Turn(id: sent.turn, text: sent.text, sentAt: sent.sentAt, retried: retried.contains(sent.turn))
+            let turn = Turn(id: sent.turn, text: sent.text, sentAt: sent.sentAt, files: sent.files ?? [], voice: sent.voice,
+                            retried: retried.contains(sent.turn))
+            let key = Self.pageKey(sent.text, files: (sent.files ?? []).map(\.name) + [sent.voice?.name].compactMap { $0 })
             // Only a reply that finished is left to the page: a running, failed or lost one keeps its reply,
             // notice and Retry, and draws its message only while the page doesn't hold it.
             guard case .done = session.transcripts[sent.turn]?.state else {
                 var kept = turn
-                kept.wordsOnPage = take(sent.text)
+                kept.wordsOnPage = take(key)
                 return kept
             }
             // Sent before the page's newest message: the page is its record (in a long chat, past the page's window).
             if sent.sentAt < newestOnPage { return nil }
-            return take(sent.text) ? nil : turn
+            return take(key) ? nil : turn
         }
+    }
+
+    /// A user message as the page and this device's turn both have it: its words and its files'
+    /// names, so a picture-only message matches its own turn (and isn't drawn twice).
+    static func pageKey(_ text: String, files: [String]) -> String {
+        ([text] + files.sorted()).joined(separator: "\u{1F}")
     }
 
     private var closedTurns: Set<String> {
@@ -160,9 +181,71 @@ final class GuestChatModel: ObservableObject {
     /// Sends; false when the owner refused it (its words show, and the view puts the text back in the box).
     @discardableResult
     func send(_ text: String) async -> Bool {
+        await send(text: text, uploads: uploads.items.map(\.id), voice: nil)
+    }
+
+    /// Sends words with the draft's files, or a voice message: each file is stored with the owner
+    /// first (resuming from what it holds), and the send goes only once all are. False when
+    /// something was refused; the words and files stay to send again.
+    @discardableResult
+    func send(text: String, uploads ids: [String], voice: (id: String, name: String, words: String?)?) async -> Bool {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty, !sending, runningTurn == nil else { return false }
-        return await send(trimmed, retryOf: nil)
+        guard !trimmed.isEmpty || !ids.isEmpty || voice != nil, !sending, runningTurn == nil else { return false }
+        guard !uploads.items.contains(where: { ids.contains($0.id) && $0.state != .staged && $0.state != .stored
+                                                && !Self.isFailed($0.state) }) else { return false }
+        guard !ids.isEmpty || voice != nil else { return await send(trimmed, retryOf: nil) }
+        notice = nil
+        sending = true
+        let stored = await uploads.storeAll(ids + [voice?.id].compactMap { $0 })
+        sending = false
+        switch stored {
+        case .failure(let error):
+            notice = Self.fileRefusal(error, bot: bot.name)
+            return false
+        case .success(let refs):
+            let files = Array(refs.prefix(ids.count))
+            let voiceRef = voice.flatMap { voice in refs.last.map { GuestVoiceRef(upload: $0.upload, name: $0.name, words: voice.words) } }
+            let sent = await send(trimmed, files: files, voice: voiceRef, retryOf: nil)
+            if sent { uploads.finished(ids + [voice?.id].compactMap { $0 }) }
+            return sent
+        }
+    }
+
+    private static func isFailed(_ state: GuestUploadItem.State) -> Bool {
+        if case .failed = state { return true }
+        return false
+    }
+
+    /// The words for an upload that didn't go.
+    static func fileRefusal(_ error: GuestUploadError, bot: String) -> String {
+        switch error {
+        case .tooLarge, .refused("too_large"):
+            AppLocalization.string("This file is over 16 MB.", table: .rooms)
+        case .tooMany:
+            AppLocalization.string("You can send up to 10 files at a time.", table: .rooms)
+        case .refused("upload_budget"):
+            AppLocalization.string("You've sent a lot of files today. Try again tomorrow.", table: .rooms)
+        case .refused("bad_upload"), .unreadable:
+            AppLocalization.string("A file didn't arrive whole. Try sending it again.", table: .rooms)
+        case .refused("upload_incomplete"):
+            AppLocalization.string("A file is still on its way. Try again in a moment.", table: .rooms)
+        case .refused(let code):
+            refusal(code, bot: bot) ?? AppLocalization.string("Something went wrong. Try again.", table: .rooms)
+        }
+    }
+
+    /// Picked, pasted or recorded: kept for the send, or why not.
+    @discardableResult
+    func stage(_ url: URL, name: String) -> GuestUploadItem? {
+        do {
+            notice = nil
+            return try uploads.stage(url, name: name)
+        } catch let error as GuestUploadError {
+            notice = Self.fileRefusal(error, bot: bot.name)
+        } catch {
+            notice = Self.fileRefusal(.unreadable, bot: bot.name)
+        }
+        return nil
     }
 
     func stop() async {
@@ -193,6 +276,7 @@ final class GuestChatModel: ObservableObject {
             return
         }
         retryAsk = nil
+        // The session sends the same files and recording again (the owner still holds them).
         await send(sent.text, retryOf: turn)
     }
 
@@ -215,7 +299,7 @@ final class GuestChatModel: ObservableObject {
         let text = transcript.text
         switch transcript.state {
         case .done:
-            return .done(text: text)
+            return .done(text: text, files: transcript.files, cards: transcript.cards)
         case .failed(let code, let tools):
             if code == "already_retried" { return .refused(AppLocalization.string("This reply was already retried.", table: .rooms)) }
             // not_sent never ran, so it keeps Retry, as its words say.
@@ -310,12 +394,12 @@ final class GuestChatModel: ObservableObject {
 
     /// The message shows at once (the session keeps it from the start); a refusal drops it.
     @discardableResult
-    private func send(_ text: String, retryOf: String?) async -> Bool {
+    private func send(_ text: String, files: [GuestUploadRef] = [], voice: GuestVoiceRef? = nil, retryOf: String?) async -> Bool {
         notice = nil
         sending = true
         defer { sending = false }
         do {
-            let sent = try await session.send(chat: chat ?? "new", bot: bot.id, text: text, retryOf: retryOf)
+            let sent = try await session.send(chat: chat ?? "new", bot: bot.id, text: text, files: files, voice: voice, retryOf: retryOf)
             if sent.chat != "new" { chat = sent.chat } else { newChatTurn = sent.turn }
             return true
         } catch let error as GuestRequestError {
