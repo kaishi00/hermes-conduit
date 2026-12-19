@@ -168,11 +168,21 @@ enum MarkdownFormatting {
         // blanks, as a closing fence must. `column` is a list item's content
         // column, where its fence's lines must stay.
         func fence(_ line: Line) -> (mark: unichar, count: Int, bare: Bool, depth: Int, indent: Int, column: Int?)? {
-            let (depth, indent, text) = layout(line)
+            let (lineDepth, indent, text) = layout(line)
+            var depth = lineDepth
             var at = text
             var column: Int?
-            // Each list marker in turn, as in `- - ~~~`, moves the content column on.
+            // Each list marker in turn, as in `- - ~~~`, moves the content
+            // column on; a quote after one, as in `- > ~~~`, is a deeper
+            // container, its lines measured inside its marks from column 0.
             while true {
+                if column != nil, at < line.end, source.character(at: at) == quote {
+                    depth += 1
+                    at += 1
+                    if at < line.end && source.character(at: at) == space { at += 1 }
+                    column = 0
+                    continue
+                }
                 var marker = 0
                 while marker < 9 && at + marker < line.end && (48...57).contains(source.character(at: at + marker)) { marker += 1 }
                 let bullet = marker == 0 && at < line.end
