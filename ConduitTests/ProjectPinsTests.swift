@@ -34,6 +34,11 @@ final class ProjectPinsTests: XCTestCase {
         XCTAssertNil(ProjectPinsClient.fields(kind: .note, title: "x", text: "  ", line: ""))
         XCTAssertEqual(ProjectPinsClient.fields(kind: .link, title: "", text: "https://example.com/a", line: " why ")?["line"] as? String, "why")
         XCTAssertNil(ProjectPinsClient.fields(kind: .link, title: "", text: "javascript:alert(1)", line: ""))
+        // Issue 4970: an address at the 2,048-character cap is taken; one past it isn't.
+        let base = "https://example.com/"
+        let atCap = base + String(repeating: "a", count: ProjectPinsClient.maxURL - base.count)
+        XCTAssertEqual(ProjectPinsClient.fields(kind: .link, title: "", text: atCap, line: "")?["url"] as? String, atCap)
+        XCTAssertNil(ProjectPinsClient.fields(kind: .link, title: "", text: atCap + "a", line: ""))
     }
 
     func testOnlyAProjectWithAFolderOfItsOwnHasABoard() {
