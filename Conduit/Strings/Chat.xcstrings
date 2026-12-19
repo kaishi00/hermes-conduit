@@ -62016,6 +62016,94 @@
         }
       }
     },
+    "This card's code stopped, so it shows as it came." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This card's code stopped, so it shows as it came."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Der Code dieser Karte wurde angehalten, daher wird sie so angezeigt, wie sie kam."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "El código de esta tarjeta se detuvo, así que se muestra tal como llegó."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le code de cette carte s’est arrêté, elle s’affiche donc telle qu’elle est arrivée."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kode kartu ini berhenti, jadi kartu ditampilkan seperti saat tiba."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Il codice di questa scheda si è fermato, quindi viene mostrata così com’è arrivata."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このカードのコードが停止したため、届いたままの状態で表示しています。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 카드의 코드가 멈춰서 받은 그대로 표시합니다."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kod tej karty się zatrzymał, więc jest pokazana tak, jak przyszła."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O código deste cartão parou, então ele aparece como chegou."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Код этой карточки остановлен, поэтому она показана такой, какой пришла."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu kartın kodu durdu, bu yüzden geldiği gibi gösteriliyor."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此卡片的代码已停止，因此按收到时的样子显示。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此卡片的程式碼已停止，因此按收到時的樣子顯示。"
+          }
+        }
+      }
+    },
     "This page is too large to show here." : {
       "localizations" : {
         "en" : {

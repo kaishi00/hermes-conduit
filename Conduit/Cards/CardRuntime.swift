@@ -1,0 +1,251 @@
+//
+//  CardRuntime.swift
+//  Conduit
+//
+//  Where an interactive card's code runs (docs/FEATURE_MAP.md: Cards Hermes
+//  shows, stage 1c): one hidden web view, kept in the window so WebKit
+//  doesn't pause it, whose page starts one Web Worker per card from the
+//  notifier's cards/runtime.js (card-runtime.js beside this file, copied byte
+//  for byte; scripts/check-card-schema.py). The page's policy lets a worker
+//  eval the card's code and reach nothing: no network (default-src 'none',
+//  and a content rule list that blocks every load), no storage (a data store
+//  that keeps nothing); the worker inherits it, and the runtime takes away
+//  what's left (fetch, sockets, other workers) before any card loads. Conduit
+//  for desktop runs the same file the same way, in a sandboxed frame
+//  (Eric, 2026-12-19: one execution model on every platform).
+//
+//  A worker that takes too long is stopped (terminate ends even a loop in
+//  native code); a card that runs the web process out of memory takes the
+//  page down, not the app, and every card then starts again from the state
+//  this side kept (CardProgram). Proven on iOS 27.4 before it was built
+//  (the card sandbox spike, 2026-12-19).
+//
+
+import CryptoKit
+import Foundation
+import UIKit
+import WebKit
+
+@MainActor
+final class CardRuntime: NSObject {
+    static let shared = CardRuntime()
+
+    /// What a card's worker said: its answer (as the runtime sent it), that
+    /// it failed and is gone, or that the page went down with every worker.
+    enum Reply {
+        case answer([String: Any])
+        case failed
+        case pageLost
+    }
+
+    private var webView: WKWebView?
+    private var ready = false
+    private var waiting: [CheckedContinuation<Bool, Never>] = []
+    private var listeners: [String: (Reply) -> Void] = [:]
+    private static let handlerName = "conduitCard"
+    /// An answer larger than this is the card misbehaving: it fails.
+    static let maxAnswerBytes = 2 * 1024 * 1024
+
+    static let runtimeSource: String? = Bundle.main.url(forResource: "card-runtime", withExtension: "js")
+        .flatMap { try? String(contentsOf: $0, encoding: .utf8) }
+
+    /// The page's one script: a worker per card from the runtime's source,
+    /// and the messages between this side and it. A message names its card;
+    /// `stop` ends that card's worker. A worker that fails says so, and is gone.
+    static func pageScript(runtime: String) -> String {
+        let source = jsonString(runtime).replacingOccurrences(of: "<", with: "\\u003c")
+        return "(()=>{const SOURCE=\(source);"
+            + "const url=URL.createObjectURL(new Blob([SOURCE],{type:\"text/javascript\"}));const workers=new Map();"
+            + "const tell=(card,data)=>webkit.messageHandlers.\(handlerName).postMessage(JSON.stringify(Object.assign({card},data)));"
+            + "const stop=card=>{const w=workers.get(card);if(w){w.terminate();workers.delete(card)}};"
+            + "window.conduitCard=text=>{const m=JSON.parse(text);if(!m||typeof m.card!==\"string\")return;"
+            + "if(m.op===\"stop\")return stop(m.card);let w=workers.get(m.card);"
+            + "if(!w){w=new Worker(url);w.onmessage=ev=>tell(m.card,{answer:ev.data});"
+            + "w.onerror=ev=>{ev.preventDefault();stop(m.card);tell(m.card,{failed:true})};workers.set(m.card,w)}"
+            + "w.postMessage(m.message)};tell(\"\",{ready:true})})()"
+    }
+
+    /// Only the page's own script runs, and the card code it evals in a
+    /// worker started from a blob. Nothing is fetched, framed, shown or kept.
+    static func pagePolicy(script: String) -> String {
+        let hash = Data(SHA256.hash(data: Data(script.utf8))).base64EncodedString()
+        return [
+            "default-src 'none'",
+            "script-src 'sha256-\(hash)' 'unsafe-eval'",
+            "worker-src blob:",
+            "base-uri 'none'",
+            "form-action 'none'",
+        ].joined(separator: "; ")
+    }
+
+    static func pageHTML(script: String) -> String {
+        "<!doctype html><meta charset=\"utf-8\">"
+            + "<meta http-equiv=\"Content-Security-Policy\" content=\"\(pagePolicy(script: script))\">"
+            + "<title>Card runtime</title><script>\(script)</script>"
+    }
+
+    /// Where the page says it is: an origin of its own that nothing serves.
+    static let pageURL = URL(string: "https://card-runtime.invalid/")!
+
+    /// Every load the page could make, blocked, but the page itself (a
+    /// worker's blob: script is no load from anywhere, so it still starts).
+    private static let blockEverything = """
+    [{"trigger":{"url-filter":"^(https?|wss?|ftp|file|data):"},"action":{"type":"block"}},
+     {"trigger":{"url-filter":"^https://card-runtime\\\\.invalid/$","resource-type":["document"]},
+      "action":{"type":"ignore-previous-rules"}}]
+    """
+
+    private static func jsonString(_ value: Any) -> String {
+        guard let data = try? JSONSerialization.data(withJSONObject: value, options: [.fragmentsAllowed]) else { return "null" }
+        return String(data: data, encoding: .utf8) ?? "null"
+    }
+
+    // MARK: Asking
+
+    /// Hears a card's replies; replaces what heard it before.
+    func listen(_ card: String, _ reply: @escaping (Reply) -> Void) {
+        listeners[card] = reply
+    }
+
+    func forget(_ card: String) {
+        listeners[card] = nil
+        guard ready, let webView else { return }
+        send(["card": card, "op": "stop"], to: webView)
+    }
+
+    /// Sends a card's worker a message, once the page is ready; false when it
+    /// can't start (no window, no runtime).
+    func post(_ card: String, message: [String: Any]) async -> Bool {
+        guard await start(), let webView else { return false }
+        send(["card": card, "message": message], to: webView)
+        return true
+    }
+
+    private func send(_ message: [String: Any], to webView: WKWebView) {
+        webView.callAsyncJavaScript("conduitCard(text)", arguments: ["text": Self.jsonString(message)],
+                                    in: nil, in: .page, completionHandler: nil)
+    }
+
+    // MARK: The page
+
+    private func start() async -> Bool {
+        if ready, webView != nil { return true }
+        if webView == nil {
+            guard makePage() else { return false }
+        }
+        return await withCheckedContinuation { waiting.append($0) }
+    }
+
+    private func makePage() -> Bool {
+        guard let runtime = Self.runtimeSource,
+              let window = UIApplication.shared.connectedScenes
+                  .compactMap({ $0 as? UIWindowScene })
+                  .flatMap(\.windows)
+                  .first(where: \.isKeyWindow) else { return false }
+        let configuration = WKWebViewConfiguration()
+        configuration.websiteDataStore = .nonPersistent()
+        configuration.userContentController.add(CardRuntimeHandler(runtime: self), name: Self.handlerName)
+        let view = WKWebView(frame: CGRect(x: -100, y: 0, width: 1, height: 1), configuration: configuration)
+        view.isUserInteractionEnabled = false
+        view.accessibilityElementsHidden = true
+        view.isOpaque = false
+        view.alpha = 0.01
+        view.navigationDelegate = self
+        webView = view
+        // Kept in the window, off its edge: a web view out of one is paused.
+        window.addSubview(view)
+        let script = Self.pageScript(runtime: runtime)
+        WKContentRuleListStore.default().compileContentRuleList(
+            forIdentifier: "conduit-card-runtime", encodedContentRuleList: Self.blockEverything
+        ) { [weak self, weak view] list, _ in
+            Task { @MainActor in
+                guard let self, let view, self.webView === view else { return }
+                guard let list else { return self.lose() }
+                view.configuration.userContentController.add(list)
+                view.loadHTMLString(Self.pageHTML(script: script), baseURL: Self.pageURL)
+            }
+        }
+        // A page that never says it's ready (it didn't load, or its script
+        // was refused) is lost, so the cards waiting on it stop.
+        Task { @MainActor [weak self, weak view] in
+            try? await Task.sleep(for: .seconds(5))
+            guard let self, let view, self.webView === view, !self.ready else { return }
+            self.lose()
+        }
+        return true
+    }
+
+    fileprivate func received(_ body: Any) {
+        guard let text = body as? String, text.utf8.count <= Self.maxAnswerBytes,
+              let object = (try? JSONSerialization.jsonObject(with: Data(text.utf8))) as? [String: Any],
+              let card = object["card"] as? String else { return }
+        if card.isEmpty, object["ready"] as? Bool == true {
+            ready = true
+            let resumed = waiting
+            waiting = []
+            resumed.forEach { $0.resume(returning: true) }
+            return
+        }
+        guard let listener = listeners[card] else { return }
+        if object["failed"] as? Bool == true {
+            listeners[card] = nil
+            listener(.failed)
+        } else if let answer = object["answer"] as? [String: Any] {
+            listener(.answer(answer))
+        }
+    }
+
+    /// The page is gone (its process ran out of memory, or never loaded):
+    /// every card hears it, and the next ask makes a new page.
+    fileprivate func lose() {
+        webView?.configuration.userContentController.removeScriptMessageHandler(forName: Self.handlerName)
+        webView?.removeFromSuperview()
+        webView = nil
+        ready = false
+        let resumed = waiting
+        waiting = []
+        resumed.forEach { $0.resume(returning: false) }
+        let heard = listeners
+        listeners = [:]
+        heard.values.forEach { $0(.pageLost) }
+    }
+}
+
+extension CardRuntime: WKNavigationDelegate {
+    func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+        guard webView === self.webView else { return }
+        lose()
+    }
+
+    func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
+        guard webView === self.webView, !ready else { return }
+        lose()
+    }
+
+    func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
+        guard webView === self.webView, !ready else { return }
+        lose()
+    }
+
+    /// The page is the string it was given: it goes nowhere.
+    func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction,
+                 decisionHandler: @escaping @MainActor @Sendable (WKNavigationActionPolicy) -> Void) {
+        let isMainFrame = navigationAction.targetFrame?.isMainFrame ?? true
+        let url = navigationAction.request.url
+        decisionHandler(isMainFrame && (url == Self.pageURL || url?.scheme == "about") ? .allow : .cancel)
+    }
+}
+
+/// Holds the runtime weakly: a content controller keeps its handlers.
+private final class CardRuntimeHandler: NSObject, WKScriptMessageHandler {
+    weak var runtime: CardRuntime?
+
+    init(runtime: CardRuntime) {
+        self.runtime = runtime
+    }
+
+    func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
+        let body = message.body
+        MainActor.assumeIsolated { runtime?.received(body) }
+    }
+}

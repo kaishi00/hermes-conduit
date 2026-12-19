@@ -354,6 +354,10 @@ struct RichCardActionContext {
     /// The profile whose store owns this chat's host state (for a Bot Chat,
     /// the bot's own profile rather than the workspace profile encoded in `chat`).
     var storeProfile: String? = nil
+    /// Where an interactive card keeps its state (CardProgram): the chat's
+    /// host, while its plugin has /boards/card-state; nil otherwise, and the
+    /// card's code starts from the card's own values each time.
+    var cardState: RichCardStateAccess? = nil
 
     static let capability = "card-taps"
     /// The plugin forgets a tap whose message didn't go (DELETE

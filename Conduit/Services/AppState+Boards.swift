@@ -116,6 +116,26 @@ extension AppState {
                                             tap: tap)
         context.sameChat = { [weak self] old, new in self?.richCardChatsAreSame(old, new) ?? (old == new) }
         context.storeProfile = profile
+        if notifierPlugin.reports(RichCardStateAccess.capability) {
+            let readPath = RichCardStateAccess.readPath(profile: profile, sessionIDs: sessionIDs)
+            let savePath = RichCardStateAccess.savePath(profile: profile)
+            context.cardState = RichCardStateAccess(
+                read: { [weak self] in
+                    // The chat's own dashboard's, as for a tap; the card starts
+                    // from its own values when it can't be read.
+                    guard let bridge = try? self?.richChecklistBridge(for: dashboardID) else { return nil }
+                    let answer: [String: Any]? = try? await bridge.requestJSON(path: readPath, timeoutMilliseconds: 5000)
+                    return answer?["states"] as? [String: Any]
+                },
+                save: { [weak self] body in
+                    guard let bridge = try? self?.richChecklistBridge(for: dashboardID) else { return }
+                    var body = body
+                    body["sessions"] = Array(sessionIDs.prefix(4))
+                    Task { @MainActor in
+                        let _: [String: Any]? = try? await bridge.requestJSON(path: savePath, method: "POST", body: body)
+                    }
+                })
+        }
         return context
     }
 
