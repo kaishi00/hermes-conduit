@@ -16,8 +16,8 @@ settings:
     ENABLE_BITCODE: NO
     DEVELOPMENT_TEAM: U2TH557QA8
     CODE_SIGN_STYLE: Manual
-    MARKETING_VERSION: "2.7.0"
-    CURRENT_PROJECT_VERSION: "306"
+    MARKETING_VERSION: "2.7.1"
+    CURRENT_PROJECT_VERSION: "307"
     # The push relay used when Settings is blank (Info.plist
     # ConduitDefaultRelayURL). Empty means https://push.milim.dev; a build
     # signed for its own relay sets an https URL, e.g.
