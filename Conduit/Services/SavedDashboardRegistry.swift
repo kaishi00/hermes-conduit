@@ -782,7 +782,17 @@ enum SavedDashboardMigrator {
         }
         var copiedCloudflare = true
         if let cloudflare = legacy.cloudflare, plan.writesCloudflare {
-            copiedCloudflare = KeychainHelper.saveCloudflareKeychainRecord(cloudflare, dashboardID: plan.dashboardID)
+            // Bound to the dashboard's own spelling of its address when the
+            // token is for the same listener (":443", host case), so the
+            // scoped read's exact origin check finds it, as
+            // adoptLeftoverCloudflare does (#4978). A token for another
+            // address keeps its origin and stays unread, as before.
+            let record = SavedDashboardAddress.isSameListener(cloudflare.origin, plan.normalizedURL)
+                ? CloudflareAccessKeychainRecord(
+                    clientID: cloudflare.clientID, clientSecret: cloudflare.clientSecret, origin: plan.normalizedURL
+                )
+                : cloudflare
+            copiedCloudflare = KeychainHelper.saveCloudflareKeychainRecord(record, dashboardID: plan.dashboardID)
         }
         if plan.relabelsServerIdentity {
             defaults.set(plan.dashboardID.uuidString, forKey: AppState.chatResumeServerIdentityKey)
