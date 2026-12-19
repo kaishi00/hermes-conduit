@@ -15151,4 +15151,4 @@ An owner shares one or more bots with people who have no Hermes (a spouse, kids,
 - Stage 2 app and desktop (owner's Guests screen with the commands switch, the guest app): not built; plugin side merged (notifier#1751, notifier#1759).
 - Stages 3-7 (everything a chat has, calls, reminders, the guest's phone, Watch and CarPlay): not built.
 
-**Checked:** 2026-12-19, #PR (Code names the README's Guests section; #4977 added the stage 2 paths and the commands switch)
+**Checked:** 2026-12-19, #4995 (Code names the README's Guests section; #4977 added the stage 2 paths and the commands switch)
