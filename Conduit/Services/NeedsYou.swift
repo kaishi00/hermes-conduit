@@ -174,7 +174,7 @@ struct NeedsYouItem: Identifiable, Equatable {
     /// open or names no chat to open.
     init?(question row: [String: Any], profile: String) {
         guard let asked = BotWorkCoordination.Item(row: row), asked.kind == .proposal,
-              asked.canAnswer || (asked.answersInWords && asked.status == "open") else { return nil }
+              asked.canAnswer || asked.canAnswerInOwnWords || (asked.answersInWords && asked.status == "open") else { return nil }
         let ids = (row["session_ids"] as? [String] ?? [])
             .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
             .filter { !$0.isEmpty }

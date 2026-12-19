@@ -379,7 +379,8 @@ struct BotWorkCoordination: Equatable {
         /// The chat that asked when it isn't the Bot Chat (plugin 0.189.0+).
         let chat: String
         /// A clarify question with no choices kept after it ran out: the
-        /// user answers it in its chat, in their own words.
+        /// user answers it in their own words, on its card when the plugin
+        /// lists "words" (canAnswerInOwnWords, 0.305.0+), else in its chat.
         let answersInWords: Bool
 
         init?(row: [String: Any]) {

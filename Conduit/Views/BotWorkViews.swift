@@ -1035,6 +1035,7 @@ struct BotQuestionOwnWordsField: View {
                     .lineLimit(1...6)
                     .padding(.vertical, 6)
                     .focused($focused)
+                    .disabled(disabled)
                 Button {
                     let words = trimmed
                     guard !words.isEmpty else { return }
