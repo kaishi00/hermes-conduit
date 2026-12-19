@@ -65,7 +65,13 @@ enum MarkdownFormatting {
             // Only a phrase with no other marks in it: one that holds another
             // (an italic inside the bold) or ends inside the selection is
             // wrapped as before, since splitting it would cross those marks.
-            for inside in open..<index where source.character(at: inside) == star { return nil }
+            // An escaped star is no mark.
+            var inside = open
+            while inside < index {
+                if source.character(at: inside) == backslash { inside += 2; continue }
+                if source.character(at: inside) == star { return nil }
+                inside += 1
+            }
             return (open, index)
         }
         return nil

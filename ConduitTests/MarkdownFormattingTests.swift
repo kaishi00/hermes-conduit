@@ -69,6 +69,7 @@ final class MarkdownFormattingTests: XCTestCase {
         XCTAssertEqual(at("**one two** plain **three four**", "two** plain **three", .bold),
                        "**one **two** plain **three** four**")
         XCTAssertEqual(at(#"\*hello world\*"#, "world", .italic), #"\*hello *world*\*"#)
+        XCTAssertEqual(at(#"**ab\*c**"#, "ab", .bold), #"ab**\*c**"#)
         // UTF-16 offsets, as the text view counts.
         XCTAssertEqual(at("**🙂 hi there**", "there", .bold), "**🙂 hi** there")
     }
