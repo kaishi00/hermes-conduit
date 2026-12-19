@@ -156,8 +156,6 @@ struct LivePagesWidgetLink: Identifiable, Equatable {
     static let list = LivePagesWidgetLink(id: "all")
     private static let prefix = "conduit://widget/live-pages/"
 
-    private static let listURL = URL(string: "conduit://widget/live-pages/all")!
-
     private init(id: String) { self.id = id }
 
     private static func isPageID(_ id: String) -> Bool {
@@ -176,7 +174,8 @@ struct LivePagesWidgetLink: Identifiable, Equatable {
         id = key
     }
 
-    var url: URL { URL(string: Self.prefix + id) ?? Self.listURL }
+    /// Never nil for the ids a link can hold; optional rather than unwrapped.
+    var url: URL? { URL(string: Self.prefix + id) }
 }
 
 /// A medium or large List widget keeps its browse destination even when

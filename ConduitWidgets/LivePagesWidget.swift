@@ -156,10 +156,15 @@ private struct LivePagesView: View {
                     row(page, featured: true)
                 } else {
                     ForEach(entry.pages.prefix(limit)) { page in
-                        Link(destination: LivePagesWidgetLink(page: page).url) {
+                        if let url = LivePagesWidgetLink(page: page).url {
+                            Link(destination: url) {
+                                row(page, featured: false)
+                                    .frame(maxHeight: .infinity)
+                                    .contentShape(Rectangle())
+                            }
+                        } else {
                             row(page, featured: false)
                                 .frame(maxHeight: .infinity)
-                                .contentShape(Rectangle())
                         }
                     }
                 }

@@ -660,6 +660,11 @@ final class AppState: ObservableObject {
     @Published var livePagesWidgetLink: LivePagesWidgetLink?
     var livePagesWidgetInstalled = false
     var livePagesReads = LivePagesWidgetReads()
+    /// The Live Pages widget's file, whether it's installed and the stores'
+    /// reads, for tests (AppState+LivePagesWidget).
+    var livePagesWidgetURLOverride: URL?
+    var livePagesWidgetInstalledOverride: Bool?
+    var pagesClientOverride: ((PageSource) -> PagesClient)?
     /// The Pulse widget's file and reload, for tests (AppState+PulseWidget).
     var pulseWidgetStoreOverride: PulseWidgetStore?
     var pulseWidgetReloadOverride: (() -> Void)?
