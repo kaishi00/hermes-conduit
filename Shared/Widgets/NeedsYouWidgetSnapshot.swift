@@ -23,11 +23,21 @@ struct NeedsYouWidgetSnapshot: Codable, Equatable {
 
     /// Each category is capped independently. A total above 99 can still
     /// be exact when none of its component counts reached the cap.
+    func isCapped(_ category: Int? = nil) -> Bool {
+        category.map { $0 >= Self.limit }
+            ?? (approvals >= Self.limit || questions >= Self.limit || workstreams >= Self.limit)
+    }
+
+    /// The number shown: "+" only where a count reached the cap, as
+    /// VoiceOver says "At least" (issue 4976).
+    func countText(_ category: Int? = nil, locale: Locale) -> String {
+        let number = (category ?? total).formatted(.number.locale(locale))
+        return isCapped(category) ? number + "+" : number
+    }
+
     func accessibilityCount(_ category: Int? = nil, language: String, locale: Locale) -> String {
         let number = (category ?? total).formatted(.number.locale(locale))
-        let capped = category.map { $0 >= Self.limit }
-            ?? (approvals >= Self.limit || questions >= Self.limit || workstreams >= Self.limit)
-        guard capped else { return number }
+        guard isCapped(category) else { return number }
         let format = WidgetLocalization.string("At least %@", language: language)
         return String(format: format, locale: locale, number)
     }

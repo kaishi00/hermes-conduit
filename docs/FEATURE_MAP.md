@@ -3364,10 +3364,10 @@ Live Activity (its approval phase shows it)
 **Code**
 - Widget: `ConduitWidgets/NeedsYouWidget.swift` (NeedsYouWidgetConfiguration, NeedsYouWidgetProvider, NeedsYouWidgetView), in the bundle in `ConduitWidgets/LauncherWidgets.swift`
 - Snapshot: `Shared/Widgets/NeedsYouWidgetSnapshot.swift` (NeedsYouWidgetSnapshot, NeedsYouWidgetStore, openURL), kind in `Shared/Widgets/WidgetSnapshot.swift`
-- The app: `Conduit/Services/AppState+NeedsYouWidget.swift` (publishNeedsYouWidget, clearNeedsYouWidget), `Conduit/Services/AppState+NeedsYou.swift` (readNeedsYou stages a finished pass; refreshNeedsYou's publishPendingNeedsYouWidgetPass publishes it once the other combined dashboards' reads end, unless a failed read left waits listed), `Conduit/Services/AppState.swift` and `Conduit/Services/AppState+Connection.swift` (a dashboard switch, sign-in screen or sign-out clears it), `Conduit/Services/AppState+Widgets.swift` (language reload)
+- The app: `Conduit/Services/AppState+NeedsYouWidget.swift` (publishNeedsYouWidget, clearNeedsYouWidget), `Conduit/Services/AppState+NeedsYou.swift` (readNeedsYou drops a pass an earlier one staged when it starts and stages its own if it reads every profile; refreshNeedsYou's publishPendingNeedsYouWidgetPass publishes it once the other combined dashboards' reads end, unless a failed read left waits listed), `Conduit/Services/AppState.swift` and `Conduit/Services/AppState+Connection.swift` (a dashboard switch, sign-in screen or sign-out clears it), `Conduit/Services/AppState+Widgets.swift` (language reload)
 - Opening: `Conduit/Services/AppState+WidgetLaunch.swift` (routeWidgetLaunchURL), `Conduit/Views/RootView.swift` (NeedsYouWidgetSheet, behind the Face ID shield)
 - Docs: `docs/WIDGETS.md`, `README.md` (the widgets line)
-- Tests: `ConduitTests/NeedsYouWidgetTests.swift`, `ConduitTests/WidgetSnapshotAppStateTests.swift`
+- Tests: `ConduitTests/NeedsYouWidgetTests.swift`, `ConduitTests/WidgetSnapshotAppStateTests.swift`, `ConduitTests/CrossProfilePresentationCacheTests.swift`
 
 **Rulings**
 - A tap only opens the list: it never approves or answers, and a link with
@@ -3378,7 +3378,7 @@ Live Activity (its approval phase shows it)
   differ. It holds counts and a time only, no chat names, text or
   credentials, and is redacted on a locked screen. Counts show by default
   (the app icon badge already puts a number on the Home Screen); Edit
-  Widget's Show waiting counts turns them off.
+  Widget's Show waiting counts turns them off. The number shown takes a "+" only where a count reached 99, as VoiceOver says "At least" (2026-12-19, #4980, issue 4976).
 - The count is the last foreground pass that read every profile, published once the other combined dashboards' reads beside it end, gone within 15 minutes of it (an unchanged count is written again only after 5 minutes, and a failed read that leaves waits listed, here or on another combined dashboard, doesn't renew it), and cleared
   on a dashboard switch, the sign-in screen or sign-out, so a stale or other
   dashboard's number never shows.
@@ -3389,7 +3389,7 @@ Live Activity (its approval phase shows it)
 - A dashboard whose plugin doesn't serve Needs you shows no count, even when
   another combined dashboard's waits are listed.
 
-**Checked:** 2026-12-19, #4961 (issue 4939, tests only: a kept dashboard's failed waits read with waits listed holds the failure, a pass left early keeps it and a clean one lets it go, testAFarWaitsReadThatFailsHoldsTheWidgetsFailureUntilAPassRunsClean; testFarWaitsPassThatRunsToEndReplacesAFailureHeld renamed; desktop: not needed, no widget there); 2026-12-18, #4936 (a far waits pass that runs to its end replaces any failure held, so an earlier pass's doesn't drop a later good one, and one left early keeps it; ruling names the failed reads that keep the stamp); **Checked:** 2026-12-18, #4932 (a refresh that joined passes already out leaves the publish to the one that owns them; a failed far read renews nothing; badge wording); 2026-12-18, #4918 (carries #4876: counts every profile's waits and the combined dashboards', as the list and badge do; counts on by default).
+**Checked:** 2026-12-19, #4980 (Yelan audits 4975 and 4976: a pass drops one an earlier pass staged, so a later failed pass doesn't publish the mixed list on the earlier one's word; the total shows "+" only where a count reached the cap, tested; desktop: not needed, no widget there); 2026-12-19, #4961 (issue 4939, tests only: a kept dashboard's failed waits read with waits listed holds the failure, a pass left early keeps it and a clean one lets it go, testAFarWaitsReadThatFailsHoldsTheWidgetsFailureUntilAPassRunsClean; testFarWaitsPassThatRunsToEndReplacesAFailureHeld renamed; desktop: not needed, no widget there); 2026-12-18, #4936 (a far waits pass that runs to its end replaces any failure held, so an earlier pass's doesn't drop a later good one, and one left early keeps it; ruling names the failed reads that keep the stamp); 2026-12-18, #4932 (a refresh that joined passes already out leaves the publish to the one that owns them; a failed far read renews nothing; badge wording); 2026-12-18, #4918 (carries #4876: counts every profile's waits and the combined dashboards', as the list and badge do; counts on by default).
 
 ## Launcher widgets
 
