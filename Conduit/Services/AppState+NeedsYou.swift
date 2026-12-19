@@ -259,6 +259,11 @@ extension AppState {
     }
 
     private func readNeedsYou() async {
+        // A pass an earlier one staged goes now, before anything is checked:
+        // the widget counts the list when it publishes, so only this pass's
+        // own clean end may stage again, and a read that can't go out (no
+        // connection, no list on this dashboard yet) stages nothing (issue 4975).
+        needsYouWidgetPendingPass = nil
         guard servesNeedsYou else {
             // Not before the plugin's status is known: a count still in its
             // 15 minutes stays until a dashboard without the list says so.
@@ -277,10 +282,6 @@ extension AppState {
         let widgetGeneration = needsYouWidgetGeneration
         // A failed read keeps that profile's old waits listed: the widget
         // takes only a pass that read them all, so old counts still expire.
-        // A pass an earlier one staged goes now: the widget counts the list
-        // when it publishes, and this pass changes the list, so only its
-        // own clean end may stage again (issue 4975).
-        needsYouWidgetPendingPass = nil
         var readEveryProfile = true
         for profile in profiles {
             // Off screen: keep what shows and stop before the next profile.
