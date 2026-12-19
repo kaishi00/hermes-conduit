@@ -278,7 +278,7 @@ struct BotWorkItem: Identifiable, Equatable {
 /// yes or no, or one of its choices (plugin 0.189.0+), or Dismiss, which
 /// takes it off their list with no answer (plugin 0.195.0+, issue 3105),
 /// or the user's own words past its choices or its yes or no (plugin
-/// 0.305.0+ lists "words" among its actions, issue 4965).
+/// 0.306.0+ lists "words" among its actions, issue 4965).
 enum BotQuestionAnswer: Equatable {
     case approve, decline, dismiss
     case choice(String)
@@ -368,7 +368,7 @@ struct BotWorkCoordination: Equatable {
         private(set) var canDismiss: Bool
         /// An open question the user can answer in their own words on its
         /// card, past its choices or its yes or no, like the "Other" of
-        /// Hermes' clarify (plugin 0.305.0+ lists "words", issue 4965).
+        /// Hermes' clarify (plugin 0.306.0+ lists "words", issue 4965).
         private(set) var canAnswerInOwnWords: Bool
         /// A question's options, the one the bot recommends, and whether it
         /// goes ahead with that until the user answers (plugin 0.189.0+).
@@ -380,7 +380,7 @@ struct BotWorkCoordination: Equatable {
         let chat: String
         /// A clarify question with no choices kept after it ran out: the
         /// user answers it in their own words, on its card when the plugin
-        /// lists "words" (canAnswerInOwnWords, 0.305.0+), else in its chat.
+        /// lists "words" (canAnswerInOwnWords, 0.306.0+), else in its chat.
         let answersInWords: Bool
 
         init?(row: [String: Any]) {

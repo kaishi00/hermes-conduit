@@ -1011,7 +1011,7 @@ struct BotQuestionDismissButton: View {
 }
 
 /// The user's own answer on a question's card, past its choices or its yes
-/// or no, like the "Other" of Hermes' clarify (plugin 0.305.0+, issue
+/// or no, like the "Other" of Hermes' clarify (plugin 0.306.0+, issue
 /// 4965): Other… opens a field, and what they write is sent as their
 /// answer; the bot is told they picked none of what it offered. A question
 /// with nothing to tap (a kept clarify with no choices) shows the field at

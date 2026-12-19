@@ -181,7 +181,7 @@ extension ChatOnScreenTests {
     }
 
     /// Issue 4965: an open question whose only answer is the user's own
-    /// words (plugin 0.305.0+ lists `words`, with no `answer` to tap) is a
+    /// words (plugin 0.306.0+ lists `words`, with no `answer` to tap) is a
     /// row as the Work panel lists it; answered, or naming no chat, it isn't.
     func testAQuestionAnsweredOnlyInWordsIsARow() throws {
         let questions: [[String: Any]] = [

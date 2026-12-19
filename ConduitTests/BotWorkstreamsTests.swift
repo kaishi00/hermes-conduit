@@ -1206,7 +1206,7 @@ extension BotModeTests {
         ]]
         let snapshot = try XCTUnwrap(BotWorkSnapshot(response: response, profile: "furina"))
         let items = try XCTUnwrap(snapshot.coordination?.items)
-        XCTAssertEqual(items.map(\.canAnswerInOwnWords), [true, false, true])  // a plugin before 0.305.0 lists no words
+        XCTAssertEqual(items.map(\.canAnswerInOwnWords), [true, false, true])  // a plugin before 0.306.0 lists no words
         XCTAssertEqual(BotQuestionAnswer.words("Health refund, other payee").action, "words")
         XCTAssertEqual(BotQuestionAnswer.words("Health refund, other payee").body as? [String: String],
                        ["text": "Health refund, other payee"])
