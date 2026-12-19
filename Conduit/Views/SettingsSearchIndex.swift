@@ -89,6 +89,8 @@ extension SettingsSearch {
         Card(page: .people, title: .key("You in rooms", .rooms), within: [], rows: []),
         Card(page: .people, title: .key("What they can ask", .rooms), within: [], rows: [.key("Free on a date", .rooms), .key("Questions", .rooms), .key("Answered by", .rooms)]),
         Card(page: .people, title: .key("Your other Hermes", .rooms), within: [], rows: []),
+        Card(page: .people, title: .key("Guests", .rooms), within: [], rows: []),
+        Card(page: .people, title: .key("Shared with you", .rooms), within: [], rows: []),
         Card(page: .pulse, title: .key("Pulse"), within: [], rows: []),
         Card(page: .pulse, title: .key("Set up Pulse", .pulse), within: [], rows: []),
         Card(page: .pulse, title: .key("When Pulse speaks up", .pulse), within: [], rows: [.key("How often", .pulse), .key("Look through your chats"), .key("Hide private reminders on the Lock Screen")]),

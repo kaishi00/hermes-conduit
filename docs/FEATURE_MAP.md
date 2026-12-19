@@ -15155,12 +15155,12 @@ An owner shares one or more bots with people who have no Hermes (a spouse, kids,
 
 **Siblings:** the notifier's guest lane (notifier#1702, stage 1, dormant) · the rooms mailbox (a guest allowance, after stage 1's probe) · the push relay (guest-scoped registrations, stage 3) · the owner's Share with a guest and Settings > Multiplayer > Guests (stage 2) · the guest app: first screen's Join as guest, home, chat, settings, revoked (stage 2) · Reminders screen, Siri and the Share sheet (stage 5) · the guest's opt-in calendar, reminders and location (stage 6) · Watch and CarPlay for guests (stage 7) · README.md and Settings captions (stage 2)
 
-**Desktop app:** gap: owner and guest sides come with stage 2; desktop works alone as either, and Siri, the Share sheet and phone data are phone-only.
+**Desktop app:** gap: owner and guest sides come with stage 2 (desktop#2144); desktop works alone as either (guest join by pasted invite or link, no webcam scan; refused where safeStorage isn't available), and Siri, the Share sheet and phone data are phone-only.
 
 **Code**
 - Plugin (stage 1): notifier `notifier/guest_protocol.py`, `notifier/guest_lane.py` (GuestLane, GuestPeer), `notifier/guest_stream.py` (StreamPump), `notifier/guest_turns.py` (run_turn over `/api/sessions/{id}/chat/stream`), `notifier/guest_probe.py` (`hermes conduit-push guests probe`, hidden)
 - Plugin (stage 2, notifier#1751): notifier `notifier/guest_records.py` (guests, invites, devices, the `commands` switch), `notifier/guest_ledger.py`, `notifier/guest_chats.py`, `notifier/guest_loop.py`, `notifier/guest_handlers.py`, `notifier/guest_rules.py` (tool rules: Conduit tools, learning, commands and the Hermes folder), `notifier/dashboard/api/guests.py` (`/guests` routes), `hermes conduit-push guests` (`notifier/cli.py`); what owners read about the commands switch: `notifier/README.md` (Guests)
-- App: none yet
+- App (stage 2, #5002): `Conduit/Services/Guests/` (GuestJSON, RoomEnvelope: v1 envelopes, X25519 + HKDF-SHA256 + ChaCha20-Poly1305, Ed25519 header signature; GuestMailbox; GuestAccessStore: Keychain, one key set and inbox per owner; GuestJoin; GuestSession: requests, sync, Recover/Retry, Stop; GuestTranscript; GuestApp: the guest root and revoked notice), `Conduit/Views/Guests/` (GuestJoinView, GuestRootView, GuestHomeView, GuestChatModel + GuestChatView, GuestSettingsView; owner side: ShareWithGuestSheet, OwnerGuestsModel + OwnerGuestsSection), `Conduit/Services/GuestsClient.swift` (`/guests` routes, coded refusals, private guests' sessions left out of Chats), entry points in `Conduit/Views/RootView.swift`, `Conduit/Views/Login/LoginScreens.swift` (GuestJoinEntry), `Conduit/Views/Login/DashboardCodeScanner.swift` (`.guestInvite`), `Conduit/Views/BotRosterView.swift` (Share with a guest), `Conduit/Views/PeopleSettingsViews.swift` (Guests, Shared with you); tests `ConduitTests/GuestAccessTests+Mailbox.swift`, `ConduitTests/GuestAccessTests+Owner.swift`, `ConduitTests/GuestAccessTests+Session.swift`, `ConduitTests/GuestAccessTests+Transcript.swift`, `ConduitTests/GuestAccessTests+Views.swift`, `ConduitTests/GuestAccessTests.swift` with `ConduitTests/Fixtures/guest_vectors.json` (copied from notifier `notifier/tests/fixtures/guest_vectors.json`)
 
 **Rulings**
 - Guests are trusted people; the bot and its permissions are the sandbox. Each guest is Shared (one common bot: everyone sees and posts in all its chats, the owner's included) or Private (their own chats, which the owner doesn't see in Conduit), chosen per guest and fixed per chat when it starts (Eric, 2026-12-17/18).
@@ -15169,9 +15169,16 @@ An owner shares one or more bots with people who have no Hermes (a spouse, kids,
 - Approvals follow the bot's approval mode and go to whoever sent the turn's message; voice keys are shared via short-lived call passes where the provider has them (Eric, 2026-12-17).
 - The lane trusts only an admitted guest's `guest.send` whose header link, mailbox sender, from inbox and signature all match that guest (notifier#1702).
 - Each guest has Can run commands and schedule jobs, off by default: with it off, the guest's turns can't run the terminal, code, scheduled jobs or desktop control, and file tools keep out of the Hermes folder; the bot is told why. A turn that can't be told apart gets the same blocks. Guests are a family/friends hosted ChatGPT, so it's a switch, not a ban (Eric, 2026-12-19, notifier#1759).
+- A Conduit with no dashboard and a guest invite is the guest app (its own root: no dashboard screens); a Conduit with a dashboard shows guest access under Settings > Multiplayer > Shared with you. Have your own Hermes? leads to the usual sign-in (#5002).
+- Share with a guest is in a bot's menu (Bots) and in Settings > Multiplayer > Guests; an invite is good for one join within 24 hours, and Invite another device adds a device to the same guest (#5002).
+- Guest copy says they/their: an invite carries no guest name, so the join card names the owner and the bots only (#5002).
+- Revoked shows as an alert naming who stopped sharing; the guest's record and keys go at once, and a stopped session never writes them back (#5002).
+- Times: a request waits 15 s, a turn silent for 20 s is synced, "taking a moment" after 4 s, a join waits 60 s, Shared chats refresh every 30 s (#5002).
+- Stage 2 is text-only for guests: no +, mic, Notifications, Voice or Reminders rows yet (#5002).
 
 **Open gaps**
-- Stage 2 app and desktop (owner's Guests screen with the commands switch, the guest app): not built; plugin side merged (notifier#1751, notifier#1759).
+- Owner's chat list doesn't label a Shared guest's chats with who started them yet (the chat opens with each turn's author).
+- Bot faces on the join card and guest home are starter faces: the plugin sends no avatars yet.
 - Stages 3-7 (everything a chat has, calls, reminders, the guest's phone, Watch and CarPlay): not built.
 
-**Checked:** 2026-12-19, #4995 (Code names the README's Guests section; #4977 added the stage 2 paths and the commands switch)
+**Checked:** 2026-12-19, #5002 (stage 2 app: guest app, Share with a guest, Guests with the commands switch)
