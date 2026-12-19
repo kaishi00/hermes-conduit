@@ -219,16 +219,64 @@ final class HeldMenuUIButton: UIButton {
     /// now (a filter picked can untick All), once the pick's own writes
     /// land, so the next run loop pass. Only the menu the pick was in is
     /// redrawn: redrawing the one behind an open submenu scrolls it to the
-    /// top.
+    /// top. The redrawn one is held where it was (pinningRows).
     private func refreshOpenMenu(pickedID: String, isOn: Bool) {
         DispatchQueue.main.async { [weak self] in
             guard let self, self.isMenuOpen else { return }
             var states = HeldMenu.states(in: self.items { [weak self] id, on in self?.refreshOpenMenu(pickedID: id, isOn: on) })
             states[pickedID] = isOn ? .on : .off
-            self.contextMenuInteraction?.updateVisibleMenu { menu in
-                HeldMenu.holds(pickedID, in: menu) ? HeldMenu.restated(menu, states) : menu
+            self.pinningRows {
+                self.contextMenuInteraction?.updateVisibleMenu { menu in
+                    HeldMenu.holds(pickedID, in: menu) ? HeldMenu.restated(menu, states) : menu
+                }
             }
         }
+    }
+
+    /// UIKit draws a changed menu in a new list, from the top, then scrolls
+    /// the picked row to the middle. This puts the new list back where the
+    /// old one was: a row the old one showed sits where it sat. Only lists
+    /// that `update` brought are moved, and only one matching an old list's
+    /// shape; a later iOS that draws menus another way finds none and the
+    /// menu centres the pick again.
+    private func pinningRows(_ update: () -> Void) {
+        let before = Self.openLists(in: window).map { list in
+            (list: list, shape: Self.shape(list), rows: list.indexPathsForVisibleItems.sorted().compactMap { path in
+                Self.rowY(list, path).map { (path, $0) }
+            })
+        }
+        update()
+        for fresh in Self.openLists(in: window) where !before.contains(where: { $0.list === fresh }) {
+            let freshShape = Self.shape(fresh)
+            guard let old = before.last(where: { $0.shape == freshShape }), !old.rows.isEmpty else { continue }
+            let (path, y) = old.rows[old.rows.count / 2]
+            UIView.performWithoutAnimation {
+                // Rows above are estimated until drawn, so it can take a few passes.
+                for _ in 0..<5 {
+                    fresh.layoutIfNeeded()
+                    guard let now = Self.rowY(fresh, path), abs(now - y) >= 0.5 else { break }
+                    fresh.contentOffset.y += now - y
+                }
+            }
+        }
+    }
+
+    private static func openLists(in window: UIWindow?) -> [UICollectionView] {
+        var lists: [UICollectionView] = []
+        func walk(_ view: UIView) {
+            if let list = view as? UICollectionView { lists.append(list) }
+            view.subviews.forEach(walk)
+        }
+        window?.windowScene?.windows.forEach(walk)
+        return lists
+    }
+
+    private static func shape(_ list: UICollectionView) -> [Int] {
+        (0..<list.numberOfSections).map { list.numberOfItems(inSection: $0) }
+    }
+
+    private static func rowY(_ list: UICollectionView, _ path: IndexPath) -> CGFloat? {
+        list.layoutAttributesForItem(at: path).map { $0.frame.minY - list.contentOffset.y }
     }
 
     override func contextMenuInteraction(
