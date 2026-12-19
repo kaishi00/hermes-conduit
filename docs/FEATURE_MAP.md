@@ -6693,7 +6693,7 @@ same wordings read) · the phone's notice while an ask waits on the computer
 (an Input needed push for the chat, "Waiting for your Allow on Agriass-Air:
 Run a command: ls", and the chat's step waiting on the user until the
 computer answers; the plugin's `device_asks`, which hears every app's ask,
-Hermes Desktop's too) · Control from Hermes (its downloaded cua-driver is what
+Hermes Desktop's too) · the notifier's README (its section on these asks) · Control from Hermes (its downloaded cua-driver is what
 Hermes' `computer_use` drives here, over `device.exec`; its bar shows who while
 a bot does, and its Stop ends that and the permission of every bot on the screen lately) · the
 desktop's README · the plugin's `conduit_user_computer` turn line and
