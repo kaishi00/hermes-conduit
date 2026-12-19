@@ -15155,7 +15155,7 @@ An owner shares one or more bots with people who have no Hermes (a spouse, kids,
 
 **Siblings:** the notifier's guest lane (notifier#1702, stage 1, dormant) · the rooms mailbox (a guest allowance, after stage 1's probe) · the push relay (guest-scoped registrations, stage 3) · the owner's Share with a guest and Settings > Multiplayer > Guests (stage 2) · the guest app: first screen's Join as guest, home, chat, settings, revoked (stage 2) · Reminders screen, Siri and the Share sheet (stage 5) · the guest's opt-in calendar, reminders and location (stage 6) · Watch and CarPlay for guests (stage 7) · README.md and Settings captions (stage 2)
 
-**Desktop app:** gap: owner and guest sides come with stage 2 (desktop#2144); desktop works alone as either (guest join by pasted invite or link, no webcam scan; refused where safeStorage isn't available), and Siri, the Share sheet and phone data are phone-only.
+**Desktop app:** has it: owner and guest sides (desktop#2144); desktop works alone as either (guest join by pasted invite or link, no webcam scan; refused where safeStorage isn't available), and Siri, the Share sheet and phone data are phone-only.
 
 **Code**
 - Plugin (stage 1): notifier `notifier/guest_protocol.py`, `notifier/guest_lane.py` (GuestLane, GuestPeer), `notifier/guest_stream.py` (StreamPump), `notifier/guest_turns.py` (run_turn over `/api/sessions/{id}/chat/stream`), `notifier/guest_probe.py` (`hermes conduit-push guests probe`, hidden)
@@ -15173,6 +15173,7 @@ An owner shares one or more bots with people who have no Hermes (a spouse, kids,
 - Share with a guest is in a bot's menu (Bots) and in Settings > Multiplayer > Guests; an invite is good for one join within 24 hours, and Invite another device adds a device to the same guest (#5002).
 - Guest copy says they/their: an invite carries no guest name, so the join card names the owner and the bots only (#5002).
 - Revoked shows as an alert naming who stopped sharing; the guest's record and keys go at once, and a stopped session never writes them back (#5002).
+- A guest's turns are kept by the session (iPhone) or the main process (desktop) from the moment they're sent until the page holds them, so a chat opened again, a second window or a relaunch draws the message, the reply, Stop and its approval; a refused message goes back in the box (#5002, desktop#2144).
 - Times: a request waits 15 s, a turn silent for 20 s is synced, "taking a moment" after 4 s, a join waits 60 s, Shared chats refresh every 30 s (#5002).
 - Stage 2 is text-only for guests: no +, mic, Notifications, Voice or Reminders rows yet (#5002).
 
