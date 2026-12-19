@@ -77,13 +77,17 @@ final class GuestChatModel: ObservableObject {
 
     /// This device's turns in this chat, oldest first, from the session, so a chat opened again, or
     /// after a relaunch, still shows a reply that's running. A finished one the page now holds is
-    /// drawn from the page (once per copy of its words).
+    /// drawn from the page (once per copy of its words), and one sent before the page's newest message is left to it.
     var turns: [Turn] {
         let retried = Set(session.sentTurns.values.compactMap(\.retryOf))
         var onPage: [String: Int] = [:]
         for message in messages where message.role == "user" { onPage[message.text, default: 0] += 1 }
+        let newestOnPage = messages.map(\.at).max() ?? .distantPast
         return session.sentTurns(inChat: chat, bot: bot.id).compactMap { sent in
-            if session.transcripts[sent.turn]?.state.isClosed == true, let left = onPage[sent.text], left > 0 {
+            let finished = session.transcripts[sent.turn]?.state.isClosed == true
+            // Sent before the page's newest message: the page is its record (in a long chat, past the page's window).
+            if finished, sent.sentAt < newestOnPage { return nil }
+            if finished, let left = onPage[sent.text], left > 0 {
                 onPage[sent.text] = left - 1
                 return nil
             }

@@ -311,6 +311,29 @@ extension GuestAccessTests {
         XCTAssertTrue(other.turns.isEmpty)
     }
 
+    /// A finished turn sent before the page's newest message is left to the page, so a long chat opened
+    /// later doesn't draw an old exchange below the newest messages.
+    @MainActor
+    func testAFinishedTurnOlderThanThePageIsLeftToThePage() async throws {
+        let clock = GuestTestClock()
+        let old = GuestOpenTurn(turn: "t_old", chat: "c_1", bot: "furina", text: "Long ago", lastContiguous: -1,
+                                sentAt: clock.now.addingTimeInterval(-3600), retryOf: nil)
+        let newest = Int(clock.now.timeIntervalSince1970)
+        let (session, mailbox, _, _) = try sessionFixture(respond: { opened in
+            opened.kind == "guest.page" ? Self.ok(opened, .obj(["messages": .array([.obj([
+                "id": .int(9), "role": .string("assistant"), "text": .string("Latest"), "at": .int(newest)])]), "more": .bool(true)])) : []
+        }, openTurns: [old])
+        session.start()
+        defer { session.stop() }
+        session.handle(try mailbox.sealedForGuest(kind: "guest.done", body: .obj([
+            "turn": .string("t_old"), "n": .int(0), "part": .int(0), "parts": .int(1), "text": .string("Done"), "usage": .obj([:]),
+        ]), link: "dev_owner", seq: 90))
+        let model = GuestChatModel(session: session, bot: GuestBot(id: "furina", name: "Furina"), chat: "c_1", now: { clock.now })
+        XCTAssertEqual(model.turns.map(\.text), ["Long ago"])
+        await model.load()
+        XCTAssertTrue(model.turns.isEmpty)
+    }
+
     /// A message shows as soon as it's sent, before the owner's accept.
     @MainActor
     func testAMessageShowsBeforeTheAccept() async throws {
