@@ -229,6 +229,14 @@ extension AppStateVoiceCapabilityTests {
             as? [String: Any])
         XCTAssertFalse(((element["kind"] as? [String: Any])?["enum"] as? [String] ?? []).contains("field"))
         XCTAssertEqual((element["action"] as? [String: Any])?["enum"] as? [String], ["open", "copy"])
+        // Interactive cards' parts never reach a live model (#4990).
+        XCTAssertNil(properties["state"])
+        XCTAssertNil(properties["code"])
+        for key in ["id", "in", "columns", "label"] { XCTAssertNil(section[key], key) }
+        XCTAssertEqual((section["layout"] as? [String: Any])?["enum"] as? [String], ["column", "row"])
+        for key in ["step", "on", "bind"] { XCTAssertNil(element[key], key) }
+        XCTAssertNil(button["on"])
+        XCTAssertNil(button["bind"])
     }
 
     @MainActor
