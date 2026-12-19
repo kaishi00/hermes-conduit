@@ -59,7 +59,7 @@ extension AppState {
         let gone = AppLocalization.string("That chat is no longer available.")
         guard !session.isEmpty, let dashboardID, dashboardID == dashboardIDOnScreen else { return gone }
         // A blank profile names none: the chat is the profile in use's, as its link opened it.
-        let profile = notificationProfileID(named) ?? activeProfile
+        var profile = notificationProfileID(named) ?? activeProfile
         if let shown = studioRoom, shown.session == session, shown.profile == profile,
            shown.dashboardID == dashboardID { return nil }
         closeStudioRoomChat()
@@ -94,7 +94,9 @@ extension AppState {
                 guard studioRoomRequest == request else { return nil }
                 guard dashboardIDOnScreen == dashboardID else { return fail(gone) }
                 guard read else { return fail(offline) }
-                guard profiles.contains(profile) else { return fail(gone) }
+                // The list read can spell it as the host does (ATLAS, atlas).
+                if let listed = notificationProfileID(named) { profile = listed }
+                guard profile == "default" || profiles.contains(profile) else { return fail(gone) }
             }
             // The switch closes the chats kept on show, the outgoing
             // profile's: this one is set once it's done.
