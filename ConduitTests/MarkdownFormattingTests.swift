@@ -100,6 +100,14 @@ final class MarkdownFormattingTests: XCTestCase {
         // A fence opened in a quote ends with the quote (#5010's review).
         XCTAssertEqual(at("> ~~~\n> code\n\n**hello world**", "world", .bold), "> ~~~\n> code\n\n**hello** world")
         XCTAssertEqual(at("**hello world**\r\n`code`", "world", .bold), "**hello **world****\r\n`code`")
+        // A fence ends with its own quote depth and closes only at it, under
+        // four columns past its indent; a heading ends the paragraph.
+        XCTAssertEqual(at("> > ~~~\n> > code\n> **hello world**", "world", .bold), "> > ~~~\n> > code\n> **hello** world")
+        XCTAssertEqual(at("~~~\n> ~~~\n~~~\n**hello world**", "world", .bold), "~~~\n> ~~~\n~~~\n**hello** world")
+        XCTAssertEqual(at("~~~\n    ~~~\n~~~\n**hello world**", "world", .bold), "~~~\n    ~~~\n~~~\n**hello** world")
+        XCTAssertEqual(at("```\n> ```\n**hello world**\n```", "world", .bold), "```\n> ```\n**hello **world****\n```")
+        XCTAssertEqual(at("# `title`\n**hello world**", "world", .bold), "# `title`\n**hello** world")
+        XCTAssertEqual(at("**hello world**\n## `title`", "world", .bold), "**hello** world\n## `title`")
         // A CR alone ends a line as an LF does; a CRLF ends one line.
         XCTAssertEqual(at("**hello\rworld**", "world", .bold), "**hello\r**world****")
         XCTAssertEqual(at("**hello\rworld**", "hello", .bold), "****hello**\rworld**")

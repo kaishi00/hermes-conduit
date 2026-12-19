@@ -138,17 +138,32 @@ enum MarkdownFormatting {
             while stop < length && !lineBreak(source.character(at: stop)) { stop += 1 }
             return (begin, stop)
         }
-        func quoted(_ line: Line) -> Bool {
+        // A line's quote marks (its depth) and the indent after them, a tab
+        // four columns, and where its text starts.
+        func layout(_ line: Line) -> (depth: Int, indent: Int, text: Int) {
             var at = line.start
-            while at < line.end && [space, tab].contains(source.character(at: at)) { at += 1 }
-            return at < line.end && source.character(at: at) == quote
+            var depth = 0
+            var indent = 0
+            while at < line.end {
+                switch source.character(at: at) {
+                case space: indent += 1
+                case tab: indent += 4
+                case quote:
+                    // A quote mark's one following space is part of the mark.
+                    depth += 1
+                    indent = 0
+                    if at + 1 < line.end && source.character(at: at + 1) == space { at += 1 }
+                default: return (depth, indent, at)
+                }
+                at += 1
+            }
+            return (depth, indent, at)
         }
-        // A fence: three or more backticks or tildes, after any indent or
-        // quote marks; `bare` when nothing follows but blanks, as a closing
-        // fence must.
-        func fence(_ line: Line) -> (mark: unichar, count: Int, bare: Bool)? {
-            var at = line.start
-            while at < line.end && [space, tab, quote].contains(source.character(at: at)) { at += 1 }
+        // A fence: three or more backticks or tildes after the line's quote
+        // marks and indent; `bare` when nothing follows but blanks, as a
+        // closing fence must.
+        func fence(_ line: Line) -> (mark: unichar, count: Int, bare: Bool, depth: Int, indent: Int)? {
+            let (depth, indent, at) = layout(line)
             guard at < line.end else { return nil }
             let mark = source.character(at: at)
             guard mark == backtick || mark == tilde else { return nil }
@@ -157,7 +172,7 @@ enum MarkdownFormatting {
             guard count >= 3 else { return nil }
             var rest = at + count
             while rest < line.end && [space, tab].contains(source.character(at: rest)) { rest += 1 }
-            return (mark, count, rest == line.end)
+            return (mark, count, rest == line.end, depth, indent)
         }
         let current: Line = (lineStart, lineEnd)
         if fence(current) != nil { return true }
@@ -165,29 +180,44 @@ enum MarkdownFormatting {
         let above = NSRange(location: 0, length: lineStart)
         if source.range(of: "```", range: above).location != NSNotFound
             || source.range(of: "~~~", range: above).location != NSNotFound {
-            // A fence opened in a quote ends with the quote.
-            var open: (mark: unichar, count: Int, quoted: Bool)?
+            // A fence ends with its quote, and closes only at its own quote
+            // depth and under four columns past its own indent; any other
+            // fence-like line inside it is code.
+            var open: (mark: unichar, count: Int, depth: Int, indent: Int)?
             var first = 0
             while first < length && !lineBreak(source.character(at: first)) { first += 1 }
             var next: Line? = (0, first)
             while let row = next, row.start < lineStart {
-                if let fenced = open, fenced.quoted && !quoted(row) { open = nil }
+                if let fenced = open, layout(row).depth < fenced.depth { open = nil }
                 if let fenced = open {
-                    if let close = fence(row), close.mark == fenced.mark, close.count >= fenced.count, close.bare { open = nil }
+                    if let close = fence(row), close.bare, close.mark == fenced.mark, close.count >= fenced.count,
+                       close.depth == fenced.depth, close.indent < fenced.indent + 4 {
+                        open = nil
+                    }
                 } else if let opening = fence(row) {
-                    open = (opening.mark, opening.count, quoted(row))
+                    open = (opening.mark, opening.count, opening.depth, opening.indent)
                 }
                 next = lineAfter(row.end)
             }
-            if let fenced = open, !fenced.quoted || quoted(current) { return true }
+            if let fenced = open, layout(current).depth >= fenced.depth { return true }
         }
         func hasBacktick(_ line: Line) -> Bool {
             (line.start..<line.end).contains { source.character(at: $0) == backtick }
         }
+        // An ATX heading is a block of its own: one to six #s, then a blank or the line's end.
+        func heading(_ line: Line) -> Bool {
+            let (_, indent, at) = layout(line)
+            var marks = 0
+            while at + marks < line.end && source.character(at: at + marks) == unichar(UInt8(ascii: "#")) { marks += 1 }
+            return indent < 4 && (1...6).contains(marks)
+                && (at + marks == line.end || [space, tab].contains(source.character(at: at + marks)))
+        }
         func paragraphLine(_ line: Line) -> Bool {
-            !(line.start..<line.end).allSatisfy { [space, tab].contains(source.character(at: $0)) } && fence(line) == nil
+            !(line.start..<line.end).allSatisfy { [space, tab].contains(source.character(at: $0)) }
+                && fence(line) == nil && !heading(line)
         }
         if hasBacktick(current) { return true }
+        if heading(current) { return false }
         var up = lineBefore(lineStart)
         while let row = up, paragraphLine(row) {
             if hasBacktick(row) { return true }
