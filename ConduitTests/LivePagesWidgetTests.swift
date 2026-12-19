@@ -1,3 +1,4 @@
+import CryptoKit
 import UIKit
 import XCTest
 @testable import Conduit
@@ -57,10 +58,10 @@ final class LivePagesWidgetTests: XCTestCase {
     func testTapIsStrictAndContainsNoPageTextOrProfile() throws {
         let link = LivePagesWidgetLink(page: make())
         let snapshot = LivePagesWidgetSnapshot(workspace: workspace, pages: [make()])
-        XCTAssertEqual(snapshot.resolve(link, in: workspace), make())
-        XCTAssertNil(snapshot.resolve(link, in: nil))
-        XCTAssertNil(snapshot.resolve(link, in: WidgetWorkspaceID(dashboardID: UUID(), profile: workspace.profile)))
-        XCTAssertNil(snapshot.resolve(.list, in: workspace))
+        XCTAssertEqual(snapshot.resolve(link, in: workspace, host: 0), make())
+        XCTAssertNil(snapshot.resolve(link, in: nil, host: 0))
+        XCTAssertNil(snapshot.resolve(link, in: WidgetWorkspaceID(dashboardID: UUID(), profile: workspace.profile), host: 0))
+        XCTAssertNil(snapshot.resolve(.list, in: workspace, host: 0))
         let url = try XCTUnwrap(link.url)
         let raw = url.absoluteString
         XCTAssertFalse(raw.contains("habits"))
@@ -607,5 +608,103 @@ extension LivePagesWidgetTests {
         shield.cover(false, colorScheme: nil)
         XCTAssertFalse(shield.isCovering)
         XCTAssertTrue(covering.isHidden)
+    }
+}
+
+/// Issue 4964: a page's widget id carries the dashboard's host, so a pin
+/// made on one Hermes never matches a same-slug page on the Hermes the
+/// dashboard moved to, and pins made before hosts were counted keep theirs.
+extension LivePagesWidgetTests {
+    func testAPinNeverMatchesASameSlugPageOnTheHostTheDashboardMovedTo() throws {
+        let pin = make()
+        let moved = LivePagesWidgetSnapshot.Page(workspace: workspace, host: 1, slug: pin.slug, title: pin.title,
+                                                 summary: pin.summary, version: pin.version, updated: pin.updated)
+        XCTAssertNotEqual(moved.id, pin.id)
+        let newHost = LivePagesWidgetSnapshot(workspace: workspace, host: 1, pages: [moved])
+        XCTAssertTrue(newHost.selection(pin: pin.id, limit: 1).isEmpty, "the old pin matches nothing")
+        XCTAssertNil(newHost.resolve(LivePagesWidgetLink(page: pin), in: workspace, host: 1))
+        XCTAssertEqual(newHost.resolve(LivePagesWidgetLink(page: moved), in: workspace, host: 1), moved)
+        let oldHost = LivePagesWidgetSnapshot(workspace: workspace, pages: [pin])
+        XCTAssertNil(oldHost.resolve(LivePagesWidgetLink(page: pin), in: workspace, host: 1),
+                     "the old host's listing opens nothing once the dashboard moved")
+
+        let decoded = try JSONDecoder().decode(LivePagesWidgetSnapshot.self, from: JSONEncoder().encode(newHost))
+        XCTAssertEqual(decoded.host, 1)
+        XCTAssertEqual(decoded, newHost)
+    }
+
+    /// The migration: ids, and files, from before hosts were counted are the first host's.
+    func testPinsMadeBeforeHostsWereCountedKeepTheirPage() throws {
+        let page = make()
+        let key = "\(workspace.dashboardID.uuidString)/\(workspace.profile)/\(page.slug)"
+        let legacyID = SHA256.hash(data: Data(key.utf8)).map { String(format: "%02x", $0) }.joined()
+        XCTAssertEqual(page.id, legacyID, "the first host's ids are the ones pins were made with")
+
+        let snapshot = LivePagesWidgetSnapshot(workspace: workspace, pages: [page])
+        var raw = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(snapshot)) as? [String: Any])
+        raw.removeValue(forKey: "host")
+        let legacy = try JSONDecoder().decode(LivePagesWidgetSnapshot.self,
+                                              from: JSONSerialization.data(withJSONObject: raw))
+        XCTAssertEqual(legacy.host, 0)
+        XCTAssertEqual(legacy.selection(pin: legacyID, limit: 1), [page])
+        XCTAssertEqual(legacy.resolve(LivePagesWidgetLink(page: page), in: workspace, host: 0), page)
+    }
+
+    @MainActor
+    func testAMoveToAnotherHermesGivesItsPagesNewIdsAndTheSameHermesKeepsThem() throws {
+        let app = try widgetApp()
+        let appState = app.appState
+        let home = try XCTUnwrap(appState.livePagesWorkspace)
+        appState.publishLivePages(summaries("habits"), for: home, ticket: appState.livePagesReads.begin())
+        let pin = try XCTUnwrap(app.snapshot?.pages.first?.id)
+        // Signed in to wherever the dashboard went, with Live Pages there.
+        func connected() {
+            appState.notifierPlugin = NotifierPluginStatus(state: .reported(
+                version: NotifierPluginStatus.recommendedVersion, capabilities: [PagesClient.capability]))
+            appState.isConnected = true
+            appState.showLogin = false
+        }
+
+        // The same Hermes on its other scheme: the pin keeps its page.
+        let plain = app.home.normalizedURL.replacingOccurrences(of: "https://", with: "http://")
+        appState.stageDashboardMove(app.home.id, toNormalizedURL: plain)
+        appState.settlePendingDashboardMove(app.home.id)
+        XCTAssertEqual(appState.livePagesWidgetHost(for: app.home.id), 0)
+        connected()
+        appState.publishLivePages(summaries("habits"), for: home, ticket: appState.livePagesReads.begin())
+        XCTAssertEqual(app.snapshot?.selection(pin: pin, limit: 1).map(\.slug), ["habits"])
+
+        // Another Hermes: the listing goes, and its own same-slug page is another page.
+        appState.stageDashboardMove(app.home.id, toNormalizedURL: "https://elsewhere-\(UUID().uuidString.lowercased()).invalid")
+        appState.settlePendingDashboardMove(app.home.id)
+        XCTAssertEqual(appState.livePagesWidgetHost(for: app.home.id), 1)
+        XCTAssertNil(app.snapshot, "the old host's listing goes with the move")
+        connected()
+        appState.publishLivePages(summaries("habits"), for: home, ticket: appState.livePagesReads.begin())
+        XCTAssertEqual(app.snapshot?.host, 1)
+        XCTAssertEqual(app.snapshot?.pages.map(\.slug), ["habits"])
+        XCTAssertEqual(app.snapshot?.selection(pin: pin, limit: 1), [], "the old pin matches nothing on the new host")
+    }
+
+    /// An earlier host's listing left in the file (its removal failed) is
+    /// dropped by the next refresh and never rewritten by a delete.
+    @MainActor
+    func testAnEarlierHostsListingIsDroppedNotRewritten() async throws {
+        let app = try widgetApp()
+        let appState = app.appState
+        let home = try XCTUnwrap(appState.livePagesWorkspace)
+        XCTAssertTrue(try LivePagesWidgetSnapshot.replace(
+            LivePagesWidgetSnapshot(workspace: home, pages: [make(in: home), make("latest", in: home)]), at: app.url))
+        appState.noteLivePagesWidgetHostMoved(dashboardID: home.dashboardID)
+
+        let page = try XCTUnwrap(PageSummary(["id": "latest"]))
+        appState.removeLivePageFromWidget(PageRow(source: PageSource(profile: home.profile), page: page))
+        XCTAssertNil(app.snapshot, "a delete takes the earlier host's listing whole")
+
+        XCTAssertTrue(try LivePagesWidgetSnapshot.replace(
+            LivePagesWidgetSnapshot(workspace: home, pages: [make(in: home)]), at: app.url))
+        appState.livePagesWidgetInstalledOverride = false
+        await appState.refreshLivePagesWidget()
+        XCTAssertNil(app.snapshot, "a refresh drops it too")
     }
 }

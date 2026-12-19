@@ -44,6 +44,27 @@ extension AppState {
     }
 
     static let livePagesWidgetRevokedKey = "livePagesWidget.revokedDashboards"
+    static let livePagesWidgetHostsKey = "livePagesWidget.hosts"
+
+    /// How many times the dashboard has moved to another Hermes, which its
+    /// pages' widget ids carry: none yet keeps the ids pins were made with
+    /// before hosts were counted (issue 4964).
+    func livePagesWidgetHost(for dashboardID: UUID) -> Int {
+        (defaults.dictionary(forKey: Self.livePagesWidgetHostsKey)?[dashboardID.uuidString] as? Int) ?? 0
+    }
+
+    /// A move to another Hermes: its same-slug pages are other pages, so no
+    /// pin made on the old host matches them.
+    func noteLivePagesWidgetHostMoved(dashboardID: UUID) {
+        var hosts = defaults.dictionary(forKey: Self.livePagesWidgetHostsKey) ?? [:]
+        hosts[dashboardID.uuidString] = livePagesWidgetHost(for: dashboardID) + 1
+        defaults.set(hosts, forKey: Self.livePagesWidgetHostsKey)
+    }
+
+    /// Whether the file's listing is the one the dashboard's host now would write.
+    func isCurrentLivePagesListing(_ snapshot: LivePagesWidgetSnapshot, in workspace: WidgetWorkspaceID) -> Bool {
+        snapshot.workspace == workspace && snapshot.host == livePagesWidgetHost(for: workspace.dashboardID)
+    }
 
     var livePagesWidgetURL: URL? { livePagesWidgetURLOverride ?? LivePagesWidgetSnapshot.production }
 
@@ -107,7 +128,8 @@ extension AppState {
     func reloadReadableLivePagesWidget() {
         retryLivePagesWidgetRevocations()
         guard !showLogin, let workspace = livePagesWorkspace,
-              LivePagesWidgetSnapshot.read(from: livePagesWidgetURL)?.workspace == workspace else { return }
+              let snapshot = LivePagesWidgetSnapshot.read(from: livePagesWidgetURL),
+              isCurrentLivePagesListing(snapshot, in: workspace) else { return }
         WidgetCenter.shared.reloadTimelines(ofKind: ConduitWidgetKind.livePages)
     }
 
@@ -130,8 +152,11 @@ extension AppState {
         retryLivePagesWidgetRevocations()
         switch LivePagesWidgetSnapshot.readResult(from: livePagesWidgetURL) {
         case let .available(snapshot):
-            guard let updated = snapshot.removing(row.page.id, from: owner) else { return }
-            if replaceLivePagesWidget(updated) { return }
+            guard snapshot.workspace == owner else { return }
+            // An earlier host's listing isn't rewritten: it goes whole, below.
+            if snapshot.host == livePagesWidgetHost(for: dashboard),
+               let updated = snapshot.removing(row.page.id, from: owner),
+               replaceLivePagesWidget(updated) { return }
         case .unavailable:
             return
         case .accessDenied:
@@ -147,12 +172,13 @@ extension AppState {
     func publishLivePages(_ pages: [PageSummary], for workspace: WidgetWorkspaceID, ticket: UInt64) {
         guard livePagesWidgetInstalled, workspace == livePagesWorkspace, supportsPages,
               !showLogin, isConnected, livePagesReads.admits(ticket, for: workspace) else { return }
+        let host = livePagesWidgetHost(for: workspace.dashboardID)
         let rows = pages.prefix(100).map {
-            LivePagesWidgetSnapshot.Page(workspace: workspace, slug: $0.id, title: $0.title,
+            LivePagesWidgetSnapshot.Page(workspace: workspace, host: host, slug: $0.id, title: $0.title,
                                          summary: $0.description, version: $0.current, updated: $0.updatedAt)
         }
         // Only a written snapshot counts as published.
-        if replaceLivePagesWidget(LivePagesWidgetSnapshot(workspace: workspace, pages: rows)) {
+        if replaceLivePagesWidget(LivePagesWidgetSnapshot(workspace: workspace, host: host, pages: rows)) {
             _ = livePagesReads.accept(ticket, for: workspace)
         }
     }
@@ -162,7 +188,8 @@ extension AppState {
     func refreshLivePagesWidget() async {
         retryLivePagesWidgetRevocations()
         let workspace = livePagesWorkspace
-        if let workspace, let old = LivePagesWidgetSnapshot.read(from: livePagesWidgetURL), old.workspace != workspace {
+        if let workspace, let old = LivePagesWidgetSnapshot.read(from: livePagesWidgetURL),
+           !isCurrentLivePagesListing(old, in: workspace) {
             revokeLivePagesWidget(dashboardID: old.workspace.dashboardID)
         }
         guard let workspace, workspace.isValid, !showLogin, isConnected, notifierPlugin.state != .unknown else { return }
@@ -336,7 +363,8 @@ private struct LivePagesWidgetDestination: View {
             guard link != .list else { return }
             defer { finished = true }
             guard let workspace = appState.livePagesWorkspace, appState.supportsPages,
-                  let row = LivePagesWidgetSnapshot.read(from: appState.livePagesWidgetURL)?.resolve(link, in: workspace),
+                  let row = LivePagesWidgetSnapshot.read(from: appState.livePagesWidgetURL)?
+                      .resolve(link, in: workspace, host: appState.livePagesWidgetHost(for: workspace.dashboardID)),
                   PagesClient.isPageID(row.slug)
             else { return }
             owner = workspace
