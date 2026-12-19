@@ -12383,17 +12383,18 @@ it in, so Conduit never sees a template.
 
 An interactive card (plugin with notifier #1763, Conduit's intelligent UI
 stage 1) is a composed card that carries `state` (named values) and `code`
-(JavaScript) that Conduit runs on the device, one sandboxed Web Worker per
-card with no network, so a slider, stepper or segmented choice changes the
-card at once with no turn: a recipe scaler, a converter, a planner. An
+(JavaScript) that Conduit is to run on the device (stage 1b on desktop, 1c
+on the phone; neither runs it yet, see Open gaps), one sandboxed Web Worker
+per card with no network, so a slider, stepper or segmented choice changes
+the card at once with no turn: a recipe scaler, a converter, a planner. An
 element's `bind` makes its text, value, label, tone, progress or a send or
 copy target follow an expression over the state and what the code's
 `derive` returns; a field's value can read and write one state value; a
 field's `on` and a `run` button call a function locally. Sections nest
 (`id`, `in`, three deep) as grids and tabs, up to 16. Every element keeps
 its written value as the starting value, so the Markdown and a Conduit
-without `card-code` show the card at its start. `cards/runtime.js` in the
-notifier is the one runtime both apps copy byte for byte.
+without `card-code` show the card at its start. The notifier's
+`notifier/cards/runtime.js` is the one runtime both apps copy byte for byte.
 
 A review card (plugin 0.147) shows options to choose between when they're
 easier to see than to describe: layouts, colours, charts, posters, a before
