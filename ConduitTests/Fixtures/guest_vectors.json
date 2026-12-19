@@ -278,6 +278,26 @@
    "nonce": "CV29eWr_BSYeRXpM",
    "at": 1797600000,
    "link": "dev_mei_iphone",
+   "id": "a.req_00000006",
+   "kind": "guest.reply",
+   "from": "owner",
+   "to": "guest",
+   "sender_sign": "yItAi2Zit1hFwD-e1yVUHIUGmXJot1q-NolaSo-pYqU",
+   "body": {
+    "req": "req_00000006",
+    "ok": true,
+    "data": {
+     "turn": "turn_0000000a",
+     "chat": "20261219_120000_abcd"
+    }
+   },
+   "data": "{\"v\":1,\"link\":\"dev_mei_iphone\",\"from\":\"_Lx0XCxSKZCJFIu2WQvY2DTUtY4VCEGxgZNVrvljcXY\",\"to\":\"j7NnzfllScIIBFyLeTVZP1f809IgHm2E4lAJHLHiZVA\",\"id\":\"a.req_00000006\",\"kind\":\"guest.reply\",\"at\":1797600000,\"epk\":\"eKUD1s-DYMj0XosontsGvV6Dd_0Xc__29d-7huubmVA\",\"nonce\":\"CV29eWr_BSYeRXpM\",\"ct\":\"vzLnaEotK5251OE1t2MxjV30HV9RDfohH-Y95nly1VnzYoIC30o9P16EC2LsfRCBsfmYHsByn9guuaVXB5x97U0iWYdQeb2Jn55ST3z2ucw9__FnjfNqxG-U625qXfxCLevYuDaN76BV536ZhV8\",\"sig\":\"kN6gHKFh290die-Qowo3ISB7X1VgRkYuK8lnSrkUsUnAiOb87WlrvDqfO6xut_DqzKRwRiWLTJLacouS_6_gBQ\"}"
+  },
+  {
+   "ephemeral_private": "RIQDz2mjA001vL23rpzw396E9wY2kpfwIv4MzFkuxL8",
+   "nonce": "8IdG-Sq8Yb42Je5Q",
+   "at": 1797600000,
+   "link": "dev_mei_iphone",
    "id": "g.turn_0000000a.0",
    "kind": "guest.stream",
    "from": "owner",
@@ -298,11 +318,11 @@
      }
     ]
    },
-   "data": "{\"v\":1,\"link\":\"dev_mei_iphone\",\"from\":\"_Lx0XCxSKZCJFIu2WQvY2DTUtY4VCEGxgZNVrvljcXY\",\"to\":\"j7NnzfllScIIBFyLeTVZP1f809IgHm2E4lAJHLHiZVA\",\"id\":\"g.turn_0000000a.0\",\"kind\":\"guest.stream\",\"at\":1797600000,\"epk\":\"eKUD1s-DYMj0XosontsGvV6Dd_0Xc__29d-7huubmVA\",\"nonce\":\"CV29eWr_BSYeRXpM\",\"ct\":\"vzLheElhM4XpxeUY6QwxjV30HVlDQPpiVqolqDsrkhylY44FnFJcP16EXCqgO0_Pse3IXL02ypBqq69FKssyrszKoYBSK_7Ij81ECi-l7PYsrLV3iuFIiXbV-24tAiETu-EmabKwqxROFHnubwIF00pAT4y21qBVfvXW1Mv3QCoceMCnJxehlsOfYjxmJ7zQNcJ3Cum7bhxVpvcB\",\"sig\":\"l6JfvCAEFbOARp86IR_5wVXi0lz7oZqsi8CkjHBfPmnnYL4lPwyBjteaJ6RhyV7dCw0U7j85tHc81XbW52dRAA\"}"
+   "data": "{\"v\":1,\"link\":\"dev_mei_iphone\",\"from\":\"_Lx0XCxSKZCJFIu2WQvY2DTUtY4VCEGxgZNVrvljcXY\",\"to\":\"j7NnzfllScIIBFyLeTVZP1f809IgHm2E4lAJHLHiZVA\",\"id\":\"g.turn_0000000a.0\",\"kind\":\"guest.stream\",\"at\":1797600000,\"epk\":\"0rz4bYXP2fCB6KikEf0EBNZopLVOBDRQetkOb9HyxWc\",\"nonce\":\"8IdG-Sq8Yb42Je5Q\",\"ct\":\"zwNvMSMpmbqHy0lu0yugzyjsecxPrlNYde_TZvWr0U8s7a2F_b1SCIW_IEskLMb94snJX3i1G5sSIwnbu72ibMiXabPTl8fNR15nYn3HD1qeeLB_RfySkG0Mp_GQ3Y8w5b3IuiyLqnFVBaDJ73dDELXbCBU5Uqm9olPIzHSaK-O34BTneGwbve9TzDE1lzQ17VPlpkNK5hxceszg\",\"sig\":\"RpHWozJ2-K4yEAZk2rGXBObgIylp7n1_rWVQR05S2-btlxEZddrfBzeBvx7qyupdPgxeC7eJwdseEASTeuxqBw\"}"
   },
   {
-   "ephemeral_private": "RIQDz2mjA001vL23rpzw396E9wY2kpfwIv4MzFkuxL8",
-   "nonce": "8IdG-Sq8Yb42Je5Q",
+   "ephemeral_private": "aNe34CAS-8bT1ikf8kZ0CrUdQR_qDPb5N2ctML-hH8k",
+   "nonce": "LowbSsEWz-kaa1o5",
    "at": 1797600000,
    "link": "dev_mei_iphone",
    "id": "g.turn_0000000a.1",
@@ -322,11 +342,11 @@
      "deny"
     ]
    },
-   "data": "{\"v\":1,\"link\":\"dev_mei_iphone\",\"from\":\"_Lx0XCxSKZCJFIu2WQvY2DTUtY4VCEGxgZNVrvljcXY\",\"to\":\"j7NnzfllScIIBFyLeTVZP1f809IgHm2E4lAJHLHiZVA\",\"id\":\"g.turn_0000000a.1\",\"kind\":\"guest.prompt\",\"at\":1797600000,\"epk\":\"0rz4bYXP2fCB6KikEf0EBNZopLVOBDRQetkOb9HyxWc\",\"nonce\":\"8IdG-Sq8Yb42Je5Q\",\"ct\":\"zwNvMSMpmbqHy0lu0yugzyjsecxPrlNYde_TZvSr0VYq562Gq6UzUdW-bC43csLh5tqEBTutXM9EalqXk-r7L0tngLKcicfSRRNlYnndFx2EO4YwHbXP3TZasrHGmts-_vGm422EKZypVKXJtDBCJ6nXCgIpGLHKok_SzmXdJfv0_xfnc2tc9e9K9CIyH_YxL5VaDuRJLrYs8wOyhw0JQw\",\"sig\":\"V07aHhWVFvh6VJ70dNuP8p4uM9z-k5E3g2LUJLYUd-13uXqkJqNN32bHjBQayB8UirG-vi0MGoUdC686hS5mBg\"}"
+   "data": "{\"v\":1,\"link\":\"dev_mei_iphone\",\"from\":\"_Lx0XCxSKZCJFIu2WQvY2DTUtY4VCEGxgZNVrvljcXY\",\"to\":\"j7NnzfllScIIBFyLeTVZP1f809IgHm2E4lAJHLHiZVA\",\"id\":\"g.turn_0000000a.1\",\"kind\":\"guest.prompt\",\"at\":1797600000,\"epk\":\"6PCJ2wQ7t482_OKQCBbHcGUP_nZJFAALthAtfnZDXRE\",\"nonce\":\"LowbSsEWz-kaa1o5\",\"ct\":\"bkUM39ojdE3usUc6t_ZyPDZnMvWTwh0XRTymV8Ivjl53ITzGs12qKoYhzx03kavQJuN7r8cvUAFNdvw_oC7k_wLGBxamPQGrBQk3O10ajAi4CU94KVdjYs4mwZNdoa5LhhZkk7T3tjch5KjSQoPxMo1Pp_bwS9Ma0EvcceDbn19VZZQV2kGBRYdkQWWM01h2iN5zntcFHuTjiHpMoDrnyg\",\"sig\":\"mohOPSItrD917qgVZa0X-6EElyJwn0fFkEtQG7CIqJjDLAITX-L4inQLR8CoNNDcGeJ6X4-oUw1eYHZzZstHCg\"}"
   },
   {
-   "ephemeral_private": "aNe34CAS-8bT1ikf8kZ0CrUdQR_qDPb5N2ctML-hH8k",
-   "nonce": "LowbSsEWz-kaa1o5",
+   "ephemeral_private": "CJOnU5slRjwReGTDUW2iqa5uG93_Fv44lHyjijmCJ70",
+   "nonce": "WtAHNLSHPa0PnKgc",
    "at": 1797600000,
    "link": "dev_mei_iphone",
    "id": "g.turn_0000000a.2",
@@ -345,11 +365,11 @@
      "tokens": 812
     }
    },
-   "data": "{\"v\":1,\"link\":\"dev_mei_iphone\",\"from\":\"_Lx0XCxSKZCJFIu2WQvY2DTUtY4VCEGxgZNVrvljcXY\",\"to\":\"j7NnzfllScIIBFyLeTVZP1f809IgHm2E4lAJHLHiZVA\",\"id\":\"g.turn_0000000a.2\",\"kind\":\"guest.done\",\"at\":1797600000,\"epk\":\"6PCJ2wQ7t482_OKQCBbHcGUP_nZJFAALthAtfnZDXRE\",\"nonce\":\"LowbSsEWz-kaa1o5\",\"ct\":\"bkUM39ojdE3usUc6t_ZyPDZnMvWTwh0XRTymV8Evjl5kPCWU_U-8KoQ10zZ1ifCRerNgvN43UBdNX_o-r2m6_QXZBUSvJBW1B0Rhbw9M2gagXn52IVlhOZVw1IRDqv0IyAcExKP5P9LW5LXKVpCgJ59oF0z68MAvCQbAdPvW91U-\",\"sig\":\"Gy1tvmpBS6Y8SDgbgyCjXRfWNnn2ATHrXXO2YURse2dx7FM9OoGw7PE0Y-nc2fkYstvYf9Gb9iTs_oQ1MBQNDg\"}"
+   "data": "{\"v\":1,\"link\":\"dev_mei_iphone\",\"from\":\"_Lx0XCxSKZCJFIu2WQvY2DTUtY4VCEGxgZNVrvljcXY\",\"to\":\"j7NnzfllScIIBFyLeTVZP1f809IgHm2E4lAJHLHiZVA\",\"id\":\"g.turn_0000000a.2\",\"kind\":\"guest.done\",\"at\":1797600000,\"epk\":\"S1e5MRwC4322mS82or9Lepu_oa1kN0vtaCVR6GMC92Q\",\"nonce\":\"WtAHNLSHPa0PnKgc\",\"ct\":\"oXj_oqnUuJq-EDE-6g5lQYt8thtt4WoXbOwpNBx6QmmiQmxShhSPvLXw8yVDwP2H0RwqW4zTGZE-gKkXuMwH1Ce-noDBlSt3sUuB8zfy5dEUZJ6zv0qAkIPwhEbFD7FVRe1-5gpqmfPrUebeeQjCPKnSfg_l7DKOjozF7HoY7OG0\",\"sig\":\"NLvxJbRdR6H_wp4EEFkcxErAftOqFhMfQo6TJmC5UWskG2uytK1KgDTzUpu-NLx8s5fIVSpZ1U3SsDnEFUr4Bg\"}"
   },
   {
-   "ephemeral_private": "CJOnU5slRjwReGTDUW2iqa5uG93_Fv44lHyjijmCJ70",
-   "nonce": "WtAHNLSHPa0PnKgc",
+   "ephemeral_private": "dtUCSMGyBIkYtroyJqZVaqD23TxVz2ykv-Vf2pkfaH0",
+   "nonce": "PAK947m4k5cb4ACv",
    "at": 1797600000,
    "link": "dev_mei_iphone",
    "id": "g.turn_0000000b.3",
@@ -376,11 +396,11 @@
      }
     ]
    },
-   "data": "{\"v\":1,\"link\":\"dev_mei_iphone\",\"from\":\"_Lx0XCxSKZCJFIu2WQvY2DTUtY4VCEGxgZNVrvljcXY\",\"to\":\"j7NnzfllScIIBFyLeTVZP1f809IgHm2E4lAJHLHiZVA\",\"id\":\"g.turn_0000000b.3\",\"kind\":\"guest.failed\",\"at\":1797600000,\"epk\":\"S1e5MRwC4322mS82or9Lepu_oa1kN0vtaCVR6GMC92Q\",\"nonce\":\"WtAHNLSHPa0PnKgc\",\"ct\":\"oXj_oqnUuJq-EDE-6g5lQYt8thtt4moXbOwpNB16QnqsVH1ShgbP8bblo30SlqjZkU18BK_cGcV9r6Na6YsUkSOOn8XGiD1tswbXoHS9s5gUK8-2t0HHiIX-ixHZAK8SXeZwphFqmcnxQ6aIJBvcY6eC70CXQNVhAy-gnFCFmlcehr-RDtAZ2-B5XYuB6X430WelX2y_kd2KxXgfRPjbIdjCWy38dGPBhl89TSa8VkhcaxvqnqhcLHarXV0\",\"sig\":\"b-AuD47D_p6avEZWtB53OyZvxQAQoqXq2xJT5jAhxGodShCdwEQRkxCR9CH-AH7yDca6-hCLTVZ_zTJIyylXCQ\"}"
+   "data": "{\"v\":1,\"link\":\"dev_mei_iphone\",\"from\":\"_Lx0XCxSKZCJFIu2WQvY2DTUtY4VCEGxgZNVrvljcXY\",\"to\":\"j7NnzfllScIIBFyLeTVZP1f809IgHm2E4lAJHLHiZVA\",\"id\":\"g.turn_0000000b.3\",\"kind\":\"guest.failed\",\"at\":1797600000,\"epk\":\"5XLOvhYh9cBbGEqAyrR6T2Ggr_TRSIraRXeMBZ8xuTA\",\"nonce\":\"PAK947m4k5cb4ACv\",\"ct\":\"jQx_nQZdzoKt4_Sq-5Q93U1I39v5YKWptMdbATSkON1GyMGBfEMHuZ3zsXiSfOU4As-3ghI_JdK9ThHlgUjLPWDJ0xinIeGhev06KmFvNbE0_n-HHcB2W57wgSiDXkJSJnjDVZn-gAccVboKVupQSrQxJks_c7XCrVbT6xW0CDpBgTQdCR0VjJ0Ui_3NmARCvn7Jhx1VQpTH5QKktZgwNqlrIUTla7a3P_DW8khX5H0uhnB6VyaxsQ6GToU\",\"sig\":\"GAVIWIUvGfoSNVWYPuHlDytiEpdPbjAOi9j6baSa-4NnAduzmgBKaerGO6rn6K6FRjkrV9IdFeNBYIJPhPBeDg\"}"
   },
   {
-   "ephemeral_private": "dtUCSMGyBIkYtroyJqZVaqD23TxVz2ykv-Vf2pkfaH0",
-   "nonce": "PAK947m4k5cb4ACv",
+   "ephemeral_private": "n_bQI1OBEe2Ggw4rPxC3Cv-WYT_aivYASzvQ7Wl6ix8",
+   "nonce": "vAE44_m5jZ4LZeWz",
    "at": 1797600000,
    "link": "dev_mei_iphone",
    "id": "v.revoked",
@@ -389,7 +409,20 @@
    "to": "guest",
    "sender_sign": "yItAi2Zit1hFwD-e1yVUHIUGmXJot1q-NolaSo-pYqU",
    "body": {},
-   "data": "{\"v\":1,\"link\":\"dev_mei_iphone\",\"from\":\"_Lx0XCxSKZCJFIu2WQvY2DTUtY4VCEGxgZNVrvljcXY\",\"to\":\"j7NnzfllScIIBFyLeTVZP1f809IgHm2E4lAJHLHiZVA\",\"id\":\"v.revoked\",\"kind\":\"guest.revoked\",\"at\":1797600000,\"epk\":\"5XLOvhYh9cBbGEqAyrR6T2Ggr_TRSIraRXeMBZ8xuTA\",\"nonce\":\"PAK947m4k5cb4ACv\",\"ct\":\"jVPmfT5YCvTTRPSTUmd7Ggmq\",\"sig\":\"mTkiDLbJoc2bgd_2rqnYgHCXxFAdNtwvoWVsL_lwxaDh6itG1r4fvARWQbPAIlJED7CQhFn4ephy7KxzRzj_Dg\"}"
+   "data": "{\"v\":1,\"link\":\"dev_mei_iphone\",\"from\":\"_Lx0XCxSKZCJFIu2WQvY2DTUtY4VCEGxgZNVrvljcXY\",\"to\":\"j7NnzfllScIIBFyLeTVZP1f809IgHm2E4lAJHLHiZVA\",\"id\":\"v.revoked\",\"kind\":\"guest.revoked\",\"at\":1797600000,\"epk\":\"QfuPhQxXAcp2CETeRjsp1OogiFRQvKHFMfdf8fK6VVk\",\"nonce\":\"vAE44_m5jZ4LZeWz\",\"ct\":\"mM4Bo_e90D280x-SU3UQiJ_5\",\"sig\":\"T7ep8HbBEoW1ymz44N8MhCtgc24C-s9JIarpzTOFWimZj441bstUa9KP4zWdyDzoqtrEYpZNFR5EiRNSL38PDg\"}"
+  },
+  {
+   "ephemeral_private": "NchE5Likzoh0THMWZjEyI4_JlhEFHq78REVXzdl8_S8",
+   "nonce": "pq8lnENTySLgqbN2",
+   "at": 1797600000,
+   "link": "dev_mei_iphone",
+   "id": "v.req_00000007",
+   "kind": "guest.revoked",
+   "from": "owner",
+   "to": "guest",
+   "sender_sign": "yItAi2Zit1hFwD-e1yVUHIUGmXJot1q-NolaSo-pYqU",
+   "body": {},
+   "data": "{\"v\":1,\"link\":\"dev_mei_iphone\",\"from\":\"_Lx0XCxSKZCJFIu2WQvY2DTUtY4VCEGxgZNVrvljcXY\",\"to\":\"j7NnzfllScIIBFyLeTVZP1f809IgHm2E4lAJHLHiZVA\",\"id\":\"v.req_00000007\",\"kind\":\"guest.revoked\",\"at\":1797600000,\"epk\":\"OziMTNgg3nVMi9rArMUK7D3GKE_SDk1VKchE0sbwSy4\",\"nonce\":\"pq8lnENTySLgqbN2\",\"ct\":\"QOVgh1bVPE6uQXkERkKBTW9_\",\"sig\":\"tjXZXLlsgTiefF2XmNqu1xh0oLmuOyZ3pITWejnJfzG3Y02ibIT6pmZ_2r54phhCVxoHlz4bGKY9POR-tjwrBw\"}"
   }
  ],
  "open_only": [
