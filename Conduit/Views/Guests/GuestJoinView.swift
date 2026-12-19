@@ -18,7 +18,7 @@ struct GuestJoinView: View {
     /// Called once the join went through.
     var onJoined: (GuestAccess) -> Void = { _ in }
 
-    init(app: GuestApp = .shared, onJoined: @escaping (GuestAccess) -> Void = { _ in }) {
+    @MainActor init(app: GuestApp = .shared, onJoined: @escaping (GuestAccess) -> Void = { _ in }) {
         _model = StateObject(wrappedValue: GuestJoinModel(app: app, deviceName: UIDevice.current.name))
         self.onJoined = onJoined
     }
@@ -85,7 +85,7 @@ struct GuestJoinView: View {
     private var scanChoices: some View {
         VStack(spacing: 14) {
             Image(systemName: "qrcode.viewfinder")
-                .scaledFont(.system(size: 56))
+                .font(.system(size: 56))
                 .foregroundStyle(.secondary)
                 .accessibilityHidden(true)
             Text(AppLocalization.string(

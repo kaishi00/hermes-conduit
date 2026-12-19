@@ -19,7 +19,7 @@ struct GuestRootView: View {
     @State private var showsSettings = false
     @State private var joining = false
 
-    init(app: GuestApp = .shared, insideFullApp: Bool = false) {
+    @MainActor init(app: GuestApp = .shared, insideFullApp: Bool = false) {
         self.app = app
         self.insideFullApp = insideFullApp
     }
