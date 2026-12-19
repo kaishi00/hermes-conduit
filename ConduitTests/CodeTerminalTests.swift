@@ -85,7 +85,7 @@ private final class ScratchHost: CodeHost {
         offsets.append(since)
         let socket = ScratchSocket()
         let text = Array("ok".utf8)
-        socket.frames = [frame("hello", 2, shell: id, title: shell.title), frame("output", 2, text, shell: id)]
+        socket.frames = [frame("hello", max(2, since), shell: id, title: shell.title), frame("output", 2, text, shell: id)]
         sockets.append(socket)
         return socket
     }
@@ -315,6 +315,40 @@ final class CodeTerminalTests: XCTestCase {
         model.activate(false)
         XCTAssertTrue(view === display.view)
         XCTAssertTrue(view.terminalDelegate === display)
+    }
+
+    @MainActor
+    func testForegroundReopensAtLastDrawnByteInSameTerminal() async throws {
+        let host = ScratchHost()
+        let session = CodeSession(host: host)
+        let display = CodeDisplay()
+        display.bind(session)
+        session.activate(true)
+        await settle { session.phase == .choosing }
+        session.choose(row)
+        await settle { session.phase == .live }
+        let view = display.view
+        let bytes = Array("\r\nexisting output".utf8)
+        let previousEnd = 2 + bytes.count
+        let first = try XCTUnwrap(host.sockets.first)
+        first.deliver(frame("output", previousEnd, bytes, start: 2))
+        await settle { CodeSearch(terminal: view.getTerminal()).text.contains("existing output") }
+
+        session.activate(false)
+        XCTAssertTrue(first.cancelled)
+        XCTAssertTrue(display.view === view)
+        session.activate(true)
+        await settle { session.phase == .live && host.sockets.count == 2 }
+        XCTAssertEqual(host.offsets, [0, previousEnd])
+        let next = Array("\r\nmissed output".utf8)
+        host.sockets[1].deliver(frame("output", previousEnd + next.count, next, start: previousEnd))
+        await settle { CodeSearch(terminal: view.getTerminal()).text.contains("missed output") }
+        let snapshot = CodeSearch(terminal: view.getTerminal()).text
+        XCTAssertTrue(snapshot.contains("existing output"))
+        XCTAssertTrue(display.view === view)
+        XCTAssertEqual(host.creations, 0)
+        XCTAssertTrue(host.ended.isEmpty)
+        session.activate(false)
     }
 
     @MainActor

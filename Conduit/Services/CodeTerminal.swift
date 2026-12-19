@@ -142,9 +142,14 @@ protocol CodeSocket: AnyObject {
 protocol CodeHost: AnyObject {
     var workspace: CodeWorkspace { get }
     var current: Bool { get }
+    var connectionIdentity: ObjectIdentifier? { get }
     func list() async throws -> [CodeShell]
     func create() async throws -> CodeShell
     func rename(_ shell: CodeShell, title: String) async throws -> CodeShell
     func end(_ shell: CodeShell) async throws
     func open(id: String, since: Int) async throws -> CodeSocket
+}
+
+extension CodeHost {
+    var connectionIdentity: ObjectIdentifier? { nil }
 }

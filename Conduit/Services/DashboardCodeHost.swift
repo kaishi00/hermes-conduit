@@ -32,6 +32,7 @@ final class DashboardCodeHost: CodeHost {
         return bridge
     }
     var current: Bool { bridge != nil }
+    var connectionIdentity: ObjectIdentifier? { bridge.map(ObjectIdentifier.init) }
 
     private func request<T: Decodable>(_ path: String, method: String = "GET", body: [String: Any]? = nil) async throws -> T {
         guard let owner = bridge else { throw CodeFailure.changed }
