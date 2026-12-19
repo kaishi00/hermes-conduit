@@ -79,6 +79,9 @@ final class GuestSession: ObservableObject {
     private var unansweredSyncs: [String: Int] = [:]
     private var resentUnknown: Set<String> = []
     private var leaving = false
+    /// Set by stop(): work still in flight then (a fetch, a send's accept) changes nothing saved, so a session
+    /// stopped because its record was removed never writes the record back.
+    private var stopped = false
 
     init(access: GuestAccess, store: GuestAccessStore, mailbox: GuestMailboxing, now: @escaping () -> Date = Date.init,
          requestWait: TimeInterval = GuestSession.requestWait) {
@@ -97,6 +100,7 @@ final class GuestSession: ObservableObject {
 
     func start() {
         guard reader == nil, !revoked else { return }
+        stopped = false
         // A turn still open from before a relaunch is asked after at once: its text wasn't kept, so from the start.
         for open in access.openTurns { sync(turn: open.turn, after: -1) }
         reader = Task { [weak self] in await self?.readLoop() }
@@ -109,6 +113,7 @@ final class GuestSession: ObservableObject {
     }
 
     func stop() {
+        stopped = true
         reader?.cancel()
         watchdog?.cancel()
         reader = nil
@@ -122,6 +127,7 @@ final class GuestSession: ObservableObject {
         while !Task.isCancelled, !revoked {
             do {
                 let page = try await mailbox.fetch(keys: access.keys, after: access.cursor, limit: 50, wait: GuestMailbox.maxWait)
+                guard !Task.isCancelled, !stopped else { return }
                 failures = 0
                 for delivered in page.envelopes { handle(delivered) }
                 if let last = page.envelopes.last?.seq { try? await mailbox.ack(keys: access.keys, through: last) }
@@ -402,7 +408,7 @@ final class GuestSession: ObservableObject {
     }
 
     private func persist() {
-        guard !revoked else { return }
+        guard !revoked, !stopped else { return }
         store.save(access)
     }
 

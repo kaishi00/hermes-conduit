@@ -488,6 +488,21 @@ extension GuestAccessTests {
     }
 
     @MainActor
+    func testAStoppedSessionNeverSavesItsRecordBack() async throws {
+        let open = GuestOpenTurn(turn: "t_open", chat: "c_1", bot: "furina", text: "Hi", lastContiguous: -1,
+                                 sentAt: Date(timeIntervalSince1970: 1_797_599_990), retryOf: nil)
+        let (session, mailbox, store, _) = try sessionFixture(openTurns: [open])
+        session.start()
+        session.stop()
+        store.remove(ownerInbox: session.access.ownerInbox)
+        // The turn's done arrives after the stop (a fetch that was in flight): it closes the turn, saving nothing.
+        session.handle(try mailbox.sealedForGuest(kind: "guest.done", body: .obj([
+            "turn": .string("t_open"), "n": .int(0), "part": .int(0), "parts": .int(1), "text": .string("Hello"),
+            "usage": .obj([:])]), link: "dev_owner", seq: 5))
+        XCTAssertNil(store.access(ownerInbox: session.access.ownerInbox))
+    }
+
+    @MainActor
     func testRelaunchSyncsAnOpenTurnInsteadOfResending() async throws {
         let open = GuestOpenTurn(turn: "t_open", chat: "c_1", bot: "furina", text: "Hi", lastContiguous: 3,
                                  sentAt: Date(timeIntervalSince1970: 1_797_599_990), retryOf: nil)

@@ -159,7 +159,9 @@ extension GuestAccessTests {
             session.checkOpenTurns()
         }
         XCTAssertEqual(model.reply(turn), .checking(text: "", canCheckAgain: true))
-        let syncs = mailbox.kinds.filter { $0 == "guest.sync" }.count
+        // Each sync posts from a task of its own: count once all three have gone.
+        try await waitUntil { mailbox.kinds.filter { $0 == "guest.sync" }.count == 3 }
+        let syncs = 3
         model.checkAgain(turn)
         try await waitUntil { mailbox.kinds.filter { $0 == "guest.sync" }.count == syncs + 1 }
     }
