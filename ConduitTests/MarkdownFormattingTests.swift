@@ -106,6 +106,12 @@ final class MarkdownFormattingTests: XCTestCase {
         XCTAssertEqual(at("~~~\n> ~~~\n~~~\n**hello world**", "world", .bold), "~~~\n> ~~~\n~~~\n**hello** world")
         XCTAssertEqual(at("~~~\n    ~~~\n~~~\n**hello world**", "world", .bold), "~~~\n    ~~~\n~~~\n**hello** world")
         XCTAssertEqual(at("```\n> ```\n**hello world**\n```", "world", .bold), "```\n> ```\n**hello **world****\n```")
+        XCTAssertEqual(at(" ~~~\n    ~~~\n**hello world**\n ~~~", "world", .bold), " ~~~\n    ~~~\n**hello **world****\n ~~~")
+        // A list item's fence is code to its item's end.
+        XCTAssertEqual(at("- ~~~\n  **hello world**\n  ~~~", "world", .bold), "- ~~~\n  **hello **world****\n  ~~~")
+        XCTAssertEqual(at("1. ```\n   **hello world**\n   ```", "world", .bold), "1. ```\n   **hello **world****\n   ```")
+        XCTAssertEqual(at("- ~~~\n  code\n  ~~~\n\n**hello world**", "world", .bold), "- ~~~\n  code\n  ~~~\n\n**hello** world")
+        XCTAssertEqual(at("- ~~~\n  code\n\n**hello world**", "world", .bold), "- ~~~\n  code\n\n**hello** world")
         XCTAssertEqual(at("# `title`\n**hello world**", "world", .bold), "# `title`\n**hello** world")
         XCTAssertEqual(at("**hello world**\n## `title`", "world", .bold), "**hello** world\n## `title`")
         // A CR alone ends a line as an LF does; a CRLF ends one line.

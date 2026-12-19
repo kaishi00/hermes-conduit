@@ -159,11 +159,31 @@ enum MarkdownFormatting {
             }
             return (depth, indent, at)
         }
+        func blankLine(_ line: Line) -> Bool {
+            (line.start..<line.end).allSatisfy { [space, tab].contains(source.character(at: $0)) }
+        }
         // A fence: three or more backticks or tildes after the line's quote
-        // marks and indent; `bare` when nothing follows but blanks, as a
-        // closing fence must.
-        func fence(_ line: Line) -> (mark: unichar, count: Int, bare: Bool, depth: Int, indent: Int)? {
-            let (depth, indent, at) = layout(line)
+        // marks, indent and any list marker; `bare` when nothing follows but
+        // blanks, as a closing fence must. `column` is a list item's content
+        // column, where its fence's lines must stay.
+        func fence(_ line: Line) -> (mark: unichar, count: Int, bare: Bool, depth: Int, indent: Int, column: Int?)? {
+            let (depth, lineIndent, text) = layout(line)
+            var indent = lineIndent
+            var at = text
+            var column: Int?
+            var marker = 0
+            while marker < 9 && at + marker < line.end && (48...57).contains(source.character(at: at + marker)) { marker += 1 }
+            let bullet = marker == 0 && at < line.end
+                && [unichar(UInt8(ascii: "-")), unichar(UInt8(ascii: "+")), unichar(UInt8(ascii: "*"))].contains(source.character(at: at))
+            let ordered = marker > 0 && at + marker < line.end
+                && [unichar(UInt8(ascii: ".")), unichar(UInt8(ascii: ")"))].contains(source.character(at: at + marker))
+            let width = bullet ? 1 : ordered ? marker + 1 : 0
+            if width > 0, at + width < line.end, source.character(at: at + width) == space {
+                var gap = 0
+                while at + width + gap < line.end && source.character(at: at + width + gap) == space { gap += 1 }
+                column = indent + width + gap
+                at += width + gap
+            }
             guard at < line.end else { return nil }
             let mark = source.character(at: at)
             guard mark == backtick || mark == tilde else { return nil }
@@ -172,7 +192,8 @@ enum MarkdownFormatting {
             guard count >= 3 else { return nil }
             var rest = at + count
             while rest < line.end && [space, tab].contains(source.character(at: rest)) { rest += 1 }
-            return (mark, count, rest == line.end, depth, indent)
+            if column != nil { indent = 0 }
+            return (mark, count, rest == line.end, depth, indent, column)
         }
         let current: Line = (lineStart, lineEnd)
         if fence(current) != nil { return true }
@@ -180,26 +201,36 @@ enum MarkdownFormatting {
         let above = NSRange(location: 0, length: lineStart)
         if source.range(of: "```", range: above).location != NSNotFound
             || source.range(of: "~~~", range: above).location != NSNotFound {
-            // A fence ends with its quote, and closes only at its own quote
-            // depth and under four columns past its own indent; any other
-            // fence-like line inside it is code.
-            var open: (mark: unichar, count: Int, depth: Int, indent: Int)?
+            typealias Open = (mark: unichar, count: Int, depth: Int, column: Int?)
+            // A fence ends with its quote, or its list item's lines dropping
+            // below the item's content column.
+            func ends(_ fenced: Open, at row: Line) -> Bool {
+                let (depth, indent, _) = layout(row)
+                if depth < fenced.depth { return true }
+                guard let column = fenced.column, !blankLine(row) else { return false }
+                return indent < column
+            }
+            // It closes only on a bare fence of its kind at its own quote depth,
+            // under four columns past its container; any other fence-like
+            // line inside it is code.
+            var open: Open?
             var first = 0
             while first < length && !lineBreak(source.character(at: first)) { first += 1 }
             var next: Line? = (0, first)
             while let row = next, row.start < lineStart {
-                if let fenced = open, layout(row).depth < fenced.depth { open = nil }
+                if let fenced = open, ends(fenced, at: row) { open = nil }
                 if let fenced = open {
-                    if let close = fence(row), close.bare, close.mark == fenced.mark, close.count >= fenced.count,
-                       close.depth == fenced.depth, close.indent < fenced.indent + 4 {
+                    if let close = fence(row), close.bare, close.column == nil, close.mark == fenced.mark,
+                       close.count >= fenced.count, close.depth == fenced.depth,
+                       close.indent < (fenced.column ?? 0) + 4 {
                         open = nil
                     }
                 } else if let opening = fence(row) {
-                    open = (opening.mark, opening.count, opening.depth, opening.indent)
+                    open = (opening.mark, opening.count, opening.depth, opening.column)
                 }
                 next = lineAfter(row.end)
             }
-            if let fenced = open, layout(current).depth >= fenced.depth { return true }
+            if let fenced = open, !ends(fenced, at: current) { return true }
         }
         func hasBacktick(_ line: Line) -> Bool {
             (line.start..<line.end).contains { source.character(at: $0) == backtick }
@@ -212,10 +243,7 @@ enum MarkdownFormatting {
             return indent < 4 && (1...6).contains(marks)
                 && (at + marks == line.end || [space, tab].contains(source.character(at: at + marks)))
         }
-        func paragraphLine(_ line: Line) -> Bool {
-            !(line.start..<line.end).allSatisfy { [space, tab].contains(source.character(at: $0)) }
-                && fence(line) == nil && !heading(line)
-        }
+        func paragraphLine(_ line: Line) -> Bool { !blankLine(line) && fence(line) == nil && !heading(line) }
         if hasBacktick(current) { return true }
         if heading(current) { return false }
         var up = lineBefore(lineStart)
