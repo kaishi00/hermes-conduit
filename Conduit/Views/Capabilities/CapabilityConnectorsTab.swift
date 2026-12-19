@@ -947,7 +947,7 @@ struct ConnectorEditSheet: View {
     /// field's UIKit view reads it once more after `edit` is nil (as the
     /// document editor did, builds 301-306).
     private var editBinding: Binding<ConnectorServerEdit> {
-        Binding(get: { edit ?? .newServer() }, set: { edit = $0 })
+        Binding(get: { edit ?? .newServer() }, set: { if edit != nil { edit = $0 } })
     }
 
     var body: some View {
