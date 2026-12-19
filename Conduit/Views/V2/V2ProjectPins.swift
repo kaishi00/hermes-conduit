@@ -183,6 +183,8 @@ struct V2ProjectPins: View {
             pins = try await client.list(folder: folder, profile: profile)
             failure = kept
         } catch {
+            // A read the next one replaced (a refresh, the 20 s tick) says nothing.
+            if Task.isCancelled || error is CancellationError { return }
             failure = kept ?? Self.failureText(error)
         }
     }
@@ -215,18 +217,21 @@ struct V2ProjectPins: View {
 
     private func pinFiles(_ urls: [URL]) async {
         for url in urls {
-            // Its size first: a file past the host's limit is never read.
-            let size = (try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
-            guard size <= ProjectPinsClient.maxFileBytes else {
+            // Its size first, inside the file's access scope: a file past the
+            // host's limit (or one whose size can't be told) is never read.
+            let read = await Task.detached(priority: .userInitiated) { () -> (tooLarge: Bool, data: Data?) in
+                let scoped = url.startAccessingSecurityScopedResource()
+                defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+                // One whose size can't be told is treated as unreadable.
+                guard let size = try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize else { return (false, nil) }
+                guard size <= ProjectPinsClient.maxFileBytes else { return (true, nil) }
+                return (false, try? Data(contentsOf: url))
+            }.value
+            if read.tooLarge {
                 failure = AppLocalization.string("Too large to open on this phone")
                 return
             }
-            let data = await Task.detached(priority: .userInitiated) { () -> Data? in
-                let scoped = url.startAccessingSecurityScopedResource()
-                defer { if scoped { url.stopAccessingSecurityScopedResource() } }
-                return try? Data(contentsOf: url)
-            }.value
-            guard let data else {
+            guard let data = read.data else {
                 failure = AppLocalization.string("This file couldn't be opened.", table: .chat)
                 return
             }
@@ -327,12 +332,24 @@ struct V2ProjectPinEditor: View {
         ProjectPinsClient.fields(kind: draft.kind, title: title, text: text, line: line)
     }
 
+    /// Why Save is off for a draft that has words in it.
+    private var invalid: LocalizedStringKey? {
+        let body = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !body.isEmpty, fields == nil else { return nil }
+        if draft.kind == .note { return "A pinned note can be up to 8,000 characters." }
+        return body.count > ProjectPinsClient.maxURL ? "A pinned link's address can be up to 2,048 characters."
+            : "A link needs a web address that starts with http:// or https://."
+    }
+
     var body: some View {
         NavigationStack {
             Form {
                 if let problem {
                     Text(verbatim: problem)
                         .foregroundStyle(.red)
+                } else if let invalid {
+                    Text(invalid)
+                        .foregroundStyle(.secondary)
                 }
                 Section("Title") {
                     TextField("Title", text: $title)

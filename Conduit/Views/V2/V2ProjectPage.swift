@@ -294,6 +294,7 @@ struct V2ProjectPage: View {
             }
             if missedReads {
                 missedReads = false
+                pinsRefresh += 1
                 await reload()
             }
             while true {
