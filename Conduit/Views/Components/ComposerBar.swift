@@ -30,7 +30,9 @@ struct ComposerBarGate: View, Equatable {
 /// What the composer's glass container holds, as one named type. The
 /// container's generic `Content` is this struct, not the composer's long
 /// modifier chain, so resolving the container's type metadata stops at a
-/// single nominal type (issue 4539). The body is `composerContent` unchanged;
+/// single nominal type (issue 4539). Before iOS 26 it shows with no
+/// container, and the branch's type is as short. The body is
+/// `composerContent` unchanged;
 /// `bar` is a copy of the composer as it was just updated: SwiftUI writes its
 /// state, seeds and environment values in before each body run, so the copy
 /// changes whenever the composer does, and its reads are the same ones.
@@ -613,18 +615,28 @@ struct ComposerBar: View {
     }
 
     /// The composer with its padding and the handlers for requests from
-    /// AppState and the draft. Split from `body` so the type checker takes
-    /// the modifier chain in two parts.
+    /// AppState and the draft. The chain is cut into stages, each one's
+    /// input type erased, so no one view type here is long: iOS 27 decodes a
+    /// view's type on the main thread's stack as it first draws, and the
+    /// composer's, spelled out whole, ran it past its end as a chat opened
+    /// (issue 4539; 18 TestFlight logs of builds 301 to 306). Erased rather
+    /// than wrapped in named views: those would each hold a copy of this
+    /// struct, and its copies on the stack cost what the cut saves.
     private var composerWithRequestHandlers: some View {
-        Group {
+        let content = Group {
             if #available(iOS 26.0, *) {
                 GlassEffectContainer(spacing: 16) {
                     ComposerGlassContent(bar: self)
                 }
             } else {
-                composerContent
+                ComposerGlassContent(bar: self)
             }
         }
+        return voiceStage(AnyView(requestStage(AnyView(layoutStage(AnyView(content))))))
+    }
+
+    private func layoutStage(_ content: AnyView) -> some View {
+        content
         // The voice button beside the resting bar centres on it.
         .background {
             GeometryReader { proxy in
@@ -663,6 +675,10 @@ struct ComposerBar: View {
             matching: .any(of: [.images, .videos])
         )
         .conduitOutOfProcessAccentTint()
+    }
+
+    private func requestStage(_ content: AnyView) -> some View {
+        content
         // A card's send and tap buttons wait while something is staged, since
         // the message they send would take it along.
         .onChange(of: attachments.isEmpty && pendingScreenshot == nil, initial: true) { _, nothingStaged in
@@ -715,6 +731,10 @@ struct ComposerBar: View {
                 voiceMessages.leaveChat()
             }
         }
+    }
+
+    private func voiceStage(_ content: AnyView) -> some View {
+        content
         // A locked recording sent, cancelled or ended lets go of the
         // layout its press held.
         .onChange(of: voiceMessages.isLocked) { _, locked in
@@ -751,7 +771,11 @@ struct ComposerBar: View {
 
     var body: some View {
         let _ = TranscriptPerf.note(.composerBarBody)
-        composerWithRequestHandlers
+        readsStage(AnyView(sessionStage(AnyView(lifecycleStage(AnyView(composerWithRequestHandlers))))))
+    }
+
+    private func lifecycleStage(_ content: AnyView) -> some View {
+        content
         .onAppear {
             if loadedDraftKey == nil {
                 loadDraft(for: activeDraftKey)
@@ -801,6 +825,10 @@ struct ComposerBar: View {
             guard inUse else { return }
             dictation.cancel()
         }
+    }
+
+    private func sessionStage(_ content: AnyView) -> some View {
+        content
         .task(id: chat.composerWaitsForResync) {
             resyncOutlastedGrace = false
             guard chat.composerWaitsForResync else { return }
@@ -847,6 +875,10 @@ struct ComposerBar: View {
                 saveDraft(for: key)
             }
         }
+    }
+
+    private func readsStage(_ content: AnyView) -> some View {
+        content
         // A session resume can complete before the gateway has refreshed its
         // context accounting. Recheck once the active composer is on screen,
         // rather than making the user open the context sheet to populate it.
@@ -915,6 +947,10 @@ struct ComposerBar: View {
     }
 
     fileprivate var composerContent: some View {
+        chromeStage(AnyView(composerStack))
+    }
+
+    private var composerStack: some View {
         VStack(spacing: 0) {
             if showsStateNotice {
                 stateNotice
@@ -993,54 +1029,7 @@ struct ComposerBar: View {
             // it, so a long draft wraps across the full width (#335).
             // Resting (V2), attach and the mic sit beside the field and the
             // row waits.
-            let restingHasTrailingControl = rests && (showsMic || (looksStopOnly && (!showsVoiceMessage || micHoldsVoiceMessage)))
-            HStack(spacing: Self.restingRowSpacing) {
-                if rests && !showsVoiceMessage {
-                    // Capped as in the controls row: at accessibility
-                    // sizes its button chrome grew and left the field
-                    // a few letters a line.
-                    attachmentButton
-                        .conduitFixedGlyph()
-                        .transition(.opacity)
-                }
-                if showsVoiceMessage {
-                    VoiceMessageBar(recorder: voiceMessages) {
-                        Task { await appState.sendRecordedVoiceMessage() }
-                    }
-                    .transition(.opacity)
-                } else {
-                    composerField
-                }
-                // Resting, the mic stays in reach: it needs no tap on the
-                // field first. Dictating expands the composer, whose
-                // controls row has the same button.
-                if rests && showsMic {
-                    // Spaced like the controls row: each control's 6 pt
-                    // hit padding keeps the 44 pt targets clear of the
-                    // field and Stop.
-                    micButton
-                        .conduitFixedGlyph()
-                        .padding(.leading, 2)
-                        .transition(.opacity)
-                }
-                // Its look held through a short resync (`lookAction`);
-                // its tap acts on the live action only.
-                // Kept beside a recording held on the mic, so the mic stays
-                // under the finger.
-                if rests && looksStopOnly && (!showsVoiceMessage || micHoldsVoiceMessage) {
-                    // Without the mic beside it, its 6 pt hit padding
-                    // ends at the field's edge, so a tap in the field
-                    // never stops the turn (#2657); beside the mic, the
-                    // two controls' hit paddings make the 12 pt gap.
-                    trailingSlot
-                        .conduitFixedGlyph()
-                        .transition(.opacity)
-                }
-            }
-            .padding(.leading, showsVoiceMessage ? 0 : 6)
-            .padding(.trailing, restingHasTrailingControl ? 4 : (showsVoiceMessage ? 0 : 6))
-            .padding(.vertical, rests && !showsVoiceMessage ? 6 : 0)
-            .padding(.top, rests || showsVoiceMessage ? 0 : 6)
+            AnyView(composerFieldRow)
 
             // A recording or preview hides the row, but for the mic that
             // holds a recording there.
@@ -1049,6 +1038,10 @@ struct ComposerBar: View {
                     .transition(.conduitSlide(edge: .bottom, reduceMotion: reduceMotion))
             }
         }
+    }
+
+    private func chromeStage(_ content: AnyView) -> some View {
+        content
         .background(composerFoundation, in: RoundedRectangle(cornerRadius: 30, style: .continuous))
         .overlay {
             RoundedRectangle(cornerRadius: 30, style: .continuous)
@@ -1086,6 +1079,58 @@ struct ComposerBar: View {
         .onDisappear {
             ComposerQuoteMarks.publish(owner: quoteMarksOwner, reference: nil, open: { _ in })
         }
+    }
+
+    /// The field and, resting, the attach and mic buttons and Stop beside it.
+    @ViewBuilder private var composerFieldRow: some View {
+        let restingHasTrailingControl = rests && (showsMic || (looksStopOnly && (!showsVoiceMessage || micHoldsVoiceMessage)))
+        HStack(spacing: Self.restingRowSpacing) {
+            if rests && !showsVoiceMessage {
+                // Capped as in the controls row: at accessibility
+                // sizes its button chrome grew and left the field
+                // a few letters a line.
+                attachmentButton
+                    .conduitFixedGlyph()
+                    .transition(.opacity)
+            }
+            if showsVoiceMessage {
+                VoiceMessageBar(recorder: voiceMessages) {
+                    Task { await appState.sendRecordedVoiceMessage() }
+                }
+                .transition(.opacity)
+            } else {
+                composerField
+            }
+            // Resting, the mic stays in reach: it needs no tap on the
+            // field first. Dictating expands the composer, whose
+            // controls row has the same button.
+            if rests && showsMic {
+                // Spaced like the controls row: each control's 6 pt
+                // hit padding keeps the 44 pt targets clear of the
+                // field and Stop.
+                micButton
+                    .conduitFixedGlyph()
+                    .padding(.leading, 2)
+                    .transition(.opacity)
+            }
+            // Its look held through a short resync (`lookAction`);
+            // its tap acts on the live action only.
+            // Kept beside a recording held on the mic, so the mic stays
+            // under the finger.
+            if rests && looksStopOnly && (!showsVoiceMessage || micHoldsVoiceMessage) {
+                // Without the mic beside it, its 6 pt hit padding
+                // ends at the field's edge, so a tap in the field
+                // never stops the turn (#2657); beside the mic, the
+                // two controls' hit paddings make the 12 pt gap.
+                trailingSlot
+                    .conduitFixedGlyph()
+                    .transition(.opacity)
+            }
+        }
+        .padding(.leading, showsVoiceMessage ? 0 : 6)
+        .padding(.trailing, restingHasTrailingControl ? 4 : (showsVoiceMessage ? 0 : 6))
+        .padding(.vertical, rests && !showsVoiceMessage ? 6 : 0)
+        .padding(.top, rests || showsVoiceMessage ? 0 : 6)
     }
 
     private func publishQuoteMarks() {
