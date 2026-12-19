@@ -6066,6 +6066,12 @@ tokens over the time the model spent writing, and its route ties each turn to
 the reply it ended on (asked about by xilian82, 2026-11-27). On the desktop
 a second switch, Show reply speed in the composer, puts the newest reply's
 speed in a chip after the context ring (desktop#718, desktop#724).
+A second switch, Show provider (off by default, kept on each device), names
+who served the reply when an aggregator such as OpenRouter picked a provider
+for it, "via DeepInfra", after the speed: Hermes' `post_api_request` hook
+passes the response's serving provider (`response.upstream_provider`, OpenRouter's
+`provider` field), and the plugin keeps each turn's with its speed (asked about
+by PocketManey on Reddit, 2026-12-19).
 
 **Siblings:** the phone's reply row (done) · the desktop's reply foot (done:
 before its time, which shows while its buttons show only on hover; in its
@@ -6084,12 +6090,17 @@ reads nothing from its host, `ChatRowState.beside`, as with Pulse cards; the
 desktop's Beside pane reads its own) · the desktop composer's chip (done,
 desktop#724: main pane and chat windows; the Beside pane has no composer) ·
 the phone's composer (not needed: Eric picked desktop only, as the phone's
-controls row is already full)
+controls row is already full) · Show provider on the phone's reply row and
+the desktop's reply foot, with its Settings switch and caption (done, #PRNUM,
+notifier#1780, desktop#2152) · the desktop composer's chip for the provider (not
+needed: the chip shows the speed, and the provider sits under each reply) ·
+a direct provider (not shown: only an aggregator names who served a call;
+Hermes' own provider and model are in the Model sheet)
 
-**Desktop app:** has it: the speed beside a reply's time and Settings > Chat > Reply speed (`desktop/src/renderer/src/state/replySpeeds.ts`, `desktop/src/renderer/src/state/useReplySpeeds.ts`, `desktop/src/renderer/src/components/ReplySpeedSetting.tsx`), in the main pane, chat windows and the Beside pane; in the main pane and chat windows also the composer's chip behind its own switch (`desktop/src/renderer/src/components/Composer.tsx`, desktop#724); a streamed reply takes the stored row its turn names (`persisted_turn.final_assistant_row_id`).
+**Desktop app:** has it: the speed beside a reply's time, the provider after it behind Show provider, and Settings > Chat > Reply speed (`desktop/src/renderer/src/state/replySpeeds.ts`, `desktop/src/renderer/src/state/useReplySpeeds.ts`, `desktop/src/renderer/src/components/ReplySpeedSetting.tsx`), in the main pane, chat windows and the Beside pane; in the main pane and chat windows also the composer's chip behind its own switch (`desktop/src/renderer/src/components/Composer.tsx`, desktop#724); a streamed reply takes the stored row its turn names (`persisted_turn.final_assistant_row_id`).
 
 **Code**
-- Measure: `notifier/reply_speed.py` (call_measure, ReplySpeedStore, replies), `notifier/__init__.py` (_post_api_request)
+- Measure: `notifier/reply_speed.py` (call_measure, ReplySpeedStore, replies, provider_name), `notifier/__init__.py` (_post_api_request)
 - Route: `notifier/dashboard/api/session_usage.py` (chat_reply_speeds, `/sessions/reply-speeds`), `notifier/tests/test_reply_speed.py`
 - Phone: `Conduit/Models/ReplySpeeds.swift` (the answer, the label, the preference key), `Conduit/Services/AppState+ReplySpeeds.swift` (loadOpenChatReplySpeeds, replySpeedsOnScreen), `Conduit/Views/Components/ReplySpeedReader.swift` (reads as the chat opens and as each turn ends), `Conduit/Views/ChatRowState.swift` (replySpeed(for:)), `Conduit/Views/ChatView.swift` (the row's label), `Conduit/Views/AuxiliaryViews.swift` (ReplySpeedSettings)
 - Tests: `ConduitTests/ReplySpeedsTests.swift`
@@ -6103,10 +6114,12 @@ controls row is already full)
 - A reply row belongs to one turn, the older one when two turns' windows hold it; an older Hermes without the sessions table's cost columns gets a 501 and shows no speed (notifier #1129).
 - The newest turn's speed stands only until the next turn starts or a read fails; a failed read keeps the saved rows' speeds (`ReplySpeedReader.dropUnsaved()`), and a saved copy of another chat shows none (2026-11-27, #3437, issue 3419).
 
+- Show provider is its own switch, off by default, beside Show reply speed: either can be on without the other, and the reader asks the same route for both and keeps only what a switch on shows (`ReplySpeeds.keepOnly`). A turn names the distinct providers that served its calls in the order they first did, at most four, and a call without token counts still names its own, so a reply can show a provider and no speed. Only what the response names is shown: a direct provider's reply shows none (2026-12-19, #PRNUM, notifier#1780).
+
 **Open gaps**
 - None known.
 
-**Checked:** 2026-12-13, #4450 (issue 4401: the newest saved reply still drawn from the stream shows the newest turn's speed; tested; desktop not needed); 2026-12-04, #3926 (the reply's time moved into its row on both apps, the speed still first; desktop#1277); 2026-11-29, #3518 (the composer chip only shows, desktop#784); 2026-11-27, #3437 (issue 3419: the drop rules in the ruling, the saved copy's blanking tested); 2026-11-27, #3435 (the desktop composer's chip, desktop#724 for desktop#718; phone composer not needed); 2026-11-27, #3417 (saved copy and kept-beside chat recorded, a late row id keeps the newest speed, notifier #1129 noted); 2026-11-27, #3414 (added with notifier #1127 and desktop#698).
+**Checked:** 2026-12-19, #PRNUM (Show provider: who an aggregator served each reply with, with notifier#1780 and desktop#2152); 2026-12-13, #4450 (issue 4401: the newest saved reply still drawn from the stream shows the newest turn's speed; tested; desktop not needed); 2026-12-04, #3926 (the reply's time moved into its row on both apps, the speed still first; desktop#1277); 2026-11-29, #3518 (the composer chip only shows, desktop#784); 2026-11-27, #3437 (issue 3419: the drop rules in the ruling, the saved copy's blanking tested); 2026-11-27, #3435 (the desktop composer's chip, desktop#724 for desktop#718; phone composer not needed); 2026-11-27, #3417 (saved copy and kept-beside chat recorded, a late row id keeps the newest speed, notifier #1129 noted); 2026-11-27, #3414 (added with notifier #1127 and desktop#698).
 
 ## Prompt cache live or cold
 

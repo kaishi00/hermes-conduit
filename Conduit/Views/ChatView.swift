@@ -3576,6 +3576,16 @@ struct AssistantBubble: View {
                         .padding(.leading, 4)
                         .accessibilityLabel(Text(verbatim: ReplySpeeds.spokenLabel(rate)))
                 }
+                // Show provider: who an aggregator such as OpenRouter sent it to.
+                if message.role == .assistant, let names = rowState.replyProviders(for: message) {
+                    Text(verbatim: ReplySpeeds.providerLabel(names))
+                        .scaledFont(.caption)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                        .padding(.leading, 4)
+                        .accessibilityLabel(Text(verbatim: ReplySpeeds.spokenProviderLabel(names)))
+                }
                 // When it was sent, at the end of the reply where the reading
                 // ends rather than above it, as under your own message
                 // (issue 3855).
