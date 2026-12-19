@@ -228,7 +228,7 @@ final class NeedsYouWidgetAppStateTests: XCTestCase {
         XCTAssertNil(app.needsYouWidgetPendingPass)
     }
 
-    func testFarWaitsPassStartsWithNoFailureHeld() async throws {
+    func testFarWaitsPassThatRunsToEndReplacesAFailureHeld() async throws {
         let suite = "NeedsYouWidget.\(UUID().uuidString)"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
