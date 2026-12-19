@@ -33,6 +33,8 @@ struct V2ProjectPage: View {
     /// Pull-to-refresh and the page's own load can overlap; only the
     /// newest one writes back.
     @State private var reloadGeneration = 0
+    /// Bumped by a pull or the page's own 20 s read: the Pinned section reads its board again.
+    @State private var pinsRefresh = 0
     @State private var collapsedLanes: Set<String> = []
     /// The list scrolling, the last lane toggle, and the list's rebuilds,
     /// as the Chats list's sections keep them (issue 1583).
@@ -185,6 +187,12 @@ struct V2ProjectPage: View {
                         .listRowInsets(EdgeInsets(top: 0, leading: 0, bottom: 8, trailing: 0))
                 }
 
+                // The project's pinboard, which every new chat in its folder
+                // starts with (FEATURE_MAP "Project pinboard").
+                if appState.supportsProjectPins, let folder = ProjectPinsClient.folder(of: project) {
+                    V2ProjectPins(appState: appState, folder: folder, profile: pageProfile, refresh: pinsRefresh)
+                }
+
                 if isLoading && detail == nil && lanes.isEmpty {
                     ProgressView("Loading conversations…")
                         .frame(maxWidth: .infinity, minHeight: 140)
@@ -237,7 +245,10 @@ struct V2ProjectPage: View {
             .modifier(V2SoftTopScrollEdge(isOn: true))
             .modifier(V2SectionListRecovery(moving: $listMoving, generation: $listGeneration))
             .id(listGeneration)
-            .refreshable { await reload(force: true) }
+            .refreshable {
+                pinsRefresh += 1
+                await reload(force: true)
+            }
         }
         .navigationTitle(project.title)
         .navigationBarTitleDisplayMode(.inline)
@@ -287,6 +298,7 @@ struct V2ProjectPage: View {
             }
             while true {
                 do { try await Task.sleep(for: .seconds(20)) } catch { return }
+                pinsRefresh += 1
                 await reload()
             }
         }

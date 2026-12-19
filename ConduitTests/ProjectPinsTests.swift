@@ -1,0 +1,55 @@
+import XCTest
+@testable import Conduit
+
+/// The project pinboard's client (FEATURE_MAP "Project pinboard").
+final class ProjectPinsTests: XCTestCase {
+    func testTheBoardIsReadDroppingRowsItCannotUse() throws {
+        let pins = try ProjectPinsClient.parse([
+            "ok": true,
+            "items": [
+                ["id": "a1b2c3", "kind": "note", "title": "This week", "text": "Shadows\nonly",
+                 "path": "/src/game/.conduit/pinned/notes/a1b2c3.md", "updated_at": 3.5],
+                ["id": "d4e5f6", "kind": "link", "title": "Spec", "url": "https://example.com/spec", "line": "the spec"],
+                ["id": "zz", "kind": "nope"],
+            ],
+        ])
+        XCTAssertEqual(pins.map(\.kind), [.note, .link])
+        XCTAssertEqual(pins[0].updatedAt, 3.5)
+        XCTAssertEqual(pins[0].subtitle, "Shadows only")
+        XCTAssertEqual(pins[1].subtitle, "the spec")
+        XCTAssertThrowsError(try ProjectPinsClient.parse(["ok": false]))
+    }
+
+    func testTheBoardIsAskedForByFolderAndProfile() {
+        XCTAssertEqual(ProjectPinsClient.listPath(folder: "/src/my game", profile: "work"),
+                       "/api/plugins/conduit_push/project-pins?folder=%2Fsrc%2Fmy%20game&profile=work")
+        XCTAssertEqual(ProjectPinsClient.actionPath("add", profile: "work"),
+                       "/api/plugins/conduit_push/project-pins/add?profile=work")
+    }
+
+    func testANoteNeedsTextAndALinkAWebAddress() {
+        let note = ProjectPinsClient.fields(kind: .note, title: " Rules ", text: " keep it ", line: "")
+        XCTAssertEqual(note?["title"] as? String, "Rules")
+        XCTAssertEqual(note?["text"] as? String, "keep it")
+        XCTAssertNil(ProjectPinsClient.fields(kind: .note, title: "x", text: "  ", line: ""))
+        XCTAssertEqual(ProjectPinsClient.fields(kind: .link, title: "", text: "https://example.com/a", line: " why ")?["line"] as? String, "why")
+        XCTAssertNil(ProjectPinsClient.fields(kind: .link, title: "", text: "javascript:alert(1)", line: ""))
+    }
+
+    func testOnlyAProjectWithAFolderOfItsOwnHasABoard() {
+        var project = ProjectSummary(id: "p_1", title: "Game", primaryPath: "/src/game", icon: nil, colorHex: nil,
+                                     isHome: false, sessionCount: 0, previewSessions: [])
+        XCTAssertEqual(ProjectPinsClient.folder(of: project), "/src/game")
+        project.primaryPath = "  "
+        XCTAssertNil(ProjectPinsClient.folder(of: project))
+        project.primaryPath = "/Users/me"
+        project.isHome = true
+        XCTAssertNil(ProjectPinsClient.folder(of: project))
+    }
+
+    func testAPhotoIsNamedForWhenItWasTaken() {
+        let date = Date(timeIntervalSince1970: 0)
+        XCTAssertTrue(V2ProjectPins.photoName("jpg", now: date).hasPrefix("Photo "))
+        XCTAssertTrue(V2ProjectPins.photoName("heic", now: date).hasSuffix(".heic"))
+    }
+}
