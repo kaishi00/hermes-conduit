@@ -12532,7 +12532,7 @@ review's workstream through work_send's path)
 - A diff card's long diff and a review card's rounds are read on the Hermes whose plugin kept them, the chat's own dashboard's: another combined dashboard's chat open in place reads them through its kept connection, and keeps them apart from the screen's under the same id (#3179); its checklists and taps go to its own too (#3145; see Combined dashboards). A group room's boards read on the room's dashboard, a far room's open in place too; a live call's cards read on the call's dashboard (voiceCallDashboardID), so a call going on on another dashboard reads there, and a saved call's transcript on its chat's; the Pulse page reads on the dashboard whose Pulse it shows, another's chip's too.
 - A typed message on a Hermes where Conduit's report doesn't reach the turn (plugin isolation, a compute host) is unknown, so while a call is live its Markdown alone still goes to the call screen rather than the chat. With no call live it goes the typed way (notifier #1003).
 
-**Checked:** 2026-12-19, #PRNUM with notifier #1763 (interactive cards: state, code, binds, slider, stepper and segmented fields, run buttons and nested sections; schema version 8 copied; RichCardSchema follows the new rules, live models get none of it; Conduit doesn't say `card-code` yet, stage 1c).
+**Checked:** 2026-12-19, #4990 with notifier #1763 (interactive cards: state, code, binds, slider, stepper and segmented fields, run buttons and nested sections; schema version 8 copied; RichCardSchema follows the new rules, live models get none of it; Conduit doesn't say `card-code` yet, stage 1c).
 
 ## Cards drawn in web pages
 
