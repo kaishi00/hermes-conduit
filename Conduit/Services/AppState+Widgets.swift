@@ -55,7 +55,10 @@ extension AppState {
         let lastReference = chatResumeWidgetReference(for: activeProfile).flatMap { reference in
             let value = Self.widgetReference(from: reference)
             // A bot hidden since is neither the last chat nor a choice.
-            return Self.isWidgetSafe(value) && Self.offersLastChat(botName: reference.botName, hiddenBots: Self.hiddenBotNames(botRoster)) ? reference : nil
+            // Nor is a Private guest's chat (design: Private guests).
+            let isPrivate = guestPrivateSessions[dashboardID]?.contains(value.sessionID) ?? false
+            return Self.isWidgetSafe(value) && !isPrivate
+                && Self.offersLastChat(botName: reference.botName, hiddenBots: Self.hiddenBotNames(botRoster)) ? reference : nil
         }
         var choices = activeProfileSessions.compactMap { session -> WidgetConversationChoice? in
             guard !session.isArchived,
@@ -157,6 +160,7 @@ extension AppState {
                 workstreamIDs: (combinedDashboardBotWork[dashboard.id] ?? [:]).values
                     .reduce(into: Set<String>()) { $0.formUnion($1.sessionIDs) },
                 botsProfile: rememberedActiveProfile(for: dashboard.id) ?? "default",
+                privateSessions: guestPrivateSessions[dashboard.id] ?? [],
                 unreadProfiles: chats.unreadProfiles,
                 previous: previous
             )
@@ -187,6 +191,7 @@ extension AppState {
         hiddenBots: [BotProfile] = [],
         workstreamIDs: Set<String> = [],
         botsProfile: String,
+        privateSessions: Set<String> = [],
         unreadProfiles: Set<String> = [],
         previous: [WidgetWorkspaceID: WidgetWorkspaceSnapshot]
     ) -> [WidgetWorkspaceSnapshot] {
@@ -200,6 +205,8 @@ extension AppState {
         func offers(_ reference: WidgetConversationReference, title: String? = nil) -> Bool {
             guard offersLastChat(botName: reference.botName, hiddenBots: hiddenNames) else { return false }
             if let id = ChatScrollIdentityNormalization.sessionID(reference.sessionID), hiddenChats.contains(id) { return false }
+            // A Private guest's chat: theirs, even as one stored before it was known.
+            if privateSessions.contains(reference.sessionID) { return false }
             if title?.trimmingCharacters(in: .whitespacesAndNewlines) == BotMode.canonicalChatTitle,
                hiddenNames.contains(reference.scopeProfile.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()) {
                 return false
