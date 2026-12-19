@@ -14,9 +14,14 @@ struct LivePagesWidgetReads {
         return issued
     }
 
+    /// Whether a read may publish, without advancing the cutoff: a write
+    /// that then fails leaves overlapping reads free to publish.
+    func admits(_ ticket: UInt64, for workspace: WidgetWorkspaceID) -> Bool {
+        ticket > cutoff && ticket <= issued && ticket > (deletedThrough[workspace] ?? 0)
+    }
+
     mutating func accept(_ ticket: UInt64, for workspace: WidgetWorkspaceID) -> Bool {
-        guard ticket > cutoff, ticket <= issued,
-              ticket > (deletedThrough[workspace] ?? 0) else { return false }
+        guard admits(ticket, for: workspace) else { return false }
         cutoff = ticket
         deletedThrough = deletedThrough.filter { $0.value > ticket }
         return true
@@ -38,10 +43,12 @@ extension AppState {
         return WidgetWorkspaceID(dashboardID: id, profile: activeProfile)
     }
 
-    func replaceLivePagesWidget(_ snapshot: LivePagesWidgetSnapshot?) {
-        if (try? LivePagesWidgetSnapshot.replace(snapshot)) == true {
-            WidgetCenter.shared.reloadTimelines(ofKind: ConduitWidgetKind.livePages)
-        }
+    /// Whether the snapshot was written.
+    @discardableResult
+    func replaceLivePagesWidget(_ snapshot: LivePagesWidgetSnapshot?) -> Bool {
+        guard (try? LivePagesWidgetSnapshot.replace(snapshot)) == true else { return false }
+        WidgetCenter.shared.reloadTimelines(ofKind: ConduitWidgetKind.livePages)
+        return true
     }
 
     // A timeline read during lock can fail even though the snapshot did
@@ -72,12 +79,15 @@ extension AppState {
     /// the current profile, never another store with the same page slug.
     func publishLivePages(_ pages: [PageSummary], for workspace: WidgetWorkspaceID, ticket: UInt64) {
         guard livePagesWidgetInstalled, workspace == livePagesWorkspace, supportsPages,
-              !showLogin, isConnected, livePagesReads.accept(ticket, for: workspace) else { return }
+              !showLogin, isConnected, livePagesReads.admits(ticket, for: workspace) else { return }
         let rows = pages.prefix(100).map {
             LivePagesWidgetSnapshot.Page(workspace: workspace, slug: $0.id, title: $0.title,
                                          summary: $0.description, version: $0.current, updated: $0.updatedAt)
         }
-        replaceLivePagesWidget(LivePagesWidgetSnapshot(workspace: workspace, pages: rows))
+        // Only a written snapshot counts as published.
+        if replaceLivePagesWidget(LivePagesWidgetSnapshot(workspace: workspace, pages: rows)) {
+            _ = livePagesReads.accept(ticket, for: workspace)
+        }
     }
 
     /// No background credentials. Refresh on return, reconnect and workspace

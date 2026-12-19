@@ -291,6 +291,18 @@ extension LivePagesWidgetTests {
         XCTAssertTrue(reads.accept(fresh, for: workspace))
     }
 
+    func testAReadWhoseWriteFailedLeavesAnOverlappingReadFreeToPublish() {
+        var reads = LivePagesWidgetReads()
+        let older = reads.begin()
+        let newer = reads.begin()
+        // The newer read was admitted, but its snapshot write failed, so it was never accepted.
+        XCTAssertTrue(reads.admits(newer, for: workspace))
+        XCTAssertTrue(reads.admits(older, for: workspace))
+        XCTAssertTrue(reads.accept(older, for: workspace))
+        XCTAssertTrue(reads.accept(newer, for: workspace))
+        XCTAssertFalse(reads.admits(older, for: workspace))
+    }
+
     func testDeletionUsesOriginalWorkspaceEvenAfterProfileSwitch() {
         let kept = LivePagesWidgetSnapshot(workspace: workspace, pages: [make(), make("other")])
         XCTAssertNil(kept.removing("habits", from: .init(dashboardID: workspace.dashboardID, profile: "second")))
