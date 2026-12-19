@@ -12369,9 +12369,11 @@ sheet with every file, line numbers, colored lines and the changed words.
 Presenting only: no Git operations.
 
 A composed card (issue 1946, plugin 0.140) is one Hermes builds itself for
-whatever it's doing: up to 8 sections, stacked or as a row, some folded
-under Show more, of text, metrics, badges, icons, pictures, progress bars,
-dividers, fields (text, choice, toggle, date, number) and buttons. Any card
+whatever it's doing: up to 8 sections (16 nested on an interactive card,
+below), stacked or as a row, some folded under Show more, of text, metrics,
+badges, icons, pictures, progress bars, dividers, fields (text, choice,
+toggle, date, number; slider, stepper and segmented on an interactive card)
+and buttons. Any card
 can carry up to three buttons at its foot: open a safe link, copy, send a
 message as the user, or tap. A tap reaches Hermes through `/boards/taps`
 with the card as the user saw it and the fields as they left them, then
