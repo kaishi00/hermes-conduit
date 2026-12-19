@@ -6091,7 +6091,7 @@ desktop's Beside pane reads its own) · the desktop composer's chip (done,
 desktop#724: main pane and chat windows; the Beside pane has no composer) ·
 the phone's composer (not needed: Eric picked desktop only, as the phone's
 controls row is already full) · Show provider on the phone's reply row and
-the desktop's reply foot, with its Settings switch and caption (done, #PRNUM,
+the desktop's reply foot, with its Settings switch and caption (done, #5011,
 notifier#1780, desktop#2152) · the desktop composer's chip for the provider (not
 needed: the chip shows the speed, and the provider sits under each reply) ·
 a direct provider (not shown: only an aggregator names who served a call;
@@ -6114,12 +6114,12 @@ Hermes' own provider and model are in the Model sheet)
 - A reply row belongs to one turn, the older one when two turns' windows hold it; an older Hermes without the sessions table's cost columns gets a 501 and shows no speed (notifier #1129).
 - The newest turn's speed stands only until the next turn starts or a read fails; a failed read keeps the saved rows' speeds (`ReplySpeedReader.dropUnsaved()`), and a saved copy of another chat shows none (2026-11-27, #3437, issue 3419).
 
-- Show provider is its own switch, off by default, beside Show reply speed: either can be on without the other, and the reader asks the same route for both and keeps only what a switch on shows (`ReplySpeeds.keepOnly`). A turn names the distinct providers that served its calls in the order they first did, at most four, and a call without token counts still names its own, so a reply can show a provider and no speed. Only what the response names is shown: a direct provider's reply shows none (2026-12-19, #PRNUM, notifier#1780).
+- Show provider is its own switch, off by default, beside Show reply speed: either can be on without the other, and the reader asks the same route for both and keeps only what a switch on shows (`ReplySpeeds.keepOnly`). A turn names the distinct providers that served its calls in the order they first did, at most four, and a call without token counts still names its own, so a reply can show a provider and no speed. Only what the response names is shown: a direct provider's reply shows none (2026-12-19, #5011, notifier#1780).
 
 **Open gaps**
 - None known.
 
-**Checked:** 2026-12-19, #PRNUM (Show provider: who an aggregator served each reply with, with notifier#1780 and desktop#2152); 2026-12-13, #4450 (issue 4401: the newest saved reply still drawn from the stream shows the newest turn's speed; tested; desktop not needed); 2026-12-04, #3926 (the reply's time moved into its row on both apps, the speed still first; desktop#1277); 2026-11-29, #3518 (the composer chip only shows, desktop#784); 2026-11-27, #3437 (issue 3419: the drop rules in the ruling, the saved copy's blanking tested); 2026-11-27, #3435 (the desktop composer's chip, desktop#724 for desktop#718; phone composer not needed); 2026-11-27, #3417 (saved copy and kept-beside chat recorded, a late row id keeps the newest speed, notifier #1129 noted); 2026-11-27, #3414 (added with notifier #1127 and desktop#698).
+**Checked:** 2026-12-19, #5011 (Show provider: who an aggregator served each reply with, with notifier#1780 and desktop#2152); 2026-12-13, #4450 (issue 4401: the newest saved reply still drawn from the stream shows the newest turn's speed; tested; desktop not needed); 2026-12-04, #3926 (the reply's time moved into its row on both apps, the speed still first; desktop#1277); 2026-11-29, #3518 (the composer chip only shows, desktop#784); 2026-11-27, #3437 (issue 3419: the drop rules in the ruling, the saved copy's blanking tested); 2026-11-27, #3435 (the desktop composer's chip, desktop#724 for desktop#718; phone composer not needed); 2026-11-27, #3417 (saved copy and kept-beside chat recorded, a late row id keeps the newest speed, notifier #1129 noted); 2026-11-27, #3414 (added with notifier #1127 and desktop#698).
 
 ## Prompt cache live or cold
 
