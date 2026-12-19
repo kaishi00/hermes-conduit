@@ -760,7 +760,6 @@ final class SecureRedirectDelegate: NSObject, URLSessionTaskDelegate {
         urlSession(session, didReceive: challenge, completionHandler: completionHandler)
     }
 
-
     func urlSession(
         _ session: URLSession,
         task: URLSessionTask,

@@ -194,7 +194,7 @@ final class ClientCertificatesTests: XCTestCase {
             ("readiness probe", ClientCertificateSessionDelegate.shared),
             ("sign-in and native OAuth", SecureRedirectDelegate(passwordLoginURL: nil)),
             ("WebSocket", DashboardWebSocketDelegate()),
-            ("server sign-out", ServerSignOut.NoRedirects()),
+            ("server sign-out", ServerSignOutQueue.NoRedirects()),
             ("Check this server's certificate", ServerCertificateInspector.TrustReader()),
         ]
         for (name, delegate) in delegates {
