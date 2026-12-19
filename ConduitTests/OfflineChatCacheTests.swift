@@ -6265,6 +6265,58 @@ final class OfflineChatCacheTests: XCTestCase {
         XCTAssertEqual(kept.state.messages.last?.content, "First\n\nSecond")
     }
 
+    /// A kept chat's turn starting under a runtime id Hermes bound to it
+    /// while it was away (`followedChatIndex(reboundTo:)`, issue 4884): its
+    /// held message takes its place in its rows, and a turn begun by one it
+    /// doesn't hold claims its first stored queued row once, a start come
+    /// again claiming no other.
+    func testAKeptChatsTurnStartsUnderAnIdHermesReboundToIt() throws {
+        let (state, _, _) = makeAppState()
+        let connection = HermesConnection(baseUrl: "https://one.example", ticket: "ticket")
+        state.connection = connection
+        state.client = HermesClient(connection: connection, profile: "default")
+        state.isConnected = true
+        state.sessions = [session("a"), session("b")]
+        state.setActiveSessionState(id: "a")
+        state.messages = [ChatMessage(id: "u1", role: .user, content: "Hi", timestamp: "1")]
+        state.turnState = .running
+        state.besideChatIDs = ["a"]
+        state.setActiveSessionState(id: "b")
+        let kept = try XCTUnwrap(state.besideChat)
+        XCTAssertFalse(kept.answers(to: "rt-a"), "the start's id isn't one the chat lists")
+        state.conversationIdentityIndex.recordAuthoritative(runtimeID: "rt-a", durableID: "a", profile: kept.profile, source: .resume)
+        XCTAssertNotNil(state.followedChatIndex(reboundTo: "rt-a"))
+
+        // Its own message, waiting in its dock.
+        kept.state.queuedSendRows["adm-1"] = ChatMessage(id: "q1", role: .user, content: "Mine", timestamp: "2")
+        kept.state.queuedSendOrder = ["adm-1"]
+        state.noteQueuedTurnStarted(sessionID: "rt-a", admissionID: "adm-1")
+        XCTAssertEqual(kept.state.messages.map(\.id), ["u1", "q1"])
+        XCTAssertNil(kept.state.queuedSendRows["adm-1"])
+        XCTAssertFalse(state.messages.contains { $0.id == "q1" }, "never the chat on screen's")
+        XCTAssertFalse(state.shownChat.startedAdmissionIDs.contains("adm-1"))
+
+        // Its waiting messages read back as stored queued rows, and a turn
+        // begun by one it doesn't hold: the first still waiting starts it.
+        var first = ChatMessage(id: "s1", role: .user, content: "First", timestamp: "3")
+        first.isQueuedPrompt = true
+        var second = ChatMessage(id: "s2", role: .user, content: "Second", timestamp: "4")
+        second.isQueuedPrompt = true
+        kept.state.messages += [first, second]
+        state.noteQueuedTurnStarted(sessionID: "rt-a", admissionID: "adm-2")
+        XCTAssertEqual(kept.state.turnAdmissionID, "adm-2", "the kept chat learns the turn")
+        XCTAssertNil(state.shownChat.turnAdmissionID, "never the chat on screen's")
+        XCTAssertEqual(kept.state.messages.map(\.id), ["u1", "q1", "s2", "s1"])
+        XCTAssertEqual(kept.state.startedAdmissionRowIDs["adm-2"], "s1")
+
+        // The same start come again (a read, then its `message.start`)
+        // leaves the next one waiting.
+        state.noteQueuedTurnStarted(sessionID: "rt-a", admissionID: "adm-2")
+        XCTAssertEqual(kept.state.messages.map(\.id), ["u1", "q1", "s2", "s1"])
+        XCTAssertEqual(kept.state.messages.first { $0.id == "s2" }?.queuedTurnStarted, false)
+        XCTAssertEqual(kept.state.startedAdmissionRowIDs["adm-2"], "s1")
+    }
+
     func testAKeptChatsComposerTagsItsOwnBotsAndDictatesIntoItsOwnField() async throws {
         let sent = SentPrompts()
         let (state, _, _) = makeAppState(
