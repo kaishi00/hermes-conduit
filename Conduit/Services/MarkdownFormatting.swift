@@ -32,6 +32,7 @@ enum MarkdownFormatting {
         let length = source.length
         let star = unichar(UInt8(ascii: "*"))
         let newline = unichar(UInt8(ascii: "\n"))
+        let backslash = unichar(UInt8(ascii: "\\"))
         func toggles(_ run: Int) -> Bool { bold ? (run / 2) % 2 == 1 : run % 2 == 1 }
         func run(at index: Int) -> Int {
             var count = 0
@@ -45,6 +46,8 @@ enum MarkdownFormatting {
         var open = -1
         var index = lineStart
         while index < left {
+            // An escaped star is a literal one.
+            if source.character(at: index) == backslash { index += 2; continue }
             guard source.character(at: index) == star else { index += 1; continue }
             let count = run(at: index)
             if index + count > left { return nil }
@@ -54,11 +57,16 @@ enum MarkdownFormatting {
         guard on else { return nil }
         index = right
         while index < length && source.character(at: index) != newline {
+            if source.character(at: index) == backslash { index += 2; continue }
             guard source.character(at: index) == star else { index += 1; continue }
             let count = run(at: index)
             // Its mark is the run's first stars, the ones that close the phrase.
-            if toggles(count) { return (open, index) }
-            index += count
+            guard toggles(count) else { index += count; continue }
+            // Only a phrase with no other marks in it: one that holds another
+            // (an italic inside the bold) or ends inside the selection is
+            // wrapped as before, since splitting it would cross those marks.
+            for inside in open..<index where source.character(at: inside) == star { return nil }
+            return (open, index)
         }
         return nil
     }

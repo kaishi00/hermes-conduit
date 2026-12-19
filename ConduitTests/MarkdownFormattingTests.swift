@@ -63,6 +63,12 @@ final class MarkdownFormattingTests: XCTestCase {
         // Outside any phrase, or across lines, it still wraps the selection.
         XCTAssertEqual(at("**hello** world", "world", .bold), "**hello** **world**")
         XCTAssertEqual(at("**a\nb c**", "b", .bold), "**a\n**b** c**")
+        // A phrase holding other marks, a selection across two phrases and
+        // escaped stars aren't split (#4957's review).
+        XCTAssertEqual(at("**hello *big world* now**", "world", .bold), "**hello *big **world*** now**")
+        XCTAssertEqual(at("**one two** plain **three four**", "two** plain **three", .bold),
+                       "**one **two** plain **three** four**")
+        XCTAssertEqual(at(#"\*hello world\*"#, "world", .italic), #"\*hello *world*\*"#)
         // UTF-16 offsets, as the text view counts.
         XCTAssertEqual(at("**🙂 hi there**", "there", .bold), "**🙂 hi** there")
     }
