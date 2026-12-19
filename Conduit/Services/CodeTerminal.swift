@@ -1,23 +1,29 @@
 import Foundation
+import CryptoKit
 
 /// The same host protocol as the desktop Workbench. No command, login
 /// material, or host URL comes from a terminal row or from shell output.
 struct CodeWorkspace: Hashable {
     let dashboard: UUID
-    let baseURL: String
-    let profile: String
-    // A host path is an operating-system identity, not human-readable text.
-    // Swift String equality treats canonically equivalent spellings as equal.
-    private let folderBytes: [UInt8]
+    private let baseURLBytes: Data
+    var baseURL: String { String(decoding: baseURLBytes, as: UTF8.self) }
+    private let profileBytes: Data
+    var profile: String { String(decoding: profileBytes, as: UTF8.self) }
+    private let folderBytes: Data
     var folder: String { String(decoding: folderBytes, as: UTF8.self) }
 
     init?(dashboard: UUID, baseURL: String, profile: String, folder: String) {
         guard !profile.isEmpty, folder.hasPrefix("/"), !folder.utf8.contains(0),
               !folder.split(separator: "/").contains("..") else { return nil }
         self.dashboard = dashboard
-        self.baseURL = baseURL
-        self.profile = profile
-        folderBytes = Array(folder.utf8)
+        self.baseURLBytes = Data(baseURL.utf8)
+        self.profileBytes = Data(profile.utf8)
+        self.folderBytes = Data(folder.utf8)
+    }
+
+    var shortcutKey: String {
+        let fields = [dashboard.uuidString, baseURL, profile, folder]
+        return "code.shortcuts.v1." + fields.map(CodeShortcuts.digest).joined(separator: ".")
     }
 
     static let path = "/api/plugins/conduit_push/terminals"
@@ -217,6 +223,7 @@ protocol CodeSocket: AnyObject {
 @MainActor
 protocol CodeHost: AnyObject {
     var workspace: CodeWorkspace { get }
+    var shortcutAccount: String? { get }
     var current: Bool { get }
     var connectionIdentity: ObjectIdentifier? { get }
     func list() async throws -> [CodeShell]
@@ -230,6 +237,91 @@ protocol CodeHost: AnyObject {
 
 @MainActor
 extension CodeHost {
+    var shortcutAccount: String? { nil }
+    var shortcutScope: String {
+        workspace.shortcutKey + (shortcutAccount.map { "." + CodeShortcuts.digest($0) } ?? "")
+    }
     var endGate: CodeEndGate? { nil }
     var connectionIdentity: ObjectIdentifier? { nil }
+}
+
+/// Saved IDs never become connection parameters. Only a current listing
+/// supplies real IDs and titles. Defaults contain no folder names or output.
+struct CodeShortcuts: Codable, Equatable {
+    var recent: [String] = []
+    var pinned: Set<String> = []
+    var hidden: Set<String> = []
+
+    static func digest(_ value: String) -> String {
+        Data(SHA256.hash(data: Data(value.utf8))).base64EncodedString()
+    }
+
+    mutating func record(_ id: String) {
+        let key = Self.digest(id)
+        recent.removeAll { $0 == key }
+        recent.insert(key, at: 0)
+        recent = Array(recent.prefix(10))
+    }
+
+    mutating func forget(_ id: String) {
+        let key = Self.digest(id)
+        recent.removeAll { $0 == key }
+        pinned.remove(key)
+        hidden.remove(key)
+    }
+
+    mutating func reconcile(_ rows: [CodeShell]) {
+        let valid = Set(rows.map { Self.digest($0.id) })
+        recent.removeAll { !valid.contains($0) }
+        pinned.formIntersection(valid)
+        hidden.formIntersection(valid)
+    }
+}
+
+struct CodeCommand: Identifiable, Codable, Equatable {
+    var id = UUID()
+    var name = ""
+    var text = ""
+
+    static let presets = ["claude --resume", "claude --continue", "tmux ls", "tmux attach", "tmux attach -t "]
+        .map { CodeCommand(name: $0, text: $0) }
+
+    var valid: Bool {
+        CodeShell.validTitle(name) != nil && !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            && text.utf8.count <= CodeCursor.maxInputBytes
+            && text.rangeOfCharacter(from: .controlCharacters.union(.newlines)) == nil
+    }
+}
+
+struct CodeCommandStore {
+    let file: URL
+
+    init(workspace: CodeWorkspace, directory: URL = URL.applicationSupportDirectory) {
+        self.init(scope: workspace.shortcutKey, directory: directory)
+    }
+
+    init(scope: String, directory: URL = URL.applicationSupportDirectory) {
+        let name = CodeShortcuts.digest(scope).replacingOccurrences(of: "/", with: "_")
+        file = directory.appending(path: "TerminalShortcuts", directoryHint: .isDirectory)
+            .appending(path: name + ".json")
+    }
+
+    func read() throws -> [CodeCommand] {
+        do {
+            let commands = try JSONDecoder().decode([CodeCommand].self, from: Data(contentsOf: file))
+            guard commands.allSatisfy(\.valid) else { throw CodeFailure.invalid }
+            return commands
+        } catch CocoaError.fileReadNoSuchFile { return [] }
+    }
+
+    func save(_ commands: [CodeCommand]) throws {
+        guard commands.allSatisfy(\.valid) else { throw CodeFailure.invalid }
+        if commands.isEmpty { try FileManager.default.removeItem(at: file); return }
+        var directory = file.deletingLastPathComponent()
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        var values = URLResourceValues()
+        values.isExcludedFromBackup = true
+        try directory.setResourceValues(values)
+        try JSONEncoder().encode(commands).write(to: file, options: [.atomic, .completeFileProtection])
+    }
 }

@@ -62,6 +62,7 @@ struct CodeTab: View {
                     terminal(host: DashboardCodeHost(app: appState, workspace: workspace),
                              eligible: visible, onBusy: { chatBusy = $0 })
                         .id(workspace)
+                        .id(owner?.account.map { Data($0.utf8) })
                         .opacity(visible ? 1 : 0)
                         .allowsHitTesting(visible)
                         .accessibilityHidden(!visible)
@@ -275,6 +276,9 @@ struct CodeTerminalPage: View {
     @State private var renameID: String?
     @State private var name = ""
     @State private var confirmingEnd: CodeShell?
+    @State private var showCommands = false
+    @State private var insertTarget: Int?
+    @State private var filter = ""
     @State private var search: CodeSearch?
     private var fontSize: CGFloat { max(9, pointSize + CGFloat(zoom)) }
     let active: Bool
@@ -292,7 +296,7 @@ struct CodeTerminalPage: View {
     init(host: CodeHost, active: Bool, connected: Bool, supported: Bool, pending: Bool = false,
          resuming shell: CodeShell? = nil, onBusy: @escaping (Bool) -> Void = { _ in },
          onSelected: @escaping (String?) -> Void = { _ in }) {
-        _session = StateObject(wrappedValue: CodeSession(host: host, resuming: shell))
+        _session = StateObject(wrappedValue: CodeSession(host: host, resuming: shell, defaults: .standard))
         self.active = active
         hostWatch = CodePageWatch(host: host, eligible: active && connected && supported)
         self.connected = connected
@@ -370,6 +374,11 @@ struct CodeTerminalPage: View {
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in
             keyboardShown = false
         }
+        .sheet(isPresented: $showCommands, onDismiss: { if restoreKeyboard && typing { display.focus() } }) {
+            CodeCommandSheet(session: session, target: insertTarget) { command, target in
+                session.insert(command, target: target, bracketed: display.view.getTerminal().bracketedPasteMode)
+            }.privacySensitive()
+        }
         .sheet(item: $search, onDismiss: { if restoreKeyboard && typing { display.focus() } }) { snapshot in
             CodeSearchSheet(snapshot: snapshot, size: fontSize).privacySensitive()
         }
@@ -388,7 +397,7 @@ struct CodeTerminalPage: View {
             Button(AppLocalization.string("End terminal"), role: .destructive) { session.end(row.id) }
             Button(AppLocalization.string("Cancel"), role: .cancel) {}
         } message: { row in
-            Text(verbatim: row.title + "\n" + AppLocalization.string("This stops the shell and its running commands. Detach to leave it running."))
+            Text(verbatim: row.title + "\n" + AppLocalization.string("This stops the shell and its running commands. Close the tab to leave it running."))
         }
         .alert(item: $session.actionError) { error in
             Alert(title: Text(error == .rename ? AppLocalization.string("Could not rename terminal.")
@@ -418,6 +427,7 @@ struct CodeTerminalPage: View {
             display.view.setNeedsDisplay()
         } else {
             resign()
+            showCommands = false
             search = nil
             renameID = nil
             confirmingEnd = nil
@@ -553,6 +563,8 @@ struct CodeTerminalPage: View {
     private func actions(_ row: CodeShell) -> some View {
         Menu {
             tabOperations(row)
+            commandsButton
+            if typing && !session.updating { shortcuts(row) }
             Section {
                 Button {
                     resign()
@@ -584,7 +596,8 @@ struct CodeTerminalPage: View {
             }
             Section {
                 Button { session.detach(); restoreKeyboard = true } label: {
-                    Label(AppLocalization.string("Detach"), systemImage: "rectangle.portrait.and.arrow.right")
+                    Label(AppLocalization.string("Close tab"), systemImage: "xmark.rectangle")
+                    if session.phase != .ended { Text(AppLocalization.string("Shell keeps running")) }
                 }.accessibilityIdentifier("code.detach")
                 if typing && !session.updating {
                     Button(role: .destructive) { confirmingEnd = row } label: {
@@ -619,32 +632,94 @@ struct CodeTerminalPage: View {
         }
     }
 
-    private var picker: some View {
-        ScrollView {
-            VStack(spacing: 12) {
-                if mayCreate {
-                    Button { session.newTerminal() } label: {
-                        Label(AppLocalization.string("New Terminal"), systemImage: "plus")
-                            .frame(maxWidth: .infinity, minHeight: 32)
-                    }
-                    .buttonStyle(.borderedProminent)
-                    .accessibilityIdentifier("code.new")
-                }
-                ForEach(session.shells) { row in
-                    Button { session.choose(row) } label: {
-                        HStack {
-                            Label(row.title, systemImage: "terminal")
-                            Spacer()
-                            Image(systemName: "chevron.right")
-                        }
-                        .frame(minHeight: 44).contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityIdentifier("code.attach")
-                }
+    private var commandsButton: some View {
+        Button {
+            resign()
+            insertTarget = session.insertionTarget
+            showCommands = true
+        } label: {
+            Label(AppLocalization.string("Command shortcuts"), systemImage: "command")
+        }.accessibilityIdentifier("code.commands")
+    }
+
+    @ViewBuilder private func shortcuts(_ row: CodeShell) -> some View {
+        if !session.hidden(row) {
+            Button { session.togglePin(row) } label: {
+                if session.pinned(row) { Label(AppLocalization.string("Unpin terminal"), systemImage: "pin.slash") }
+                else { Label(AppLocalization.string("Pin terminal"), systemImage: "pin") }
             }
-            .padding()
         }
+        Button { session.toggleHidden(row) } label: {
+            if session.hidden(row) { Label(AppLocalization.string("Restore terminal"), systemImage: "eye") }
+            else { Label(AppLocalization.string("Hide terminal"), systemImage: "eye.slash") }
+        }
+        if session.pinned(row) || session.recent(row) || session.hidden(row) {
+            Button { session.forget(row) } label: {
+                Label(AppLocalization.string("Forget shortcut"), systemImage: "minus.circle")
+            }
+        }
+    }
+
+    @ViewBuilder private func group(_ title: String, _ rows: [CodeShell]) -> some View {
+        let filtered = rows.filter { filter.isEmpty || $0.title.localizedCaseInsensitiveContains(filter) }
+        if !filtered.isEmpty {
+            Section {
+                ForEach(filtered) { row in
+                    HStack {
+                        if session.hidden(row) {
+                            Label(row.title, systemImage: "eye.slash")
+                        } else {
+                            Button { filter = ""; session.choose(row) } label: {
+                                Label(row.title, systemImage: session.pinned(row) ? "pin.fill" : "terminal")
+                                    .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                                    .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityIdentifier("code.attach")
+                        }
+                        Spacer()
+                        Menu { shortcuts(row) } label: {
+                            Image(systemName: "ellipsis.circle").frame(width: 44, height: 44)
+                        }
+                        .accessibilityLabel(Text(AppLocalization.string("Terminal actions")))
+                        .accessibilityHint(Text(verbatim: row.title))
+                        .accessibilityIdentifier("code.manage")
+                    }
+                }
+            } header: { Text(verbatim: title) }
+        }
+    }
+
+    private var picker: some View {
+        let visible = session.shells.filter { !session.hidden($0) }
+        let recent = session.recentShells
+        return List {
+            Section {
+                if let last = recent.first, watching, !showCommands, filter.isEmpty {
+                    Button { session.choose(last) } label: {
+                        VStack(alignment: .leading) {
+                            Label(AppLocalization.string("Resume last terminal"), systemImage: "play.fill")
+                            Text(verbatim: last.title).font(.subheadline).foregroundStyle(.secondary)
+                        }
+                    }
+                    .keyboardShortcut("t", modifiers: [.command, .shift])
+                    .accessibilityIdentifier("code.resume.last")
+                }
+                if mayCreate {
+                    Button { filter = ""; session.newTerminal() } label: {
+                        Label(AppLocalization.string("New Terminal"), systemImage: "plus")
+                    }.accessibilityIdentifier("code.new")
+                }
+                commandsButton
+            }
+            TextField(AppLocalization.string("Search terminals"), text: $filter)
+                .autocorrectionDisabled().textInputAutocapitalization(.never)
+            group(AppLocalization.string("Pinned"), visible.filter(session.pinned))
+            group(AppLocalization.string("Recent"), recent.filter { !session.pinned($0) })
+            group(AppLocalization.string("Other terminals"), visible.filter { !session.pinned($0) && !session.recent($0) })
+            group(AppLocalization.string("Hidden terminals"), session.shells.filter(session.hidden))
+        }
+        .scrollDismissesKeyboard(.immediately)
     }
 
     private var retry: some View {
@@ -1064,5 +1139,125 @@ private struct CodeTranscript: UIViewRepresentable {
             storage.addAttribute(.backgroundColor, value: UIColor.systemIndigo, range: match)
             view.scrollRangeToVisible(match)
         }
+    }
+}
+
+private struct CodeCommandSheet: View {
+    @ObservedObject var session: CodeSession
+    let target: Int?
+    let insert: (CodeCommand, Int) -> Void
+    @Environment(\.dismiss) private var dismiss
+    @State private var saved: [CodeCommand] = []
+    @State private var draft: CodeCommand?
+    @State private var query = ""
+    @State private var failed = false
+    @State private var loaded = false
+    private var store: CodeCommandStore { CodeCommandStore(scope: session.host.shortcutScope) }
+
+    var body: some View {
+        NavigationStack {
+            List {
+                if loaded {
+                    Button { draft = CodeCommand() } label: {
+                        Label(AppLocalization.string("Add shortcut"), systemImage: "plus")
+                    }
+                }
+                ForEach((saved + CodeCommand.presets).filter(matches)) { item in
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text(verbatim: item.name).font(.headline)
+                        if item.name != item.text { Text(verbatim: item.text).font(.body.monospaced()) }
+                        HStack {
+                            Button(AppLocalization.string("Copy")) {
+                                UIPasteboard.general.setItems([["public.utf8-plain-text": item.text]], options: [.localOnly: true])
+                                dismiss()
+                            }
+                            if let target, session.insertionTarget == target {
+                                Button(AppLocalization.string("Insert")) { insert(item, target); dismiss() }
+                            }
+                            Spacer()
+                            if saved.contains(item) {
+                                Button { draft = item } label: {
+                                    Image(systemName: "pencil").frame(width: 44, height: 44)
+                                }.accessibilityLabel(Text(AppLocalization.string("Edit shortcut")))
+                            }
+                        }.buttonStyle(.bordered)
+                    }
+                }
+            }
+            .searchable(text: $query, prompt: AppLocalization.string("Search shortcuts"))
+            .navigationTitle(AppLocalization.string("Command shortcuts"))
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { Button(AppLocalization.string("Done")) { dismiss() } }
+        }
+        .onAppear {
+            do { saved = try store.read(); loaded = true } catch { failed = true }
+        }
+        .sheet(item: $draft) { item in
+            CodeCommandEditor(initial: item, existing: saved.contains(item)) { value in
+                var next = saved
+                if let index = next.firstIndex(where: { $0.id == item.id }) { next.remove(at: index) }
+                if let value { next.insert(value, at: 0) }
+                try store.save(next)
+                saved = next
+                draft = nil
+            }
+        }
+        .alert(AppLocalization.string("Couldn’t save shortcuts."), isPresented: $failed) {}
+    }
+
+    private func matches(_ item: CodeCommand) -> Bool {
+        query.isEmpty || item.name.localizedCaseInsensitiveContains(query) || item.text.localizedCaseInsensitiveContains(query)
+    }
+}
+
+private struct CodeCommandEditor: View {
+    @State private var item: CodeCommand
+    let existing: Bool
+    let save: (CodeCommand?) throws -> Void
+    @Environment(\.dismiss) private var dismiss
+    @State private var failed = false
+    @State private var deleting = false
+
+    init(initial: CodeCommand, existing: Bool, save: @escaping (CodeCommand?) throws -> Void) {
+        _item = State(initialValue: initial)
+        self.existing = existing
+        self.save = save
+    }
+
+    private func commit(_ value: CodeCommand?) {
+        do { try save(value) } catch { failed = true }
+    }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    TextField(AppLocalization.string("Command name"), text: $item.name)
+                    TextField(AppLocalization.string("Command"), text: $item.text, axis: .vertical)
+                        .font(.body.monospaced()).textInputAutocapitalization(.never)
+                    if !item.text.isEmpty && !CodeCommand(name: "x", text: item.text).valid {
+                        Text(AppLocalization.string("Use one line without control characters."))
+                    }
+                } footer: {
+                    Text(AppLocalization.string("Never save passwords or tokens. Insert adds text without pressing Return."))
+                }
+                if existing {
+                    Button(AppLocalization.string("Delete"), role: .destructive) { deleting = true }
+                }
+            }
+            .autocorrectionDisabled()
+            .navigationTitle(existing ? AppLocalization.string("Edit shortcut") : AppLocalization.string("Add shortcut"))
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button(AppLocalization.string("Cancel")) { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button(AppLocalization.string("Save")) { commit(item) }.disabled(!item.valid)
+                }
+            }
+            .confirmationDialog(item.name, isPresented: $deleting) {
+                Button(AppLocalization.string("Delete"), role: .destructive) { commit(nil) }
+            }
+            .alert(AppLocalization.string("Couldn’t save shortcuts."), isPresented: $failed) {}
+        }.privacySensitive()
     }
 }

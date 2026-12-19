@@ -47,6 +47,7 @@ private final class ScratchSocket: CodeSocket {
 @MainActor
 private final class ScratchHost: CodeHost {
     let workspace = folder
+    var shortcutAccount: String?
     var current = true
     var connectionIdentity: ObjectIdentifier?
     var creations = 0
@@ -1258,5 +1259,155 @@ final class CodeTerminalTests: XCTestCase {
         XCTAssertEqual(snapshot.matches("needle").count, 1)
         XCTAssertEqual(snapshot.matches("ne\nedle").count, 1)
         XCTAssertTrue(snapshot.text.hasSuffix("edle"))
+    }
+}
+
+extension CodeTerminalTests {
+    @MainActor
+    func testShortcutsSurviveRestartAndReconcileOnlySuccessfulLists() async throws {
+        let suite = "CodeSessions." + UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let host = ScratchHost()
+        let first = CodeSession(host: host, defaults: defaults)
+        first.activate(true)
+        await settle { first.phase == .choosing }
+        first.choose(row)
+        await settle { first.phase == .live }
+        first.togglePin(row)
+        first.detach()
+        await settle { first.phase == .choosing }
+        XCTAssertTrue(first.tabs.isEmpty)
+        first.activate(false)
+        let next = CodeSession(host: host, defaults: defaults)
+        next.activate(true)
+        await settle { next.phase == .choosing }
+        XCTAssertTrue(next.pinned(row))
+        XCTAssertEqual(next.recentShells, [row])
+        XCTAssertEqual(host.sockets.count, 1)
+        next.choose(row)
+        await settle { next.phase == .live }
+        next.toggleHidden(row)
+        await settle { next.phase == .choosing }
+        XCTAssertTrue(next.tabs.isEmpty)
+        XCTAssertTrue(next.recentShells.isEmpty)
+        next.choose(row)
+        XCTAssertNil(next.selected)
+        next.activate(false)
+        let restored = CodeSession(host: host, defaults: defaults)
+        restored.activate(true)
+        await settle { restored.phase == .choosing }
+        XCTAssertTrue(restored.hidden(row))
+        restored.toggleHidden(row)
+        XCTAssertEqual(restored.recentShells, [row])
+        restored.forget(row)
+        XCTAssertFalse(restored.pinned(row))
+        XCTAssertTrue(restored.recentShells.isEmpty)
+        XCTAssertNil(defaults.data(forKey: folder.shortcutKey))
+        restored.togglePin(row)
+        restored.activate(false)
+        host.refuse = true
+        restored.activate(true)
+        await settle { restored.phase == .unavailable }
+        XCTAssertTrue(restored.pinned(row))
+        host.refuse = false
+        host.rows = []
+        restored.resume()
+        await settle { restored.phase == .choosing }
+        XCTAssertFalse(restored.pinned(row))
+        restored.choose(row)
+        XCTAssertNil(restored.selected)
+        XCTAssertEqual(host.creations, 0)
+        XCTAssertTrue(host.ended.isEmpty)
+        XCTAssertTrue(host.sockets.allSatisfy { $0.sent.isEmpty })
+        restored.activate(false)
+    }
+
+    @MainActor
+    func testResumedPageAndChatReloadSharedPinsWithoutCrossingAccounts() async throws {
+        let suite = "CodeResume." + UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let host = ScratchHost()
+        host.shortcutAccount = "one"
+        let chat = CodeSession(host: host, defaults: defaults)
+        chat.activate(true)
+        await settle { chat.phase == .choosing }
+        chat.activate(false)
+        let resumed = CodeSession(host: host, resuming: row, defaults: defaults)
+        resumed.activate(true)
+        await settle { resumed.phase == .live }
+        resumed.togglePin(row)
+        resumed.activate(false)
+        chat.activate(true)
+        await settle { chat.phase == .choosing }
+        XCTAssertTrue(chat.pinned(row))
+        XCTAssertEqual(chat.recentShells, [row])
+        let other = ScratchHost()
+        other.shortcutAccount = "two"
+        let foreign = CodeSession(host: other, defaults: defaults)
+        foreign.activate(true)
+        await settle { foreign.phase == .choosing }
+        XCTAssertFalse(foreign.pinned(row))
+        XCTAssertTrue(foreign.recentShells.isEmpty)
+        XCTAssertNotEqual(CodeCommandStore(scope: host.shortcutScope).file,
+                          CodeCommandStore(scope: other.shortcutScope).file)
+        XCTAssertEqual(host.creations, 0)
+        chat.activate(false)
+        foreign.activate(false)
+    }
+
+    func testShortcutScopeAndProtectedCommandRoundTrip() throws {
+        let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let rowDashboard = UUID()
+        func workspace(_ profile: String, _ folder: String) throws -> CodeWorkspace {
+            try XCTUnwrap(CodeWorkspace(dashboard: rowDashboard, baseURL: "https://example.invalid",
+                                         profile: profile, folder: folder))
+        }
+        let a = try workspace("one", "/café")
+        let b = try workspace("one", "/cafe\u{301}")
+        let c = try workspace("two", "/café")
+        XCTAssertEqual(Set([a, b, c]).count, 3)
+        XCTAssertEqual(Set([a.shortcutKey, b.shortcutKey, c.shortcutKey]).count, 3)
+        let store = CodeCommandStore(workspace: a, directory: directory)
+        var custom = CodeCommand(name: "Status", text: "git status")
+        try store.save([custom])
+        XCTAssertEqual(try CodeCommandStore(workspace: a, directory: directory).read(), [custom])
+        XCTAssertTrue(try CodeCommandStore(workspace: b, directory: directory).read().isEmpty)
+        XCTAssertTrue(try CodeCommandStore(workspace: c, directory: directory).read().isEmpty)
+        custom.text = "git status --short"
+        try store.save([custom])
+        XCTAssertEqual(try store.read(), [custom])
+        try store.save([])
+        XCTAssertTrue(try store.read().isEmpty)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: store.file.path))
+    }
+
+    @MainActor
+    func testCommandInsertIsSingleLineExplicitAndBoundToLiveConnection() async throws {
+        let host = ScratchHost()
+        let model = await attached(host)
+        let target = try XCTUnwrap(model.insertionTarget)
+        for invalid in ["", "\n", "ls\r", "foo\u{2028}bar", "ls\u{1b}", "\t", "a\u{0}b"] {
+            let command = CodeCommand(name: "Invalid", text: invalid)
+            XCTAssertFalse(command.valid)
+            model.insert(command, target: target, bracketed: false)
+        }
+        for command in CodeCommand.presets { model.insert(command, target: target, bracketed: false) }
+        let socket = try XCTUnwrap(host.sockets.first)
+        await settle { socket.sent.count == CodeCommand.presets.count }
+        let sent = try socket.sent.map { try XCTUnwrap(JSONSerialization.jsonObject(with: Data($0.utf8)) as? [String: String])["data"] }
+        XCTAssertEqual(sent.compactMap { $0 }, ["claude --resume", "claude --continue", "tmux ls", "tmux attach", "tmux attach -t "])
+        model.activate(false)
+        model.activate(true)
+        await settle { model.phase == .live }
+        model.insert(CodeCommand.presets[0], target: target, bracketed: true)
+        model.insert(CodeCommand.presets[2], target: try XCTUnwrap(model.insertionTarget), bracketed: true)
+        let next = try XCTUnwrap(host.sockets.last)
+        await settle { !next.sent.isEmpty }
+        XCTAssertEqual(next.sent.count, 1)
+        XCTAssertTrue(next.sent.first?.contains("tmux ls") == true)
+        model.activate(false)
     }
 }

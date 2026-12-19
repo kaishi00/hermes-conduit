@@ -49,11 +49,6 @@ final class CodeSession: ObservableObject {
 
     private var initialResume: CodeShell?
 
-    init(host: CodeHost, resuming shell: CodeShell? = nil) {
-        self.host = host
-        if let shell, shell.matches(host.workspace), !shell.exited { initialResume = shell }
-    }
-
     // A page torn down after activate(false) must still drop its End watcher;
     // the gate outlives sessions on AppState.
     isolated deinit {
@@ -62,10 +57,74 @@ final class CodeSession: ObservableObject {
         }
     }
 
+    private let defaults: UserDefaults?
+    private let shortcutKey: String
+    @Published private var shortcuts: CodeShortcuts {
+        didSet {
+            guard shortcuts != oldValue, let defaults else { return }
+            if shortcuts == CodeShortcuts() { defaults.removeObject(forKey: shortcutKey) }
+            else if let data = try? JSONEncoder().encode(shortcuts) { defaults.set(data, forKey: shortcutKey) }
+        }
+    }
+
+    init(host: CodeHost, resuming shell: CodeShell? = nil, defaults: UserDefaults? = nil) {
+        self.host = host
+        self.defaults = defaults
+        let key = host.shortcutScope
+        shortcutKey = key
+        shortcuts = defaults?.data(forKey: key).flatMap { try? JSONDecoder().decode(CodeShortcuts.self, from: $0) }
+            ?? CodeShortcuts()
+        if let shell, shell.matches(host.workspace), !shell.exited { initialResume = shell }
+    }
+
+    func pinned(_ row: CodeShell) -> Bool { shortcuts.pinned.contains(CodeShortcuts.digest(row.id)) }
+    func hidden(_ row: CodeShell) -> Bool { shortcuts.hidden.contains(CodeShortcuts.digest(row.id)) }
+    func recent(_ row: CodeShell) -> Bool { shortcuts.recent.contains(CodeShortcuts.digest(row.id)) }
+
+    var recentShells: [CodeShell] {
+        shortcuts.recent.compactMap { key in
+            shells.first { CodeShortcuts.digest($0.id) == key && !hidden($0) }
+        }
+    }
+
+    private func canEdit(_ row: CodeShell) -> Bool {
+        visible && host.current && !updating && !endPending && row.matches(host.workspace)
+            && ((phase == .choosing && shells.contains(row)) || (phase == .live && selected == row))
+    }
+
+    func togglePin(_ row: CodeShell) {
+        guard canEdit(row) else { return }
+        let key = CodeShortcuts.digest(row.id)
+        if pinned(row) { shortcuts.pinned.remove(key) } else { shortcuts.pinned.insert(key) }
+    }
+
+    func toggleHidden(_ row: CodeShell) {
+        guard canEdit(row) else { return }
+        let key = CodeShortcuts.digest(row.id)
+        if hidden(row) { shortcuts.hidden.remove(key) }
+        else {
+            shortcuts.hidden.insert(key)
+            if tabs.contains(where: { $0.id == row.id }) { drop(row.id) }
+        }
+    }
+
+    func forget(_ row: CodeShell) {
+        guard canEdit(row) else { return }
+        shortcuts.forget(row.id)
+    }
+
     func activate(_ active: Bool) {
         guard active != visible else { return }
         visible = active
         if active {
+            // A retained chat page can share a folder with Resume Terminal.
+            // Pick up edits made there before recording another visit.
+            if let defaults {
+                let saved = defaults.data(forKey: shortcutKey).flatMap {
+                    try? JSONDecoder().decode(CodeShortcuts.self, from: $0)
+                } ?? CodeShortcuts()
+                if shortcuts != saved { shortcuts = saved }
+            }
             if endRefusedAway {
                 endRefusedAway = false
                 actionError = .end
@@ -218,6 +277,7 @@ final class CodeSession: ObservableObject {
                 try await host.end(row)
                 if let self {
                     self.ending = false
+                    self.shortcuts.forget(id)
                     self.drop(id)
                 }
                 if let gate, let key { gate.finish(key, refused: false) }
@@ -243,7 +303,7 @@ final class CodeSession: ObservableObject {
     }
 
     func choose(_ shell: CodeShell) {
-        guard visible, host.current, phase == .choosing, shells.contains(shell),
+        guard visible, host.current, phase == .choosing, shells.contains(shell), !hidden(shell),
               shell.matches(host.workspace), !shell.exited else { return }
         select(shell)
         if cursor.exited {
@@ -285,9 +345,10 @@ final class CodeSession: ObservableObject {
                     self?.select(row)
                 }
                 guard let shell = self?.selected else {
-                    let rows = try await host.list()
+                    let rows = try await host.list().filter { !$0.exited && $0.matches(host.workspace) }
                     guard self?.generation == visit else { return }
                     guard host.current else { throw CodeFailure.changed }
+                    self?.shortcuts.reconcile(rows)
                     self?.shells = rows
                     if let self {
                         self.tabs = self.tabs.map { tab in rows.first { $0.id == tab.id } ?? tab }
@@ -310,6 +371,7 @@ final class CodeSession: ObservableObject {
                         self.draw?(output)
                     }
                     if self.cursor.exited {
+                        self.shortcuts.forget(shell.id)
                         self.stop()
                         self.phase = .ended
                         return
@@ -322,6 +384,7 @@ final class CodeSession: ObservableObject {
                             self.tabs[index] = current
                             self.selected = current
                         }
+                        self.shortcuts.record(shell.id)
                         self.phase = .live
                         if let size = self.size { self.resize(columns: size.columns, rows: size.rows) }
                     }
@@ -347,6 +410,15 @@ final class CodeSession: ObservableObject {
         socket?.cancel()
         socket = nil
         cursor.reconnect()
+    }
+
+    var insertionTarget: Int? {
+        visible && host.current && acceptsInput ? generation : nil
+    }
+
+    func insert(_ command: CodeCommand, target: Int, bracketed: Bool) {
+        guard insertionTarget == target, command.valid else { return }
+        paste(command.text, bracketed: bracketed)
     }
 
     func input(_ text: String) {

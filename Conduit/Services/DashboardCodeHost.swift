@@ -7,7 +7,8 @@ extension AppState {
         guard actingOnRuntimeOnScreen, farChat == nil, activeRoomSurface == nil,
               !showLogin, !isProfileSwitching, !chatScreenAwaitsAnotherChat,
               let id = activeDashboardID, let saved = savedDashboardRegistry.dashboard(with: id),
-              let session = activeSessionId, !session.isEmpty, let folder = chatWorkspaceFolder
+              let session = activeSessionId, !session.isEmpty, let folder = chatWorkspaceFolder,
+              folder.utf8.elementsEqual(runtime.cwd.utf8)
         else { return nil }
         return CodeWorkspace(dashboard: id, baseURL: saved.normalizedURL, profile: workspaceProfile, folder: folder)
     }
@@ -88,22 +89,25 @@ final class DashboardCodeHost: CodeHost {
     private weak var app: AppState?
     let workspace: CodeWorkspace
 
+    let shortcutAccount: String?
     private let resumeScope: CodeResumeScope?
 
     init(app: AppState, workspace: CodeWorkspace) {
         self.app = app
         self.workspace = workspace
+        shortcutAccount = app.codeResumeOwner?.account
         resumeScope = nil
     }
 
     init(app: AppState, resume: CodeResumeTarget) {
         self.app = app
         workspace = resume.workspace
+        shortcutAccount = resume.scope.account
         resumeScope = resume.scope
     }
 
     private var bridge: DashboardTicketBridge? {
-        guard let app else { return nil }
+        guard let app, app.codeResumeOwner?.account == shortcutAccount else { return nil }
         if let resumeScope {
             guard app.codeResumeScope == resumeScope else { return nil }
         } else {
