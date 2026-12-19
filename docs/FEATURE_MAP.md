@@ -15136,7 +15136,7 @@ An owner shares one or more bots with people who have no Hermes (a spouse, kids,
 
 **Code**
 - Plugin (stage 1): notifier `notifier/guest_protocol.py`, `notifier/guest_lane.py` (GuestLane, GuestPeer), `notifier/guest_stream.py` (StreamPump), `notifier/guest_turns.py` (run_turn over `/api/sessions/{id}/chat/stream`), `notifier/guest_probe.py` (`hermes conduit-push guests probe`, hidden)
-- Plugin (stage 2, notifier#1751): notifier `notifier/guest_records.py` (guests, invites, devices, the `commands` switch), `notifier/guest_ledger.py`, `notifier/guest_chats.py`, `notifier/guest_loop.py`, `notifier/guest_handlers.py`, `notifier/guest_rules.py` (tool rules: Conduit tools, learning, commands and the Hermes folder), `notifier/dashboard/api/guests.py` (`/guests` routes), `hermes conduit-push guests` (`notifier/cli.py`)
+- Plugin (stage 2, notifier#1751): notifier `notifier/guest_records.py` (guests, invites, devices, the `commands` switch), `notifier/guest_ledger.py`, `notifier/guest_chats.py`, `notifier/guest_loop.py`, `notifier/guest_handlers.py`, `notifier/guest_rules.py` (tool rules: Conduit tools, learning, commands and the Hermes folder), `notifier/dashboard/api/guests.py` (`/guests` routes), `hermes conduit-push guests` (`notifier/cli.py`); what owners read about the commands switch: `notifier/README.md` (Guests)
 - App: none yet
 
 **Rulings**
@@ -15151,4 +15151,4 @@ An owner shares one or more bots with people who have no Hermes (a spouse, kids,
 - Stage 2 app and desktop (owner's Guests screen with the commands switch, the guest app): not built; plugin side merged (notifier#1751, notifier#1759).
 - Stages 3-7 (everything a chat has, calls, reminders, the guest's phone, Watch and CarPlay): not built.
 
-**Checked:** 2026-12-19, #4977 (stage 2 plugin paths and the per-guest commands switch, notifier#1751 and notifier#1759)
+**Checked:** 2026-12-19, #4995 (Code names the README's Guests section; #4977 added the stage 2 paths and the commands switch)
