@@ -1051,9 +1051,11 @@ struct BotQuestionOwnWordsField: View {
                         .foregroundStyle(Color.black.opacity(0.85))
                         .frame(width: 32, height: 32)
                         .background(Circle().fill(Color.orange))
+                        // A 44 pt tap area around the 32 pt circle.
+                        .frame(width: 44, height: 44)
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .padding(.bottom, 4)
                 .disabled(disabled || trimmed.isEmpty)
                 .accessibilityLabel(AppLocalization.string("Send your answer", table: .bots))
             }

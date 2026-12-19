@@ -621,9 +621,14 @@ struct BotWorkSnapshot: Equatable {
     }
 
     func answering(_ id: String, with given: BotQuestionAnswer) -> BotWorkSnapshot {
-        // Dismiss also takes one answered in words, which has no buttons.
+        // Dismiss and words also take one answered in words, which has no buttons.
         guard let coordination, coordination.items.contains(where: { item in
-            item.id == id && (given == .dismiss ? item.canDismiss : item.canAnswer)
+            guard item.id == id else { return false }
+            switch given {
+            case .dismiss: return item.canDismiss
+            case .words: return item.canAnswerInOwnWords
+            default: return item.canAnswer
+            }
         }) else { return self }
         var copy = self
         copy.coordination = coordination.answering(id, with: given)

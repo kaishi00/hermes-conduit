@@ -407,6 +407,8 @@ struct ChatAskedQuestionBar: View {
                         }
                         return sent
                     }
+                    // A draft belongs to its question: the next one gets an empty field.
+                    .id("\(appState.farChatDashboardID?.uuidString ?? "")/\(item.profile)/\(question.id)")
                 }
                 if question.canDismiss {
                     BotQuestionDismissButton {

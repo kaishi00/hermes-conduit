@@ -1216,6 +1216,13 @@ extension BotModeTests {
         XCTAssertEqual(kept.stateText, "You answered “Health refund, other payee”")
         XCTAssertFalse(kept.canAnswerInOwnWords)
         XCTAssertEqual(answered.coordination?.openQuestions.map(\.id), ["P2", "P3"])
+        // A kept clarify with no choices, answered in words: it leaves the list and the counts at once.
+        let inWords = answered.answering("P3", with: .words("Ship it Friday"))
+        let note = try XCTUnwrap(inWords.coordination?.items.first { $0.id == "P3" })
+        XCTAssertEqual(note.status, "answered")
+        XCTAssertEqual(note.stateText, "You answered “Ship it Friday”")
+        XCTAssertEqual(inWords.coordination?.openQuestions.map(\.id), ["P2"])
+        XCTAssertEqual(inWords.questionCount, answered.questionCount - 1)
     }
 
     func testAnOpenQuestionNeedsTheUserAndATapAnswersIt() throws {
