@@ -1225,6 +1225,23 @@ extension BotModeTests {
         XCTAssertEqual(inWords.questionCount, answered.questionCount - 1)
     }
 
+    func testAYesOrNoThatAlsoTakesWordsStaysAYesOrNo() throws {
+        // Issue 4994: a question whose only answer is words is never a yes or no; one listing approve and decline too still is.
+        var response = workResponse()
+        response["counts"] = ["working": 1, "needs_you": 1, "ready": 0, "waiting": 1, "questions": 1]
+        response["coordination"] = ["mode": "ask", "items": [
+            ["id": "P1", "kind": "proposal", "ref": "", "title": "", "at": 1_800_000_400.0,
+             "text": "Archive the receipts?", "status": "open", "answer": "", "why": [],
+             "actions": ["approve", "decline", "words", "dismiss"], "choices": [], "chat": "c1"],
+        ]]
+        let snapshot = try XCTUnwrap(BotWorkSnapshot(response: response, profile: "furina"))
+        let question = try XCTUnwrap(snapshot.coordination?.items.first { $0.id == "P1" })
+        XCTAssertFalse(question.answersInWords)
+        XCTAssertTrue(question.canAnswer)
+        XCTAssertTrue(question.canAnswerInOwnWords)
+        XCTAssertEqual(snapshot.coordination?.openQuestions.map(\.id), ["P1"])
+    }
+
     func testAnOpenQuestionNeedsTheUserAndATapAnswersIt() throws {
         // Under Ask Me First the Bot Chat's question waited with no sign of it and nowhere to answer (Eric 2026-11-13).
         var response = workResponse()
