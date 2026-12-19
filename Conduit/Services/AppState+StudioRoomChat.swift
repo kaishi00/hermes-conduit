@@ -59,7 +59,7 @@ extension AppState {
         let gone = AppLocalization.string("That chat is no longer available.")
         guard !session.isEmpty, let dashboardID, dashboardID == dashboardIDOnScreen else { return gone }
         // A blank profile names none: the chat is the profile in use's, as its link opened it.
-        let profile = notificationProfileID(named) ?? activeProfile
+        var profile = notificationProfileID(named) ?? activeProfile
         if let shown = studioRoom, shown.session == session, shown.profile == profile,
            shown.dashboardID == dashboardID { return nil }
         closeStudioRoomChat()
@@ -73,11 +73,31 @@ extension AppState {
             studioRoom = nil
             return words
         }
+        let offline = AppLocalization.string(
+            "Conduit isn't connected to Hermes right now. It reconnects on its own, so try again in a moment."
+        )
+        // A switch already under way (the agent picked before this one)
+        // ends first, so this open's own switch isn't refused by it.
+        if isProfileSwitching {
+            await waitOutProfileSwitchSlideIn()
+            guard studioRoomRequest == request else { return nil }
+        }
         if runtimeOnScreen.activeProfile != profile {
             // A live call that goes on across the switch (all-live stage 2) doesn't refuse.
             let refusal = AppLocalization.string("End the call to open a chat in another profile.")
             guard !isCallEndingProfileSwitch else { return fail(refusal) }
-            guard profile == "default" || profiles.contains(profile) else { return fail(gone) }
+            if profile != "default", !profiles.contains(profile) {
+                // The saved list can predate a new profile (or a first
+                // pairing): read it once before saying the chat is gone,
+                // as its link does. A list that can't be read says nothing.
+                let read = await readProfiles()
+                guard studioRoomRequest == request else { return nil }
+                guard dashboardIDOnScreen == dashboardID else { return fail(gone) }
+                guard read else { return fail(offline) }
+                // The list read can spell it as the host does (ATLAS, atlas).
+                if let listed = notificationProfileID(named) { profile = listed }
+                guard profile == "default" || profiles.contains(profile) else { return fail(gone) }
+            }
             // The switch closes the chats kept on show, the outgoing
             // profile's: this one is set once it's done.
             await switchProfile(to: profile, reusing: nil, refusingCallsWith: refusal)
@@ -86,11 +106,7 @@ extension AppState {
                 return fail(AppLocalization.string("Couldn't open that chat. Try again."))
             }
         }
-        guard isConnected else {
-            return fail(AppLocalization.string(
-                "Conduit isn't connected to Hermes right now. It reconnects on its own, so try again in a moment."
-            ))
-        }
+        guard isConnected else { return fail(offline) }
         let opening = StudioRoomChat(ids: [session], session: session, profile: profile, title: title,
                                      dashboardID: dashboardID, isOpening: true)
         // Already followed (a reply of its own still running when it was
