@@ -205,6 +205,7 @@ extension GuestAccessTests {
         XCTAssertEqual(mailbox.kinds.filter { $0 == "guest.send" }.count, 2)
     }
 
+    @MainActor
     func testAlwaysAllowOnlyWhenOffered() {
         let offered = GuestTranscript.Prompt(id: "p", kind: "approval", text: "Run it?", choices: ["once", "always", "deny"], answered: nil)
         let not = GuestTranscript.Prompt(id: "p", kind: "approval", text: "Run it?", choices: ["once", "deny"], answered: nil)

@@ -19,8 +19,8 @@ struct GuestRootView: View {
     @State private var showsSettings = false
     @State private var joining = false
 
-    @MainActor init(app: GuestApp = .shared, insideFullApp: Bool = false) {
-        self.app = app
+    @MainActor init(app: GuestApp? = nil, insideFullApp: Bool = false) {
+        self.app = app ?? .shared
         self.insideFullApp = insideFullApp
     }
 
