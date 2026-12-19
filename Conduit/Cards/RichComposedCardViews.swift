@@ -13,6 +13,11 @@ import UIKit
 
 struct RichComposedCard: View {
     let card: RichCard
+    /// A run button tapped, at its place in the card ("actions.0",
+    /// "sections.0.items.1"): the card's code takes it. Nil where no code
+    /// runs, so run buttons are off. Field moves reach the code with the
+    /// runtime (stage 1c part 2).
+    var run: ((_ path: String) -> Void)? = nil
 
     @State private var values: [String: String] = [:]
     @State private var open = false
@@ -27,11 +32,12 @@ struct RichComposedCard: View {
         return card.frames[idx].source
     }
 
+    /// The first gateway image, by its section's and its own place.
     private var firstLocalImageLocation: (section: Int, element: Int)? {
-        for (secIdx, section) in card.sections.enumerated() {
-            for (elIdx, element) in section.elements.enumerated() {
+        for section in card.sections {
+            for element in section.elements {
                 if element.kind == .image, case .gateway = element.imageSource {
-                    return (secIdx, elIdx)
+                    return (section.place, element.place)
                 }
             }
         }
@@ -42,16 +48,11 @@ struct RichComposedCard: View {
         let firstLocal = firstLocalImageLocation
         RichInfoCardFrame(title: card.title, source: card.source) {
             VStack(alignment: .leading, spacing: 12) {
-                ForEach(shownSections, id: \.offset) { sectionIndex, section in
-                    let overrideElementIndex = (firstLocal?.section == sectionIndex) ? firstLocal?.element : nil
-                    RichComposedSection(
-                        card: card,
-                        section: section,
-                        sectionIndex: sectionIndex,
-                        overrideImageIndex: overrideElementIndex,
-                        overrideImageSource: overrideElementIndex != nil ? scrubbedFrameSource : nil,
-                        values: $values
-                    )
+                // Keyed by place, so a tab picked stays with its section as others fold or open.
+                ForEach(shownNodes(RichSection.tree(card.sections)), id: \.section.place) { node in
+                    RichComposedNode(card: card, node: node, open: open,
+                                     firstLocalImage: firstLocal.map { [$0.section, $0.element] },
+                                     scrubbedFrameSource: scrubbedFrameSource, values: $values, run: run)
                 }
                 if card.frames.count > 1 {
                     RichCardFrameScrubber(frames: card.frames, selectedFrameID: $selectedFrameID)
@@ -68,7 +69,8 @@ struct RichComposedCard: View {
                     .buttonStyle(.plain)
                 }
                 if !card.actions.isEmpty {
-                    RichCardButtonRow(card: card, buttons: card.actions, values: values)
+                    RichCardButtonRow(card: card, buttons: card.actions, values: values,
+                                      run: run.map { run in { run("actions.\(card.actions[$0].place)") } })
                 }
             }
         }
@@ -108,8 +110,8 @@ struct RichComposedCard: View {
     /// The open chat's test for one chat under two ids (AppState).
     private var sameChat: @MainActor (String, String) -> Bool { context?.sameChat ?? { $0 == $1 } }
 
-    private var shownSections: [(offset: Int, element: RichSection)] {
-        open ? Array(card.sections.enumerated()) : card.sections.enumerated().filter { !$0.element.more }
+    private func shownNodes(_ nodes: [RichSectionNode]) -> [RichSectionNode] {
+        open ? nodes : nodes.filter { !$0.section.more }
     }
 
     private func restart() {
@@ -131,20 +133,96 @@ struct RichComposedCard: View {
     }
 }
 
+/// A section with the sections inside it, laid out as it asks: a grid's in
+/// its columns, a tabs section's one at a time under their labels (or
+/// their numbers), as on desktop.
+private struct RichComposedNode: View {
+    let card: RichCard
+    let node: RichSectionNode
+    let open: Bool
+    /// The first gateway image's section and element places.
+    let firstLocalImage: [Int]?
+    let scrubbedFrameSource: RichCardImageSource?
+    @Binding var values: [String: String]
+    let run: ((_ path: String) -> Void)?
+    @State private var tab = 0
+
+    var body: some View {
+        let section = node.section
+        let inside = open ? node.inside : node.inside.filter { !$0.section.more }
+        let override = firstLocalImage?.first == section.place ? firstLocalImage?.last : nil
+        VStack(alignment: .leading, spacing: 12) {
+            if !section.elements.isEmpty {
+                RichComposedSection(card: card, section: section, overrideImageIndex: override,
+                                    overrideImageSource: override != nil ? scrubbedFrameSource : nil,
+                                    values: $values, run: run)
+            }
+            if !inside.isEmpty {
+                switch section.layout {
+                case .tabs:
+                    let at = min(tab, inside.count - 1)
+                    // The picker shows the tab drawn, even once Show less folds the one picked.
+                    Picker(selection: Binding(get: { at }, set: { tab = $0 })) {
+                        ForEach(inside.indices, id: \.self) { index in
+                            Text(verbatim: inside[index].section.label ?? String(index + 1)).tag(index)
+                        }
+                    } label: {
+                        Text(verbatim: section.label ?? card.title ?? "")
+                    }
+                    .pickerStyle(.segmented)
+                    child(inside[at])
+                case .grid:
+                    LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 12, alignment: .topLeading),
+                                             count: section.columns), alignment: .leading, spacing: 12) {
+                        ForEach(inside, id: \.section.place) { node in child(node) }
+                    }
+                case .row:
+                    ViewThatFits(in: .horizontal) {
+                        HStack(alignment: .top, spacing: 12) {
+                            ForEach(inside, id: \.section.place) { node in child(node) }
+                        }
+                        .fixedSize(horizontal: true, vertical: false)
+                        VStack(alignment: .leading, spacing: 12) {
+                            ForEach(inside, id: \.section.place) { node in child(node) }
+                        }
+                    }
+                case .column:
+                    ForEach(inside, id: \.section.place) { node in child(node) }
+                }
+            }
+        }
+    }
+
+    /// A section inside this one (type-erased: the view holds itself).
+    private func child(_ node: RichSectionNode) -> AnyView {
+        // By its place, so a tab's own picked tab isn't another tab's.
+        AnyView(RichComposedNode(card: card, node: node, open: open, firstLocalImage: firstLocalImage,
+                                 scrubbedFrameSource: scrubbedFrameSource, values: $values, run: run)
+            .id(node.section.place))
+    }
+}
+
 private struct RichComposedSection: View {
     let card: RichCard
     let section: RichSection
-    let sectionIndex: Int
     var overrideImageIndex: Int? = nil
     var overrideImageSource: RichCardImageSource? = nil
     @Binding var values: [String: String]
+    var run: ((_ path: String) -> Void)? = nil
 
     var body: some View {
-        let shown = section.elements.enumerated().filter { $0.element.kind != .button }
-        let buttons = section.elements.compactMap(\.button)
+        let shown = section.elements.filter { $0.kind != .button }
+        let buttonElements = section.elements.filter { $0.kind == .button && $0.button != nil }
+        let buttons = buttonElements.compactMap(\.button)
+        let place = section.place
         VStack(alignment: .leading, spacing: 8) {
             if !shown.isEmpty {
-                if section.row {
+                if section.layout == .grid {
+                    LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 12, alignment: .topLeading),
+                                             count: section.columns), alignment: .leading, spacing: 8) {
+                        elements(shown)
+                    }
+                } else if section.row {
                     ViewThatFits(in: .horizontal) {
                         // The row measures its elements' own widths (text on one line,
                         // fields, pictures and bars at fixed widths), never the card's,
@@ -159,19 +237,20 @@ private struct RichComposedSection: View {
                 }
             }
             if !buttons.isEmpty {
-                RichCardButtonRow(card: card, buttons: buttons, values: values)
+                RichCardButtonRow(card: card, buttons: buttons, values: values,
+                                  run: run.map { run in { run("sections.\(place).items.\(buttonElements[$0].place)") } })
             }
         }
     }
 
     @ViewBuilder
-    private func elements(_ elements: [(offset: Int, element: RichElement)], inRow: Bool = false) -> some View {
-        ForEach(elements, id: \.offset) { originalIndex, element in
+    private func elements(_ elements: [RichElement], inRow: Bool = false) -> some View {
+        ForEach(elements, id: \.place) { element in
             RichElementView(
                 element: element,
                 inRow: inRow,
-                liveSlot: card.live.map { "\($0)#s\(sectionIndex)e\(originalIndex)" },
-                overrideImageSource: originalIndex == overrideImageIndex ? overrideImageSource : nil,
+                liveSlot: card.live.map { "\($0)#s\(section.place)e\(element.place)" },
+                overrideImageSource: element.place == overrideImageIndex ? overrideImageSource : nil,
                 values: $values
             )
         }
@@ -356,6 +435,48 @@ private struct RichFieldView: View {
             Toggle(isOn: Binding(get: { value == "on" }, set: { value = $0 ? "on" : "off" })) {
                 Text(verbatim: field.label ?? field.id).scaledFont(.subheadline)
             }
+        case .slider:
+            let number = field.number(value)
+            let range = field.sliderRange(number)
+            let shown = min(range.upperBound, max(range.lowerBound, number))
+            HStack(spacing: 12) {
+                Slider(value: Binding(get: { shown }, set: { value = RichField.written(field.rounded($0)) }),
+                       in: range, step: field.step) {
+                    Text(verbatim: field.label ?? field.id)
+                }
+                Text(verbatim: RichField.written(shown))
+                    .scaledFont(.subheadline)
+                    .monospacedDigit()
+                    .foregroundStyle(.secondary)
+                    .accessibilityHidden(true)
+            }
+        case .stepper:
+            let number = field.number(value)
+            let less = field.stepped(number, up: false)
+            let more = field.stepped(number, up: true)
+            // Each end is checked after rounding, so a step never goes past min or max.
+            Stepper {
+                Text(verbatim: RichField.written(number)).scaledFont(.subheadline).monospacedDigit()
+            } onIncrement: {
+                if field.max.map({ more <= $0 }) ?? true { value = RichField.written(more) }
+            } onDecrement: {
+                if field.min.map({ less >= $0 }) ?? true { value = RichField.written(less) }
+            }
+            .accessibilityLabel(Text(verbatim: field.label ?? field.id))
+            .accessibilityValue(Text(verbatim: RichField.written(number)))
+        case .segmented:
+            Picker(selection: $value) {
+                // None picked yet shows as none, as a choice does.
+                if !field.options.contains(value) {
+                    Text(verbatim: "\u{2013}").tag(value)
+                }
+                ForEach(field.options, id: \.self) { option in
+                    Text(verbatim: option).tag(option)
+                }
+            } label: {
+                Text(verbatim: field.label ?? field.id)
+            }
+            .pickerStyle(.segmented)
         case .date where RichFieldDates.date(value) == nil:
             // No day yet: the picker would show today while a tap sent none,
             // so the day is picked first.
@@ -445,6 +566,9 @@ struct RichCardButtonRow: View {
     let card: RichCard
     let buttons: [RichButton]
     let values: [String: String]
+    /// A run button tapped, by its place in `buttons`: the card's code
+    /// takes it. Nil where no code runs, so run buttons are off.
+    var run: ((_ index: Int) -> Void)? = nil
 
     @Environment(\.richCardActions) private var context
     @Environment(\.openURL) private var openURL
@@ -455,7 +579,7 @@ struct RichCardButtonRow: View {
     @State private var askedChat: String?
 
     var body: some View {
-        let shown = buttons.filter(isShown)
+        let shown = buttons.indices.filter { isShown(buttons[$0]) }
         if !shown.isEmpty {
             Group {
                 if let composer = context?.composer {
@@ -468,12 +592,14 @@ struct RichCardButtonRow: View {
                                 isPresented: Binding(get: { asking != nil }, set: { if !$0 { asking = nil } }),
                                 titleVisibility: .visible, presenting: asking) { button in
                 Button(role: button.style == .destructive ? .destructive : nil) {
+                    // A run button stays on the device: no chat to check.
+                    if button.action == .run { return perform(button) }
                     // The same chat under its durable id is still where it was asked.
                     guard let context, let askedChat, context.sameChat(askedChat, context.chat) else {
                         Haptics.error()
                         return
                     }
-                    run(button)
+                    perform(button)
                 } label: {
                     Text(verbatim: button.label)
                 }
@@ -487,10 +613,11 @@ struct RichCardButtonRow: View {
         case .copy: return true
         case .send: return context != nil
         case .tap: return context?.tap != nil
+        case .run: return true
         }
     }
 
-    private func rows(_ shown: [RichButton], draftEmpty: Bool) -> some View {
+    private func rows(_ shown: [Int], draftEmpty: Bool) -> some View {
         ViewThatFits(in: .horizontal) {
             // Ideal widths, so long labels stack rather than truncate side by side.
             HStack(spacing: 8) { row(shown, draftEmpty: draftEmpty, lines: 1) }
@@ -501,8 +628,9 @@ struct RichCardButtonRow: View {
     }
 
     @ViewBuilder
-    private func row(_ shown: [RichButton], draftEmpty: Bool, lines: Int?) -> some View {
-        ForEach(Array(shown.enumerated()), id: \.offset) { _, button in
+    private func row(_ shown: [Int], draftEmpty: Bool, lines: Int?) -> some View {
+        ForEach(shown, id: \.self) { index in
+            let button = buttons[index]
             let state = button.id.flatMap { id in
                 context.flatMap { taps.state(card: card, button: id, chat: $0.chat, sameChat: $0.sameChat) }
             }
@@ -511,8 +639,10 @@ struct RichCardButtonRow: View {
                 if button.confirm != nil || button.style == .destructive && button.action == .tap {
                     askedChat = context?.chat
                     asking = button
+                } else if button.action == .run {
+                    run?(index)
                 } else {
-                    run(button)
+                    perform(button)
                 }
             } label: {
                 HStack(spacing: 6) {
@@ -549,6 +679,8 @@ struct RichCardButtonRow: View {
     private func isDisabled(_ button: RichButton, state: RichCardTapMemory.State?, draftEmpty: Bool) -> Bool {
         switch button.action {
         case .open, .copy: return false
+        // Code that stopped, or none running here, leaves it off.
+        case .run: return run == nil
         case .send: return !draftEmpty || !(context?.canSend ?? false)
         // A tap sends the fields as shown, so it waits while a number is out of range.
         case .tap: return state != nil || !draftEmpty || !(context?.canSend ?? false) || !numbersFit
@@ -580,7 +712,7 @@ struct RichCardButtonRow: View {
         }
     }
 
-    private func run(_ button: RichButton) {
+    private func perform(_ button: RichButton) {
         // A confirmation can be answered after the row's gate closed (a draft
         // typed beside the iPad's popover, a number changed): check it again.
         // Hermes may have turned busy or the connection dropped meanwhile too.
@@ -600,6 +732,9 @@ struct RichCardButtonRow: View {
         case .send:
             guard let context, context.canSend, let target = button.target else { return }
             context.send(target)
+        case .run:
+            // Its place is known only to the row (a confirmed run button goes through this).
+            if let index = buttons.firstIndex(of: button) { run?(index) }
         case .tap:
             guard let context, context.canSend, let tap = context.tap, let id = button.id else { return }
             let key = RichCardTapMemory.key(card: card, button: id, chat: context.chat)

@@ -21,7 +21,7 @@ extension AppState {
     /// pane's, the Work panel's workstream and each window's. Those chats stay followed with no reply
     /// running. Nil with none.
     var keptChatIDs: Set<String>? {
-        let all = windowChatIDs.reduce((besideChatIDs ?? []).union(workBeside?.ids ?? [])) { $0.union($1) }
+        let all = windowChatIDs.reduce((besideChatIDs ?? []).union(workBeside?.ids ?? []).union(studioRoom?.ids ?? [])) { $0.union($1) }
         return all.isEmpty ? nil : all
     }
 
@@ -41,6 +41,7 @@ extension AppState {
             if dashboardID == ownerDashboard && profile == ownerProfile { return true }
         }
         if isWorkBesideChat(dashboardID: dashboardID, profile: profile, answering: ids) { return true }
+        if isStudioRoomChat(dashboardID: dashboardID, profile: profile, answering: ids) { return true }
         return windowChatIDs.contains { windowIDs in
             guard !windowIDs.isDisjoint(with: ids) else { return false }
             let owner = windowOwner(forWindowIDs: windowIDs)
@@ -162,6 +163,7 @@ extension AppState {
     func closeKeptChats() {
         closeBesideChat()
         closeWorkBeside()
+        letGoOfStudioRoomChat()
         let windows = windowChatIDs
         let owners = windowChatOwners
         guard !windows.isEmpty || !owners.isEmpty else { return }

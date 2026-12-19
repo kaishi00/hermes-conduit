@@ -149,6 +149,15 @@ struct MarkdownDocumentSheet: View {
         _showsSource = State(initialValue: document.line != nil)
     }
 
+    /// The editor's text. Cancel, Discard Draft and a finished Save set
+    /// `draft` to nil while the editor's text view can still read its
+    /// binding once more; a `Binding($draft)` unwrap traps there (SIGTRAP in
+    /// ForceUnwrapping, builds 301-306), so this one reads empty and drops
+    /// the write instead.
+    private var draftText: Binding<String> {
+        Binding(get: { draft?.text ?? "" }, set: { draft?.text = $0 })
+    }
+
     var body: some View {
         NavigationStack {
             Group {
@@ -157,12 +166,12 @@ struct MarkdownDocumentSheet: View {
                 } else if isHidden || revealFallback != nil {
                     ConfigurationFileNotice(reveal: revealContents)
                         .disabled(openingEditor)
-                } else if let binding = Binding($draft) {
+                } else if draft != nil {
                     Group {
                         if formatted {
-                            MarkdownDocumentEditor(text: binding.text)
+                            MarkdownDocumentEditor(text: draftText)
                         } else {
-                            WorkspaceCodeEditor(text: binding.text, language: "text")
+                            WorkspaceCodeEditor(text: draftText, language: "text")
                         }
                     }
                     .disabled(saving)

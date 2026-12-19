@@ -28,6 +28,11 @@ extension AppState {
             openWorkBesideInMainColumn()
             return .opening
         }
+        // Studio's Room: its chat goes to Conduit's chats, and Studio over the app closes for it.
+        if let room = studioRoomChat, room.state === chat.state {
+            openStudioRoomChatInChats()
+            return .opening
+        }
         for ids in windowChatIDs {
             for key in ids.sorted() where windowChat(key)?.state === chat.state {
                 return openWindowChatInMainWindow(key) ? .opensMainWindow : .opening

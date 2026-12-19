@@ -207,7 +207,7 @@ extension ComputerPairing {
     static func data(base64URL text: String) -> Data? { Data(base64URL: text) }
 }
 
-fileprivate extension Data {
+extension Data {
     init?(base64URL text: String) {
         var base64 = text.replacingOccurrences(of: "-", with: "+").replacingOccurrences(of: "_", with: "/")
         let remainder = base64.count % 4

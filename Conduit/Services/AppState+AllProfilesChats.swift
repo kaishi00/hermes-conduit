@@ -112,7 +112,8 @@ extension AppState {
         return AllProfilesChats.rows(
             active: activeProfile,
             activeRows: listedSessions,
-            combined: allProfilesCatalog.dashboardID == activeDashboardID ? allProfilesCatalog.sessions : [],
+            // Other profiles' rows leave out Private guests' chats too, as the active profile's do.
+        combined: allProfilesCatalog.dashboardID == activeDashboardID ? allProfilesCatalog.sessions.filter { !isGuestPrivateRow($0) } : [],
             included: allProfilesIncluded
         )
     }

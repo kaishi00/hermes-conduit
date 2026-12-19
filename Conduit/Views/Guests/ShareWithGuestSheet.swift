@@ -1,0 +1,242 @@
+//
+//  ShareWithGuestSheet.swift
+//  Conduit
+//
+//  Share with a guest (Share mockup): the owner names the guest, picks
+//  Shared or Private and the bots, and shows the invite's QR code for the
+//  guest's phone to scan. With `guestID` it invites another device of a
+//  guest who's already here.
+//
+
+import SwiftUI
+import UIKit
+
+@MainActor
+final class ShareWithGuestModel: ObservableObject {
+    enum Phase: Equatable {
+        case asking
+        case making
+        case code(GuestInviteMade)
+    }
+
+    let allBots: [GuestBot]
+    /// Another device for this guest; nil invites a new guest.
+    let guestID: String?
+    @Published var name: String
+    @Published var mode: GuestMode
+    @Published var bots: [GuestBot]
+    @Published private(set) var phase: Phase = .asking
+    @Published private(set) var error: String?
+
+    private let client: GuestsClient
+    private let owner: String?
+
+    init(bot: GuestBot?, allBots: [GuestBot], client: GuestsClient, owner: String?, guest: OwnerGuest? = nil) {
+        self.allBots = allBots
+        self.client = client
+        self.owner = owner
+        guestID = guest?.id
+        name = guest?.name ?? ""
+        mode = guest?.mode ?? .shared
+        if let guest {
+            bots = allBots.filter { guest.bots.contains($0.id) }
+        } else {
+            bots = bot.map { [$0] } ?? Array(allBots.prefix(1))
+        }
+    }
+
+    var trimmedName: String { name.trimmingCharacters(in: .whitespacesAndNewlines) }
+    var canMake: Bool { !trimmedName.isEmpty && !bots.isEmpty && phase == .asking }
+    var addableBots: [GuestBot] { allBots.filter { !bots.contains($0) } }
+
+    func add(_ bot: GuestBot) {
+        if !bots.contains(bot) { bots.append(bot) }
+    }
+
+    func remove(_ bot: GuestBot) {
+        guard bots.count > 1 else { return }
+        bots.removeAll { $0 == bot }
+    }
+
+    func make() async {
+        guard canMake else { return }
+        error = nil
+        phase = .making
+        do {
+            let made = try await client.invite(name: String(trimmedName.prefix(64)), mode: mode, bots: bots.map(\.id), guestID: guestID,
+                                               owner: owner)
+            phase = .code(made)
+        } catch {
+            self.error = GuestsError.message(for: error)
+            phase = .asking
+        }
+    }
+
+    // MARK: - Copy
+
+    /// "Furina, plus any bots you add" under the title.
+    var subtitle: String {
+        let first = bots.first?.name ?? ""
+        if bots.count > 1 { return bots.map(\.name).joined(separator: ", ") }
+        return String(format: AppLocalization.string("%@, plus any bots you add", table: .rooms), first)
+    }
+
+    var howTheyShare: String {
+        let shown = bots.count == 1 ? bots[0].name : AppLocalization.string("these bots", table: .rooms)
+        return String(format: AppLocalization.string("How they share %@", table: .rooms), shown)
+    }
+
+    /// The guest's name, or "Your guest" until it's typed.
+    var guestName: String { trimmedName.isEmpty ? AppLocalization.string("Your guest", table: .rooms) : trimmedName }
+
+    static func modeText(_ mode: GuestMode, guest: String, bot: String) -> String {
+        switch mode {
+        case .shared:
+            String(format: AppLocalization.string(
+                "One %1$@ for both of you. %2$@ sees all your chats with %3$@, including every past one, and you see theirs.", table: .rooms),
+                   bot, guest, bot)
+        case .privateChats:
+            String(format: AppLocalization.string(
+                "%1$@ starts fresh with their own chats. Your chats with %2$@ stay yours, and you don't see theirs in Conduit.", table: .rooms),
+                   guest, bot)
+        }
+    }
+
+    static func permissionsNote(guest: String, bot: String) -> String {
+        String(format: AppLocalization.string(
+            "%1$@ can do what %2$@'s permissions allow, on your Hermes and your keys. Either way, everything stays on your computer, where you can read it.",
+            table: .rooms), guest, bot)
+    }
+}
+
+struct ShareWithGuestSheet: View {
+    @ObservedObject var appLanguage = AppLanguageStore.shared
+    @Environment(\.dismiss) private var dismiss
+    @StateObject private var model: ShareWithGuestModel
+
+    init(model: @autoclosure @escaping () -> ShareWithGuestModel) {
+        _model = StateObject(wrappedValue: model())
+    }
+
+    var body: some View {
+        NavigationStack {
+            SettingsDetailContainer {
+                if case .code(let made) = model.phase {
+                    GuestInviteCodeSection(made: made)
+                } else {
+                    ask
+                }
+            }
+            .navigationTitle(Text(AppLocalization.string("Share with a guest")))
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button(model.phase == .asking || model.phase == .making ? AppLocalization.string("Cancel") : AppLocalization.string("Done")) {
+                        dismiss()
+                    }
+                    .disabled(model.phase == .making)
+                }
+            }
+        }
+        .interactiveDismissDisabled(model.phase == .making)
+    }
+
+    private var bot: String { model.bots.count == 1 ? model.bots[0].name : AppLocalization.string("these bots", table: .rooms) }
+
+    private var ask: some View {
+        Group {
+            ConduitSettingsSection(title: AppLocalization.string("Guest", table: .rooms), symbol: "person.badge.plus", tint: .conduitAccent) {
+                Text(verbatim: model.subtitle).scaledFont(.footnote).foregroundStyle(.secondary)
+                if model.guestID == nil {
+                    TextField(AppLocalization.string("Guest's name", table: .rooms), text: $model.name)
+                        .textContentType(.name)
+                        .textInputAutocapitalization(.words)
+                        .autocorrectionDisabled()
+                        .padding(10)
+                        .background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                        .accessibilityIdentifier("share-guest.name")
+                } else {
+                    Text(verbatim: model.name).scaledFont(.body.weight(.semibold))
+                }
+            }
+            ConduitSettingsSection(title: model.howTheyShare, symbol: "person.2", tint: .conduitAccent) {
+                Picker(model.howTheyShare, selection: $model.mode) {
+                    Text(AppLocalization.string("Shared", table: .rooms)).tag(GuestMode.shared)
+                    Text(AppLocalization.string("Private")).tag(GuestMode.privateChats)
+                }
+                .pickerStyle(.segmented)
+                .disabled(model.guestID != nil)
+                Text(verbatim: ShareWithGuestModel.modeText(model.mode, guest: model.guestName, bot: bot))
+                    .scaledFont(.footnote)
+                    .fixedSize(horizontal: false, vertical: true)
+                Text(verbatim: ShareWithGuestModel.permissionsNote(guest: model.guestName, bot: bot))
+                    .scaledFont(.footnote)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            ConduitSettingsSection(title: AppLocalization.string("Bots"), symbol: "face.smiling", tint: .conduitAccent) {
+                ForEach(model.bots, id: \.id) { shared in
+                    HStack {
+                        Text(verbatim: shared.name)
+                        Spacer()
+                        if model.bots.count > 1, model.guestID == nil {
+                            Button(role: .destructive) { model.remove(shared) } label: {
+                                Image(systemName: "minus.circle.fill")
+                            }
+                            .accessibilityLabel(Text(String(format: AppLocalization.string("Remove %@"), shared.name)))
+                        }
+                    }
+                }
+                if !model.addableBots.isEmpty, model.guestID == nil {
+                    Menu {
+                        ForEach(model.addableBots, id: \.id) { more in
+                            Button(more.name) { model.add(more) }
+                        }
+                    } label: {
+                        Label(AppLocalization.string("Add another bot", table: .rooms), systemImage: "plus")
+                    }
+                }
+            }
+            if let error = model.error {
+                Label(error, systemImage: "exclamationmark.triangle.fill")
+                    .scaledFont(.footnote)
+                    .foregroundStyle(.orange)
+            }
+            HStack {
+                Spacer()
+                if model.phase == .making { ProgressView().controlSize(.small) }
+                Button(AppLocalization.string("Show invite code", table: .rooms)) { Task { await model.make() } }
+                    .buttonStyle(.settingsPrimary)
+                    .disabled(!model.canMake)
+                    .accessibilityIdentifier("share-guest.make")
+            }
+        }
+    }
+}
+
+/// The invite's QR code, Copy invite, and how long it's good for.
+struct GuestInviteCodeSection: View {
+    let made: GuestInviteMade
+    @State private var copied = false
+
+    var body: some View {
+        ConduitSettingsSection(title: AppLocalization.string("Invite code", table: .rooms), symbol: "qrcode", tint: .conduitAccent) {
+            Text(verbatim: String(format: AppLocalization.string("Have %@ open Conduit, tap Join as guest, and scan this code.", table: .rooms),
+                                  made.name))
+                .scaledFont(.footnote)
+                .fixedSize(horizontal: false, vertical: true)
+            RoomLinkQRCodeView(text: made.url)
+            Button {
+                UIPasteboard.general.string = made.url
+                copied = true
+            } label: {
+                Label(copied ? AppLocalization.string("Copied") : AppLocalization.string("Copy invite", table: .rooms),
+                      systemImage: copied ? "checkmark" : "doc.on.doc")
+            }
+            .accessibilityIdentifier("share-guest.copy")
+            Text(AppLocalization.string("Good for one join in the next 24 hours.", table: .rooms))
+                .scaledFont(.footnote)
+                .foregroundStyle(.secondary)
+        }
+    }
+}

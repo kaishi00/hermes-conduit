@@ -328,9 +328,11 @@ extension AppState {
         // kept connection dropping; one not listed yet keeps the chats it
         // had (#2644 review).
         if !chats.isEmpty || !profiles.isEmpty || !cronIDs.isEmpty {
+            // Its Private guests' chats stay out, as they do from every read of it.
+            let hidden = guestPrivateSessions[outgoingID] ?? []
             let rows = chats.isEmpty
                 ? (combinedDashboardChats[outgoingID]?.sessions ?? [])
-                : chats.map { row in
+                : chats.filter { !GuestsClient.isPrivate($0, in: hidden) }.map { row in
                     var row = row
                     row.combinedDashboardID = outgoingID
                     return row

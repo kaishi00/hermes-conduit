@@ -154,6 +154,19 @@ final class WidgetSnapshotAppStateTests: XCTestCase {
         XCTAssertEqual(flushed, [true])
     }
 
+    /// Guest access stage 2 (#5002 review): the dashboard on screen's last
+    /// chat isn't a Private guest's, though it was the last one resumed.
+    func testAPrivateGuestChatIsNotTheWidgetsLastChat() async throws {
+        await appState.loadSessions(forceRefresh: true)
+        let active = try XCTUnwrap(appState.sessions.first(where: { $0.id == "first" }))
+        appState.adoptActiveSessionForWidgetTesting(active.id)
+        XCTAssertEqual(try XCTUnwrap(store.read()).workspaces.first?.lastConversation?.sessionID, active.id)
+        let dashboard = try XCTUnwrap(appState.activeDashboardID)
+        appState.guestPrivateSessions[dashboard] = [active.id]
+        appState.publishWidgetSnapshot()
+        XCTAssertNil(try XCTUnwrap(store.read()).workspaces.first?.lastConversation)
+    }
+
     func testActiveArchivePublishesOnlySettledSnapshotOnce() async throws {
         await appState.loadSessions(forceRefresh: true)
         let active = try XCTUnwrap(appState.sessions.first(where: { $0.id == "first" }))
