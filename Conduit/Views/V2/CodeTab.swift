@@ -22,9 +22,9 @@ struct CodeTab: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            // The back button only needs the owner (it is local); the resume
+            // Back is local and only needs the shown viewer (owner); the Resume
             // button and discovery need the stricter connection fence.
-            if owner != nil, appState.isConnected, supported {
+            if shownResumed != nil || (scope != nil && appState.isConnected && supported) {
                 HStack {
                     if let resumed = shownResumed {
                         Button(AppLocalization.string("Back to Chat Terminal")) {
@@ -34,7 +34,7 @@ struct CodeTab: View {
                         .disabled(busy)
                     }
                     Spacer()
-                    if scope != nil {
+                    if scope != nil, appState.isConnected, supported {
                         Button { showingResume = true } label: {
                             Label(AppLocalization.string("Resume Terminal"), systemImage: "arrow.uturn.forward")
                         }
