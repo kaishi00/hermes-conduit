@@ -61,6 +61,17 @@ extension AppState {
         defaults.set(hosts, forKey: Self.livePagesWidgetHostsKey)
     }
 
+    /// A removed dashboard's count goes with it.
+    func forgetLivePagesWidgetHost(dashboardID: UUID) {
+        guard var hosts = defaults.dictionary(forKey: Self.livePagesWidgetHostsKey),
+              hosts.removeValue(forKey: dashboardID.uuidString) != nil else { return }
+        if hosts.isEmpty {
+            defaults.removeObject(forKey: Self.livePagesWidgetHostsKey)
+        } else {
+            defaults.set(hosts, forKey: Self.livePagesWidgetHostsKey)
+        }
+    }
+
     /// Whether the file's listing is the one the dashboard's host now would write.
     func isCurrentLivePagesListing(_ snapshot: LivePagesWidgetSnapshot, in workspace: WidgetWorkspaceID) -> Bool {
         snapshot.workspace == workspace && snapshot.host == livePagesWidgetHost(for: workspace.dashboardID)
@@ -148,8 +159,13 @@ extension AppState {
         // first refresh and no snapshot has been written yet.
         let owner = WidgetWorkspaceID(dashboardID: dashboard, profile: row.source.profile)
         livePagesReads.invalidate(owner)
-        // A listing still revoked goes first, rather than be rewritten less the page.
+        // A listing still revoked goes first, rather than be rewritten less
+        // the page; one the retry couldn't take out isn't rewritten at all.
         retryLivePagesWidgetRevocations()
+        if livePagesWidgetRevoked.contains(dashboard) {
+            revokeLivePagesWidget(dashboardID: dashboard)
+            return
+        }
         switch LivePagesWidgetSnapshot.readResult(from: livePagesWidgetURL) {
         case let .available(snapshot):
             guard snapshot.workspace == owner else { return }

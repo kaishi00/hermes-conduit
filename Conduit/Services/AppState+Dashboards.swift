@@ -1333,6 +1333,7 @@ extension AppState {
             KeychainHelper.clearConnection(dashboardID: other)
             KeychainHelper.clearCredentials(dashboardID: other)
             KeychainHelper.clearCloudflareAccess(dashboardID: other)
+            forgetLivePagesWidgetHost(dashboardID: other)
         }
         // Read before the sign-out below, which forgets them.
         let reportedGatewayIDs = relayGatewayIDs(of: id)
@@ -1384,6 +1385,8 @@ extension AppState {
         NotifierPluginStatus.Remembered.remember(nil, for: id, in: defaults)
         NotifierPluginStatus.Remembered.remember(.predatesCapabilities, for: id, in: defaults)
         NotifierPluginStatus.Remembered.remember(signInEndsOnRestart: false, for: id, in: defaults)
+        // Its Live Pages host count: the id is never used again.
+        forgetLivePagesWidgetHost(dashboardID: id)
         // So do the chats it kept to resume.
         chatResumeCoordinator.forgetServer(id.uuidString)
         // Log to Hermes events waiting for it, and its inbox keys.

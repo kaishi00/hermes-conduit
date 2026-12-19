@@ -686,6 +686,19 @@ extension LivePagesWidgetTests {
         XCTAssertEqual(app.snapshot?.selection(pin: pin, limit: 1), [], "the old pin matches nothing on the new host")
     }
 
+    /// From #5014's review: a removed dashboard's host count goes with it.
+    @MainActor
+    func testARemovedDashboardsHostCountGoesWithIt() throws {
+        let app = try widgetApp()
+        let appState = app.appState
+        appState.noteLivePagesWidgetHostMoved(dashboardID: app.other.id)
+        appState.noteLivePagesWidgetHostMoved(dashboardID: app.home.id)
+        XCTAssertEqual(appState.livePagesWidgetHost(for: app.other.id), 1)
+        appState.removeDashboard(app.other.id)
+        XCTAssertEqual(appState.livePagesWidgetHost(for: app.other.id), 0)
+        XCTAssertEqual(appState.livePagesWidgetHost(for: app.home.id), 1, "another dashboard's count stays")
+    }
+
     /// An earlier host's listing left in the file (its removal failed) is
     /// dropped by the next refresh and never rewritten by a delete.
     @MainActor
