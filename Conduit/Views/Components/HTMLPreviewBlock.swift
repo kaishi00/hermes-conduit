@@ -790,7 +790,8 @@ enum HTMLPreviewPage {
                        storage: Bool = false, headAddition: String = "") -> String {
         let prelude = themePrelude(theme, presentation: presentation) + (storage ? PageStorageBridge.script : "") + headAddition
         let withPrelude: String
-        if let headEnd = openingTagEnd("head", in: document) ?? openingTagEnd("html", in: document) {
+        let tags = HTMLTagScan(document)
+        if let headEnd = tags.head ?? tags.html {
             withPrelude = String(document[..<headEnd]) + prelude + String(document[headEnd...])
         } else if let doctypeEnd = doctypeEnd(in: document) {
             withPrelude = String(document[..<doctypeEnd]) + prelude + String(document[doctypeEnd...])
@@ -799,8 +800,8 @@ enum HTMLPreviewPage {
         }
         let scripts = bridgeScript(reportsHeight: presentation == .inline, definesHermes: !storage)
         let page: String
-        if let bodyClose = withPrelude.range(of: "</body", options: [.caseInsensitive, .backwards]) {
-            page = String(withPrelude[..<bodyClose.lowerBound]) + scripts + String(withPrelude[bodyClose.lowerBound...])
+        if let bodyClose = HTMLTagScan(withPrelude).bodyClose {
+            page = String(withPrelude[..<bodyClose]) + scripts + String(withPrelude[bodyClose...])
         } else {
             page = withPrelude + scripts
         }
@@ -810,7 +811,9 @@ enum HTMLPreviewPage {
     /// The policy goes before anything of the file's but a leading doctype
     /// (moving that would change how the page lays out), so no script of
     /// the file's runs before it. The `<head>` the theme looks for can sit
-    /// after a script, or inside one.
+    /// after a script, or inside one. A doctype after a comment or a byte
+    /// order mark still leads: putting the policy before it would turn a
+    /// standards-mode page into a quirks-mode one (Yelan audit 4903).
     private static func withPolicyFirst(_ page: String) -> String {
         let policy = #"<meta http-equiv="Content-Security-Policy" content="\#(contentSecurityPolicy)">"#
         guard let doctypeEnd = doctypeEnd(in: page) else { return policy + page }
@@ -843,33 +846,17 @@ enum HTMLPreviewPage {
         """
     }
 
-    /// Where the first `<tag>` outside an HTML comment ends. One written
-    /// in a comment (`<!-- <head> goes here -->`) would take the prelude
-    /// into the comment, and the page would get no theme and no storage.
-    private static func openingTagEnd(_ tag: String, in document: String) -> String.Index? {
-        var search = document.startIndex..<document.endIndex
-        while let range = document.range(of: "<\(tag)(\\s[^>]*)?>", options: [.regularExpression, .caseInsensitive], range: search) {
-            guard isInComment(range.lowerBound, in: document) else { return range.upperBound }
-            // No tag in this comment is one: on from where it closes, which
-            // may be inside the match (`<!-- <head -->`).
-            guard let close = document.range(of: "-->", range: range.lowerBound..<document.endIndex) else { return nil }
-            search = close.upperBound..<document.endIndex
-        }
-        return nil
-    }
-
-    /// Whether `index` follows a `<!--` that no `-->` has closed.
-    private static func isInComment(_ index: String.Index, in document: String) -> Bool {
-        guard let open = document.range(of: "<!--", options: .backwards, range: document.startIndex..<index) else { return false }
-        return document.range(of: "-->", range: open.upperBound..<index) == nil
-    }
-
     private static func doctypeEnd(in document: String) -> String.Index? {
-        // Only HTML whitespace may precede the doctype. Other Unicode
-        // whitespace starts the body, where a CSP meta would be ignored.
-        guard let range = document.range(of: #"^[\t\n\f\r ]*<!doctype[^>]*>"#, options: [.regularExpression, .caseInsensitive]) else { return nil }
+        // Only a byte order mark, HTML whitespace and comments may precede
+        // the doctype. Other Unicode whitespace starts the body, where a CSP
+        // meta would be ignored. A comment is one the parser would close
+        // where this does: `<!-->` and `<!--->` end at once, and `--!>`
+        // closes one too, so no script after them counts as commented.
+        guard let range = document.range(of: Self.leadingDoctype, options: [.regularExpression, .caseInsensitive]) else { return nil }
         return range.upperBound
     }
+
+    private static let leadingDoctype = #"^\x{FEFF}?(?:[\t\n\f\r ]|<!--(?!-?>)(?:(?!--!?>)[\s\S])*--!?>)*<!doctype[^>]*>"#
 
     /// The page itself stays; frames (which the policy blocks too) and
     /// navigations away from it are cancelled, and a link the user tapped
