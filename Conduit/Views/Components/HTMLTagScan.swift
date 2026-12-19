@@ -26,6 +26,13 @@ struct HTMLTagScan {
     /// Elements whose content the parser reads as SVG or MathML, where a
     /// `title` or a `style` is no raw text.
     private static let foreign: Set<String> = ["svg", "math"]
+    /// Elements inside SVG or MathML whose content is HTML again (the
+    /// parser's integration points): a script in a `foreignObject` is raw
+    /// text as anywhere in HTML.
+    private static let integration: [String: Set<String>] = [
+        "svg": ["foreignobject", "desc", "title"],
+        "math": ["mi", "mo", "mn", "ms", "mtext", "annotation-xml"],
+    ]
 
     init(_ document: String) {
         let page = Bytes(document)
@@ -33,7 +40,10 @@ struct HTMLTagScan {
             document.utf8.index(document.utf8.startIndex, offsetBy: offset)
         }
         var template = 0
-        var foreign = 0
+        // The open SVG, MathML and integration-point elements, innermost
+        // last, each with the space its content is read in ("svg", "math"
+        // or "html").
+        var nesting: [(name: String, space: String)] = []
         var at = 0
         while at < page.count {
             guard page[at] == 0x3C else {
@@ -66,18 +76,30 @@ struct HTMLTagScan {
             guard let end = page.tagEnd(from: cursor) else { break }
             let selfClosing = page[end - 2] == 0x2F
             if name == "template" { template = closing ? max(0, template - 1) : template + 1 }
-            if Self.foreign.contains(name), !selfClosing { foreign = closing ? max(0, foreign - 1) : foreign + 1 }
+            // The element's own space decides raw text; its content's goes on the stack.
+            let space = nesting.last?.space ?? "html"
+            let foreign = space != "html"
+            if closing {
+                if let open = nesting.lastIndex(where: { $0.name == name }) { nesting.removeSubrange(open...) }
+            } else if !selfClosing {
+                if Self.foreign.contains(name) {
+                    nesting.append((name, name))
+                } else if foreign, Self.integration[space]?.contains(name) == true {
+                    nesting.append((name, "html"))
+                }
+            }
+            let topLevel = template == 0 && nesting.isEmpty && !foreign
             switch (name, closing) {
-            case ("head", false) where head == nil && template == 0 && foreign == 0: head = index(end)
-            case ("html", false) where html == nil && template == 0 && foreign == 0: html = index(end)
+            case ("head", false) where head == nil && topLevel: head = index(end)
+            case ("html", false) where html == nil && topLevel: html = index(end)
             case ("body", true): bodyClose = index(at)
             default: break
             }
-            if !closing, foreign == 0, name == "plaintext" {
+            if !closing, !foreign, name == "plaintext" {
                 plaintext = index(at)
                 break
             }
-            if !closing, foreign == 0, Self.rawText.contains(name) {
+            if !closing, !foreign, Self.rawText.contains(name) {
                 // One never closed runs to the end.
                 guard let close = name == "script" ? page.scriptEnd(from: end) : page.rawTextEnd(from: end, name: name) else { break }
                 at = close
