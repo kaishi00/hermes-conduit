@@ -15013,6 +15013,7 @@ plugin's CHANGELOG
 **Desktop app:** not applicable: the plugin's own sockets on the host; a signed-in desktop's sockets behave as the phone's do.
 
 **Code**
+- The relays' idle rule: `notifier/dashboard/api/grok_live.py` (RealtimeIdleWatch, _grok_live_relay), `notifier/dashboard/api/speech_server.py` (_speech_server_relay); tests in `notifier/tests/test_grok_live.py`, `notifier/tests/test_speech_server.py`
 - The same-origin client: `notifier/dashboard/api/core.py` (_same_origin_websocket_connect, _websocket_origin, _refused_websocket_redirect, WebSocketRedirectRefused)
 - Its callers: `notifier/dashboard/api/grok_live.py` (_connect_realtime, which the speech server's connect goes through), `notifier/dashboard/api/speech_server.py` (_connect_speech_server), `notifier/dashboard/api/watch_audio.py` (_connect_watch_audio_relay)
 - Sign-in before anything: `notifier/dashboard/api/core.py` (_note_conduit_request, _note_signed_in), `notifier/dashboard/api/grok_live.py` (_ws_authorized), `notifier/dashboard/api/link_status.py` (_note_app_request)
@@ -15022,13 +15023,14 @@ plugin's CHANGELOG
 **Rulings**
 - A socket that carries a key never follows a redirect to another origin (scheme, host or port): the call is refused with the redirect's status, as any refused upgrade is, and the log names the two origins and no path or query. A redirect within the origin is followed, so a speech server behind a proxy that moves a path keeps working. Hermes' `websockets` 15.0.1 would send the same headers wherever a redirect led (2026-12-08, notifier issue 1392, notifier #1405).
 - A WebSocket upgrade skips the dashboard's sign-in middleware, so each socket route checks for itself with `_ws_authorized`, and nothing is recorded or patched for a socket until that passes: the routes' shared dependency leaves a socket alone, and the check notes the app as seen and installs the model-pick and toolset wrappers once it has passed. A new socket route calls `_ws_authorized` first (2026-12-08, notifier issue 1391 part 1, notifier #1405).
+- A relayed call (`/grok-live/socket`, and `/speech-server/socket` and `/local-live/socket`, which go through `_speech_server_relay`) is idle, and closes with 1000 "Idle for too long" after `GROK_LIVE_IDLE_S` / `SPEECH_SERVER_IDLE_S` (60 s), only when nothing has come from Conduit, nothing from the service but its `ping` events, and the audio the service sent has played out, estimated from each audio delta's length in the session's output format (24 kHz PCM16 unless named), with a barge-in (`input_audio_buffer.speech_started`) ending the estimate. Conduit holds its microphone back on the speaker while the model talks, and xAI sends a long reply 10-20x faster than it plays and then only pings every 10 s, so counting Conduit's frames alone cut answers past a minute, and counting pings would let a phone gone without a FIN hold its slot (`grok_live.RealtimeIdleWatch`; notifier issue 1737, notifier #1740).
 - Local Live's key is made only once a speech server is set: the status route hands it out only then, and the key route refuses with "Set your speech server's address first: the key is made for it" (409) before one is set. No switch (Eric 2026-12-10, notifier issue 1391 part 2, notifier #1437, #4286).
 
 **Open gaps**
 - The probes (`notifier/probes/grok_watch_token_probe.py`, `notifier/probes/watch_audio_client.py`) connect with the plain client: a person runs them by hand against an address they type.
 - The plugin's HTTP clients that send a key weren't audited for redirects here.
 
-**Checked:** 2026-12-10, #4286 with notifier #1437 (Local Live's key only with a speech server; the open gap becomes a ruling); 2026-12-08, #4215 with notifier #1405, 0.244.0 (new entry).
+**Checked:** 2026-12-19, #4952 with notifier #1740 (issue 1737: a reply still playing keeps a relayed call; the phone's, the Watch's and the desktop's Grok and Local Live calls all go through these relays, so none changed); 2026-12-10, #4286 with notifier #1437 (Local Live's key only with a speech server; the open gap becomes a ruling); 2026-12-08, #4215 with notifier #1405, 0.244.0 (new entry).
 
 ## Receipts for phone changes
 
