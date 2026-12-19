@@ -542,6 +542,22 @@ extension LivePagesWidgetTests {
         XCTAssertTrue(appState.livePagesWidgetRevoked.isEmpty)
     }
 
+    /// From #5014's review: with no App Group container there's no file to
+    /// hold a listing, so nothing is revoked and an old record goes.
+    @MainActor
+    func testWithNoAppGroupContainerNothingIsRevokedOrKept() throws {
+        let app = try widgetApp()
+        let appState = app.appState
+        let home = try XCTUnwrap(appState.livePagesWorkspace)
+        appState.livePagesWidgetURLOverride = .some(nil)
+        XCTAssertFalse(appState.replaceLivePagesWidget(nil), "no container answers false")
+        appState.removeLivePagesWidget(dashboardID: home.dashboardID)
+        XCTAssertTrue(appState.livePagesWidgetRevoked.isEmpty)
+        appState.livePagesWidgetRevoked = [home.dashboardID]
+        appState.retryLivePagesWidgetRevocations()
+        XCTAssertTrue(appState.livePagesWidgetRevoked.isEmpty)
+    }
+
     /// A confirmed delete whose rewrite fails doesn't leave the page listed.
     @MainActor
     func testAConfirmedDeleteWhoseRewriteFailsTakesTheListing() throws {

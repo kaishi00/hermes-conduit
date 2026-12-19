@@ -661,8 +661,9 @@ final class AppState: ObservableObject {
     var livePagesWidgetInstalled = false
     var livePagesReads = LivePagesWidgetReads()
     /// The Live Pages widget's file, whether it's installed and the stores'
-    /// reads, for tests (AppState+LivePagesWidget).
-    var livePagesWidgetURLOverride: URL?
+    /// reads, for tests (AppState+LivePagesWidget). `.some(nil)` is a phone
+    /// with no App Group container.
+    var livePagesWidgetURLOverride: URL??
     var livePagesWidgetInstalledOverride: Bool?
     var pagesClientOverride: ((PageSource) -> PagesClient)?
     /// The Pulse widget's file and reload, for tests (AppState+PulseWidget).
