@@ -49,9 +49,15 @@ final class GuestApp: ObservableObject {
     /// the guest app (the card would go, and its errors with it) nor gets finished a second time.
     @Published private(set) var joiningHere: Set<String> = []
 
-    init(store: GuestAccessStore? = nil, mailbox: @escaping (URL) -> GuestMailboxing = { GuestMailbox(url: $0) }) {
+    /// How long a background finish that failed waits before its next try.
+    private let finishRetryDelay: TimeInterval
+    static let finishTries = 5
+
+    init(store: GuestAccessStore? = nil, mailbox: @escaping (URL) -> GuestMailboxing = { GuestMailbox(url: $0) },
+         finishRetryDelay: TimeInterval = 15) {
         self.store = store ?? GuestAccessStore()
         self.mailbox = mailbox
+        self.finishRetryDelay = finishRetryDelay
         watching = self.store.$all.sink { [weak self] _ in
             Task { @MainActor in self?.refresh() }
         }
@@ -90,9 +96,22 @@ final class GuestApp: ObservableObject {
         for access in store.all where access.pendingJoin != nil && !finishing.contains(access.ownerInbox)
             && !joiningHere.contains(access.ownerInbox) {
             finishing.insert(access.ownerInbox)
+            let inbox = access.ownerInbox, req = access.pendingJoin?.req
             Task {
-                _ = try? await GuestJoin.finish(access, store: store, mailbox: mailbox(access.mailbox))
-                finishing.remove(access.ownerInbox)
+                // A few tries, each on the join as saved now, so a Leave meanwhile ends them.
+                for attempt in 0..<Self.finishTries {
+                    guard let saved = store.all.first(where: { $0.ownerInbox == inbox }),
+                          saved.pendingJoin?.req == req, !joiningHere.contains(inbox) else { break }
+                    if attempt > 0 { try? await Task.sleep(nanoseconds: UInt64(finishRetryDelay * 1_000_000_000)) }
+                    guard let saved = store.all.first(where: { $0.ownerInbox == inbox }), saved.pendingJoin?.req == req else { break }
+                    do {
+                        _ = try await GuestJoin.finish(saved, store: store, mailbox: mailbox(saved.mailbox))
+                        break
+                    } catch {
+                        continue
+                    }
+                }
+                finishing.remove(inbox)
             }
         }
     }

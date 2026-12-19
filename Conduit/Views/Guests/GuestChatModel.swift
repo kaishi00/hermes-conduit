@@ -216,7 +216,8 @@ final class GuestChatModel: ObservableObject {
             return .done(text: text)
         case .failed(let code, let tools):
             if code == "already_retried" { return .refused(AppLocalization.string("This reply was already retried.", table: .rooms)) }
-            if let words = Self.refusal(code, bot: bot.name), (tools ?? []).isEmpty, text.isEmpty { return .refused(words) }
+            // not_sent never ran, so it keeps Retry, as its words say.
+            if code != "not_sent", let words = Self.refusal(code, bot: bot.name), (tools ?? []).isEmpty, text.isEmpty { return .refused(words) }
             return .didntFinish(text: text, tools: Self.toolLines(tools ?? [], bot: bot.name))
         case .lost(let tools):
             return .didntFinish(text: text, tools: Self.toolLines(tools, bot: bot.name))

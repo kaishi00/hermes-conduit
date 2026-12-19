@@ -134,7 +134,14 @@ enum GuestJoin {
                 } else if opened.kind == "guest.reply", opened.body["ok"]?.bool == false {
                     let code = opened.body["code"]?.string ?? "unavailable"
                     try current()
-                    if code != "unavailable" { store.remove(ownerInbox: access.ownerInbox) }
+                    if code != "unavailable" {
+                        store.remove(ownerInbox: access.ownerInbox)
+                    } else {
+                        // Read past it, so a later try reaches the owner's next answer rather than this one again.
+                        access.cursor = max(access.cursor, delivered.seq)
+                        _ = store.save(access)
+                        try? await mailbox.ack(keys: access.keys, through: delivered.seq)
+                    }
                     throw GuestJoinError(code: code)
                 } else if opened.kind == "guest.revoked" {
                     try current()

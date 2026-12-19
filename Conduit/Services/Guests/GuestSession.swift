@@ -178,7 +178,13 @@ final class GuestSession: ObservableObject {
                 continuation.resume(returning: body)
             } else if let turn = lateSends.removeValue(forKey: req) {
                 // The accept of a send that stopped waiting: its turn runs in the chat it names.
-                if body["ok"]?.bool == true, let chat = body["data"]?["chat"]?.string { accept(turn: turn, chat: chat) }
+                if body["ok"]?.bool == true, let chat = body["data"]?["chat"]?.string {
+                    accept(turn: turn, chat: chat)
+                } else if body["ok"]?.bool == false {
+                    // Refused after all: the turn shows the owner's refusal, not a message that never arrived.
+                    transcripts[turn]?.fail(code: body["code"]?.string ?? "unavailable")
+                    closed(turn: turn)
+                }
             } else if early.count < 64 {
                 early[req] = body
             }
