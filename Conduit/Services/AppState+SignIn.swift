@@ -261,6 +261,9 @@ extension AppState {
     /// held for it: a password saved for it again asks again.
     func clearSavedPassword(dashboardID: UUID) {
         KeychainHelper.clearCredentials(dashboardID: dashboardID)
+        if let url = savedDashboardRegistry.dashboard(with: dashboardID)?.normalizedURL {
+            SavedDashboardMigrator.forgetLeftovers(atNormalizedURL: url, cloudflare: false)
+        }
         relockFaceID(dashboardID: dashboardID)
     }
 
@@ -369,6 +372,8 @@ extension AppState {
             }
         } else {
             SavedDashboardMigrator.adoptLeftoverCredentials(into: savedDashboardRegistry, keepingUnmatched: SavedDashboardMigrator.legacyMayBelongElsewhere())
+            // A token whose copy was refused at launch joins too; launch retires the old record.
+            _ = SavedDashboardMigrator.adoptLeftoverCloudflare(into: savedDashboardRegistry)
         }
         // Nothing saved to sign in with (an off-screen switch to a dashboard
         // with no reusable auth): the sign-in card keeps its explanation.

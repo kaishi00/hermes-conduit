@@ -1348,6 +1348,7 @@ extension AppState {
         // Sign Out keeps the Cloudflare token; forgetting the dashboard
         // doesn't.
         KeychainHelper.clearCloudflareAccess(dashboardID: id)
+        SavedDashboardMigrator.forgetLeftovers(atNormalizedURL: removed.normalizedURL, cloudflare: true)
         // Again from the list as the teardown left it.
         let registry = Self.registry(savedDashboardRegistry, removing: id)
         // Extra proxy headers are server configuration, not session auth:

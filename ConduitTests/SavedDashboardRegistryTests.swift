@@ -362,6 +362,57 @@ final class SavedDashboardRegistryTests: XCTestCase {
         XCTAssertNil(KeychainHelper.loadCloudflareAccess())
     }
 
+    /// Issue 4972's review: what a refused copy kept goes with the
+    /// dashboard's own sign-out or removal, so no later launch adopts it
+    /// back (or migrates a removed last dashboard again).
+    func testWhatARefusedCopyKeptGoesWithASignOutOrRemoval() throws {
+        KeychainHelper.saveCredentials(legacyCredentials)
+        KeychainHelper.saveCloudflareAccess(
+            CloudflareAccessCredentials.from(clientID: "cid", clientSecret: "csecret")!,
+            origin: legacyURL
+        )
+        backend.failingAccountPrefixes = ["hermes-conduit.credentials.v1.", "hermes-conduit.cloudflare-access.v1."]
+        let registry = SavedDashboardMigrator.loadRegistry(defaults: defaults)
+        let id = try XCTUnwrap(registry.activeDashboardID)
+        track(id)
+        backend.failingAccountPrefixes = []
+        XCTAssertNotNil(KeychainHelper.loadCredentials())
+
+        SavedDashboardMigrator.forgetLeftovers(atNormalizedURL: "https://other.example", cloudflare: true)
+        XCTAssertNotNil(KeychainHelper.loadCredentials(), "another address's clear leaves it")
+        SavedDashboardMigrator.forgetLeftovers(atNormalizedURL: legacyURL, cloudflare: false)
+        XCTAssertNil(KeychainHelper.loadCredentials(), "a sign-out takes the password")
+        XCTAssertNotNil(KeychainHelper.loadCloudflareKeychainRecord(), "and keeps the token, as Sign Out does")
+        SavedDashboardMigrator.forgetLeftovers(atNormalizedURL: legacyURL, cloudflare: true)
+        XCTAssertNil(KeychainHelper.loadCloudflareKeychainRecord(), "a removal takes the token too")
+
+        XCTAssertEqual(SavedDashboardMigrator.loadRegistry(defaults: defaults), registry)
+        XCTAssertNil(KeychainHelper.loadCredentials(dashboardID: id), "nothing is adopted back")
+        XCTAssertNil(KeychainHelper.loadCloudflareKeychainRecord(dashboardID: id))
+    }
+
+    /// A dashboard with a Cloudflare token of its own keeps it; the old one goes.
+    func testLeftoverCloudflareTokenNeverReplacesTheDashboardsOwn() throws {
+        let id = track(UUID())
+        SavedDashboardRegistryStore.save(SavedDashboardRegistry(
+            activeDashboardID: id,
+            dashboards: [SavedDashboard(id: id, label: "Mac", normalizedURL: legacyURL)]
+        ))
+        KeychainHelper.saveCloudflareAccess(
+            CloudflareAccessCredentials.from(clientID: "own", clientSecret: "own-secret")!,
+            origin: legacyURL, dashboardID: id
+        )
+        KeychainHelper.saveCloudflareAccess(
+            CloudflareAccessCredentials.from(clientID: "old", clientSecret: "old-secret")!,
+            origin: legacyURL
+        )
+
+        _ = SavedDashboardMigrator.loadRegistry(defaults: defaults)
+
+        XCTAssertEqual(KeychainHelper.loadCloudflareAccess(dashboardID: id, for: legacyURL)?.clientID, "own")
+        XCTAssertNil(KeychainHelper.loadCloudflareKeychainRecord())
+    }
+
     /// Issue 4972: the retry on screen keeps a password it couldn't copy.
     func testAdoptingALeftoverPasswordTheKeychainRefusesKeepsIt() {
         let id = track(UUID())

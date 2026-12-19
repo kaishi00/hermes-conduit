@@ -842,6 +842,22 @@ enum SavedDashboardMigrator {
         KeychainHelper.clearCredentials()
     }
 
+    /// A legacy password, or with `cloudflare` a Cloudflare token, kept for
+    /// a dashboard's address because its copy was refused goes when the
+    /// dashboard's own is cleared (a sign-out, a removal), so a later load
+    /// never adopts it back (issue 4972). A password the Keychain can't
+    /// read now stays, as it does for adoptLeftoverCredentials.
+    static func forgetLeftovers(atNormalizedURL url: String, cloudflare: Bool) {
+        if let credentials = KeychainHelper.loadCredentials(),
+           SavedDashboardAddress.isSameListener((try? ConnectionURLPolicy.normalizedBaseURL(credentials.baseURL)) ?? credentials.baseURL, url) {
+            KeychainHelper.clearCredentials()
+        }
+        if cloudflare, let record = KeychainHelper.loadCloudflareKeychainRecord(),
+           SavedDashboardAddress.isSameListener(record.origin, url) {
+            KeychainHelper.clearCloudflareAccess()
+        }
+    }
+
     /// The Cloudflare token a migration couldn't copy joins the dashboard
     /// saved for its address, unless that dashboard has one of its own.
     /// Whether the old record may go: false only while a copy it needs was
