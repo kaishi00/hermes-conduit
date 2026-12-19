@@ -145,6 +145,8 @@ struct PeopleSettingsPage: View {
     @State private var scanned: RoomLinkURL?
     @State private var opened: RoomLinkURL?
     @State private var pasteError: String?
+    @ObservedObject private var guestApp = GuestApp.shared
+    @State private var showsSharedWithYou = false
 
     /// Links are the installation's, so the dashboard is the whole key.
     private var key: String { appState.activeDashboardID?.uuidString ?? "" }
@@ -186,8 +188,21 @@ struct PeopleSettingsPage: View {
             if appState.canMarkOwnPeers {
                 OwnPeersSection()
             }
+            // People this Hermes shares bots with, on a plugin that keeps guests (notifier#1771).
+            if appState.canShareWithGuests {
+                OwnerGuestsSection(client: appState.guestsClient)
+                    .id(key)
+            }
+            // Bots other people share with this device as their guest.
+            if guestApp.hasAccess {
+                GuestSharedWithYouSection(app: guestApp) { showsSharedWithYou = true }
+            }
         }
         .navigationTitle(Text(AppLocalization.string("Multiplayer")))
+        .sheet(isPresented: $showsSharedWithYou) {
+            GuestRootView(app: guestApp, insideFullApp: true)
+                .environmentObject(appState)
+        }
         .task(id: key) { await load(key) }
         .task(id: waitingIDs) { await followWaitingLinks() }
         .confirmationDialog(unlinkTitle, isPresented: unlinkPresented, titleVisibility: .visible, presenting: unlinking) { link in
@@ -1343,5 +1358,34 @@ struct RoomSetupSection: View {
         }
         outcome = Outcome(text: AppLocalization.string("The gateway is taking a while to start its API server.", table: .rooms), checksAgain: true)
         restartWait = nil
+    }
+}
+
+/// Multiplayer > Shared with you: the owners sharing bots with this device as
+/// their guest, opening the guest app over the full one.
+struct GuestSharedWithYouSection: View {
+    @ObservedObject var app: GuestApp
+    let open: () -> Void
+
+    var body: some View {
+        ConduitSettingsSection(title: AppLocalization.string("Shared with you", table: .rooms), symbol: "person.2.wave.2", tint: .conduitAccent) {
+            ForEach(app.store.all) { access in
+                Button(action: open) {
+                    HStack {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(verbatim: access.ownerName).scaledFont(.body)
+                            Text(verbatim: GuestSettingsView.botsLine(access))
+                                .scaledFont(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                        Spacer()
+                        Image(systemName: "chevron.right").foregroundStyle(.tertiary).accessibilityHidden(true)
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("multiplayer.shared-with-you")
+            }
+        }
     }
 }

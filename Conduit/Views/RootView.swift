@@ -74,6 +74,13 @@ struct RootView: View {
     @Environment(\.supportsMultipleWindows) private var supportsMultipleWindows
     @State private var isPrimaryWindow = false
     @State private var showPrivacyShield = false
+    @ObservedObject private var guestApp = GuestApp.shared
+
+    /// The guest app shows when this device has guest access and no dashboard (GuestRootRoute).
+    private var guestRoute: GuestRootRoute {
+        GuestRootRoute.choose(hasDashboard: !appState.savedDashboardRegistry.dashboards.isEmpty,
+                              hasGuestAccess: guestApp.hasAccess, wantsOwnLogin: guestApp.wantsOwnLogin)
+    }
 
     static func shouldShowPrivacyShield(
         scenePhase: ScenePhase,
@@ -111,10 +118,21 @@ struct RootView: View {
         ZStack {
             // A cold launch that could not reach the server yet still shows
             // the app shell over the read-only saved copy (#99).
-            if appState.showLogin
+            if guestRoute == .guestApp {
+                GuestRootView(app: guestApp)
+                    .transition(.opacity)
+            } else if appState.showLogin
                 || (appState.connection == nil && appState.offlineChatPresentation == nil) {
                 LoginView()
                     .transition(.opacity)
+                    .overlay(alignment: .topLeading) {
+                        // Guest settings' "Have your own Hermes?": the way back to the shared bots.
+                        if guestApp.hasAccess, guestApp.wantsOwnLogin {
+                            Button(AppLocalization.string("Shared bots", table: .rooms)) { guestApp.wantsOwnLogin = false }
+                                .padding(16)
+                                .accessibilityIdentifier("guest.back-to-shared")
+                        }
+                    }
             } else {
                 MainView()
                     .transition(.opacity)
@@ -290,6 +308,11 @@ struct RootView: View {
             for key in appState.chatWindowsToReopen() {
                 openWindow(id: V2ChatWindow.sceneID, value: key)
             }
+        }
+        // "Eric stopped sharing Furina": shown here, so it outlives the guest app the revoke ends.
+        .alert(item: Binding(get: { isPrimaryWindow ? guestApp.revokedNotice : nil },
+                             set: { if $0 == nil { guestApp.revokedNotice = nil } })) { notice in
+            Alert(title: Text(verbatim: notice.title), dismissButton: .default(Text(AppLocalization.string("OK"))))
         }
         .onChange(of: scenePhase) { _, newPhase in
             updatePrivacyShield(for: newPhase)

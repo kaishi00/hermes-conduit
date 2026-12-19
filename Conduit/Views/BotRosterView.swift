@@ -29,6 +29,8 @@ struct BotRosterView: View {
     @State private var showsHiddenBots = false
     /// New Group Chat from a bot's Groups menu starts with that bot picked.
     @State private var groupSheetBot: BotProfile?
+    @State private var guestShareBot: BotProfile?
+    @AppStorage(RoomLinkName.storageKey) private var roomName = ""
     /// A room with people you've linked that hasn't started, shown with who's
     /// invited and how they answered.
     @State private var presentedDraft: RoomDraft?
@@ -1917,7 +1919,8 @@ struct BotRosterView: View {
                     addToNewRoom([bot.name])
                 }
             },
-            reorder: createRequest == nil || !reorders ? nil : { showingReorder = true }
+            reorder: createRequest == nil || !reorders ? nil : { showingReorder = true },
+            shareWithGuest: appState.canShareWithGuests && !bot.isHiddenByMeta ? { guestShareBot = bot } : nil
         )
     }
 
@@ -1948,7 +1951,7 @@ struct BotRosterView: View {
     private var coveredBySheet: Bool {
         overviewBot != nil || showingReorder || showingRoomReorder || showingCategoryManager || presentedDesktopGroup != nil
             || roomPictureRequest != nil
-            || repairContext != nil || editorMode != nil || showingGroupCreateSheet || groupSheetBot != nil
+            || repairContext != nil || editorMode != nil || showingGroupCreateSheet || groupSheetBot != nil || guestShareBot != nil
     }
 
     /// Bots Home (V2's Bots tab) is a scroll view, not a List: a List
@@ -1974,6 +1977,13 @@ struct BotRosterView: View {
         }
         .sheet(item: $groupSheetBot) { bot in
             GroupCreateSheet(preselected: [bot.name])
+                .environmentObject(appState)
+        }
+        .sheet(item: $guestShareBot) { bot in
+            ShareWithGuestSheet(model: ShareWithGuestModel(
+                bot: GuestBot(id: bot.name, name: bot.displayLabel),
+                allBots: appState.botRoster.filter { !$0.isHiddenByMeta }.map { GuestBot(id: $0.name, name: $0.displayLabel) },
+                client: appState.guestsClient, owner: roomName.isEmpty ? nil : roomName))
                 .environmentObject(appState)
         }
         .sheet(item: $presentedDraft) { draft in
@@ -2705,6 +2715,8 @@ private struct BotRosterRow: View {
         /// tap or a drag, and Reorder Bots.
         var startRoom: (() -> Void)?
         var reorder: (() -> Void)?
+        /// Share with a guest, on a plugin that keeps guests (notifier#1771).
+        var shareWithGuest: (() -> Void)?
     }
 
     var body: some View {
@@ -3040,6 +3052,11 @@ private struct BotRosterMenu: View {
         if canStartGroup, let startRoom = actions.startRoom {
             Button(action: startRoom) {
                 Label(AppLocalization.string("Start a Room with…", table: .bots), systemImage: "person.2.badge.plus")
+            }
+        }
+        if let share = actions.shareWithGuest {
+            Button(action: share) {
+                Label(AppLocalization.string("Share with a guest"), systemImage: "person.badge.plus")
             }
         }
         if let reorder = actions.reorder {

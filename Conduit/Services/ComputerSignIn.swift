@@ -101,15 +101,12 @@ enum ComputerSignIn {
 
     /// What an owner signs.
     static func signedMessage(method: String, host: String, pathAndQuery: String, timestamp: Int, nonce: String, body: Data) -> Data {
-        let parts = ["mailbox-v1", method.uppercased(), host, pathAndQuery, String(timestamp), nonce, ComputerPairing.base64URL(Data(SHA256.hash(data: body)))]
-        return Data(parts.joined(separator: "\n").utf8)
+        MailboxRequestSigner.signedMessage(method: method, host: host, target: pathAndQuery, ts: timestamp, nonce: nonce, body: body)
     }
 
     static func authorization(_ key: Curve25519.Signing.PrivateKey, method: String, host: String, pathAndQuery: String, body: Data, now: Date = Date()) throws -> String {
-        let timestamp = Int(now.timeIntervalSince1970)
-        let nonce = ComputerPairing.base64URL(randomBytes(18))
-        let signature = try key.signature(for: signedMessage(method: method, host: host, pathAndQuery: pathAndQuery, timestamp: timestamp, nonce: nonce, body: body))
-        return "Mailbox-Ed25519 ts=\(timestamp),nonce=\(nonce),sig=\(ComputerPairing.base64URL(signature))"
+        try MailboxRequestSigner.authorization(key, method: method, host: host, target: pathAndQuery, body: body,
+                                               ts: Int(now.timeIntervalSince1970), nonce: ComputerPairing.base64URL(randomBytes(18)))
     }
 
     /// The request the computer opens: where to answer, and the key to seal to.

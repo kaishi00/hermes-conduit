@@ -2580,6 +2580,28 @@ extension CrossProfilePresentationCacheTests {
         } catch {}
     }
 
+    /// Guest access stage 2 (#5002 review): another combined dashboard's
+    /// Private guest chats stay out of the merged list, as the screen's own do.
+    func testAnotherDashboardsPrivateGuestChatsStayOutOfTheMergedList() async throws {
+        let (appState, mac, vps, _, _) = try await combinedDashboards(operations: switchLifecycleOperations(workCatalog: []) { _ in [] })
+        await appState.switchDashboard(to: vps.id)
+        XCTAssertNotNil(appState.keptDashboardRuntimes[mac.id])
+        appState.keptDashboardJSONReader = { _, path in
+            if path == "/api/profiles" { return ["profiles": ["default"]] }
+            if path == GuestsClient.path { return ["guests": [], "private_sessions": ["mac-mei"]] }
+            guard path.contains("/api/profiles/sessions"), !path.contains("source=cron") else { return ["sessions": []] }
+            return ["sessions": [
+                ["id": "mac-mei", "title": "Mei's", "message_count": 1, "profile": "default", "last_active": 2_000],
+                ["id": "mac-new", "title": "Made there", "message_count": 1, "profile": "default", "last_active": 1_000],
+            ]]
+        }
+        await appState.readOtherCombinedDashboardsChats()
+        XCTAssertEqual(appState.otherCombinedDashboardsChats(excluding: []).map(\.id), ["mac-new"])
+        XCTAssertEqual(appState.guestPrivateSessions[mac.id], ["mac-mei"])
+        // Kept without it, so the widgets, Spotlight, Siri and the inbox never see it either.
+        XCTAssertEqual(appState.combinedDashboardChats[mac.id]?.sessions.map(\.id), ["mac-new"])
+    }
+
     func testAKeptDashboardsChatsChangeReadsItsChatsAtOnce() async throws {
         final class Reads { var paths: [String] = [] }
         let reads = Reads()
