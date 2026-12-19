@@ -134,10 +134,27 @@ struct LivePagesWidgetHost: ViewModifier {
     @Environment(\.scenePhase) private var phase
 
     @State private var presented: LivePagesWidgetLink?
+    @State private var tap: WaitingTap?
 
     private struct Reading: Equatable {
         let workspace: WidgetWorkspaceID?
         let active, connected, known, supported: Bool
+    }
+
+    /// Where a tap the connection gate is holding was made (issue 4974).
+    struct WaitingTap: Equatable {
+        var workspace: WidgetWorkspaceID?
+        let signedIn: Bool
+
+        /// Whether it still waits: not once the workspace on screen is
+        /// another than the one it was made in (one made before there was
+        /// any takes the first), nor once the sign-in screen comes up after
+        /// it was made signed in. A tap made on the sign-in screen waits for
+        /// that sign-in.
+        func stays(workspace now: WidgetWorkspaceID?, signInShown: Bool) -> Bool {
+            if signInShown, signedIn { return false }
+            return workspace == nil || workspace == now
+        }
     }
 
     func body(content: Content) -> some View {
@@ -157,15 +174,30 @@ struct LivePagesWidgetHost: ViewModifier {
             // Gate new taps on a usable connection. A temporary outage
             // must not tear down the viewer or its local navigation.
             .onChange(of: appState.livePagesWidgetLink, initial: true) { _, link in
+                tap = link.map { _ in WaitingTap(workspace: reading.workspace, signedIn: !appState.showLogin) }
                 if link == nil || (reading.connected && reading.known) { presented = link }
             }
             .onChange(of: reading) { _, value in
+                // A tap still held is for the workspace it was made in: one
+                // that's gone drops it rather than open there later.
+                if presented == nil, appState.livePagesWidgetLink != nil, var waiting = tap {
+                    guard waiting.stays(workspace: value.workspace, signInShown: appState.showLogin) else {
+                        appState.livePagesWidgetLink = nil
+                        return
+                    }
+                    if waiting.workspace == nil { waiting.workspace = value.workspace }
+                    tap = waiting
+                }
                 if value.connected && value.known { presented = appState.livePagesWidgetLink }
             }
             .onChange(of: appState.showLogin) { _, login in
-                if login, let presented {
+                guard login else { return }
+                if let presented {
                     if appState.livePagesWidgetLink == presented { appState.livePagesWidgetLink = nil }
                     self.presented = nil
+                } else if let waiting = tap, !waiting.stays(workspace: reading.workspace, signInShown: true) {
+                    // A tap held while signed in goes with the sign-out.
+                    appState.livePagesWidgetLink = nil
                 }
             }
             .sheetAboveAll(item: Binding(
