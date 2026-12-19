@@ -319,8 +319,22 @@ extension GuestAccessTests {
         let sending = Task { await model.send("Hi Furina") }
         try await waitUntil { mailbox.kinds.contains("guest.send") }
         XCTAssertEqual(model.turns.map(\.text), ["Hi Furina"])
+        XCTAssertTrue(model.sending)
         session.stop()
         _ = await sending.value
+    }
+
+    /// A refused message is dropped from the chat and send says so, so the view puts it back in the box.
+    @MainActor
+    func testARefusedMessageIsDroppedAndReported() async throws {
+        let (model, session, _, _) = try chatFixture(respond: { opened in
+            [("guest.reply", .obj(["req": opened.body["req"] ?? .null, "ok": .bool(false), "code": .string("busy")]))]
+        })
+        defer { session.stop() }
+        let sent = await model.send("Hi")
+        XCTAssertFalse(sent)
+        XCTAssertTrue(model.turns.isEmpty)
+        XCTAssertFalse(model.sending)
     }
 
     /// Joining from the first screen keeps the Join card up until the welcome, so its errors show,

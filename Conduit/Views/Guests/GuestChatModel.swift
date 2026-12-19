@@ -34,6 +34,7 @@ final class GuestChatModel: ObservableObject {
         let id: String
         let text: String
         let sentAt: Date
+        /// A retry of it was sent: no second Retry.
         var retried = false
     }
 
@@ -50,14 +51,17 @@ final class GuestChatModel: ObservableObject {
     let isShared: Bool
     @Published private(set) var messages: [GuestMessage] = []
     @Published private(set) var more = false
-    @Published private(set) var turns: [Turn] = []
     @Published private(set) var notice: String?
+    /// A send is waiting for the owner's accept: Send waits too.
+    @Published private(set) var sending = false
     @Published var retryAsk: RetryAsk?
     /// The owner said this chat isn't this guest's (any more): the view closes it.
     @Published private(set) var closed = false
 
     private let now: () -> Date
     private var lastRefresh: Date?
+    /// The closed turns the page was last read with: one closing since reads the page again.
+    private var readCloses: Set<String> = []
     private var watching: AnyCancellable?
 
     init(session: GuestSession, bot: GuestBot, chat: String?, isShared: Bool = false, now: @escaping () -> Date = Date.init) {
@@ -70,6 +74,26 @@ final class GuestChatModel: ObservableObject {
     }
 
     var ownerName: String { session.access.ownerName }
+
+    /// This device's turns in this chat, oldest first, from the session, so a chat opened again, or
+    /// after a relaunch, still shows a reply that's running. A finished one the page now holds is
+    /// drawn from the page (once per copy of its words).
+    var turns: [Turn] {
+        let retried = Set(session.sentTurns.values.compactMap(\.retryOf))
+        var onPage: [String: Int] = [:]
+        for message in messages where message.role == "user" { onPage[message.text, default: 0] += 1 }
+        return session.sentTurns(inChat: chat, bot: bot.id).compactMap { sent in
+            if session.transcripts[sent.turn]?.state.isClosed == true, let left = onPage[sent.text], left > 0 {
+                onPage[sent.text] = left - 1
+                return nil
+            }
+            return Turn(id: sent.turn, text: sent.text, sentAt: sent.sentAt, retried: retried.contains(sent.turn))
+        }
+    }
+
+    private var closedTurns: Set<String> {
+        Set(session.sentTurns(inChat: chat, bot: bot.id).map(\.turn).filter { session.transcripts[$0]?.state.isClosed == true })
+    }
 
     /// This device's turn still running here, the one Stop stops.
     var runningTurn: String? {
@@ -84,15 +108,11 @@ final class GuestChatModel: ObservableObject {
     func load() async {
         guard let chat, chat != "new" else { return }
         lastRefresh = now()
+        readCloses = closedTurns
         do {
             let page = try await session.page(chat: chat)
             messages = page.messages
             more = page.more
-            // A turn of ours the page now holds is shown from the page.
-            let pageTexts = Set(page.messages.filter { $0.role == "user" }.map(\.text))
-            turns.removeAll { turn in
-                session.transcripts[turn.id]?.state.isClosed == true && pageTexts.contains(turn.text)
-            }
         } catch let error as GuestRequestError {
             take(error)
         } catch {}
@@ -113,15 +133,18 @@ final class GuestChatModel: ObservableObject {
     }
 
     func tick() async {
-        if shouldRefresh(at: now()) { await load() }
+        // A reply that finished is read back from the page, so the chat shows what the owner keeps.
+        if shouldRefresh(at: now()) || !closedTurns.isSubset(of: readCloses) { await load() }
     }
 
     // MARK: - Acting
 
-    func send(_ text: String) async {
+    /// Sends; false when the owner refused it (its words show, and the view puts the text back in the box).
+    @discardableResult
+    func send(_ text: String) async -> Bool {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return }
-        await send(trimmed, retryOf: nil)
+        guard !trimmed.isEmpty, !sending, runningTurn == nil else { return false }
+        return await send(trimmed, retryOf: nil)
     }
 
     func stop() async {
@@ -152,7 +175,6 @@ final class GuestChatModel: ObservableObject {
             return
         }
         retryAsk = nil
-        if let index = turns.firstIndex(where: { $0.id == turn }) { turns[index].retried = true }
         await send(sent.text, retryOf: turn)
     }
 
@@ -255,15 +277,22 @@ final class GuestChatModel: ObservableObject {
 
     // MARK: - Helpers
 
-    private func send(_ text: String, retryOf: String?) async {
+    /// The message shows at once (the session keeps it from the start); a refusal drops it.
+    @discardableResult
+    private func send(_ text: String, retryOf: String?) async -> Bool {
         notice = nil
+        sending = true
+        defer { sending = false }
         do {
             let sent = try await session.send(chat: chat ?? "new", bot: bot.id, text: text, retryOf: retryOf)
             if sent.chat != "new" { chat = sent.chat }
-            turns.append(Turn(id: sent.turn, text: text, sentAt: now()))
+            return true
         } catch let error as GuestRequestError {
             take(error)
-        } catch {}
+            return false
+        } catch {
+            return false
+        }
     }
 
     private func take(_ error: GuestRequestError) {

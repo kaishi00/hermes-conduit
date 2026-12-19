@@ -45,6 +45,9 @@ final class GuestApp: ObservableObject {
     private let mailbox: (URL) -> GuestMailboxing
     private var watching: AnyCancellable?
     private var finishing: Set<String> = []
+    /// Joins the Join card is sending now: their saved record is the card's, so it neither routes to
+    /// the guest app (the card would go, and its errors with it) nor gets finished a second time.
+    @Published private(set) var joiningHere: Set<String> = []
 
     init(store: GuestAccessStore? = nil, mailbox: @escaping (URL) -> GuestMailboxing = { GuestMailbox(url: $0) }) {
         self.store = store ?? GuestAccessStore()
@@ -54,7 +57,10 @@ final class GuestApp: ObservableObject {
         }
     }
 
-    var hasAccess: Bool { !store.all.isEmpty }
+    var hasAccess: Bool { store.all.contains { $0.isJoined || !joiningHere.contains($0.ownerInbox) } }
+
+    func beginJoin(ownerInbox: String) { joiningHere.insert(ownerInbox) }
+    func endJoin(ownerInbox: String) { joiningHere.remove(ownerInbox) }
     var joined: [GuestAccess] { store.joined }
 
     func mailbox(for url: URL) -> GuestMailboxing { mailbox(url) }
@@ -76,7 +82,8 @@ final class GuestApp: ObservableObject {
             sessions[access.ownerInbox] = session
             session.start()
         }
-        for access in store.all where access.pendingJoin != nil && !finishing.contains(access.ownerInbox) {
+        for access in store.all where access.pendingJoin != nil && !finishing.contains(access.ownerInbox)
+            && !joiningHere.contains(access.ownerInbox) {
             finishing.insert(access.ownerInbox)
             Task {
                 _ = try? await GuestJoin.finish(access, store: store, mailbox: mailbox(access.mailbox))
@@ -142,6 +149,8 @@ final class GuestJoinModel: ObservableObject {
         guard case .card(let invite) = phase else { return }
         error = nil
         phase = .joining(invite)
+        app.beginJoin(ownerInbox: invite.inbox)
+        defer { app.endJoin(ownerInbox: invite.inbox) }
         do {
             let access = try await GuestJoin.join(invite, deviceName: deviceName, store: app.store,
                                                   mailbox: app.mailbox(for: invite.mailbox), now: now)

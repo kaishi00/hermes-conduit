@@ -57,9 +57,6 @@ struct GuestRootView: View {
         .sheet(isPresented: $joining) {
             GuestJoinView(app: app)
         }
-        .alert(item: $app.revokedNotice) { notice in
-            Alert(title: Text(verbatim: notice.title), dismissButton: .default(Text(AppLocalization.string("OK"))))
-        }
         .onAppear { app.refresh() }
     }
 

@@ -309,6 +309,11 @@ struct RootView: View {
                 openWindow(id: V2ChatWindow.sceneID, value: key)
             }
         }
+        // "Eric stopped sharing Furina": shown here, so it outlives the guest app the revoke ends.
+        .alert(item: Binding(get: { isPrimaryWindow ? guestApp.revokedNotice : nil },
+                             set: { if $0 == nil { guestApp.revokedNotice = nil } })) { notice in
+            Alert(title: Text(verbatim: notice.title), dismissButton: .default(Text(AppLocalization.string("OK"))))
+        }
         .onChange(of: scenePhase) { _, newPhase in
             updatePrivacyShield(for: newPhase)
             // Only the primary window drives the process-wide lifecycle: a

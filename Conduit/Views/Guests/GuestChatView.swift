@@ -115,11 +115,14 @@ struct GuestChatView: View {
                 Button {
                     let text = draft
                     draft = ""
-                    Task { await model.send(text) }
+                    Task {
+                        // Refused (busy, too long, unreachable): the words go back in the box to send again.
+                        if !(await model.send(text)), draft.isEmpty { draft = text }
+                    }
                 } label: {
                     Image(systemName: "arrow.up.circle.fill").scaledFont(.title)
                 }
-                .disabled(draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                .disabled(draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || model.sending)
                 .accessibilityLabel(Text(AppLocalization.string("Send")))
                 .accessibilityIdentifier("guest.send")
             }

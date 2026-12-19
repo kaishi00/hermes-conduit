@@ -58,6 +58,9 @@ final class GuestSession: ObservableObject {
     @Published private(set) var transcripts: [String: GuestTranscript] = [:]
     /// The chat each of this device's turns runs in, from the send's accept.
     @Published private(set) var chatOfTurn: [String: String] = [:]
+    /// What each of this device's turns sent, kept after it closes, so a chat opened again (or after a
+    /// relaunch) still draws the message and its reply. A refused send is dropped.
+    @Published private(set) var sentTurns: [String: GuestOpenTurn] = [:]
     @Published private(set) var revoked = false
     /// Bumped whenever an envelope from the owner arrives (a Shared chat may have news).
     @Published private(set) var heardAt: Date?
@@ -92,8 +95,20 @@ final class GuestSession: ObservableObject {
         self.requestWait = requestWait
         for open in access.openTurns {
             transcripts[open.turn] = GuestTranscript(turn: open.turn)
+            sentTurns[open.turn] = open
             if open.chat != "new" { chatOfTurn[open.turn] = open.chat }
         }
+    }
+
+    /// The turns one chat draws below its page, oldest first: those sent to it, or, for a new chat,
+    /// this bot's turns no accept has named a chat for yet.
+    func sentTurns(inChat chat: String?, bot: String) -> [GuestOpenTurn] {
+        sentTurns.values.filter { sent in
+            let runsIn = chatOfTurn[sent.turn] ?? sent.chat
+            if let chat, chat != "new" { return runsIn == chat }
+            return runsIn == "new" && sent.bot == bot
+        }
+        .sorted { $0.sentAt < $1.sentAt }
     }
 
     // MARK: - Running
@@ -245,9 +260,10 @@ final class GuestSession: ObservableObject {
         if text.hasPrefix("/") { throw GuestRequestError(code: "slash_refused") }
         guard !text.isEmpty, text.count <= Self.maxText else { throw GuestRequestError(code: "too_large") }
         let turn = "t" + GuestJoin.randomID(21)
-        access.openTurns.append(GuestOpenTurn(turn: turn, chat: chat, bot: bot ?? "", text: text, lastContiguous: -1,
-                                              sentAt: now(), retryOf: retryOf))
+        let sent = GuestOpenTurn(turn: turn, chat: chat, bot: bot ?? "", text: text, lastContiguous: -1, sentAt: now(), retryOf: retryOf)
+        access.openTurns.append(sent)
         transcripts[turn] = GuestTranscript(turn: turn)
+        sentTurns[turn] = sent
         persist()
         do {
             let data = try await sendTurn(turn: turn, chat: chat, bot: bot, text: text, retryOf: retryOf)
@@ -371,6 +387,7 @@ final class GuestSession: ObservableObject {
 
     private func forget(turn: String) {
         transcripts.removeValue(forKey: turn)
+        sentTurns.removeValue(forKey: turn)
         closed(turn: turn)
     }
 
