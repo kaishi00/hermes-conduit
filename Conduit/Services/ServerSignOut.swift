@@ -626,7 +626,7 @@ final class ServerSignOutQueue {
 
     /// The redirect itself is the answer; following it would ask the sign-in
     /// page, or an edge's identity provider, for nothing.
-    private final class NoRedirects: NSObject, URLSessionTaskDelegate {
+    final class NoRedirects: NSObject, URLSessionTaskDelegate {
         /// A proxy in front of the dashboard that asks for a client certificate gets the one chosen for it (ClientCertificates.swift).
         func urlSession(
             _ session: URLSession,

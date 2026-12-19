@@ -194,6 +194,8 @@ final class ClientCertificatesTests: XCTestCase {
             ("readiness probe", ClientCertificateSessionDelegate.shared),
             ("sign-in and native OAuth", SecureRedirectDelegate(passwordLoginURL: nil)),
             ("WebSocket", DashboardWebSocketDelegate()),
+            ("server sign-out", ServerSignOut.NoRedirects()),
+            ("Check this server's certificate", ServerCertificateInspector.TrustReader()),
         ]
         for (name, delegate) in delegates {
             XCTAssertTrue(delegate?.responds(to: taskLevel) == true, "\(name) answers the certificate per task")

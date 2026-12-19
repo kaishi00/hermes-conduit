@@ -110,7 +110,7 @@ enum ServerCertificateInspector {
     /// never goes further than the handshake. A proxy that asks for a client
     /// certificate gets the one chosen for it, as every other path to the
     /// dashboard does, so the check doesn't call that server unreachable.
-    private final class TrustReader: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
+    final class TrustReader: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
         private let lock = NSLock()
         private var result: ServerCertificateCheck?
 
