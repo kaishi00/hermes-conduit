@@ -509,6 +509,22 @@ extension GuestAccessTests {
         XCTAssertFalse(guestRoot.contains("revokedNotice"))
     }
 
+    /// A background finish that fails is tried again, so "Finishing your join…" doesn't wait forever.
+    @MainActor
+    func testAFailedBackgroundFinishIsTriedAgain() async throws {
+        let (store, mailbox, clock) = try joinFixture()
+        mailbox.respond = { join in
+            [("guest.reply", .obj(["req": join.body["req"] ?? .null, "ok": .bool(false), "code": .string("unavailable")]))]
+        }
+        _ = try? await GuestJoin.join(try Self.invite(), deviceName: "iPhone", store: store, mailbox: mailbox, now: { clock.now })
+        XCTAssertNotNil(store.all.first?.pendingJoin)
+        mailbox.respond = Self.welcome
+        mailbox.sendError = { $0 == 1 ? GuestMailboxError(code: "refused", status: 400) : nil }
+        let app = GuestApp(store: store, mailbox: { _ in mailbox }, finishRetryDelay: 0.01)
+        app.refresh()
+        try await waitUntil { !store.joined.isEmpty }
+    }
+
     // MARK: - Settings, Leave and revoked
 
     @MainActor
