@@ -13,9 +13,10 @@ import UIKit
 
 struct RichComposedCard: View {
     let card: RichCard
-    /// A run button tapped, or a field moved, at its place in the card
-    /// ("actions.0", "sections.0.items.1"): the card's code takes it. Nil
-    /// where no code runs, so run buttons are off.
+    /// A run button tapped, at its place in the card ("actions.0",
+    /// "sections.0.items.1"): the card's code takes it. Nil where no code
+    /// runs, so run buttons are off. Field moves reach the code with the
+    /// runtime (stage 1c part 2).
     var run: ((_ path: String) -> Void)? = nil
 
     @State private var values: [String: String] = [:]
@@ -69,7 +70,7 @@ struct RichComposedCard: View {
                 }
                 if !card.actions.isEmpty {
                     RichCardButtonRow(card: card, buttons: card.actions, values: values,
-                                      run: run.map { run in { run("actions.\($0)") } })
+                                      run: run.map { run in { run("actions.\(card.actions[$0].place)") } })
                 }
             }
         }
@@ -194,8 +195,10 @@ private struct RichComposedNode: View {
 
     /// A section inside this one (type-erased: the view holds itself).
     private func child(_ node: RichSectionNode) -> AnyView {
+        // By its place, so a tab's own picked tab isn't another tab's.
         AnyView(RichComposedNode(card: card, node: node, open: open, firstLocalImage: firstLocalImage,
-                                 scrubbedFrameSource: scrubbedFrameSource, values: $values, run: run))
+                                 scrubbedFrameSource: scrubbedFrameSource, values: $values, run: run)
+            .id(node.section.place))
     }
 }
 
@@ -463,6 +466,10 @@ private struct RichFieldView: View {
             .accessibilityValue(Text(verbatim: RichField.written(number)))
         case .segmented:
             Picker(selection: $value) {
+                // None picked yet shows as none, as a choice does.
+                if !field.options.contains(value) {
+                    Text(verbatim: "\u{2013}").tag(value)
+                }
                 ForEach(field.options, id: \.self) { option in
                     Text(verbatim: option).tag(option)
                 }
