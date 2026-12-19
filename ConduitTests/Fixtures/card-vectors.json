@@ -5355,10 +5355,6 @@
                     {
                       "to": "value",
                       "expr": "servings"
-                    },
-                    {
-                      "to": "label",
-                      "expr": "`Servings: ${servings}`"
                     }
                   ]
                 },
@@ -5774,6 +5770,157 @@
               "number": 2
             }
           ]
+        }
+      ]
+    },
+    {
+      "name": "A run button on a card with no code goes before the primary is counted",
+      "input": [
+        {
+          "type": "composed",
+          "sections": [
+            {
+              "items": [
+                {
+                  "kind": "text",
+                  "text": "Total 4"
+                },
+                {
+                  "kind": "button",
+                  "label": "Add",
+                  "action": "run",
+                  "on": "add",
+                  "style": "primary"
+                }
+              ]
+            }
+          ],
+          "actions": [
+            {
+              "label": "Copy",
+              "action": "copy",
+              "target": "Total 4",
+              "style": "primary"
+            }
+          ]
+        }
+      ],
+      "output": [
+        {
+          "type": "composed",
+          "sections": [
+            {
+              "items": [
+                {
+                  "kind": "text",
+                  "text": "Total 4"
+                }
+              ]
+            }
+          ],
+          "actions": [
+            {
+              "label": "Copy",
+              "action": "copy",
+              "target": "Total 4",
+              "style": "primary"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "A field's value binds only to a state value the card has, and its label never follows state",
+      "input": [
+        {
+          "type": "composed",
+          "state": [
+            {
+              "name": "n",
+              "number": 1
+            }
+          ],
+          "code": "function derive(s) { return { half: s.n / 2 }; }",
+          "sections": [
+            {
+              "items": [
+                {
+                  "kind": "field",
+                  "id": "a",
+                  "input": "slider",
+                  "min": 0,
+                  "max": 9,
+                  "value": "1",
+                  "label": "N",
+                  "bind": [
+                    {
+                      "to": "value",
+                      "expr": "n"
+                    },
+                    {
+                      "to": "label",
+                      "expr": "`N ${n}`"
+                    }
+                  ]
+                },
+                {
+                  "kind": "field",
+                  "id": "b",
+                  "input": "slider",
+                  "min": 0,
+                  "max": 9,
+                  "value": "0",
+                  "bind": [
+                    {
+                      "to": "value",
+                      "expr": "half"
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "output": [
+        {
+          "type": "composed",
+          "sections": [
+            {
+              "items": [
+                {
+                  "kind": "field",
+                  "value": "1",
+                  "input": "slider",
+                  "min": 0,
+                  "max": 9,
+                  "label": "N",
+                  "id": "a",
+                  "bind": [
+                    {
+                      "to": "value",
+                      "expr": "n"
+                    }
+                  ]
+                },
+                {
+                  "kind": "field",
+                  "value": "0",
+                  "input": "slider",
+                  "min": 0,
+                  "max": 9,
+                  "id": "b"
+                }
+              ]
+            }
+          ],
+          "state": [
+            {
+              "name": "n",
+              "number": 1
+            }
+          ],
+          "code": "function derive(s) { return { half: s.n / 2 }; }"
         }
       ]
     }
