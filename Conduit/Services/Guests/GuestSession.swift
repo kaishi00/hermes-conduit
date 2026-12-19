@@ -77,6 +77,8 @@ final class GuestSession: ObservableObject {
     private var reader: Task<Void, Never>?
     private var watchdog: Task<Void, Never>?
     private var waiting: [String: CheckedContinuation<GuestJSON?, Never>] = [:]
+    /// Sends that stopped waiting for their accept, by req: a late accept still names the turn's chat.
+    private var lateSends: [String: String] = [:]
     private var early: [String: GuestJSON] = [:]
     private var syncRequests: [String: String] = [:]
     private var lastHeard: [String: Date] = [:]
@@ -174,6 +176,9 @@ final class GuestSession: ObservableObject {
                 if body["ok"]?.bool == false { syncRefused(turn: turn, code: body["code"]?.string ?? "unavailable") }
             } else if let continuation = waiting.removeValue(forKey: req) {
                 continuation.resume(returning: body)
+            } else if let turn = lateSends.removeValue(forKey: req) {
+                // The accept of a send that stopped waiting: its turn runs in the chat it names.
+                if body["ok"]?.bool == true, let chat = body["data"]?["chat"]?.string { accept(turn: turn, chat: chat) }
             } else if early.count < 64 {
                 early[req] = body
             }
@@ -333,7 +338,7 @@ final class GuestSession: ObservableObject {
         var members: [GuestJSON.Member] = [.init("turn", .string(turn)), .init("chat", .string(chat)), .init("text", .string(text))]
         if let bot, !bot.isEmpty { members.append(.init("bot", .string(bot))) }
         if let retryOf { members.append(.init("retry_of", .string(retryOf))) }
-        return try await request("guest.send", members)
+        return try await request("guest.send", members, lateTurn: turn)
     }
 
     private func request(_ kind: String, _ fields: KeyValuePairs<String, GuestJSON>) async throws -> GuestJSON {
@@ -342,7 +347,8 @@ final class GuestSession: ObservableObject {
 
     /// A request and its answer: sent, answered within `requestWait` or sent once more with the
     /// same `req` (the owner answers a repeat from its reply cache), then `unreachable`.
-    private func request(_ kind: String, _ fields: [GuestJSON.Member]) async throws -> GuestJSON {
+    /// `lateTurn`: a send's turn, whose answer is still taken after this stops waiting.
+    private func request(_ kind: String, _ fields: [GuestJSON.Member], lateTurn: String? = nil) async throws -> GuestJSON {
         if revoked { throw GuestRequestError(code: "revoked") }
         let req = "q" + GuestJoin.randomID(15)
         let body = GuestJSON.object([.init("req", .string(req))] + fields)
@@ -352,6 +358,7 @@ final class GuestSession: ObservableObject {
             guard reply["ok"]?.bool == true else { throw GuestRequestError(code: reply["code"]?.string ?? "unavailable") }
             return reply["data"] ?? .null
         }
+        if let lateTurn, lateSends.count < 64 { lateSends[req] = lateTurn }
         throw GuestRequestError(code: "unreachable")
     }
 

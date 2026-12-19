@@ -523,6 +523,7 @@ extension AppState {
         guard actingOnRuntimeOnScreen else { return false }
         let activeClient = client
         guard activeClient != nil || sessionCatalogLoaderOverride != nil else { return false }
+        refreshGuestPrivateSessionsWithList()
         let profile = activeProfile
         let dashboardID = activeDashboardID
         let retainedActiveTurn = activeTurnCatalogSession()

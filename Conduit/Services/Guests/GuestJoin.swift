@@ -85,14 +85,20 @@ enum GuestJoin {
         let started = now()
         var sentAt: Date?
         var resent = false
+        // Left (or replaced by another invite) while this waited: it's no longer the join to finish.
+        func current() throws {
+            guard store.access(ownerInbox: access.ownerInbox)?.pendingJoin?.req == pending.req else { throw CancellationError() }
+        }
         while now().timeIntervalSince(started) < totalWait {
             try Task.checkCancellation()
+            try current()
             if sentAt == nil || (!resent && now().timeIntervalSince(sentAt!) >= answerWait) {
                 do {
                     try await mailbox.send(inbox: access.ownerInbox, token: pending.inviteToken, data: envelope,
                                            idempotencyKey: pending.envelopeID)
                 } catch let error as GuestMailboxError where error.status == 401 || error.status == 404 {
                     // The invite's sender is gone: used, expired or cancelled.
+                    try current()
                     store.remove(ownerInbox: access.ownerInbox)
                     throw TimeInterval(pending.exp) <= now().timeIntervalSince1970 ? GuestJoinError.expired : GuestJoinError.used
                 } catch let error as GuestMailboxError where error.isRetryable {
@@ -127,9 +133,11 @@ enum GuestJoin {
                     access.pendingJoin = nil
                 } else if opened.kind == "guest.reply", opened.body["ok"]?.bool == false {
                     let code = opened.body["code"]?.string ?? "unavailable"
+                    try current()
                     if code != "unavailable" { store.remove(ownerInbox: access.ownerInbox) }
                     throw GuestJoinError(code: code)
                 } else if opened.kind == "guest.revoked" {
+                    try current()
                     store.remove(ownerInbox: access.ownerInbox)
                     throw GuestJoinError.used
                 }
@@ -137,6 +145,7 @@ enum GuestJoin {
             access.cursor = max(access.cursor, page.next)
             if let last = page.envelopes.last?.seq { try? await mailbox.ack(keys: access.keys, through: last) }
             if access.isJoined {
+                try current()
                 guard store.save(access) else { throw GuestJoinError.unavailable }
                 return access
             }

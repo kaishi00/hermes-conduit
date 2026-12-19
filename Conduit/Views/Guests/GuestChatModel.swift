@@ -139,6 +139,7 @@ final class GuestChatModel: ObservableObject {
     }
 
     func tick() async {
+        followLateAccept()
         // A reply that finished is read back from the page, so the chat shows what the owner keeps.
         if shouldRefresh(at: now()) || !closedTurns.isSubset(of: readCloses) { await load() }
         // A quiet reply turns into "taking a moment" with time alone, so the view is told to look again.
@@ -285,6 +286,16 @@ final class GuestChatModel: ObservableObject {
 
     // MARK: - Helpers
 
+    /// A new chat's send that stopped waiting for its accept: the chat it was sent to.
+    private var newChatTurn: String?
+
+    /// A late accept named the new chat: this chat is that one from now on.
+    private func followLateAccept() {
+        guard chat == nil || chat == "new", let turn = newChatTurn, let named = session.chatOfTurn[turn], named != "new" else { return }
+        chat = named
+        newChatTurn = nil
+    }
+
     /// The message shows at once (the session keeps it from the start); a refusal drops it.
     @discardableResult
     private func send(_ text: String, retryOf: String?) async -> Bool {
@@ -293,7 +304,7 @@ final class GuestChatModel: ObservableObject {
         defer { sending = false }
         do {
             let sent = try await session.send(chat: chat ?? "new", bot: bot.id, text: text, retryOf: retryOf)
-            if sent.chat != "new" { chat = sent.chat }
+            if sent.chat != "new" { chat = sent.chat } else { newChatTurn = sent.turn }
             return true
         } catch let error as GuestRequestError {
             take(error)

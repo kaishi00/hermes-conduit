@@ -234,6 +234,15 @@ extension AppState {
         guestPrivateSessions[dashboard] = list.privateSessions
     }
 
+    /// With a chat list read: a Private guest's new chat leaves the list without waiting for a
+    /// reconnect. At most every 10 s per dashboard.
+    func refreshGuestPrivateSessionsWithList(now: Date = Date()) {
+        guard canShareWithGuests, let dashboard = activeDashboardID else { return }
+        if let last = guestPrivateReadAt[dashboard], now.timeIntervalSince(last) < 10 { return }
+        guestPrivateReadAt[dashboard] = now
+        Task { await refreshGuestPrivateSessions() }
+    }
+
     /// Requests stay with the dashboard they were made for.
     var guestsClient: GuestsClient {
         let dashboard = activeDashboardID

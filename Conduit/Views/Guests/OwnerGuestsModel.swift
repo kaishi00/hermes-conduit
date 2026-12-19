@@ -42,6 +42,7 @@ final class OwnerGuestsModel: ObservableObject {
         do {
             let list = try await client.list()
             guests = list.guests.filter { !$0.revoked }
+            confirmed = Dictionary(guests.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
             privateSessions = list.privateSessions
             loadError = nil
         } catch {
@@ -145,18 +146,40 @@ final class OwnerGuestsModel: ObservableObject {
     // MARK: - Helpers
 
     /// Shows `apply` at once, then PATCHes; a failure puts the guest back and says why.
+    /// One guest's changes go to Hermes one at a time, so each answer is the row with every change before it.
+    private var sending: [String: Task<Void, Never>] = [:]
+    private var generation: [String: Int] = [:]
+    /// Each guest's row as Hermes last confirmed it: what a failed change goes back to.
+    private var confirmed: [String: OwnerGuest] = [:]
+
+    /// Shows the change at once and sends it after the guest's earlier ones. The newest change's
+    /// answer is shown; a failure goes back to Hermes' last word, unless a newer change is still to answer.
     private func change(_ id: String, _ apply: (inout OwnerGuest) -> Void, _ send: @escaping () async throws -> OwnerGuest) async {
         guard let index = guests.firstIndex(where: { $0.id == id }) else { return }
         let before = guests[index]
+        if confirmed[id] == nil { confirmed[id] = before }
         apply(&guests[index])
         errors[id] = nil
-        do {
-            let after = try await send()
-            if let index = guests.firstIndex(where: { $0.id == id }) { guests[index] = after }
-        } catch {
-            if let index = guests.firstIndex(where: { $0.id == id }) { guests[index] = before }
-            errors[id] = GuestsError.message(for: error, guest: before.name)
+        let mine = (generation[id] ?? 0) + 1
+        generation[id] = mine
+        let previous = sending[id]
+        let task = Task { @MainActor [weak self] in
+            await previous?.value
+            guard let self else { return }
+            do {
+                let after = try await send()
+                self.confirmed[id] = after
+                if self.generation[id] == mine, let index = self.guests.firstIndex(where: { $0.id == id }) { self.guests[index] = after }
+            } catch {
+                if self.generation[id] == mine, let index = self.guests.firstIndex(where: { $0.id == id }) {
+                    self.guests[index] = self.confirmed[id] ?? before
+                }
+                self.errors[id] = GuestsError.message(for: error, guest: before.name)
+            }
         }
+        sending[id] = task
+        await task.value
+        if generation[id] == mine { sending[id] = nil }
     }
 
     /// Try again on a "still stopping" notice: repeats the revoke, or the device removal, it came from.
