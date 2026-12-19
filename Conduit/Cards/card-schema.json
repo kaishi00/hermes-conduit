@@ -1,6 +1,6 @@
 {
-  "version": 7,
-  "about": "Conduit's rich cards: the one definition both the conduit_push plugin and Conduit read. Conduit ships a byte-identical copy (Conduit/Cards/card-schema.json) and its CI fails when the copy differs from this file on main. 'card' is a JSON Schema subset (type, enum, properties, required, items, minItems, maxItems, maxLength, minimum, maximum, format uri, media-uri or line) that goes into the tool definitions as is, except that tools take a diff card's diff as 'inputs.diff' (a patch, a patch file or two texts), which the plugin reads into the card's diff, and a review card's review as 'inputs.review' (options with their pages), which the plugin keeps on the host and reads into the card's review. Text is cleaned the same way everywhere: control characters become spaces, and the invisible ones that can make text read differently from what it holds (U+202A to U+202E, U+2066 to U+2069, U+200B, U+2060 and U+FEFF) are dropped, except in a line, where each becomes U+FFFD so it shows. A line (format line) keeps its spaces: it is cut to maxLength, but it is never trimmed. Normalizing is the same on both sides: unknown keys are dropped, text is cleaned and cut to maxLength, an invalid optional value is dropped, an invalid list item is dropped, and an invalid required value makes its object invalid. Before that, a table's cells (and its column names) are made text: a string stays as it is, an empty one or anything that isn't text or a number becomes \u2013, and a number becomes its digits (a whole number with no decimal point, otherwise the shortest form that reads back as the same number). Then the rules in 'rules' apply. 'board' holds the shared definitions of a whole conduit_show call's layout and next, which tools offer beside the cards. cards/card-vectors.json holds the shared examples both test suites run.",
+  "version": 8,
+  "about": "Conduit's rich cards: the one definition both the conduit_push plugin and Conduit read. Conduit ships a byte-identical copy (Conduit/Cards/card-schema.json) and its CI fails when the copy differs from this file on main. 'card' is a JSON Schema subset (type, enum, properties, required, items, minItems, maxItems, maxLength, minimum, maximum, format uri, media-uri, line or code) that goes into the tool definitions as is, except that tools take a diff card's diff as 'inputs.diff' (a patch, a patch file or two texts), which the plugin reads into the card's diff, and a review card's review as 'inputs.review' (options with their pages), which the plugin keeps on the host and reads into the card's review. Text is cleaned the same way everywhere: control characters become spaces, and the invisible ones that can make text read differently from what it holds (U+202A to U+202E, U+2066 to U+2069, U+200B, U+2060 and U+FEFF) are dropped, except in a line, where each becomes U+FFFD so it shows. A line (format line) keeps its spaces: it is cut to maxLength, but it is never trimmed. Code (format code) keeps its spaces, line breaks and tabs, other control characters become spaces and the invisible ones are dropped; it is cut to maxLength and never trimmed. Normalizing is the same on both sides: unknown keys are dropped, text is cleaned and cut to maxLength, an invalid optional value is dropped, an invalid list item is dropped, and an invalid required value makes its object invalid. Before that, a table's cells (and its column names) are made text: a string stays as it is, an empty one or anything that isn't text or a number becomes \u2013, and a number becomes its digits (a whole number with no decimal point, otherwise the shortest form that reads back as the same number). Then the rules in 'rules' apply. 'board' holds the shared definitions of a whole conduit_show call's layout and next, which tools offer beside the cards. cards/card-vectors.json holds the shared examples both test suites run.",
   "max_cards": 12,
   "rules": [
     "A card keeps only its own type's field (places for map, place and places; people for contact; stats, chart, weather, options, steps, media, status, table, timeline, checklist, list, progress, callout, diff, review or sections for the others), plus title, live and actions, source on every type but map, place and places, needs on steps and ranked on list; a card without its type's field is dropped.",
@@ -20,12 +20,13 @@
     "A diff file keeps only the hunk lines that start with +, - or a space, and a hunk with none left is dropped; a binary file keeps no hunks.",
     "A diff's id is kept only when it is cd- and 16 hex digits.",
     "Only the first card in a set keeps a given live name.",
-    "An element keeps only its own kind's fields: text and role for text; value, label and change for metric; text for badge; symbol for icon; url, label and mtime for image; progress and label for progress; nothing for divider; id, input, label, value, lines, options, min, max and placeholder for field; the button fields (label, action, id, target, symbol, style and confirm) for button; and tone on text, metric, badge, icon and progress. An element without its kind's own (text for text and badge, value for metric, symbol for icon, url for image, progress for progress, id and input for field, label and action for button) is dropped, and a section with none left is dropped.",
+    "An element keeps only its own kind's fields: text and role for text; value, label and change for metric; text for badge; symbol for icon; url, label and mtime for image; progress and label for progress; nothing for divider; id, input, label, value, lines, options, min, max, step, placeholder and on for field; the button fields (label, action, id, target, symbol, style, confirm and on) for button; bind on every kind but divider; and tone on text, metric, badge, icon and progress. An element without its kind's own (text for text and badge, value for metric, symbol for icon, url for image, progress for progress, id and input for field, label and action for button) is dropped, and a section with none left is dropped.",
     "An image element is kept only when its url is https or a gateway-local image path (MEDIA:/… or an absolute, ~/ or ~\\, or Windows drive path with an allowed image extension, normalized to MEDIA:<path>); mtime is kept only on a local image.",
     "frames is kept only on a live media or composed card, and keeps only items whose url is a gateway-local image path (MEDIA:<path>); dropped when none is left.",
     "A field is dropped when its id, label or placeholder names a secret: read after NFKC normalization (so full-width letters read as their ASCII forms) in lower case with everything but letters (of any script) and digits as spaces, its words joined together hold password, passcode, secret, token, apikey, onetime, privatekey, recoverykey, licensekey, seedphrase, verificationcode, securitycode, authcode, backupcode, passphrase, totp, masterkey, credential, 2fa, twofactor, logincode, accesscode, unlockcode, securitykey, resetcode, recoverycode, activationcode, authkey, verificationkey or backupkey, or the same in another language (passwort, kennwort, contraseña, motdepasse, senha, пароль, hasło, şifre, katasandi, パスワード, 暗証番号, 認証コード, 密码, 密碼, 验证码, 驗證碼, 비밀번호, 인증번호, 인증코드, bestätigungscode, verifizierungscode, zugangscode, códigodeverificación, codigodeverificacion, códigodeverificação, codedevérification, codedeverification, codicediverifica, kodeverifikasi, doğrulamakodu, kodweryfikacyjny, кодподтверждения, clavedeacceso or contrasena), or one of its words is pin, otp, cvv, cvc, mfa, pincode or mfacode (a word also splitting where ASCII letters and digits meet another script's letters, so PIN码 reads as pin), when the card already has a field with that id, or when the card already has six fields. lines and placeholder go with text, options with choice, min and max with number. A choice field keeps only the first option with a given text, compared without regard to case, is dropped with fewer than two, and keeps a value only when it is one of them (compared without regard to case, written as the option); a toggle's value is kept only when it is on or off, a date's only when it is YYYY-MM-DD or YYYY-MM-DDTHH:MM naming a real day (year 1 or later, the month's days, leap years) and time (hours to 23, minutes to 59), a number's only when it reads as a number within min and max; min is dropped when it is above max.",
     "A button (an element or an action) needs id for tap and target for open, copy and send, and is dropped without it; a tap button keeps no target and the others keep no id. An open target is kept only when it starts with https://, maps:, tel:, sms:, mailto:, calshow: or x-apple-reminderkit: (compared without regard to case) and holds no spaces, quotes, backticks, backslashes or angle brackets; a send target only when it is a plain message, as a follow-up must be, and a tap button only when its label is one (the tap sends it). A tap button is dropped when the card already has one with that id. A card's first primary button stays primary; the others become plain.",
     "A composed card is dropped when no section is left.",
+    "Card code (a composed card's state, code, bind and on, run buttons, slider, stepper and segmented fields, and nested sections): a state value is dropped unless its name is a JavaScript name (letters, digits, _ and $, not starting with a digit) that isn't a reserved word or one of state, derive, value, self, globalThis, arguments, eval, undefined, NaN or Infinity, no earlier state value has it, and it holds exactly one of number, text, on, numbers or texts. A bind keeps only entries whose to is a value its element has (text: text, tone; metric: value, label, change, tone; badge: text, tone; icon: tone; image: label; progress: progress, label, tone; field: value, label; a send or copy button: label, target; any other button: label), the first for each to; a field's value bind is kept only when its expr is one state value's name. on is kept only on a field or a run button and only when it is a JavaScript name; a run button needs on and keeps no target, id or confirm. options go with choice and segmented fields, min and max with number, slider and stepper, step with slider and stepper, and a step of 0 is dropped; a slider's or stepper's value is read as a number's and a segmented one's as a choice's. With no code on the card, on and run buttons are dropped, and with no state either, bind is dropped. A section's in is kept only when an earlier section has that id and it sits fewer than three levels deep; an id another section has is dropped; label is kept only on a section inside a tabs section and columns only on a grid one; a section with no element of its own and none inside it is dropped.",
     "A review's id is kept only when it is rv- and 16 hex digits, and a review without one is dropped. A review's for is kept only when it is W and 1 to 6 digits. A decision is dropped when the review already has one with its id; an option is dropped when its decision already has one with its id. An image option keeps its url only when it is https, and is dropped without one; a page option keeps no url. A decision keeps only its first recommended option, and is dropped with fewer than two options; a review with no decision left is dropped. A settled entry's mark is approve or skip."
   ],
   "board": {
@@ -591,20 +592,24 @@
       "sections": {
         "type": "array",
         "minItems": 1,
-        "maxItems": 8,
-        "description": "composed only: the card built from sections, each a row or a column of elements, drawn natively in Conduit's own fonts and colors.",
+        "maxItems": 16,
+        "description": "composed only: the card built from sections, each a row or a column of elements, drawn natively in Conduit's own fonts and colors. A section can sit inside an earlier one (in), so a card nests rows, columns, grids and tabs.",
         "items": {
           "type": "object",
           "properties": {
-            "layout": {"type": "string", "enum": ["column", "row"], "description": "column (the default) stacks its elements; row puts them side by side."},
+            "layout": {"type": "string", "enum": ["column", "row", "grid", "tabs"], "description": "column (the default) stacks its elements; row puts them side by side; grid lays them out in columns; tabs shows the sections inside it one at a time, each under its label."},
             "more": {"type": "boolean", "description": "true to fold this section until the user opens the card."},
+            "id": {"type": "string", "maxLength": 32, "description": "A name for this section, so a later section can sit inside it (in)."},
+            "in": {"type": "string", "maxLength": 32, "description": "The id of an earlier section this one sits inside, after that section's own elements. Three levels deep at most."},
+            "columns": {"type": "integer", "minimum": 2, "maximum": 4, "description": "grid: how many columns, 2 if left out."},
+            "label": {"type": "string", "maxLength": 40, "description": "A section inside a tabs section: its tab's label."},
             "items": {
               "type": "array",
-              "minItems": 1,
+              "minItems": 0,
               "maxItems": 6,
               "items": {
                 "type": "object",
-                "description": "One element. text: text with a role and tone. metric: a big value with a label. badge: a short tag. icon: an SF Symbol. image: a picture. progress: a bar from 0 to 1. divider: a line. field: something the user fills in, sent with a tap button. button: an action.",
+                "description": "One element. text: text with a role and tone. metric: a big value with a label. badge: a short tag. icon: an SF Symbol. image: a picture. progress: a bar from 0 to 1. divider: a line. field: something the user fills in, sent with a tap button or used by the card's own code. button: an action. On a card with state or code, bind makes a value follow the card's state.",
                 "properties": {
                   "kind": {"type": "string", "enum": ["text", "metric", "badge", "icon", "image", "progress", "divider", "field", "button"]},
                   "text": {"type": "string", "maxLength": 500, "description": "text and badge: what it says."},
@@ -615,18 +620,21 @@
                   "url": {"type": "string", "format": "media-uri", "maxLength": 500, "description": "image: a direct https image URL you actually found, or a local image file inside the gateway's images, screenshots or cache folder (like /path/to/shot.png or MEDIA:/path/to/shot.png)."},
                   "mtime": {"type": "integer", "minimum": 0, "description": "image: host-filled modification time in milliseconds for a local image."},
                   "progress": {"type": "number", "minimum": 0, "maximum": 1, "description": "progress: how far along, 0 to 1."},
-                  "input": {"type": "string", "enum": ["text", "choice", "toggle", "date", "number"], "description": "field: what the user fills in."},
+                  "input": {"type": "string", "enum": ["text", "choice", "toggle", "date", "number", "slider", "stepper", "segmented"], "description": "field: what the user fills in. slider, stepper and segmented change the card as they move, through its state and code."},
                   "lines": {"type": "integer", "minimum": 1, "maximum": 8, "description": "field text: the lines to show, 1 if left out."},
-                  "options": {"type": "array", "minItems": 2, "maxItems": 6, "description": "field choice: the options.", "items": {"type": "string", "maxLength": 60}},
-                  "min": {"type": "number", "description": "field number: the lowest allowed."},
-                  "max": {"type": "number", "description": "field number: the highest allowed."},
+                  "options": {"type": "array", "minItems": 2, "maxItems": 6, "description": "field choice and segmented: the options.", "items": {"type": "string", "maxLength": 60}},
+                  "min": {"type": "number", "description": "field number, slider and stepper: the lowest allowed."},
+                  "max": {"type": "number", "description": "field number, slider and stepper: the highest allowed."},
+                  "step": {"type": "number", "minimum": 0, "description": "field slider and stepper: how far one move goes, 1 if left out."},
                   "placeholder": {"type": "string", "maxLength": 80, "description": "field text: shown while it's empty."},
                   "label": {"type": "string", "maxLength": 80, "description": "metric, progress and field: its label. image: what it shows. button: what it says, a verb like Send or Do it."},
-                  "action": {"type": "string", "enum": ["open", "copy", "send", "tap"], "description": "open: open target, an https link or a maps:, tel:, sms:, mailto:, calshow: or x-apple-reminderkit: link. copy: copy target. send: send target as the user's message. tap: the user's tap reaches you at once as a message from them, with the card's field values; do it with your tools, then show the card again under its live name with the result."},
+                  "action": {"type": "string", "enum": ["open", "copy", "send", "tap", "run"], "description": "open: open target, an https link or a maps:, tel:, sms:, mailto:, calshow: or x-apple-reminderkit: link. copy: copy target. send: send target as the user's message. tap: the user's tap reaches you at once as a message from them, with the card's field values; do it with your tools, then show the card again under its live name with the result. run: runs the card's own code (on) on the device, with no message to you."},
                   "id": {"type": "string", "maxLength": 40, "description": "tap: what you'll hear was tapped, like send or snooze."},
                   "target": {"type": "string", "maxLength": 1000, "description": "open: the link. copy: the text. send: the message, in the user's words."},
                   "symbol": {"type": "string", "maxLength": 60, "description": "An SF Symbol name, like paperplane.fill."},
                   "style": {"type": "string", "enum": ["primary", "plain", "destructive"], "description": "plain if left out; one primary at most."},
+                  "on": {"type": "string", "maxLength": 40, "description": "A function in the card's code: for a field, called with the new value as it changes; for a run button, called when tapped. It gets the state and the value and returns the state values to change."},
+                  "bind": {"type": "array", "maxItems": 6, "description": "On a card with state or code: values that follow the state, each a JavaScript expression over the state's names and what the code's derive returns. What's written in the element stays as the starting value shown before the code runs and wherever it can't.", "items": {"type": "object", "properties": {"to": {"type": "string", "enum": ["text", "value", "change", "progress", "tone", "label", "target"], "description": "The element's value it sets. A field's value names one state value it reads and writes."}, "expr": {"type": "string", "maxLength": 500, "description": "The expression, like servings or `${flour * servings} g`."}}, "required": ["to", "expr"]}},
                   "confirm": {"type": "string", "maxLength": 120, "description": "A question Conduit asks before it goes, like Send to Mei?, for anything that sends, buys or deletes."}
                 },
                 "required": ["kind"]
@@ -636,6 +644,24 @@
           "required": ["items"]
         }
       },
+      "state": {
+        "type": "array",
+        "maxItems": 24,
+        "description": "composed only: values the card keeps and changes on the device as the user moves its fields, like servings or unit. Each has a name and one starting value: number, text, on, numbers or texts.",
+        "items": {
+          "type": "object",
+          "properties": {
+            "name": {"type": "string", "maxLength": 32, "description": "A JavaScript name, like servings."},
+            "number": {"type": "number", "description": "A number."},
+            "text": {"type": "string", "maxLength": 500, "description": "A text."},
+            "on": {"type": "boolean", "description": "true or false."},
+            "numbers": {"type": "array", "maxItems": 200, "items": {"type": "number"}, "description": "A list of numbers."},
+            "texts": {"type": "array", "maxItems": 100, "items": {"type": "string", "maxLength": 200}, "description": "A list of texts."}
+          },
+          "required": ["name"]
+        }
+      },
+      "code": {"type": "string", "format": "code", "maxLength": 8000, "description": "composed only: JavaScript the card runs on the device, in a sandbox with no network. It may define derive(state), returning values to show (bind reads them by name), and the functions fields and run buttons name (on), each taking (state, value) and returning the state values to change. Pure functions only: no timers, network or storage."},
       "frames": {
         "type": "array",
         "maxItems": 12,
@@ -659,11 +685,13 @@
           "type": "object",
           "properties": {
             "label": {"type": "string", "maxLength": 40, "description": "What the button says, a verb like Send, Do it or Open in Calendar."},
-            "action": {"type": "string", "enum": ["open", "copy", "send", "tap"], "description": "open: open target, an https link or a maps:, tel:, sms:, mailto:, calshow: or x-apple-reminderkit: link. copy: copy target. send: send target as the user's message. tap: the user's tap reaches you at once as a message from them, with the card's field values; do it with your tools, then show the card again under its live name with the result."},
+            "action": {"type": "string", "enum": ["open", "copy", "send", "tap", "run"], "description": "open: open target, an https link or a maps:, tel:, sms:, mailto:, calshow: or x-apple-reminderkit: link. copy: copy target. send: send target as the user's message. tap: the user's tap reaches you at once as a message from them, with the card's field values; do it with your tools, then show the card again under its live name with the result. run: runs the card's own code (on) on the device, with no message to you."},
             "id": {"type": "string", "maxLength": 40, "description": "tap: what you'll hear was tapped, like send or snooze."},
             "target": {"type": "string", "maxLength": 1000, "description": "open: the link. copy: the text. send: the message, in the user's words."},
             "symbol": {"type": "string", "maxLength": 60, "description": "An SF Symbol name, like paperplane.fill."},
             "style": {"type": "string", "enum": ["primary", "plain", "destructive"], "description": "plain if left out; one primary at most."},
+            "on": {"type": "string", "maxLength": 40, "description": "run: the function in the card's code it calls."},
+            "bind": {"type": "array", "maxItems": 2, "description": "On a card with state or code: label or a send or copy target that follows the state.", "items": {"type": "object", "properties": {"to": {"type": "string", "enum": ["label", "target"]}, "expr": {"type": "string", "maxLength": 500}}, "required": ["to", "expr"]}},
             "confirm": {"type": "string", "maxLength": 120, "description": "A question Conduit asks before it goes, like Send to Mei?, for anything that sends, buys or deletes."}
           },
           "required": ["label", "action"]
