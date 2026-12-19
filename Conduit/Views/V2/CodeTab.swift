@@ -25,7 +25,7 @@ struct CodeTab: View {
                     }
                     .accessibilityIdentifier("code.resume")
                 }
-                .font(.subheadline)
+                .scaledFont(.subheadline)
                 .padding(.horizontal)
                 .padding(.vertical, 8)
             }
@@ -99,7 +99,7 @@ private struct CodeResumePicker: View {
         NavigationStack {
             VStack(spacing: 0) {
                 Text(verbatim: "\(scope.baseURL) · \(scope.profile)")
-                    .font(.caption).foregroundStyle(.secondary)
+                    .scaledFont(.caption).foregroundStyle(.secondary)
                     .lineLimit(1).truncationMode(.middle)
                     .padding(.horizontal)
                 switch mayDiscover ? status : .disconnected {
@@ -123,7 +123,7 @@ private struct CodeResumePicker: View {
                                 VStack(alignment: .leading, spacing: 4) {
                                     Text(verbatim: target.shell.title)
                                     Text(verbatim: target.workspace.folder)
-                                        .font(.caption).foregroundStyle(.secondary)
+                                        .scaledFont(.caption).foregroundStyle(.secondary)
                                         .truncationMode(.middle)
                                 }
                                 .frame(maxWidth: .infinity, alignment: .leading)
