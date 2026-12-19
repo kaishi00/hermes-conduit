@@ -56,6 +56,30 @@ final class SpeechRecognitionLocaleTests: XCTestCase {
         XCTAssertEqual(locale.bcp47, "en-GB")
     }
 
+    func testOnDeviceCheckStopsAtTheFirstLocaleItAccepts() {
+        // `recognizesOnDevice` builds a recognizer per locale it's asked about,
+        // on the main thread at launch: only the picked one is asked.
+        var asked: [String] = []
+        let locale = SpeechRecognitionLocale.preferred(
+            preferredLanguages: ["en-GB"],
+            current: Locale(identifier: "en_GB"),
+            supported: Set(["en-AU", "en-CA", "en-GB", "en-IN", "en-US"].map { Locale(identifier: $0) }),
+            accepts: { asked.append($0.bcp47); return true }
+        )
+        XCTAssertEqual(locale.bcp47, "en-GB")
+        XCTAssertEqual(asked, ["en-GB"])
+
+        asked = []
+        let fallback = SpeechRecognitionLocale.preferred(
+            preferredLanguages: ["en-GB"],
+            current: Locale(identifier: "en_GB"),
+            supported: Set(["en-AU", "en-CA", "en-GB", "en-US"].map { Locale(identifier: $0) }),
+            accepts: { asked.append($0.bcp47); return $0.region?.identifier == "CA" }
+        )
+        XCTAssertEqual(fallback.bcp47, "en-CA", "with the regions refused, the first accepted by name")
+        XCTAssertEqual(asked, ["en-GB", "en-US", "en-AU", "en-CA"], "each asked once")
+    }
+
     func testCantoneseNeverStandsInForMandarin() {
         XCTAssertEqual(
             SpeechRecognitionLocale.preferred(preferredLanguages: ["yue-Hans-CN"], current: Locale(identifier: "en_US"), supported: recognizerLocales).bcp47,

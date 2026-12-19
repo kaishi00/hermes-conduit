@@ -69,11 +69,20 @@ extension AppState {
         }
     }
 
+    /// Writes the ledger the extension counts from under a background task:
+    /// the write holds a `flock` on a file in the App Group, and iOS kills an
+    /// app suspended while it holds one (0xdead10cc, build 301).
+    private func persistAppIconBadgeLedger(_ ledger: AppIconBadge.Ledger) async {
+        let endBackground = BackgroundTaskHold.begin("conduit.appIconBadge.ledger")
+        defer { endBackground() }
+        await AppIconBadge.persistLedger(ledger)
+    }
+
     func refreshAppIconBadge() async {
         let mode = AppIconBadge.mode
         let center = UNUserNotificationCenter.current()
         guard mode != .off else {
-            await AppIconBadge.persistLedger(AppIconBadge.Ledger())
+            await persistAppIconBadgeLedger(AppIconBadge.Ledger())
             await setAppIconBadge(0, center: center)
             return
         }
@@ -103,7 +112,7 @@ extension AppState {
                 cleared.append(chat.ids)
             }
         }
-        await AppIconBadge.persistLedger(AppIconBadge.Ledger(known: known, cleared: cleared))
+        await persistAppIconBadgeLedger(AppIconBadge.Ledger(known: known, cleared: cleared))
         await setAppIconBadge(
             AppIconBadge.count(known: known, delivered: counted, cleared: cleared, mode: mode),
             center: center
