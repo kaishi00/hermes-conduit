@@ -75,6 +75,7 @@ struct GuestJoinView: View {
                 return true
             }
         }
+        .onDisappear { model.close() }
         .onChange(of: model.phase) { _, phase in
             if case .joined(let access) = phase {
                 onJoined(access)

@@ -127,7 +127,7 @@ struct OwnerGuestDetailView: View {
             if let stopping = model.stillStopping[guestID] {
                 Section {
                     Text(verbatim: stopping)
-                    Button(AppLocalization.string("Try again")) { revoking = true }
+                    Button(AppLocalization.string("Try again")) { Task { await model.stopAgain(guestID) } }
                 }
             }
             Section(AppLocalization.string("Name")) {

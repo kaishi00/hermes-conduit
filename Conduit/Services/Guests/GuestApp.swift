@@ -60,7 +60,12 @@ final class GuestApp: ObservableObject {
     var hasAccess: Bool { store.all.contains { $0.isJoined || !joiningHere.contains($0.ownerInbox) } }
 
     func beginJoin(ownerInbox: String) { joiningHere.insert(ownerInbox) }
-    func endJoin(ownerInbox: String) { joiningHere.remove(ownerInbox) }
+    /// The card is done with its join: a saved join it left (Hermes unreachable) goes to the guest
+    /// app and is finished there in the background.
+    func endJoin(ownerInbox: String) {
+        guard joiningHere.remove(ownerInbox) != nil else { return }
+        refresh()
+    }
     var joined: [GuestAccess] { store.joined }
 
     func mailbox(for url: URL) -> GuestMailboxing { mailbox(url) }
@@ -143,17 +148,35 @@ final class GuestJoinModel: ObservableObject {
     func scanAgain() {
         error = nil
         phase = .scanning
+        release()
+    }
+
+    /// The Join screen went away: a join it left saved is the guest app's now.
+    func close() { release() }
+
+    /// The invite whose join this card holds: kept past a failed try, so the card and its error
+    /// stay up (the saved join isn't the guest app's) until the person scans again or leaves.
+    private var holding: String?
+
+    private func release() {
+        guard let inbox = holding else { return }
+        holding = nil
+        app.endJoin(ownerInbox: inbox)
     }
 
     func join() async {
         guard case .card(let invite) = phase else { return }
         error = nil
         phase = .joining(invite)
-        app.beginJoin(ownerInbox: invite.inbox)
-        defer { app.endJoin(ownerInbox: invite.inbox) }
+        if holding != invite.inbox {
+            release()
+            holding = invite.inbox
+            app.beginJoin(ownerInbox: invite.inbox)
+        }
         do {
             let access = try await GuestJoin.join(invite, deviceName: deviceName, store: app.store,
                                                   mailbox: app.mailbox(for: invite.mailbox), now: now)
+            release()
             app.refresh()
             phase = .joined(access)
         } catch let failure as GuestJoinError {

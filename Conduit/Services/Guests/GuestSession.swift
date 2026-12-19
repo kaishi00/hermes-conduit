@@ -222,6 +222,14 @@ final class GuestSession: ObservableObject {
         }
     }
 
+    /// Asks the owner which bots they share now and keeps the answer, so a bot they add or take
+    /// back shows here without another invite.
+    func refreshBots() async {
+        guard let bots = try? await bots(), bots != access.bots else { return }
+        access.bots = bots
+        persist()
+    }
+
     func chats(bot: String) async throws -> [GuestChatRow] {
         let data = try await request("guest.chats", ["bot": .string(bot)])
         return (data["chats"]?.array ?? []).compactMap { row in

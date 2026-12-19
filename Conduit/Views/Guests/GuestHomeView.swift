@@ -32,7 +32,10 @@ struct GuestOwnerSection: View {
     @State private var failed: String?
     @State private var newChat = false
 
-    private var chosen: GuestBot? { bot ?? session.access.bots.first }
+    /// The picked bot while the owner still shares it, else their first.
+    private var chosen: GuestBot? {
+        bot.flatMap { picked in session.access.bots.first { $0.id == picked.id } } ?? session.access.bots.first
+    }
 
     var body: some View {
         Section {
@@ -74,7 +77,13 @@ struct GuestOwnerSection: View {
                 GuestChatView(model: GuestChatModel(session: session, bot: chosen, chat: nil))
             }
         }
+        .task { await session.refreshBots() }
         .task(id: chosen?.id) { await load() }
+        .onChange(of: chosen?.id) { _, _ in
+            // Another bot's chats: the last one's go at once, not when the new list lands.
+            chats = []
+            failed = nil
+        }
         .onChange(of: newChat) { _, open in
             if !open { Task { await load() } }
         }
@@ -83,9 +92,13 @@ struct GuestOwnerSection: View {
     private func load() async {
         guard let chosen else { return }
         do {
-            chats = try await session.chats(bot: chosen.id)
+            let rows = try await session.chats(bot: chosen.id)
+            // A list that lands after another bot was picked is that bot's no longer.
+            guard self.chosen?.id == chosen.id else { return }
+            chats = rows
             failed = nil
         } catch let error as GuestRequestError {
+            guard self.chosen?.id == chosen.id else { return }
             failed = GuestChatModel.refusal(error.code, bot: chosen.name) ?? String(
                 format: AppLocalization.string("Couldn't reach %@'s Hermes. Check your connection and try again.", table: .rooms),
                 session.access.ownerName)

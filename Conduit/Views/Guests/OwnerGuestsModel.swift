@@ -23,6 +23,12 @@ final class OwnerGuestsModel: ObservableObject {
     /// A Revoke or Remove device the guest's running reply held up: Try again.
     @Published private(set) var stillStopping: [String: String] = [:]
     @Published private(set) var working: Set<String> = []
+    /// What a "still stopping" notice's Try again repeats: the revoke, or the device removal, it came from.
+    enum StoppingAgain: Equatable {
+        case revoke(deletePrivateChats: Bool)
+        case removeDevice(String)
+    }
+    private(set) var stoppingAgain: [String: StoppingAgain] = [:]
 
     let client: GuestsClient
 
@@ -85,10 +91,11 @@ final class OwnerGuestsModel: ObservableObject {
             try await client.revoke(id, deletePrivateChats: deletePrivateChats)
             guests.removeAll { $0.id == id }
             stillStopping[id] = nil
+            stoppingAgain[id] = nil
             errors[id] = nil
             return true
         } catch {
-            take(error, for: id, guestName: name)
+            take(error, for: id, guestName: name, again: .revoke(deletePrivateChats: deletePrivateChats))
             return false
         }
     }
@@ -102,10 +109,11 @@ final class OwnerGuestsModel: ObservableObject {
             try await client.removeDevice(guest: id, device: device)
             if let index = guests.firstIndex(where: { $0.id == id }) { guests[index].devices.removeAll { $0.id == device } }
             stillStopping[id] = nil
+            stoppingAgain[id] = nil
             errors[id] = nil
             return true
         } catch {
-            take(error, for: id, guestName: name)
+            take(error, for: id, guestName: name, again: .removeDevice(device))
             return false
         }
     }
@@ -151,8 +159,19 @@ final class OwnerGuestsModel: ObservableObject {
         }
     }
 
-    private func take(_ error: Error, for id: String, guestName: String?) {
+    /// Try again on a "still stopping" notice: repeats the revoke, or the device removal, it came from.
+    @discardableResult
+    func stopAgain(_ id: String) async -> Bool {
+        switch stoppingAgain[id] {
+        case .revoke(let deletePrivateChats)?: await revoke(id, deletePrivateChats: deletePrivateChats)
+        case .removeDevice(let device)?: await removeDevice(id, device: device)
+        case nil: false
+        }
+    }
+
+    private func take(_ error: Error, for id: String, guestName: String?, again: StoppingAgain) {
         if GuestsError.from(error)?.code == "run_still_going" {
+            stoppingAgain[id] = again
             stillStopping[id] = GuestsError.message(for: error, guest: guestName)
             errors[id] = nil
         } else {
