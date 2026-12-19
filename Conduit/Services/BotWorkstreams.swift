@@ -534,6 +534,10 @@ struct BotWorkSnapshot: Equatable {
     private(set) var resolvedCount: Int
     /// Every workstream's chat the plugin knows, resolved ones too.
     let knownSessionIDs: Set<String>
+    /// What the plugin named that list with (`workstream_sessions_rev`), so
+    /// the next read asks for it only if it changed (notifier issue 1732);
+    /// nil from a plugin before it.
+    let sessionsRevision: String?
     /// Who drives the bot's screen now and who used it last; nil from a
     /// plugin before Bot Screen.
     let screen: BotScreenUse?
@@ -563,6 +567,7 @@ struct BotWorkSnapshot: Equatable {
         backgroundCount = max(0, (counts["background"] as? NSNumber)?.intValue ?? 0)
         resolvedCount = (response["resolved_count"] as? NSNumber)?.intValue ?? 0
         knownSessionIDs = Set((response["workstream_sessions"] as? [String] ?? []).filter { !$0.isEmpty })
+        sessionsRevision = (response["workstream_sessions_rev"] as? String).flatMap { $0.isEmpty ? nil : $0 }
         screen = BotScreenUse(response["screen"] as? [String: Any])
         coordination = BotWorkCoordination(response["coordination"] as? [String: Any])
         botChatAgentCount = max(0, (response["bot_chat_agents"] as? NSNumber)?.intValue ?? 0)
@@ -705,12 +710,16 @@ final class BotWorkstreamsClient {
     /// Where the list is kept on the phone, per dashboard and profile.
     static let keptRoute = path
 
+    /// `held`: the bot's work as last read, whose list of workstream chats
+    /// the plugin leaves out while it's unchanged (notifier issue 1732: it
+    /// names every workstream ever started, and the panel reads often).
     @MainActor
-    func list(keptIn answers: KeptAnswers? = nil) async throws -> BotWorkSnapshot {
+    func list(keptIn answers: KeptAnswers? = nil, holding held: BotWorkSnapshot? = nil) async throws -> BotWorkSnapshot {
         let botProfile = profile
-        let path = DashboardPath.withProfile(Self.path, profile: botProfile, parameter: parameter)
+        let route = Self.route(holding: held?.sessionsRevision)
+        let path = DashboardPath.withProfile(route, profile: botProfile, parameter: parameter)
         let read = { () async throws -> [String: Any] in
-            let response = try await self.request(path, "GET", nil)
+            let response = try Self.filling(try await self.request(path, "GET", nil), from: held)
             guard BotWorkSnapshot(response: response, profile: botProfile) != nil else { throw Failure.malformed }
             return response
         }
@@ -722,6 +731,26 @@ final class BotWorkstreamsClient {
         }
         guard let snapshot = BotWorkSnapshot(response: response, profile: botProfile) else { throw Failure.malformed }
         return snapshot
+    }
+
+    /// The list's route, asking the plugin to leave out the workstream chats
+    /// it named `revision` while they're still those.
+    static func route(holding revision: String?) -> String {
+        guard let revision, let encoded = DashboardPath.encodedQueryComponent(revision) else { return path }
+        return "\(path)?sessions_rev=\(encoded)"
+    }
+
+    /// The answer with the workstream chats `held` lists put back where the
+    /// plugin left them out as unchanged, so what's kept and shown is whole.
+    /// An answer that leaves out a list the phone doesn't hold is refused:
+    /// with no list its workstreams would show in the chat lists.
+    static func filling(_ response: [String: Any], from held: BotWorkSnapshot?) throws -> [String: Any] {
+        guard response["ok"] as? Bool == true, response["workstream_sessions"] == nil,
+              let revision = response["workstream_sessions_rev"] as? String, !revision.isEmpty else { return response }
+        guard let held, held.sessionsRevision == revision else { throw Failure.malformed }
+        var whole = response
+        whole["workstream_sessions"] = held.knownSessionIDs.sorted()
+        return whole
     }
 
     /// A page of the bot's resolved work, last resolved first, and whether

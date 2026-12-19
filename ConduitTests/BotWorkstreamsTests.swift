@@ -597,6 +597,58 @@ extension BotModeTests {
         XCTAssertNil(appState.callSpeaker(for: plain))
     }
 
+    /// The list of workstream chats names every workstream ever started, so
+    /// the plugin sends it only when it changed since the revision the phone
+    /// holds (notifier issue 1732), and the phone puts its own back.
+    @MainActor
+    func testTheWorkstreamChatsListIsAskedForOnlyWhenItChanged() async throws {
+        var asked: [String] = []
+        var answers: [[String: Any]] = []
+        let client = BotWorkstreamsClient(profile: "furina", parameter: "profile") { path, _, _ in
+            asked.append(path)
+            return answers.removeFirst()
+        }
+        var whole = workResponse()
+        whole["workstream_sessions"] = ["20261101_w1", "20261031_old"]
+        whole["workstream_sessions_rev"] = "abc123"
+        answers = [whole]
+        let first = try await client.list()
+        XCTAssertEqual(asked.last, "/api/plugins/conduit_push/workstreams?profile=furina")
+        XCTAssertEqual(first.sessionsRevision, "abc123")
+
+        var lean = workResponse()
+        lean["workstream_sessions_rev"] = "abc123"
+        answers = [lean]
+        let second = try await client.list(holding: first)
+        XCTAssertEqual(asked.last, "/api/plugins/conduit_push/workstreams?sessions_rev=abc123&profile=furina")
+        XCTAssertEqual(second.knownSessionIDs, ["20261101_w1", "20261031_old"])
+        XCTAssertEqual(second.sessionsRevision, "abc123")
+
+        // A changed list comes whole and replaces the one held.
+        var changed = workResponse()
+        changed["workstream_sessions"] = ["20261101_w1", "20261031_old", "20261102_w3"]
+        changed["workstream_sessions_rev"] = "def456"
+        answers = [changed]
+        let third = try await client.list(holding: second)
+        XCTAssertEqual(third.knownSessionIDs.count, 3)
+        XCTAssertEqual(third.sessionsRevision, "def456")
+
+        // An answer leaving out a list the phone doesn't hold is refused, not read as no workstreams.
+        answers = [lean]
+        do {
+            _ = try await client.list(holding: third)
+            XCTFail("a list the phone doesn't hold was read as empty")
+        } catch {}
+        // A plugin before the revision sends the list every time, and the phone asks plainly.
+        var older = workResponse()
+        older["workstream_sessions"] = ["20261101_w1"]
+        answers = [older]
+        let plain = try await client.list(holding: BotWorkSnapshot(response: older, profile: "furina"))
+        XCTAssertEqual(asked.last, "/api/plugins/conduit_push/workstreams?profile=furina")
+        XCTAssertNil(plain.sessionsRevision)
+        XCTAssertEqual(plain.knownSessionIDs, ["20261101_w1"])
+    }
+
     /// A resolved workstream is shown in Hermes so Desktop's links open it
     /// (notifier #540), so the Chats list leaves it out by the plugin's
     /// list, including once that list is read after the Chats list was.

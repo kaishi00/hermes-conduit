@@ -535,7 +535,7 @@ extension AppState {
         repeat {
             let mark = botWork.mark(profile)
             do {
-                let listed = try await client.list(keptIn: answers)
+                let listed = try await client.list(keptIn: answers, holding: botWork.snapshot(profile))
                 // Read before a server change or an action on this bot: the
                 // next read has what came after.
                 guard botWork.isCurrent(mark, profile: profile) else { continue }
