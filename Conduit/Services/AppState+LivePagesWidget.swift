@@ -78,7 +78,9 @@ extension AppState {
     }
 
     /// Takes the listing out of the file, or records that it still has to go.
+    /// With no App Group container there's no file to hold a listing.
     private func revokeLivePagesWidget(dashboardID: UUID) {
+        guard livePagesWidgetURL != nil else { return }
         if !replaceLivePagesWidget(nil) { livePagesWidgetRevoked.insert(dashboardID) }
     }
 
@@ -87,7 +89,11 @@ extension AppState {
     func retryLivePagesWidgetRevocations() {
         let revoked = livePagesWidgetRevoked
         guard !revoked.isEmpty else { return }
-        if case let .available(snapshot) = LivePagesWidgetSnapshot.readResult(from: livePagesWidgetURL),
+        guard let url = livePagesWidgetURL else {
+            livePagesWidgetRevoked = []
+            return
+        }
+        if case let .available(snapshot) = LivePagesWidgetSnapshot.readResult(from: url),
            !revoked.contains(snapshot.workspace.dashboardID) {
             livePagesWidgetRevoked = []
             return
