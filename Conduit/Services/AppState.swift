@@ -1632,11 +1632,31 @@ final class AppState: ObservableObject {
     /// switch back within `botPictureRecheckInterval` shows the phone's
     /// copy instead of downloading it again.
     var botPictureFetchedAt: [String: Date] = [:]
+    /// Each bot's picture revision as the plugin last gave it, by
+    /// dashboard and name like `botPictureFetchedAt` and kept as long, so a
+    /// picture changed on the host while another dashboard showed is read
+    /// again on the way back (desktop issue 2086).
+    var botPictureSeenRevisions: [String: String] = [:]
+    /// How many times each picture's revision moved, by dashboard and name:
+    /// a fetch that started before a move doesn't settle the picture.
+    var botPictureMoves: [String: Int] = [:]
+    /// Counts each dashboard's picture revision asks, so an older answer
+    /// landing after a newer one for the same dashboard is dropped. Kept
+    /// dashboards ask too (a far roster read), so one dashboard's ask never
+    /// drops another's.
+    var botPictureCheckSerials: [UUID: Int] = [:]
     /// Name to the generation its in-flight fetch serves, so a newer
     /// generation can start its own fetch instead of being deduped away.
     var botAvatarFetchInflight: [String: Int] {
         get { shownRuntime.botAvatarFetchInflight }
         set { shownRuntime.botAvatarFetchInflight = newValue }
+    }
+    /// Each bot's picture revision as the plugin last gave it ("" for
+    /// none), part of a face's fetch id so a moved one is read again
+    /// (desktop issue 2086).
+    var botPictureRevisions: [String: String] {
+        get { shownRuntime.botPictureRevisions }
+        set { shownRuntime.botPictureRevisions = newValue }
     }
     /// Each picture write this app makes takes the next serial, kept per
     /// profile, so a roster or asset read that started before the write

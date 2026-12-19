@@ -565,4 +565,12 @@ final class PagesTests: XCTestCase {
         XCTAssertTrue(layout.shown.contains(.pages))
         XCTAssertEqual(V2TabLayout(stored: layout.stored), layout)
     }
+
+    func testTheViewerDrawsAPageOnlyUpToWhatACardDraws() {
+        let cap = HTMLPreviewPage.maximumDocumentBytes
+        XCTAssertTrue(PageViewerSheet.draws(String(repeating: "a", count: cap)))
+        XCTAssertFalse(PageViewerSheet.draws(String(repeating: "a", count: cap + 1)))
+        // Bytes, not characters: a page of wide characters is measured as it's sent.
+        XCTAssertFalse(PageViewerSheet.draws(String(repeating: "é", count: cap / 2 + 1)))
+    }
 }

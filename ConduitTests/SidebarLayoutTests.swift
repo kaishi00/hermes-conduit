@@ -915,6 +915,13 @@ final class SidebarLayoutTests: XCTestCase {
         XCTAssertEqual(redrawnStarred?.title, "Starred 3", "the title stays as it opened")
         XCTAssertFalse(redrawnStarred === starred, "UIKit redraws only new items")
         XCTAssertTrue(section?.children[1] === submenu, "a submenu is left as it is")
+
+        // A plain item keeps what it opened with, dimmed or not, so a "Show
+        // all" item a pick makes useful mustn't open dimmed.
+        let showAll = HeldMenu.button(title: "Show all", systemImage: nil, disabled: true) {}
+        let withButton = HeldMenu.restated(UIMenu(children: [showAll, starred]), ["starred": .on])
+        XCTAssertTrue(withButton.children[0] === showAll, "a plain item isn't redrawn")
+        XCTAssertTrue((withButton.children[0] as? UIAction)?.attributes.contains(.disabled) == true)
     }
 
     /// The Chats and drawer menus' Needs you entry watches the store: on a

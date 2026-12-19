@@ -12,6 +12,7 @@
 //  Share and Reload, and keeps its data on the host (PageStorageBridge).
 //
 
+import Combine
 import SwiftUI
 
 /// Live Pages, mounted the way Artifacts is: its page follows the gate's
@@ -104,9 +105,14 @@ struct PagesListContent: View {
                 guard !reading.sources.isEmpty else { return }
                 await model.reloadPages(reading.sources, in: appState)
             }
-            .onChange(of: appState.activeDashboardID) { _, _ in
-                // A confirmation still up is for the last dashboard's page.
+            // From the registry itself, not a read of `appState` in this body: pushed in a bot's
+            // overview or a card's All Live Pages, nothing above this list need draw again on a
+            // switch, and `onChange` runs only when the body does.
+            .onReceive(appState.$savedDashboardRegistry.map(\.activeDashboardID).removeDuplicates().dropFirst()) { _ in
+                // A confirmation still up is for the page of the dashboard it opened under, and so
+                // is a page still open: their client is one the switch outdated.
                 deleting = nil
+                open = nil
                 model.reset()
             }
             .sheet(item: $open) { row in
@@ -432,8 +438,14 @@ struct PageViewerSheet: View {
         return parts.joined(separator: " · ")
     }
 
+    /// Whether the viewer draws a page this size: up to what a card or a written page draws.
+    static func draws(_ page: String) -> Bool {
+        page.utf8.count <= HTMLPreviewPage.maximumDocumentBytes
+    }
+
     /// The page's versions and the HTML of the one showing. `reloading`
     /// reads both again over a page already drawn.
+
     private func load(reloading: Bool = false) async {
         failure = nil
         if !reloading { html = nil }
@@ -449,6 +461,13 @@ struct PageViewerSheet: View {
             title = read.summary.title
             let page = try await client.html(id, version: wanted)
             guard load == loads else { return }
+            // Past what a card draws, the viewer doesn't draw it either: it's framed again on
+            // the main thread each time the sheet's body runs (Yelan audit 4904).
+            guard Self.draws(page) else {
+                html = nil
+                failure = AppLocalization.string("This page is too large to show here.", table: .chat)
+                return
+            }
             // A new storage for what's drawn now: it reads the host's data
             // again, which another device may have changed.
             storages.reset()
