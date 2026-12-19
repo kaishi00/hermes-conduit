@@ -69,6 +69,7 @@ struct ProjectPinsClient {
     static let maxNote = 8000
     static let maxTitle = 120
     static let maxLine = 200
+    static let maxURL = 2048
     static let maxFileBytes = 25 * 1024 * 1024
 
     typealias Request = @MainActor (_ path: String, _ method: String, _ body: [String: Any]?) async throws -> [String: Any]
@@ -137,7 +138,7 @@ struct ProjectPinsClient {
             guard !body.isEmpty, body.count <= maxNote else { return nil }
             return ["title": title, "text": body]
         case .link:
-            guard let url = URL(string: body), let scheme = url.scheme?.lowercased(),
+            guard body.count <= maxURL, let url = URL(string: body), let scheme = url.scheme?.lowercased(),
                   scheme == "http" || scheme == "https", url.host?.isEmpty == false else { return nil }
             return ["title": title, "url": body,
                     "line": String(line.trimmingCharacters(in: .whitespacesAndNewlines).prefix(maxLine))]

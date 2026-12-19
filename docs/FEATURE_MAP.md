@@ -10134,13 +10134,14 @@ README.md (the plugin's Project pinboard section)
 - A new chat gets the notes' full text, about 2,000 characters in all (past that, a note is named with where to read the rest), and each file and link by name with its one line. A chat already open gets one line on its next turn when something is pinned, changed or removed, naming what (Eric, 2026-12-19). A chat is "in" the project when its folder is the project's or inside it.
 - What a chat was told is read back from what Hermes replays of earlier turns (the `[pinboard <id> rev <n>]` mark), so nothing is stored per chat: a compaction that drops it, or a board made again, gets the whole board; a chat holding the current revision is told nothing.
 - An edit made from a device that read an older copy is refused (409) and the board is read again, rather than written over.
+- Only a board this host made is the user's: index.json carries a seal (an HMAC of the board id under a key in the host user's ~/.conduit/pinboard.key). A board that came with a clone or a download has none, so no chat is told it and the Pinned section shows it empty; pinning there starts the user's own (notifier#1742's review, 2026-12-19). The links .conduit, pinned, notes, files and index.json are refused on both the routes and the chat side.
 
 **Open gaps**
 - A profile whose files are on its SSH machine has no pinboard yet (the routes answer 501); its project page shows the error line.
 - A note edited straight in the file (the Folder tab, the bot) changes what new chats are told but sends open chats no change line, since only the routes count revisions.
 - Save to project from a reply's or an artifact's menu, Use on a saved brief and the bot's own `project_pin` tool are stage 2 (design doc).
 
-**Checked:** 2026-12-19, #4955 (added, with notifier#1742 and desktop#2119).
+**Checked:** 2026-12-19, #PRNUM (seal ruling; review leftovers: cancelled reads, the editor says why Save is off, 2,048-character addresses, with notifier#1749 and desktop#2124); #4955 (added, with notifier#1742 and desktop#2119).
 
 ## New project
 
