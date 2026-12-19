@@ -23,6 +23,54 @@ struct MarkdownFormatEdit: Equatable {
 }
 
 enum MarkdownFormatting {
+    /// The phrase in bold (or italic) around a one-line selection that sits
+    /// inside it, not at its marks: from the end of its opening run to the
+    /// start of its closing one, in UTF-16. Star runs read as the buttons
+    /// write them: two stars toggle bold, an odd run toggles italic. As
+    /// desktop's `markedSpan`.
+    static func markedSpan(_ source: NSString, _ left: Int, _ right: Int, bold: Bool) -> (open: Int, close: Int)? {
+        let length = source.length
+        let star = unichar(UInt8(ascii: "*"))
+        let newline = unichar(UInt8(ascii: "\n"))
+        func toggles(_ run: Int) -> Bool { bold ? (run / 2) % 2 == 1 : run % 2 == 1 }
+        func run(at index: Int) -> Int {
+            var count = 0
+            while index + count < length && source.character(at: index + count) == star { count += 1 }
+            return count
+        }
+        for index in left..<right where source.character(at: index) == newline { return nil }
+        var lineStart = left
+        while lineStart > 0 && source.character(at: lineStart - 1) != newline { lineStart -= 1 }
+        var on = false
+        var open = -1
+        var index = lineStart
+        while index < left {
+            guard source.character(at: index) == star else { index += 1; continue }
+            let count = run(at: index)
+            if index + count > left { return nil }
+            if toggles(count) { on.toggle(); open = index + count }
+            index += count
+        }
+        guard on else { return nil }
+        index = right
+        while index < length && source.character(at: index) != newline {
+            guard source.character(at: index) == star else { index += 1; continue }
+            let count = run(at: index)
+            // Its mark is the run's first stars, the ones that close the phrase.
+            if toggles(count) { return (open, index) }
+            index += count
+        }
+        return nil
+    }
+
+    private static func trimmingTrailingWhitespace(_ text: String) -> String {
+        String(text.reversed().drop { $0.isWhitespace }.reversed())
+    }
+
+    private static func trimmingLeadingWhitespace(_ text: String) -> String {
+        String(text.drop { $0.isWhitespace })
+    }
+
     static let tableTemplate = "| Column 1 | Column 2 |\n| --- | --- |\n|  |  |"
 
     static func edit(_ text: String, selection: NSRange, format: MarkdownFormat) -> MarkdownFormatEdit {
@@ -60,6 +108,21 @@ enum MarkdownFormatting {
             while character(at: left - pairs - 1) == star && character(at: right + pairs) == star { pairs += 1 }
             if !selected.isEmpty, (format == .bold ? pairs >= 2 : pairs % 2 == 1) {
                 return replace(left - markLength, right + markLength, selected, 0, (selected as NSString).length)
+            }
+            // Part of a phrase already in this mark: that part leaves it, the rest keeps it (desktop#2096).
+            if !selected.isEmpty, let span = markedSpan(source, left, right, bold: format == .bold) {
+                let before = source.substring(with: NSRange(location: span.open, length: left - span.open))
+                let after = source.substring(with: NSRange(location: right, length: span.close - right))
+                let kept = trimmingTrailingWhitespace(before)
+                let space = String(before.dropFirst(kept.count))
+                let rest = trimmingLeadingWhitespace(after)
+                let lead = String(after.dropLast(rest.count))
+                // A closing mark goes before the blank and an opening one after it, so both still count.
+                let head = (kept.isEmpty ? "" : mark + kept + mark) + space
+                let value = head + selected + lead + (rest.isEmpty ? "" : mark + rest + mark)
+                let headLength = (head as NSString).length
+                return replace(span.open - markLength, span.close + markLength, value,
+                               headLength, headLength + (selected as NSString).length)
             }
             let words = selected.isEmpty ? "text" : selected
             return replace(left, right, mark + words + mark, markLength, markLength + (words as NSString).length)
