@@ -275,7 +275,8 @@ extension AppState {
     }
 
     func publishWidgetLanguage() {
-        WidgetCenter.shared.reloadTimelines(ofKind: ConduitWidgetKind.livePages)
+        // Live Pages reads the language from the shared file, so it reloads only after the write.
+        defer { WidgetCenter.shared.reloadTimelines(ofKind: ConduitWidgetKind.livePages) }
         guard let store = widgetStore else { return }
         if canPublishWidgetSnapshot {
             // Single write and reload carrying both the new language and
