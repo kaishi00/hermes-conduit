@@ -151,7 +151,7 @@ extension AppState {
                 dashboardID: dashboard.id,
                 dashboardLabel: dashboard.label,
                 profiles: chats.profiles,
-                sessions: chats.sessions,
+                sessions: chats.sessions.filter { !GuestsClient.isPrivate($0, in: guestPrivateSessions[dashboard.id] ?? []) },
                 bots: combinedDashboardBots[dashboard.id]?.bots,
                 hiddenBots: combinedDashboardBots[dashboard.id]?.hiddenBots ?? [],
                 workstreamIDs: (combinedDashboardBotWork[dashboard.id] ?? [:]).values

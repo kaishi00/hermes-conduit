@@ -187,7 +187,16 @@ extension AppState {
                    keptDashboardRuntimes[id]?.bridge === runtime.bridge, let listed = response["private_sessions"] as? [String] {
                     guestPrivateSessions[id] = Set(listed)
                 }
+                guard keptDashboardRuntimes[id]?.bridge === runtime.bridge, activeDashboardID != id,
+                      isInCombinedGroup(id),
+                      !(combinedDashboardChats[id].map { $0.at > now || ($0.seededAt.map { $0 > now } ?? false) } ?? false) else {
+                    continue
+                }
             }
+            // Kept without them, so every surface that reads the kept list
+            // (widgets, Spotlight, Siri, the inbox) leaves them out too.
+            let hidden = guestPrivateSessions[id] ?? []
+            sessions = sessions.filter { !GuestsClient.isPrivate($0, in: hidden) }
             combinedDashboardChats[id] = CombinedDashboardChats(
                 bridge: bridge,
                 profiles: profiles,
