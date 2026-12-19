@@ -4912,7 +4912,8 @@ extension CrossProfilePresentationCacheTests {
         appState.offlineChatCache.waitForPendingWrites()
         let kept = try XCTUnwrap(appState.keptRead(KeptBotRoster.self, AppState.KeptRoute.botRoster,
                                                    profile: AppState.KeptRoute.everyProfile, dashboardID: mac.id))
-        XCTAssertEqual(kept.bots.map(\.name), ["raiden", "nahida"], "the whole roster, a hidden bot included")
+        // Kept in the grid's display order (no activity: by name).
+        XCTAssertEqual(kept.bots.map(\.name), ["nahida", "raiden"], "the whole roster, a hidden bot included")
 
         // The next launch: nothing read this run yet, the kept copy draws.
         appState.combinedDashboardBots.removeAll()
@@ -4974,7 +4975,7 @@ extension CrossProfilePresentationCacheTests {
         appState.offlineChatCache.waitForPendingWrites()
         XCTAssertEqual(appState.keptRead(KeptBotRoster.self, AppState.KeptRoute.botRoster,
                                          profile: AppState.KeptRoute.everyProfile, dashboardID: mac.id)?.bots.map(\.name),
-                       ["raiden", "nahida"])
+                       ["nahida", "raiden"])
 
         // A wipe while a read is out keeps nothing from it.
         appState.wipeOfflineChatCache(dashboardID: mac.id)

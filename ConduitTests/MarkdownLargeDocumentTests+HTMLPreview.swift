@@ -310,4 +310,50 @@ extension MarkdownLargeDocumentTests {
             XCTAssertTrue(page.hasSuffix("</script></body></html>"), page)
         }
     }
+    // #4945's reviews: where the parser reads a page differently from a
+    // plain scan. A script hiding a document.write from old browsers keeps
+    // its first `</script>` as text; a head in a template's content is the
+    // template's; a quote inside an unquoted value is text; an SVG title is
+    // no raw text.
+    func testHTMLPreview_ThePageIsReadAsTheParserReadsIt() {
+        let samples = [
+            "<script><!--\nvar a = \"<script></script>\";\nvar b = \"<head>\";\n// --></script>",
+            "<template><head></head></template>",
+            "<p data-x=a='>y</p>",
+            "<svg><title/></svg>",
+            "<svg><foreignObject><div><script>var s = \"</svg><head></body>\";</script></div></foreignObject></svg>",
+            "<svg><foreignObject x=a/><script>var s = \"</svg><head></body>\";</script></foreignObject></svg>",
+            "<svg><script><![CDATA[/* > */ var s = \"</svg><head></body>\";]]></script></svg>",
+            "<svg><g><p><script>var s = \"</svg><head></body>\";</script></p></g></svg>",
+        ]
+        for sample in samples {
+            let document = "<!doctype html>" + sample + "<html><head></head><body>x</body></html>"
+            let page = HTMLPreviewPage.framed(document, theme: HTMLPreviewTheme(light: true), presentation: .inline)
+            XCTAssertTrue(page.contains(sample), "the sample stays as written: \(page)")
+            guard let realHead = page.range(of: "<html><head>"),
+                  let viewport = page.range(of: "<meta name=\"viewport\"") else {
+                XCTFail(page)
+                continue
+            }
+            XCTAssertEqual(viewport.lowerBound, realHead.upperBound, "the prelude follows the real <head>: \(page)")
+            XCTAssertTrue(page.hasSuffix("</script></body></html>"), "the height script goes before the real body end: \(page)")
+        }
+        // After `<plaintext>` nothing is a tag: the prelude and the scripts go before it.
+        let plain = HTMLPreviewPage.framed("<!doctype html><plaintext><head></head></body>", theme: HTMLPreviewTheme(light: true), presentation: .inline)
+        XCTAssertTrue(plain.hasSuffix("</script><plaintext><head></head></body>"), plain)
+        // A body end inside a template's content is the template's.
+        let templated = HTMLPreviewPage.framed("<!doctype html><template></body></template><plaintext>x", theme: HTMLPreviewTheme(light: true), presentation: .inline)
+        XCTAssertTrue(templated.hasSuffix("</script><plaintext>x"), templated)
+    }
+
+    // Comments the parser closes at once, and bogus ones such as an XML
+    // declaration, still let a doctype lead.
+    func testHTMLPreview_ADoctypeAfterAnAbruptOrBogusCommentStillLeads() {
+        let policyTag = "<meta http-equiv=\"Content-Security-Policy\""
+        for lead in ["<!-->", "<!--->", "<!---->", "<?xml version=\"1.0\"?>\n", "<!x>"] {
+            let document = lead + "<!doctype html><html><head></head><body>x</body></html>"
+            let page = HTMLPreviewPage.framed(document, theme: HTMLPreviewTheme(light: true), presentation: .inline)
+            XCTAssertTrue(page.hasPrefix(lead + "<!doctype html>" + policyTag), page)
+        }
+    }
 }

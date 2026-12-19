@@ -800,8 +800,10 @@ enum HTMLPreviewPage {
         }
         let scripts = bridgeScript(reportsHeight: presentation == .inline, definesHermes: !storage)
         let page: String
-        if let bodyClose = HTMLTagScan(withPrelude).bodyClose {
-            page = String(withPrelude[..<bodyClose]) + scripts + String(withPrelude[bodyClose...])
+        let framedTags = HTMLTagScan(withPrelude)
+        // Before the body's end, else before a `<plaintext>`, whose text runs to the end.
+        if let at = framedTags.bodyClose ?? framedTags.plaintext {
+            page = String(withPrelude[..<at]) + scripts + String(withPrelude[at...])
         } else {
             page = withPrelude + scripts
         }
@@ -847,16 +849,8 @@ enum HTMLPreviewPage {
     }
 
     private static func doctypeEnd(in document: String) -> String.Index? {
-        // Only a byte order mark, HTML whitespace and comments may precede
-        // the doctype. Other Unicode whitespace starts the body, where a CSP
-        // meta would be ignored. A comment is one the parser would close
-        // where this does: `<!-->` and `<!--->` end at once, and `--!>`
-        // closes one too, so no script after them counts as commented.
-        guard let range = document.range(of: Self.leadingDoctype, options: [.regularExpression, .caseInsensitive]) else { return nil }
-        return range.upperBound
+        HTMLTagScan.leadingDoctypeEnd(in: document)
     }
-
-    private static let leadingDoctype = #"^\x{FEFF}?(?:[\t\n\f\r ]|<!--(?!-?>)(?:(?!--!?>)[\s\S])*--!?>)*<!doctype[^>]*>"#
 
     /// The page itself stays; frames (which the policy blocks too) and
     /// navigations away from it are cancelled, and a link the user tapped

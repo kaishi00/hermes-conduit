@@ -34,6 +34,9 @@ final class AccessibilityLabelAuditTests: XCTestCase {
         // reorderArrow(_:enabled:action:); both call sites add
         // "Move <profile> earlier/later".
         "Conduit/Views/ProfilePickerSheet.swift | Image(systemName: systemImage)",
+        // HeldMenuButton's UIMenu/UIAction builders: the item's `title:`
+        // names it; UIKit reads that, not the image.
+        "Conduit/Views/HeldMenuButton.swift | image: systemImage.flatMap { UIImage(systemName: $0) },",
     ]
 
     private static var repoRoot: URL {
