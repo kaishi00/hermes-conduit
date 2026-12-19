@@ -233,6 +233,7 @@ private struct V2BesideChatPaneHeader: View {
                         .contentShape(Rectangle())
                 }
                 .accessibilityLabel(AppLocalization.string("Open Chat"))
+                .accessibilityHint(AppLocalization.string("Opens this chat in your chats, with its cards and approvals.", table: .chat))
                 .accessibilityIdentifier("studioRoom.open")
             } else if let windowKey {
                 Button {

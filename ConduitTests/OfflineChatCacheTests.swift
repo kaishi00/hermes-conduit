@@ -6682,6 +6682,47 @@ final class OfflineChatCacheTests: XCTestCase {
         XCTAssertNotNil(state.studioRoom)
     }
 
+    /// The Room's open says why it can't show a chat, and shows a copy
+    /// already followed as it is (DeepSeek on #5022).
+    func testTheRoomsOpenSaysWhyAndAdoptsACopyAlreadyFollowed() async throws {
+        let (state, _, dashboard) = makeAppState()
+        let profile = state.runtimeOnScreen.activeProfile
+        let gone = AppLocalization.string("That chat is no longer available.")
+        let offline = AppLocalization.string(
+            "Conduit isn't connected to Hermes right now. It reconnects on its own, so try again in a moment."
+        )
+        let elsewhere = await state.openStudioRoomChat(session: "f1", profile: profile, title: "Duel", dashboardID: UUID())
+        XCTAssertEqual(elsewhere, gone, "A film read on another dashboard isn't this one's")
+        let disconnected = await state.openStudioRoomChat(session: "f1", profile: profile, title: "Duel", dashboardID: dashboard)
+        XCTAssertEqual(disconnected, offline)
+        XCTAssertNil(state.studioRoom)
+        XCTAssertNil(state.studioRoomRequest)
+        // A profile the saved list doesn't name yet is read for first; a
+        // list that can't be read says nothing about it.
+        let unlisted = "not-\(profile)"
+        XCTAssertFalse(state.profiles.contains(unlisted))
+        let unread = await state.openStudioRoomChat(session: "f1", profile: unlisted, title: "Duel", dashboardID: dashboard)
+        XCTAssertEqual(unread, offline, "Not \"no longer available\" while the list can't be read")
+        XCTAssertEqual(state.runtimeOnScreen.activeProfile, profile)
+
+        state.isConnected = true
+        let copy = BackgroundChat(sessionIDs: ["f1", "rt-f1"], durableSessionID: "f1", title: "Duel",
+                                  dashboardID: dashboard, profile: profile, isBotChat: false, state: ChatState())
+        state.backgroundChats = [copy]
+        let adopted = await state.openStudioRoomChat(session: "f1", profile: profile, title: "Duel", dashboardID: dashboard)
+        XCTAssertNil(adopted)
+        XCTAssertEqual(state.studioRoom?.ids, ["f1", "rt-f1"])
+        XCTAssertEqual(state.studioRoom?.isOpening, false)
+        XCTAssertNotNil(state.studioRoomChat)
+        let shown = state.studioRoom
+        let again = await state.openStudioRoomChat(session: "f1", profile: profile, title: "Duel", dashboardID: dashboard)
+        XCTAssertNil(again)
+        XCTAssertEqual(state.studioRoom, shown, "The one shown stays as it is")
+        state.closeStudioRoomChat()
+        XCTAssertNil(state.studioRoom)
+        XCTAssertTrue(state.backgroundChats.isEmpty, "Left idle, the copy is let go")
+    }
+
     /// A chat window (or the pane) whose copy the Work panel adopted closes:
     /// the copy stays followed for the panel, which never sits on its
     /// opening spinner; Back then lets it go (Yelan audit, issue 3815).

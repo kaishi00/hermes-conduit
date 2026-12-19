@@ -48049,6 +48049,88 @@
         }
       }
     },
+    "Opens this chat in your chats, with its cards and approvals." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Öffnet diesen Chat in deinen Chats, mit seinen Karten und Freigaben."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Abre este chat en tus chats, con sus tarjetas y aprobaciones."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ouvre cette discussion dans tes discussions, avec ses cartes et ses approbations."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Membuka chat ini di chat kamu, dengan kartu dan persetujuannya."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Apre questa chat tra le tue chat, con le sue schede e approvazioni."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このチャットをカードと承認ごとチャット一覧で開きます。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 채팅을 카드와 승인과 함께 내 채팅에서 엽니다."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Otwiera ten czat w twoich czatach, z jego kartami i zatwierdzeniami."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Abre esta conversa nas suas conversas, com os cartões e as aprovações."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Открывает этот чат в ваших чатах, с его карточками и подтверждениями."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu sohbeti kartları ve onaylarıyla birlikte sohbetlerinde açar."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在你的聊天中打开此聊天，包括它的卡片和批准。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在你的聊天中打開此聊天，包括它的卡片和批准。"
+          }
+        }
+      }
+    },
     "Opens this chat to write in, and closes this window." : {
       "localizations" : {
         "de" : {
