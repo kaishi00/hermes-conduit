@@ -176,7 +176,7 @@ final class NeedsYouWidgetAppStateTests: XCTestCase {
             "id": "own", "kind": "approval", "session_ids": ["own"]
         ], profile: "default"))
         let farWait = try XCTUnwrap(NeedsYouItem(host: [
-            "id": "far", "kind": "workstream", "session_ids": ["far"]
+            "id": "far", "kind": "workstream", "work": "W1", "session_ids": ["far"]
         ], profile: "default"))
         app.needsYou.apply([own], profile: "default", dashboardID: here.id) { _ in false }
         // The far dashboard lists its own wait and a twin of this one's
