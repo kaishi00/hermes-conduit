@@ -334,6 +334,45 @@ extension GuestAccessTests {
         XCTAssertTrue(model.turns.isEmpty)
     }
 
+    /// A failed turn stays drawn, with its notice and Retry, even when the page holds its words and newer messages.
+    @MainActor
+    func testAFailedTurnStaysWhenThePageMovesOn() async throws {
+        let clock = GuestTestClock()
+        let old = GuestOpenTurn(turn: "t_old", chat: "c_1", bot: "furina", text: "Long ago", lastContiguous: -1,
+                                sentAt: clock.now.addingTimeInterval(-3600), retryOf: nil)
+        let newest = Int(clock.now.timeIntervalSince1970)
+        let (session, mailbox, _, _) = try sessionFixture(respond: { opened in
+            opened.kind == "guest.page" ? Self.ok(opened, .obj(["messages": .array([
+                .obj(["id": .int(8), "role": .string("user"), "text": .string("Long ago"), "at": .int(newest - 3600)]),
+                .obj(["id": .int(9), "role": .string("assistant"), "text": .string("Latest"), "at": .int(newest)]),
+            ]), "more": .bool(true)])) : []
+        }, openTurns: [old])
+        session.start()
+        defer { session.stop() }
+        session.handle(try mailbox.sealedForGuest(kind: "guest.failed", body: .obj([
+            "turn": .string("t_old"), "n": .int(0), "code": .string("turn_failed"),
+        ]), link: "dev_owner", seq: 90))
+        let model = GuestChatModel(session: session, bot: GuestBot(id: "furina", name: "Furina"), chat: "c_1", now: { clock.now })
+        await model.load()
+        XCTAssertEqual(model.turns.map(\.text), ["Long ago"])
+    }
+
+    /// A reply that stays quiet turns into "taking a moment" on the next tick, without any message.
+    @MainActor
+    func testATickRedrawsAQuietReply() async throws {
+        let clock = GuestTestClock()
+        let open = GuestOpenTurn(turn: "t_quiet", chat: "c_1", bot: "furina", text: "Hi", lastContiguous: -1,
+                                 sentAt: clock.now, retryOf: nil)
+        let (session, _, _, _) = try sessionFixture(openTurns: [open])
+        defer { session.stop() }
+        let model = GuestChatModel(session: session, bot: GuestBot(id: "furina", name: "Furina"), chat: "c_1", now: { clock.now })
+        var redraws = 0
+        let watching = model.objectWillChange.sink { redraws += 1 }
+        defer { watching.cancel() }
+        await model.tick()
+        XCTAssertGreaterThan(redraws, 0)
+    }
+
     /// A message shows as soon as it's sent, before the owner's accept.
     @MainActor
     func testAMessageShowsBeforeTheAccept() async throws {
@@ -381,6 +420,30 @@ extension GuestAccessTests {
         XCTAssertFalse(app.hasAccess)
         try await Task.sleep(nanoseconds: 200_000_000)
         XCTAssertEqual(mailbox.kinds, ["guest.join"])
+    }
+
+    /// A join that couldn't reach the owner stays on its card with its error (the saved join isn't
+    /// the guest app's yet), and is the guest app's once the person scans again.
+    @MainActor
+    func testAnUnreachableJoinKeepsItsCardUntilScanAgain() async throws {
+        let clock = GuestTestClock()
+        let mailbox = GuestFakeOwnerMailbox(owner: try Self.keys("owner"), clock: clock)
+        mailbox.respond = { join in
+            [("guest.reply", .obj(["req": join.body["req"] ?? .null, "ok": .bool(false), "code": .string("unavailable")]))]
+        }
+        let app = guestApp(mailbox)
+        let model = GuestJoinModel(app: app, deviceName: "iPhone", now: { clock.now })
+        model.read(try Self.inviteURL())
+        await model.join()
+        XCTAssertEqual(model.phase, .card(try Self.invite()))
+        XCTAssertEqual(model.error, "Couldn't reach Eric's Hermes. Check your connection and try again.")
+        XCTAssertNotNil(app.store.all.first?.pendingJoin)
+        XCTAssertFalse(app.hasAccess)
+        try await Task.sleep(nanoseconds: 200_000_000)
+        XCTAssertEqual(mailbox.kinds, ["guest.join"])
+        model.scanAgain()
+        XCTAssertTrue(app.hasAccess)
+        try await waitUntil { mailbox.kinds.count == 2 }
     }
 
     /// The revoked notice is shown by the root, so it outlives the guest app it ends.

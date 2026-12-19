@@ -330,6 +330,20 @@ extension GuestAccessTests {
         [("guest.reply", .obj(["req": opened.body["req"] ?? .null, "ok": .bool(true), "data": data]))]
     }
 
+    /// The owner's current bots replace the invite's, and are kept for the next launch.
+    @MainActor
+    func testRefreshBotsKeepsTheOwnersCurrentBots() async throws {
+        let (session, _, store, _) = try sessionFixture(respond: { opened in
+            guard opened.kind == "guest.bots" else { return [] }
+            return Self.ok(opened, .obj(["bots": .array([.obj(["id": .string("nahida"), "name": .string("Nahida")])])]))
+        })
+        session.start()
+        defer { session.stop() }
+        await session.refreshBots()
+        XCTAssertEqual(session.access.bots, [GuestBot(id: "nahida", name: "Nahida")])
+        XCTAssertEqual(store.access(ownerInbox: session.access.ownerInbox)?.bots, [GuestBot(id: "nahida", name: "Nahida")])
+    }
+
     @MainActor
     func testRequestsMatchAnswersByReq() async throws {
         let (session, mailbox, _, _) = try sessionFixture(respond: { opened in

@@ -236,6 +236,51 @@ extension GuestAccessTests {
         XCTAssertNil(model.stillStopping["g_mei"])
     }
 
+    /// With All profiles on, other profiles' rows leave out Private guests' chats too.
+    @MainActor
+    func testAllProfilesLeavesOutPrivateGuestChats() throws {
+        let suite = "GuestAccessTests.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        addTeardownBlock { defaults.removePersistentDomain(forName: suite) }
+        KeychainHelper.useBackendForTesting(InMemoryKeychainBackend())
+        addTeardownBlock { KeychainHelper.useBackendForTesting(KeychainHelper.SystemKeychainBackend()) }
+        let appState = AppState(defaults: defaults, loadSavedConnection: false, dashboardRegistry: SavedDashboardRegistry())
+        let id = try XCTUnwrap(appState.resolveDashboardID(forURL: "https://conduit.example.test", registerIfMissing: true))
+        appState.savedDashboardRegistry.activeDashboardID = id
+        func row(_ id: String, _ profile: String) -> SessionSummary {
+            SessionSummary(id: id, storedSessionId: nil, alternateIds: [], title: "Chat", model: "Hermes",
+                           updatedLabel: "now", lastActivityAt: nil, profile: profile, source: .chat,
+                           isActive: false, isArchived: false, lineageRootId: nil)
+        }
+        appState.profiles = ["default", "atlas"]
+        appState.setActiveProfileForTesting("default")
+        appState.setAllProfilesChatsOn(true)
+        addTeardownBlock { appState.setAllProfilesChatsOn(false) }
+        appState.guestPrivateSessions[id] = ["mei_private"]
+        appState.allProfilesCatalog = AllProfilesCatalog(dashboardID: id, sessions: [row("mei_private", "atlas"), row("plain", "atlas")],
+                                                         isLoaded: true)
+        XCTAssertFalse(appState.chatListSessions.map(\.id).contains("mei_private"))
+        XCTAssertTrue(appState.chatListSessions.map(\.id).contains("plain"))
+    }
+
+    /// Try again on a device removal that was still stopping removes the device again, not the guest.
+    @MainActor
+    func testTryAgainRepeatsTheDeviceRemoval() async throws {
+        let stub = GuestsRouteStub()
+        stub.answer = { _, _, _ in throw GuestsRouteStub.refusal("run_still_going", status: 503) }
+        let model = await ownerModel(stub)
+        let removed = await model.removeDevice("g_mei", device: "dev_mei_iphone")
+        XCTAssertFalse(removed)
+        XCTAssertNotNil(model.stillStopping["g_mei"])
+        stub.answer = { _, _, _ in ["ok": true] }
+        await model.stopAgain("g_mei")
+        XCTAssertEqual(stub.calls.last?.path, "\(GuestsClient.path)/g_mei/devices/dev_mei_iphone")
+        XCTAssertEqual(stub.calls.last?.method, "DELETE")
+        XCTAssertNotNil(model.guest("g_mei"))
+        XCTAssertEqual(model.guest("g_mei")?.devices.isEmpty, true)
+        XCTAssertNil(model.stillStopping["g_mei"])
+    }
+
     @MainActor
     func testRevokeSendsDeletePrivateChats() async throws {
         let stub = GuestsRouteStub()
