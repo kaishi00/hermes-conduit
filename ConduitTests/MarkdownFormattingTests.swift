@@ -85,7 +85,27 @@ final class MarkdownFormattingTests: XCTestCase {
         XCTAssertEqual(at("`**hello world**`", "world", .bold), "`**hello **world****`")
         XCTAssertEqual(at("**hello _big tall world_ now**", "tall", .bold), "**hello _big **tall** world_ now**")
         XCTAssertEqual(at("**hello🙂world**", "world", .bold), "**hello🙂**world****")
-        XCTAssertEqual(at("**hello world\\\nnext**", "hello", .bold), "****hello** world\\\nnext**")
+        // An escaped line break still ends the line, so nothing after it closes the phrase.
+        XCTAssertEqual(at("**hello world\\\nnext**", "world", .bold), "**hello **world**\\\nnext**")
+        XCTAssertEqual(at("**hello world\\\rnext**", "world", .bold), "**hello **world**\\\rnext**")
+        // Code whose backticks or fences are on other lines is code too
+        // (#4967): a fenced block or a paragraph with a code span wraps, and
+        // a phrase after a closed fence still splits.
+        XCTAssertEqual(at("```\n**hello world**\n```", "world", .bold), "```\n**hello **world****\n```")
+        XCTAssertEqual(at("~~~ md\n**hello world**\n~~~", "world", .bold), "~~~ md\n**hello **world****\n~~~")
+        XCTAssertEqual(at("> ```\n> **hello world**\n> ```", "world", .bold), "> ```\n> **hello **world****\n> ```")
+        XCTAssertEqual(at("`code\n**hello world**\nmore`", "world", .bold), "`code\n**hello **world****\nmore`")
+        XCTAssertEqual(at("```\ncode\n```\n**hello world**", "world", .bold), "```\ncode\n```\n**hello** world")
+        XCTAssertEqual(at("`code`\n\n**hello world**", "world", .bold), "`code`\n\n**hello** world")
+        // A CR alone ends a line as an LF does; a CRLF ends one line.
+        XCTAssertEqual(at("**hello\rworld**", "world", .bold), "**hello\r**world****")
+        XCTAssertEqual(at("**hello\rworld**", "hello", .bold), "****hello**\rworld**")
+        XCTAssertEqual(at("**hello world**\r\nnext", "world", .bold), "**hello** world\r\nnext")
+        // An even run of backslashes is escaped backslashes and escapes no
+        // mark, so the phrase splits; an odd run still escapes it.
+        XCTAssertEqual(at(#"**hello\\ world**"#, "world", .bold), #"**hello\\** world"#)
+        XCTAssertEqual(at(#"**hello\\ world**"#, #"hello\\"#, .bold), #"hello\\ **world**"#)
+        XCTAssertEqual(at(#"**hello\\\ world**"#, "world", .bold), #"**hello\\\ **world****"#)
         // UTF-16 offsets, as the text view counts.
         XCTAssertEqual(at("**🙂 hi there**", "there", .bold), "**🙂 hi** there")
     }

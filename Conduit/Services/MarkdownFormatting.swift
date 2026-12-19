@@ -28,12 +28,11 @@ enum MarkdownFormatting {
     /// The phrase in bold (or italic) around a one-line selection that sits
     /// inside it, not at its marks: from the end of its opening run to the
     /// start of its closing one, in UTF-16. Star runs read as the buttons
-    /// write them: two stars toggle bold, an odd run toggles italic. As
-    /// desktop's `markedSpan`.
+    /// write them: two stars toggle bold, an odd run toggles italic. A line
+    /// ends at a CR as well as an LF. As desktop's `markedSpan`.
     static func markedSpan(_ source: NSString, _ left: Int, _ right: Int, bold: Bool) -> (open: Int, close: Int)? {
         let length = source.length
         let star = unichar(UInt8(ascii: "*"))
-        let newline = unichar(UInt8(ascii: "\n"))
         let backslash = unichar(UInt8(ascii: "\\"))
         func toggles(_ run: Int) -> Bool { bold ? (run / 2) % 2 == 1 : run % 2 == 1 }
         func run(at index: Int) -> Int {
@@ -41,16 +40,15 @@ enum MarkdownFormatting {
             while index + count < length && source.character(at: index + count) == star { count += 1 }
             return count
         }
-        for index in left..<right where source.character(at: index) == newline { return nil }
-        // A selection ending in a backslash would escape the mark put after it.
-        if right > left && source.character(at: right - 1) == backslash { return nil }
+        for index in left..<right where lineBreak(source.character(at: index)) { return nil }
+        // A selection ending in an odd run of backslashes would escape the mark put after it.
+        if right > left && escaped(source, right, from: left) { return nil }
         var lineStart = left
-        while lineStart > 0 && source.character(at: lineStart - 1) != newline { lineStart -= 1 }
+        while lineStart > 0 && !lineBreak(source.character(at: lineStart - 1)) { lineStart -= 1 }
         var lineEnd = right
-        while lineEnd < length && source.character(at: lineEnd) != newline { lineEnd += 1 }
-        // Stars in a code span are code, so a line with one is wrapped as before.
-        let backtick = unichar(UInt8(ascii: "`"))
-        for index in lineStart..<lineEnd where source.character(at: index) == backtick { return nil }
+        while lineEnd < length && !lineBreak(source.character(at: lineEnd)) { lineEnd += 1 }
+        // Stars in code are code, so a line that is or may be in code is wrapped as before.
+        if inCode(source, lineStart, lineEnd) { return nil }
         var on = false
         var open = -1
         var index = lineStart
@@ -70,10 +68,10 @@ enum MarkdownFormatting {
         }
         guard on else { return nil }
         index = right
-        while index < length && source.character(at: index) != newline {
+        while index < length && !lineBreak(source.character(at: index)) {
             if source.character(at: index) == backslash {
                 // An escaped line break still ends the line.
-                if index + 1 < length && source.character(at: index + 1) == newline { return nil }
+                if index + 1 < length && lineBreak(source.character(at: index + 1)) { return nil }
                 index += 2
                 continue
             }
@@ -95,6 +93,83 @@ enum MarkdownFormatting {
             return (open, index)
         }
         return nil
+    }
+
+    /// An LF or a CR: a CR alone ends a line too, and a CRLF's CR comes first.
+    private static func lineBreak(_ unit: unichar) -> Bool {
+        unit == unichar(UInt8(ascii: "\n")) || unit == unichar(UInt8(ascii: "\r"))
+    }
+
+    /// Whether the character at `index` follows an odd run of backslashes
+    /// (counted back to `start`), so the last of them escapes it; an even
+    /// run is escaped backslashes, and escapes nothing.
+    private static func escaped(_ source: NSString, _ index: Int, from start: Int = 0) -> Bool {
+        let backslash = unichar(UInt8(ascii: "\\"))
+        var count = 0
+        while index - count - 1 >= start && source.character(at: index - count - 1) == backslash { count += 1 }
+        return count % 2 == 1
+    }
+
+    /// Whether the line at `lineStart..<lineEnd` is code, or may be: a fence,
+    /// a line inside a fenced block, or a line in a paragraph with a backtick
+    /// in it, since a code span's backticks may be on the paragraph's other
+    /// lines. Broader than CommonMark, as a line taken for code only wraps.
+    private static func inCode(_ source: NSString, _ lineStart: Int, _ lineEnd: Int) -> Bool {
+        let length = source.length
+        let carriageReturn = unichar(UInt8(ascii: "\r")), lineFeed = unichar(UInt8(ascii: "\n"))
+        let space = unichar(UInt8(ascii: " ")), tab = unichar(UInt8(ascii: "\t"))
+        let quote = unichar(UInt8(ascii: ">"))
+        let backtick = unichar(UInt8(ascii: "`")), tilde = unichar(UInt8(ascii: "~"))
+        // The text's lines, a CRLF ending one line.
+        var lines: [(start: Int, end: Int)] = []
+        var start = 0
+        var index = 0
+        while index < length {
+            let unit = source.character(at: index)
+            guard lineBreak(unit) else { index += 1; continue }
+            lines.append((start, index))
+            index += unit == carriageReturn && index + 1 < length && source.character(at: index + 1) == lineFeed ? 2 : 1
+            start = index
+        }
+        lines.append((start, length))
+        guard let current = lines.firstIndex(where: { $0.start == lineStart && $0.end == lineEnd }) else { return true }
+        // A fence: three or more backticks or tildes, after any indent or
+        // quote marks; `bare` when nothing follows but blanks, as a closing
+        // fence must.
+        func fence(_ line: (start: Int, end: Int)) -> (mark: unichar, count: Int, bare: Bool)? {
+            var at = line.start
+            while at < line.end && [space, tab, quote].contains(source.character(at: at)) { at += 1 }
+            guard at < line.end else { return nil }
+            let mark = source.character(at: at)
+            guard mark == backtick || mark == tilde else { return nil }
+            var count = 0
+            while at + count < line.end && source.character(at: at + count) == mark { count += 1 }
+            guard count >= 3 else { return nil }
+            var rest = at + count
+            while rest < line.end && [space, tab].contains(source.character(at: rest)) { rest += 1 }
+            return (mark, count, rest == line.end)
+        }
+        var open: (mark: unichar, count: Int)?
+        for line in lines[..<current] {
+            if let fenced = open {
+                if let close = fence(line), close.mark == fenced.mark, close.count >= fenced.count, close.bare { open = nil }
+            } else if let opening = fence(line) {
+                open = (opening.mark, opening.count)
+            }
+        }
+        if open != nil || fence(lines[current]) != nil { return true }
+        func blankLine(_ line: (start: Int, end: Int)) -> Bool {
+            (line.start..<line.end).allSatisfy { [space, tab].contains(source.character(at: $0)) }
+        }
+        func paragraphLine(_ line: (start: Int, end: Int)) -> Bool { !blankLine(line) && fence(line) == nil }
+        var first = current
+        while first > 0 && paragraphLine(lines[first - 1]) { first -= 1 }
+        var last = current
+        while last + 1 < lines.count && paragraphLine(lines[last + 1]) { last += 1 }
+        for line in lines[first...last] where (line.start..<line.end).contains(where: { source.character(at: $0) == backtick }) {
+            return true
+        }
+        return false
     }
 
     /// No character (the text's edge) counts as blank.
@@ -131,18 +206,18 @@ enum MarkdownFormatting {
     }
 
     /// CommonMark's flanking rules for the star run at `from..<to`: whether
-    /// it can open emphasis. A run after a backslash is escaped. As desktop's
-    /// `canOpen`.
+    /// it can open emphasis. A run after an odd run of backslashes is
+    /// escaped. As desktop's `canOpen`.
     static func canOpen(_ source: NSString, _ from: Int, _ to: Int) -> Bool {
         let before = scalar(source, before: from), after = scalar(source, at: to)
-        return before != "\\" && !blank(after)
+        return !escaped(source, from) && !blank(after)
             && (!punctuation(after) || blank(before) || punctuation(before))
     }
 
     /// Whether the star run at `from..<to` can close emphasis.
     static func canClose(_ source: NSString, _ from: Int, _ to: Int) -> Bool {
         let before = scalar(source, before: from), after = scalar(source, at: to)
-        return before != "\\" && !blank(before)
+        return !escaped(source, from) && !blank(before)
             && (!punctuation(before) || blank(after) || punctuation(after))
     }
 
