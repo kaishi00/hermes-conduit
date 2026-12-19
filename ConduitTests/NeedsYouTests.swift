@@ -180,6 +180,26 @@ extension ChatOnScreenTests {
         XCTAssertNil(item.card, "no relay card: it's answered in its chat or on the Work panel")
     }
 
+    /// Issue 4965: an open question whose only answer is the user's own
+    /// words (plugin 0.306.0+ lists `words`, with no `answer` to tap) is a
+    /// row as the Work panel lists it; answered, or naming no chat, it isn't.
+    func testAQuestionAnsweredOnlyInWordsIsARow() throws {
+        let questions: [[String: Any]] = [
+            ["id": "P11", "kind": "proposal", "ref": "", "at": 1_800_000_100.0, "text": "Which branch?",
+             "status": "open", "answer": "", "why": [], "actions": ["words", "dismiss"], "chat": "c1",
+             "session_ids": ["c1"], "chat_title": "Release"],
+            ["id": "P12", "kind": "proposal", "ref": "", "at": 1_800_000_200.0, "text": "Which tag?",
+             "status": "answered", "answer": "v2", "why": [], "actions": ["words"], "chat": "c2", "session_ids": ["c2"]],
+            ["id": "P13", "kind": "proposal", "ref": "", "at": 1_800_000_300.0, "text": "Which repo?",
+             "status": "open", "answer": "", "why": [], "actions": ["words"], "chat": "", "session_ids": []],
+        ]
+        let items = try XCTUnwrap(NeedsYouItem.items(listed: ["waiting": [], "questions": questions], profile: "atlas"))
+        XCTAssertEqual(items.map(\.waitID), ["asked-P11"])
+        XCTAssertTrue(items.first?.asked?.canAnswerInOwnWords == true)
+        XCTAssertFalse(items.first?.asked?.canAnswer == true)
+        XCTAssertTrue(items.first?.asked?.answersInWords == true, "no Approve or Decline, and never told as a yes or no")
+    }
+
     /// Issue 2683: the list's gateway reaches every row, an empty one none.
     func testTheWaitingListsGatewayReachesItsRows() throws {
         let rows = [needsYouWait("q1", "s1", at: 1, kind: "question"), needsYouWait("a1", "s2", at: 2)]

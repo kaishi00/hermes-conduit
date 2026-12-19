@@ -358,6 +358,19 @@ extension WidgetLaunchLinkTests {
         XCTAssertFalse(LiveTurnActivities.startsRecoveredActivity(sameTurn: false, hasActivity: true))
     }
 
+    /// Cao Junyao 2026-12-19: iOS put the first card started on top, so the
+    /// newest turn sat under older, finished ones. A newer start scores
+    /// higher, and the score is the relay's (seconds since 1970).
+    func testANewerTurnsCardScoresAboveAnOlderOne() {
+        let older = Date(timeIntervalSince1970: 1_800_000_000)
+        let newer = older.addingTimeInterval(1)
+        XCTAssertGreaterThan(
+            LiveTurnActivities.relevanceScore(startedAt: newer),
+            LiveTurnActivities.relevanceScore(startedAt: older)
+        )
+        XCTAssertEqual(LiveTurnActivities.relevanceScore(startedAt: older), 1_800_000_000)
+    }
+
     func testLiveTurnPushTokenHexAndRegistrationDeduplication() {
         XCTAssertEqual(LiveTurnActivities.hexToken(Data([0x0a, 0xbc, 0x01, 0xff])), "0abc01ff")
 
