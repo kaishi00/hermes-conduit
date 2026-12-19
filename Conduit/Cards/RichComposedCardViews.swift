@@ -81,7 +81,10 @@ struct RichComposedCard: View {
                 // A number as the schema writes it (a comma read as the point);
                 // one still being typed stays here until it is a number.
                 if let field = fields.first(where: { $0.id == id }), field.input == .number {
-                    guard let number = field.numberText(value) else { continue }
+                    guard let number = field.numberText(value) else {
+                        program.hold(fieldID: id)
+                        continue
+                    }
                     program.change(path: path, fieldID: id, value: number)
                 } else {
                     program.change(path: path, fieldID: id, value: value)
