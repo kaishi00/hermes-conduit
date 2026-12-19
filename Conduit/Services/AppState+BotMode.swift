@@ -720,12 +720,12 @@ extension AppState {
               let dashboardID = activeDashboardID,
               let path = BotPictureRevisions.route(names: botRoster.map(\.name)) else { return }
         let epoch = botRosterEpoch
-        botPictureCheckSerial &+= 1
-        let serial = botPictureCheckSerial
+        botPictureCheckSerials[dashboardID, default: 0] &+= 1
+        let serial = botPictureCheckSerials[dashboardID]
         guard let response = try? await bridge.requestJSON(path: path, timeoutMilliseconds: 10_000),
               botModeStateIsCurrent(epoch: epoch, dashboardID: dashboardID),
               // A newer ask went out meanwhile: its answer is the one to take.
-              serial == botPictureCheckSerial else { return }
+              serial == botPictureCheckSerials[dashboardID] else { return }
         let key = { (name: String) in Self.botPictureKey(name, dashboardID: dashboardID) }
         var seen: [String: String] = [:]
         for bot in botRoster { if let revision = botPictureSeenRevisions[key(bot.name)] { seen[bot.name] = revision } }
