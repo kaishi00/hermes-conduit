@@ -525,6 +525,40 @@ extension GuestAccessTests {
         try await waitUntil { !store.joined.isEmpty }
     }
 
+    /// A pending join the store forgets in the background (refused, or Left) redraws whatever reads the app.
+    @MainActor
+    func testTheAppRedrawsWhenItsStoreChanges() async throws {
+        let (store, mailbox, clock) = try joinFixture()
+        mailbox.respond = { join in
+            [("guest.reply", .obj(["req": join.body["req"] ?? .null, "ok": .bool(false), "code": .string("unavailable")]))]
+        }
+        _ = try? await GuestJoin.join(try Self.invite(), deviceName: "iPhone", store: store, mailbox: mailbox, now: { clock.now })
+        let app = GuestApp(store: store, mailbox: { _ in mailbox }, finishRetryDelay: 60)
+        var redraws = 0
+        let watching = app.objectWillChange.sink { redraws += 1 }
+        defer { watching.cancel() }
+        store.remove(ownerInbox: try XCTUnwrap(store.all.first?.ownerInbox))
+        try await waitUntil { redraws > 0 }
+    }
+
+    /// Retry confirmed in the dialog sends the retry, though the dialog clears its ask as it closes.
+    @MainActor
+    func testAConfirmedRetrySendsAfterTheDialogCloses() async throws {
+        let (model, session, mailbox, _) = try chatFixture()
+        defer { session.stop() }
+        await model.send("Book a table")
+        let turn = try XCTUnwrap(model.turns.first?.id)
+        session.handle(try mailbox.sealedForGuest(kind: "guest.failed", body: .obj([
+            "turn": .string(turn), "n": .int(0), "code": .string("lost"),
+            "tools": .array([.obj(["name": .string("send_email"), "state": .string("unknown")])]),
+        ]), link: "dev_owner", seq: 90))
+        await model.retry(turn)
+        let asked = try XCTUnwrap(model.retryAsk?.turn)
+        model.retryAsk = nil
+        await model.confirmRetry(asked)
+        XCTAssertEqual(mailbox.kinds.filter { $0 == "guest.send" }.count, 2)
+    }
+
     // MARK: - Settings, Leave and revoked
 
     @MainActor

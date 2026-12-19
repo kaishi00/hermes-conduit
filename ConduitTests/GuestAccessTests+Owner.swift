@@ -288,6 +288,26 @@ extension GuestAccessTests {
         XCTAssertTrue(appState.chatListSessions.map(\.id).contains("plain"))
     }
 
+    /// A content search hit in a Private guest's chat stays out of the owner's results.
+    @MainActor
+    func testContentSearchLeavesOutPrivateGuestChats() throws {
+        let suite = "GuestAccessTests.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        addTeardownBlock { defaults.removePersistentDomain(forName: suite) }
+        KeychainHelper.useBackendForTesting(InMemoryKeychainBackend())
+        addTeardownBlock { KeychainHelper.useBackendForTesting(KeychainHelper.SystemKeychainBackend()) }
+        let appState = AppState(defaults: defaults, loadSavedConnection: false, dashboardRegistry: SavedDashboardRegistry())
+        let id = try XCTUnwrap(appState.resolveDashboardID(forURL: "https://conduit.example.test", registerIfMissing: true))
+        appState.savedDashboardRegistry.activeDashboardID = id
+        appState.guestPrivateSessions[id] = ["mei_private"]
+        func hit(_ id: String, lineage: String? = nil) -> SessionContentSearchHit {
+            SessionContentSearchHit(sessionID: id, lineageRootID: lineage, title: "", snippet: SessionSearchSnippet(runs: []),
+                                    lastActive: nil, isArchived: false)
+        }
+        let kept = appState.withoutGuestPrivateHits([hit("mei_tip", lineage: "mei_private"), hit("plain")])
+        XCTAssertEqual(kept.map(\.sessionID), ["plain"])
+    }
+
     /// Try again on a device removal that was still stopping removes the device again, not the guest.
     @MainActor
     func testTryAgainRepeatsTheDeviceRemoval() async throws {
