@@ -236,6 +236,31 @@ extension GuestAccessTests {
         XCTAssertNil(model.stillStopping["g_mei"])
     }
 
+    /// Two quick changes: a failed one doesn't undo the other that Hermes took.
+    @MainActor
+    func testAFailedChangeKeepsAnotherThatLanded() async throws {
+        let client = GuestsClient { path, method, body, _ in
+            if method == "GET" { return ["guests": [Self.guestRow], "private_sessions": []] }
+            if body?["name"] != nil {
+                try await Task.sleep(nanoseconds: 100_000_000)
+                throw GuestsRouteStub.refusal("unavailable", status: 503)
+            }
+            var row = Self.guestRow
+            row["commands"] = true
+            return ["guest": row]
+        }
+        let model = OwnerGuestsModel(client: client)
+        await model.load()
+        let naming = Task { await model.setName("g_mei", "Mia") }
+        try await Task.sleep(nanoseconds: 10_000_000)
+        let switching = Task { await model.setCommands("g_mei", true) }
+        await naming.value
+        await switching.value
+        XCTAssertEqual(model.guest("g_mei")?.commands, true)
+        XCTAssertEqual(model.guest("g_mei")?.name, "Mei")
+        XCTAssertNotNil(model.errors["g_mei"])
+    }
+
     /// With All profiles on, other profiles' rows leave out Private guests' chats too.
     @MainActor
     func testAllProfilesLeavesOutPrivateGuestChats() throws {

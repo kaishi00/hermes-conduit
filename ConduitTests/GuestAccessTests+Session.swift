@@ -219,6 +219,23 @@ extension GuestAccessTests {
         }
     }
 
+    /// A join left (its saved record removed) while the welcome is on its way isn't saved back.
+    @MainActor
+    func testAJoinLeftBeforeItsWelcomeStaysGone() async throws {
+        let (store, mailbox, clock) = try joinFixture()
+        let invite = try Self.invite()
+        mailbox.respond = { join in
+            store.remove(ownerInbox: invite.inbox)
+            return Self.welcome(join)
+        }
+        do {
+            _ = try await GuestJoin.join(invite, deviceName: "iPhone", store: store, mailbox: mailbox, now: { clock.now })
+            XCTFail("joined")
+        } catch {}
+        XCTAssertTrue(store.all.isEmpty)
+        XCTAssertTrue(GuestAccessStore().all.isEmpty)
+    }
+
     @MainActor
     func testAnUnavailableRefusalKeepsTheSavedJoin() async throws {
         let (store, mailbox, clock) = try joinFixture()

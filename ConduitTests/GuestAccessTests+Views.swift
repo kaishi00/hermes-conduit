@@ -373,6 +373,28 @@ extension GuestAccessTests {
         XCTAssertGreaterThan(redraws, 0)
     }
 
+    /// An accept that lands after the send stopped waiting still names the new chat, so the
+    /// conversation stays one chat.
+    @MainActor
+    func testALateAcceptNamesTheNewChat() async throws {
+        let (session, mailbox, _, clock) = try sessionFixture(requestWait: 0.05)
+        session.start()
+        defer { session.stop() }
+        let model = GuestChatModel(session: session, bot: GuestBot(id: "furina", name: "Furina"), chat: nil, now: { clock.now })
+        let sent = await model.send("Hi")
+        XCTAssertTrue(sent)
+        XCTAssertNil(model.chat)
+        let send = try XCTUnwrap(mailbox.sent.last { $0.opened.kind == "guest.send" }?.opened)
+        try mailbox.deliver(kind: "guest.reply", body: .obj(["req": send.body["req"] ?? .null, "ok": .bool(true),
+                                                             "data": .obj(["turn": send.body["turn"] ?? .null, "chat": .string("c_9")])]),
+                            link: "dev_owner")
+        let turn = try XCTUnwrap(send.body["turn"]?.string)
+        try await waitUntil { session.chatOfTurn[turn] == "c_9" }
+        await model.tick()
+        XCTAssertEqual(model.chat, "c_9")
+        XCTAssertEqual(model.turns.map(\.text), ["Hi"])
+    }
+
     /// A message shows as soon as it's sent, before the owner's accept.
     @MainActor
     func testAMessageShowsBeforeTheAccept() async throws {
