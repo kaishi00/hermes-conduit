@@ -197,6 +197,7 @@ extension ChatOnScreenTests {
         XCTAssertEqual(items.map(\.waitID), ["asked-P11"])
         XCTAssertTrue(items.first?.asked?.canAnswerInOwnWords == true)
         XCTAssertFalse(items.first?.asked?.canAnswer == true)
+        XCTAssertTrue(items.first?.asked?.answersInWords == true, "no Approve or Decline, and never told as a yes or no")
     }
 
     /// Issue 2683: the list's gateway reaches every row, an empty one none.

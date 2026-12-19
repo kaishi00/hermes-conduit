@@ -408,7 +408,10 @@ struct BotWorkCoordination: Equatable {
             self.recommended = choices.contains(recommended) ? recommended : ""
             goingAhead = row["going_ahead"] as? Bool ?? false
             chat = row["chat"] as? String ?? ""
-            answersInWords = kind == .proposal && choices.isEmpty && actions.contains("answer")
+            // A free answer, or one that takes only words (nothing to approve or
+            // decline), is never a yes or no.
+            answersInWords = kind == .proposal && choices.isEmpty && (actions.contains("answer")
+                || (actions.contains("words") && !actions.contains("approve") && !actions.contains("decline")))
             canAnswer = kind == .proposal && status == "open" && (choices.isEmpty
                 ? actions.contains("approve") && actions.contains("decline")
                 : actions.contains("answer"))
