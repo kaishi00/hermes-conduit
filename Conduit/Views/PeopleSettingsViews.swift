@@ -188,6 +188,11 @@ struct PeopleSettingsPage: View {
             if appState.canMarkOwnPeers {
                 OwnPeersSection()
             }
+            // People this Hermes shares bots with, on a plugin that keeps guests (notifier#1771).
+            if appState.canShareWithGuests {
+                OwnerGuestsSection(client: appState.guestsClient)
+                    .id(key)
+            }
             // Bots other people share with this device as their guest.
             if guestApp.hasAccess {
                 GuestSharedWithYouSection(app: guestApp) { showsSharedWithYou = true }

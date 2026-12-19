@@ -1,0 +1,162 @@
+//
+//  OwnerGuestsModel.swift
+//  Conduit
+//
+//  The owner's guests (Settings > Multiplayer > Guests): the list, and each
+//  change as one PATCH that shows at once and is put back, with the
+//  error's words, when it fails.
+//
+
+import Foundation
+
+@MainActor
+final class OwnerGuestsModel: ObservableObject {
+    /// Daily limit choices: nil is Off.
+    static let dailyLimits: [Int?] = [nil, 10, 25, 50, 100]
+
+    @Published private(set) var guests: [OwnerGuest] = []
+    @Published private(set) var privateSessions: Set<String> = []
+    @Published private(set) var loaded = false
+    @Published private(set) var loadError: String?
+    /// The last change's failure, under the guest it was for.
+    @Published private(set) var errors: [String: String] = [:]
+    /// A Revoke or Remove device the guest's running reply held up: Try again.
+    @Published private(set) var stillStopping: [String: String] = [:]
+    @Published private(set) var working: Set<String> = []
+
+    let client: GuestsClient
+
+    init(client: GuestsClient) {
+        self.client = client
+    }
+
+    func guest(_ id: String) -> OwnerGuest? { guests.first { $0.id == id } }
+
+    func load() async {
+        do {
+            let list = try await client.list()
+            guests = list.guests.filter { !$0.revoked }
+            privateSessions = list.privateSessions
+            loadError = nil
+        } catch {
+            loadError = GuestsError.message(for: error)
+        }
+        loaded = true
+    }
+
+    // MARK: - Changes
+
+    func setCommands(_ id: String, _ on: Bool) async {
+        await change(id, { $0.commands = on }) { try await self.client.update(id, commands: on) }
+    }
+
+    func setName(_ id: String, _ name: String) async {
+        let trimmed = String(name.trimmingCharacters(in: .whitespacesAndNewlines).prefix(64))
+        guard !trimmed.isEmpty, guest(id)?.name != trimmed else { return }
+        await change(id, { $0.name = trimmed }) { try await self.client.update(id, name: trimmed) }
+    }
+
+    func setMode(_ id: String, _ mode: GuestMode) async {
+        await change(id, { $0.mode = mode }) { try await self.client.update(id, mode: mode) }
+    }
+
+    func setBots(_ id: String, _ bots: [String]) async {
+        guard !bots.isEmpty else { return }
+        await change(id, { $0.bots = bots }) { try await self.client.update(id, bots: bots) }
+    }
+
+    func setDailyLimit(_ id: String, _ limit: Int?) async {
+        await change(id, { $0.capPerDay = limit }) { try await self.client.update(id, capPerDay: .some(limit)) }
+    }
+
+    func clearAllowed(_ id: String, _ allowed: OwnerGuest.Allowed) async {
+        await change(id, { $0.allowed.removeAll { $0 == allowed } }) {
+            try await self.client.clearAllowed(id, bot: allowed.bot, pattern: allowed.pattern)
+        }
+    }
+
+    /// False while the guest's reply is still stopping (Try again) or when it failed.
+    @discardableResult
+    func revoke(_ id: String, deletePrivateChats: Bool) async -> Bool {
+        let name = guest(id)?.name
+        working.insert(id)
+        defer { working.remove(id) }
+        do {
+            try await client.revoke(id, deletePrivateChats: deletePrivateChats)
+            guests.removeAll { $0.id == id }
+            stillStopping[id] = nil
+            errors[id] = nil
+            return true
+        } catch {
+            take(error, for: id, guestName: name)
+            return false
+        }
+    }
+
+    @discardableResult
+    func removeDevice(_ id: String, device: String) async -> Bool {
+        let name = guest(id)?.name
+        working.insert(id)
+        defer { working.remove(id) }
+        do {
+            try await client.removeDevice(guest: id, device: device)
+            if let index = guests.firstIndex(where: { $0.id == id }) { guests[index].devices.removeAll { $0.id == device } }
+            stillStopping[id] = nil
+            errors[id] = nil
+            return true
+        } catch {
+            take(error, for: id, guestName: name)
+            return false
+        }
+    }
+
+    // MARK: - Copy
+
+    static func commandsCaption(_ name: String) -> String {
+        String(format: AppLocalization.string(
+            "Lets %1$@'s turns use the terminal, run code, schedule jobs and control the desktop, and reach the Hermes folder. Off keeps those out; the bot tells %2$@ why.",
+            table: .rooms), name, name)
+    }
+
+    static func usageLine(_ guest: OwnerGuest) -> String {
+        String(format: AppLocalization.string("%lld turns this month", table: .rooms), guest.turnsThisMonth)
+    }
+
+    static func modeName(_ mode: GuestMode) -> String {
+        switch mode {
+        case .shared: AppLocalization.string("Shared", table: .rooms)
+        case .privateChats: AppLocalization.string("Private", table: .rooms)
+        }
+    }
+
+    static func dailyLimitName(_ limit: Int?) -> String {
+        guard let limit else { return AppLocalization.string("Off", table: .rooms) }
+        return String(format: AppLocalization.string("%lld turns", table: .rooms), limit)
+    }
+
+    // MARK: - Helpers
+
+    /// Shows `apply` at once, then PATCHes; a failure puts the guest back and says why.
+    private func change(_ id: String, _ apply: (inout OwnerGuest) -> Void, _ send: @escaping () async throws -> OwnerGuest) async {
+        guard let index = guests.firstIndex(where: { $0.id == id }) else { return }
+        let before = guests[index]
+        apply(&guests[index])
+        errors[id] = nil
+        do {
+            let after = try await send()
+            if let index = guests.firstIndex(where: { $0.id == id }) { guests[index] = after }
+        } catch {
+            if let index = guests.firstIndex(where: { $0.id == id }) { guests[index] = before }
+            errors[id] = GuestsError.message(for: error, guest: before.name)
+        }
+    }
+
+    private func take(_ error: Error, for id: String, guestName: String?) {
+        if GuestsError.from(error)?.code == "run_still_going" {
+            stillStopping[id] = GuestsError.message(for: error, guest: guestName)
+            errors[id] = nil
+        } else {
+            errors[id] = GuestsError.message(for: error, guest: guestName)
+        }
+    }
+}

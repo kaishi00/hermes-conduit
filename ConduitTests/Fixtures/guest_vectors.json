@@ -206,7 +206,7 @@
    "nonce": "ibFzAC4pSTHUZr2f",
    "at": 1797600000,
    "link": "dev_mei_iphone",
-   "id": "r.req_00000001",
+   "id": "w.req_00000001",
    "kind": "guest.welcome",
    "from": "owner",
    "to": "guest",
@@ -227,7 +227,7 @@
      }
     ]
    },
-   "data": "{\"v\":1,\"link\":\"dev_mei_iphone\",\"from\":\"_Lx0XCxSKZCJFIu2WQvY2DTUtY4VCEGxgZNVrvljcXY\",\"to\":\"j7NnzfllScIIBFyLeTVZP1f809IgHm2E4lAJHLHiZVA\",\"id\":\"r.req_00000001\",\"kind\":\"guest.welcome\",\"at\":1797600000,\"epk\":\"aSe9icb-0RvYuEvPjSkz9o-Fu2O12b2PihnexZGrqlA\",\"nonce\":\"ibFzAC4pSTHUZr2f\",\"ct\":\"H5vOzJSMwCblahZq8_dmJ0qOCY4jdPiqv4PlleqLZfRgU1e3qj0JW27ZXLS7pEnXPu60KWsGY4Eins8o9p8njZWPeZmrLHd-tkokEXgbJbx_urloTwZHHhxATO_RnDVbQ9Tm0AObpfy5MrtJLkCVZOms14l-dnFap4y6dthpVKXGeHjxl-54YnldLuZyf9VDwYlLm2rgPd_C8VNYHqYzOQj28Ejigs5atY4IpjmJ9MAKBg\",\"sig\":\"PyHxkh-x1iEW0goMv4n9A1BTss_jveVLavPdOLRpuMSGqi1STeFvGs-3zmeTDZ4PZpjpO5_NU6xdLd8uZnY8DA\"}"
+   "data": "{\"v\":1,\"link\":\"dev_mei_iphone\",\"from\":\"_Lx0XCxSKZCJFIu2WQvY2DTUtY4VCEGxgZNVrvljcXY\",\"to\":\"j7NnzfllScIIBFyLeTVZP1f809IgHm2E4lAJHLHiZVA\",\"id\":\"w.req_00000001\",\"kind\":\"guest.welcome\",\"at\":1797600000,\"epk\":\"aSe9icb-0RvYuEvPjSkz9o-Fu2O12b2PihnexZGrqlA\",\"nonce\":\"ibFzAC4pSTHUZr2f\",\"ct\":\"H5vOzJSMwCblahZq8_dmJ0qOCY4jdPiqv4PlleqLZfRgU1e3qj0JW27ZXLS7pEnXPu60KWsGY4Eins8o9p8njZWPeZmrLHd-tkokEXgbJbx_urloTwZHHhxATO_RnDVbQ9Tm0AObpfy5MrtJLkCVZOms14l-dnFap4y6dthpVKXGeHjxl-54YnldLuZyf9VDwYlLm2rgPd_C8VNYHqYzOQj2d-Hg_ceTTAk7ZmO7RmXXQQ\",\"sig\":\"s7HA0s5qNFe5JsiQjVLdfWLo-PMSDw7wmPvqO8H_aTQKQMSoQEv7_HbQTJYo5vGvsr0qBrbZ2A-h_x_i8pHdBg\"}"
   },
   {
    "ephemeral_private": "GE7elFq47vEkfTMtEQ5g41nABE8MvzUroMFXQ2g63vQ",
@@ -383,13 +383,13 @@
    "nonce": "PAK947m4k5cb4ACv",
    "at": 1797600000,
    "link": "dev_mei_iphone",
-   "id": "revoked",
+   "id": "v.revoked",
    "kind": "guest.revoked",
    "from": "owner",
    "to": "guest",
    "sender_sign": "yItAi2Zit1hFwD-e1yVUHIUGmXJot1q-NolaSo-pYqU",
    "body": {},
-   "data": "{\"v\":1,\"link\":\"dev_mei_iphone\",\"from\":\"_Lx0XCxSKZCJFIu2WQvY2DTUtY4VCEGxgZNVrvljcXY\",\"to\":\"j7NnzfllScIIBFyLeTVZP1f809IgHm2E4lAJHLHiZVA\",\"id\":\"revoked\",\"kind\":\"guest.revoked\",\"at\":1797600000,\"epk\":\"5XLOvhYh9cBbGEqAyrR6T2Ggr_TRSIraRXeMBZ8xuTA\",\"nonce\":\"PAK947m4k5cb4ACv\",\"ct\":\"jVOUhEGykEKTwkUMzXdfudDH\",\"sig\":\"P6ju19HK9HMxZX6Kh0Eg900Q7OlEc-eB8EvKRdEYOUAKAMbsnW4Jt7g9P5dUnWk2-uahEUTHH2R-iOTIcCLDDw\"}"
+   "data": "{\"v\":1,\"link\":\"dev_mei_iphone\",\"from\":\"_Lx0XCxSKZCJFIu2WQvY2DTUtY4VCEGxgZNVrvljcXY\",\"to\":\"j7NnzfllScIIBFyLeTVZP1f809IgHm2E4lAJHLHiZVA\",\"id\":\"v.revoked\",\"kind\":\"guest.revoked\",\"at\":1797600000,\"epk\":\"5XLOvhYh9cBbGEqAyrR6T2Ggr_TRSIraRXeMBZ8xuTA\",\"nonce\":\"PAK947m4k5cb4ACv\",\"ct\":\"jVPmfT5YCvTTRPSTUmd7Ggmq\",\"sig\":\"mTkiDLbJoc2bgd_2rqnYgHCXxFAdNtwvoWVsL_lwxaDh6itG1r4fvARWQbPAIlJED7CQhFn4ephy7KxzRzj_Dg\"}"
   }
  ],
  "open_only": [
@@ -422,6 +422,13 @@
    "as": "owner",
    "sender_sign": "gIk-3Giyvf8_8VYH-7woQ3goptd54m1jMWp7T1wA0GU",
    "data": "{\"v\":1,\"link\":\"dev_mei_iphone\",\"from\":\"j7NnzfllScIIBFyLeTVZP1f809IgHm2E4lAJHLHiZVA\",\"to\":\"_Lx0XCxSKZCJFIu2WQvY2DTUtY4VCEGxgZNVrvljcXY\",\"id\":\"r.req_0000000f\",\"kind\":\"guest.bots\",\"at\":1797600000,\"nonce\":\"icqMojR7nU5hF-bc\",\"ct\":\"SppdgFz-hcxZk2BjDpsgu4MMSHvBlYf7xy80bDcqnXwd0BBFBno\",\"sig\":\"AqYgwNmG6n_tYzwPnxd7UtwaY233U2VujsBja6ccTYrc1Lci5FKx7KgzRm57sPBsDePoxTsdDXji2DO93fYyCQ\"}"
+  },
+  {
+   "code": "stale",
+   "as": "owner",
+   "sender_sign": "gIk-3Giyvf8_8VYH-7woQ3goptd54m1jMWp7T1wA0GU",
+   "data": "{\"v\":1,\"link\":\"dev_mei_iphone\",\"from\":\"j7NnzfllScIIBFyLeTVZP1f809IgHm2E4lAJHLHiZVA\",\"to\":\"_Lx0XCxSKZCJFIu2WQvY2DTUtY4VCEGxgZNVrvljcXY\",\"id\":\"r.req_0000000f\",\"kind\":\"guest.bots\",\"at\":1797600000,\"epk\":\"zx6alh2SFapG_0d6vCZQAlTKcjfumIv5wZFZpOCqABU\",\"nonce\":\"icqMojR7nU5hF-bc\",\"ct\":\"SppdgFz-hcxZk2BjDpsgu4MMSHvBlYf7xy80bDcqnXwd0BBFBno\",\"sig\":\"AqYgwNmG6n_tYzwPnxd7UtwaY233U2VujsBja6ccTYrc1Lci5FKx7KgzRm57sPBsDePoxTsdDXji2DO93fYyCQ\"}",
+   "now": 1798208401
   }
  ],
  "mailbox_auth": [

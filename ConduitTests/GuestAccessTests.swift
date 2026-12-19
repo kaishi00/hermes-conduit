@@ -97,12 +97,13 @@ final class GuestAccessTests: XCTestCase {
             let code = try XCTUnwrap(vector["code"]?.string)
             let keys = try Self.keys(XCTUnwrap(vector["as"]?.string))
             let senderSign = try (vector["sender_sign"]?.string).map { try Self.data($0) }
-            XCTAssertThrowsError(try RoomEnvelope.open(Data(XCTUnwrap(vector["data"]?.string).utf8), as: keys, senderSign: senderSign)) {
+            XCTAssertThrowsError(try RoomEnvelope.open(Data(XCTUnwrap(vector["data"]?.string).utf8), as: keys, senderSign: senderSign,
+                                                       now: vector["now"]?.int)) {
                 XCTAssertEqual(($0 as? EnvelopeError)?.code, code)
             }
             codes.insert(code)
         }
-        XCTAssertEqual(codes, ["bad_signature", "bad_seal", "not_for_me", "wrong_sender", "malformed"])
+        XCTAssertEqual(codes, ["bad_signature", "bad_seal", "not_for_me", "wrong_sender", "malformed", "stale"])
     }
 
     func testTooLargeIsRefusedBeforeSealing() throws {

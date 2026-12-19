@@ -1,0 +1,245 @@
+import Foundation
+
+/// A guest's mode: Shared sees and adds to the owner's chats with a bot;
+/// Private starts their own (notifier guest_records).
+enum GuestMode: String, Codable, Equatable, Sendable, CaseIterable {
+    case shared, privateChats = "private"
+}
+
+/// An invite the owner just made: its URL (the QR code's payload) and when it runs out.
+struct GuestInviteMade: Equatable, Sendable {
+    let url: String
+    let id: String
+    let name: String
+    let expiresAt: Date
+}
+
+/// One of the owner's guests (guest_handlers.guest_row).
+struct OwnerGuest: Equatable, Identifiable, Sendable {
+    struct Device: Equatable, Identifiable, Sendable {
+        let id: String
+        let name: String
+        let lastSeen: Date?
+    }
+
+    struct Allowed: Equatable, Hashable, Sendable {
+        let bot: String
+        let pattern: String
+    }
+
+    let id: String
+    var name: String
+    var mode: GuestMode
+    var bots: [String]
+    var capPerDay: Int?
+    var commands: Bool
+    var devices: [Device]
+    var turnsToday: Int
+    var turnsThisMonth: Int
+    var allowed: [Allowed]
+    var revoked: Bool
+
+    var lastSeen: Date? { devices.compactMap(\.lastSeen).max() }
+}
+
+struct GuestsList: Equatable, Sendable {
+    let guests: [OwnerGuest]
+    /// Private guest chats: left out of the owner's chat lists.
+    let privateSessions: Set<String>
+}
+
+/// A guests route's refusal, by the plugin's code (dashboard/api/guests.py).
+struct GuestsError: Error, Equatable {
+    let code: String
+
+    /// The code from a refusal the dashboard bridge passed on, or nil for any other failure.
+    static func from(_ error: Error) -> GuestsError? {
+        if let error = error as? GuestsError { return error }
+        guard case DashboardTicketBridgeError.http(_, let detail) = error, let data = detail.data(using: .utf8),
+              let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let code = object["code"] as? String else { return nil }
+        return GuestsError(code: code)
+    }
+
+    /// The owner's words for a failed guests request.
+    static func message(for error: Error, guest: String? = nil) -> String {
+        guard let refusal = from(error) else { return UserFacingError.message(for: error) }
+        switch refusal.code {
+        case "too_many_invites":
+            return AppLocalization.string("You've made too many invites. Wait for one to be used or to expire.", table: .rooms)
+        case "too_many_guests":
+            return AppLocalization.string("You have as many guests as one Hermes can keep. Revoke one to add another.", table: .rooms)
+        case "mailbox_unavailable", "timed_out":
+            return AppLocalization.string("Couldn't reach the mailbox. Try again.", table: .rooms)
+        case "run_still_going":
+            return String(format: AppLocalization.string("%@'s reply is still stopping. Try again in a moment.", table: .rooms),
+                          guest ?? AppLocalization.string("Your guest", table: .rooms))
+        case "revoked":
+            return AppLocalization.string("This guest is being revoked.", table: .rooms)
+        case "unknown_guest":
+            return AppLocalization.string("This guest isn't here anymore.", table: .rooms)
+        case "unknown_device":
+            return AppLocalization.string("This device isn't this guest's anymore.", table: .rooms)
+        case "unknown_bot":
+            return AppLocalization.string("One of those bots isn't on this Hermes anymore.", table: .rooms)
+        default:
+            return AppLocalization.string("Hermes couldn't change this guest. Try again.", table: .rooms)
+        }
+    }
+}
+
+/// The owner's guests, over the plugin's `/guests` routes (notifier#1751),
+/// shaped like RoomLinksClient.
+struct GuestsClient {
+    static let capability = "guests"
+    static let path = "/api/plugins/conduit_push/guests"
+    /// Past the plugin's own 50 s for an invite, a revoke or a device removal (they wait on the mailbox).
+    static let mailboxTimeoutMilliseconds = 55_000
+
+    typealias Request = RoomLinksClient.Request
+
+    var dashboardID: UUID?
+    let request: Request
+
+    init(dashboardID: UUID? = nil, request: @escaping Request) {
+        self.dashboardID = dashboardID
+        self.request = request
+    }
+
+    /// A new guest's invite, or with `guestID` another device's for that guest. `owner` is who the guest sees it's from.
+    func invite(name: String, mode: GuestMode, bots: [String], guestID: String? = nil, owner: String?) async throws -> GuestInviteMade {
+        var body: [String: Any] = ["name": name, "mode": mode.rawValue, "bots": bots]
+        if let guestID { body["guest_id"] = guestID }
+        if let owner, !owner.isEmpty { body["owner"] = owner }
+        let response = try await call("\(Self.path)/invites", "POST", body, Self.mailboxTimeoutMilliseconds)
+        guard let url = response["url"] as? String, url.hasPrefix(GuestInvite.prefix),
+              let invite = response["invite"] as? [String: Any], let id = invite["id"] as? String,
+              let expires = invite["expires_at"] as? NSNumber else { throw HermesError.invalidResponse }
+        return GuestInviteMade(url: url, id: id, name: invite["name"] as? String ?? name,
+                               expiresAt: Date(timeIntervalSince1970: expires.doubleValue))
+    }
+
+    func list() async throws -> GuestsList {
+        let response = try await call(Self.path, "GET", nil, nil)
+        guard let rows = response["guests"] as? [[String: Any]] else { throw HermesError.invalidResponse }
+        return GuestsList(guests: rows.compactMap(Self.guest),
+                          privateSessions: Set(response["private_sessions"] as? [String] ?? []))
+    }
+
+    /// `{chat id: guest's name}` for the Shared chats among `ids` a guest started.
+    func chatAuthors(ids: [String]) async throws -> [String: String] {
+        let wanted = Array(Set(ids)).sorted().prefix(200)
+        guard !wanted.isEmpty, let joined = DashboardPath.encodedQueryComponent(wanted.joined(separator: ",")) else { return [:] }
+        let response = try await call("\(Self.path)/chat-authors?ids=\(joined)", "GET", nil, nil)
+        var names: [String: String] = [:]
+        for (chat, value) in response {
+            if let row = value as? [String: Any], let name = row["name"] as? String { names[chat] = name }
+        }
+        return names
+    }
+
+    /// One PATCH: only the fields given change. `capPerDay` `.some(nil)` turns the daily limit off.
+    func update(_ id: String, name: String? = nil, mode: GuestMode? = nil, bots: [String]? = nil,
+                capPerDay: Int?? = nil, commands: Bool? = nil) async throws -> OwnerGuest {
+        var body: [String: Any] = [:]
+        if let name { body["name"] = name }
+        if let mode { body["mode"] = mode.rawValue }
+        if let bots { body["bots"] = bots }
+        if let capPerDay { body["cap_per_day"] = capPerDay.map { $0 as Any } ?? NSNull() }
+        if let commands { body["commands"] = commands }
+        let response = try await call("\(Self.path)/\(try Self.segment(id))", "PATCH", body, nil)
+        guard let row = response["guest"] as? [String: Any], let guest = Self.guest(row) else { throw HermesError.invalidResponse }
+        return guest
+    }
+
+    func clearAllowed(_ id: String, bot: String, pattern: String) async throws -> OwnerGuest {
+        guard let bot = DashboardPath.encodedQueryComponent(bot), let pattern = DashboardPath.encodedQueryComponent(pattern) else {
+            throw HermesError.invalidResponse
+        }
+        let response = try await call("\(Self.path)/\(try Self.segment(id))/allowed?bot=\(bot)&pattern=\(pattern)", "DELETE", nil, nil)
+        guard let row = response["guest"] as? [String: Any], let guest = Self.guest(row) else { throw HermesError.invalidResponse }
+        return guest
+    }
+
+    func revoke(_ id: String, deletePrivateChats: Bool) async throws {
+        let response = try await call("\(Self.path)/\(try Self.segment(id))?delete_chats=\(deletePrivateChats ? 1 : 0)", "DELETE", nil,
+                                      Self.mailboxTimeoutMilliseconds)
+        guard response["ok"] as? Bool == true else { throw HermesError.invalidResponse }
+    }
+
+    func removeDevice(guest: String, device: String) async throws {
+        let response = try await call("\(Self.path)/\(try Self.segment(guest))/devices/\(try Self.segment(device))", "DELETE", nil,
+                                      Self.mailboxTimeoutMilliseconds)
+        guard response["ok"] as? Bool == true else { throw HermesError.invalidResponse }
+    }
+
+    static func isPrivate(_ session: SessionSummary, in hidden: Set<String>) -> Bool {
+        hidden.contains(session.id) || session.storedSessionId.map(hidden.contains) == true
+            || session.alternateIds.contains(where: hidden.contains)
+    }
+
+    // MARK: - Helpers
+
+    private func call(_ path: String, _ method: String, _ body: [String: Any]?, _ timeout: Int?) async throws -> [String: Any] {
+        do {
+            return try await request(path, method, body, timeout)
+        } catch {
+            throw GuestsError.from(error) ?? error
+        }
+    }
+
+    /// Guest and device ids are base64url-ish: anything else never goes in a path.
+    private static func segment(_ id: String) throws -> String {
+        guard RoomEnvelope.matches(id, "^[A-Za-z0-9_-]{1,64}$") else { throw HermesError.invalidResponse }
+        return id
+    }
+
+    static func guest(_ row: [String: Any]) -> OwnerGuest? {
+        guard let id = row["id"] as? String, let name = row["name"] as? String,
+              let mode = (row["mode"] as? String).flatMap(GuestMode.init(rawValue:)) else { return nil }
+        let devices = (row["devices"] as? [[String: Any]] ?? []).compactMap { device -> OwnerGuest.Device? in
+            guard let id = device["id"] as? String else { return nil }
+            let seen = (device["last_seen"] as? NSNumber).map { Date(timeIntervalSince1970: $0.doubleValue) }
+            return OwnerGuest.Device(id: id, name: device["name"] as? String ?? "", lastSeen: seen)
+        }
+        let usage = row["usage"] as? [String: Any]
+        let today = (usage?["today"] as? [String: Any])?["turns"] as? Int ?? 0
+        let month = (usage?["month"] as? [String: Any])?["turns"] as? Int ?? 0
+        let allowed = (row["allowed"] as? [[String: Any]] ?? []).compactMap { entry -> OwnerGuest.Allowed? in
+            guard let bot = entry["bot"] as? String, let pattern = entry["pattern"] as? String else { return nil }
+            return OwnerGuest.Allowed(bot: bot, pattern: pattern)
+        }
+        return OwnerGuest(id: id, name: name, mode: mode, bots: row["bots"] as? [String] ?? [], capPerDay: row["cap_per_day"] as? Int,
+                          commands: row["commands"] as? Bool ?? false, devices: devices, turnsToday: today, turnsThisMonth: month,
+                          allowed: allowed, revoked: row["revoked"] as? Bool ?? false)
+    }
+}
+
+extension AppState {
+    /// Whether the host's plugin keeps guests (notifier#1771): Share with a guest and Multiplayer > Guests.
+    var canShareWithGuests: Bool {
+        notifierPlugin.reports(GuestsClient.capability)
+    }
+
+    /// A Private guest's chat: theirs, so the owner's Chats list leaves it out (design: Private guests).
+    func isGuestPrivateRow(_ session: SessionSummary) -> Bool {
+        guard let dashboard = activeDashboardID, let hidden = guestPrivateSessions[dashboard], !hidden.isEmpty else { return false }
+        return GuestsClient.isPrivate(session, in: hidden)
+    }
+
+    /// Reads which chats are Private guests' on the dashboard on screen. A failed read keeps what was known.
+    func refreshGuestPrivateSessions() async {
+        guard canShareWithGuests, let dashboard = activeDashboardID,
+              let list = try? await guestsClient.list(), activeDashboardID == dashboard else { return }
+        guestPrivateSessions[dashboard] = list.privateSessions
+    }
+
+    /// Requests stay with the dashboard they were made for.
+    var guestsClient: GuestsClient {
+        let dashboard = activeDashboardID
+        return GuestsClient(dashboardID: dashboard) { [weak self] path, method, body, timeout in
+            guard let self, self.activeDashboardID == dashboard else { throw DashboardTicketBridgeError.notReady }
+            return try await self.roomRouteJSON(path: path, method: method, body: body, timeoutMilliseconds: timeout)
+        }
+    }
+}

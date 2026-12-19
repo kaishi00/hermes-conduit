@@ -328,6 +328,7 @@ extension AppState {
                 && !BotChatHygiene.isCanonicalBotChatRow($0, roster: botRoster)
                 && !BotChatHygiene.isBotOwnedRow($0, botOwnedSessionIDs: botOwned)
                 && !isWorkstreamRow($0)
+                && !isGuestPrivateRow($0)
         }
         if cacheable { activeProfileSessionsCache = (key, rows) }
         return rows

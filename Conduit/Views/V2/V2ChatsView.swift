@@ -1980,6 +1980,11 @@ struct V2ChatsView: View {
             revealActiveNestAncestors()
             revealActiveSection()
         }
+        // Private guests' chats are theirs: read which they are, so the list leaves them out.
+        .task(id: "guests|\(appState.activeDashboardID?.uuidString ?? "")|\(appState.isConnected)|\(scenePhase == .active)") {
+            guard appState.isConnected, scenePhase == .active else { return }
+            await appState.refreshGuestPrivateSessions()
+        }
         // Again on coming back to the app, so a later day counts in a long session.
         .task(id: "\(appState.activeDashboardID?.uuidString ?? "")|\(appState.isConnected)|\(scenePhase == .active)") {
             guard appState.isConnected, scenePhase == .active else { return }

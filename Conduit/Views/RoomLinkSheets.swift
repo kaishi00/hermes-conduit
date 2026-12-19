@@ -47,7 +47,7 @@ enum RoomLinkQRCode {
     }
 }
 
-private struct RoomLinkQRCodeView: View {
+struct RoomLinkQRCodeView: View {
     let text: String
     @State private var image: UIImage?
 
