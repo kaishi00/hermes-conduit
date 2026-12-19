@@ -36,6 +36,8 @@ final class GuestChatModel: ObservableObject {
         let sentAt: Date
         /// A retry of it was sent: no second Retry.
         var retried = false
+        /// The page above already shows its message, so only the reply is drawn.
+        var wordsOnPage = false
     }
 
     struct RetryAsk: Identifiable, Equatable {
@@ -78,22 +80,29 @@ final class GuestChatModel: ObservableObject {
     /// This device's turns in this chat, oldest first, from the session, so a chat opened again, or
     /// after a relaunch, still shows a reply that's running. A finished one the page now holds is
     /// drawn from the page (once per copy of its words), and one sent before the page's newest message is left to it;
-    /// a failed or lost one stays, with its notice and Retry.
+    /// a running, failed or lost one stays, with its notice and Retry, and its message isn't drawn twice.
     var turns: [Turn] {
         let retried = Set(session.sentTurns.values.compactMap(\.retryOf))
         var onPage: [String: Int] = [:]
         for message in messages where message.role == "user" { onPage[message.text, default: 0] += 1 }
         let newestOnPage = messages.map(\.at).max() ?? .distantPast
+        func take(_ text: String) -> Bool {
+            guard let left = onPage[text], left > 0 else { return false }
+            onPage[text] = left - 1
+            return true
+        }
         return session.sentTurns(inChat: chat, bot: bot.id).compactMap { sent in
-            // Only a reply that finished is left to the page: a failed or lost one keeps its notice and Retry.
-            let finished = if case .done = session.transcripts[sent.turn]?.state { true } else { false }
-            // Sent before the page's newest message: the page is its record (in a long chat, past the page's window).
-            if finished, sent.sentAt < newestOnPage { return nil }
-            if finished, let left = onPage[sent.text], left > 0 {
-                onPage[sent.text] = left - 1
-                return nil
+            let turn = Turn(id: sent.turn, text: sent.text, sentAt: sent.sentAt, retried: retried.contains(sent.turn))
+            // Only a reply that finished is left to the page: a running, failed or lost one keeps its reply,
+            // notice and Retry, and draws its message only while the page doesn't hold it.
+            guard case .done = session.transcripts[sent.turn]?.state else {
+                var kept = turn
+                kept.wordsOnPage = take(sent.text)
+                return kept
             }
-            return Turn(id: sent.turn, text: sent.text, sentAt: sent.sentAt, retried: retried.contains(sent.turn))
+            // Sent before the page's newest message: the page is its record (in a long chat, past the page's window).
+            if sent.sentAt < newestOnPage { return nil }
+            return take(sent.text) ? nil : turn
         }
     }
 

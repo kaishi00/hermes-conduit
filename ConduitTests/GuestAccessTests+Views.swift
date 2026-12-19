@@ -355,6 +355,8 @@ extension GuestAccessTests {
         let model = GuestChatModel(session: session, bot: GuestBot(id: "furina", name: "Furina"), chat: "c_1", now: { clock.now })
         await model.load()
         XCTAssertEqual(model.turns.map(\.text), ["Long ago"])
+        // The page already shows the message: only the reply is drawn, so it doesn't show twice.
+        XCTAssertEqual(model.turns.map(\.wordsOnPage), [true])
     }
 
     /// A reply that stays quiet turns into "taking a moment" on the next tick, without any message.

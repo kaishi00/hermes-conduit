@@ -173,13 +173,16 @@ struct GuestTurnRow: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            VStack(alignment: .trailing, spacing: 4) {
-                Text(AppLocalization.string("You")).scaledFont(.caption).foregroundStyle(.secondary)
-                MarkdownText(source: turn.text)
-                    .padding(10)
-                    .background(Color.conduitAccent.opacity(0.18), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+            // The page above already shows the message: only the reply is drawn.
+            if !turn.wordsOnPage {
+                VStack(alignment: .trailing, spacing: 4) {
+                    Text(AppLocalization.string("You")).scaledFont(.caption).foregroundStyle(.secondary)
+                    MarkdownText(source: turn.text)
+                        .padding(10)
+                        .background(Color.conduitAccent.opacity(0.18), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                }
+                .frame(maxWidth: .infinity, alignment: .trailing)
             }
-            .frame(maxWidth: .infinity, alignment: .trailing)
             reply
             if let prompt = model.openPrompt(turn.id) {
                 promptCard(prompt)
