@@ -294,6 +294,67 @@ extension GuestAccessTests {
         XCTAssertNil(model.authorName(message(nil)))
     }
 
+    // MARK: - Final review fixes
+
+    /// A reply still running when the chat closed (or the app quit) shows again when it's opened:
+    /// the message, the reply, Stop.
+    @MainActor
+    func testAReopenedChatShowsTheTurnStillRunning() throws {
+        let clock = GuestTestClock()
+        let open = GuestOpenTurn(turn: "t_open", chat: "c_1", bot: "furina", text: "Still there?", lastContiguous: -1,
+                                 sentAt: clock.now, retryOf: nil)
+        let (session, _, _, _) = try sessionFixture(openTurns: [open])
+        let model = GuestChatModel(session: session, bot: GuestBot(id: "furina", name: "Furina"), chat: "c_1", now: { clock.now })
+        XCTAssertEqual(model.turns.map(\.text), ["Still there?"])
+        XCTAssertEqual(model.runningTurn, "t_open")
+        let other = GuestChatModel(session: session, bot: GuestBot(id: "furina", name: "Furina"), chat: "c_2", now: { clock.now })
+        XCTAssertTrue(other.turns.isEmpty)
+    }
+
+    /// A message shows as soon as it's sent, before the owner's accept.
+    @MainActor
+    func testAMessageShowsBeforeTheAccept() async throws {
+        let (model, session, mailbox, _) = try chatFixture(respond: { _ in [] })
+        defer { session.stop() }
+        let sending = Task { await model.send("Hi Furina") }
+        try await waitUntil { mailbox.kinds.contains("guest.send") }
+        XCTAssertEqual(model.turns.map(\.text), ["Hi Furina"])
+        session.stop()
+        _ = await sending.value
+    }
+
+    /// Joining from the first screen keeps the Join card up until the welcome, so its errors show,
+    /// and the saved join isn't finished a second time behind it.
+    @MainActor
+    func testAJoinFromTheFirstScreenStaysOnItsCardUntilWelcomed() async throws {
+        let clock = GuestTestClock()
+        let mailbox = GuestFakeOwnerMailbox(owner: try Self.keys("owner"), clock: clock)
+        let app = guestApp(mailbox)
+        let model = GuestJoinModel(app: app, deviceName: "iPhone", now: { clock.now })
+        model.read(try Self.inviteURL())
+        let joining = Task { await model.join() }
+        try await waitUntil { mailbox.kinds.contains("guest.join") }
+        XCTAssertFalse(app.hasAccess)
+        XCTAssertEqual(GuestRootRoute.choose(hasDashboard: false, hasGuestAccess: app.hasAccess, wantsOwnLogin: false), .login)
+        let join = try XCTUnwrap(mailbox.sent.first?.opened)
+        try mailbox.deliver(kind: "guest.reply", body: .obj(["req": join.body["req"] ?? .null, "ok": .bool(false),
+                                                             "code": .string("invite_used")]), link: join.link)
+        await joining.value
+        XCTAssertEqual(model.error, "This invite was already used. Ask Eric for a new one.")
+        XCTAssertFalse(app.hasAccess)
+        try await Task.sleep(nanoseconds: 200_000_000)
+        XCTAssertEqual(mailbox.kinds, ["guest.join"])
+    }
+
+    /// The revoked notice is shown by the root, so it outlives the guest app it ends.
+    func testTheRevokedNoticeIsShownFromTheRoot() throws {
+        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+        let rootView = try String(contentsOf: root.appendingPathComponent("Conduit/Views/RootView.swift"), encoding: .utf8)
+        let guestRoot = try String(contentsOf: root.appendingPathComponent("Conduit/Views/Guests/GuestRootView.swift"), encoding: .utf8)
+        XCTAssertTrue(rootView.contains("guestApp.revokedNotice"))
+        XCTAssertFalse(guestRoot.contains("revokedNotice"))
+    }
+
     // MARK: - Settings, Leave and revoked
 
     @MainActor
