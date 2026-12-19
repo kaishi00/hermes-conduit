@@ -291,7 +291,7 @@ struct CodeTerminalPage: View {
                     search = CodeSearch(terminal: display.view.getTerminal())
                 } label: { Label(AppLocalization.string("Find in scrollback"), systemImage: "magnifyingglass") }
                 .accessibilityIdentifier("code.find")
-                Button { display.view.scrollDown(lines: 1_000_000) } label: {
+                Button { display.view.jumpToLatestOutput() } label: {
                     Label(AppLocalization.string("Jump to bottom"), systemImage: "arrow.down.to.line")
                 }
                 Button {
@@ -494,7 +494,7 @@ final class CodeDisplay: ObservableObject, @preconcurrency TerminalViewDelegate 
         view.nativeForegroundColor = .white
         view.keyboardAppearance = .dark
         view.accessibilityIdentifier = "code.terminal"
-        session.draw = { [weak self] bytes in self?.view.feed(byteArray: Array(bytes)[...]) }
+        session.draw = { [weak self] bytes in self?.view.feedOutput(bytes) }
         let terminal = view.getTerminal()
         session.resize(columns: terminal.cols, rows: terminal.rows)
     }
@@ -545,6 +545,8 @@ final class CodeTerminalView: TerminalView {
         terminal.applicationCursor = applicationCursor
     }
 
+    private var holdingScrollbackDuringOutput = false
+
     private var latestOutputOffset: CGFloat {
         max(0, contentSize.height - bounds.height)
     }
@@ -557,6 +559,35 @@ final class CodeTerminalView: TerminalView {
         let limit = latestOutputOffset
         let target = up ? max(0, contentOffset.y - page) : min(limit, contentOffset.y + page)
         setContentOffset(CGPoint(x: 0, y: target), animated: false)
+    }
+
+    // SwiftTerm uses UIKit's contentOffset to render the scrollback. Its
+    // terminal updates also assign a bottom offset on each output line, even
+    // after the user has dragged elsewhere. Ignore just those synchronous
+    // output writes so UIKit can keep the user's offset and momentum.
+    override var contentOffset: CGPoint {
+        get { super.contentOffset }
+        set {
+            if holdingScrollbackDuringOutput, !getTerminal().isCurrentBufferAlternate,
+               super.contentOffset.y <= latestOutputOffset { return }
+            super.contentOffset = newValue
+        }
+    }
+
+    func feedOutput(_ bytes: Data) {
+        holdingScrollbackDuringOutput = !getTerminal().isCurrentBufferAlternate
+            && latestOutputOffset > 0
+            && contentOffset.y < latestOutputOffset - 1
+        feed(byteArray: Array(bytes)[...])
+        holdingScrollbackDuringOutput = false
+    }
+
+    func jumpToLatestOutput() {
+        // UIKit gestures don't update SwiftTerm's logical yDisp. Drive the
+        // visible scroll view even when SwiftTerm thinks it is at the bottom.
+        guard !getTerminal().isCurrentBufferAlternate else { return }
+        setContentOffset(CGPoint(x: 0, y: latestOutputOffset), animated: false)
+    }
     }
 
     var onPaste: ((String, Bool) -> Void)?
