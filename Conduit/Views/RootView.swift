@@ -9,7 +9,8 @@ import SwiftUI
 import UIKit
 
 /// Whether the app switcher must not see the scene's content. A sheet is above
-/// RootView's shield, so a sheet that can show a dashboard's content asks this itself.
+/// RootView's shield, so a sheet that can show a dashboard's content asks this
+/// itself; ScenePrivacyShieldWindow covers whatever is presented over it.
 enum ScenePrivacyShield {
     static func isRequired(
         scenePhase: ScenePhase,
@@ -23,6 +24,88 @@ enum ScenePrivacyShield {
         // for that stretch at most (`biometricUnlockHoldLimit`).
         if scenePhase == .inactive, unlockAwaitsActive { return false }
         return scenePhase != .active && !showLogin && showingContent && requiresBiometricLock
+    }
+}
+
+/// RootView's shield is under every sheet, and a page or slide deck opened
+/// over a sheet is under that sheet's own cover too. One window above every
+/// presentation covers them all for the app switcher, by RootView's ruling
+/// (issue 4964).
+@MainActor
+final class ScenePrivacyShieldWindow {
+    weak var scene: UIWindowScene?
+    private var window: UIWindow?
+
+    /// The scene RootView is drawn in, read from its own window.
+    struct SceneReader: UIViewRepresentable {
+        let shield: ScenePrivacyShieldWindow
+
+        func makeUIView(context: Context) -> Reader {
+            let view = Reader()
+            view.shield = shield
+            return view
+        }
+
+        func updateUIView(_ uiView: Reader, context: Context) {
+            uiView.shield = shield
+        }
+
+        final class Reader: UIView {
+            weak var shield: ScenePrivacyShieldWindow?
+
+            override func didMoveToWindow() {
+                super.didMoveToWindow()
+                if let scene = window?.windowScene { shield?.scene = scene }
+            }
+        }
+    }
+
+    var isCovering: Bool { window?.isHidden == false }
+
+    func cover(_ shielded: Bool, colorScheme: ColorScheme?) {
+        guard shielded, let scene else {
+            window?.isHidden = true
+            return
+        }
+        let window: UIWindow
+        if let kept = self.window, kept.windowScene === scene {
+            window = kept
+        } else {
+            self.window?.isHidden = true
+            window = UIWindow(windowScene: scene)
+            // Above the sheets, alerts and menus; never made key, so focus and
+            // the keyboard stay where they were.
+            window.windowLevel = .alert + 1
+            window.backgroundColor = .clear
+            let host = UIHostingController(rootView: ScenePrivacyShieldCover())
+            host.view.backgroundColor = .clear
+            window.rootViewController = host
+            window.accessibilityElementsHidden = true
+            self.window = window
+        }
+        let style: UIUserInterfaceStyle = switch colorScheme {
+        case .dark: .dark
+        case .light: .light
+        default: .unspecified
+        }
+        window.overrideUserInterfaceStyle = style
+        window.isHidden = false
+    }
+}
+
+/// What the app switcher sees in place of a dashboard's content.
+struct ScenePrivacyShieldCover: View {
+    var body: some View {
+        ZStack {
+            Rectangle()
+                .fill(.ultraThinMaterial)
+                .overlay(Color(.systemBackground).opacity(0.85))
+            Image(systemName: "lock.fill")
+                .scaledFont(.largeTitle)
+                .foregroundStyle(.secondary)
+        }
+        .ignoresSafeArea()
+        .accessibilityHidden(true)
     }
 }
 
@@ -74,6 +157,7 @@ struct RootView: View {
     @Environment(\.supportsMultipleWindows) private var supportsMultipleWindows
     @State private var isPrimaryWindow = false
     @State private var showPrivacyShield = false
+    @State private var privacyShieldWindow = ScenePrivacyShieldWindow()
     @ObservedObject private var guestApp = GuestApp.shared
 
     /// The guest app shows when this device has guest access and no dashboard (GuestRootRoute).
@@ -112,6 +196,7 @@ struct RootView: View {
         if showPrivacyShield != shouldShield {
             showPrivacyShield = shouldShield
         }
+        privacyShieldWindow.cover(shouldShield, colorScheme: appState.themePreference.colorScheme)
     }
 
     var body: some View {
@@ -153,18 +238,10 @@ struct RootView: View {
             }
 
             if showPrivacyShield {
-                ZStack {
-                    Rectangle()
-                        .fill(.ultraThinMaterial)
-                        .overlay(Color(.systemBackground).opacity(0.85))
-                    Image(systemName: "lock.fill")
-                        .scaledFont(.largeTitle)
-                        .foregroundStyle(.secondary)
-                }
-                .ignoresSafeArea()
-                .accessibilityHidden(true)
+                ScenePrivacyShieldCover()
             }
         }
+        .background(ScenePrivacyShieldWindow.SceneReader(shield: privacyShieldWindow).allowsHitTesting(false))
         .animation(.easeInOut(duration: 0.2), value: appState.showLogin)
         // A sign-in code link asks here, above both the sign-in screen and
         // the app, so it survives the sign-in screen giving way to the app

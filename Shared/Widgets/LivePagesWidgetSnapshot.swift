@@ -17,11 +17,17 @@ struct LivePagesWidgetSnapshot: Codable, Equatable {
             return line.count > limit ? String(line.prefix(limit - 1)) + "…" : line
         }
 
-        init(workspace: WidgetWorkspaceID, slug: String, title: String, summary: String, version: Int, updated: Date?) {
+        /// `host` counts the dashboard's moves to another Hermes. The first
+        /// host's ids are the ones made before hosts were counted, so a pin
+        /// from then keeps its page; after a move a same-slug page is another
+        /// page, with another id (issue 4964).
+        init(workspace: WidgetWorkspaceID, host: Int = 0, slug: String, title: String, summary: String,
+             version: Int, updated: Date?) {
             self.slug = slug
             // Picker identity survives renames and republishes. A tap carries
             // no title, profile or path supplied by the page.
-            let key = "\(workspace.dashboardID.uuidString)/\(workspace.profile)/\(slug)"
+            var key = "\(workspace.dashboardID.uuidString)/\(workspace.profile)/\(slug)"
+            if host != 0 { key += "#host-\(host)" }
             id = SHA256.hash(data: Data(key.utf8)).map { String(format: "%02x", $0) }.joined()
             self.title = Self.oneLine(title, limit: 120)
             self.summary = Self.oneLine(summary, limit: 280)
@@ -31,12 +37,16 @@ struct LivePagesWidgetSnapshot: Codable, Equatable {
     }
 
     let workspace: WidgetWorkspaceID
+    /// Which of the dashboard's hosts listed these (see Page's `host`); a
+    /// file written before hosts were counted has none, the first.
+    let host: Int
     let pages: [Page]
 
     /// PagesClient supplies newest first. Keep a bounded picker and a
     /// single row per identity, even for a malformed duplicate listing.
-    init(workspace: WidgetWorkspaceID, pages: [Page]) {
+    init(workspace: WidgetWorkspaceID, host: Int = 0, pages: [Page]) {
         self.workspace = workspace
+        self.host = host
         var seen = Set<String>()
         var unique: [Page] = []
         for page in pages where seen.insert(page.id).inserted {
@@ -46,7 +56,7 @@ struct LivePagesWidgetSnapshot: Codable, Equatable {
         self.pages = unique
     }
 
-    private enum CodingKeys: String, CodingKey { case workspace, pages }
+    private enum CodingKeys: String, CodingKey { case workspace, host, pages }
 
     // A persisted ID is not authoritative. Rebuild it from the owning
     // workspace and the page slug, keeping the format of existing pins.
@@ -61,6 +71,7 @@ struct LivePagesWidgetSnapshot: Codable, Equatable {
     init(from decoder: Decoder) throws {
         let values = try decoder.container(keyedBy: CodingKeys.self)
         let workspace = try values.decode(WidgetWorkspaceID.self, forKey: .workspace)
+        let host = try values.decodeIfPresent(Int.self, forKey: .host) ?? 0
         var stored = try values.nestedUnkeyedContainer(forKey: .pages)
         var pages: [Page] = []
         var slugs: Set<String> = []
@@ -69,19 +80,20 @@ struct LivePagesWidgetSnapshot: Codable, Equatable {
             // Same slug grammar as PagesClient, without linking it into the widget.
             guard row.slug.range(of: #"^[a-z0-9-]{3,64}$"#, options: .regularExpression) != nil,
                   slugs.insert(row.slug).inserted else { continue }
-            pages.append(Page(workspace: workspace, slug: row.slug, title: row.title,
+            pages.append(Page(workspace: workspace, host: host, slug: row.slug, title: row.title,
                               summary: row.summary, version: row.version, updated: row.updated))
         }
-        self.init(workspace: workspace, pages: pages)
+        self.init(workspace: workspace, host: host, pages: pages)
     }
 
     func removing(_ slug: String, from owner: WidgetWorkspaceID) -> Self? {
         guard workspace == owner else { return nil }
-        return Self(workspace: workspace, pages: pages.filter { $0.slug != slug })
+        return Self(workspace: workspace, host: host, pages: pages.filter { $0.slug != slug })
     }
 
-    func resolve(_ link: LivePagesWidgetLink, in current: WidgetWorkspaceID?) -> Page? {
-        guard workspace == current else { return nil }
+    /// A listing the dashboard's earlier host wrote opens nothing on its new one.
+    func resolve(_ link: LivePagesWidgetLink, in current: WidgetWorkspaceID?, host: Int) -> Page? {
+        guard workspace == current, self.host == host else { return nil }
         return pages.first { $0.id == link.id }
     }
 
@@ -156,8 +168,6 @@ struct LivePagesWidgetLink: Identifiable, Equatable {
     static let list = LivePagesWidgetLink(id: "all")
     private static let prefix = "conduit://widget/live-pages/"
 
-    private static let listURL = URL(string: "conduit://widget/live-pages/all")!
-
     private init(id: String) { self.id = id }
 
     private static func isPageID(_ id: String) -> Bool {
@@ -176,7 +186,8 @@ struct LivePagesWidgetLink: Identifiable, Equatable {
         id = key
     }
 
-    var url: URL { URL(string: Self.prefix + id) ?? Self.listURL }
+    /// Never nil for the ids a link can hold; optional rather than unwrapped.
+    var url: URL? { URL(string: Self.prefix + id) }
 }
 
 /// A medium or large List widget keeps its browse destination even when
