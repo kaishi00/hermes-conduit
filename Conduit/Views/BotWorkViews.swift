@@ -944,11 +944,11 @@ private struct BotWorkQuestionCard: View {
                     .scaledFont(.caption.weight(.semibold))
                     .foregroundStyle(.secondary)
             }
-            if question.answersInWords {
+            if question.answersInWords && !question.canAnswerInOwnWords {
                 Text(AppLocalization.string("Answer it in its chat, in your own words.", table: .bots))
                     .scaledFont(.caption)
                     .foregroundStyle(.secondary)
-            } else {
+            } else if !question.answersInWords {
                 BotQuestionAnswerButtons(question: question) { given in
                     Task {
                         await appState.runOnWorkDashboard(farDashboardID) {
@@ -957,6 +957,15 @@ private struct BotWorkQuestionCard: View {
                     }
                 }
                 .disabled(isActing || !targetIsConnected)
+            }
+            if question.canAnswerInOwnWords {
+                BotQuestionOwnWordsField(question: question, disabled: isActing || !targetIsConnected) { text in
+                    var sent = false
+                    await appState.runOnWorkDashboard(farDashboardID) {
+                        sent = await appState.answerBotQuestion(question, profile: profile, with: .words(text))
+                    }
+                    return sent
+                }
             }
             if question.canDismiss {
                 BotQuestionDismissButton {
@@ -998,6 +1007,83 @@ struct BotQuestionDismissButton: View {
         }
         .buttonStyle(.plain)
         .accessibilityHint(Text(AppLocalization.string("Takes it off your list without answering", table: .bots)))
+    }
+}
+
+/// The user's own answer on a question's card, past its choices or its yes
+/// or no, like the "Other" of Hermes' clarify (plugin 0.305.0+, issue
+/// 4965): Other… opens a field, and what they write is sent as their
+/// answer; the bot is told they picked none of what it offered. A question
+/// with nothing to tap (a kept clarify with no choices) shows the field at
+/// once.
+struct BotQuestionOwnWordsField: View {
+    let question: BotWorkCoordination.Item
+    let disabled: Bool
+    /// Sends the words; true when the plugin took them.
+    let send: (String) async -> Bool
+    @State private var open = false
+    @State private var text = ""
+    @FocusState private var focused: Bool
+
+    private var trimmed: String { text.trimmingCharacters(in: .whitespacesAndNewlines) }
+
+    var body: some View {
+        if open || question.answersInWords {
+            HStack(alignment: .bottom, spacing: 8) {
+                TextField(AppLocalization.string("Your answer…", table: .bots), text: $text, axis: .vertical)
+                    .scaledFont(.body)
+                    .lineLimit(1...6)
+                    .padding(.vertical, 6)
+                    .focused($focused)
+                Button {
+                    let words = trimmed
+                    guard !words.isEmpty else { return }
+                    Haptics.light()
+                    Task {
+                        if await send(words) {
+                            text = ""
+                            open = false
+                        }
+                    }
+                } label: {
+                    Image(systemName: "arrow.up")
+                        .font(.system(size: 15, weight: .bold))
+                        .foregroundStyle(Color.black.opacity(0.85))
+                        .frame(width: 32, height: 32)
+                        .background(Circle().fill(Color.orange))
+                }
+                .buttonStyle(.plain)
+                .padding(.bottom, 4)
+                .disabled(disabled || trimmed.isEmpty)
+                .accessibilityLabel(AppLocalization.string("Send your answer", table: .bots))
+            }
+            .padding(.leading, 14)
+            .padding(.trailing, 6)
+            .padding(.vertical, 4)
+            .background(RoundedRectangle(cornerRadius: 22, style: .continuous).fill(Color.primary.opacity(0.06)))
+            .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous)
+                .strokeBorder(Color.primary.opacity(0.12), lineWidth: 1))
+            .onAppear { if open { focused = true } }
+            .accessibilityIdentifier("botWork.question.words.\(question.id)")
+        } else {
+            Button {
+                Haptics.light()
+                open = true
+            } label: {
+                Text(AppLocalization.string("Other…", table: .bots))
+                    .scaledFont(.subheadline.weight(.semibold))
+                    .frame(maxWidth: .infinity, minHeight: 44)
+                    .padding(.horizontal, 8)
+                    .foregroundStyle(Color.primary)
+                    .background(RoundedRectangle(cornerRadius: 16, style: .continuous)
+                        .fill(Color.primary.opacity(0.08)))
+                    .contentShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+            }
+            .buttonStyle(.plain)
+            .disabled(disabled)
+            .accessibilityHint(Text(AppLocalization.string("Answer in your own words", table: .bots)))
+            .accessibilityIdentifier("botWork.question.other.\(question.id)")
+        }
     }
 }
 

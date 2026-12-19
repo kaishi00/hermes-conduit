@@ -1189,6 +1189,35 @@ extension BotModeTests {
         XCTAssertEqual(dismissed.answering("P2", with: .dismiss), dismissed)  // dismissed once
     }
 
+    func testAnOpenQuestionIsAnsweredInTheUsersOwnWords() throws {
+        // Issue 4965: a question with choices took only one of them, so "health refund, but another payee" had no way in.
+        var response = workResponse()
+        response["counts"] = ["working": 1, "needs_you": 1, "ready": 0, "waiting": 1, "questions": 3]
+        response["coordination"] = ["mode": "ask", "items": [
+            ["id": "P1", "kind": "proposal", "ref": "", "title": "", "at": 1_800_000_400.0,
+             "text": "File the transfer as?", "status": "open", "answer": "", "why": [],
+             "actions": ["answer", "words", "dismiss"], "choices": ["Other income", "Health refund"], "chat": "c1"],
+            ["id": "P2", "kind": "proposal", "ref": "", "title": "", "at": 1_800_000_500.0,
+             "text": "Archive the receipts?", "status": "open", "answer": "", "why": [],
+             "actions": ["approve", "decline", "dismiss"], "choices": [], "chat": "c2"],
+            ["id": "P3", "kind": "proposal", "ref": "", "title": "", "at": 1_800_000_600.0,
+             "text": "What should the note say?", "status": "open", "answer": "", "why": [],
+             "actions": ["answer", "words", "dismiss"], "choices": [], "chat": "c3", "source": "clarify"],
+        ]]
+        let snapshot = try XCTUnwrap(BotWorkSnapshot(response: response, profile: "furina"))
+        let items = try XCTUnwrap(snapshot.coordination?.items)
+        XCTAssertEqual(items.map(\.canAnswerInOwnWords), [true, false, true])  // a plugin before 0.305.0 lists no words
+        XCTAssertEqual(BotQuestionAnswer.words("Health refund, other payee").action, "words")
+        XCTAssertEqual(BotQuestionAnswer.words("Health refund, other payee").body as? [String: String],
+                       ["text": "Health refund, other payee"])
+        let answered = snapshot.answering("P1", with: .words("Health refund, other payee"))
+        let kept = try XCTUnwrap(answered.coordination?.items.first { $0.id == "P1" })
+        XCTAssertEqual(kept.status, "answered")
+        XCTAssertEqual(kept.stateText, "You answered “Health refund, other payee”")
+        XCTAssertFalse(kept.canAnswerInOwnWords)
+        XCTAssertEqual(answered.coordination?.openQuestions.map(\.id), ["P2", "P3"])
+    }
+
     func testAnOpenQuestionNeedsTheUserAndATapAnswersIt() throws {
         // Under Ask Me First the Bot Chat's question waited with no sign of it and nowhere to answer (Eric 2026-11-13).
         var response = workResponse()

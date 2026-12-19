@@ -389,15 +389,24 @@ struct ChatAskedQuestionBar: View {
                         .scaledFont(.caption.weight(.semibold))
                         .foregroundStyle(.secondary)
                 }
-                if question.answersInWords {
+                if question.answersInWords && !question.canAnswerInOwnWords {
                     Text(AppLocalization.string("Answer it below, in your own words.", table: .chat))
                         .scaledFont(.caption)
                         .foregroundStyle(.secondary)
-                } else {
+                } else if !question.answersInWords {
                     BotQuestionAnswerButtons(question: question) { given in
                         Task { await appState.actOnChatRuntime { await appState.answerBotQuestion(question, profile: item.profile, with: given) } }
                     }
                     .disabled(acting || !appState.chatIsConnected)
+                }
+                if question.canAnswerInOwnWords {
+                    BotQuestionOwnWordsField(question: question, disabled: acting || !appState.chatIsConnected) { text in
+                        var sent = false
+                        await appState.actOnChatRuntime {
+                            sent = await appState.answerBotQuestion(question, profile: item.profile, with: .words(text))
+                        }
+                        return sent
+                    }
                 }
                 if question.canDismiss {
                     BotQuestionDismissButton {
