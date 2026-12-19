@@ -726,8 +726,9 @@ enum SavedDashboardMigrator {
             adoptLeftoverCredentials(into: existing, keepingUnmatched: keeping)
             // The old ticket, cookies and Cloudflare token may be a set-aside
             // dashboard's too: they wait with the password (issue 4710).
+            let cloudflareMayGo = adoptLeftoverCloudflare(into: existing)
             if !keeping, !LegacyDashboardReader.read(defaults: defaults).isEmpty {
-                LegacyDashboardReader.retireLegacy(keepingCredentials: true)
+                LegacyDashboardReader.retireLegacy(keepingCredentials: true, keepingCloudflare: !cloudflareMayGo)
             }
             return existing
         }
@@ -769,14 +770,19 @@ enum SavedDashboardMigrator {
         if let connection = legacy.connection, plan.writesConnection {
             KeychainHelper.saveConnection(connection, dashboardID: plan.dashboardID)
         }
+        // A copy the Keychain refused keeps its old record (issue 4972): the
+        // password waits for adoptLeftoverCredentials, the Cloudflare token
+        // for adoptLeftoverCloudflare, as an unreadable password already does.
+        var copiedCredentials = true
         if let credentials = legacy.credentials, plan.writesCredentials {
-            KeychainHelper.saveCredentials(credentials, dashboardID: plan.dashboardID)
+            copiedCredentials = KeychainHelper.saveCredentials(credentials, dashboardID: plan.dashboardID)
         }
         if let cookies = legacy.cookieMirror, plan.writesCookies {
             KeychainHelper.saveDashboardCookies(cookies, dashboardID: plan.dashboardID)
         }
+        var copiedCloudflare = true
         if let cloudflare = legacy.cloudflare, plan.writesCloudflare {
-            KeychainHelper.saveCloudflareKeychainRecord(cloudflare, dashboardID: plan.dashboardID)
+            copiedCloudflare = KeychainHelper.saveCloudflareKeychainRecord(cloudflare, dashboardID: plan.dashboardID)
         }
         if plan.relabelsServerIdentity {
             defaults.set(plan.dashboardID.uuidString, forKey: AppState.chatResumeServerIdentityKey)
@@ -798,7 +804,10 @@ enum SavedDashboardMigrator {
             // builds saved it readable only while unlocked, and a call can
             // launch Conduit on a locked phone. It stays until a later load
             // reads it (adoptLeftoverCredentials).
-            LegacyDashboardReader.retireLegacy(keepingCredentials: legacy.credentials == nil)
+            LegacyDashboardReader.retireLegacy(
+                keepingCredentials: legacy.credentials == nil || !copiedCredentials,
+                keepingCloudflare: !copiedCloudflare
+            )
         }
         return registry
     }
@@ -824,10 +833,24 @@ enum SavedDashboardMigrator {
             if !keepingUnmatched { KeychainHelper.clearCredentials() }
             return
         }
-        if KeychainHelper.loadCredentials(dashboardID: dashboardID) == nil {
-            KeychainHelper.saveCredentials(credentials, dashboardID: dashboardID)
+        // A copy the Keychain refused keeps the only one for the next try
+        // (issue 4972).
+        if KeychainHelper.loadCredentials(dashboardID: dashboardID) == nil,
+           !KeychainHelper.saveCredentials(credentials, dashboardID: dashboardID) {
+            return
         }
         KeychainHelper.clearCredentials()
+    }
+
+    /// The Cloudflare token a migration couldn't copy joins the dashboard
+    /// saved for its address, unless that dashboard has one of its own.
+    /// Whether the old record may go: false only while a copy it needs was
+    /// refused (issue 4972).
+    static func adoptLeftoverCloudflare(into registry: SavedDashboardRegistry) -> Bool {
+        guard let record = KeychainHelper.loadCloudflareKeychainRecord(),
+              let dashboardID = registry.dashboardID(atNormalizedURL: record.origin),
+              KeychainHelper.loadCloudflareKeychainRecord(dashboardID: dashboardID) == nil else { return true }
+        return KeychainHelper.saveCloudflareKeychainRecord(record, dashboardID: dashboardID)
     }
 }
 
@@ -848,11 +871,13 @@ enum LegacyDashboardReader {
     /// Deletes the legacy global records. The installation-wide push
     /// registration is deliberately untouched: push pairing is per-device,
     /// not per-dashboard.
-    static func retireLegacy(keepingCredentials: Bool = false) {
+    static func retireLegacy(keepingCredentials: Bool = false, keepingCloudflare: Bool = false) {
         KeychainHelper.clearConnection()
         if !keepingCredentials {
             KeychainHelper.clearCredentials()
         }
-        KeychainHelper.clearCloudflareAccess()
+        if !keepingCloudflare {
+            KeychainHelper.clearCloudflareAccess()
+        }
     }
 }

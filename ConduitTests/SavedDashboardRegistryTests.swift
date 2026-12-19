@@ -329,6 +329,61 @@ final class SavedDashboardRegistryTests: XCTestCase {
         XCTAssertEqual(KeychainHelper.loadConnection()?.ticket, "legacy")
     }
 
+    /// Issue 4972: a password or Cloudflare token the Keychain won't copy
+    /// keeps its old record, and a later launch moves it once it can.
+    func testAMigrationCopyTheKeychainRefusesKeepsTheOldRecord() throws {
+        KeychainHelper.saveConnection(HermesConnection(baseUrl: legacyURL, ticket: "legacy"))
+        KeychainHelper.saveCredentials(legacyCredentials)
+        KeychainHelper.saveCloudflareAccess(
+            CloudflareAccessCredentials.from(clientID: "cid", clientSecret: "csecret")!,
+            origin: legacyURL
+        )
+        backend.failingAccountPrefixes = ["hermes-conduit.credentials.v1.", "hermes-conduit.cloudflare-access.v1."]
+        defer { backend.failingAccountPrefixes = [] }
+
+        let registry = SavedDashboardMigrator.loadRegistry(defaults: defaults)
+        let id = try XCTUnwrap(registry.activeDashboardID)
+        track(id)
+        XCTAssertNotNil(KeychainHelper.loadDashboardRegistryData(), "the dashboard is saved")
+        XCTAssertNil(KeychainHelper.loadCredentials(dashboardID: id))
+        XCTAssertEqual(KeychainHelper.loadCredentials(), legacyCredentials, "the only copy of the password stays")
+        XCTAssertEqual(KeychainHelper.loadCloudflareAccess()?.clientID, "cid", "and so does the token")
+
+        // Still refused at the next launch: still kept.
+        _ = SavedDashboardMigrator.loadRegistry(defaults: defaults)
+        XCTAssertEqual(KeychainHelper.loadCredentials(), legacyCredentials)
+        XCTAssertEqual(KeychainHelper.loadCloudflareAccess()?.clientID, "cid")
+
+        backend.failingAccountPrefixes = []
+        XCTAssertEqual(SavedDashboardMigrator.loadRegistry(defaults: defaults), registry)
+        XCTAssertEqual(KeychainHelper.loadCredentials(dashboardID: id), legacyCredentials)
+        XCTAssertEqual(KeychainHelper.loadCloudflareAccess(dashboardID: id, for: legacyURL)?.clientID, "cid")
+        XCTAssertNil(KeychainHelper.loadCredentials())
+        XCTAssertNil(KeychainHelper.loadCloudflareAccess())
+    }
+
+    /// Issue 4972: the retry on screen keeps a password it couldn't copy.
+    func testAdoptingALeftoverPasswordTheKeychainRefusesKeepsIt() {
+        let id = track(UUID())
+        let registry = SavedDashboardRegistry(
+            activeDashboardID: id,
+            dashboards: [SavedDashboard(id: id, label: "Mac", normalizedURL: legacyURL)]
+        )
+        KeychainHelper.saveCredentials(legacyCredentials)
+        backend.failingAccounts = [KeychainHelper.scopedAccount("hermes-conduit.credentials.v1", dashboardID: id)]
+        defer { backend.failingAccounts = [] }
+
+        SavedDashboardMigrator.adoptLeftoverCredentials(into: registry)
+
+        XCTAssertNil(KeychainHelper.loadCredentials(dashboardID: id))
+        XCTAssertEqual(KeychainHelper.loadCredentials(), legacyCredentials)
+
+        backend.failingAccounts = []
+        SavedDashboardMigrator.adoptLeftoverCredentials(into: registry)
+        XCTAssertEqual(KeychainHelper.loadCredentials(dashboardID: id), legacyCredentials)
+        XCTAssertNil(KeychainHelper.loadCredentials())
+    }
+
     func testARecordThatCantBeSetAsideIsntSavedOver() {
         let record = Data("not a registry".utf8)
         KeychainHelper.saveDashboardRegistryData(record)
