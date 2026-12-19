@@ -140,7 +140,7 @@ struct RichCard: Identifiable, Equatable, Hashable {
         review = RichReview(json: json["review"])
         sections = (json["sections"] as? [[String: Any]] ?? []).enumerated().compactMap { RichSection(json: $1, place: $0) }
         runsCode = json["state"] != nil || json["code"] != nil
-        actions = (json["actions"] as? [[String: Any]] ?? []).compactMap(RichButton.init(json:))
+        actions = (json["actions"] as? [[String: Any]] ?? []).enumerated().compactMap { RichButton(json: $1, place: $0) }
         // Exclude host-maintained `frames` history from `normalizedJSON` so new
         // frames appended to a live composed card never reset user-typed fields,
         // fold state, or `RichCardTapMemory` / `RichCardFieldMemory` keys.

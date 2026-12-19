@@ -40,8 +40,11 @@ struct RichButton: Equatable, Hashable {
     let confirm: String?
     /// run: the function in the card's code it calls.
     let on: String?
+    /// Its place in the card's actions (or its section's items), as the
+    /// card's code names it, however many before it couldn't be drawn.
+    let place: Int
 
-    init?(json: [String: Any]) {
+    init?(json: [String: Any], place: Int = 0) {
         guard let label = json["label"] as? String,
               let action = (json["action"] as? String).flatMap(Action.init(rawValue:)) else { return nil }
         self.label = label
@@ -52,6 +55,7 @@ struct RichButton: Equatable, Hashable {
         style = (json["style"] as? String).flatMap(Style.init(rawValue:)) ?? .plain
         confirm = json["confirm"] as? String
         on = json["on"] as? String
+        self.place = place
         switch action {
         case .tap: guard id != nil else { return nil }
         case .open, .copy, .send: guard target != nil else { return nil }
@@ -102,8 +106,15 @@ struct RichField: Equatable, Hashable {
 
     /// A number as the card writes it (as JavaScript's String does for the
     /// numbers a card holds): whole ones with no point.
+    /// Always plain digits, never an exponent, as the host's number shape
+    /// (`^-?[0-9]+(\.[0-9]+)?$`) takes them.
     static func written(_ value: Double) -> String {
-        value == value.rounded() && abs(value) < 1e15 ? String(Int64(value)) : String(value)
+        guard value.isFinite else { return "0" }
+        if value == value.rounded() { return abs(value) < 1e15 ? String(Int64(value)) : String(format: "%.0f", value) }
+        var text = String(format: "%.\(decimals(value))f", value)
+        while text.hasSuffix("0") { text.removeLast() }
+        if text.hasSuffix(".") { text.removeLast() }
+        return text
     }
 
     /// How many decimals a number is written with, an exponent's (1e-07) counted.
@@ -185,6 +196,12 @@ struct RichField: Equatable, Hashable {
     /// day holds none, and shows Not set until one is picked, so a tap
     /// never sends a day the user didn't choose.
     var startingValue: String {
+        // A slider or stepper starts within its ends, so what it shows is what a tap sends.
+        if input == .slider || input == .stepper {
+            guard let value, let number = Double(value), number.isFinite else { return Self.written(startingNumber) }
+            let low = min ?? (input == .slider ? 0 : -Double.infinity)
+            return Self.written(Swift.min(Swift.max(number, low), Swift.max(low, max ?? .infinity)))
+        }
         if let value { return value }
         switch input {
         case .toggle: return "off"
@@ -235,7 +252,7 @@ struct RichElement: Equatable, Hashable {
         }
         progress = (json["progress"] as? NSNumber)?.doubleValue
         field = kind == .field ? RichField(json: json) : nil
-        button = kind == .button ? RichButton(json: json) : nil
+        button = kind == .button ? RichButton(json: json, place: place) : nil
         switch kind {
         case .text, .badge: guard text != nil else { return nil }
         case .metric: guard value != nil else { return nil }

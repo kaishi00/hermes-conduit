@@ -93,6 +93,20 @@ extension AppStateVoiceCapabilityTests {
         XCTAssertEqual(amounts.elements[2].field?.options, ["g", "oz"])
         XCTAssertEqual(RichField.decimals(1e-7), 7)
         XCTAssertEqual(RichField.decimals(2), 0)
+        XCTAssertEqual(RichField.written(1e-7), "0.0000001", "plain digits, as the host's number shape takes them")
+        XCTAssertEqual(RichField.written(-2.5), "-2.5")
+        XCTAssertEqual(card.actions.first?.place, 0)
+        let dropped = try XCTUnwrap(RichCard(normalized: [
+            "type": "composed", "code": "function more() {}",
+            "sections": [["items": [
+                ["kind": "field", "id": "low", "input": "slider", "value": "-20"],
+                ["kind": "field", "id": "high", "input": "stepper", "max": 5, "value": "9"],
+            ]]],
+            "actions": [["label": "Broken", "action": "run"], ["label": "More", "action": "run", "on": "more"]],
+        ], id: 0))
+        XCTAssertEqual(dropped.actions.map(\.place), [1], "a run button keeps its place past one dropped")
+        XCTAssertEqual(dropped.sections[0].elements.compactMap(\.field).map(\.startingValue), ["0", "5"],
+                       "a slider or stepper starts within its ends")
     }
 
     func testAnyCardCarriesButtons() throws {
