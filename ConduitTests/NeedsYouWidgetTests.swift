@@ -31,6 +31,18 @@ final class NeedsYouWidgetTests: XCTestCase {
         XCTAssertEqual(exact.accessibilityCount(language: "en", locale: locale), "100")
     }
 
+    /// Issue 4976: the number shown says "+" only where VoiceOver says "At least".
+    func testTheNumberShownIsCappedOnlyWhereACountReachedTheCap() {
+        let locale = Locale(identifier: "en")
+        let exact = NeedsYouWidgetSnapshot(approvals: 50, questions: 49, workstreams: 0, fetchedAt: Date())
+        XCTAssertEqual(exact.countText(locale: locale), "99")
+        XCTAssertEqual(NeedsYouWidgetSnapshot(approvals: 50, questions: 50, workstreams: 0, fetchedAt: Date()).countText(locale: locale), "100")
+        let capped = NeedsYouWidgetSnapshot(approvals: 100, questions: 2, workstreams: 0, fetchedAt: Date())
+        XCTAssertEqual(capped.countText(locale: locale), "101+")
+        XCTAssertEqual(capped.countText(capped.approvals, locale: locale), "99+")
+        XCTAssertEqual(capped.countText(capped.questions, locale: locale), "2")
+    }
+
     func testStaleAndFutureValuesAreNotPresentedAsZero() {
         let now = Date(timeIntervalSinceReferenceDate: 2_000_000)
         let snapshot = count(0, now)

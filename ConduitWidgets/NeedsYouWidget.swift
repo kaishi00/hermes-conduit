@@ -68,12 +68,6 @@ private struct NeedsYouWidgetView: View {
         WidgetLocalization.string(key, language: entry.appLanguage)
     }
 
-    private func countText(_ value: Int) -> String {
-        let limit = NeedsYouWidgetSnapshot.limit
-        let number = min(value, limit).formatted(.number.locale(locale))
-        return value >= limit ? number + "+" : number
-    }
-
     var body: some View {
         VStack(alignment: .leading, spacing: 7) {
             Label(string("Needs you"), systemImage: "bell.badge")
@@ -89,7 +83,7 @@ private struct NeedsYouWidgetView: View {
                             count(snapshot, snapshot.workstreams, icon: "list.bullet.rectangle", title: "Work (widget workstreams)")
                         }
                     } else {
-                        Text(verbatim: countText(snapshot.total))
+                        Text(verbatim: snapshot.countText(locale: locale))
                             .font(.title.bold().monospacedDigit())
                             .accessibilityLabel(Text(verbatim: string("Waiting for you")))
                             .accessibilityValue(Text(verbatim: snapshot.accessibilityCount(language: entry.appLanguage, locale: locale)))
@@ -113,7 +107,7 @@ private struct NeedsYouWidgetView: View {
 
     private func count(_ snapshot: NeedsYouWidgetSnapshot, _ value: Int, icon: String, title: String) -> some View {
         VStack(alignment: .leading, spacing: 3) {
-            Label(countText(value), systemImage: icon)
+            Label(snapshot.countText(value, locale: locale), systemImage: icon)
                 .font(.subheadline.bold().monospacedDigit())
             Text(verbatim: string(title))
                 .font(.caption2)

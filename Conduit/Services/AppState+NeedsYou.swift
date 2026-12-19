@@ -277,6 +277,10 @@ extension AppState {
         let widgetGeneration = needsYouWidgetGeneration
         // A failed read keeps that profile's old waits listed: the widget
         // takes only a pass that read them all, so old counts still expire.
+        // A pass an earlier one staged goes now: the widget counts the list
+        // when it publishes, and this pass changes the list, so only its
+        // own clean end may stage again (issue 4975).
+        needsYouWidgetPendingPass = nil
         var readEveryProfile = true
         for profile in profiles {
             // Off screen: keep what shows and stop before the next profile.
