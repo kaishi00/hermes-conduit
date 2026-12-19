@@ -45,6 +45,51 @@ final class MarkdownFormattingTests: XCTestCase {
         XCTAssertEqual(boldOff.applied(to: bothText), "*word*")
     }
 
+    func testPartOfABoldOrItalicPhraseLeavesItAndTheRestKeepsIt() {
+        // desktop#2096: the desktop's cases.
+        func at(_ text: String, _ part: String, _ kind: MarkdownFormat, file: StaticString = #filePath, line: UInt = #line) -> String {
+            let start = offset(of: part, in: text)
+            let result = format(text, start, start + (part as NSString).length, kind)
+            XCTAssertEqual(result.selected, part, file: file, line: line)
+            return result.text
+        }
+        XCTAssertEqual(at("**hello world**", "world", .bold), "**hello** world")
+        XCTAssertEqual(at("**hello world**", "hello", .bold), "hello **world**")
+        XCTAssertEqual(at("say **hello big world** now", "big", .bold), "say **hello** big **world** now")
+        XCTAssertEqual(at("*hello world*", "world", .italic), "*hello* world")
+        // Bold and italic together: each button takes out only its own mark.
+        XCTAssertEqual(at("***word here***", "here", .italic), "***word* here**")
+        XCTAssertEqual(at("***word here***", "word", .bold), "*word **here***")
+        // The run's leftover star pairs with the closing one: here stays
+        // italic, word stays bold and italic.
+        XCTAssertEqual(at("***word here***", "here", .bold), "***word** here*")
+        // Outside any phrase, or across lines, it still wraps the selection.
+        XCTAssertEqual(at("**hello** world", "world", .bold), "**hello** **world**")
+        XCTAssertEqual(at("**a\nb c**", "b", .bold), "**a\n**b** c**")
+        // A phrase holding other marks, a selection across two phrases and
+        // escaped stars aren't split (#4957's review).
+        XCTAssertEqual(at("**hello *big world* now**", "world", .bold), "**hello *big **world*** now**")
+        XCTAssertEqual(at("**one two** plain **three four**", "two** plain **three", .bold),
+                       "**one **two** plain **three** four**")
+        XCTAssertEqual(at(#"\*hello world\*"#, "world", .italic), #"\*hello *world*\*"#)
+        // A mark the split would write where it can't count (before a comma
+        // or an escaped star, after a backslash), or stars that aren't marks
+        // (2 * 3), wrap the selection as before.
+        XCTAssertEqual(at(#"**ab\*c**"#, "ab", .bold), #"****ab**\*c**"#)
+        XCTAssertEqual(at("**hello, world**", "hello", .bold), "****hello**, world**")
+        XCTAssertEqual(at(#"**hello\ world**"#, "world", .bold), #"**hello\ **world****"#)
+        XCTAssertEqual(at("2 * 3 * 4", "3", .italic), "2 * *3* * 4")
+        // A line with a code span, or a phrase holding an underscore mark,
+        // wraps; an emoji beside a moved mark is a symbol, so the mark
+        // wouldn't count there either.
+        XCTAssertEqual(at("`**hello world**`", "world", .bold), "`**hello **world****`")
+        XCTAssertEqual(at("**hello _big tall world_ now**", "tall", .bold), "**hello _big **tall** world_ now**")
+        XCTAssertEqual(at("**hello🙂world**", "world", .bold), "**hello🙂**world****")
+        XCTAssertEqual(at("**hello world\\\nnext**", "hello", .bold), "****hello** world\\\nnext**")
+        // UTF-16 offsets, as the text view counts.
+        XCTAssertEqual(at("**🙂 hi there**", "there", .bold), "**🙂 hi** there")
+    }
+
     func testNothingSelectedInsertsAPlaceholderToTypeOver() {
         let bold = format("a  b", 2, 2, .bold)
         XCTAssertEqual(bold.text, "a **text** b")

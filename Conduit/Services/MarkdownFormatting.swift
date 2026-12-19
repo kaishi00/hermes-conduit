@@ -2,7 +2,9 @@ import Foundation
 
 /// The Markdown editors' formatting buttons (desktop#2066, carried in
 /// desktop#2090): each formats only the selection, and leaves the rest of
-/// the document as it was, byte for byte. The desktop's
+/// the document as it was, byte for byte, except that Bold or Italic on part
+/// of a phrase in that mark moves the phrase's own marks to the words kept in
+/// it (desktop#2096). The desktop's
 /// `desktop/src/renderer/src/state/documentFormat.ts` does the same, so a
 /// file formatted on either reads the same on the other. Ranges are UTF-16,
 /// as `UITextView.selectedRange` is.
@@ -23,6 +25,135 @@ struct MarkdownFormatEdit: Equatable {
 }
 
 enum MarkdownFormatting {
+    /// The phrase in bold (or italic) around a one-line selection that sits
+    /// inside it, not at its marks: from the end of its opening run to the
+    /// start of its closing one, in UTF-16. Star runs read as the buttons
+    /// write them: two stars toggle bold, an odd run toggles italic. As
+    /// desktop's `markedSpan`.
+    static func markedSpan(_ source: NSString, _ left: Int, _ right: Int, bold: Bool) -> (open: Int, close: Int)? {
+        let length = source.length
+        let star = unichar(UInt8(ascii: "*"))
+        let newline = unichar(UInt8(ascii: "\n"))
+        let backslash = unichar(UInt8(ascii: "\\"))
+        func toggles(_ run: Int) -> Bool { bold ? (run / 2) % 2 == 1 : run % 2 == 1 }
+        func run(at index: Int) -> Int {
+            var count = 0
+            while index + count < length && source.character(at: index + count) == star { count += 1 }
+            return count
+        }
+        for index in left..<right where source.character(at: index) == newline { return nil }
+        // A selection ending in a backslash would escape the mark put after it.
+        if right > left && source.character(at: right - 1) == backslash { return nil }
+        var lineStart = left
+        while lineStart > 0 && source.character(at: lineStart - 1) != newline { lineStart -= 1 }
+        var lineEnd = right
+        while lineEnd < length && source.character(at: lineEnd) != newline { lineEnd += 1 }
+        // Stars in a code span are code, so a line with one is wrapped as before.
+        let backtick = unichar(UInt8(ascii: "`"))
+        for index in lineStart..<lineEnd where source.character(at: index) == backtick { return nil }
+        var on = false
+        var open = -1
+        var index = lineStart
+        while index < left {
+            // An escaped star is a literal one.
+            if source.character(at: index) == backslash { index += 2; continue }
+            guard source.character(at: index) == star else { index += 1; continue }
+            let count = run(at: index)
+            if index + count > left { return nil }
+            // A run that can't open (or close) emphasis where it stands,
+            // like the stars in 2 * 3, is literal.
+            if toggles(count) && (on ? canClose(source, index, index + count) : canOpen(source, index, index + count)) {
+                on.toggle()
+                open = index + count
+            }
+            index += count
+        }
+        guard on else { return nil }
+        index = right
+        while index < length && source.character(at: index) != newline {
+            if source.character(at: index) == backslash {
+                // An escaped line break still ends the line.
+                if index + 1 < length && source.character(at: index + 1) == newline { return nil }
+                index += 2
+                continue
+            }
+            guard source.character(at: index) == star else { index += 1; continue }
+            let count = run(at: index)
+            // Its mark is the run's first stars, the ones that close the phrase.
+            guard toggles(count), canClose(source, index, index + count) else { index += count; continue }
+            // Only a phrase with no other marks in it: one that holds another
+            // (an italic inside the bold) or ends inside the selection is
+            // wrapped as before, since splitting it would cross those marks.
+            // Underscores count as marks too; an escaped star is no mark.
+            let underscore = unichar(UInt8(ascii: "_"))
+            var inside = open
+            while inside < index {
+                if source.character(at: inside) == backslash { inside += 2; continue }
+                if source.character(at: inside) == star || source.character(at: inside) == underscore { return nil }
+                inside += 1
+            }
+            return (open, index)
+        }
+        return nil
+    }
+
+    /// No character (the text's edge) counts as blank.
+    private static func blank(_ scalar: Unicode.Scalar?) -> Bool {
+        guard let scalar else { return true }
+        return CharacterSet.whitespacesAndNewlines.contains(scalar)
+    }
+
+    private static func punctuation(_ scalar: Unicode.Scalar?) -> Bool {
+        guard let scalar else { return false }
+        return CharacterSet.punctuationCharacters.union(.symbols).contains(scalar)
+    }
+
+    /// The whole character (an emoji's both halves) at a UTF-16 index, or
+    /// just before it.
+    private static func scalar(_ source: NSString, at index: Int) -> Unicode.Scalar? {
+        guard index >= 0 && index < source.length else { return nil }
+        let unit = source.character(at: index)
+        if UTF16.isLeadSurrogate(unit), index + 1 < source.length {
+            let trail = source.character(at: index + 1)
+            if UTF16.isTrailSurrogate(trail) { return String(utf16CodeUnits: [unit, trail], count: 2).unicodeScalars.first }
+        }
+        return Unicode.Scalar(unit) ?? "\u{FFFD}"
+    }
+
+    private static func scalar(_ source: NSString, before index: Int) -> Unicode.Scalar? {
+        guard index >= 1 && index <= source.length else { return nil }
+        let unit = source.character(at: index - 1)
+        if UTF16.isTrailSurrogate(unit), index >= 2 {
+            let lead = source.character(at: index - 2)
+            if UTF16.isLeadSurrogate(lead) { return String(utf16CodeUnits: [lead, unit], count: 2).unicodeScalars.first }
+        }
+        return Unicode.Scalar(unit) ?? "\u{FFFD}"
+    }
+
+    /// CommonMark's flanking rules for the star run at `from..<to`: whether
+    /// it can open emphasis. A run after a backslash is escaped. As desktop's
+    /// `canOpen`.
+    static func canOpen(_ source: NSString, _ from: Int, _ to: Int) -> Bool {
+        let before = scalar(source, before: from), after = scalar(source, at: to)
+        return before != "\\" && !blank(after)
+            && (!punctuation(after) || blank(before) || punctuation(before))
+    }
+
+    /// Whether the star run at `from..<to` can close emphasis.
+    static func canClose(_ source: NSString, _ from: Int, _ to: Int) -> Bool {
+        let before = scalar(source, before: from), after = scalar(source, at: to)
+        return before != "\\" && !blank(before)
+            && (!punctuation(before) || blank(after) || punctuation(after))
+    }
+
+    private static func trimmingTrailingWhitespace(_ text: String) -> String {
+        String(text.reversed().drop { $0.isWhitespace }.reversed())
+    }
+
+    private static func trimmingLeadingWhitespace(_ text: String) -> String {
+        String(text.drop { $0.isWhitespace })
+    }
+
     static let tableTemplate = "| Column 1 | Column 2 |\n| --- | --- |\n|  |  |"
 
     static func edit(_ text: String, selection: NSRange, format: MarkdownFormat) -> MarkdownFormatEdit {
@@ -60,6 +191,31 @@ enum MarkdownFormatting {
             while character(at: left - pairs - 1) == star && character(at: right + pairs) == star { pairs += 1 }
             if !selected.isEmpty, (format == .bold ? pairs >= 2 : pairs % 2 == 1) {
                 return replace(left - markLength, right + markLength, selected, 0, (selected as NSString).length)
+            }
+            // Part of a phrase already in this mark: that part leaves it, the rest keeps it (desktop#2096).
+            if !selected.isEmpty, let span = markedSpan(source, left, right, bold: format == .bold) {
+                let before = source.substring(with: NSRange(location: span.open, length: left - span.open))
+                let after = source.substring(with: NSRange(location: right, length: span.close - right))
+                let kept = trimmingTrailingWhitespace(before)
+                let space = String(before.dropFirst(kept.count))
+                let rest = trimmingLeadingWhitespace(after)
+                let lead = String(after.dropLast(rest.count))
+                // A closing mark goes before the blank and an opening one after it, so both still count.
+                let head = (kept.isEmpty ? "" : mark + kept + mark) + space
+                let value = head + selected + lead + (rest.isEmpty ? "" : mark + rest + mark)
+                let headLength = (head as NSString).length
+                let selectedLength = (selected as NSString).length
+                // Each mark the split writes must still count where it lands
+                // (not before a comma or after a backslash); where one
+                // wouldn't, the selection is wrapped as before.
+                let written = value as NSString
+                let closes = markLength + (kept as NSString).length
+                let opens = headLength + selectedLength + (lead as NSString).length
+                if (kept.isEmpty || canClose(written, closes, closes + markLength))
+                    && (rest.isEmpty || canOpen(written, opens, opens + markLength)) {
+                    return replace(span.open - markLength, span.close + markLength, value,
+                                   headLength, headLength + selectedLength)
+                }
             }
             let words = selected.isEmpty ? "text" : selected
             return replace(left, right, mark + words + mark, markLength, markLength + (words as NSString).length)
