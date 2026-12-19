@@ -16,6 +16,18 @@ The **Plan limits** widget (small and medium) shows the plan limits Hermes repor
 
 The **Inbox** widget (small, medium and large) shows the unread reports of your Inbox feeds that aren't muted, newest first, as the Inbox's All unread lists them, from every store the Inbox reads (on the dashboard in use the profile in use, All's other profiles and each bot's, then the other combined dashboards' the Inbox lists beside them, at most eight): each report's feed, its title, how long ago it came, and a red mark when it's critical. Small shows the unread count and the newest report; medium shows three, large seven (one fewer each at accessibility text sizes). Tapping a report opens it in Conduit, marked read, on its dashboard and profile, as its push's tap does. It reads the plugin on its own about every 30 minutes and whenever a report's push arrives, and again when Conduit marks reports. It holds a pass for each dashboard it reads; another combined dashboard it can't reach keeps the reports it showed last (plugin 0.258.0+).
 
+## Live Pages
+
+Add **Live Pages** from the Conduit widget gallery. Open Conduit on the dashboard and profile you want, then return to the Home Screen. Touch and hold the widget and choose **Edit Widget**. You can put several copies side by side with different settings.
+
+- **Pinned page** keeps one page in view. Leave it empty to follow the most recently updated page.
+- **List** shows up to three recent pages in medium and six in large when no page is pinned. Turn it off for a single page. Small always shows one page. Tap a title to open its interactive page in Conduit. Tap the header of a list to browse Live Pages.
+- **Description**, **Version** and **Date** control the details. Descriptions start hidden. **Color** sets the accent to blue, green, pink or purple.
+
+The widget shows the last listing Conduit read for the current dashboard and profile. Open Conduit to refresh, or pull down in Live Pages. The picker offers the 100 most recently updated pages. A pin outside that list stays unavailable until it returns or you choose another page. It never switches to a different profile’s page of the same name.
+
+The Home Screen can show page titles and any descriptions you enable. Interactive content, scripts and saved page data stay in the app and on the host. The widget gets no sign-in credentials and does not run page code.
+
 ## New Chat control
 
 On iOS 18 and later, the **New Chat** control opens Conduit on a fresh chat with the keyboard up, in the profile on screen. Add it in Control Center (touch and hold, **Add a Control**, search for Conduit), on the Lock Screen (**Customize**, then a control slot), or under Settings > Action Button > Controls. The **New Chat** shortcut does the same and can pick a profile: Settings > Action Button > Shortcut lists it under Conduit, and Siri and Shortcuts run it ("New chat in Conduit"; issue 2860).
@@ -55,7 +67,7 @@ Conversation titles can be hidden in the widget configuration. Visible titles ar
 
 ## App Group and signing prerequisites
 
-The app and `ConduitWidgets` extension share the dedicated App Group `group.com.milim.relay.launcher`. It stores the launcher widgets' snapshot and the Pulse, Plan limits and Inbox widgets' last reads.
+The app and `ConduitWidgets` extension share the dedicated App Group `group.com.milim.relay.launcher`. It stores the launcher widgets' snapshot, the Pulse, Plan limits and Inbox widgets' last reads, and the protected Live Pages listing (live-pages-v1.json).
 
 The widget extension is also in the notifications App Group, `group.com.milim.relay.notifications`, for one Keychain item: what the Pulse widget reads Pulse with (the dashboard in use, a host pass for it, and the Pulse features its plugin serves). Conduit keeps it only while a Pulse widget is on the Home Screen and the plugin serves Pulse, and removes it otherwise, at sign-out and when the dashboard is removed. The Plan limits widget has an item of its own there, the same kind of pass plus the profile in use, kept only while a Plan limits widget is on the Home Screen, and removed the same way. So does the Inbox widget, with the stores it reads in place of the profile, kept only while an Inbox widget is on the Home Screen and the plugin keeps feeds. Conduit learns a widget was removed when it next checks the Home Screen (at a connect, a return to the screen, a profile change), so the item goes then, not the moment the last widget does; if WidgetKit can't list the widgets, it stays until a check that can. The pass is made like Location sharing's (the session cookies or a native sign-in's access token, plus proxy headers); the widget never refreshes a sign-in, so one that expires shows **Open Conduit to refresh** until Conduit next connects. A Pulse push reloads the Pulse widget, and a feed report's push the Inbox widget, from the Notification Service Extension, and WidgetKit reloads it about every 30 minutes.
 
