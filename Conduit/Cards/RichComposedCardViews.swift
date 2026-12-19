@@ -47,7 +47,8 @@ struct RichComposedCard: View {
         let firstLocal = firstLocalImageLocation
         RichInfoCardFrame(title: card.title, source: card.source) {
             VStack(alignment: .leading, spacing: 12) {
-                ForEach(Array(shownNodes(RichSection.tree(card.sections)).enumerated()), id: \.offset) { _, node in
+                // Keyed by place, so a tab picked stays with its section as others fold or open.
+                ForEach(shownNodes(RichSection.tree(card.sections)), id: \.section.place) { node in
                     RichComposedNode(card: card, node: node, open: open,
                                      firstLocalImage: firstLocal.map { [$0.section, $0.element] },
                                      scrubbedFrameSource: scrubbedFrameSource, values: $values, run: run)
@@ -172,20 +173,20 @@ private struct RichComposedNode: View {
                 case .grid:
                     LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 12, alignment: .topLeading),
                                              count: section.columns), alignment: .leading, spacing: 12) {
-                        ForEach(Array(inside.enumerated()), id: \.offset) { _, node in child(node) }
+                        ForEach(inside, id: \.section.place) { node in child(node) }
                     }
                 case .row:
                     ViewThatFits(in: .horizontal) {
                         HStack(alignment: .top, spacing: 12) {
-                            ForEach(Array(inside.enumerated()), id: \.offset) { _, node in child(node) }
+                            ForEach(inside, id: \.section.place) { node in child(node) }
                         }
                         .fixedSize(horizontal: true, vertical: false)
                         VStack(alignment: .leading, spacing: 12) {
-                            ForEach(Array(inside.enumerated()), id: \.offset) { _, node in child(node) }
+                            ForEach(inside, id: \.section.place) { node in child(node) }
                         }
                     }
                 case .column:
-                    ForEach(Array(inside.enumerated()), id: \.offset) { _, node in child(node) }
+                    ForEach(inside, id: \.section.place) { node in child(node) }
                 }
             }
         }
