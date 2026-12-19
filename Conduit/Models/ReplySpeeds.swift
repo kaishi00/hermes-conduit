@@ -90,9 +90,13 @@ struct ReplySpeeds: Equatable {
         }
     }
 
+    /// A new turn started or a read failed: nothing the last read said of
+    /// its newest turn goes to the reply on screen, not even by lending its
+    /// saved row's (a streamed reply of the next turn isn't that row).
     mutating func dropUnsaved() {
         unsaved = nil
         unsavedProviders = nil
+        newestRow = nil
     }
 
     /// The newest turn's reply is saved, but the chat still draws it from

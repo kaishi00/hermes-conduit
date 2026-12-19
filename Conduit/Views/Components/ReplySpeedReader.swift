@@ -54,6 +54,7 @@ struct ReplySpeedReader: View {
     }
 
     private func dropUnsaved() {
-        if appState.openChatReplySpeeds?.hasUnsaved == true { appState.openChatReplySpeeds?.dropUnsaved() }
+        guard let speeds = appState.openChatReplySpeeds, speeds.hasUnsaved || speeds.newestRow != nil else { return }
+        appState.openChatReplySpeeds?.dropUnsaved()
     }
 }
