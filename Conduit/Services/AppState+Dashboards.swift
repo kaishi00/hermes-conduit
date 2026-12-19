@@ -737,6 +737,8 @@ extension AppState {
         if !sameHermes {
             // The old address's host reported them; the new one reports its own.
             forgetRelayGatewayIDs(of: id)
+            // The old host's Live Pages listing too: a pin's slug may name another page there.
+            removeLivePagesWidget(dashboardID: id)
             // Who manages the plugin, and what it served, go with the host: a
             // moved entry's new host says for itself. Signing out keeps them
             // (same host), and so does the same host on its other scheme.
