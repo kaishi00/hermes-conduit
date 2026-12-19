@@ -72,9 +72,11 @@ extension AppState {
                                           sessionID: durableComposerSessionID(for: activeSessionId))
     }
 
-    func richCardActionContext(canSend: Bool) -> RichCardActionContext? {
+    func richCardActionContext(canSend: Bool, keepsCardState: Bool = true) -> RichCardActionContext? {
         // A far chat's cards tap through its own dashboard's plugin.
-        guard chatOnScreenIsInScope else { return onChatRuntimeValue(unreachable: nil) { richCardActionContext(canSend: canSend) } }
+        guard chatOnScreenIsInScope else {
+            return onChatRuntimeValue(unreachable: nil) { richCardActionContext(canSend: canSend, keepsCardState: keepsCardState) }
+        }
         guard offlineChatPresentation == nil else { return nil }
         let sessionIDs = activeChatArtifactSessionIDs
         guard !sessionIDs.isEmpty,
@@ -116,7 +118,7 @@ extension AppState {
                                             tap: tap)
         context.sameChat = { [weak self] old, new in self?.richCardChatsAreSame(old, new) ?? (old == new) }
         context.storeProfile = profile
-        if notifierPlugin.reports(RichCardStateAccess.capability) {
+        if keepsCardState, notifierPlugin.reports(RichCardStateAccess.capability) {
             let readPath = RichCardStateAccess.readPath(profile: profile, sessionIDs: sessionIDs)
             let savePath = RichCardStateAccess.savePath(profile: profile)
             context.cardState = RichCardStateAccess(

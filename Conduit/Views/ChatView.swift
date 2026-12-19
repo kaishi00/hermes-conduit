@@ -3212,7 +3212,10 @@ struct ChatBoardView: View {
         .environment(\.richChecklistContext, appState.richChecklistContext)
         .environment(\.richChecklistInChat, true)
         // The row state carries cardTaps, so a card-taps report redraws this row.
-        .environment(\.richCardActions, appState.richCardActionContext(canSend: rowState.cardsCanSend))
+        // A chat kept beside (or offline) is read from no host: its cards'
+        // code keeps no state there, never the open chat's.
+        .environment(\.richCardActions, appState.richCardActionContext(canSend: rowState.cardsCanSend,
+                                                                        keepsCardState: !rowState.isOffline))
         // A far chat's diffs and review rounds are its own dashboard's.
         .environment(\.richCardHostDashboard, appState.richCardHostDashboard)
         .frame(maxWidth: 560, alignment: .leading)

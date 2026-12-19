@@ -75,8 +75,17 @@ struct RichComposedCard: View {
             values = new
             guard card.runsCode, program.takesChanges else { return }
             let paths = fieldPaths
+            let fields = card.sections.flatMap(\.elements).compactMap(\.field)
             for (id, value) in new where old[id] != value {
-                if let path = paths[id] { program.change(path: path, fieldID: id, value: value) }
+                guard let path = paths[id] else { continue }
+                // A number as the schema writes it (a comma read as the point);
+                // one still being typed stays here until it is a number.
+                if let field = fields.first(where: { $0.id == id }), field.input == .number {
+                    guard let number = field.numberText(value) else { continue }
+                    program.change(path: path, fieldID: id, value: number)
+                } else {
+                    program.change(path: path, fieldID: id, value: value)
+                }
             }
         })
     }
@@ -184,7 +193,8 @@ struct RichComposedCard: View {
 
     /// Runs the card's code, saving its state on the chat's host.
     private func startCode() {
-        guard card.runsCode else { return }
+        // A live card that lost its code stops what ran for it.
+        guard card.runsCode else { return program.end() }
         program.start(card, access: context?.cardState)
     }
 

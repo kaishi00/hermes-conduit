@@ -249,7 +249,11 @@ final class CardProgram: ObservableObject {
     /// after the web process went down.
     private var lastState: [String: Any]?
     private var lastSaved: String?
-    private var saving: (task: Task<Void, Never>, entries: [[String: Any]], access: RichCardStateAccess)?
+    private var saving: (task: Task<Void, Never>, body: [String: Any], access: RichCardStateAccess)?
+    /// The state last asked to be kept (what the newest answer drew), so a
+    /// save that lands after a later change saves again.
+    private var desired: String?
+    private var inFlight = false
     private var restarted = false
 
     /// Whether the code is running and drew the card: its run buttons work.
@@ -273,6 +277,8 @@ final class CardProgram: ObservableObject {
         restarted = false
         lastState = nil
         lastSaved = nil
+        desired = nil
+        inFlight = false
         stopped = false
         drawn = nil
         launch(saved: nil, readsHost: true)
@@ -283,8 +289,8 @@ final class CardProgram: ObservableObject {
         stopWorker()
         if let pending = saving {
             pending.task.cancel()
-            let entries = pending.entries
-            Task { @MainActor in _ = await self.save(entries, through: pending.access) }
+            let body = pending.body
+            Task { @MainActor in _ = await pending.access.save(body) }
             saving = nil
         }
         card = nil
@@ -346,8 +352,9 @@ final class CardProgram: ObservableObject {
             done()
             guard self.worker == worker else { return }
             guard let answer else { return self.fail(card) }
-            // An answer with only errors changes nothing.
-            if CardCode.drawnBy(answer) { self.answered(answer) }
+            // An answer with only errors changes nothing, and the field shows
+            // what was drawn last.
+            if CardCode.drawnBy(answer) { self.answered(answer) } else { self.answers += 1 }
         }
     }
 
@@ -413,7 +420,8 @@ final class CardProgram: ObservableObject {
             let state = lastState
             self.worker = nil
             resumeAll()
-            launch(saved: state, readsHost: false)
+            // Before its first answer there's nothing kept here: read the host again.
+            launch(saved: state, readsHost: state == nil)
         }
     }
 
@@ -439,26 +447,47 @@ final class CardProgram: ObservableObject {
         lastState = state
         guard let access else { return }
         let entries = CardCode.stateEntries(json, state: state)
-        let written = CardCode.sortedJSON(entries)
+        desired = CardCode.sortedJSON(entries)
+        schedule(body(entries), access: access)
+    }
+
+    /// The save's whole body, made now: a card that replaces this one never
+    /// lends it its key.
+    private func body(_ entries: [[String: Any]]) -> [String: Any] {
+        var body: [String: Any] = ["key": CardCode.stateKey(json), "state": entries]
+        if let title = json["title"] as? String { body["title"] = title }
+        return body
+    }
+
+    /// Saves the newest state a second after the last change: one save at a
+    /// time, and once it lands, another if the state moved on meanwhile.
+    private func schedule(_ body: [String: Any], access: RichCardStateAccess) {
         saving?.task.cancel()
         saving = nil
-        // Back to what's kept: nothing to save, and a save waiting for a
-        // later value would undo it.
-        guard written != lastSaved else { return }
+        // Back to what's kept, with nothing on its way: nothing to save.
+        guard desired != lastSaved || inFlight else { return }
+        let written = desired
         let task = Task { @MainActor [weak self] in
             try? await Task.sleep(for: CardCode.saveAfter)
             guard !Task.isCancelled, let self else { return }
+            // One already on its way: this state goes once it lands.
+            guard !self.inFlight else {
+                self.saving = nil
+                return
+            }
             self.saving = nil
-            // Kept as saved only once the host has it, so a failed save
-            // goes again with the next change.
-            if await self.save(entries, through: access) { self.lastSaved = written }
+            self.inFlight = true
+            let saved = await access.save(body)
+            self.inFlight = false
+            // Kept as saved only once the host has it, so a failed save goes
+            // again with the next change.
+            if saved { self.lastSaved = written }
+            if self.desired != self.lastSaved, self.saving == nil, self.card != nil,
+               CardCode.stateKey(self.json) == body["key"] as? String, let latest = self.lastState {
+                self.schedule(self.body(CardCode.stateEntries(self.json, state: latest)), access: access)
+            }
         }
-        saving = (task, entries, access)
+        saving = (task, body, access)
     }
 
-    private func save(_ entries: [[String: Any]], through access: RichCardStateAccess) async -> Bool {
-        var body: [String: Any] = ["key": CardCode.stateKey(json), "state": entries]
-        if let title = json["title"] as? String { body["title"] = title }
-        return await access.save(body)
-    }
 }
