@@ -276,7 +276,7 @@ The wire protocol is the merged plugin: notifier `guest_protocol.py` (v3 bodies,
   - `testLeaveRemovesTheKeyAndTheCache`.
 - [ ] **Step 2:** Run `GuestAccessTests`. Expected: FAIL.
 - [ ] **Step 3:** Implement.
-  - The Settings row is "Notifications", captioned "Get a notification when {bot names} reply to you or need an answer." (the owner's bots joined by the app's list formatter).
+  - The Settings row is "Notifications", captioned "Get a notification for replies and questions from {bot names}." (the owner's bots joined by the app's list formatter).
   - The first turn-on asks iOS for permission the same way the full app does (`enable()`).
   - Check that the Notification Service extension opens a guest push with the generic sealed path and never tries room or read-chat handling on it. `NotificationService.swift` reads `session_id`: confirm with a test that a sealed `response.ready` with `guest` shows its title and body. Record what you found in the ledger.
 - [ ] **Step 4:** Run `GuestAccessTests` plus `NotificationE2ETests`. Expected: PASS.
