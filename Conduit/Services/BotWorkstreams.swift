@@ -276,10 +276,13 @@ struct BotWorkItem: Identifiable, Equatable {
 
 /// How the user answers a question the bot asked them (work_propose): a
 /// yes or no, or one of its choices (plugin 0.189.0+), or Dismiss, which
-/// takes it off their list with no answer (plugin 0.195.0+, issue 3105).
+/// takes it off their list with no answer (plugin 0.195.0+, issue 3105),
+/// or the user's own words past its choices or its yes or no (plugin
+/// 0.305.0+ lists "words" among its actions, issue 4965).
 enum BotQuestionAnswer: Equatable {
     case approve, decline, dismiss
     case choice(String)
+    case words(String)
 
     /// The plugin's action for it, and its body.
     var action: String {
@@ -288,12 +291,16 @@ enum BotQuestionAnswer: Equatable {
         case .decline: return "decline"
         case .dismiss: return "dismiss"
         case .choice: return "answer"
+        case .words: return "words"
         }
     }
 
     var body: [String: Any] {
-        if case .choice(let choice) = self { return ["choice": choice] }
-        return [:]
+        switch self {
+        case .choice(let choice): return ["choice": choice]
+        case .words(let text): return ["text": text]
+        default: return [:]
+        }
     }
 }
 
@@ -359,6 +366,10 @@ struct BotWorkCoordination: Equatable {
         /// An open question the user can take off their list with no answer
         /// (plugin 0.195.0+ lists "dismiss" among its actions, issue 3105).
         private(set) var canDismiss: Bool
+        /// An open question the user can answer in their own words on its
+        /// card, past its choices or its yes or no, like the "Other" of
+        /// Hermes' clarify (plugin 0.305.0+ lists "words", issue 4965).
+        private(set) var canAnswerInOwnWords: Bool
         /// A question's options, the one the bot recommends, and whether it
         /// goes ahead with that until the user answers (plugin 0.189.0+).
         /// No choices: a yes or no.
@@ -401,6 +412,7 @@ struct BotWorkCoordination: Equatable {
                 ? actions.contains("approve") && actions.contains("decline")
                 : actions.contains("answer"))
             canDismiss = kind == .proposal && status == "open" && actions.contains("dismiss")
+            canAnswerInOwnWords = kind == .proposal && status == "open" && actions.contains("words")
             why = (row["why"] as? [[String: Any]] ?? []).enumerated().compactMap { index, line in
                 guard let text = line["text"] as? String, !text.isEmpty,
                       let at = (line["at"] as? NSNumber)?.doubleValue else { return nil }
@@ -416,12 +428,13 @@ struct BotWorkCoordination: Equatable {
             case .approve: copy.status = "approved"
             case .decline: copy.status = "declined"
             case .dismiss: copy.status = "dismissed"
-            case .choice(let choice):
+            case .choice(let choice), .words(let choice):
                 copy.status = "answered"
                 copy.answer = choice
             }
             copy.canAnswer = false
             copy.canDismiss = false
+            copy.canAnswerInOwnWords = false
             return copy
         }
 
@@ -456,7 +469,11 @@ struct BotWorkCoordination: Equatable {
                 case "approved": return AppLocalization.string("You approved", table: .bots)
                 case "declined": return AppLocalization.string("You declined")
                 case "dismissed": return AppLocalization.string("You dismissed it", table: .bots)
-                case "answered": return AppLocalization.string("You picked “\(answer)”", table: .bots)
+                case "answered":
+                    // Not one of its choices: the user's own words (issue 4965), or a kept clarify's.
+                    return choices.contains(answer)
+                        ? AppLocalization.string("You picked “\(answer)”", table: .bots)
+                        : AppLocalization.string("You answered “\(answer)”", table: .bots)
                 default:
                     if goingAhead {
                         return recommended.isEmpty
@@ -490,7 +507,8 @@ struct BotWorkCoordination: Equatable {
     /// listing one would draw answer buttons Hermes refuses (issue 3131).
     /// NeedsYouItem.init?(question:) filters the same way.
     var openQuestions: [Item] {
-        items.filter { $0.canAnswer || ($0.answersInWords && $0.status == "open") }.sorted { $0.at < $1.at }
+        items.filter { $0.canAnswer || $0.canAnswerInOwnWords || ($0.answersInWords && $0.status == "open") }
+            .sorted { $0.at < $1.at }
     }
 
     /// The list with one question as the user's tap answered it.
@@ -603,9 +621,14 @@ struct BotWorkSnapshot: Equatable {
     }
 
     func answering(_ id: String, with given: BotQuestionAnswer) -> BotWorkSnapshot {
-        // Dismiss also takes one answered in words, which has no buttons.
+        // Dismiss and words also take one answered in words, which has no buttons.
         guard let coordination, coordination.items.contains(where: { item in
-            item.id == id && (given == .dismiss ? item.canDismiss : item.canAnswer)
+            guard item.id == id else { return false }
+            switch given {
+            case .dismiss: return item.canDismiss
+            case .words: return item.canAnswerInOwnWords
+            default: return item.canAnswer
+            }
         }) else { return self }
         var copy = self
         copy.coordination = coordination.answering(id, with: given)
