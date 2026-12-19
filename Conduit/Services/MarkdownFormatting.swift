@@ -40,6 +40,8 @@ enum MarkdownFormatting {
             return count
         }
         for index in left..<right where source.character(at: index) == newline { return nil }
+        // A selection ending in a backslash would escape the mark put after it.
+        if right > left && source.character(at: right - 1) == backslash { return nil }
         var lineStart = left
         while lineStart > 0 && source.character(at: lineStart - 1) != newline { lineStart -= 1 }
         var on = false
@@ -51,17 +53,27 @@ enum MarkdownFormatting {
             guard source.character(at: index) == star else { index += 1; continue }
             let count = run(at: index)
             if index + count > left { return nil }
-            if toggles(count) { on.toggle(); open = index + count }
+            // A run that can't open (or close) emphasis where it stands,
+            // like the stars in 2 * 3, is literal.
+            if toggles(count) && (on ? canClose(source, index, index + count) : canOpen(source, index, index + count)) {
+                on.toggle()
+                open = index + count
+            }
             index += count
         }
         guard on else { return nil }
         index = right
         while index < length && source.character(at: index) != newline {
-            if source.character(at: index) == backslash { index += 2; continue }
+            if source.character(at: index) == backslash {
+                // An escaped line break still ends the line.
+                if index + 1 < length && source.character(at: index + 1) == newline { return nil }
+                index += 2
+                continue
+            }
             guard source.character(at: index) == star else { index += 1; continue }
             let count = run(at: index)
             // Its mark is the run's first stars, the ones that close the phrase.
-            guard toggles(count) else { index += count; continue }
+            guard toggles(count), canClose(source, index, index + count) else { index += count; continue }
             // Only a phrase with no other marks in it: one that holds another
             // (an italic inside the bold) or ends inside the selection is
             // wrapped as before, since splitting it would cross those marks.
@@ -75,6 +87,37 @@ enum MarkdownFormatting {
             return (open, index)
         }
         return nil
+    }
+
+    private static func blank(_ character: unichar?) -> Bool {
+        guard let character else { return true }
+        guard let scalar = Unicode.Scalar(character) else { return false }
+        return CharacterSet.whitespacesAndNewlines.contains(scalar)
+    }
+
+    private static func punctuation(_ character: unichar?) -> Bool {
+        guard let character, let scalar = Unicode.Scalar(character) else { return false }
+        return CharacterSet.punctuationCharacters.union(.symbols).contains(scalar)
+    }
+
+    private static func character(_ source: NSString, _ index: Int) -> unichar? {
+        index >= 0 && index < source.length ? source.character(at: index) : nil
+    }
+
+    /// CommonMark's flanking rules for the star run at `from..<to`: whether
+    /// it can open emphasis. A run after a backslash is escaped. As desktop's
+    /// `canOpen`.
+    static func canOpen(_ source: NSString, _ from: Int, _ to: Int) -> Bool {
+        let before = character(source, from - 1), after = character(source, to)
+        return before != unichar(UInt8(ascii: "\\")) && !blank(after)
+            && (!punctuation(after) || blank(before) || punctuation(before))
+    }
+
+    /// Whether the star run at `from..<to` can close emphasis.
+    static func canClose(_ source: NSString, _ from: Int, _ to: Int) -> Bool {
+        let before = character(source, from - 1), after = character(source, to)
+        return before != unichar(UInt8(ascii: "\\")) && !blank(before)
+            && (!punctuation(before) || blank(after) || punctuation(after))
     }
 
     private static func trimmingTrailingWhitespace(_ text: String) -> String {
@@ -135,8 +178,18 @@ enum MarkdownFormatting {
                 let head = (kept.isEmpty ? "" : mark + kept + mark) + space
                 let value = head + selected + lead + (rest.isEmpty ? "" : mark + rest + mark)
                 let headLength = (head as NSString).length
-                return replace(span.open - markLength, span.close + markLength, value,
-                               headLength, headLength + (selected as NSString).length)
+                let selectedLength = (selected as NSString).length
+                // Each mark the split writes must still count where it lands
+                // (not before a comma or after a backslash); where one
+                // wouldn't, the selection is wrapped as before.
+                let written = value as NSString
+                let closes = markLength + (kept as NSString).length
+                let opens = headLength + selectedLength + (lead as NSString).length
+                if (kept.isEmpty || canClose(written, closes, closes + markLength))
+                    && (rest.isEmpty || canOpen(written, opens, opens + markLength)) {
+                    return replace(span.open - markLength, span.close + markLength, value,
+                                   headLength, headLength + selectedLength)
+                }
             }
             let words = selected.isEmpty ? "text" : selected
             return replace(left, right, mark + words + mark, markLength, markLength + (words as NSString).length)

@@ -69,7 +69,14 @@ final class MarkdownFormattingTests: XCTestCase {
         XCTAssertEqual(at("**one two** plain **three four**", "two** plain **three", .bold),
                        "**one **two** plain **three** four**")
         XCTAssertEqual(at(#"\*hello world\*"#, "world", .italic), #"\*hello *world*\*"#)
-        XCTAssertEqual(at(#"**ab\*c**"#, "ab", .bold), #"ab**\*c**"#)
+        // A mark the split would write where it can't count (before a comma
+        // or an escaped star, after a backslash), or stars that aren't marks
+        // (2 * 3), wrap the selection as before.
+        XCTAssertEqual(at(#"**ab\*c**"#, "ab", .bold), #"****ab**\*c**"#)
+        XCTAssertEqual(at("**hello, world**", "hello", .bold), "****hello**, world**")
+        XCTAssertEqual(at(#"**hello\ world**"#, "world", .bold), #"**hello\ **world****"#)
+        XCTAssertEqual(at("2 * 3 * 4", "3", .italic), "2 * *3* * 4")
+        XCTAssertEqual(at("**hello world\\\nnext**", "hello", .bold), "****hello** world\\\nnext**")
         // UTF-16 offsets, as the text view counts.
         XCTAssertEqual(at("**🙂 hi there**", "there", .bold), "**🙂 hi** there")
     }
