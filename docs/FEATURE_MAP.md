@@ -446,13 +446,14 @@ no README, docs, Settings or model-facing text describes the card)
 - An app's or server's page opens in Safari (a web address only) from the card's Connect; closing Safari wakes Hermes to look at once. A dead page's Try Again has Hermes make a new one on the open operation. Continue lets Hermes carry on without what isn't connected, and a message sent while the card is open continues it first, as in Hermes Desktop, so the message doesn't wait behind the card (#1988).
 - The directory card lists Hermes' suggestions and opens Browse Apps with them first; connecting there signs in for the profile, as on the Apps page, and the card's Continue tells Hermes. A catalog row shows its tier and the catalog's scan of it as they come; the Advanced choices Desktop offers aren't on the card (#1988).
 - Never asked or answered by voice: Local Live says Hermes waits in the chat once per card, a voice job's notice says so, and the voice screens draw the card to tap (#1988).
+- Every answer (`connection.respond`, Try Again's `connectors.connect`, `connectors.operation.wake`) names the profile its owner chat was opened under, read from the owner's session like any request naming a `session_id`, so a card in another profile's chat on a multiplexed gateway reaches that profile rather than failing `not_found` on the default one (#5027).
 
 **Open gaps**
 - Notification: none, as for the input cards (Hermes gives plugins no hook on the operation).
 - Group rooms show no card.
 - A catalog install's Advanced choices (force, enable, a ref) and a settled install's Try Again, which Desktop's card offers.
 
-**Checked:** 2026-11-12, #2301 (the code it lists moved out of AppState.swift, issue 828); 2026-11-12, #2290 (the code it lists moved out of AppState.swift, issue 828); 2026-11-08, #1993 (#1988's review: a settled card stays settled, an answer survives a resume, failures fenced per answer, tests for these and for a message continuing the card); 2026-11-08, #1988 (the card, its reopening, its siblings)
+**Checked:** 2026-12-19, #5027 (answers name the owner chat's profile); 2026-11-12, #2301 (the code it lists moved out of AppState.swift, issue 828); 2026-11-12, #2290 (the code it lists moved out of AppState.swift, issue 828); 2026-11-08, #1993 (#1988's review: a settled card stays settled, an answer survives a resume, failures fenced per answer, tests for these and for a message continuing the card); 2026-11-08, #1988 (the card, its reopening, its siblings)
 
 ## Voice follow-ups
 
