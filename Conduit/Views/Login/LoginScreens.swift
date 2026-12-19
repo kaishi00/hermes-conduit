@@ -104,6 +104,8 @@ struct LoginAddressStep: View {
                         focusedField = nil
                         flow.showsDiagnostics = true
                     }
+                    GuestJoinEntry()
+                        .padding(.top, 14)
                 }
             }
         }
@@ -1569,5 +1571,37 @@ struct AddDashboardSheet: View {
         // Cancel leaves nothing behind: a browser or single sign-on attempt
         // saves its dashboard before anyone signs in.
         .onDisappear { flow.discardUnfinishedDashboards() }
+    }
+}
+
+/// The first screen's way in for someone with no Hermes: Join as guest, under
+/// Connect to my Hermes (Welcome mockup).
+struct GuestJoinEntry: View {
+    @ObservedObject var appLanguage = AppLanguageStore.shared
+    @State private var joining = false
+
+    var body: some View {
+        VStack(spacing: 6) {
+            Button {
+                joining = true
+            } label: {
+                Label(AppLocalization.string("Join as guest", table: .connection), systemImage: "person.badge.plus")
+                    .scaledFont(.body.weight(.semibold))
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 12)
+            }
+            .buttonStyle(.bordered)
+            .tint(.conduitAccent)
+            .accessibilityIdentifier("login.join-as-guest")
+            Text(AppLocalization.string(
+                "Someone shared a bot with you? Scan the code on their screen. You don't need a Hermes of your own.", table: .connection))
+                .scaledFont(.footnote)
+                .foregroundStyle(.secondary)
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .sheet(isPresented: $joining) {
+            GuestJoinView()
+        }
     }
 }

@@ -1,0 +1,183 @@
+//
+//  GuestJoinView.swift
+//  Conduit
+//
+//  Join as guest (Welcome and Join mockups): scan or paste an owner's
+//  invite, see who's sharing which bots, and join. GuestJoinModel does the
+//  work; this draws it.
+//
+
+import SwiftUI
+import UIKit
+
+struct GuestJoinView: View {
+    @ObservedObject var appLanguage = AppLanguageStore.shared
+    @Environment(\.dismiss) private var dismiss
+    @StateObject private var model: GuestJoinModel
+    @State private var scanning = false
+    /// Called once the join went through.
+    var onJoined: (GuestAccess) -> Void = { _ in }
+
+    init(app: GuestApp = .shared, onJoined: @escaping (GuestAccess) -> Void = { _ in }) {
+        _model = StateObject(wrappedValue: GuestJoinModel(app: app, deviceName: UIDevice.current.name))
+        self.onJoined = onJoined
+    }
+
+    var body: some View {
+        NavigationStack {
+            ZStack {
+                ConduitBackdrop()
+                ScrollView {
+                    VStack(spacing: 20) {
+                        switch model.phase {
+                        case .scanning:
+                            scanChoices
+                        case .card(let invite), .joining(let invite):
+                            GuestInviteCard(invite: invite)
+                            LoginPrimaryButton(title: AppLocalization.string("Join", table: .rooms),
+                                               isBusy: model.phase == .joining(invite)) {
+                                Task { await model.join() }
+                            }
+                            .disabled(model.phase == .joining(invite) || invite.isExpired())
+                            .accessibilityIdentifier("guest.join")
+                            Button(AppLocalization.string("Scan another invite", table: .rooms)) { model.scanAgain() }
+                                .scaledFont(.footnote)
+                                .disabled(model.phase == .joining(invite))
+                        case .joined:
+                            ProgressView()
+                        }
+                        if let error = model.error {
+                            Text(verbatim: error)
+                                .scaledFont(.footnote)
+                                .foregroundStyle(.red)
+                                .multilineTextAlignment(.center)
+                                .fixedSize(horizontal: false, vertical: true)
+                                .accessibilityIdentifier("guest.join.error")
+                        }
+                    }
+                    .loginReadableWidth()
+                    .padding(16)
+                }
+            }
+            .navigationTitle(Text(AppLocalization.string("Join as guest", table: .rooms)))
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button(AppLocalization.string("Cancel")) { dismiss() }
+                }
+            }
+        }
+        .sheet(isPresented: $scanning) {
+            DashboardCodeScannerSheet(purpose: .guestInvite) { text in
+                guard model.read(text) else { return false }
+                scanning = false
+                return true
+            }
+        }
+        .onChange(of: model.phase) { _, phase in
+            if case .joined(let access) = phase {
+                onJoined(access)
+                dismiss()
+            }
+        }
+    }
+
+    private var scanChoices: some View {
+        VStack(spacing: 14) {
+            Image(systemName: "qrcode.viewfinder")
+                .scaledFont(.system(size: 56))
+                .foregroundStyle(.secondary)
+                .accessibilityHidden(true)
+            Text(AppLocalization.string(
+                "Someone shared a bot with you? Scan the code on their screen. You don't need a Hermes of your own.", table: .rooms))
+                .scaledFont(.subheadline)
+                .foregroundStyle(.secondary)
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+            LoginPrimaryButton(title: AppLocalization.string("Scan the invite code", table: .rooms)) { scanning = true }
+                .accessibilityIdentifier("guest.scan")
+            // The system paste control: it reads the clipboard only when tapped, so iOS asks nothing first.
+            PasteButton(payloadType: String.self) { strings in
+                Task { @MainActor in
+                    if !strings.contains(where: { model.read($0) }) { model.pasteRefused() }
+                }
+            }
+            .labelStyle(.titleAndIcon)
+            .tint(.conduitAccent)
+            .accessibilityIdentifier("guest.paste")
+        }
+        .padding(.top, 24)
+    }
+}
+
+/// "Eric is sharing 2 bots with you", as Mei, the bots' faces, and who can read what's sent.
+struct GuestInviteCard: View {
+    let invite: GuestInvite
+
+    var body: some View {
+        VStack(spacing: 14) {
+            Text(verbatim: GuestJoinModel.sharingTitle(invite))
+                .scaledFont(.title3.weight(.semibold))
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+            GuestBotFaces(bots: invite.bots, size: 48)
+            Text(verbatim: GuestJoinModel.privacyNote(invite))
+                .scaledFont(.footnote)
+                .foregroundStyle(.secondary)
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .padding(18)
+        .frame(maxWidth: .infinity)
+        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+        .accessibilityElement(children: .combine)
+    }
+}
+
+/// A row of shared bots with their starter faces (the plugin sends no pictures in stage 2).
+struct GuestBotFaces: View {
+    let bots: [GuestBot]
+    var size: CGFloat = 44
+    var selected: String? = nil
+    var onTap: ((GuestBot) -> Void)? = nil
+
+    var body: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 14) {
+                ForEach(Array(bots.enumerated()), id: \.element.id) { index, bot in
+                    let face = VStack(spacing: 6) {
+                        GuestBotAvatar(bot: bot, index: index, size: size)
+                            .overlay {
+                                if selected == bot.id {
+                                    BotFaceShape().stroke(Color.conduitAccent, lineWidth: 2.5).padding(-3)
+                                }
+                            }
+                        Text(verbatim: bot.name)
+                            .scaledFont(.caption)
+                            .lineLimit(1)
+                    }
+                    .frame(minWidth: size + 8)
+                    if let onTap {
+                        Button { onTap(bot) } label: { face }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel(Text(verbatim: bot.name))
+                            .accessibilityAddTraits(selected == bot.id ? .isSelected : [])
+                    } else {
+                        face
+                    }
+                }
+            }
+            .padding(.horizontal, 4)
+        }
+    }
+}
+
+struct GuestBotAvatar: View {
+    let bot: GuestBot
+    let index: Int
+    var size: CGFloat = 36
+
+    var body: some View {
+        BotAvatarView(name: bot.name, label: bot.name, colorString: nil, image: nil, size: size, face: StarterFaces.face(index))
+    }
+}

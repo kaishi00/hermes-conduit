@@ -6,7 +6,8 @@
 //  showed as a QR code, or a dashboard address shown as text (a tap picks
 //  it). Under the camera, the prompt that asks Hermes for a code.
 //  Settings > Multiplayer's Scan reads a Link invite's QR code with the same
-//  sheet (CodeScanPurpose.linkInvite).
+//  sheet (CodeScanPurpose.linkInvite), and Join as guest a guest invite's
+//  (CodeScanPurpose.guestInvite).
 //
 
 import AVFoundation
@@ -41,6 +42,17 @@ struct CodeScanPurpose {
             title: AppLocalization.string("Scan Invite", table: .connection),
             hint: AppLocalization.string("Point the camera at the invite's QR code on the other person's phone.", table: .connection),
             unreadable: AppLocalization.string("That code isn't a Link invite.", table: .connection),
+            unsupported: AppLocalization.string("This device can't scan codes. Paste the invite instead.", table: .connection),
+            asksHermesForCode: false
+        )
+    }
+
+    /// A guest invite's QR code, on the owner's screen (Join as guest).
+    static var guestInvite: CodeScanPurpose {
+        CodeScanPurpose(
+            title: AppLocalization.string("Scan the invite code", table: .connection),
+            hint: AppLocalization.string("Point the camera at the code on the screen of the person sharing their bots.", table: .connection),
+            unreadable: AppLocalization.string("That code isn't a guest invite.", table: .connection),
             unsupported: AppLocalization.string("This device can't scan codes. Paste the invite instead.", table: .connection),
             asksHermesForCode: false
         )

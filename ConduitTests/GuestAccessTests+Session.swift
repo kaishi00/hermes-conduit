@@ -44,6 +44,8 @@ final class GuestFakeOwnerMailbox: GuestMailboxing, @unchecked Sendable {
     private var guestSeal: Data?
     /// Answers to one opened send, as (kind, body).
     var respond: (RoomEnvelope.Opened) -> [(String, GuestJSON)] = { _ in [] }
+    /// An empty long poll moves the clock by its whole wait (joins and Leave time out by it).
+    var advancesOnEmptyPoll = false
     /// A refusal for the nth send (from 0), or nil to take it.
     var sendError: (Int) -> GuestMailboxError? = { _ in nil }
 
@@ -67,7 +69,7 @@ final class GuestFakeOwnerMailbox: GuestMailboxing, @unchecked Sendable {
     func fetch(keys: GuestKeys, after: Int, limit: Int, wait: Int) async throws -> (envelopes: [GuestDelivered], next: Int) {
         let page = lock.withLock { pending.filter { $0.seq > after } }
         if page.isEmpty {
-            clock.advance(TimeInterval(wait))
+            if advancesOnEmptyPoll { clock.advance(TimeInterval(wait)) }
             try await Task.sleep(nanoseconds: 5_000_000)
             return ([], after)
         }
@@ -151,7 +153,9 @@ extension GuestAccessTests {
     @MainActor
     func joinFixture() throws -> (GuestAccessStore, GuestFakeOwnerMailbox, GuestTestClock) {
         let clock = GuestTestClock()
-        return (GuestAccessStore(), GuestFakeOwnerMailbox(owner: try Self.keys("owner"), clock: clock), clock)
+        let mailbox = GuestFakeOwnerMailbox(owner: try Self.keys("owner"), clock: clock)
+        mailbox.advancesOnEmptyPoll = true
+        return (GuestAccessStore(), mailbox, clock)
     }
 
     // MARK: - Join
@@ -520,6 +524,7 @@ extension GuestAccessTests {
     @MainActor
     func testLeaveRemovesTheRecordEvenWithNoAnswer() async throws {
         let (session, mailbox, _, _) = try sessionFixture()
+        mailbox.advancesOnEmptyPoll = true
         session.start()
         await session.leave()
         XCTAssertEqual(mailbox.kinds, ["guest.leave"])

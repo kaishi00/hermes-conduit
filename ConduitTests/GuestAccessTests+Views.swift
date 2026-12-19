@@ -1,0 +1,345 @@
+//
+//  GuestAccessTests+Views.swift
+//  ConduitTests
+//
+//  The guest app's models: where the root goes, Join, a chat's replies, and Leave.
+//
+
+import Foundation
+import XCTest
+@testable import Conduit
+
+extension GuestAccessTests {
+    // MARK: - Root
+
+    func testRootShowsGuestAppWithAccessAndNoDashboard() {
+        XCTAssertEqual(GuestRootRoute.choose(hasDashboard: false, hasGuestAccess: true, wantsOwnLogin: false), .guestApp)
+        XCTAssertEqual(GuestRootRoute.choose(hasDashboard: false, hasGuestAccess: false, wantsOwnLogin: false), .login)
+        XCTAssertEqual(GuestRootRoute.choose(hasDashboard: false, hasGuestAccess: true, wantsOwnLogin: true), .login)
+    }
+
+    func testRootPrefersTheFullAppWithADashboard() {
+        XCTAssertEqual(GuestRootRoute.choose(hasDashboard: true, hasGuestAccess: true, wantsOwnLogin: false), .fullApp)
+        XCTAssertEqual(GuestRootRoute.choose(hasDashboard: true, hasGuestAccess: false, wantsOwnLogin: false), .fullApp)
+    }
+
+    // MARK: - Join
+
+    @MainActor
+    func guestApp(_ mailbox: GuestFakeOwnerMailbox) -> GuestApp {
+        GuestApp(store: GuestAccessStore(), mailbox: { _ in mailbox })
+    }
+
+    @MainActor
+    func testJoinModelShowsOneOrManyBotsCopy() throws {
+        let one = try Self.invite()
+        XCTAssertEqual(GuestJoinModel.sharingTitle(one), "Eric is sharing Furina with you")
+        let owner = try Self.keys("owner")
+        let json = GuestJSON.obj([
+            "v": .int(1), "owner": .string("Eric"), "mailbox": .string("https://rooms.milim.dev"),
+            "inbox": .string(owner.inbox), "sign": .string(owner.signPublic.base64URLEncoded()),
+            "seal": .string(owner.sealPublic.base64URLEncoded()), "invite": .string("inv_0123456789abcdef"),
+            "token": .string("invite-token-0123456789abcdef0123456789"), "secret": .string("secret-0123456789abcdef"),
+            "exp": .int(1_797_686_400),
+            "bots": .array([.obj(["id": .string("furina"), "name": .string("Furina")]), .obj(["id": .string("zhongli"), "name": .string("Zhongli")])]),
+        ])
+        let two = try XCTUnwrap(GuestInvite.parse(GuestInvite.prefix + json.encoded().base64URLEncoded()))
+        XCTAssertEqual(GuestJoinModel.sharingTitle(two), "Eric is sharing 2 bots with you")
+        XCTAssertEqual(GuestJoinModel.privacyNote(two),
+                       "These bots run on Eric's computer, so Eric can read anything you send them, even in a private chat.")
+    }
+
+    @MainActor
+    func testJoinErrorsMapToCopy() {
+        XCTAssertEqual(GuestJoinModel.message(.expired, owner: "Eric"), "This invite has expired. Ask Eric for a new one.")
+        XCTAssertEqual(GuestJoinModel.message(.used, owner: "Eric"), "This invite was already used. Ask Eric for a new one.")
+        XCTAssertEqual(GuestJoinModel.message(.unknown, owner: "Eric"), "This invite isn't valid anymore. Ask Eric for a new one.")
+        XCTAssertEqual(GuestJoinModel.message(.alreadyJoined, owner: "Eric"),
+                       "This device already joined. Open Settings to see who's sharing with you.")
+        for error in [GuestJoinError.unavailable, .unreachable, .timedOut] {
+            XCTAssertEqual(GuestJoinModel.message(error, owner: "Eric"),
+                           "Couldn't reach Eric's Hermes. Check your connection and try again.")
+        }
+    }
+
+    @MainActor
+    func testScannerAcceptsOnlyGuestInvitesForThatPurpose() throws {
+        let clock = GuestTestClock()
+        let app = guestApp(GuestFakeOwnerMailbox(owner: try Self.keys("owner"), clock: clock))
+        let model = GuestJoinModel(app: app, deviceName: "iPhone", now: { clock.now })
+        XCTAssertFalse(model.read("conduit://link#abc"))
+        XCTAssertFalse(model.read("https://example.com"))
+        XCTAssertEqual(model.phase, .scanning)
+        let invite = try Self.invite()
+        let url = try Self.inviteURL()
+        XCTAssertTrue(model.read("Join me: " + url))
+        XCTAssertEqual(model.phase, .card(invite))
+        XCTAssertNil(model.error)
+    }
+
+    @MainActor
+    func testJoinModelJoinsAndStartsTheSession() async throws {
+        let clock = GuestTestClock()
+        let mailbox = GuestFakeOwnerMailbox(owner: try Self.keys("owner"), clock: clock)
+        mailbox.respond = Self.welcome
+        let app = guestApp(mailbox)
+        let model = GuestJoinModel(app: app, deviceName: "iPhone", now: { clock.now })
+        XCTAssertTrue(model.read(try Self.inviteURL()))
+        await model.join()
+        guard case .joined(let access) = model.phase else { return XCTFail("\(model.phase)") }
+        XCTAssertNotNil(app.session(ownerInbox: access.ownerInbox))
+        XCTAssertTrue(app.hasAccess)
+        app.session(ownerInbox: access.ownerInbox)?.stop()
+    }
+
+    @MainActor
+    func testAJoinRefusalShowsItsCopyOnTheCard() async throws {
+        let clock = GuestTestClock()
+        let mailbox = GuestFakeOwnerMailbox(owner: try Self.keys("owner"), clock: clock)
+        mailbox.respond = { join in
+            [("guest.reply", .obj(["req": join.body["req"] ?? .null, "ok": .bool(false), "code": .string("invite_used")]))]
+        }
+        let model = GuestJoinModel(app: guestApp(mailbox), deviceName: "iPhone", now: { clock.now })
+        model.read(try Self.inviteURL())
+        await model.join()
+        XCTAssertEqual(model.phase, .card(try Self.invite()))
+        XCTAssertEqual(model.error, "This invite was already used. Ask Eric for a new one.")
+    }
+
+    static func inviteURL() throws -> String {
+        let owner = try keys("owner")
+        let json = GuestJSON.obj([
+            "v": .int(1), "owner": .string("Eric"), "mailbox": .string("https://rooms.milim.dev"),
+            "inbox": .string(owner.inbox), "sign": .string(owner.signPublic.base64URLEncoded()),
+            "seal": .string(owner.sealPublic.base64URLEncoded()), "invite": .string("inv_0123456789abcdef"),
+            "token": .string("invite-token-0123456789abcdef0123456789"), "secret": .string("secret-0123456789abcdef"),
+            "exp": .int(1_797_600_000 + 86_400), "bots": .array([.obj(["id": .string("furina"), "name": .string("Furina")])]),
+        ])
+        return GuestInvite.prefix + json.encoded().base64URLEncoded()
+    }
+
+    // MARK: - Chat
+
+    @MainActor
+    func chatFixture(respond: @escaping (RoomEnvelope.Opened) -> [(String, GuestJSON)] = GuestAccessTests.acceptOnly, isShared: Bool = false)
+        throws -> (GuestChatModel, GuestSession, GuestFakeOwnerMailbox, GuestTestClock) {
+        let (session, mailbox, _, clock) = try sessionFixture(respond: respond)
+        session.start()
+        let model = GuestChatModel(session: session, bot: GuestBot(id: "furina", name: "Furina"), chat: "c_1", isShared: isShared,
+                                   now: { clock.now })
+        return (model, session, mailbox, clock)
+    }
+
+    static func acceptOnly(_ opened: RoomEnvelope.Opened) -> [(String, GuestJSON)] {
+        guard opened.kind == "guest.send", let turn = opened.body["turn"] else { return [] }
+        return ok(opened, .obj(["turn": turn, "chat": opened.body["chat"] ?? .null]))
+    }
+
+    @MainActor
+    func testTakingAMomentAfter4s() async throws {
+        let (model, session, _, clock) = try chatFixture()
+        defer { session.stop() }
+        await model.send("Hi")
+        let turn = try XCTUnwrap(model.turns.first?.id)
+        XCTAssertEqual(model.reply(turn), .arriving(text: ""))
+        clock.advance(GuestChatModel.momentAfter)
+        XCTAssertEqual(model.reply(turn), .takingAMoment)
+        XCTAssertEqual(GuestChatModel.takingAMoment(bot: "Furina"), "Furina is taking a moment…")
+        XCTAssertEqual(model.runningTurn, turn)
+    }
+
+    @MainActor
+    func testCheckingThenCheckAgain() async throws {
+        let (model, session, mailbox, clock) = try chatFixture()
+        defer { session.stop() }
+        await model.send("Hi")
+        let turn = try XCTUnwrap(model.turns.first?.id)
+        for _ in 0..<3 {
+            clock.advance(GuestSession.syncEvery + GuestTranscript.silence)
+            session.checkOpenTurns()
+        }
+        XCTAssertEqual(model.reply(turn), .checking(text: "", canCheckAgain: true))
+        let syncs = mailbox.kinds.filter { $0 == "guest.sync" }.count
+        model.checkAgain(turn)
+        try await waitUntil { mailbox.kinds.filter { $0 == "guest.sync" }.count == syncs + 1 }
+    }
+
+    @MainActor
+    func testRetryAsksFirstWhenToolsRanAndSendsRetryOf() async throws {
+        let (model, session, mailbox, _) = try chatFixture()
+        defer { session.stop() }
+        await model.send("Book a table")
+        let turn = try XCTUnwrap(model.turns.first?.id)
+        session.handle(try mailbox.sealedForGuest(kind: "guest.failed", body: .obj([
+            "turn": .string(turn), "n": .int(0), "code": .string("lost"),
+            "tools": .array([.obj(["name": .string("web_search"), "state": .string("done")]),
+                             .obj(["name": .string("send_email"), "state": .string("unknown")])]),
+        ]), link: "dev_owner", seq: 90))
+        XCTAssertEqual(model.reply(turn), .didntFinish(text: "", tools: [
+            "Furina web_search.", "Furina started send_email. We don't know if it went through.",
+        ]))
+        await model.retry(turn)
+        XCTAssertEqual(model.retryAsk?.turn, turn)
+        XCTAssertEqual(mailbox.kinds.filter { $0 == "guest.send" }.count, 1)
+        await model.confirmRetry()
+        XCTAssertNil(model.retryAsk)
+        let retry = try XCTUnwrap(mailbox.sent.last { $0.opened.kind == "guest.send" }?.opened.body)
+        XCTAssertEqual(retry["retry_of"]?.string, turn)
+        XCTAssertEqual(retry["text"]?.string, "Book a table")
+        XCTAssertNotEqual(retry["turn"]?.string, turn)
+        XCTAssertTrue(model.turns.first?.retried ?? false)
+    }
+
+    @MainActor
+    func testARetryWithNoToolsSendsAtOnce() async throws {
+        let (model, session, mailbox, _) = try chatFixture()
+        defer { session.stop() }
+        await model.send("Hi")
+        let turn = try XCTUnwrap(model.turns.first?.id)
+        session.handle(try mailbox.sealedForGuest(kind: "guest.failed", body: .obj([
+            "turn": .string(turn), "n": .int(0), "code": .string("lost"),
+        ]), link: "dev_owner", seq: 90))
+        XCTAssertEqual(model.reply(turn), .didntFinish(text: "", tools: []))
+        await model.retry(turn)
+        XCTAssertNil(model.retryAsk)
+        XCTAssertEqual(mailbox.kinds.filter { $0 == "guest.send" }.count, 2)
+    }
+
+    func testAlwaysAllowOnlyWhenOffered() {
+        let offered = GuestTranscript.Prompt(id: "p", kind: "approval", text: "Run it?", choices: ["once", "always", "deny"], answered: nil)
+        let not = GuestTranscript.Prompt(id: "p", kind: "approval", text: "Run it?", choices: ["once", "deny"], answered: nil)
+        XCTAssertTrue(GuestChatModel.offersAlways(offered))
+        XCTAssertFalse(GuestChatModel.offersAlways(not))
+    }
+
+    @MainActor
+    func testRefusalCopy() async throws {
+        XCTAssertEqual(GuestChatModel.refusal("cap_reached", bot: "Furina"), "You've reached today's limit for Furina. Try again tomorrow.")
+        XCTAssertEqual(GuestChatModel.refusal("busy", bot: "Furina"), "Furina is still answering. Wait for that reply, then send again.")
+        XCTAssertEqual(GuestChatModel.refusal("slash_refused", bot: "Furina"), "Commands aren't available to guests.")
+        XCTAssertEqual(GuestChatModel.refusal("already_retried", bot: "Furina"), "This reply was already retried.")
+        XCTAssertNil(GuestChatModel.refusal("unavailable", bot: "Furina"))
+        let (model, session, _, _) = try chatFixture(respond: { opened in
+            [("guest.reply", .obj(["req": opened.body["req"] ?? .null, "ok": .bool(false), "code": .string("busy")]))]
+        })
+        defer { session.stop() }
+        await model.send("Hi")
+        XCTAssertEqual(model.notice, "Furina is still answering. Wait for that reply, then send again.")
+        XCTAssertTrue(model.turns.isEmpty)
+        await model.send("/reset")
+        XCTAssertEqual(model.notice, "Commands aren't available to guests.")
+    }
+
+    @MainActor
+    func testNotYoursClosesTheChat() async throws {
+        let (model, session, _, _) = try chatFixture(respond: { opened in
+            [("guest.reply", .obj(["req": opened.body["req"] ?? .null, "ok": .bool(false), "code": .string("not_yours")]))]
+        })
+        defer { session.stop() }
+        await model.load()
+        XCTAssertTrue(model.closed)
+    }
+
+    @MainActor
+    func testSharedChatRefreshesEvery30s() throws {
+        let (shared, session, _, clock) = try chatFixture(isShared: true)
+        defer { session.stop() }
+        XCTAssertTrue(shared.shouldRefresh(at: clock.now))
+        let mine = GuestChatModel(session: session, bot: GuestBot(id: "furina", name: "Furina"), chat: "c_1", isShared: false,
+                                  now: { clock.now })
+        XCTAssertFalse(mine.shouldRefresh(at: clock.now))
+        let new = GuestChatModel(session: session, bot: GuestBot(id: "furina", name: "Furina"), chat: nil, isShared: true,
+                                 now: { clock.now })
+        XCTAssertFalse(new.shouldRefresh(at: clock.now))
+    }
+
+    @MainActor
+    func testSharedChatWaitsBetweenRefreshes() async throws {
+        let (model, session, mailbox, clock) = try chatFixture(respond: { opened in
+            opened.kind == "guest.page" ? Self.ok(opened, .obj(["messages": .array([]), "more": .bool(false)])) : []
+        }, isShared: true)
+        defer { session.stop() }
+        await model.load()
+        let loadedAt = clock.now
+        XCTAssertFalse(model.shouldRefresh(at: loadedAt.addingTimeInterval(29)))
+        XCTAssertTrue(model.shouldRefresh(at: loadedAt.addingTimeInterval(30)))
+        XCTAssertEqual(mailbox.kinds, ["guest.page"])
+    }
+
+    func testStartedByLabels() {
+        let date = Date(timeIntervalSince1970: 1_797_600_000)
+        let owner = GuestChatRow(id: "a", title: "Dinner", updatedAt: date, startedBy: .owner, mine: false)
+        let mine = GuestChatRow(id: "b", title: "Trip", updatedAt: date, startedBy: .guest(id: "g_mei", name: "Mei"), mine: true)
+        let other = GuestChatRow(id: "c", title: "Gift", updatedAt: date, startedBy: .guest(id: "g_ana", name: "Ana"), mine: false)
+        XCTAssertEqual(GuestChatRowView.startedBy(owner, owner: "Eric"), "Eric started this")
+        XCTAssertEqual(GuestChatRowView.startedBy(mine, owner: "Eric"), "You started this")
+        XCTAssertEqual(GuestChatRowView.startedBy(other, owner: "Eric"), "Ana started this")
+    }
+
+    @MainActor
+    func testAuthorNames() throws {
+        let (model, session, _, _) = try chatFixture()
+        defer { session.stop() }
+        let at = Date(timeIntervalSince1970: 1_797_600_000)
+        func message(_ author: GuestMessage.Author?) -> GuestMessage {
+            GuestMessage(id: 1, role: "user", text: "Hi", at: at, author: author, truncated: false)
+        }
+        XCTAssertEqual(model.authorName(message(.owner)), "Eric")
+        XCTAssertEqual(model.authorName(message(.guest(id: "g_mei", name: "Mei"))), "You")
+        XCTAssertEqual(model.authorName(message(.guest(id: "g_ana", name: "Ana"))), "Ana")
+        XCTAssertEqual(model.authorName(message(.guest(id: nil, name: "Ana"))), "Ana")
+        XCTAssertNil(model.authorName(message(nil)))
+    }
+
+    // MARK: - Settings, Leave and revoked
+
+    @MainActor
+    func testLeaveRemovesOwnerAndReturnsToFirstScreenWhenLast() async throws {
+        let clock = GuestTestClock()
+        let store = GuestAccessStore()
+        store.save(try Self.access())
+        let mailbox = GuestFakeOwnerMailbox(owner: try Self.keys("owner"), clock: clock, guest: try Self.keys("guest"))
+        mailbox.advancesOnEmptyPoll = true
+        mailbox.respond = { opened in opened.kind == "guest.leave" ? [("guest.revoked", .obj([:]))] : [] }
+        let app = GuestApp(store: store, mailbox: { _ in mailbox })
+        app.refresh()
+        XCTAssertTrue(app.hasAccess)
+        await app.leave(ownerInbox: try Self.keys("owner").inbox)
+        XCTAssertFalse(app.hasAccess)
+        XCTAssertNil(app.revokedNotice)
+        XCTAssertEqual(GuestRootRoute.choose(hasDashboard: false, hasGuestAccess: app.hasAccess, wantsOwnLogin: false), .login)
+        XCTAssertEqual(mailbox.kinds, ["guest.leave"])
+    }
+
+    func testRevokedCopyForOneAndManyBots() {
+        let one = GuestRevokedNotice(ownerName: "Eric", bots: [GuestBot(id: "furina", name: "Furina")])
+        XCTAssertEqual(one.title, "Eric stopped sharing Furina")
+        let many = GuestRevokedNotice(ownerName: "Eric", bots: [GuestBot(id: "furina", name: "Furina"), GuestBot(id: "zhongli", name: "Zhongli")])
+        XCTAssertEqual(many.title, "Eric stopped sharing their bots with you")
+    }
+
+    @MainActor
+    func testARevokeWhileOpenShowsTheNotice() async throws {
+        let clock = GuestTestClock()
+        let store = GuestAccessStore()
+        store.save(try Self.access())
+        let mailbox = GuestFakeOwnerMailbox(owner: try Self.keys("owner"), clock: clock, guest: try Self.keys("guest"))
+        let app = GuestApp(store: store, mailbox: { _ in mailbox })
+        app.refresh()
+        try mailbox.deliver(kind: "guest.revoked", body: .obj([:]), link: "dev_owner")
+        try await waitUntil { app.revokedNotice != nil }
+        XCTAssertEqual(app.revokedNotice?.title, "Eric stopped sharing Furina")
+        XCTAssertFalse(app.hasAccess)
+    }
+
+    @MainActor
+    func testSharedWithYouRowOnlyWithAccess() throws {
+        let app = GuestApp(store: GuestAccessStore(), mailbox: { _ in GuestFakeOwnerMailbox(owner: try! Self.keys("owner"), clock: GuestTestClock()) })
+        XCTAssertFalse(app.hasAccess)
+        app.store.save(try Self.access())
+        XCTAssertTrue(app.hasAccess)
+        XCTAssertEqual(GuestSettingsView.botsLine(try Self.access()), "Furina")
+        XCTAssertEqual(GuestSettingsView.leaveTitle("Eric"), "Leave Eric's bots")
+        app.sessions.values.forEach { $0.stop() }
+    }
+}
