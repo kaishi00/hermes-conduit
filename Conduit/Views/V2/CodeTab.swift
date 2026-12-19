@@ -198,6 +198,16 @@ struct CodeTerminalPage: View {
                 } else if session.phase == .connecting {
                     ProgressView()
                 }
+                Button { display.page(up: true) } label: {
+                    Image(systemName: "chevron.up").frame(width: 44, height: 44)
+                }
+                .accessibilityLabel(Text(AppLocalization.string("Page up")))
+                .accessibilityIdentifier("code.pageUp")
+                Button { display.page(up: false) } label: {
+                    Image(systemName: "chevron.down").frame(width: 44, height: 44)
+                }
+                .accessibilityLabel(Text(AppLocalization.string("Page down")))
+                .accessibilityIdentifier("code.pageDown")
                 if let row = session.selected { actions(row) }
             } else if session.phase == .choosing {
                 Button { session.resume() } label: {
@@ -326,8 +336,6 @@ struct CodeTerminalPage: View {
         HStack(spacing: 0) {
             navigationKey(AppLocalization.string("Line start"), display.lineKey(home: true))
             navigationKey(AppLocalization.string("Line end"), display.lineKey(home: false))
-            navigationKey(AppLocalization.string("Page up"), "\u{1b}[5~")
-            navigationKey(AppLocalization.string("Page down"), "\u{1b}[6~")
             Button { _ = display.view.resignFirstResponder() } label: {
                 Image(systemName: "keyboard.chevron.compact.down").frame(width: 44, height: 44)
             }.accessibilityLabel(Text(AppLocalization.string("Keyboard")))
@@ -430,6 +438,19 @@ final class CodeDisplay: ObservableObject, @preconcurrency TerminalViewDelegate 
         return String(decoding: bytes, as: UTF8.self)
     }
 
+    /// Page the terminal as desktop's buttons do: local scrollback in the
+    /// normal buffer, without terminal input, or Page Up/Down to a live
+    /// full-screen program that owns its own viewport.
+    func page(up: Bool) {
+        let terminal = view.getTerminal()
+        if terminal.isCurrentBufferAlternate {
+            guard view.acceptsInput, session?.acceptsInput == true else { return }
+            session?.input(up ? "\u{1b}[5~" : "\u{1b}[6~")
+        } else {
+            view.pageScrollback(up: up)
+        }
+    }
+
     private func show(_ id: String?, session: CodeSession) {
         guard displayedID != id else { return }
         cancelPaste()
@@ -522,6 +543,20 @@ final class CodeTerminalView: TerminalView {
         let applicationCursor = terminal.applicationCursor
         font = .monospacedSystemFont(ofSize: size, weight: .regular)
         terminal.applicationCursor = applicationCursor
+    }
+
+    private var latestOutputOffset: CGFloat {
+        max(0, contentSize.height - bounds.height)
+    }
+
+    /// Move the visible scrollback one page, as a drag would, keeping the
+    /// terminal's logical position untouched so no input or mouse report goes out.
+    func pageScrollback(up: Bool) {
+        guard !getTerminal().isCurrentBufferAlternate else { return }
+        let page = max(bounds.height, 1)
+        let limit = latestOutputOffset
+        let target = up ? max(0, contentOffset.y - page) : min(limit, contentOffset.y + page)
+        setContentOffset(CGPoint(x: 0, y: target), animated: false)
     }
 
     var onPaste: ((String, Bool) -> Void)?

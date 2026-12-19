@@ -338,6 +338,80 @@ final class CodeTerminalTests: XCTestCase {
         XCTAssertNil(first)
         XCTAssertNil(last)
     }
+
+    @MainActor
+    func testPagingScrollsLocalScrollbackWithoutSendingInput() async throws {
+        let host = ScratchHost()
+        let model = await attached(host)
+        let display = CodeDisplay()
+        display.bind(model)
+        let draw = try XCTUnwrap(model.draw)
+        draw(Data(String(repeating: "line\r\n", count: 120).utf8))
+        let view = display.view
+        let latest = max(0, view.contentSize.height - view.bounds.height)
+        XCTAssertGreaterThan(latest, view.bounds.height)
+        let page = view.bounds.height
+
+        view.setContentOffset(CGPoint(x: 0, y: latest), animated: false)
+        display.page(up: true)
+        XCTAssertEqual(view.contentOffset.y, latest - page, accuracy: 1)
+        display.page(up: false)
+        XCTAssertEqual(view.contentOffset.y, latest, accuracy: 1)
+
+        // Paging stops at the first and last screenful of scrollback.
+        view.setContentOffset(CGPoint(x: 0, y: 0), animated: false)
+        display.page(up: true)
+        XCTAssertEqual(view.contentOffset.y, 0, accuracy: 1)
+        view.setContentOffset(CGPoint(x: 0, y: latest), animated: false)
+        display.page(up: false)
+        XCTAssertEqual(view.contentOffset.y, latest, accuracy: 1)
+
+        await Task.yield()
+        XCTAssertFalse(host.sockets.flatMap(\.sent).contains { $0.contains("\"type\":\"input\"") })
+        model.activate(false)
+    }
+
+    @MainActor
+    func testPagingSendsKeysOnlyToALiveAlternateScreen() async throws {
+        let host = ScratchHost()
+        let model = await attached(host)
+        let display = CodeDisplay()
+        display.bind(model)
+        let view = display.view
+        let socket = try XCTUnwrap(host.sockets.first)
+        view.acceptsInput = true
+        let draw = try XCTUnwrap(model.draw)
+        draw(Data(String(repeating: "output\r\n", count: 120).utf8))
+        draw(Data("\u{1b}[?1049h\u{1b}[Hfull-screen".utf8))
+        XCTAssertTrue(view.getTerminal().isCurrentBufferAlternate)
+
+        display.page(up: true)
+        display.page(up: false)
+        await settle { socket.sent.filter { $0.contains("\"type\":\"input\"") }.count == 2 }
+        let keys = try socket.sent
+            .map { try JSONSerialization.jsonObject(with: Data($0.utf8)) as! [String: Any] }
+            .filter { $0["type"] as? String == "input" }
+            .compactMap { $0["data"] as? String }
+        XCTAssertEqual(keys, ["\u{1b}[5~", "\u{1b}[6~"])
+
+        // An ended shell gets no Page Up or Page Down, but its normal
+        // scrollback still pages locally.
+        socket.deliver(frame("exit", 2))
+        await settle { model.phase == .ended }
+        display.page(up: true)
+        await Task.yield()
+        XCTAssertEqual(socket.sent.filter { $0.contains("\"type\":\"input\"") }.count, 2)
+
+        draw(Data("\u{1b}[?1049l".utf8))
+        XCTAssertFalse(view.getTerminal().isCurrentBufferAlternate)
+        let latest = max(0, view.contentSize.height - view.bounds.height)
+        XCTAssertGreaterThan(latest, view.bounds.height)
+        view.setContentOffset(CGPoint(x: 0, y: latest), animated: false)
+        display.page(up: true)
+        XCTAssertEqual(view.contentOffset.y, latest - view.bounds.height, accuracy: 1)
+        XCTAssertEqual(socket.sent.filter { $0.contains("\"type\":\"input\"") }.count, 2)
+        model.activate(false)
+    }
     #endif
 
     @MainActor
