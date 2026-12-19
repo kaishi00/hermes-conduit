@@ -2598,6 +2598,8 @@ extension CrossProfilePresentationCacheTests {
         await appState.readOtherCombinedDashboardsChats()
         XCTAssertEqual(appState.otherCombinedDashboardsChats(excluding: []).map(\.id), ["mac-new"])
         XCTAssertEqual(appState.guestPrivateSessions[mac.id], ["mac-mei"])
+        // Kept without it, so the widgets, Spotlight, Siri and the inbox never see it either.
+        XCTAssertEqual(appState.combinedDashboardChats[mac.id]?.sessions.map(\.id), ["mac-new"])
     }
 
     func testAKeptDashboardsChatsChangeReadsItsChatsAtOnce() async throws {
