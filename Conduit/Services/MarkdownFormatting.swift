@@ -138,17 +138,18 @@ enum MarkdownFormatting {
             while stop < length && !lineBreak(source.character(at: stop)) { stop += 1 }
             return (begin, stop)
         }
-        // A line's quote marks (its depth) and the indent after them, a tab
-        // four columns, and where its text starts.
-        func layout(_ line: Line) -> (depth: Int, indent: Int, text: Int) {
+        // A line's quote marks (its depth, up to `quotes` of them, any more
+        // being text) and the indent after them, tabs to four-column stops,
+        // and where its text starts.
+        func layout(_ line: Line, quotes: Int = .max) -> (depth: Int, indent: Int, text: Int) {
             var at = line.start
             var depth = 0
             var indent = 0
             while at < line.end {
                 switch source.character(at: at) {
                 case space: indent += 1
-                case tab: indent += 4
-                case quote:
+                case tab: indent += 4 - indent % 4
+                case quote where depth < quotes:
                     // A quote mark's one following space is part of the mark.
                     depth += 1
                     indent = 0
@@ -178,11 +179,14 @@ enum MarkdownFormatting {
             let ordered = marker > 0 && at + marker < line.end
                 && [unichar(UInt8(ascii: ".")), unichar(UInt8(ascii: ")"))].contains(source.character(at: at + marker))
             let width = bullet ? 1 : ordered ? marker + 1 : 0
-            if width > 0, at + width < line.end, source.character(at: at + width) == space {
-                var gap = 0
-                while at + width + gap < line.end && source.character(at: at + width + gap) == space { gap += 1 }
-                column = indent + width + gap
-                at += width + gap
+            if width > 0, at + width < line.end, [space, tab].contains(source.character(at: at + width)) {
+                var content = indent + width
+                at += width
+                while at < line.end && [space, tab].contains(source.character(at: at)) {
+                    content += source.character(at: at) == tab ? 4 - content % 4 : 1
+                    at += 1
+                }
+                column = content
             }
             guard at < line.end else { return nil }
             let mark = source.character(at: at)
@@ -203,12 +207,14 @@ enum MarkdownFormatting {
             || source.range(of: "~~~", range: above).location != NSNotFound {
             typealias Open = (mark: unichar, count: Int, depth: Int, column: Int?)
             // A fence ends with its quote, or its list item's lines dropping
-            // below the item's content column.
+            // below the item's content column, measured inside the fence's
+            // own quote marks: a further > is code, and a line blank but for
+            // those marks keeps the item.
             func ends(_ fenced: Open, at row: Line) -> Bool {
-                let (depth, indent, _) = layout(row)
-                if depth < fenced.depth { return true }
-                guard let column = fenced.column, !blankLine(row) else { return false }
-                return indent < column
+                if layout(row).depth < fenced.depth { return true }
+                guard let column = fenced.column else { return false }
+                let (_, indent, text) = layout(row, quotes: fenced.depth)
+                return text < row.end && indent < column
             }
             // It closes only on a bare fence of its kind at its own quote depth,
             // under four columns past its container; any other fence-like
