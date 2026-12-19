@@ -33,6 +33,11 @@ struct ReplySpeedReader: View {
                     if appState.openChatReplySpeeds != nil { appState.openChatReplySpeeds = nil }
                     return
                 }
+                // A switch just turned off hides its part now, even if the read below fails.
+                if var kept = appState.openChatReplySpeeds {
+                    kept.keepOnly(speeds: speedShown, providers: providerShown)
+                    if kept != appState.openChatReplySpeeds { appState.openChatReplySpeeds = kept }
+                }
                 // A new turn's reply isn't the one the last read's newest turn wrote.
                 if isBusy { dropUnsaved() }
                 guard let asked = openChatID, isShowing, !isBusy else { return }
