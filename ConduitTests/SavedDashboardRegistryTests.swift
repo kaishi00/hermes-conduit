@@ -362,6 +362,39 @@ final class SavedDashboardRegistryTests: XCTestCase {
         XCTAssertNil(KeychainHelper.loadCloudflareAccess())
     }
 
+    /// #4978's review: a token saved under another spelling of the
+    /// dashboard's address (":443") is copied bound to the dashboard's own,
+    /// so the scoped read finds it once the old record is gone; a token for
+    /// another address keeps its origin and stays unread.
+    func testAMigratedTokenIsBoundToTheDashboardsSpellingOfItsAddress() throws {
+        KeychainHelper.saveConnection(HermesConnection(baseUrl: legacyURL, ticket: "legacy"))
+        KeychainHelper.saveCloudflareAccess(
+            try XCTUnwrap(CloudflareAccessCredentials.from(clientID: "cid", clientSecret: "csecret")),
+            origin: legacyURL + ":443"
+        )
+
+        let registry = SavedDashboardMigrator.loadRegistry(defaults: defaults)
+        let id = try XCTUnwrap(registry.activeDashboardID)
+        track(id)
+        let saved = try XCTUnwrap(registry.dashboard(with: id)?.normalizedURL)
+        XCTAssertEqual(KeychainHelper.loadCloudflareAccess(dashboardID: id, for: saved)?.clientID, "cid")
+        XCTAssertNil(KeychainHelper.loadCloudflareKeychainRecord(), "the old record is gone")
+    }
+
+    func testAMigratedTokenForAnotherAddressKeepsItsOrigin() throws {
+        KeychainHelper.saveConnection(HermesConnection(baseUrl: legacyURL, ticket: "legacy"))
+        KeychainHelper.saveCloudflareAccess(
+            try XCTUnwrap(CloudflareAccessCredentials.from(clientID: "cid", clientSecret: "csecret")),
+            origin: "https://other.example"
+        )
+
+        let registry = SavedDashboardMigrator.loadRegistry(defaults: defaults)
+        let id = try XCTUnwrap(registry.activeDashboardID)
+        track(id)
+        XCTAssertEqual(KeychainHelper.loadCloudflareKeychainRecord(dashboardID: id)?.origin, "https://other.example")
+        XCTAssertNil(KeychainHelper.loadCloudflareAccess(dashboardID: id, for: legacyURL))
+    }
+
     /// Issue 4972's review: what a refused copy kept goes with the
     /// dashboard's own sign-out or removal, so no later launch adopts it
     /// back (or migrates a removed last dashboard again).
