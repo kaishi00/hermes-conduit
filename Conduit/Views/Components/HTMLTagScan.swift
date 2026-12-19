@@ -2,10 +2,12 @@ import Foundation
 
 /// Where a framed page's `<head>`, `<html>` and `</body>` are, as the HTML
 /// parser would find them: outside comments, outside raw text (a script's or
-/// a style's source, a title's or a textarea's text) and outside quoted
-/// attribute values. A `<head>` written inside any of those is text, and a
-/// prelude put there would land in the middle of the page's own script, or
-/// show as text (Yelan audit 4902).
+/// a style's source, a title's or a textarea's text), outside quoted
+/// attribute values and outside a `<template>`'s content. A `<head>` written
+/// inside any of those is text, and a prelude put there would land in the
+/// middle of the page's own script, or show as text (Yelan audit 4902).
+/// Nothing after a `<plaintext>` is a tag. desktop's `scanTags` in
+/// `src/shared/pageTheme.ts` reads pages the same way.
 struct HTMLTagScan {
     /// Where the first `<head>` tag ends.
     private(set) var head: String.Index?
@@ -13,133 +15,280 @@ struct HTMLTagScan {
     private(set) var html: String.Index?
     /// Where the last `</body>` tag starts.
     private(set) var bodyClose: String.Index?
+    /// Where a `<plaintext>` tag starts: the rest of the page is its text,
+    /// so a script added after it would show as text.
+    private(set) var plaintext: String.Index?
 
     /// Elements whose content is text up to their own closing tag.
     private static let rawText: Set<String> = [
         "script", "style", "textarea", "title", "xmp", "iframe", "noembed", "noframes", "noscript",
     ]
+    /// Elements whose content the parser reads as SVG or MathML, where a
+    /// `title` or a `style` is no raw text.
+    private static let foreign: Set<String> = ["svg", "math"]
 
     init(_ document: String) {
-        let bytes = Array(document.utf8)
-        let count = bytes.count
+        let page = Bytes(document)
         func index(_ offset: Int) -> String.Index {
             document.utf8.index(document.utf8.startIndex, offsetBy: offset)
         }
-        func lower(_ byte: UInt8) -> UInt8 {
-            (byte >= 0x41 && byte <= 0x5A) ? byte | 0x20 : byte
-        }
-        func isLetter(_ byte: UInt8) -> Bool {
-            let low = lower(byte)
-            return low >= 0x61 && low <= 0x7A
-        }
-        func isSpace(_ byte: UInt8) -> Bool {
-            byte == 0x20 || byte == 0x09 || byte == 0x0A || byte == 0x0C || byte == 0x0D
-        }
-        /// The first offset at or after `from` where `needle` starts, ASCII case folded.
-        func find(_ needle: [UInt8], from: Int) -> Int? {
-            guard !needle.isEmpty, from <= count - needle.count else { return nil }
-            var at = from
-            while at <= count - needle.count {
-                var matches = true
-                for (offset, byte) in needle.enumerated() where lower(bytes[at + offset]) != byte {
-                    matches = false
-                    break
-                }
-                if matches { return at }
-                at += 1
-            }
-            return nil
-        }
-        /// Where a comment opened at `start` (`<!--`) ends, as the parser closes it:
-        /// `<!-->` and `<!--->` at once, else at the first `-->` or `--!>`.
-        func commentEnd(_ start: Int) -> Int? {
-            var at = start + 4
-            if at < count, bytes[at] == 0x3E { return at + 1 }
-            if at + 1 < count, bytes[at] == 0x2D, bytes[at + 1] == 0x3E { return at + 2 }
-            while at + 2 < count {
-                if bytes[at] == 0x2D, bytes[at + 1] == 0x2D {
-                    if bytes[at + 2] == 0x3E { return at + 3 }
-                    if at + 3 < count, bytes[at + 2] == 0x21, bytes[at + 3] == 0x3E { return at + 4 }
-                }
-                at += 1
-            }
-            return nil
-        }
-
+        var template = 0
+        var foreign = 0
         var at = 0
-        while at < count {
-            guard bytes[at] == 0x3C else {
+        while at < page.count {
+            guard page[at] == 0x3C else {
                 at += 1
                 continue
             }
             // A comment.
-            if at + 3 < count, bytes[at + 1] == 0x21, bytes[at + 2] == 0x2D, bytes[at + 3] == 0x2D {
-                guard let end = commentEnd(at) else { break }
+            if page.starts(with: "<!--", at: at) {
+                guard let end = page.commentEnd(at) else { break }
                 at = end
                 continue
             }
             // A doctype, a bogus comment or a processing instruction: up to the next `>`.
-            if at + 1 < count, bytes[at + 1] == 0x21 || bytes[at + 1] == 0x3F {
-                guard let close = bytes[(at + 2)...].firstIndex(of: 0x3E) else { break }
+            if at + 1 < page.count, page[at + 1] == 0x21 || page[at + 1] == 0x3F {
+                guard let close = page.firstIndex(of: 0x3E, from: at + 2) else { break }
                 at = close + 1
                 continue
             }
             var cursor = at + 1
-            let closing = cursor < count && bytes[cursor] == 0x2F
+            let closing = cursor < page.count && page[cursor] == 0x2F
             if closing { cursor += 1 }
             // A `<` not starting a tag is text.
-            guard cursor < count, isLetter(bytes[cursor]) else {
+            guard cursor < page.count, Bytes.isLetter(page[cursor]) else {
                 at += 1
                 continue
             }
             let nameStart = cursor
-            while cursor < count, !isSpace(bytes[cursor]), bytes[cursor] != 0x2F, bytes[cursor] != 0x3E {
-                cursor += 1
-            }
-            let name = String(decoding: bytes[nameStart..<cursor].map(lower), as: UTF8.self)
-            // The tag runs to the first `>` outside a quoted value; a quote
-            // opens a value only right after its `=`.
-            var quote: UInt8?
-            var previous: UInt8 = 0
-            while cursor < count {
-                let byte = bytes[cursor]
-                if let open = quote {
-                    if byte == open { quote = nil }
-                } else if byte == 0x3E {
-                    break
-                } else if (byte == 0x22 || byte == 0x27) && previous == 0x3D {
-                    quote = byte
-                }
-                if !isSpace(byte) { previous = byte }
-                cursor += 1
-            }
-            guard cursor < count else { break }
-            let end = cursor + 1
+            while !page.endsName(cursor) { cursor += 1 }
+            let name = page.lowercased(nameStart..<cursor)
+            guard let end = page.tagEnd(from: cursor) else { break }
+            let selfClosing = page[end - 2] == 0x2F
+            if name == "template" { template = closing ? max(0, template - 1) : template + 1 }
+            if Self.foreign.contains(name), !selfClosing { foreign = closing ? max(0, foreign - 1) : foreign + 1 }
             switch (name, closing) {
-            case ("head", false) where head == nil: head = index(end)
-            case ("html", false) where html == nil: html = index(end)
+            case ("head", false) where head == nil && template == 0 && foreign == 0: head = index(end)
+            case ("html", false) where html == nil && template == 0 && foreign == 0: html = index(end)
             case ("body", true): bodyClose = index(at)
             default: break
             }
-            if !closing, Self.rawText.contains(name) {
-                // Text up to its own closing tag (`</script>`, not `</scripts`);
-                // one never closed runs to the end.
-                let needle = Array("</\(name)".utf8)
-                var from = end
-                var close: Int?
-                while let found = find(needle, from: from) {
-                    let after = found + needle.count
-                    if after >= count || isSpace(bytes[after]) || bytes[after] == 0x2F || bytes[after] == 0x3E {
-                        close = found
-                        break
-                    }
-                    from = found + 1
-                }
-                guard let close else { break }
+            if !closing, foreign == 0, name == "plaintext" {
+                plaintext = index(at)
+                break
+            }
+            if !closing, foreign == 0, Self.rawText.contains(name) {
+                // One never closed runs to the end.
+                guard let close = name == "script" ? page.scriptEnd(from: end) : page.rawTextEnd(from: end, name: name) else { break }
                 at = close
                 continue
             }
             at = end
         }
+    }
+
+    /// Where a leading doctype ends. Only a byte order mark, HTML whitespace
+    /// and comments (bogus ones such as `<?xml …?>` too) may precede it, read
+    /// as the scan reads them; a doctype after them still leads (Yelan audit
+    /// 4903). Other Unicode whitespace starts the body. The doctype ends at
+    /// its first `>`, as the parser ends it even inside a quoted identifier.
+    static func leadingDoctypeEnd(in document: String) -> String.Index? {
+        let page = Bytes(document)
+        var at = page.starts(with: "\u{FEFF}", at: 0) ? 3 : 0
+        while at < page.count {
+            if Bytes.isSpace(page[at]) {
+                at += 1
+                continue
+            }
+            guard page[at] == 0x3C else { return nil }
+            if page.startsCaseFolded(with: "<!doctype", at: at) {
+                guard let close = page.firstIndex(of: 0x3E, from: at + 9) else { return nil }
+                return document.utf8.index(document.utf8.startIndex, offsetBy: close + 1)
+            }
+            if page.starts(with: "<!--", at: at) {
+                guard let end = page.commentEnd(at) else { return nil }
+                at = end
+                continue
+            }
+            if at + 1 < page.count, page[at + 1] == 0x21 || page[at + 1] == 0x3F {
+                guard let close = page.firstIndex(of: 0x3E, from: at + 2) else { return nil }
+                at = close + 1
+                continue
+            }
+            return nil
+        }
+        return nil
+    }
+}
+
+/// A page's UTF-8 bytes, read the way the HTML tokenizer reads them.
+private struct Bytes {
+    let bytes: [UInt8]
+    var count: Int { bytes.count }
+
+    init(_ document: String) {
+        bytes = Array(document.utf8)
+    }
+
+    subscript(_ offset: Int) -> UInt8 { bytes[offset] }
+
+    static func lower(_ byte: UInt8) -> UInt8 {
+        (byte >= 0x41 && byte <= 0x5A) ? byte | 0x20 : byte
+    }
+
+    static func isLetter(_ byte: UInt8) -> Bool {
+        let low = lower(byte)
+        return low >= 0x61 && low <= 0x7A
+    }
+
+    static func isSpace(_ byte: UInt8) -> Bool {
+        byte == 0x20 || byte == 0x09 || byte == 0x0A || byte == 0x0C || byte == 0x0D
+    }
+
+    func lowercased(_ range: Range<Int>) -> String {
+        String(decoding: bytes[range].map(Self.lower), as: UTF8.self)
+    }
+
+    func firstIndex(of byte: UInt8, from: Int) -> Int? {
+        guard from < count else { return nil }
+        return bytes[from...].firstIndex(of: byte)
+    }
+
+    func starts(with text: String, at: Int) -> Bool {
+        let needle = Array(text.utf8)
+        guard at + needle.count <= count else { return false }
+        return bytes[at..<(at + needle.count)].elementsEqual(needle)
+    }
+
+    /// `text` is lowercase ASCII.
+    func startsCaseFolded(with text: String, at: Int) -> Bool {
+        let needle = Array(text.utf8)
+        guard at + needle.count <= count else { return false }
+        return bytes[at..<(at + needle.count)].map(Self.lower).elementsEqual(needle)
+    }
+
+    /// Whether the byte at `at` ends a tag name: HTML whitespace, `/`, `>` or the end.
+    func endsName(_ at: Int) -> Bool {
+        at >= count || Self.isSpace(bytes[at]) || bytes[at] == 0x2F || bytes[at] == 0x3E
+    }
+
+    /// Whether `<name` (or `</name` when `closing`) starts at `at`, the name ending there.
+    func tag(_ name: String, closing: Bool, at: Int) -> Bool {
+        let open = closing ? "</" : "<"
+        return startsCaseFolded(with: open + name, at: at) && endsName(at + open.utf8.count + name.utf8.count)
+    }
+
+    /// Where a comment opened at `start` (`<!--`) ends, as the parser closes it:
+    /// `<!-->` and `<!--->` at once, else at the first `-->` or `--!>`.
+    func commentEnd(_ start: Int) -> Int? {
+        var at = start + 4
+        if at < count, bytes[at] == 0x3E { return at + 1 }
+        if at + 1 < count, bytes[at] == 0x2D, bytes[at + 1] == 0x3E { return at + 2 }
+        while at + 2 < count {
+            if bytes[at] == 0x2D, bytes[at + 1] == 0x2D {
+                if bytes[at + 2] == 0x3E { return at + 3 }
+                if at + 3 < count, bytes[at + 2] == 0x21, bytes[at + 3] == 0x3E { return at + 4 }
+            }
+            at += 1
+        }
+        return nil
+    }
+
+    /// Where a tag whose name ends at `from` ends, past its `>`, as the parser
+    /// reads its attributes: a quote opens a value only as the value's first
+    /// character, so `a='` in an unquoted value is text. `nil` when the tag is
+    /// never closed.
+    func tagEnd(from: Int) -> Int? {
+        enum State { case tag, value, unquoted }
+        var state = State.tag
+        var cursor = from
+        while cursor < count {
+            let byte = bytes[cursor]
+            switch state {
+            case .value:
+                if Self.isSpace(byte) { break }
+                if byte == 0x22 || byte == 0x27 {
+                    guard let close = firstIndex(of: byte, from: cursor + 1) else { return nil }
+                    cursor = close
+                    state = .tag
+                } else if byte == 0x3E {
+                    return cursor + 1
+                } else {
+                    state = .unquoted
+                }
+            case .unquoted:
+                if byte == 0x3E { return cursor + 1 }
+                if Self.isSpace(byte) { state = .tag }
+            case .tag:
+                if byte == 0x3E { return cursor + 1 }
+                if byte == 0x3D { state = .value }
+            }
+            cursor += 1
+        }
+        return nil
+    }
+
+    /// Where an element's raw text that starts at `from` ends: its own closing
+    /// tag (`</style>`, not `</styles`).
+    func rawTextEnd(from: Int, name: String) -> Int? {
+        var at = from
+        while let open = firstIndex(of: 0x3C, from: at) {
+            if tag(name, closing: true, at: open) { return open }
+            at = open + 1
+        }
+        return nil
+    }
+
+    /// Where a script's text that starts at `from` ends, as the parser's
+    /// script states read it: after a `<!--`, a `<script` starts a stretch
+    /// where `</script>` only ends that stretch, until `-->` ends the escape
+    /// (the old way of hiding a `document.write('<script>…</script>')` from
+    /// browsers without scripts).
+    func scriptEnd(from: Int) -> Int? {
+        enum State { case data, escaped, doubleEscaped }
+        var state = State.data
+        var dashes = 0
+        var at = from
+        while at < count {
+            let byte = bytes[at]
+            if state == .data {
+                if byte == 0x3C {
+                    if tag("script", closing: true, at: at) { return at }
+                    if starts(with: "<!--", at: at) {
+                        state = .escaped
+                        dashes = 2
+                        at += 3
+                    }
+                }
+                at += 1
+                continue
+            }
+            if byte == 0x2D {
+                dashes += 1
+                at += 1
+                continue
+            }
+            if byte == 0x3E, dashes >= 2 {
+                state = .data
+                dashes = 0
+                at += 1
+                continue
+            }
+            dashes = 0
+            if byte == 0x3C {
+                if state == .escaped {
+                    if tag("script", closing: true, at: at) { return at }
+                    if tag("script", closing: false, at: at) {
+                        state = .doubleEscaped
+                        at += "script".utf8.count
+                    }
+                } else if tag("script", closing: true, at: at) {
+                    state = .escaped
+                    at += "/script".utf8.count
+                }
+            }
+            at += 1
+        }
+        return nil
     }
 }
