@@ -2095,6 +2095,11 @@ final class AppState: ObservableObject {
         // It covers the chat: closing it reads what's on screen.
         didSet { if oldValue != nil, presentedFeedReport == nil { clearShownChatNotifications() } }
     }
+    /// The Live Pages widget's page sheet is open (AppState+LivePagesWidget.swift).
+    @Published var livePagesWidgetSheetOpen = false {
+        // It covers the chat: closing it reads what's on screen.
+        didSet { if oldValue, !livePagesWidgetSheetOpen { clearShownChatNotifications() } }
+    }
     /// Unread feed reports across the stores the Inbox reads, for its dot.
     @Published private(set) var feedsUnreadCount = 0
     /// The Inbox's feeds (AppState+Feeds.swift), read by its page and its

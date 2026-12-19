@@ -174,6 +174,8 @@ private struct LivePagesWidgetDestination: View {
     @ObservedObject var appState: AppState
     let link: LivePagesWidgetLink
     @Environment(\.dismiss) private var dismiss
+    // A sheet is above RootView's shield, so it covers itself for the app switcher, as NeedsYouWidgetSheet does.
+    @Environment(\.scenePhase) private var scenePhase
     @State private var owner: WidgetWorkspaceID?
     @State private var page: PageSummary?
     @State private var finished = false
@@ -197,6 +199,21 @@ private struct LivePagesWidgetDestination: View {
                 }
             }
         }
+        .overlay {
+            if RootView.shouldShowPrivacyShield(
+                scenePhase: scenePhase, showLogin: false, showingContent: true,
+                requiresBiometricLock: appState.activeDashboardRequiresBiometricLock
+                    || appState.floatingCardDashboardRequiresBiometricLock,
+                unlockAwaitsActive: appState.biometricUnlockAwaitsActive
+            ) {
+                Color(.systemBackground)
+                    .ignoresSafeArea()
+                    .overlay(Image(systemName: "lock.fill").scaledFont(.largeTitle).foregroundStyle(.secondary))
+                    .accessibilityHidden(true)
+            }
+        }
+        .onAppear { appState.livePagesWidgetSheetOpen = true }
+        .onDisappear { appState.livePagesWidgetSheetOpen = false }
         .onChange(of: appState.livePagesWorkspace) { _, _ in dismiss() }
         .task {
             guard link != .list else { return }
