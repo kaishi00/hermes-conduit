@@ -413,6 +413,27 @@ final class SavedDashboardRegistryTests: XCTestCase {
         XCTAssertNil(KeychainHelper.loadCloudflareKeychainRecord())
     }
 
+    /// Issue 4972 review: a leftover token joins a dashboard saved under
+    /// another spelling of its address bound to that spelling, so the
+    /// dashboard's reads find it, and the old record goes once it's copied.
+    func testALeftoverTokenIsBoundToTheDashboardsSpellingOfItsAddress() throws {
+        let id = track(UUID())
+        let spelled = legacyURL + ":443"
+        let registry = SavedDashboardRegistry(
+            activeDashboardID: id,
+            dashboards: [SavedDashboard(id: id, label: "Mac", normalizedURL: spelled)]
+        )
+        KeychainHelper.saveCloudflareAccess(
+            CloudflareAccessCredentials.from(clientID: "old", clientSecret: "old-secret")!,
+            origin: legacyURL
+        )
+
+        XCTAssertTrue(SavedDashboardMigrator.adoptLeftoverCloudflare(into: registry))
+
+        XCTAssertEqual(KeychainHelper.loadCloudflareAccess(dashboardID: id, for: spelled)?.clientID, "old")
+        XCTAssertNil(KeychainHelper.loadCloudflareKeychainRecord())
+    }
+
     /// Issue 4972: the retry on screen keeps a password it couldn't copy.
     func testAdoptingALeftoverPasswordTheKeychainRefusesKeepsIt() {
         let id = track(UUID())

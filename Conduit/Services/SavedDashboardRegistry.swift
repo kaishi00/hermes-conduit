@@ -859,14 +859,22 @@ enum SavedDashboardMigrator {
     }
 
     /// The Cloudflare token a migration couldn't copy joins the dashboard
-    /// saved for its address, unless that dashboard has one of its own.
+    /// saved for its address, bound to that dashboard's own spelling of it,
+    /// unless that dashboard has one of its own. Once the dashboard has a
+    /// token the old record is gone, so turning the token off stays off.
     /// Whether the old record may go: false only while a copy it needs was
     /// refused (issue 4972).
     static func adoptLeftoverCloudflare(into registry: SavedDashboardRegistry) -> Bool {
         guard let record = KeychainHelper.loadCloudflareKeychainRecord(),
-              let dashboardID = registry.dashboardID(atNormalizedURL: record.origin),
-              KeychainHelper.loadCloudflareKeychainRecord(dashboardID: dashboardID) == nil else { return true }
-        return KeychainHelper.saveCloudflareKeychainRecord(record, dashboardID: dashboardID)
+              let dashboard = registry.dashboard(atNormalizedURL: record.origin) else { return true }
+        if KeychainHelper.loadCloudflareKeychainRecord(dashboardID: dashboard.id) == nil {
+            let bound = CloudflareAccessKeychainRecord(
+                clientID: record.clientID, clientSecret: record.clientSecret, origin: dashboard.normalizedURL
+            )
+            guard KeychainHelper.saveCloudflareKeychainRecord(bound, dashboardID: dashboard.id) else { return false }
+        }
+        KeychainHelper.clearCloudflareAccess()
+        return true
     }
 }
 
