@@ -10100,7 +10100,7 @@ row beside the list · its Pinned section (Project pinboard) · VoiceOver · REA
 A project's page has a Pinned section: notes, files and links pinned to the
 project's folder, which every chat working in it draws on, whichever profile
 or app started the chat. The plugin keeps them on the host in the folder's
-hidden `.conduit/pinned/`, out of git, so both apps show the same ones and the
+hidden .conduit/pinned/, out of git, so both apps show the same ones and the
 bot reads them as ordinary files. A new chat there starts with the notes'
 text and a line for each file and link; a chat already open is told in one
 line what changed. From stephenlthorn's desktop PRs, Project Knowledge
@@ -10110,7 +10110,7 @@ each kept on one Mac (design doc 2026-12-19).
 **Siblings:** the V2 project page (iPhone, iPad and Mac, one view) · the
 desktop's project page · what a new chat in the project is told, and the
 one-line change note in an open one (the plugin's `pre_llm_call`) · the Folder
-tab, which browses `.conduit/pinned/` like any folder · Whose project page
+tab, which browses .conduit/pinned/ like any folder · Whose project page
 (the pinboard is the folder's, so every profile gathered there shares it) ·
 README.md (the plugin's Project pinboard section)
 
@@ -10124,7 +10124,7 @@ README.md (the plugin's Project pinboard section)
 - Tests: `notifier/tests/test_project_pins.py`, `notifier/tests/test_project_pins_hook.py`, `ConduitTests/ProjectPinsTests.swift`
 
 **Rulings**
-- Stored in a hidden folder inside the project, `.conduit/pinned/`: `index.json` lists each item and who pinned it, a note is a Markdown file, a file is copied in. In a repository it's listed in `.git/info/exclude` (for a project below the repository's top, by its own path), never in `.gitignore`; a hosted or locked install leaves the repository's folder alone (Eric, 2026-12-19).
+- Stored in a hidden folder inside the project, .conduit/pinned/: index.json lists each item and who pinned it, a note is a Markdown file, a file is copied in. In a repository it's listed in `.git/info/exclude` (for a project below the repository's top, by its own path), never in `.gitignore`; a hosted or locked install leaves the repository's folder alone (Eric, 2026-12-19).
 - The pinboard is the folder's, not a profile's: every profile and app working in the folder sees one board. Home, the host's home folder, has none, and a project without a folder has none (2026-12-19).
 - A new chat gets the notes' full text, about 2,000 characters in all (past that, a note is named with where to read the rest), and each file and link by name with its one line. A chat already open gets one line on its next turn when something is pinned, changed or removed, naming what (Eric, 2026-12-19). A chat is "in" the project when its folder is the project's or inside it.
 - What a chat was told is read back from what Hermes replays of earlier turns (the `[pinboard <id> rev <n>]` mark), so nothing is stored per chat: a compaction that drops it, or a board made again, gets the whole board; a chat holding the current revision is told nothing.
