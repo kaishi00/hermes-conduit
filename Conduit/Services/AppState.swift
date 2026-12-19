@@ -657,6 +657,9 @@ final class AppState: ObservableObject {
     var widgetSnapshotStoreOverride: WidgetSnapshotStore?
     var widgetSnapshotReloadOverride: (() -> Void)?
     var widgetReloadDebouncer: WidgetReloadDebouncer?
+    @Published var livePagesWidgetLink: LivePagesWidgetLink?
+    var livePagesWidgetInstalled = false
+    var livePagesReads = LivePagesWidgetReads()
     /// The Pulse widget's file and reload, for tests (AppState+PulseWidget).
     var pulseWidgetStoreOverride: PulseWidgetStore?
     var pulseWidgetReloadOverride: (() -> Void)?
@@ -2091,6 +2094,11 @@ final class AppState: ObservableObject {
     @Published var presentedFeedReport: FeedReportRow? {
         // It covers the chat: closing it reads what's on screen.
         didSet { if oldValue != nil, presentedFeedReport == nil { clearShownChatNotifications() } }
+    }
+    /// The Live Pages widget's page sheet is open (AppState+LivePagesWidget.swift).
+    @Published var livePagesWidgetSheetOpen = false {
+        // It covers the chat: closing it reads what's on screen.
+        didSet { if oldValue, !livePagesWidgetSheetOpen { clearShownChatNotifications() } }
     }
     /// Unread feed reports across the stores the Inbox reads, for its dot.
     @Published private(set) var feedsUnreadCount = 0

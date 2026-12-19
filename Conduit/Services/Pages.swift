@@ -241,6 +241,12 @@ final class PagesListModel: ObservableObject {
     /// the time the host deleted it (`.max` until it has): that read, or an
     /// older one, may answer with the page still listed.
     private var removed: [PageRow.ID: Int] = [:]
+    private var pendingDeletes: Set<PageRow> = []
+
+    struct ReloadReceipt {
+        fileprivate let generation: Int
+        fileprivate let answered: Set<PageSource>
+    }
     /// Counts the resets, so a delete that answers after one leaves the
     /// next dashboard's list alone.
     private var resets = 0
@@ -280,6 +286,10 @@ final class PagesListModel: ObservableObject {
     /// stores answer. A store that can't be read keeps the rows it showed,
     /// and the list fails only when none answered.
     func reload(_ sources: [PageSource], client: (PageSource) -> PagesClient) async {
+        _ = await reloadWithReceipt(sources, client: client)
+    }
+
+    func reloadWithReceipt(_ sources: [PageSource], client: (PageSource) -> PagesClient) async -> ReloadReceipt? {
         generation += 1
         let reading = generation
         if self.sources != sources {
@@ -289,28 +299,41 @@ final class PagesListModel: ObservableObject {
         if rows.isEmpty { phase = .loading }
         var read: [PageRow] = []
         var failure: Error?
-        var answered = 0
+        var answered: Set<PageSource> = []
         for source in sources {
             do {
                 let pages = try await client(source).list()
-                guard reading == generation else { return }
+                guard reading == generation, !Task.isCancelled else { return nil }
                 read += pages.map { PageRow(source: source, page: $0, listing: resets) }
-                answered += 1
+                answered.insert(source)
             } catch {
-                guard reading == generation, !(error is CancellationError) else { return }
+                guard reading == generation, !Task.isCancelled, !(error is CancellationError) else { return nil }
                 failure = failure ?? error
                 read += rows.filter { $0.source == source }
             }
         }
-        guard reading == generation else { return }
+        guard reading == generation, !Task.isCancelled else { return nil }
         rows = Self.newestFirst(read.filter { (removed[$0.id] ?? 0) < reading })
         // A read begun after a delete is the host's word on that page.
         removed = removed.filter { $0.value >= reading }
-        if let failure, answered == 0 {
+        if let failure, answered.isEmpty {
             phase = .failed(Self.describe(failure))
         } else {
             phase = .loaded
         }
+        return ReloadReceipt(generation: reading, answered: answered)
+    }
+
+    /// An empty array is an authoritative empty listing. Nil means keep
+    /// the widget's last snapshot rather than publishing an optimistic one.
+    func widgetPages(for profile: String, after receipt: ReloadReceipt?) -> [PageSummary]? {
+        func isActive(_ source: PageSource) -> Bool {
+            source.dashboardID == nil && source.profile == profile
+        }
+        guard let receipt, receipt.generation == generation,
+              receipt.answered.contains(where: isActive),
+              !pendingDeletes.contains(where: { isActive($0.source) }) else { return nil }
+        return rows.filter { isActive($0.source) }.map(\.page)
     }
 
     /// Takes the page off the list at once; it comes back if the host
@@ -331,8 +354,10 @@ final class PagesListModel: ObservableObject {
         // it out while the delete is under way, and those begun by the time
         // it finished do after.
         removed[row.id] = .max
+        pendingDeletes.insert(row)
         rows.remove(at: index)
         let began = resets
+        defer { if began == resets { pendingDeletes.remove(row) } }
         do {
             try await client.delete(row.page.id)
             if began == resets { removed[row.id] = generation }
@@ -357,6 +382,7 @@ final class PagesListModel: ObservableObject {
         rows = []
         sources = []
         removed = [:]
+        pendingDeletes = []
         phase = .idle
     }
 

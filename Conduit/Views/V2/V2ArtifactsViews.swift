@@ -492,7 +492,7 @@ private struct ArtifactsList: View {
         .scrollDismissesKeyboard(.interactively)
         .refreshable {
             if pagesOnly, offersPages {
-                await pages.reload(appState.pageSources, client: appState.pagesClient(for:))
+                await pages.reloadPages(appState.pageSources, in: appState)
             } else if savedOnly, hostIsOnScreen {
                 await reloadSaved()
             } else {

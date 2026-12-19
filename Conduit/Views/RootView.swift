@@ -8,7 +8,9 @@
 import SwiftUI
 import UIKit
 
-private enum ScenePrivacyShield {
+/// Whether the app switcher must not see the scene's content. A sheet is above
+/// RootView's shield, so a sheet that can show a dashboard's content asks this itself.
+enum ScenePrivacyShield {
     static func isRequired(
         scenePhase: ScenePhase,
         showLogin: Bool,
@@ -196,6 +198,7 @@ struct RootView: View {
             RoomInviteSheet(invite: invite)
                 .environmentObject(appState)
         }
+        .modifier(LivePagesWidgetHost(appState: appState))
         // A feed's report whose notification was tapped.
         .sheetAboveAll(item: $appState.presentedFeedReport, preferredColorScheme: appState.themePreference.colorScheme) { row in
             V2FeedReportSheet(appState: appState, row: row)

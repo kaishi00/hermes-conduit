@@ -975,6 +975,10 @@ extension AppState {
         // the boundary below clears them: their last read bookkeeping goes to
         // its ledger, and the target's loads once they're gone.
         readStateWaitsForOutgoingRows = true
+        if let previousDashboardID, previousDashboardID != id {
+            // Fence outstanding widget reads while the outgoing owner is still active.
+            removeLivePagesWidget(dashboardID: previousDashboardID)
+        }
         selectDashboardTarget(id)
         // Pulse's badge, marks and chat are the outgoing dashboard's.
         pulseUnseen = 0

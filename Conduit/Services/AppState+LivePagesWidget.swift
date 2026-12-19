@@ -1,0 +1,229 @@
+import SwiftUI
+import UIKit
+import WidgetKit
+
+/// A failed later read must not suppress a successful earlier one. Only
+/// completed publications and confirmed removals advance the cutoff.
+struct LivePagesWidgetReads {
+    private var issued: UInt64 = 0
+    private var cutoff: UInt64 = 0
+    private var deletedThrough: [WidgetWorkspaceID: UInt64] = [:]
+
+    mutating func begin() -> UInt64 {
+        issued += 1
+        return issued
+    }
+
+    mutating func accept(_ ticket: UInt64, for workspace: WidgetWorkspaceID) -> Bool {
+        guard ticket > cutoff, ticket <= issued,
+              ticket > (deletedThrough[workspace] ?? 0) else { return false }
+        cutoff = ticket
+        deletedThrough = deletedThrough.filter { $0.value > ticket }
+        return true
+    }
+
+    mutating func invalidate(_ workspace: WidgetWorkspaceID) {
+        if issued > cutoff { deletedThrough[workspace] = issued }
+    }
+
+    mutating func invalidateAll() {
+        cutoff = issued
+        deletedThrough.removeAll()
+    }
+}
+
+extension AppState {
+    var livePagesWorkspace: WidgetWorkspaceID? {
+        guard let id = activeDashboardID, savedDashboardRegistry.dashboard(with: id) != nil else { return nil }
+        return WidgetWorkspaceID(dashboardID: id, profile: activeProfile)
+    }
+
+    func replaceLivePagesWidget(_ snapshot: LivePagesWidgetSnapshot?) {
+        if (try? LivePagesWidgetSnapshot.replace(snapshot)) == true {
+            WidgetCenter.shared.reloadTimelines(ofKind: ConduitWidgetKind.livePages)
+        }
+    }
+
+    // A timeline read during lock can fail even though the snapshot did
+    // not change. Reload from disk on recovery, without needing the host.
+    func reloadReadableLivePagesWidget() {
+        guard !showLogin, let workspace = livePagesWorkspace,
+              LivePagesWidgetSnapshot.read()?.workspace == workspace else { return }
+        WidgetCenter.shared.reloadTimelines(ofKind: ConduitWidgetKind.livePages)
+    }
+
+    func removeLivePagesWidget(dashboardID: UUID) {
+        if dashboardID == activeDashboardID { livePagesReads.invalidateAll() }
+        guard LivePagesWidgetSnapshot.read()?.workspace.dashboardID == dashboardID else { return }
+        replaceLivePagesWidget(nil)
+    }
+
+    func removeLivePageFromWidget(_ row: PageRow) {
+        guard row.source.dashboardID == nil, let dashboard = activeDashboardID else { return }
+        // Invalidate a read begun before the delete even if this is the
+        // first refresh and no snapshot has been written yet.
+        let owner = WidgetWorkspaceID(dashboardID: dashboard, profile: row.source.profile)
+        livePagesReads.invalidate(owner)
+        guard let updated = LivePagesWidgetSnapshot.read()?.removing(row.page.id, from: owner) else { return }
+        replaceLivePagesWidget(updated)
+    }
+
+    /// Also used by pull-to-refresh in the app. The widget follows just
+    /// the current profile, never another store with the same page slug.
+    func publishLivePages(_ pages: [PageSummary], for workspace: WidgetWorkspaceID, ticket: UInt64) {
+        guard livePagesWidgetInstalled, workspace == livePagesWorkspace, supportsPages,
+              !showLogin, isConnected, livePagesReads.accept(ticket, for: workspace) else { return }
+        let rows = pages.prefix(100).map {
+            LivePagesWidgetSnapshot.Page(workspace: workspace, slug: $0.id, title: $0.title,
+                                         summary: $0.description, version: $0.current, updated: $0.updatedAt)
+        }
+        replaceLivePagesWidget(LivePagesWidgetSnapshot(workspace: workspace, pages: rows))
+    }
+
+    /// No background credentials. Refresh on return, reconnect and workspace
+    /// changes, only while the user has installed the widget.
+    func refreshLivePagesWidget() async {
+        let workspace = livePagesWorkspace
+        if let workspace, let old = LivePagesWidgetSnapshot.read(), old.workspace != workspace {
+            replaceLivePagesWidget(nil)
+        }
+        guard let workspace, workspace.isValid, !showLogin, isConnected, notifierPlugin.state != .unknown else { return }
+        let visit = dashboardSwitchGeneration
+        guard let installed = await installedWidgetKinds()?.contains(ConduitWidgetKind.livePages),
+              !Task.isCancelled, visit == dashboardSwitchGeneration, workspace == livePagesWorkspace else { return }
+        livePagesWidgetInstalled = installed
+        guard installed, supportsPages else {
+            replaceLivePagesWidget(nil)
+            return
+        }
+        let ticket = livePagesReads.begin()
+        guard let pages = try? await pagesClient.list(), !Task.isCancelled, !showLogin,
+              visit == dashboardSwitchGeneration else { return }
+        publishLivePages(pages, for: workspace, ticket: ticket)
+    }
+}
+
+extension PagesListModel {
+    /// Publish a completed read, never a partial list during a dashboard
+    /// switch or an optimistic delete the host might still refuse.
+    func reloadPages(_ listed: [PageSource], in app: AppState) async {
+        let visit = app.dashboardSwitchGeneration
+        let owner = app.livePagesWorkspace
+        let ticket = app.livePagesReads.begin()
+        let receipt = await reloadWithReceipt(listed, client: app.pagesClient(for:))
+        guard !Task.isCancelled, app.livePagesWidgetInstalled, visit == app.dashboardSwitchGeneration,
+              let owner,
+              let pages = widgetPages(for: owner.profile, after: receipt) else { return }
+        app.publishLivePages(pages, for: owner, ticket: ticket)
+    }
+}
+
+struct LivePagesWidgetHost: ViewModifier {
+    @ObservedObject var appState: AppState
+    @Environment(\.scenePhase) private var phase
+
+    @State private var presented: LivePagesWidgetLink?
+
+    private struct Reading: Equatable {
+        let workspace: WidgetWorkspaceID?
+        let active, connected, known, supported: Bool
+    }
+
+    func body(content: Content) -> some View {
+        let reading = Reading(workspace: appState.livePagesWorkspace, active: phase == .active,
+                              connected: appState.isConnected && !appState.showLogin,
+                              known: appState.notifierPlugin.state != .unknown, supported: appState.supportsPages)
+        content
+            .task(id: reading) {
+                if reading.active { await appState.refreshLivePagesWidget() }
+            }
+            .onChange(of: phase, initial: true) { _, newPhase in
+                if newPhase == .active { appState.reloadReadableLivePagesWidget() }
+            }
+            .onReceive(NotificationCenter.default.publisher(for: UIApplication.protectedDataDidBecomeAvailableNotification)) { _ in
+                appState.reloadReadableLivePagesWidget()
+            }
+            // Gate new taps on a usable connection. A temporary outage
+            // must not tear down the viewer or its local navigation.
+            .onChange(of: appState.livePagesWidgetLink, initial: true) { _, link in
+                if link == nil || (reading.connected && reading.known) { presented = link }
+            }
+            .onChange(of: reading) { _, value in
+                if value.connected && value.known { presented = appState.livePagesWidgetLink }
+            }
+            .onChange(of: appState.showLogin) { _, login in
+                if login, let presented {
+                    if appState.livePagesWidgetLink == presented { appState.livePagesWidgetLink = nil }
+                    self.presented = nil
+                }
+            }
+            .sheetAboveAll(item: Binding(
+                get: { appState.showLogin ? nil : presented },
+                set: { value in
+                    if appState.livePagesWidgetLink == presented { appState.livePagesWidgetLink = value }
+                    presented = value
+                }
+            ), preferredColorScheme: appState.themePreference.colorScheme) { link in
+                LivePagesWidgetDestination(appState: appState, link: link)
+                    .environmentObject(appState)
+            }
+    }
+}
+
+private struct LivePagesWidgetDestination: View {
+    @ObservedObject var appState: AppState
+    let link: LivePagesWidgetLink
+    @Environment(\.dismiss) private var dismiss
+    // A sheet is above RootView's shield, so it covers itself for the app switcher, as NeedsYouWidgetSheet does.
+    @Environment(\.scenePhase) private var scenePhase
+    @State private var owner: WidgetWorkspaceID?
+    @State private var page: PageSummary?
+    @State private var finished = false
+
+    var body: some View {
+        Group {
+            if let page, owner == appState.livePagesWorkspace {
+                PageViewerSheet(summary: page, client: appState.pagesClient)
+            } else {
+                NavigationStack {
+                    Group {
+                        if link == .list {
+                            PagesBrowser(appState: appState)
+                        } else if finished {
+                            Text(AppLocalization.string("Page no longer on the host", table: .chat))
+                        } else {
+                            ProgressView()
+                        }
+                    }
+                    .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
+                }
+            }
+        }
+        .overlay {
+            if ScenePrivacyShield.isRequired(
+                scenePhase: scenePhase, showLogin: false, showingContent: true,
+                requiresBiometricLock: appState.activeDashboardRequiresBiometricLock
+                    || appState.floatingCardDashboardRequiresBiometricLock,
+                unlockAwaitsActive: appState.biometricUnlockAwaitsActive
+            ) {
+                Color(.systemBackground)
+                    .ignoresSafeArea()
+                    .overlay(Image(systemName: "lock.fill").scaledFont(.largeTitle).foregroundStyle(.secondary))
+                    .accessibilityHidden(true)
+            }
+        }
+        .onAppear { appState.livePagesWidgetSheetOpen = true }
+        .onDisappear { appState.livePagesWidgetSheetOpen = false }
+        .onChange(of: appState.livePagesWorkspace) { _, _ in dismiss() }
+        .task {
+            guard link != .list else { return }
+            defer { finished = true }
+            guard let workspace = appState.livePagesWorkspace, appState.supportsPages,
+                  let row = LivePagesWidgetSnapshot.read()?.resolve(link, in: workspace),
+                  PagesClient.isPageID(row.slug)
+            else { return }
+            owner = workspace
+            page = PageSummary(["id": row.slug, "title": row.title])
+        }
+    }
+}
