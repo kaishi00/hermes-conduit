@@ -15027,7 +15027,7 @@ plugin's CHANGELOG
 - The probes (`notifier/probes/grok_watch_token_probe.py`, `notifier/probes/watch_audio_client.py`) connect with the plain client: a person runs them by hand against an address they type.
 - The plugin's HTTP clients that send a key weren't audited for redirects here.
 
-**Checked:** 2026-12-19, #APPPR with notifier #1740 (issue 1737: a reply still playing keeps a relayed call; the phone's, the Watch's and the desktop's Grok and Local Live calls all go through these relays, so none changed); 2026-12-10, #4286 with notifier #1437 (Local Live's key only with a speech server; the open gap becomes a ruling); 2026-12-08, #4215 with notifier #1405, 0.244.0 (new entry).
+**Checked:** 2026-12-19, #4952 with notifier #1740 (issue 1737: a reply still playing keeps a relayed call; the phone's, the Watch's and the desktop's Grok and Local Live calls all go through these relays, so none changed); 2026-12-10, #4286 with notifier #1437 (Local Live's key only with a speech server; the open gap becomes a ruling); 2026-12-08, #4215 with notifier #1405, 0.244.0 (new entry).
 
 ## Receipts for phone changes
 
