@@ -11,6 +11,9 @@
 //  (V2ChatWindow, AppState+ChatWindows.swift), drawn by this same view.
 //  Both take a plain message under the rows (AppState+KeptChatSend.swift).
 //
+//  Studio's Room draws a bot's film chat with it too, in the Room itself
+//  (AppState+StudioRoomChat.swift).
+//
 
 import SwiftUI
 import Combine
@@ -24,6 +27,9 @@ struct V2BesideChatPane: View {
     /// A workstream in its Bot Chat's Work panel (AppState+WorkBeside.swift):
     /// Back to the list and Open Chat in place of the pane's buttons.
     var inWorkPanel = false
+    /// A bot's film chat in Studio's Room (AppState+StudioRoomChat.swift):
+    /// Open Chat in place of the pane's buttons.
+    var inStudioRoom = false
 
     var body: some View {
         // Read once per publish; the pane redraws when they change, not with
@@ -33,6 +39,7 @@ struct V2BesideChatPane: View {
             chat: chat,
             windowKey: windowKey,
             inWorkPanel: inWorkPanel,
+            inStudioRoom: inStudioRoom,
             inputs: V2BesideChatPaneInputs(appState: appState, chat: chat),
             appState: appState
         )
@@ -87,6 +94,7 @@ private struct V2BesideChatPaneContent: View, Equatable {
     var chat: BackgroundChat
     var windowKey: String?
     var inWorkPanel: Bool
+    var inStudioRoom: Bool
     var inputs: V2BesideChatPaneInputs
     @IdentityEquatable var appState: AppState
 
@@ -102,6 +110,7 @@ private struct V2BesideChatPaneContent: View, Equatable {
                     dashboardBadge: inputs.dashboardBadge,
                     windowKey: windowKey,
                     inWorkPanel: inWorkPanel,
+                    inStudioRoom: inStudioRoom,
                     canMoveToWindow: inputs.canMoveToWindow,
                     appState: appState
                 )
@@ -159,6 +168,7 @@ private struct V2BesideChatPaneHeader: View {
     let dashboardBadge: V2DashboardBadge?
     let windowKey: String?
     let inWorkPanel: Bool
+    let inStudioRoom: Bool
     let canMoveToWindow: Bool
     /// Held for the buttons, not observed.
     let appState: AppState
@@ -213,6 +223,17 @@ private struct V2BesideChatPaneHeader: View {
                 .accessibilityLabel(AppLocalization.string("Open Chat"))
                 .accessibilityHint(AppLocalization.string("Opens this workstream's chat in place of the Bot Chat, with its cards and the full composer.", table: .chat))
                 .accessibilityIdentifier("workBeside.open")
+            } else if inStudioRoom {
+                Button {
+                    Haptics.selection()
+                    appState.openStudioRoomChatInChats()
+                } label: {
+                    Image(systemName: "arrow.up.left.and.arrow.down.right")
+                        .frame(width: 40, height: 40)
+                        .contentShape(Rectangle())
+                }
+                .accessibilityLabel(AppLocalization.string("Open Chat"))
+                .accessibilityIdentifier("studioRoom.open")
             } else if let windowKey {
                 Button {
                     Haptics.selection()

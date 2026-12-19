@@ -471,6 +471,19 @@ final class StudioFilmsTests: XCTestCase {
         XCTAssertEqual(said["text"] as? String, "Hold the shot")
     }
 
+    /// The Room shows one agent's conversation in place (Eric 2026-12-19):
+    /// the one picked, else the first with one to show, else the first.
+    func testTheRoomShowsTheFirstAgentWithAConversationUntilOneIsPicked() throws {
+        let film = try XCTUnwrap(StudioFilm(filmRecord()))
+        XCTAssertEqual(StudioRoomPick.shown(film.agents, picked: nil)?.id, "nahida")
+        XCTAssertEqual(StudioRoomPick.shown(film.agents, picked: "cx")?.id, "cx")
+        XCTAssertEqual(StudioRoomPick.shown(film.agents, picked: "mcp")?.id, "mcp", "a pick with nothing to show still shows its state")
+        XCTAssertEqual(StudioRoomPick.shown(film.agents, picked: "left")?.id, "nahida", "an agent gone since falls back")
+        let toolsOnly = film.agents.filter { $0.talk == .toolsOnly }
+        XCTAssertEqual(StudioRoomPick.shown(toolsOnly, picked: nil)?.id, "mcp")
+        XCTAssertNil(StudioRoomPick.shown([], picked: nil))
+    }
+
     func testAnActTooLongForTheFilmIsRefusedBeforeItGoesNotCut() async throws {
         let codex = try XCTUnwrap(StudioAgent(["id": "cx", "kind": "codex", "name": "Codex"], film: "Duel"))
         let long = String(repeating: "x", count: StudioFilmsClient.maxActBytes)

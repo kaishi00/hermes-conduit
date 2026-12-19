@@ -6622,6 +6622,56 @@ final class OfflineChatCacheTests: XCTestCase {
         XCTAssertNotNil(state.workBeside)
     }
 
+    /// A bot's film chat in Studio's Room (Eric 2026-12-19) is followed as
+    /// the Work panel's workstream is: kept with no reply running, live from
+    /// its events, let go when the Room goes unless a reply still runs,
+    /// closed with the other kept chats on a switch, and given up once its
+    /// copy is gone.
+    func testAFilmChatInStudiosRoomIsKeptLikeTheWorkPanelsWorkstream() throws {
+        let (state, _, dashboard) = makeAppState()
+        state.isConnected = true
+        let profile = state.runtimeOnScreen.activeProfile
+        func room(_ ids: Set<String>, opening: Bool = false) -> StudioRoomChat {
+            StudioRoomChat(ids: ids, session: "f1", profile: profile, title: "Duel · Studio",
+                           dashboardID: dashboard, isOpening: opening)
+        }
+        let copy = BackgroundChat(sessionIDs: ["f1", "rt-f1"], durableSessionID: "f1", title: "Duel · Studio",
+                                  dashboardID: dashboard, profile: profile, isBotChat: false, state: ChatState())
+        state.studioRoom = room(copy.sessionIDs)
+        state.backgroundChats = BackgroundChat.adding(copy, to: [], keeping: state.keptChatIDs)
+        XCTAssertEqual(state.keptChatIDs, ["f1", "rt-f1"])
+        XCTAssertNotNil(state.studioRoomChat)
+        XCTAssertTrue(state.isKeptChat(copy))
+        // A window or the pane letting the same chat go leaves the Room's copy.
+        state.letGoOfIdleFollowedChat(answering: copy.sessionIDs, dashboardID: dashboard, profile: profile)
+        XCTAssertNotNil(state.studioRoomChat)
+        XCTAssertTrue(state.applyBackgroundChatEvent(.sessionBusy(sessionId: "rt-f1", busy: true)))
+        XCTAssertEqual(state.studioRoomChat?.isRunning, true, "Its turns reach the copy the Room draws")
+
+        state.closeStudioRoomChat()
+        XCTAssertNil(state.studioRoom)
+        XCTAssertEqual(state.backgroundChats.count, 1, "A reply still coming is followed as any left chat's")
+        state.stopFollowingChats(dashboardID: nil)
+        state.backgroundChats = []
+
+        let idle = BackgroundChat(sessionIDs: ["f1"], durableSessionID: "f1", title: "Duel · Studio",
+                                  dashboardID: dashboard, profile: profile, isBotChat: false, state: ChatState())
+        state.studioRoom = room(["f1"])
+        state.backgroundChats = BackgroundChat.adding(idle, to: [], keeping: state.keptChatIDs)
+        state.closeKeptChats()
+        XCTAssertNil(state.studioRoom, "A switch closes it with the pane and the windows")
+        XCTAssertTrue(state.backgroundChats.isEmpty, "An idle copy is let go")
+
+        // Its copy gone (opened in Conduit's chats, deleted): the Room offers it again.
+        state.studioRoom = room(["f1"])
+        state.closeBesideChatWithoutItsChat()
+        XCTAssertNil(state.studioRoom)
+        // Still opening, it waits for its resume.
+        state.studioRoom = room(["f1"], opening: true)
+        state.closeBesideChatWithoutItsChat()
+        XCTAssertNotNil(state.studioRoom)
+    }
+
     /// A chat window (or the pane) whose copy the Work panel adopted closes:
     /// the copy stays followed for the panel, which never sits on its
     /// opening spinner; Back then lets it go (Yelan audit, issue 3815).

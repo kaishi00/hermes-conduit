@@ -1227,6 +1227,15 @@ final class AppState: ObservableObject {
     /// the panel sits beside the chat (issue 3771, mockup A;
     /// AppState+WorkBeside.swift). Followed like the pane's chat.
     @Published var workBeside: WorkBesideChat?
+    /// A bot's film chat shown in Studio's Room itself (Eric 2026-12-19;
+    /// AppState+StudioRoomChat.swift). Followed like the pane's chat.
+    @Published var studioRoom: StudioRoomChat?
+    /// The Room's open under way (AppState+StudioRoomChat.swift): a newer
+    /// one, or the Room leaving, clears it, and the older open shows nothing.
+    var studioRoomRequest: UUID?
+    /// Counts the times Studio's Room sent its film chat to Conduit's chats:
+    /// Studio over the app closes for it.
+    @Published var studioOpensChatGeneration: UInt64 = 0
     /// A workstream's Back beside the list asked for its Bot Chat's Work
     /// list (AppState+WorkBeside.swift); not published, read as it lands.
     var botChatOpensWithWork: BotChatOpensWithWork?

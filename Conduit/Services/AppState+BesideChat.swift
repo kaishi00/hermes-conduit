@@ -373,6 +373,10 @@ extension AppState {
         if let workBeside, !workBeside.isOpening, workBesideChat == nil {
             self.workBeside = nil
         }
+        // So does the film chat in Studio's Room: the Room offers it again.
+        if let studioRoom, !studioRoom.isOpening, studioRoomChat == nil {
+            self.studioRoom = nil
+        }
         closeChatWindowsWithoutTheirChats()
     }
 
@@ -415,6 +419,7 @@ extension AppState {
         backgroundChats.removeAll {
             $0.dashboardID == ownerDashboard && $0.profile == ownerProfile && !$0.sessionIDs.isDisjoint(with: kept)
                 && !isWorkBesideChat($0)
+                && !isStudioRoomChat(dashboardID: $0.dashboardID, profile: $0.profile, answering: $0.sessionIDs)
         }
     }
 
@@ -422,7 +427,8 @@ extension AppState {
     /// the Work panel adopted stays followed: a chat window or the pane that
     /// held it closing doesn't take it from the panel, which would otherwise
     /// sit on its opening spinner (Yelan audit, issue 3815). Closing the
-    /// panel lets it go (`closeWorkBeside` clears `workBeside` first).
+    /// panel lets it go (`closeWorkBeside` clears `workBeside` first). The
+    /// film chat in Studio's Room stays the same way (`closeStudioRoomChat`).
     func letGoOfIdleFollowedChat(answering ids: Set<String>, dashboardID: UUID? = nil, profile: String? = nil) {
         let targetDashboard = dashboardID ?? activeDashboardID
         func goes(_ chat: BackgroundChat) -> Bool {
@@ -431,6 +437,7 @@ extension AppState {
                 && !chat.sessionIDs.isDisjoint(with: ids)
                 && !chat.isRunning
                 && !isWorkBesideChat(chat)
+                && !isStudioRoomChat(dashboardID: chat.dashboardID, profile: chat.profile, answering: chat.sessionIDs)
         }
         // Words a failed send put back in the pane's composer that it hadn't
         // taken yet go to the chat's draft, as when the pane went mid-send.
