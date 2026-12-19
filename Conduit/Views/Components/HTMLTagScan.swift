@@ -33,8 +33,11 @@ struct HTMLTagScan {
         "svg": ["foreignobject", "desc", "title"],
         "math": ["mi", "mo", "mn", "ms", "mtext", "annotation-xml"],
     ]
-    /// HTML start tags that end SVG or MathML content where they stand
-    /// (the parser's breakout tags).
+    /// HTML tags that end SVG or MathML content where they stand (the
+    /// parser's breakout tags). A start tag always does; of end tags the
+    /// parser breaks out at `</p>` and `</br>`, and the others close an
+    /// HTML element holding the SVG, which this scan doesn't keep, so it
+    /// takes them as that element's close too (issue 4973).
     private static let breakout: Set<String> = [
         "b", "big", "blockquote", "body", "br", "center", "code", "dd", "div", "dl", "dt", "em", "embed",
         "h1", "h2", "h3", "h4", "h5", "h6", "head", "hr", "i", "img", "li", "listing", "menu", "meta",
@@ -98,8 +101,9 @@ struct HTMLTagScan {
             let end = tagged.end
             let selfClosing = tagged.selfClosing
             if name == "template" { template = closing ? max(0, template - 1) : template + 1 }
-            // A breakout tag ends the SVG or MathML it stands in.
-            if !closing, Self.breakout.contains(name), (nesting.last?.space ?? "html") != "html" {
+            // A breakout tag ends the SVG or MathML it stands in, an end tag
+            // too (`<p><svg>…</p>` leaves the SVG at `</p>`).
+            if Self.breakout.contains(name), (nesting.last?.space ?? "html") != "html" {
                 let depth = (nesting.lastIndex(where: { $0.space == "html" }) ?? -1) + 1
                 pop(to: depth)
             }

@@ -325,6 +325,10 @@ extension MarkdownLargeDocumentTests {
             "<svg><foreignObject x=a/><script>var s = \"</svg><head></body>\";</script></foreignObject></svg>",
             "<svg><script><![CDATA[/* > */ var s = \"</svg><head></body>\";]]></script></svg>",
             "<svg><g><p><script>var s = \"</svg><head></body>\";</script></p></g></svg>",
+            // Issue 4973: an end tag that breaks out leaves the SVG, so the script after it is raw text.
+            "<p><svg width=\"16\"><path d=\"M0 0\"/></p><script>var s = \"<head></body>\";</script>",
+            "<svg><g></br><script>var s = \"<head></body>\";</script>",
+            "<div><svg><g></div><script>var s = \"<head></body>\";</script>",
         ]
         for sample in samples {
             let document = "<!doctype html>" + sample + "<html><head></head><body>x</body></html>"
