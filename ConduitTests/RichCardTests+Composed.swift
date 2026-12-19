@@ -47,6 +47,54 @@ extension AppStateVoiceCapabilityTests {
         XCTAssertFalse(card.normalizedJSON.isEmpty, "a tap sends the card back as the chat holds it")
     }
 
+    /// An interactive card (schema 8, notifier #1763) as the views read it:
+    /// its new inputs, run buttons and sections nested in earlier ones, each
+    /// element and section keeping its place for the card's code.
+    func testAnInteractiveCardReadsItsInputsRunButtonsAndNestedSections() throws {
+        let card = try XCTUnwrap(RichCard(normalized: [
+            "type": "composed", "title": "Recipe",
+            "state": [["name": "servings", "number": 2]],
+            "code": "function more(s) { return { servings: s.servings + 1 } }",
+            "sections": [
+                ["id": "top", "layout": "tabs", "items": []],
+                ["in": "top", "label": "Amounts", "layout": "grid", "columns": 3, "items": [
+                    ["kind": "nothing-drawn"],
+                    ["kind": "field", "id": "servings", "input": "stepper", "min": 0.05, "step": 0.1],
+                    ["kind": "field", "id": "scale", "input": "slider"],
+                    ["kind": "field", "id": "unit", "input": "segmented", "options": ["g", "oz"]],
+                ]],
+                ["in": "nowhere", "items": [["kind": "button", "label": "More", "action": "run", "on": "more"]]],
+            ],
+            "actions": [["label": "Again", "action": "run", "on": "more"], ["label": "Broken", "action": "run"]],
+        ], id: 0))
+        XCTAssertTrue(card.runsCode)
+        XCTAssertEqual(card.actions.map(\.label), ["Again"], "a run button names the function it calls")
+        XCTAssertEqual(card.actions.first?.on, "more")
+        XCTAssertEqual(card.sections.map(\.place), [0, 1, 2])
+        let amounts = card.sections[1]
+        XCTAssertEqual(amounts.layout, .grid)
+        XCTAssertEqual(amounts.columns, 3)
+        XCTAssertEqual(amounts.label, "Amounts")
+        XCTAssertEqual(amounts.elements.map(\.place), [1, 2, 3], "an element keeps its place past one not drawn")
+        let tree = RichSection.tree(card.sections)
+        XCTAssertEqual(tree.map(\.section.place), [0, 2], "an in naming no earlier section sits at the top")
+        XCTAssertEqual(tree.first?.inside.map(\.section.place), [1])
+
+        let stepper = try XCTUnwrap(amounts.elements[0].field)
+        XCTAssertEqual(stepper.input, .stepper)
+        XCTAssertEqual(stepper.startingValue, "0.05")
+        XCTAssertEqual(RichField.written(stepper.stepped(0.05, up: true)), "0.15", "rounded to the step's and min's decimals")
+        XCTAssertEqual(RichField.written(stepper.stepped(0.25, up: false)), "0.15")
+        let slider = try XCTUnwrap(amounts.elements[1].field)
+        XCTAssertEqual(slider.startingValue, "0")
+        XCTAssertEqual(slider.sliderRange(40), 0...100, "to 100 with no max, as on desktop")
+        XCTAssertEqual(slider.sliderRange(140), 0...140, "or to its value past that")
+        XCTAssertEqual(slider.number("not a number"), 0, "a value that isn't a number starts again")
+        XCTAssertEqual(amounts.elements[2].field?.options, ["g", "oz"])
+        XCTAssertEqual(RichField.decimals(1e-7), 7)
+        XCTAssertEqual(RichField.decimals(2), 0)
+    }
+
     func testAnyCardCarriesButtons() throws {
         let schema = try XCTUnwrap(RichCardSchema.bundled)
         let card = try XCTUnwrap(RichCard.cards(raw: [[
