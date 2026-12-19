@@ -179,7 +179,8 @@ enum MarkdownFormatting {
                 if column != nil, at < line.end, source.character(at: at) == quote {
                     depth += 1
                     at += 1
-                    if at < line.end && source.character(at: at) == space { at += 1 }
+                    // Blanks after it are the fence's indent inside the quote.
+                    while at < line.end && [space, tab].contains(source.character(at: at)) { at += 1 }
                     column = 0
                     continue
                 }

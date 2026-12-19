@@ -115,6 +115,7 @@ final class MarkdownFormattingTests: XCTestCase {
         XCTAssertEqual(at("-\t~~~\n    **hello world**\n    ~~~", "world", .bold), "-\t~~~\n    **hello **world****\n    ~~~")
         XCTAssertEqual(at("- - ~~~\n    **hello world**\n    ~~~", "world", .bold), "- - ~~~\n    **hello **world****\n    ~~~")
         XCTAssertEqual(at("- > ~~~\n  > **hello world**\n  > ~~~", "world", .bold), "- > ~~~\n  > **hello **world****\n  > ~~~")
+        XCTAssertEqual(at("- >\t~~~\n  > **hello world**\n  > ~~~", "world", .bold), "- >\t~~~\n  > **hello **world****\n  > ~~~")
         XCTAssertEqual(at("- ~~~\n  > **hello world**\n  ~~~", "world", .bold), "- ~~~\n  > **hello **world****\n  ~~~")
         XCTAssertEqual(at("> - ~~~\n>\n>   **hello world**\n>   ~~~", "world", .bold), "> - ~~~\n>\n>   **hello **world****\n>   ~~~")
         XCTAssertEqual(at("# `title`\n**hello world**", "world", .bold), "# `title`\n**hello** world")
