@@ -185,6 +185,12 @@ struct V2ProjectPage: View {
                         .listRowInsets(EdgeInsets(top: 0, leading: 0, bottom: 8, trailing: 0))
                 }
 
+                // The project's pinboard, which every new chat in its folder
+                // starts with (FEATURE_MAP "Project pinboard").
+                if appState.supportsProjectPins, let folder = ProjectPinsClient.folder(of: project) {
+                    V2ProjectPins(appState: appState, folder: folder, profile: pageProfile)
+                }
+
                 if isLoading && detail == nil && lanes.isEmpty {
                     ProgressView("Loading conversations…")
                         .frame(maxWidth: .infinity, minHeight: 140)

@@ -10095,6 +10095,48 @@ row beside the list · VoiceOver · README.md
 
 **Checked:** 2026-12-05, #3995 (issue 3910: other profiles reload without the 20 s throttle when another profile is active or started a new chat; swapped gold New Chat button targets the project's listed profile under All); 2026-12-04, #3887 (opened from Projects under All, in its listed profile); 2026-11-13, #2392 (other profiles' rows show Running and approval from their own profiles' registries, read by name while the page shows; gap closed); 2026-11-12, #2313 (the classic sheet's failure state takes the V2 page's title and disables Try Again offline, review follow-up to #2307); 2026-11-12, #2307 (carries #1930: the classic drawer's sheet says a failed read couldn't load the project's conversations and offers Try Again, issue 1000 F1-40; Rulings); 2026-11-12, #2300 (the code it lists moved out of AppState.swift, issue 828); 2026-11-12, #2269 (the code it lists moved out of AppState.swift, issue 828); 2026-11-07, #1977 (the parallel reads' fold tested, review follow-up to #1972; Tests); 2026-11-07, #1972 (the other profiles read at once, issue 1966); 2026-11-05, #1784 (the other profiles' chats show when the page's own read fails); added at #1773.
 
+## Project pinboard
+
+A project's page has a Pinned section: notes, files and links pinned to the
+project's folder, which every chat working in it draws on, whichever profile
+or app started the chat. The plugin keeps them on the host in the folder's
+hidden `.conduit/pinned/`, out of git, so both apps show the same ones and the
+bot reads them as ordinary files. A new chat there starts with the notes'
+text and a line for each file and link; a chat already open is told in one
+line what changed. From stephenlthorn's desktop PRs, Project Knowledge
+(desktop#2064), Writing drafts (desktop#2069) and Research draft (desktop#2063),
+each kept on one Mac (design doc 2026-12-19).
+
+**Siblings:** the V2 project page (iPhone, iPad and Mac, one view) · the
+desktop's project page · what a new chat in the project is told, and the
+one-line change note in an open one (the plugin's `pre_llm_call`) · the Folder
+tab, which browses `.conduit/pinned/` like any folder · Whose project page
+(the pinboard is the folder's, so every profile gathered there shares it) ·
+README.md (the plugin's Project pinboard section)
+
+**Desktop app:** has it: the Pinned section above the lanes, with drag and drop of files (`desktop/src/renderer/src/components/ProjectPins.tsx`, `desktop/src/renderer/src/state/projectPins.ts`).
+
+**Code**
+- Store and what chats are told: `notifier/project_pins.py` (Pinboard, read_index, exclude_from_git, find_board, note, full_note, change_line)
+- Routes: `notifier/dashboard/api/project_pins.py` (GET /project-pins, POST /project-pins/add, edit, remove; capability `project-pins`)
+- Hook: `notifier/__init__.py` (_project_pins_note, the project_pins step of pre_llm_call)
+- Phone: `Conduit/Services/ProjectPins.swift` (ProjectPin, ProjectPinsClient), `Conduit/Services/AppState+Artifacts.swift` (supportsProjectPins, projectPinsClient), `Conduit/Views/V2/V2ProjectPins.swift` (V2ProjectPins, V2ProjectPinEditor), `Conduit/Views/V2/V2ProjectPage.swift` (the section above the lanes)
+- Tests: `notifier/tests/test_project_pins.py`, `notifier/tests/test_project_pins_hook.py`, `ConduitTests/ProjectPinsTests.swift`
+
+**Rulings**
+- Stored in a hidden folder inside the project, `.conduit/pinned/`: `index.json` lists each item and who pinned it, a note is a Markdown file, a file is copied in. In a repository it's listed in `.git/info/exclude` (for a project below the repository's top, by its own path), never in `.gitignore`; a hosted or locked install leaves the repository's folder alone (Eric, 2026-12-19).
+- The pinboard is the folder's, not a profile's: every profile and app working in the folder sees one board. Home, the host's home folder, has none, and a project without a folder has none (2026-12-19).
+- A new chat gets the notes' full text, about 2,000 characters in all (past that, a note is named with where to read the rest), and each file and link by name with its one line. A chat already open gets one line on its next turn when something is pinned, changed or removed, naming what (Eric, 2026-12-19). A chat is "in" the project when its folder is the project's or inside it.
+- What a chat was told is read back from what Hermes replays of earlier turns (the `[pinboard <id> rev <n>]` mark), so nothing is stored per chat: a compaction that drops it, or a board made again, gets the whole board; a chat holding the current revision is told nothing.
+- An edit made from a device that read an older copy is refused (409) and the board is read again, rather than written over.
+
+**Open gaps**
+- A profile whose files are on its SSH machine has no pinboard yet (the routes answer 501); its project page shows the error line.
+- A note edited straight in the file (the Folder tab, the bot) changes what new chats are told but sends open chats no change line, since only the routes count revisions.
+- Save to project from a reply's or an artifact's menu, Use on a saved brief and the bot's own `project_pin` tool are stage 2 (design doc).
+
+**Checked:** 2026-12-19, #PRNUM.
+
 ## New project
 
 Making a project from Conduit (issue 1661): the + at the end of the

@@ -1,0 +1,157 @@
+import Foundation
+
+/// One item on a project's pinboard: a note, a file or a link.
+struct ProjectPin: Identifiable, Equatable {
+    enum Kind: String {
+        case note, file, link
+    }
+
+    let id: String
+    var kind: Kind
+    var title: String
+    var line: String?
+    var by: String?
+    var pinnedAt: TimeInterval
+    var updatedAt: TimeInterval
+    /// A note's text.
+    var text: String?
+    /// A note's or a file's place on the host.
+    var path: String?
+    var size: Int?
+    var url: URL?
+
+    init?(row: [String: Any]) {
+        guard let id = row["id"] as? String, !id.isEmpty,
+              let kind = (row["kind"] as? String).flatMap(Kind.init(rawValue:)) else { return nil }
+        self.id = id
+        self.kind = kind
+        title = (row["title"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? id
+        line = (row["line"] as? String).flatMap { $0.isEmpty ? nil : $0 }
+        by = (row["by"] as? String).flatMap { $0.isEmpty ? nil : $0 }
+        pinnedAt = (row["pinned_at"] as? NSNumber)?.doubleValue ?? 0
+        updatedAt = (row["updated_at"] as? NSNumber)?.doubleValue ?? 0
+        text = row["text"] as? String
+        path = (row["path"] as? String).flatMap { $0.isEmpty ? nil : $0 }
+        size = (row["size"] as? NSNumber)?.intValue
+        url = (row["url"] as? String).flatMap(URL.init(string:))
+    }
+
+    /// What its row says under the title: a note's first words, else its
+    /// line, else a link's address.
+    var subtitle: String? {
+        let words: String?
+        switch kind {
+        case .note: words = text?.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+        case .file, .link: words = line ?? url?.absoluteString
+        }
+        guard let words, !words.isEmpty, words != title else { return nil }
+        return words
+    }
+
+    var systemImage: String {
+        switch kind {
+        case .note: return "note.text"
+        case .file: return "paperclip"
+        case .link: return "link"
+        }
+    }
+}
+
+/// A project's pinboard (FEATURE_MAP "Project pinboard"): notes, files and
+/// links pinned to the project's folder, which every new chat there starts
+/// with. The host's notifier plugin keeps them in the folder's hidden
+/// `.conduit/pinned/` (capability `project-pins`), so the desktop's project
+/// page shows the same ones, whichever profile reads them.
+struct ProjectPinsClient {
+    static let capability = "project-pins"
+    static let path = "/api/plugins/conduit_push/project-pins"
+    /// The host's limits, in characters (Python's len) and bytes.
+    static let maxNote = 8000
+    static let maxTitle = 120
+    static let maxLine = 200
+    static let maxFileBytes = 25 * 1024 * 1024
+
+    typealias Request = @MainActor (_ path: String, _ method: String, _ body: [String: Any]?) async throws -> [String: Any]
+
+    enum Failure: Error {
+        case malformed
+    }
+
+    let request: Request
+
+    /// The board of `folder`, the one pinned last first.
+    @MainActor
+    func list(folder: String, profile: String) async throws -> [ProjectPin] {
+        try Self.parse(await request(Self.listPath(folder: folder, profile: profile), "GET", nil))
+    }
+
+    /// Pins a note, a link or a file (`data`, with its `name`) to `folder`.
+    @MainActor
+    func add(_ fields: [String: Any], folder: String, profile: String) async throws {
+        try Self.check(await request(Self.actionPath("add", profile: profile), "POST", fields.merging(["folder": folder]) { $1 }))
+    }
+
+    /// Changes a pin; one another device changed since `pin` was read is refused (409).
+    @MainActor
+    func edit(_ pin: ProjectPin, fields: [String: Any], folder: String, profile: String) async throws {
+        var body = fields
+        body["folder"] = folder
+        body["id"] = pin.id
+        body["expected_updated_at"] = pin.updatedAt
+        try Self.check(await request(Self.actionPath("edit", profile: profile), "POST", body))
+    }
+
+    /// Takes a pin off; the host deletes its note or file.
+    @MainActor
+    func remove(_ pin: ProjectPin, folder: String, profile: String) async throws {
+        try Self.check(await request(Self.actionPath("remove", profile: profile), "POST", ["folder": folder, "id": pin.id]))
+    }
+
+    static func listPath(folder: String, profile: String) -> String {
+        let encoded = DashboardPath.encodedQueryComponent(folder) ?? ""
+        return DashboardPath.withExplicitProfile("\(path)?folder=\(encoded)", profile: profile)
+    }
+
+    static func actionPath(_ action: String, profile: String) -> String {
+        DashboardPath.withExplicitProfile("\(path)/\(action)", profile: profile)
+    }
+
+    static func parse(_ response: [String: Any]) throws -> [ProjectPin] {
+        guard response["ok"] as? Bool == true, let rows = response["items"] as? [[String: Any]] else {
+            throw Failure.malformed
+        }
+        return rows.compactMap(ProjectPin.init(row:))
+    }
+
+    private static func check(_ response: [String: Any]) throws {
+        guard response["ok"] as? Bool == true else { throw Failure.malformed }
+    }
+
+    /// A note's or a link's fields as the host takes them, trimmed; nil while
+    /// what it needs is missing (a note's text, a link's web address).
+    static func fields(kind: ProjectPin.Kind, title: String, text: String, line: String) -> [String: Any]? {
+        let title = String(title.trimmingCharacters(in: .whitespacesAndNewlines).prefix(maxTitle))
+        let body = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        switch kind {
+        case .note:
+            guard !body.isEmpty, body.count <= maxNote else { return nil }
+            return ["title": title, "text": body]
+        case .link:
+            guard let url = URL(string: body), let scheme = url.scheme?.lowercased(),
+                  scheme == "http" || scheme == "https", url.host?.isEmpty == false else { return nil }
+            return ["title": title, "url": body,
+                    "line": String(line.trimmingCharacters(in: .whitespacesAndNewlines).prefix(maxLine))]
+        case .file:
+            return nil
+        }
+    }
+
+    /// Whether a project has a pinboard: one with a folder of its own
+    /// (Home has none).
+    static func folder(of project: ProjectSummary) -> String? {
+        guard !project.isHome,
+              let path = project.primaryPath?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !path.isEmpty else { return nil }
+        return path
+    }
+}
