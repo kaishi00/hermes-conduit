@@ -206,6 +206,9 @@ final class DashboardRuntime: ObservableObject {
     /// Name to the generation its in-flight fetch serves, so a newer
     /// generation can start its own fetch instead of being deduped away.
     var botAvatarFetchInflight: [String: Int] = [:]
+    /// Each bot's picture revision as the plugin last gave it ("" for none),
+    /// so a picture changed on the host is read again (desktop issue 2086).
+    @Published var botPictureRevisions: [String: String] = [:]
     /// Hermes' `sessions.changed` waiting for its catalog read, and the
     /// wait for one held back by the quiet-read wait (5 s, up to 60 s).
     var catalogChangeSignal: CatalogChangeSignal = CatalogChangeSignal()

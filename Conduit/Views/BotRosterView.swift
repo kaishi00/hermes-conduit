@@ -439,6 +439,16 @@ struct BotRosterView: View {
             await appState.refreshBotRoster()
             await appState.refreshGroupChatSupport()
         }
+        // A picture changed on the host shows while the tab does: Hermes
+        // says nothing when its file changes (desktop issue 2086).
+        .task(id: "\(rosterRefreshKey)|\(shell.isTabActive)|\(scenePhase == .active)") {
+            guard shell.isTabActive, scenePhase == .active else { return }
+            while !Task.isCancelled {
+                try? await Task.sleep(for: BotPictureRevisions.round)
+                guard !Task.isCancelled else { return }
+                await appState.recheckBotPictures()
+            }
+        }
         // Your agents' approvals in rooms other people host, kept current
         // while the list is on screen (a hidden Bots tab stays mounted).
         .task(id: "\(rosterRefreshKey)|\(shell.isTabActive)") {
@@ -3153,7 +3163,7 @@ private func botMonogramFace(bot: BotProfile, size: CGFloat, animates: Bool, das
         petMoves: animates
     )
     // Connecting fetches again: a kept row's fetch fails offline.
-    .task(id: "\(bot.name)|\(bot.hasAvatar)|\(appState.botAvatarGeneration)|\(appState.isConnected)") {
+    .task(id: "\(bot.name)|\(bot.hasAvatar)|\(appState.botAvatarGeneration)|\(appState.botPictureRevision(bot.name))|\(appState.isConnected)") {
         await appState.loadBotAvatarRetrying(bot)
     }
 }
