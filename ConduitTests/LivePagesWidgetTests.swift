@@ -25,6 +25,24 @@ final class LivePagesWidgetTests: XCTestCase {
         }
     }
 
+    /// Issue 4974: a tap the connection gate holds waits only in the
+    /// workspace it was made in, and not past a sign-out it was made before.
+    func testAHeldTapWaitsOnlyWhereAndWhileItWasMade() {
+        let other = WidgetWorkspaceID(dashboardID: UUID(), profile: workspace.profile)
+        let tap = LivePagesWidgetHost.WaitingTap(workspace: workspace, signedIn: true)
+        XCTAssertTrue(tap.stays(workspace: workspace, signInShown: false), "a reconnect opens it")
+        XCTAssertFalse(tap.stays(workspace: other, signInShown: false), "another dashboard drops it")
+        XCTAssertFalse(tap.stays(workspace: WidgetWorkspaceID(dashboardID: workspace.dashboardID, profile: "other"), signInShown: false),
+                       "and so does another profile")
+        XCTAssertFalse(tap.stays(workspace: nil, signInShown: false), "as does no dashboard")
+        XCTAssertFalse(tap.stays(workspace: workspace, signInShown: true), "a sign-out after it drops it")
+
+        let onSignIn = LivePagesWidgetHost.WaitingTap(workspace: workspace, signedIn: false)
+        XCTAssertTrue(onSignIn.stays(workspace: workspace, signInShown: true), "a tap on the sign-in screen waits for it")
+        XCTAssertTrue(LivePagesWidgetHost.WaitingTap(workspace: nil, signedIn: false).stays(workspace: other, signInShown: false),
+                      "one made before there was a workspace takes the first")
+    }
+
     func testBoundedSingleLineListingAndDuplicates() {
         let page = make(title: String(repeating: "a", count: 140))
         XCTAssertEqual(page.title.count, 120)
