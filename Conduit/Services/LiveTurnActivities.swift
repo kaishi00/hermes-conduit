@@ -220,6 +220,17 @@ final class LiveTurnActivities {
     /// A finished turn stays on the Lock Screen this long.
     static let dismissAfterEnd: TimeInterval = 5 * 60
 
+    /// Where a turn's card sits among Conduit's others: iOS orders them on
+    /// the Lock Screen by relevance score, highest on top, and puts the
+    /// first one started on top when the scores are equal, so a newer turn
+    /// would sit under the older, finished ones. The turn's start, in
+    /// seconds since 1970, puts the newest on top; every update and end
+    /// carries it, and the relay's pushes send the same number (Cao Junyao
+    /// 2026-12-19, build 306).
+    nonisolated static func relevanceScore(startedAt: Date) -> Double {
+        startedAt.timeIntervalSince1970
+    }
+
     private struct Running {
         let activity: Activity<HermesTurnAttributes>
         let sessionIDs: Set<String>
@@ -423,7 +434,10 @@ final class LiveTurnActivities {
         do {
             let activity = try Activity.request(
                 attributes: attributes,
-                content: ActivityContent(state: state, staleDate: Date().addingTimeInterval(Self.staleAfter)),
+                content: ActivityContent(
+                    state: state, staleDate: Date().addingTimeInterval(Self.staleAfter),
+                    relevanceScore: Self.relevanceScore(startedAt: attributes.startedAt)
+                ),
                 pushType: .token
             )
             track(activity, state: state)
@@ -507,7 +521,10 @@ final class LiveTurnActivities {
     /// Hands `state` to ActivityKit after the update before it.
     private func update(_ id: String, to state: HermesTurnAttributes.ContentState) {
         guard let entry = running[id] else { return }
-        let content = ActivityContent(state: state, staleDate: Date().addingTimeInterval(Self.staleAfter))
+        let content = ActivityContent(
+            state: state, staleDate: Date().addingTimeInterval(Self.staleAfter),
+            relevanceScore: Self.relevanceScore(startedAt: entry.activity.attributes.startedAt)
+        )
         let previous = entry.updateTask
         running[id]?.updateTask = Task {
             await previous?.value
@@ -702,7 +719,10 @@ final class LiveTurnActivities {
             }
             // Finished, but Conduit stopped before ending it.
             if activity.content.state.turnPhase.isFinished {
-                let content = ActivityContent(state: activity.content.state, staleDate: nil)
+                let content = ActivityContent(
+                    state: activity.content.state, staleDate: nil,
+                    relevanceScore: Self.relevanceScore(startedAt: activity.attributes.startedAt)
+                )
                 // Gone 5 minutes after the turn ended, like any other finish
                 // (its start stands in for an unknown end).
                 let ended = activity.content.state.endDate ?? activity.attributes.startedAt
@@ -884,7 +904,11 @@ final class LiveTurnActivities {
         Task {
             defer { endBackground() }
             await pendingUpdate?.value
-            await entry.activity.end(ActivityContent(state: lastState, staleDate: nil), dismissalPolicy: dismissal)
+            let content = ActivityContent(
+                state: lastState, staleDate: nil,
+                relevanceScore: Self.relevanceScore(startedAt: entry.activity.attributes.startedAt)
+            )
+            await entry.activity.end(content, dismissalPolicy: dismissal)
             if let token = entry.pushToken {
                 await PushNotificationService.shared.unregisterLiveActivity(token: token)
             }
