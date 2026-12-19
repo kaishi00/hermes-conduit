@@ -476,4 +476,89 @@ extension AppStateVoiceCapabilityTests {
         XCTAssertTrue(policy.contains("worker-src blob:"))
         XCTAssertTrue(CardRuntime.pageHTML(script: script).contains(policy))
     }
+
+    // MARK: Saving a card's state (CardStateSaver)
+
+    /// A host that records each save and answers as told; a save can be
+    /// held open until the test lets it go.
+    @MainActor
+    private final class SavingHost {
+        var saved: [String] = []
+        var answers: [Bool] = []
+        var holds = false
+        private var held: [CheckedContinuation<Void, Never>] = []
+
+        var access: RichCardStateAccess {
+            RichCardStateAccess(read: { [:] }, save: { [weak self] body in
+                guard let self else { return false }
+                self.saved.append(body["key"] as? String ?? "")
+                if self.holds { await withCheckedContinuation { self.held.append($0) } }
+                return self.answers.isEmpty ? true : self.answers.removeFirst()
+            })
+        }
+
+        func release() {
+            holds = false
+            held.forEach { $0.resume() }
+            held = []
+        }
+
+        func waitFor(_ count: Int, file: StaticString = #filePath, line: UInt = #line) async {
+            for _ in 0..<200 where saved.count < count {
+                try? await Task.sleep(for: .milliseconds(10))
+            }
+            XCTAssertEqual(saved.count, count, file: file, line: line)
+        }
+    }
+
+    @MainActor
+    func testACardsStateSavesOnlyWhatDiffersFromWhatsKept() async {
+        let host = SavingHost()
+        let saver = CardStateSaver(access: host.access, kept: "a")
+        saver.want(["key": "a"], written: "a")
+        saver.flush()
+        try? await Task.sleep(for: .milliseconds(50))
+        XCTAssertEqual(host.saved, [], "the kept values aren't saved again")
+        saver.want(["key": "b"], written: "b")
+        saver.flush()
+        await host.waitFor(1)
+        XCTAssertEqual(host.saved, ["b"])
+        // Back to the first values: now that differs from what's kept.
+        saver.want(["key": "a"], written: "a")
+        saver.flush()
+        await host.waitFor(2)
+        XCTAssertEqual(host.saved, ["b", "a"])
+    }
+
+    @MainActor
+    func testACardsStateSavesOneAtATimeAndTheNewestLast() async {
+        let host = SavingHost()
+        host.holds = true
+        let saver = CardStateSaver(access: host.access, kept: "a")
+        saver.want(["key": "b"], written: "b")
+        saver.flush()
+        await host.waitFor(1)
+        saver.want(["key": "c"], written: "c")
+        saver.flush()
+        try? await Task.sleep(for: .milliseconds(50))
+        XCTAssertEqual(host.saved, ["b"], "a second save waits for the first")
+        host.release()
+        await host.waitFor(2)
+        XCTAssertEqual(host.saved, ["b", "c"])
+    }
+
+    @MainActor
+    func testAFailedSaveGoesAgainOnTheNextFlushNotInALoop() async {
+        let host = SavingHost()
+        host.answers = [false]
+        let saver = CardStateSaver(access: host.access, kept: "a")
+        saver.want(["key": "b"], written: "b")
+        saver.flush()
+        await host.waitFor(1)
+        try? await Task.sleep(for: .milliseconds(50))
+        XCTAssertEqual(host.saved, ["b"], "a failed save isn't retried on its own")
+        saver.flush()
+        await host.waitFor(2)
+        XCTAssertEqual(host.saved, ["b", "b"])
+    }
 }

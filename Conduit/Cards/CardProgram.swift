@@ -251,6 +251,8 @@ final class CardProgram: ObservableObject {
     /// Saves this card's state on its chat's host; made once the load
     /// answers, and let go (its last save sent) when the card goes.
     private var saver: CardStateSaver?
+    /// The host's kept state couldn't be read, so this card keeps none.
+    private var hostUnread = false
     private var restarted = false
 
     /// Whether the code is running and drew the card: its run buttons work.
@@ -272,6 +274,7 @@ final class CardProgram: ObservableObject {
         json = (card.normalizedJSON.data(using: .utf8)
             .flatMap { try? JSONSerialization.jsonObject(with: $0) } as? [String: Any]) ?? [:]
         restarted = false
+        hostUnread = false
         lastState = nil
         stopped = false
         drawn = nil
@@ -314,11 +317,19 @@ final class CardProgram: ObservableObject {
         // is read waits for it.
         enqueue { [weak self] in
             var saved = given
-            if readsHost, let access, !CardCode.declaredState(json).isEmpty,
-               let states = await access.read(), let kept = states[CardCode.stateKey(json)] {
-                saved = CardCode.savedState(kept)
+            var unread = false
+            if readsHost, let access, !CardCode.declaredState(json).isEmpty {
+                if let states = await access.read() {
+                    if let kept = states[CardCode.stateKey(json)] { saved = CardCode.savedState(kept) }
+                } else {
+                    unread = true
+                }
             }
             guard let self, self.worker == worker else { return }
+            // A save replaces the card's whole state on the host, so a card
+            // whose kept state couldn't be read saves nothing: its first
+            // change would put every untouched field back to its default.
+            if unread { self.hostUnread = true }
             var message: [String: Any] = ["op": "load", "card": json]
             if let saved { message["saved"] = saved }
             let answer = await self.ask(worker, message, limit: CardCode.loadLimit)
@@ -327,7 +338,7 @@ final class CardProgram: ObservableObject {
             // The values it starts with are kept already, or the card's own:
             // only the user's changes are saved (a read that failed never
             // resets what the host kept).
-            if self.saver == nil, let access {
+            if self.saver == nil, !self.hostUnread, let access {
                 self.saver = CardStateSaver(access: access,
                                             kept: CardCode.sortedJSON(CardCode.stateEntries(json, state: answer["state"])))
             }
