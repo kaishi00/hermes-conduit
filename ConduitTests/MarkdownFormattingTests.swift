@@ -97,6 +97,9 @@ final class MarkdownFormattingTests: XCTestCase {
         XCTAssertEqual(at("`code\n**hello world**\nmore`", "world", .bold), "`code\n**hello **world****\nmore`")
         XCTAssertEqual(at("```\ncode\n```\n**hello world**", "world", .bold), "```\ncode\n```\n**hello** world")
         XCTAssertEqual(at("`code`\n\n**hello world**", "world", .bold), "`code`\n\n**hello** world")
+        // A fence opened in a quote ends with the quote (#5010's review).
+        XCTAssertEqual(at("> ~~~\n> code\n\n**hello world**", "world", .bold), "> ~~~\n> code\n\n**hello** world")
+        XCTAssertEqual(at("**hello world**\r\n`code`", "world", .bold), "**hello **world****\r\n`code`")
         // A CR alone ends a line as an LF does; a CRLF ends one line.
         XCTAssertEqual(at("**hello\rworld**", "world", .bold), "**hello\r**world****")
         XCTAssertEqual(at("**hello\rworld**", "hello", .bold), "****hello**\rworld**")

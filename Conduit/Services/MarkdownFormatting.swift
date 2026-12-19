@@ -120,23 +120,33 @@ enum MarkdownFormatting {
         let space = unichar(UInt8(ascii: " ")), tab = unichar(UInt8(ascii: "\t"))
         let quote = unichar(UInt8(ascii: ">"))
         let backtick = unichar(UInt8(ascii: "`")), tilde = unichar(UInt8(ascii: "~"))
-        // The text's lines, a CRLF ending one line.
-        var lines: [(start: Int, end: Int)] = []
-        var start = 0
-        var index = 0
-        while index < length {
-            let unit = source.character(at: index)
-            guard lineBreak(unit) else { index += 1; continue }
-            lines.append((start, index))
-            index += unit == carriageReturn && index + 1 < length && source.character(at: index + 1) == lineFeed ? 2 : 1
-            start = index
+        typealias Line = (start: Int, end: Int)
+        // The lines either side of one, a CRLF one break.
+        func lineBefore(_ start: Int) -> Line? {
+            guard start > 0 else { return nil }
+            var end = start - 1
+            if end > 0 && source.character(at: end) == lineFeed && source.character(at: end - 1) == carriageReturn { end -= 1 }
+            var begin = end
+            while begin > 0 && !lineBreak(source.character(at: begin - 1)) { begin -= 1 }
+            return (begin, end)
         }
-        lines.append((start, length))
-        guard let current = lines.firstIndex(where: { $0.start == lineStart && $0.end == lineEnd }) else { return true }
+        func lineAfter(_ end: Int) -> Line? {
+            guard end < length else { return nil }
+            var begin = end + 1
+            if source.character(at: end) == carriageReturn && begin < length && source.character(at: begin) == lineFeed { begin += 1 }
+            var stop = begin
+            while stop < length && !lineBreak(source.character(at: stop)) { stop += 1 }
+            return (begin, stop)
+        }
+        func quoted(_ line: Line) -> Bool {
+            var at = line.start
+            while at < line.end && [space, tab].contains(source.character(at: at)) { at += 1 }
+            return at < line.end && source.character(at: at) == quote
+        }
         // A fence: three or more backticks or tildes, after any indent or
         // quote marks; `bare` when nothing follows but blanks, as a closing
         // fence must.
-        func fence(_ line: (start: Int, end: Int)) -> (mark: unichar, count: Int, bare: Bool)? {
+        func fence(_ line: Line) -> (mark: unichar, count: Int, bare: Bool)? {
             var at = line.start
             while at < line.end && [space, tab, quote].contains(source.character(at: at)) { at += 1 }
             guard at < line.end else { return nil }
@@ -149,25 +159,44 @@ enum MarkdownFormatting {
             while rest < line.end && [space, tab].contains(source.character(at: rest)) { rest += 1 }
             return (mark, count, rest == line.end)
         }
-        var open: (mark: unichar, count: Int)?
-        for line in lines[..<current] {
-            if let fenced = open {
-                if let close = fence(line), close.mark == fenced.mark, close.count >= fenced.count, close.bare { open = nil }
-            } else if let opening = fence(line) {
-                open = (opening.mark, opening.count)
+        let current: Line = (lineStart, lineEnd)
+        if fence(current) != nil { return true }
+        // Only text with a fence before the line reads its lines from the top.
+        let above = NSRange(location: 0, length: lineStart)
+        if source.range(of: "```", range: above).location != NSNotFound
+            || source.range(of: "~~~", range: above).location != NSNotFound {
+            // A fence opened in a quote ends with the quote.
+            var open: (mark: unichar, count: Int, quoted: Bool)?
+            var first = 0
+            while first < length && !lineBreak(source.character(at: first)) { first += 1 }
+            var next: Line? = (0, first)
+            while let row = next, row.start < lineStart {
+                if let fenced = open, fenced.quoted && !quoted(row) { open = nil }
+                if let fenced = open {
+                    if let close = fence(row), close.mark == fenced.mark, close.count >= fenced.count, close.bare { open = nil }
+                } else if let opening = fence(row) {
+                    open = (opening.mark, opening.count, quoted(row))
+                }
+                next = lineAfter(row.end)
             }
+            if let fenced = open, !fenced.quoted || quoted(current) { return true }
         }
-        if open != nil || fence(lines[current]) != nil { return true }
-        func blankLine(_ line: (start: Int, end: Int)) -> Bool {
-            (line.start..<line.end).allSatisfy { [space, tab].contains(source.character(at: $0)) }
+        func hasBacktick(_ line: Line) -> Bool {
+            (line.start..<line.end).contains { source.character(at: $0) == backtick }
         }
-        func paragraphLine(_ line: (start: Int, end: Int)) -> Bool { !blankLine(line) && fence(line) == nil }
-        var first = current
-        while first > 0 && paragraphLine(lines[first - 1]) { first -= 1 }
-        var last = current
-        while last + 1 < lines.count && paragraphLine(lines[last + 1]) { last += 1 }
-        for line in lines[first...last] where (line.start..<line.end).contains(where: { source.character(at: $0) == backtick }) {
-            return true
+        func paragraphLine(_ line: Line) -> Bool {
+            !(line.start..<line.end).allSatisfy { [space, tab].contains(source.character(at: $0)) } && fence(line) == nil
+        }
+        if hasBacktick(current) { return true }
+        var up = lineBefore(lineStart)
+        while let row = up, paragraphLine(row) {
+            if hasBacktick(row) { return true }
+            up = lineBefore(row.start)
+        }
+        var down = lineAfter(lineEnd)
+        while let row = down, paragraphLine(row) {
+            if hasBacktick(row) { return true }
+            down = lineAfter(row.end)
         }
         return false
     }
