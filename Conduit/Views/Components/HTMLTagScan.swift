@@ -33,6 +33,14 @@ struct HTMLTagScan {
         "svg": ["foreignobject", "desc", "title"],
         "math": ["mi", "mo", "mn", "ms", "mtext", "annotation-xml"],
     ]
+    /// HTML start tags that end SVG or MathML content where they stand
+    /// (the parser's breakout tags).
+    private static let breakout: Set<String> = [
+        "b", "big", "blockquote", "body", "br", "center", "code", "dd", "div", "dl", "dt", "em", "embed",
+        "h1", "h2", "h3", "h4", "h5", "h6", "head", "hr", "i", "img", "li", "listing", "menu", "meta",
+        "nobr", "ol", "p", "pre", "ruby", "s", "small", "span", "strong", "strike", "sub", "sup", "table",
+        "tt", "u", "ul", "var",
+    ]
 
     init(_ document: String) {
         let page = Bytes(document)
@@ -44,6 +52,13 @@ struct HTMLTagScan {
         // last, each with the space its content is read in ("svg", "math"
         // or "html").
         var nesting: [(name: String, space: String)] = []
+        // How many of each name are on it, so a closing tag that matches
+        // none never searches it.
+        var nested: [String: Int] = [:]
+        func pop(to depth: Int) {
+            for entry in nesting[depth...] { nested[entry.name, default: 1] -= 1 }
+            nesting.removeSubrange(depth...)
+        }
         var at = 0
         while at < page.count {
             guard page[at] == 0x3C else {
@@ -54,6 +69,12 @@ struct HTMLTagScan {
             if page.starts(with: "<!--", at: at) {
                 guard let end = page.commentEnd(at) else { break }
                 at = end
+                continue
+            }
+            // In SVG or MathML a CDATA section is text up to its `]]>`.
+            if (nesting.last?.space ?? "html") != "html", page.starts(with: "<![CDATA[", at: at) {
+                guard let end = page.firstIndex(of: "]]>", from: at + 9) else { break }
+                at = end + 3
                 continue
             }
             // A doctype, a bogus comment or a processing instruction: up to the next `>`.
@@ -73,19 +94,27 @@ struct HTMLTagScan {
             let nameStart = cursor
             while !page.endsName(cursor) { cursor += 1 }
             let name = page.lowercased(nameStart..<cursor)
-            guard let end = page.tagEnd(from: cursor) else { break }
-            let selfClosing = page[end - 2] == 0x2F
+            guard let tagged = page.tagEnd(from: cursor) else { break }
+            let end = tagged.end
+            let selfClosing = tagged.selfClosing
             if name == "template" { template = closing ? max(0, template - 1) : template + 1 }
+            // A breakout tag ends the SVG or MathML it stands in.
+            if !closing, Self.breakout.contains(name), (nesting.last?.space ?? "html") != "html" {
+                let depth = (nesting.lastIndex(where: { $0.space == "html" }) ?? -1) + 1
+                pop(to: depth)
+            }
             // The element's own space decides raw text; its content's goes on the stack.
             let space = nesting.last?.space ?? "html"
             let foreign = space != "html"
             if closing {
-                if let open = nesting.lastIndex(where: { $0.name == name }) { nesting.removeSubrange(open...) }
+                if nested[name, default: 0] > 0, let open = nesting.lastIndex(where: { $0.name == name }) { pop(to: open) }
             } else if !selfClosing {
                 if Self.foreign.contains(name) {
                     nesting.append((name, name))
+                    nested[name, default: 0] += 1
                 } else if foreign, Self.integration[space]?.contains(name) == true {
                     nesting.append((name, "html"))
+                    nested[name, default: 0] += 1
                 }
             }
             let topLevel = template == 0 && nesting.isEmpty && !foreign
@@ -176,6 +205,15 @@ private struct Bytes {
         return bytes[from...].firstIndex(of: byte)
     }
 
+    func firstIndex(of text: String, from: Int) -> Int? {
+        var at = from
+        while let found = firstIndex(of: text.utf8.first!, from: at) {
+            if starts(with: text, at: found) { return found }
+            at = found + 1
+        }
+        return nil
+    }
+
     func starts(with text: String, at: Int) -> Bool {
         let needle = Array(text.utf8)
         guard at + needle.count <= count else { return false }
@@ -218,9 +256,10 @@ private struct Bytes {
 
     /// Where a tag whose name ends at `from` ends, past its `>`, as the parser
     /// reads its attributes: a quote opens a value only as the value's first
-    /// character, so `a='` in an unquoted value is text. `nil` when the tag is
-    /// never closed.
-    func tagEnd(from: Int) -> Int? {
+    /// character, so `a='` in an unquoted value is text. `selfClosing` only
+    /// for a `/` right before the `>` outside a value (`x=a/>` isn't). `nil`
+    /// when the tag is never closed.
+    func tagEnd(from: Int) -> (end: Int, selfClosing: Bool)? {
         enum State { case tag, value, unquoted }
         var state = State.tag
         var cursor = from
@@ -234,15 +273,15 @@ private struct Bytes {
                     cursor = close
                     state = .tag
                 } else if byte == 0x3E {
-                    return cursor + 1
+                    return (cursor + 1, false)
                 } else {
                     state = .unquoted
                 }
             case .unquoted:
-                if byte == 0x3E { return cursor + 1 }
+                if byte == 0x3E { return (cursor + 1, false) }
                 if Self.isSpace(byte) { state = .tag }
             case .tag:
-                if byte == 0x3E { return cursor + 1 }
+                if byte == 0x3E { return (cursor + 1, cursor > from && bytes[cursor - 1] == 0x2F) }
                 if byte == 0x3D { state = .value }
             }
             cursor += 1

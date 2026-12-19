@@ -322,6 +322,9 @@ extension MarkdownLargeDocumentTests {
             "<p data-x=a='>y</p>",
             "<svg><title/></svg>",
             "<svg><foreignObject><div><script>var s = \"</svg><head></body>\";</script></div></foreignObject></svg>",
+            "<svg><foreignObject x=a/><script>var s = \"</svg><head></body>\";</script></foreignObject></svg>",
+            "<svg><script><![CDATA[/* > */ var s = \"</svg><head></body>\";]]></script></svg>",
+            "<svg><g><p><script>var s = \"</svg><head></body>\";</script></p></g></svg>",
         ]
         for sample in samples {
             let document = "<!doctype html>" + sample + "<html><head></head><body>x</body></html>"
