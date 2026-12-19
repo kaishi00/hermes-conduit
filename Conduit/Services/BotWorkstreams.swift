@@ -695,6 +695,8 @@ final class BotWorkstreamsClient {
 
     enum Failure: Error {
         case malformed
+        /// The answer left out a list of workstream chats the phone doesn't hold.
+        case unheldSessions
     }
 
     private let profile: String
@@ -716,10 +718,16 @@ final class BotWorkstreamsClient {
     @MainActor
     func list(keptIn answers: KeptAnswers? = nil, holding held: BotWorkSnapshot? = nil) async throws -> BotWorkSnapshot {
         let botProfile = profile
-        let route = Self.route(holding: held?.sessionsRevision)
-        let path = DashboardPath.withProfile(route, profile: botProfile, parameter: parameter)
+        let asking = DashboardPath.withProfile(Self.route(holding: held?.sessionsRevision), profile: botProfile, parameter: parameter)
+        let plain = DashboardPath.withProfile(Self.path, profile: botProfile, parameter: parameter)
         let read = { () async throws -> [String: Any] in
-            let response = try Self.filling(try await self.request(path, "GET", nil), from: held)
+            let response: [String: Any]
+            do {
+                response = try Self.filling(try await self.request(asking, "GET", nil), from: held)
+            } catch Failure.unheldSessions where asking != plain {
+                // Left out a list the phone doesn't hold: asked again plainly, once.
+                response = try Self.filling(try await self.request(plain, "GET", nil), from: nil)
+            }
             guard BotWorkSnapshot(response: response, profile: botProfile) != nil else { throw Failure.malformed }
             return response
         }
@@ -742,12 +750,14 @@ final class BotWorkstreamsClient {
 
     /// The answer with the workstream chats `held` lists put back where the
     /// plugin left them out as unchanged, so what's kept and shown is whole.
-    /// An answer that leaves out a list the phone doesn't hold is refused:
-    /// with no list its workstreams would show in the chat lists.
+    /// An answer that leaves out a list the phone doesn't hold, under any
+    /// revision or an empty one, is refused (`unheldSessions`): with no list
+    /// its workstreams would show in the chat lists.
     static func filling(_ response: [String: Any], from held: BotWorkSnapshot?) throws -> [String: Any] {
         guard response["ok"] as? Bool == true, response["workstream_sessions"] == nil,
-              let revision = response["workstream_sessions_rev"] as? String, !revision.isEmpty else { return response }
-        guard let held, held.sessionsRevision == revision else { throw Failure.malformed }
+              response["workstream_sessions_rev"] != nil else { return response }
+        guard let revision = response["workstream_sessions_rev"] as? String, !revision.isEmpty,
+              let held, held.sessionsRevision == revision else { throw Failure.unheldSessions }
         var whole = response
         whole["workstream_sessions"] = held.knownSessionIDs.sorted()
         return whole

@@ -633,12 +633,26 @@ extension BotModeTests {
         XCTAssertEqual(third.knownSessionIDs.count, 3)
         XCTAssertEqual(third.sessionsRevision, "def456")
 
-        // An answer leaving out a list the phone doesn't hold is refused, not read as no workstreams.
-        answers = [lean]
-        do {
-            _ = try await client.list(holding: third)
-            XCTFail("a list the phone doesn't hold was read as empty")
-        } catch {}
+        // An answer leaving out a list the phone doesn't hold is never read as no
+        // workstreams: the list is asked for again plainly, once.
+        answers = [lean, changed]
+        let again = try await client.list(holding: third)
+        XCTAssertEqual(asked.suffix(2), ["/api/plugins/conduit_push/workstreams?sessions_rev=def456&profile=furina",
+                                         "/api/plugins/conduit_push/workstreams?profile=furina"])
+        XCTAssertEqual(again.knownSessionIDs.count, 3)
+        // Left out on the plain ask too, or under an empty revision, it's refused.
+        var blank = workResponse()
+        blank["workstream_sessions_rev"] = ""
+        for answer in [lean, blank] {
+            answers = [answer]
+            do {
+                _ = try await client.list()
+                XCTFail("a list the phone doesn't hold was read as empty")
+            } catch BotWorkstreamsClient.Failure.unheldSessions {
+            } catch {
+                XCTFail("refused for another reason: \(error)")
+            }
+        }
         // A plugin before the revision sends the list every time, and the phone asks plainly.
         var older = workResponse()
         older["workstream_sessions"] = ["20261101_w1"]
