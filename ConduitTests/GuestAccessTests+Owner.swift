@@ -358,7 +358,7 @@ extension GuestAccessTests {
         XCTAssertNil(model.stillStopping["g_mei"])
     }
 
-    /// Two quick changes: a failed one doesn't undo the other that Hermes took.
+    /// Two quick changes: a failed one doesn't undo the other that Hermes took, and its superseded error doesn't stay.
     @MainActor
     func testAFailedChangeKeepsAnotherThatLanded() async throws {
         let client = GuestsClient { path, method, body, _ in
@@ -380,7 +380,7 @@ extension GuestAccessTests {
         await switching.value
         XCTAssertEqual(model.guest("g_mei")?.commands, true)
         XCTAssertEqual(model.guest("g_mei")?.name, "Mei")
-        XCTAssertNotNil(model.errors["g_mei"])
+        XCTAssertNil(model.errors["g_mei"])
     }
 
     /// With All profiles on, other profiles' rows leave out Private guests' chats too.

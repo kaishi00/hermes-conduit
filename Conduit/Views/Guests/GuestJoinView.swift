@@ -60,6 +60,13 @@ struct GuestJoinView: View {
                                 .fixedSize(horizontal: false, vertical: true)
                                 .accessibilityIdentifier("guest.join.error")
                         }
+                        if model.storeUnreadable {
+                            Button(role: .destructive) { model.askReset() } label: {
+                                Text(AppLocalization.string("Reset guest access", table: .rooms))
+                            }
+                            .scaledFont(.footnote)
+                            .accessibilityIdentifier("guest.resetAccess")
+                        }
                     }
                     .loginReadableWidth()
                     .padding(16)
@@ -79,6 +86,16 @@ struct GuestJoinView: View {
                 scanning = false
                 return true
             }
+        }
+        .alert(Text(verbatim: GuestJoinModel.resetTitle), isPresented: $model.confirmingReset) {
+            Button(role: .destructive) { model.resetGuestAccess() } label: {
+                Text(AppLocalization.string("Reset"))
+            }
+            Button(role: .cancel) { model.cancelReset() } label: {
+                Text(AppLocalization.string("Cancel"))
+            }
+        } message: {
+            Text(verbatim: GuestJoinModel.resetMessage)
         }
         .onDisappear { model.close() }
         .onChange(of: model.phase) { _, phase in

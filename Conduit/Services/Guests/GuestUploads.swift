@@ -6,12 +6,15 @@ import Foundation
 protocol GuestUploading: AnyObject {
     /// Still this owner's guest: not left, revoked or stopped.
     var isLive: Bool { get }
+    /// Upload ids of accepted turns: their staged copies must never reload.
+    var finishedUploadIDs: Set<String> { get }
     func uploadChunk(upload: String, name: String, size: Int, sha256: String, i: Int, of: Int, data: Data) async throws
     func attach(upload: String) async throws -> GuestAttachState
 }
 
 extension GuestUploading {
     var isLive: Bool { true }
+    var finishedUploadIDs: Set<String> { [] }
 }
 
 extension GuestSession: GuestUploading {}
@@ -104,6 +107,9 @@ final class GuestUploads: ObservableObject {
         self.draft = draft
         self.now = now
         self.onDraftChange = onDraftChange
+        // An accepted or closed turn's copies are gone: never reload them as staged.
+        let finished = session.finishedUploadIDs
+        if !finished.isEmpty { Self.removeSaved(owner: owner, root: root, ids: Array(finished)) }
         if let draft { items = Self.saved(in: ownerFolder, draft: draft, since: now().addingTimeInterval(-GuestFilesProtocol.uploadTTL)) }
     }
 
@@ -240,27 +246,23 @@ final class GuestUploads: ObservableObject {
         return .success(refs)
     }
 
-    /// A send that came back pending: its copies stay until the owner accepts its turn.
-    private var pendingTurns: [String: [String]] = [:]
-
-    func pending(turn: String, ids: [String]) {
-        pendingTurns[turn] = ids
-    }
-
-    /// The owner accepted these turns: their pending copies go (whichever chat model is open now).
-    func accepted(_ turns: Set<String>) {
-        for turn in pendingTurns.keys where turns.contains(turn) {
-            if let ids = pendingTurns.removeValue(forKey: turn) { finished(ids) }
-        }
-    }
-
     /// A send the owner accepted: its copies go.
     func finished(_ ids: [String]) {
         for id in ids { remove(id) }
     }
 
+    /// Deletes staged copies by upload id from the owner's folder, for drafts with no open chat.
+    nonisolated static func removeSaved(owner: String, root: URL = defaultRoot, ids: [String]) {
+        let folder = root.appendingPathComponent(owner, isDirectory: true)
+        for id in ids where GuestFilesProtocol.isUploadID(id) {
+            try? FileManager.default.removeItem(at: folder.appendingPathComponent(id, isDirectory: true))
+        }
+    }
+
     /// At launch: what a quit left for more than a day is gone on the owner's side too.
     func sweep(now moment: Date? = nil) {
+        let finished = session?.finishedUploadIDs ?? []
+        if !finished.isEmpty { Self.removeSaved(owner: owner, root: root, ids: Array(finished)) }
         let cutoff = (moment ?? now()).addingTimeInterval(-GuestFilesProtocol.uploadTTL)
         let folders = (try? FileManager.default.contentsOfDirectory(at: ownerFolder, includingPropertiesForKeys: nil)) ?? []
         for dir in folders {

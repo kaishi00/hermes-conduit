@@ -108,6 +108,8 @@ struct GuestOpenTurn: Codable, Equatable, Sendable {
     /// The uploads the send named, the same on a resend (stage 3).
     var files: [GuestUploadRef]? = nil
     var voice: GuestVoiceRef? = nil
+    /// The owner took the turn (set at accept): its staged copies are done and never reload.
+    var accepted: Bool? = nil
 }
 
 /// A closed turn kept until the page holds it, so a relaunch still draws a failed or lost reply,
@@ -194,14 +196,24 @@ final class GuestAccessStore: ObservableObject {
     /// empty list, and a save or removal leaves it alone rather than replacing it.
     private(set) var unreadable: Bool
 
+    private let read: () -> KeychainHelper.GuestAccessRead
     private let write: (Data) -> Bool
     private let clear: () -> Bool
 
     init(read: @escaping () -> KeychainHelper.GuestAccessRead = KeychainHelper.readGuestAccess,
          write: @escaping (Data) -> Bool = { KeychainHelper.saveGuestAccess($0) },
          clear: @escaping () -> Bool = KeychainHelper.clearGuestAccess) {
+        self.read = read
         self.write = write
         self.clear = clear
+        all = []
+        unreadable = false
+        reload()
+    }
+
+    /// Re-reads the saved record and decodes it again: a join calls this first, so a transient
+    /// read failure (a locked Keychain) heals on the next attempt without a reset.
+    func reload() {
         switch read() {
         case .empty:
             all = []
@@ -218,6 +230,16 @@ final class GuestAccessStore: ObservableObject {
                 unreadable = true
             }
         }
+    }
+
+    /// Explicit recovery for an unreadable record: clears it so a join can start again.
+    /// Only the confirmed "Reset guest access" action (and tests) calls this.
+    @discardableResult
+    func resetUnreadable() -> Bool {
+        guard unreadable, clear() else { return false }
+        all = []
+        unreadable = false
+        return true
     }
 
     /// Joined owners, the ones the guest app shows.

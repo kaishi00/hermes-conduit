@@ -189,7 +189,8 @@ final class OwnerGuestsModel: ObservableObject {
                 self.confirmed[id] = after
                 if self.generation[id] == mine, let index = self.guests.firstIndex(where: { $0.id == id }) { self.guests[index] = after }
             } catch {
-                if self.generation[id] == mine, let index = self.guests.firstIndex(where: { $0.id == id }) {
+                guard self.generation[id] == mine else { return }
+                if let index = self.guests.firstIndex(where: { $0.id == id }) {
                     self.guests[index] = self.confirmed[id] ?? before
                 }
                 self.errors[id] = GuestsError.message(for: error, guest: before.name)

@@ -127,6 +127,10 @@ final class GuestSession: ObservableObject {
             sentTurns[open.turn] = open
             sendOrder[open.turn] = sendOrder.count
             if open.chat != "new" { chatOfTurn[open.turn] = open.chat }
+            // A refused not_yours/revoked turn stays a closed chat after a relaunch, with no Retry.
+            if case .failed(let code, _) = kept.state, code == "not_yours" || code == "revoked" {
+                refusedTurns.insert(open.turn)
+            }
         }
     }
 
@@ -607,29 +611,63 @@ final class GuestSession: ObservableObject {
         chatOfTurn[turn] = chat
         acceptedTurns.insert(turn)
         var changed = false
-        if let index = access.openTurns.firstIndex(where: { $0.turn == turn }), access.openTurns[index].chat != chat {
-            access.openTurns[index] = Self.recatted(access.openTurns[index], chat: chat)
-            changed = true
+        if let index = access.openTurns.firstIndex(where: { $0.turn == turn }) {
+            let old = access.openTurns[index]
+            let next = Self.recatted(old, chat: chat, accepted: true)
+            if next != old {
+                access.openTurns[index] = next
+                changed = true
+            }
         }
         // A turn that closed before its accept was kept with the new-chat placeholder: give it its chat.
-        if var keptTurns = access.keptTurns, let index = keptTurns.firstIndex(where: { $0.open.turn == turn }),
-           keptTurns[index].open.chat != chat {
+        if var keptTurns = access.keptTurns, let index = keptTurns.firstIndex(where: { $0.open.turn == turn }) {
             let old = keptTurns[index]
-            keptTurns[index] = GuestKeptTurn(open: Self.recatted(old.open, chat: chat), reply: old.reply,
-                                             state: old.state, files: old.files, cards: old.cards)
-            access.keptTurns = keptTurns
-            changed = true
+            let next = GuestKeptTurn(open: Self.recatted(old.open, chat: chat, accepted: true), reply: old.reply,
+                                     state: old.state, files: old.files, cards: old.cards)
+            if next != old {
+                keptTurns[index] = next
+                access.keptTurns = keptTurns
+                changed = true
+            }
         }
-        if let sent = sentTurns[turn], sent.chat != chat {
-            sentTurns[turn] = Self.recatted(sent, chat: chat)
+        if let sent = sentTurns[turn] {
+            let next = Self.recatted(sent, chat: chat, accepted: true)
+            if next != sent { sentTurns[turn] = next }
         }
         if changed { persist() }
+        // The owner took the turn: its staged copies go now, with no ticking model needed.
+        finishUploads(for: turn)
     }
 
-    private static func recatted(_ open: GuestOpenTurn, chat: String) -> GuestOpenTurn {
+    private static func recatted(_ open: GuestOpenTurn, chat: String, accepted: Bool? = nil) -> GuestOpenTurn {
         GuestOpenTurn(turn: open.turn, chat: chat, bot: open.bot, text: open.text,
                       lastContiguous: open.lastContiguous, sentAt: open.sentAt,
-                      retryOf: open.retryOf, files: open.files, voice: open.voice)
+                      retryOf: open.retryOf, files: open.files, voice: open.voice,
+                      accepted: accepted ?? open.accepted)
+    }
+
+    /// Removes the staged copies a turn sent from its draft, in every open chat's shared uploads and on disk.
+    private func finishUploads(for turn: String) {
+        guard let sent = sentTurns[turn] ?? access.openTurns.first(where: { $0.turn == turn }) else { return }
+        let ids = (sent.files ?? []).map(\.upload) + [sent.voice?.upload].compactMap { $0 }
+        guard !ids.isEmpty else { return }
+        for uploads in uploadCache.values { uploads.finished(ids) }
+        GuestUploads.removeSaved(owner: access.ownerInbox, ids: ids)
+    }
+
+    /// The upload ids of accepted turns, so a relaunch never reloads their staged copies as staged.
+    var finishedUploadIDs: Set<String> {
+        var ids = Set<String>()
+        func add(_ open: GuestOpenTurn) {
+            for file in open.files ?? [] { ids.insert(file.upload) }
+            if let voice = open.voice { ids.insert(voice.upload) }
+        }
+        for kept in access.keptTurns ?? [] where kept.open.accepted == true { add(kept.open) }
+        for open in access.openTurns where open.accepted == true { add(open) }
+        for turn in acceptedTurns {
+            if let sent = sentTurns[turn] { add(sent) }
+        }
+        return ids
     }
 
     private func closed(turn: String) {

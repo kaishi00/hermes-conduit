@@ -741,6 +741,8 @@ extension GuestAccessTests {
         } catch let error as GuestJoinError {
             XCTAssertEqual(error, .storeUnreadable)
         }
+        // None of those normal paths reset the unreadable record.
+        XCTAssertTrue(store.unreadable)
     }
 
     /// A store whose record doesn't decode is unreadable too, never silently empty.
@@ -753,6 +755,63 @@ extension GuestAccessTests {
         let store = GuestAccessStore()
         XCTAssertTrue(store.unreadable)
         XCTAssertFalse(store.save(try Self.access()))
+    }
+
+    /// Explicit reset clears an unreadable record: the store is empty and a join works again.
+    @MainActor
+    func testResetUnreadableClearsTheRecordAndLetsJoinAgain() async throws {
+        let backend = InMemoryKeychainBackend()
+        KeychainHelper.useBackendForTesting(backend)
+        addTeardownBlock { KeychainHelper.useBackendForTesting(InMemoryKeychainBackend()) }
+        XCTAssertTrue(KeychainHelper.saveGuestAccess(Data("[] trailing".utf8)))
+        let store = GuestAccessStore()
+        XCTAssertTrue(store.unreadable)
+        XCTAssertTrue(store.resetUnreadable())
+        XCTAssertFalse(store.unreadable)
+        XCTAssertTrue(store.all.isEmpty)
+        XCTAssertFalse(backend.hasAccount(KeychainHelper.guestAccessKey))
+        let clock = GuestTestClock()
+        let mailbox = GuestFakeOwnerMailbox(owner: try Self.keys("owner"), clock: clock)
+        mailbox.respond = Self.welcome
+        mailbox.advancesOnEmptyPoll = true
+        let joined = try await GuestJoin.join(try Self.invite(), deviceName: "iPhone", store: store,
+                                              mailbox: mailbox, now: { clock.now })
+        XCTAssertTrue(joined.isJoined)
+        XCTAssertTrue(store.joined.map(\.guestID) == ["g_mei"])
+    }
+
+    /// A reset whose clear fails leaves the store unreadable and says so.
+    @MainActor
+    func testResetUnreadableReportsAClearFailure() {
+        let store = GuestAccessStore(read: { .unreadable }, write: { _ in true }, clear: { false })
+        XCTAssertTrue(store.unreadable)
+        XCTAssertFalse(store.resetUnreadable())
+        XCTAssertTrue(store.unreadable)
+        XCTAssertTrue(store.all.isEmpty)
+    }
+
+    /// A join re-reads the saved record first: a transient read failure that clears heals without a reset.
+    @MainActor
+    func testAJoinReReadsTheStoreAndHealsOnceTheRecordIsReadable() async throws {
+        let backend = InMemoryKeychainBackend()
+        KeychainHelper.useBackendForTesting(backend)
+        addTeardownBlock { KeychainHelper.useBackendForTesting(InMemoryKeychainBackend()) }
+        XCTAssertTrue(KeychainHelper.saveGuestAccess(try JSONEncoder().encode([try Self.access(owner: "stranger", name: "Ana")])))
+        backend.unreadableAccounts = [KeychainHelper.guestAccessKey]
+        let store = GuestAccessStore()
+        XCTAssertTrue(store.unreadable)
+        XCTAssertTrue(store.all.isEmpty)
+        // The Keychain unlocks: the next join re-reads the record and joins.
+        backend.unreadableAccounts = []
+        let clock = GuestTestClock()
+        let mailbox = GuestFakeOwnerMailbox(owner: try Self.keys("owner"), clock: clock)
+        mailbox.respond = Self.welcome
+        mailbox.advancesOnEmptyPoll = true
+        let joined = try await GuestJoin.join(try Self.invite(), deviceName: "iPhone", store: store,
+                                              mailbox: mailbox, now: { clock.now })
+        XCTAssertFalse(store.unreadable)
+        XCTAssertEqual(store.all.map(\.ownerName), ["Ana", "Eric Owner"])
+        XCTAssertTrue(joined.isJoined)
     }
 
     /// A refused delete is reported, so Leave never says it removed a record that stayed.
@@ -914,6 +973,32 @@ extension GuestAccessTests {
         let model = GuestChatModel(session: relaunched, bot: GuestBot(id: "furina", name: "Furina"), chat: "c_1", now: { clock.now })
         XCTAssertEqual(model.turns.map(\.text), ["Book a table"])
         XCTAssertEqual(model.reply(sent.turn), .didntFinish(text: "", tools: ["Furina web_search."]))
+    }
+
+    /// A late not_yours/revoked refusal closes its chat again after a relaunch, with the refusal words and no Retry.
+    @MainActor
+    func testALateRefusalStillClosesItsChatAfterARelaunch() async throws {
+        let cases = [("not_yours", "This chat isn't yours anymore."), ("revoked", "You no longer have access to this chat.")]
+        for (code, words) in cases {
+            let (session, mailbox, store, clock) = try sessionFixture(requestWait: 0.05)
+            session.start()
+            let model = GuestChatModel(session: session, bot: GuestBot(id: "furina", name: "Furina"), chat: "c_1", now: { clock.now })
+            _ = await model.send("Hi")
+            let send = try XCTUnwrap(mailbox.sent.last { $0.opened.kind == "guest.send" }?.opened)
+            let turn = try XCTUnwrap(send.body["turn"]?.string)
+            try mailbox.deliver(kind: "guest.reply", body: .obj([
+                "req": send.body["req"] ?? .null, "ok": .bool(false), "code": .string(code),
+            ]), link: "dev_owner")
+            try await waitUntil { store.all.first?.keptTurns?.contains(where: { $0.open.turn == turn }) == true }
+            session.stop()
+            let saved = try XCTUnwrap(GuestAccessStore().all.first)
+            let relaunched = GuestSession(access: saved, store: store, mailbox: mailbox, now: { clock.now })
+            let reopened = GuestChatModel(session: relaunched, bot: GuestBot(id: "furina", name: "Furina"), chat: "c_1", now: { clock.now })
+            XCTAssertEqual(reopened.reply(turn), .refused(words), code)
+            XCTAssertTrue(relaunched.refusedTurns.contains(turn), code)
+            await reopened.tick()
+            XCTAssertTrue(reopened.closed, code)
+        }
     }
 
     /// A finished turn the page holds is no longer kept; a failed one stays.

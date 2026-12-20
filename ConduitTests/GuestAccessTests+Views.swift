@@ -61,7 +61,11 @@ extension GuestAccessTests {
                            "Couldn't reach Eric's Hermes. Check your connection and try again.")
         }
         XCTAssertEqual(GuestJoinModel.message(.storeUnreadable, owner: "Eric"),
-                       "This device can't read your saved guest sign-in. Join again with a new invite from Eric.")
+                       "This device's saved guest sign-in can't be read. Reset guest access to join again.")
+        XCTAssertEqual(GuestJoinModel.resetTitle, "Reset guest access?")
+        XCTAssertEqual(GuestJoinModel.resetMessage,
+                       "This removes the saved guest sign-in on this device. You'll need a new invite to join again.")
+        XCTAssertEqual(GuestJoinModel.resetFailed, "Couldn't reset guest access. Try again.")
     }
 
     @MainActor
@@ -223,6 +227,8 @@ extension GuestAccessTests {
         XCTAssertEqual(GuestChatModel.refusal("busy", bot: "Furina"), "Furina is still answering. Wait for that reply, then send again.")
         XCTAssertEqual(GuestChatModel.refusal("slash_refused", bot: "Furina"), "Commands aren't available to guests.")
         XCTAssertEqual(GuestChatModel.refusal("already_retried", bot: "Furina"), "This reply was already retried.")
+        XCTAssertEqual(GuestChatModel.refusal("not_yours", bot: "Furina"), "This chat isn't yours anymore.")
+        XCTAssertEqual(GuestChatModel.refusal("revoked", bot: "Furina"), "You no longer have access to this chat.")
         XCTAssertNil(GuestChatModel.refusal("unavailable", bot: "Furina"))
         let (model, session, _, _) = try chatFixture(respond: { opened in
             [("guest.reply", .obj(["req": opened.body["req"] ?? .null, "ok": .bool(false), "code": .string("busy")]))]
@@ -534,6 +540,72 @@ extension GuestAccessTests {
             "exp": .int(1_797_600_000 + 86_400), "bots": .array([.obj(["id": .string("furina"), "name": .string("Furina")])]),
         ])
         return GuestInvite.prefix + json.encoded().base64URLEncoded()
+    }
+
+    /// Resetting an unreadable store asks first: cancelling leaves the record and the error.
+    @MainActor
+    func testCancellingResetLeavesTheRecordAndError() async throws {
+        let store = GuestAccessStore(read: { .unreadable }, write: { _ in true }, clear: { true })
+        let clock = GuestTestClock()
+        let app = GuestApp(store: store, mailbox: { _ in GuestFakeOwnerMailbox(owner: try! Self.keys("owner"), clock: clock) })
+        let model = GuestJoinModel(app: app, deviceName: "iPhone", now: { clock.now })
+        model.read(try Self.inviteURL())
+        await model.join()
+        XCTAssertEqual(model.error, "This device's saved guest sign-in can't be read. Reset guest access to join again.")
+        XCTAssertTrue(model.storeUnreadable)
+        model.askReset()
+        XCTAssertTrue(model.confirmingReset)
+        model.cancelReset()
+        XCTAssertFalse(model.confirmingReset)
+        XCTAssertTrue(store.unreadable)
+        XCTAssertTrue(model.storeUnreadable)
+        XCTAssertEqual(model.error, "This device's saved guest sign-in can't be read. Reset guest access to join again.")
+    }
+
+    /// A reset whose clear fails keeps the store unreadable and shows its failure copy.
+    @MainActor
+    func testResetGuestAccessFailureShowsItsCopyAndKeepsTheStoreUnreadable() async throws {
+        let store = GuestAccessStore(read: { .unreadable }, write: { _ in true }, clear: { false })
+        let clock = GuestTestClock()
+        let app = GuestApp(store: store, mailbox: { _ in GuestFakeOwnerMailbox(owner: try! Self.keys("owner"), clock: clock) })
+        let model = GuestJoinModel(app: app, deviceName: "iPhone", now: { clock.now })
+        model.read(try Self.inviteURL())
+        await model.join()
+        XCTAssertTrue(model.storeUnreadable)
+        XCTAssertFalse(model.resetGuestAccess())
+        XCTAssertEqual(model.error, "Couldn't reset guest access. Try again.")
+        XCTAssertTrue(store.unreadable)
+        XCTAssertTrue(model.storeUnreadable)
+    }
+
+    /// A confirmed reset clears the error and unreadable flag, and the screen can join with the invite.
+    @MainActor
+    func testResettingGuestAccessClearsTheErrorAndLetsTheScreenJoinAgain() async throws {
+        let backend = InMemoryKeychainBackend()
+        KeychainHelper.useBackendForTesting(backend)
+        addTeardownBlock { KeychainHelper.useBackendForTesting(InMemoryKeychainBackend()) }
+        XCTAssertTrue(KeychainHelper.saveGuestAccess(Data("[] trailing".utf8)))
+        let store = GuestAccessStore()
+        let clock = GuestTestClock()
+        let mailbox = GuestFakeOwnerMailbox(owner: try Self.keys("owner"), clock: clock)
+        mailbox.respond = Self.welcome
+        let app = GuestApp(store: store, mailbox: { _ in mailbox })
+        let model = GuestJoinModel(app: app, deviceName: "iPhone", now: { clock.now })
+        model.read(try Self.inviteURL())
+        await model.join()
+        XCTAssertEqual(model.error, "This device's saved guest sign-in can't be read. Reset guest access to join again.")
+        XCTAssertTrue(model.storeUnreadable)
+        model.askReset()
+        XCTAssertTrue(model.resetGuestAccess())
+        XCTAssertFalse(model.confirmingReset)
+        XCTAssertNil(model.error)
+        XCTAssertFalse(model.storeUnreadable)
+        XCTAssertFalse(store.unreadable)
+        XCTAssertTrue(store.all.isEmpty)
+        await model.join()
+        guard case .joined(let access) = model.phase else { return XCTFail("\(model.phase)") }
+        XCTAssertTrue(access.isJoined)
+        app.session(ownerInbox: access.ownerInbox)?.stop()
     }
 
     /// A join that couldn't reach the owner stays on its card with its error (the saved join isn't

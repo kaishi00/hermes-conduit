@@ -233,6 +233,10 @@ final class GuestJoinModel: ObservableObject {
 
     @Published private(set) var phase: Phase = .scanning
     @Published private(set) var error: String?
+    /// The saved guest record can't be read: the Join screen offers Reset guest access beside the error.
+    @Published private(set) var storeUnreadable = false
+    /// The Reset guest access confirmation alert.
+    @Published var confirmingReset = false
 
     private let app: GuestApp
     private let deviceName: String
@@ -267,6 +271,25 @@ final class GuestJoinModel: ObservableObject {
     /// The Join screen went away: a join it left saved is the guest app's now.
     func close() { release() }
 
+    /// Asks before clearing an unreadable saved sign-in: it may be a live record behind a transient failure.
+    func askReset() { confirmingReset = true }
+
+    /// Dismissed the confirmation without clearing anything.
+    func cancelReset() { confirmingReset = false }
+
+    /// Clears the unreadable saved guest sign-in after confirmation; on failure keeps the error and says so.
+    @discardableResult
+    func resetGuestAccess() -> Bool {
+        confirmingReset = false
+        guard app.store.resetUnreadable() else {
+            error = Self.resetFailed
+            return false
+        }
+        storeUnreadable = false
+        error = nil
+        return true
+    }
+
     /// The invite whose join this card holds: kept past a failed try, so the card and its error
     /// stay up (the saved join isn't the guest app's) until the person scans again or leaves.
     private var holding: String?
@@ -289,13 +312,16 @@ final class GuestJoinModel: ObservableObject {
         do {
             let access = try await GuestJoin.join(invite, deviceName: deviceName, store: app.store,
                                                   mailbox: app.mailbox(for: invite.mailbox), now: now)
+            storeUnreadable = false
             release()
             app.refresh()
             phase = .joined(access)
         } catch let failure as GuestJoinError {
+            storeUnreadable = failure == .storeUnreadable
             error = Self.message(failure, owner: invite.owner)
             phase = .card(invite)
         } catch {
+            storeUnreadable = false
             self.error = Self.message(.unavailable, owner: invite.owner)
             phase = .card(invite)
         }
@@ -328,9 +354,17 @@ final class GuestJoinModel: ObservableObject {
         case .alreadyJoined:
             return AppLocalization.string("This device already joined. Open Settings to see who's sharing with you.", table: .rooms)
         case .storeUnreadable:
-            return String(format: AppLocalization.string("This device can't read your saved guest sign-in. Join again with a new invite from %@.", table: .rooms), owner)
+            return AppLocalization.string("This device's saved guest sign-in can't be read. Reset guest access to join again.", table: .rooms)
         case .unavailable, .unreachable, .timedOut:
             return String(format: AppLocalization.string("Couldn't reach %@'s Hermes. Check your connection and try again.", table: .rooms), owner)
         }
     }
+
+    static var resetTitle: String { AppLocalization.string("Reset guest access?", table: .rooms) }
+
+    static var resetMessage: String {
+        AppLocalization.string("This removes the saved guest sign-in on this device. You'll need a new invite to join again.", table: .rooms)
+    }
+
+    static var resetFailed: String { AppLocalization.string("Couldn't reset guest access. Try again.", table: .rooms) }
 }

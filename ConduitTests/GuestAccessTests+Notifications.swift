@@ -491,6 +491,40 @@ extension GuestAccessTests {
         XCTAssertTrue(model.uploads.items.isEmpty)
     }
 
+    /// An accept with no model ticking clears the pending copies at once; a relaunch never stages them again.
+    @MainActor
+    func testAnAcceptWithNoTickLeavesNoStagedCopiesAfterARelaunch() async throws {
+        let root = Self.tempRoot()
+        let (model, session, mailbox) = try chatFixture(features: ["files"], uploadsRoot: root)
+        defer { session.stop() }
+        mailbox.respond = { opened in
+            opened.kind == "guest.attach" ? Self.ok(opened, .obj(["stored": .bool(true), "size": .int(10), "name": .string("a.png")])) : []
+        }
+        let other = GuestChatModel(session: session, bot: GuestBot(id: "furina", name: "Furina"), chat: "c_1", uploadsRoot: root)
+        let staged = await model.stage(try Self.sampleFile(10), name: "a.png")
+        let item = try XCTUnwrap(staged)
+        let sent = await model.send(text: "Look", uploads: [item.id], voice: nil)
+        XCTAssertTrue(sent)
+        XCTAssertEqual(model.uploads.items.map(\.id), [item.id])
+        XCTAssertEqual(other.uploads.items.map(\.id), [item.id])
+        let send = try XCTUnwrap(mailbox.sent.last { $0.opened.kind == "guest.send" }?.opened)
+        let turn = try XCTUnwrap(send.body["turn"]?.string)
+        try mailbox.deliver(kind: "guest.reply", body: .obj([
+            "req": send.body["req"] ?? .null, "ok": .bool(true),
+            "data": .obj(["turn": .string(turn), "chat": .string("c_1")]),
+        ]), link: "dev_owner")
+        try await waitUntil { session.acceptedTurns.contains(turn) }
+        // No tick: the accept itself cleared both shared copies.
+        XCTAssertTrue(model.uploads.items.isEmpty)
+        XCTAssertTrue(other.uploads.items.isEmpty)
+        // A relaunch over the same saved record and folder stages nothing again.
+        let saved = try XCTUnwrap(GuestAccessStore().all.first)
+        let relaunchedSession = GuestSession(access: saved, store: GuestAccessStore(), mailbox: mailbox)
+        let relaunched = GuestChatModel(session: relaunchedSession, bot: GuestBot(id: "furina", name: "Furina"), chat: "c_1", uploadsRoot: root)
+        XCTAssertTrue(relaunched.uploads.items.isEmpty)
+        XCTAssertTrue(GuestUploads(owner: saved.ownerInbox, root: root, session: relaunchedSession, draft: "new:furina").items.isEmpty)
+    }
+
     /// A voice message's page text is the owner's "(Voice message) …" words, not its file name alone.
     @MainActor
     func testAVoiceTurnMatchesItsVoiceMessageOnThePage() async throws {

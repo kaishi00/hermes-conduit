@@ -27,6 +27,8 @@ final class GuestFakeUploadOwner: GuestUploading {
     var dropAll = false
     var live = true
     var isLive: Bool { live }
+    /// Upload ids of accepted turns: their saved copies are pruned on load.
+    var finishedUploadIDs: Set<String> = []
 
     func uploadChunk(upload: String, name: String, size: Int, sha256: String, i: Int, of: Int, data: Data) async throws {
         if i == failAt { throw GuestRequestError(code: "unreachable") }
@@ -239,6 +241,20 @@ extension GuestAccessTests {
         let left = try FileManager.default.contentsOfDirectory(atPath: root.appendingPathComponent(Self.owner).path)
         XCTAssertEqual(left, [fresh.id])
         XCTAssertFalse(left.contains(old.id))
+    }
+
+    /// A saved copy whose turn was accepted is pruned when the draft loads again, never staged.
+    @MainActor
+    func testSavedCopiesOfFinishedTurnsArePrunedOnLoad() async throws {
+        let root = Self.tempRoot()
+        let owner = GuestFakeUploadOwner()
+        let first = GuestUploads(owner: Self.owner, root: root, session: owner, draft: "chat:c_1")
+        let item = try await first.stage(try Self.sampleFile(10), name: "a.png")
+        owner.finishedUploadIDs = [item.id]
+        let relaunched = GuestUploads(owner: Self.owner, root: root, session: owner, draft: "chat:c_1")
+        XCTAssertTrue(relaunched.items.isEmpty)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: root.appendingPathComponent(Self.owner)
+            .appendingPathComponent(item.id).path))
     }
 
     // MARK: - Downloads
