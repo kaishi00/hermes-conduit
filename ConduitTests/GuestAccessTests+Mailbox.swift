@@ -99,7 +99,7 @@ extension GuestAccessTests {
         func protected(_ access: GuestAccess, registering: Set<UUID>, keys: [E2EKeyRecord]?) throws -> Set<String>? {
             let record = try JSONEncoder().encode([access])
             return RemovedDashboardPairings.protectedGuestGateways(listed, guests: GuestAccessStore(read: { .data(record) }),
-                                                                    registering: registering, readKeys: { keys })
+                                                                    registering: registering, removed: [removed.id], readKeys: { keys })
         }
         XCTAssertEqual(try protected(access, registering: [synthetic], keys: []), Set([guest.id, old.id]))
         // Off or rollback failed at the relay: the retained UUID alone no longer shields either gateway.
@@ -110,9 +110,14 @@ extension GuestAccessTests {
                                                        savedGatewayIDs: kept, removedGatewayIDs: []), [old.id, removed.id])
         XCTAssertFalse(RemovedDashboardPairings.stillDrops(guest, savedDashboardIDs: [dashboard],
                                                            savedGatewayIDs: kept, removedGatewayIDs: [guest.id]))
-        XCTAssertNil(try protected(access, registering: [], keys: nil))
-        XCTAssertNil(RemovedDashboardPairings.protectedGuestGateways(listed, guests: GuestAccessStore(read: { .unreadable }),
-                                                                     registering: [], readKeys: { [] }))
+        XCTAssertEqual(try protected(access, registering: [], keys: nil), Set([guest.id, old.id]))
+        let legacy = RelayMetaInfo.Gateway(id: UUID().uuidString, name: "Hermes", pluginVersion: nil,
+                                           pluginCapabilities: [], lastEventAt: nil, dashboardID: nil)
+        let explicit = Set([removed.id, legacy.id])
+        let locked = RemovedDashboardPairings.protectedGuestGateways(listed + [legacy], guests: GuestAccessStore(read: { .unreadable }),
+                                                                     registering: [], removed: explicit, readKeys: { [] })
+        XCTAssertEqual(RemovedDashboardPairings.toDrop(gateways: listed + [legacy], savedDashboardIDs: [dashboard],
+                                                       savedGatewayIDs: locked, removedGatewayIDs: explicit), [removed.id, legacy.id])
     }
 
     func testFetchSignsAndSendsWait() async throws {

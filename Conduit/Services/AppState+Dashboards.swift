@@ -388,8 +388,8 @@ extension AppState {
         }
         guard let meta = notifications.relayMeta, !notifications.relayMetaFetchFailed else { return }
         let savedIDs = saved.union(savedDashboardRegistry.dashboards.map(\.id))
-        guard let guestIDs = RemovedDashboardPairings.protectedGuestGateways(meta.gateways) else { return }
         let removed = removedRelayGatewayIDs
+        let guestIDs = RemovedDashboardPairings.protectedGuestGateways(meta.gateways, removed: removed)
         let toDrop = RemovedDashboardPairings.toDrop(
             gateways: meta.gateways,
             // A dashboard added while the list was read is saved too: its
@@ -413,7 +413,7 @@ extension AppState {
             // A dashboard saved again while the sweep ran keeps its pairing.
             guard let self, let gateway = listed[gatewayID] else { return false }
             let current = self.relayPairingSweepSaved.union(self.savedDashboardRegistry.dashboards.map(\.id))
-            guard let guests = RemovedDashboardPairings.protectedGuestGateways([gateway]) else { return false }
+            let guests = RemovedDashboardPairings.protectedGuestGateways([gateway], removed: self.removedRelayGatewayIDs)
             return RemovedDashboardPairings.stillDrops(
                 gateway,
                 savedDashboardIDs: current,

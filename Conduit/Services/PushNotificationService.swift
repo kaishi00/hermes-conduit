@@ -399,16 +399,21 @@ enum RemovedDashboardPairings {
     /// the exact active gateway so a failed Off, rollback or old key can be swept later.
     @MainActor
     static func protectedGuestGateways(_ gateways: [RelayMetaInfo.Gateway], guests: GuestAccessStore,
-                                       registering: Set<UUID>, readKeys: () -> [E2EKeyRecord]?) -> Set<String>? {
-        guard !guests.unreadable else { return nil }
+                                       registering: Set<UUID>, removed: Set<String>, readKeys: () -> [E2EKeyRecord]?) -> Set<String> {
         let active = guests.all.filter { $0.pushKid != nil && $0.pushDashboardID != nil }
-        guard let keys: [E2EKeyRecord] = active.isEmpty ? [] : readKeys() else { return nil }
+        let keys: [E2EKeyRecord]? = active.isEmpty ? [] : readKeys()
         var protected = Set<String>()
         for gateway in gateways {
             let raw = gateway.dashboardID?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
             guard let id = UUID(uuidString: raw) else { continue }
-            if registering.contains(id) || active.contains(where: { access in
-                access.pushDashboardID == id && keys.contains { $0.kid == access.pushKid && $0.gatewayID == gateway.id }
+            // A locked guest store makes only unknown bindings ambiguous, not a
+            // gateway explicitly reported by a removed dashboard. With a readable
+            // guest store but locked keys, defer only its active bindings.
+            let unknown = guests.unreadable && !removed.contains(gateway.id)
+            if registering.contains(id) || unknown || active.contains(where: { access in
+                guard access.pushDashboardID == id else { return false }
+                guard let keys else { return true }
+                return keys.contains { $0.kid == access.pushKid && $0.gatewayID == gateway.id }
             }) {
                 protected.insert(gateway.id)
             }
@@ -417,9 +422,9 @@ enum RemovedDashboardPairings {
     }
 
     @MainActor
-    static func protectedGuestGateways(_ gateways: [RelayMetaInfo.Gateway]) -> Set<String>? {
+    static func protectedGuestGateways(_ gateways: [RelayMetaInfo.Gateway], removed: Set<String>) -> Set<String> {
         protectedGuestGateways(gateways, guests: GuestAccessStore(), registering: GuestNotifications.registering,
-                               readKeys: { PushNotificationService.e2eKeyStore.readRecords() })
+                               removed: removed, readKeys: { PushNotificationService.e2eKeyStore.readRecords() })
     }
 
     /// A pairing bound to a dashboard no longer saved, or one a removed

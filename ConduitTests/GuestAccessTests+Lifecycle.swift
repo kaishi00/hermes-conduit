@@ -64,10 +64,15 @@ extension GuestAccessTests {
     func testOversizedSendReceiptKeepsTheOriginalTurn() async throws {
         let (session, mailbox, store, _) = try sessionFixture()
         mailbox.sendError = { _ in GuestMailboxError(code: "bad_answer", status: 201) }
-        let sent = try await session.send(chat: "c_1", bot: "furina", text: "Hello")
+        let sent = try await session.send(chat: "new", bot: "furina", text: "Hello")
         XCTAssertFalse(sent.accepted)
         XCTAssertEqual(store.all.first?.openTurns.map(\.turn), [sent.turn])
         XCTAssertEqual(mailbox.kinds.count, 1)
+        let req = String(try XCTUnwrap(mailbox.sent.first).idempotencyKey.dropFirst(2))
+        session.handle(try mailbox.sealedForGuest(kind: "guest.reply", body: .obj([
+            "req": .string(req), "ok": .bool(true), "data": .obj(["chat": .string("c_owner")]),
+        ]), link: "dev_owner", seq: 1))
+        XCTAssertEqual(session.sentTurns[sent.turn]?.chat, "c_owner")
     }
 
     private static func historyPage(_ ids: [Int], more: Bool, text: String = "row") -> GuestJSON {
@@ -114,15 +119,37 @@ extension GuestAccessTests {
         await model.loadEarlier()
         XCTAssertEqual(mailbox.kinds.count, 3)
 
+        mailbox.respond = { Self.ok($0, Self.historyPage([7, 6, 7], more: true)) }
+        await model.load()
+        XCTAssertTrue(model.earlier.isEmpty)
         // With no overlap a splice would silently skip history; restore the owner's cursor.
         mailbox.respond = { Self.ok($0, Self.historyPage([10, 11], more: true)) }
         await model.load()
-        XCTAssertEqual(model.messages.map(\.id), [1, 2, 3, 4, 5, 10, 11])
+        XCTAssertEqual(model.messages.map(\.id), [1, 2, 3, 4, 5, 6, 7, 10, 11])
         XCTAssertEqual(model.earlier, [10])
         mailbox.respond = { Self.ok($0, Self.historyPage([5, 6, 7, 8, 9], more: true)) }
         await model.loadEarlier(before: 10)
         XCTAssertEqual(model.messages.map(\.id), Array(1...11))
         XCTAssertTrue(model.earlier.isEmpty)
+    }
+
+    @MainActor
+    func testEarlierPageRefusalClosesChatAndRetainedTextDoesNotHideNewTurn() async throws {
+        let (model, session, mailbox, _) = try chatFixture(respond: { Self.ok($0, Self.historyPage([4], more: true)) })
+        defer { session.stop() }
+        await model.load()
+        mailbox.respond = { Self.ok($0, Self.historyPage([2, 3], more: true, text: "Yes")) }
+        await model.loadEarlier(before: 4)
+        mailbox.respond = Self.acceptOnly
+        _ = try await session.send(chat: "c_1", bot: "furina", text: "Yes")
+        XCTAssertEqual(model.turns.last?.wordsOnPage, false)
+        mailbox.respond = { opened in
+            [("guest.reply", .obj(["req": opened.body["req"] ?? .null, "ok": .bool(false), "code": .string("not_yours")]))]
+        }
+        await model.loadEarlier(before: 2)
+        XCTAssertTrue(model.closed)
+        XCTAssertEqual(model.messages.map(\.id), [2, 3, 4])
+        XCTAssertEqual(model.earlier, [2])
     }
 
     @MainActor

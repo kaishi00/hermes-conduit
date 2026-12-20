@@ -568,10 +568,19 @@ final class GuestSession: ObservableObject {
         for _ in 0..<2 {
             if revoked { throw GuestRequestError(code: "revoked") }
             if stopped || Task.isCancelled { throw CancellationError() }
-            try await post(kind, req: req, body: body)
-            // Stopped or cancelled while the post was out: don't wait for a reply that won't come.
-            if stopped || revoked || Task.isCancelled { throw CancellationError() }
-            guard let reply = await waitReply(req) else {
+            let response: GuestJSON?
+            do {
+                try await post(kind, req: req, body: body)
+                guard isLive, !Task.isCancelled else { throw CancellationError() }
+                response = await waitReply(req)
+            } catch let error as GuestRequestError where error.code == "unreachable" && lateTurn != nil {
+                guard isLive, !Task.isCancelled else { throw CancellationError() }
+                // A lost receipt doesn't mean the owner missed the send. Consume an
+                // already delivered reply, or keep its req for the late-accept path.
+                guard let queued = early.removeValue(forKey: req) else { break }
+                response = queued
+            }
+            guard let reply = response else {
                 // A stopped or cancelled wait isn't a timeout: never post a second time.
                 if stopped || revoked || Task.isCancelled { throw CancellationError() }
                 continue

@@ -64,6 +64,7 @@ final class GuestChatModel: ObservableObject {
     let isShared: Bool
     @Published private(set) var messages: [GuestMessage] = []
     @Published private(set) var earlier = Set<Int>()
+    private var latestIDs = Set<Int>()
     @Published private(set) var loadingPage = false
     @Published private(set) var notice: String?
     /// A send is waiting for the owner's accept: Send waits too.
@@ -103,7 +104,7 @@ final class GuestChatModel: ObservableObject {
         let retried = Set(session.sentTurns.values.compactMap(\.retryOf))
         var onPage: [String: Int] = [:]
         var voiceOnPage: [String: Int] = [:]
-        for message in messages where message.role == "user" {
+        for message in messages where message.role == "user" && latestIDs.contains(message.id) {
             let files = message.files.map(\.name)
             onPage[Self.pageKey(message.text, files: files), default: 0] += 1
             // A voice message's page text is the owner's "(Voice message) …" words; its turn's text is empty.
@@ -188,9 +189,13 @@ final class GuestChatModel: ObservableObject {
         guard !loadingPage, let chat, let before = cursor ?? messages.first?.id, earlier.contains(before) else { return }
         loadingPage = true
         defer { loadingPage = false }
-        guard let page = try? await session.page(chat: chat, before: before),
-              self.chat == chat, earlier.contains(before), !Task.isCancelled else { return }
-        merge(page, before: before)
+        do {
+            let page = try await session.page(chat: chat, before: before)
+            guard self.chat == chat, earlier.contains(before), !Task.isCancelled else { return }
+            merge(page, before: before)
+        } catch let error as GuestRequestError {
+            if self.chat == chat, !Task.isCancelled { take(error) }
+        } catch {}
     }
 
     /// Replace only the answered range. A disjoint refresh leaves a load button at
@@ -200,15 +205,17 @@ final class GuestChatModel: ObservableObject {
         let incoming = page.messages.filter { row in
             if let before, row.id >= before { return false }
             return seen.insert(row.id).inserted
-        }
+        }.sorted { $0.id < $1.id }
         let first = incoming.first?.id
         guard !page.more || first != nil else { return }
+        if before == nil { latestIDs = seen }
         let older = page.more ? messages.filter { $0.id < (first ?? Int.min) } : []
         let newer = before.map { cursor in messages.filter { $0.id >= cursor } } ?? []
         var gaps = earlier.intersection((older + newer).map(\.id))
         if let before { gaps.remove(before) }
         if page.more, let first, earlier.contains(first) || !messages.contains(where: { $0.id == first }) {
-            gaps.insert(first)
+            // Adjacent integer IDs cannot hide an intervening message.
+            if first == Int.min || older.last?.id != first - 1 { gaps.insert(first) }
         }
         messages = older + incoming + newer
         earlier = gaps
