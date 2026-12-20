@@ -234,6 +234,14 @@ extension GuestAccessTests {
         XCTAssertNotNil(transcript.cards)
     }
 
+    /// A bot's file named as the owner's folder names it still reads, though a guest couldn't send that name.
+    func testABotsFileKeepsANameGuestsCantSend() throws {
+        let file = try XCTUnwrap(GuestFile(json: .obj(["file": .string("f." + String(repeating: "c", count: 32)),
+                                                       "name": .string("Eric's chart?.png"), "size": .int(3), "mime": .string("image/png")])))
+        XCTAssertEqual(file.name, "Eric's chart?.png")
+        XCTAssertEqual(file.kind, .image)
+    }
+
     /// A card the plugin's schema keeps draws as Conduit's own card.
     func testGuestCardsDrawSchemaCards() throws {
         let stat = GuestJSON.obj(["label": .string("Steps"), "value": .string("9,000")])

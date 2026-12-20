@@ -105,7 +105,8 @@ struct GuestFile: Codable, Equatable, Hashable, Sendable, Identifiable {
     /// A row of a page message's or a done's `files`; nil for one that doesn't read.
     init?(json: GuestJSON) {
         guard let offer = json["file"]?.string, GuestFilesProtocol.isOfferID(offer),
-              let name = json["name"]?.string, GuestFilesProtocol.isFileName(name),
+              // A bot's file keeps its own name ("Eric's chart?.png"); only the copy kept here is cleaned.
+              let name = json["name"]?.string, (1...1024).contains(name.utf8.count),
               let size = json["size"]?.int, size >= 0, size <= GuestFilesProtocol.maxFileBytes else { return nil }
         self.init(offer: offer, name: name, size: size, mime: json["mime"]?.string ?? "application/octet-stream",
                   kind: json["kind"]?.string.flatMap(Kind.init(rawValue:)) ?? GuestFilesProtocol.kind(ofName: name))
