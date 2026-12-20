@@ -335,6 +335,10 @@ enum GPTLiveProtocol {
         /// closes the open turn, then the event itself.
         mutating func receive(_ event: ServerEvent, now: TimeInterval = ProcessInfo.processInfo.systemUptime) -> [ServerEvent] {
             switch event {
+            case .speechStarted:
+                tailUntil = nil
+                guard let done = flushUserTurn() else { return [event] }
+                return [done, event]
             case .inputTranscript(let fragment):
                 let done = flushAssistantTurn()
                 if userText == nil {

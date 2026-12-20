@@ -33,6 +33,20 @@ extension VoiceConversationControllerTests {
         XCTAssertFalse(admission.takeChat("Read chat: 1", at: 24))
     }
 
+    func testSignalledFollowUpWinsOverGATailAndUsesFreshWordsForEarlyParaphrase() {
+        var admission = LiveDelegationAdmission()
+        _ = admission.input(at: 1)
+        admission.finish()
+        XCTAssertTrue(admission.take(at: 1, ga: true))
+        admission.speechStarted(at: 1.1)
+        XCTAssertTrue(admission.waitForWords(id: "next", text: "Estimate travel time", at: 1.2))
+        XCTAssertFalse(admission.input(at: 1.3))
+        admission.finish()
+        XCTAssertEqual(admission.retryID(for: "How long is the route?", at: 1.4), "next")
+        XCTAssertTrue(admission.take(at: 1.4, ga: true))
+        XCTAssertNil(admission.retryID(for: "How long is the route?", at: 1.5))
+    }
+
     func testGPTLivePhoneAndWatchSpendOnceAcrossFragmentsAndReconnect() {
         var admission = LiveDelegationAdmission()
         XCTAssertFalse(admission.take(at: 0, ga: false))

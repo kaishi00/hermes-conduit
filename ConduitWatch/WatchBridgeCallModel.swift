@@ -1289,6 +1289,8 @@ final class WatchBridgeCallModel: ObservableObject {
         guard continuation || admission.take(at: now, ga: started?.gptLiveDialect == .ga) else {
             if admission.waitForWords(id: id, text: itemText, at: now) { return }
             note("bridgeNoFreshInput", [:])
+            delegationConnection[id] = connection
+            answer(id, "No new user input. Do not repeat a previous request or claim a new send.", channel: .commentary)
             return
         }
         delegations += 1

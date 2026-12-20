@@ -30,8 +30,12 @@ struct LiveDelegationAdmission {
     private var chat: (count: Int, until: TimeInterval)?
 
     mutating func speechStarted(at time: TimeInterval) {
-        early = nil
+        // Only an unbound exact echo may cross into its first spoken turn.
+        if speechAt != nil || early?.expected == nil { early = nil }
         chat = nil
+        if gaTail { open = false }
+        gaTail = false
+        tailUntil = nil
         speechAt = time
     }
 
@@ -43,7 +47,7 @@ struct LiveDelegationAdmission {
         let echo = Self.echo(text)
         let started = speechAt.map { (0...5).contains(time - $0) } == true
         guard started || !echo.isEmpty else { return false }
-        early = (id, echo.isEmpty ? nil : echo, time + 5)
+        early = (id, started ? nil : echo, time + 5)
         return true
     }
 
