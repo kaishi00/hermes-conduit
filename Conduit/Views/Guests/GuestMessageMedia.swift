@@ -172,8 +172,12 @@ struct GuestFileRow: View {
         let outcome = downloads.outcome(file)
         VStack(alignment: .leading, spacing: 2) {
             Button {
-                opening?.cancel()
-                opening = Task { await open() }
+                // A second tap while it's coming changes nothing: the first opens it once it's here.
+                if let opening, !opening.isCancelled { return }
+                opening = Task {
+                    await open()
+                    opening = nil
+                }
             } label: {
                 HStack(spacing: 8) {
                     Image(systemName: file.kind == .video ? "film" : "doc")

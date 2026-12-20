@@ -63,7 +63,7 @@ struct GuestComposer: View {
                     }
                     .accessibilityLabel(Text(AppLocalization.string("Stop")))
                     .accessibilityIdentifier("guest.stop")
-                } else if model.takesFiles, draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, uploads.items.isEmpty {
+                } else if model.takesFiles, draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, uploads.items.isEmpty, importingPhotos == 0 {
                     mic
                 } else {
                     send
