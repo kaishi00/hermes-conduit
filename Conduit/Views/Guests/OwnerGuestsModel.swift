@@ -31,9 +31,11 @@ final class OwnerGuestsModel: ObservableObject {
     private(set) var stoppingAgain: [String: StoppingAgain] = [:]
 
     let client: GuestsClient
+    let checks: GuestBotReadiness
 
     init(client: GuestsClient) {
         self.client = client
+        checks = GuestBotReadiness(client: client)
     }
 
     func guest(_ id: String) -> OwnerGuest? { guests.first { $0.id == id } }
@@ -81,7 +83,9 @@ final class OwnerGuestsModel: ObservableObject {
 
     func setBots(_ id: String, _ bots: [String]) async {
         guard !bots.isEmpty else { return }
-        await change(id, "bots", { $0.bots = bots }) { try await self.client.update(id, bots: bots) }
+        // The editor already shows the draft. Don't show it as granted on other
+        // surfaces (such as Invite another device) before the check and PATCH land.
+        await change(id, "bots", { _ in }) { try await self.sendBots(id, bots) }
     }
 
     func setDailyLimit(_ id: String, _ limit: Int?) async {
@@ -135,6 +139,26 @@ final class OwnerGuestsModel: ObservableObject {
         } catch {
             take(error, for: id, guestName: name, again: .removeDevice(device))
             return false
+        }
+    }
+
+    /// Runs inside the per-guest queue, after earlier PATCHes have either landed
+    /// or rolled back. Never treat an optimistic addition as an existing grant.
+    private func sendBots(_ id: String, _ bots: [String]) async throws -> OwnerGuest {
+        guard let previous = confirmed[id]?.bots else { throw GuestsError(code: "unknown_guest") }
+        let additions = bots.filter { !previous.contains($0) }
+        if !additions.isEmpty {
+            guard await checks.check(additions), confirmed[id]?.bots == previous else {
+                throw GuestsError(code: "bot_not_ready")
+            }
+        }
+        do {
+            return try await client.update(id, bots: bots)
+        } catch {
+            if !additions.isEmpty, GuestsError.from(error)?.code == "bot_not_ready" {
+                await checks.check(additions)
+            }
+            throw error
         }
     }
 

@@ -105,8 +105,29 @@ struct GuestsClient {
     var dashboardID: UUID?
     let request: Request
 
-    init(dashboardID: UUID? = nil, request: @escaping Request) {
+    /// A restart replaces the kept connection. Pin each operation, not the lifetime of the sheet.
+    init(dashboardID: UUID, setupParameter: String, currentBridge: @escaping @MainActor () -> DashboardTicketBridge?) {
+        self.init(dashboardID: dashboardID, setupParameter: setupParameter, setupAvailable: { currentBridge() != nil }) {
+            path, method, body, timeout in
+            guard let bridge = currentBridge() else { throw DashboardTicketBridgeError.notReady }
+            let reply = try await bridge.requestJSON(path: path, method: method, body: body,
+                                                      timeoutMilliseconds: timeout ?? GuestsClient.mailboxTimeoutMilliseconds)
+            // An acknowledged setup POST can itself disconnect the gateway. It is
+            // not evidence of readiness; only a fresh GET on the current bridge is.
+            if method == "GET", currentBridge() !== bridge { throw DashboardTicketBridgeError.notReady }
+            return reply
+        }
+    }
+
+    // Room setup uses this same dashboard's transport, including kept dashboards.
+    let setupParameter: String
+    let setupAvailable: @MainActor () -> Bool
+
+    init(dashboardID: UUID? = nil, setupParameter: String = "profile",
+         setupAvailable: @escaping @MainActor () -> Bool = { true }, request: @escaping Request) {
         self.dashboardID = dashboardID
+        self.setupParameter = setupParameter
+        self.setupAvailable = setupAvailable
         self.request = request
     }
 
@@ -264,9 +285,21 @@ extension AppState {
     /// Requests stay with the dashboard they were made for.
     var guestsClient: GuestsClient {
         let dashboard = activeDashboardID
-        return GuestsClient(dashboardID: dashboard) { [weak self] path, method, body, timeout in
+        let parameter = notifierPlugin.roomDashboardProfileParameter
+        return GuestsClient(dashboardID: dashboard, setupParameter: parameter, setupAvailable: { [weak self] in
+            guard let self, let dashboard, self.activeDashboardID == dashboard else { return false }
+            return self.isConnected && self.dashboardTicketBridge != nil && self.canSetUpRooms && self.canShareWithGuests
+                && self.notifierPlugin.roomDashboardProfileParameter == parameter
+        }) { [weak self] path, method, body, timeout in
             guard let self, self.activeDashboardID == dashboard else { throw DashboardTicketBridgeError.notReady }
-            return try await self.roomRouteJSON(path: path, method: method, body: body, timeoutMilliseconds: timeout)
+            let bridge = self.dashboardTicketBridge
+            let reply = try await self.roomRouteJSON(path: path, method: method, body: body, timeoutMilliseconds: timeout)
+            if method == "GET", path.hasPrefix(RoomSetupClient.path) {
+                guard self.activeDashboardID == dashboard, self.dashboardTicketBridge === bridge else {
+                    throw DashboardTicketBridgeError.notReady
+                }
+            }
+            return reply
         }
     }
 }
