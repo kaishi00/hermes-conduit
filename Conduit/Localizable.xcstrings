@@ -231660,84 +231660,330 @@
         }
       }
     },
-    "Someone shared a bot with you? Scan the code on their screen. You don't need a Hermes of your own." : {
+    "Someone shared a bot with you? Scan the code on their screen, or open or paste the link they sent. You don't need a Hermes of your own." : {
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Jemand hat einen Bot mit dir geteilt? Scanne den Code auf dem Bildschirm. Du brauchst keinen eigenen Hermes."
+            "value" : "Jemand hat einen Bot mit dir geteilt? Scanne den Code auf dem Bildschirm oder öffne oder füge den Link ein, den du bekommen hast. Du brauchst keinen eigenen Hermes."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "¿Alguien compartió un bot contigo? Escanea el código en su pantalla. No necesitas un Hermes propio."
+            "value" : "¿Alguien compartió un bot contigo? Escanea el código en su pantalla, o abre o pega el enlace que te envió. No necesitas un Hermes propio."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Quelqu'un a partagé un bot avec vous ? Scannez le code sur son écran. Vous n'avez pas besoin de votre propre Hermes."
+            "value" : "Quelqu'un a partagé un bot avec vous ? Scannez le code sur son écran, ou ouvrez ou collez le lien reçu. Vous n'avez pas besoin de votre propre Hermes."
           }
         },
         "id" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Seseorang membagikan bot dengan Anda? Pindai kode di layarnya. Anda tidak perlu Hermes sendiri."
+            "value" : "Seseorang membagikan bot dengan Anda? Pindai kode di layarnya, atau buka atau tempel tautan yang dikirimkan. Anda tidak perlu Hermes sendiri."
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Qualcuno ha condiviso un bot con te? Scansiona il codice sul suo schermo. Non ti serve un Hermes tuo."
+            "value" : "Qualcuno ha condiviso un bot con te? Scansiona il codice sul suo schermo, oppure apri o incolla il link che ti ha mandato. Non ti serve un Hermes tuo."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "ボットを共有してもらいましたか？相手の画面のコードをスキャンしてください。自分のHermesは必要ありません。"
+            "value" : "ボットを共有してもらいましたか？相手の画面のコードをスキャンするか、送られたリンクを開くか貼り付けてください。自分のHermesは必要ありません。"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "누군가 봇을 공유했나요? 상대 화면의 코드를 스캔하세요. 내 Hermes가 없어도 돼요."
+            "value" : "누군가 봇을 공유했나요? 상대 화면의 코드를 스캔하거나, 받은 링크를 열거나 붙여넣으세요. 내 Hermes가 없어도 돼요."
           }
         },
         "pl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ktoś udostępnił Ci bota? Zeskanuj kod na jego ekranie. Nie potrzebujesz własnego Hermesa."
+            "value" : "Ktoś udostępnił Ci bota? Zeskanuj kod na jego ekranie albo otwórz lub wklej otrzymany link. Nie potrzebujesz własnego Hermesa."
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Alguém compartilhou um bot com você? Escaneie o código na tela da pessoa. Você não precisa de um Hermes próprio."
+            "value" : "Alguém compartilhou um bot com você? Escaneie o código na tela da pessoa, ou abra ou cole o link que ela enviou. Você não precisa de um Hermes próprio."
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "С вами поделились ботом? Отсканируйте код на экране. Собственный Hermes не нужен."
+            "value" : "С вами поделились ботом? Отсканируйте код на экране или откройте либо вставьте присланную ссылку. Собственный Hermes не нужен."
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Biri sizinle bir bot mu paylaştı? Ekranındaki kodu tarayın. Kendi Hermes'inize ihtiyacınız yok."
+            "value" : "Biri sizinle bir bot mu paylaştı? Ekranındaki kodu tarayın ya da gönderdiği bağlantıyı açın veya yapıştırın. Kendi Hermes'inize ihtiyacınız yok."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "有人和你共享了机器人？扫描对方屏幕上的二维码。你不需要自己的 Hermes。"
+            "value" : "有人和你共享了机器人？扫描对方屏幕上的二维码，或打开、粘贴对方发来的链接。你不需要自己的 Hermes。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "有人和你共享了機器人？掃描對方螢幕上的條碼。你不需要自己的 Hermes。"
+            "value" : "有人和你共享了機器人？掃描對方螢幕上的條碼，或打開、貼上對方傳來的連結。你不需要自己的 Hermes。"
+          }
+        }
+      }
+    },
+    "Someone shared a bot with you? You don't need a Hermes of your own." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Jemand hat einen Bot mit dir geteilt? Du brauchst kein eigenes Hermes."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "¿Alguien compartió un bot contigo? No necesitas un Hermes propio."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Quelqu'un a partagé un bot avec vous ? Vous n'avez pas besoin de votre propre Hermes."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Seseorang membagikan bot denganmu? Kamu tidak perlu Hermes sendiri."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Qualcuno ha condiviso un bot con te? Non ti serve un Hermes tuo."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ボットを共有されましたか？自分の Hermes は必要ありません。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "누군가 봇을 공유했나요? 내 Hermes가 없어도 돼요."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ktoś udostępnił Ci bota? Nie potrzebujesz własnego Hermesa."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Alguém compartilhou um bot com você? Você não precisa ter um Hermes próprio."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "С вами поделились ботом? Свой Hermes не нужен."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Biri seninle bir bot mu paylaştı? Kendi Hermes'ine ihtiyacın yok."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "有人和你共享了机器人？你不需要自己的 Hermes。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "有人和你共享了機器人？你不需要自己的 Hermes。"
+          }
+        }
+      }
+    },
+    "or" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "oder"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "o"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ou"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "atau"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "oppure"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "または"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "또는"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "lub"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ou"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "или"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "veya"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "或"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "或"
+          }
+        }
+      }
+    },
+    "Invite link" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Einladungslink"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Enlace de invitación"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lien d'invitation"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tautan undangan"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Link di invito"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "招待リンク"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "초대 링크"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Link z zaproszeniem"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Link do convite"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ссылка-приглашение"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Davet bağlantısı"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "邀请链接"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "邀請連結"
           }
         }
       }

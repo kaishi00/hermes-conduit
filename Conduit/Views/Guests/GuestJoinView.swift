@@ -15,6 +15,7 @@ struct GuestJoinView: View {
     @Environment(\.dismiss) private var dismiss
     @StateObject private var model: GuestJoinModel
     @State private var scanning = false
+    @State private var typedInvite = ""
     /// Called once the join went through.
     var onJoined: (GuestAccess) -> Void = { _ in }
 
@@ -96,7 +97,7 @@ struct GuestJoinView: View {
                 .foregroundStyle(.secondary)
                 .accessibilityHidden(true)
             Text(AppLocalization.string(
-                "Someone shared a bot with you? Scan the code on their screen. You don't need a Hermes of your own."))
+                "Someone shared a bot with you? Scan the code on their screen, or open or paste the link they sent. You don't need a Hermes of your own."))
                 .scaledFont(.subheadline)
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
@@ -112,6 +113,22 @@ struct GuestJoinView: View {
             .labelStyle(.titleAndIcon)
             .tint(.conduitAccent)
             .accessibilityIdentifier("guest.paste")
+            // Typed or pasted by hand (the system Paste is off while the clipboard has no text):
+            // the card shows as soon as the box holds an invite.
+            TextField(AppLocalization.string("Invite link"), text: $typedInvite)
+                .textContentType(.URL)
+                .keyboardType(.URL)
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+                .submitLabel(.go)
+                .padding(.horizontal, 14)
+                .padding(.vertical, 12)
+                .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                .onChange(of: typedInvite) { _, text in
+                    if model.read(text) { typedInvite = "" }
+                }
+                .onSubmit { if !typedInvite.isEmpty, !model.read(typedInvite) { model.typedRefused() } }
+                .accessibilityIdentifier("guest.invite-field")
         }
         .padding(.top, 24)
     }
