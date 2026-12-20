@@ -622,4 +622,48 @@ final class SharedChatSyncTests: XCTestCase {
         store.removeDrafts(forDashboard: dashboard)
         XCTAssertNil(store.sharedChatDraftRecords(dashboardID: dashboard, profile: "default")["chat-1"])
     }
+
+
+    func testDraftEchoOfQuotedPassageKeepsLocalMarkersAndSubmissionGeneration() {
+        let dashboard = UUID()
+        let store = ComposerDraftStore(capacity: 12, now: { 1000 })
+        let key = makeKey(dashboard)
+        let quote = ComposerQuote(
+            authorName: "Furina", text: "quoted words", comment: "why",
+            messageID: "message-1", isPassage: true, occurrence: nil
+        )
+        let reference = ComposerReplyReference(quotes: [quote], threadID: nil)
+        store.save(ComposerDraft(text: "reply", attachments: [], replyReference: reference), for: key)
+        let bucket = store.submissionBucket(for: key)
+        XCTAssertNotNil(bucket.generation)
+
+        store.applySharedChatDraftRecords(
+            ["chat-1": SharedChatSync.DraftRecord(
+                text: "reply",
+                quotes: [SharedChatSync.QuoteRecord(author: "Furina", text: "quoted words", comment: "why")],
+                updatedAt: 1000
+            )],
+            dashboardID: dashboard, profile: "default"
+        )
+        XCTAssertEqual(store.submissionBucket(for: key), bucket)
+        XCTAssertEqual(store.draft(for: key).replyReference?.quotes.first?.isPassage, true)
+        XCTAssertEqual(store.draft(for: key).replyReference?.quotes.first?.messageID, "message-1")
+
+        store.removeDraft(for: bucket)
+        XCTAssertFalse(store.hasDraft(for: key))
+    }
+
+    func testReturnDraftToOwnerKeepsItsOldTimestamp() {
+        let dashboard = UUID()
+        var clock = 1000.0
+        let store = ComposerDraftStore(capacity: 12, now: { clock })
+        let source = makeKey(dashboard, "runtime-id")
+        store.save(ComposerDraft(text: "old words", attachments: []), for: source, owner: "runtime-id")
+        clock = 2000
+        store.returnDraft(from: source, toOwner: "durable-owner")
+        let destination = makeKey(dashboard, "durable-owner")
+        XCTAssertEqual(store.draft(for: destination).text, "old words")
+        XCTAssertEqual(store.updatedAtOf(destination), 1000)
+        XCTAssertEqual(store.owner(of: destination), "durable-owner")
+    }
 }

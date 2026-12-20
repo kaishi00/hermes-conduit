@@ -3364,8 +3364,16 @@ struct ComposerBar: View {
             // replacing a lost one is another stored id (#2794 review).
             // Unknown until its row is listed: each save resolves it then.
             loadedDraftOwner = destinationKey.isNewConversation ? nil : chat.composerDraftOwner(for: destinationKey)
-            saveDraft(for: destinationKey)
-            draftStore.discardDraft(for: loadedDraftKey)
+            let field = ComposerDraft(text: text, attachments: attachments, replyReference: replyReference)
+            if field == loadedDraftContent, draftStore.hasDraft(for: loadedDraftKey) {
+                // Same words under the chat's other id: keep the draft's time
+                // instead of stamping an edit that didn't happen.
+                draftStore.migrateDraft(from: loadedDraftKey, to: destinationKey)
+                draftStore.updateOwner(loadedDraftOwner, for: destinationKey)
+            } else {
+                saveDraft(for: destinationKey)
+                draftStore.discardDraft(for: loadedDraftKey)
+            }
             self.loadedDraftKey = destinationKey
             applyPendingPrefill()
             return

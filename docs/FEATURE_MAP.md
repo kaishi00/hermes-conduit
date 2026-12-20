@@ -5870,7 +5870,10 @@ lost, replaced by a fresh one
   `/chats/sync` store when Sync across devices is on and the plugin reports
   `chat-sync` (Eric's ruling from the audit, 2026-12-19, #5046): one draft
   per chat, keyed by the chat's durable id (its lineage root/owner) on the
-  host of that chat, per Hermes profile. The newest edit wins per chat
+  host of that chat, per Hermes profile. Only the dashboard on screen and the
+  active profile sync; another combined dashboard's draft (including one
+  opened in place) stays on this device's copy for that dashboard until that
+  dashboard is on screen with sync on, then uploads. The newest edit wins per chat
   (`updated_at` in ms; on an equal timestamp the host's copy stands and the
   server breaks simultaneous uploads by installation id); a clear (emptying
   the field, or a send) is a tombstone newer than the draft it removes, so the
@@ -10387,7 +10390,10 @@ Rulings)
 - Stars sync across the profile's devices through the host plugin's
   `/chats/sync` store when Sync across devices is on and the plugin reports
   `chat-sync` (Eric's ruling from the audit, 2026-12-19, #5046): per host and
-  Hermes profile, keyed by the chat's lineage id. Starring or unstarring is a
+  Hermes profile, keyed by the chat's lineage id. Only the dashboard on screen
+  and the active profile sync; a star toggled on another combined dashboard's
+  row stays in that dashboard's device copy until that dashboard is on screen
+  with sync on, then uploads. Starring or unstarring is a
   timestamped record (`updated_at` ms; newest wins, and on an equal timestamp
   the host's copy stands, with the server breaking simultaneous uploads by
   installation id); an unstar is kept as a timestamped record so another

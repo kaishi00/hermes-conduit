@@ -193,8 +193,20 @@ final class ComposerDraftStore {
     func returnDraft(from source: ComposerDraftKey, toOwner owner: String) {
         let destination = ComposerDraftKey(dashboard: source.dashboard, profile: source.profile, sessionID: owner)
         guard source != destination, let draft = drafts[source] else { return }
+        let stamp = updatedAt[source]
+        let destinationHadDraft = drafts[destination] != nil
         removeDraftInternally(for: source)
         save(self.draft(for: destination).restoring(draft), for: destination, owner: owner)
+        if !destinationHadDraft, let stamp, updatedAt[destination] != stamp {
+            updatedAt[destination] = stamp
+        }
+    }
+
+    /// Records a newly learned durable chat id on a kept draft without
+    /// changing its time or treating it as a new edit.
+    func updateOwner(_ owner: String?, for key: ComposerDraftKey) {
+        guard drafts[key] != nil else { return }
+        if let owner, !owner.isEmpty { owners[key] = owner } else { owners[key] = nil }
     }
 
     func submissionBucket(for key: ComposerDraftKey) -> ComposerDraftSubmissionBucket {
@@ -459,7 +471,14 @@ final class ComposerDraftStore {
                 existingKey = ComposerDraftKey(dashboard: dashboardID, profile: profile, sessionID: chatID)
                 existingDraft = nil
             }
-            let draft = SharedChatSync.composerDraft(from: remote, attachments: existingDraft?.attachments ?? [])
+            let remoteText = remote.text ?? ""
+            let remoteQuotes = remote.quotes ?? []
+            let sameSynced = existingDraft.map {
+                $0.text == remoteText && SharedChatSync.quoteRecords(from: $0) == remoteQuotes
+            } ?? false
+            let draft = sameSynced
+                ? existingDraft!
+                : SharedChatSync.composerDraft(from: remote, attachments: existingDraft?.attachments ?? [])
             if draft.isEmpty, existingDraft == nil { continue }
             guard capacity > 0 else {
                 discardDraft(for: existingKey)
@@ -471,17 +490,20 @@ final class ComposerDraftStore {
             }
             var owner = owners[existingKey]
             if owner == nil, existingDraft == nil { owner = chatID }
-            let draftChanged = existingDraft != draft
-            drafts[existingKey] = draft
+            let draftChanged = !sameSynced && existingDraft != draft
+            let oldStamp = updatedAt[existingKey]
+            if !sameSynced { drafts[existingKey] = draft }
             if let owner, !owner.isEmpty { owners[existingKey] = owner }
             updatedAt[existingKey] = remote.updatedAt
             if !matchingTombstones.isEmpty {
                 for tombstone in matchingTombstones { tombstones.removeValue(forKey: tombstone.key) }
                 scheduleWrite(soon: true)
+            } else if oldStamp != remote.updatedAt {
+                scheduleWrite(soon: true)
             }
-            // An identical host copy (equal timestamp, same words) leaves a
-            // send's captured generation alone, so a successful send still
-            // removes the draft and records its clear.
+            // A same-content host echo keeps this device's local quote marks
+            // (message id, passage marker) and leaves a send's captured
+            // generation alone, so a successful send still removes the draft.
             if draftChanged { refreshGeneration(for: existingKey) }
             touch(existingKey)
             evictIfNeeded(in: existingKey.dashboard)
