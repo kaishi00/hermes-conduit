@@ -179,7 +179,7 @@ extension AppState {
     /// The newest reply, when no message was sent after it: the turn /retry
     /// takes back and sends again is the one it answered.
     static func retryableReplyID(in transcript: [ChatMessage]) -> String? {
-        guard let index = transcript.lastIndex(where: { $0.role == .assistant }),
+        guard let index = transcript.lastIndex(where: { $0.isAssistantReply }),
               !transcript[(index + 1)...].contains(where: { $0.role == .user }) else { return nil }
         return transcript[index].id
     }

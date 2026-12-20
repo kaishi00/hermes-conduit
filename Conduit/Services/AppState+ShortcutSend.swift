@@ -209,7 +209,8 @@ extension AppState {
             },
             latestReply: { [weak self] chat in
                 guard let self,
-                      let latest = await self.latestLiveVoiceThreadReplyMessage(self.scopedShortcutChat(chat)) else { return nil }
+                      let latest = await self.latestLiveVoiceThreadReplyMessage(self.scopedShortcutChat(chat)),
+                      latest.message.isAssistantReply else { return nil }
                 return ShortcutReply(text: latest.message.content, rowID: latest.message.rowId,
                                      openChatID: latest.inOpenChat ? latest.message.id : nil,
                                      prompt: latest.prompt)

@@ -3929,7 +3929,7 @@ extension AppState {
         let recovered = inflight.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !recovered.isEmpty,
               let lastReplyIndex = messages.lastIndex(where: {
-                  $0.role == .assistant && !$0.content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                  $0.isAssistantReply && !$0.content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
               }) else {
             return recovered
         }
@@ -3952,7 +3952,7 @@ extension AppState {
 
         guard let promptIndex else { return recovered }
         let savedSteps = messages[messages.index(after: promptIndex)...]
-            .filter { $0.role == .assistant }
+            .filter { $0.isAssistantReply }
             .map { $0.content.trimmingCharacters(in: .whitespacesAndNewlines) }
             .filter { !$0.isEmpty }
         var cursor = recovered.startIndex
@@ -4414,9 +4414,32 @@ extension AppState {
     ) -> [ChatMessage] {
         let previousIDs = Set(previous.map(\.id))
         let rebuiltIDs = Set(rebuilt.map(\.id))
+        // A legacy resume can omit the source even when the display ID
+        // stays put. Keep the address only for the same note, not another
+        // step that happens to reuse its positional ID.
+        var result = rebuilt
+        let sources = Set(previous.compactMap { $0.historyCommentary?.sourceRowId })
+        if !sources.isEmpty {
+            var known: [String: ChatMessage] = [:]
+            for row in previous where row.historyCommentary?.sourceRowId != nil
+                || (row.isAssistantReply && row.rowId.map(sources.contains) == true) {
+                known[row.id] = row
+            }
+            for (index, row) in rebuilt.enumerated() {
+                guard let old = known[row.id], old.content == row.content,
+                      MessageTimestampFormatter.sameMoment(old.timestamp, row.timestamp) else { continue }
+                if let note = row.historyCommentary, note.sourceRowId == nil {
+                    if let saved = old.historyCommentary { result[index].historyCommentary = saved }
+                } else if row.isAssistantReply, old.isAssistantReply, row.rowId == nil {
+                    // Keep its answer address too: the note's source fence
+                    // otherwise blocks the event for this very answer.
+                    result[index].rowId = old.rowId
+                }
+            }
+        }
         // Nothing re-keyed: every rebuilt row is new or already shown.
         guard rebuilt.contains(where: { !previousIDs.contains($0.id) }),
-              previous.contains(where: { !rebuiltIDs.contains($0.id) }) else { return rebuilt }
+              previous.contains(where: { !rebuiltIDs.contains($0.id) }) else { return result }
         struct Signature: Hashable {
             let role: MessageRole
             let content: String
@@ -4453,7 +4476,6 @@ extension AppState {
             candidates.append((rebuilt: index, previous: shownIndex))
         }
         let pairs = Self.risingRun(candidates)
-        var result = rebuilt
         for pair in pairs {
             let shown = previous[pair.previous]
             let message = rebuilt[pair.rebuilt]

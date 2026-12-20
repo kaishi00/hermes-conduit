@@ -35,7 +35,7 @@ extension AppState {
         isBusy: Bool,
         latestAssistantMessageID: String?
     ) -> MessageReactionTarget? {
-        guard message.role == .assistant, message.historyCommentary == nil else { return nil }
+        guard message.isAssistantReply else { return nil }
         if let rowId = message.rowId { return .row(rowId) }
         guard !isBusy, latestAssistantMessageID == message.id else { return nil }
         return .newest(role: "assistant")
@@ -194,10 +194,10 @@ extension AppState {
               let client,
               let parentSessionId = activeSessionId,
               let messageIndex = messages.firstIndex(where: { $0.id == messageId }),
-              messages[messageIndex].role == .assistant else { return }
+              messages[messageIndex].isAssistantReply else { return }
 
         let prefix = messages[...messageIndex].compactMap { message -> SessionBranchMessage? in
-            guard message.role == .user || message.role == .assistant else { return nil }
+            guard message.role == .user || message.isAssistantReply else { return nil }
             let content = (message.role == .user ? message.rawContent : nil) ?? message.content
             let trimmed = content.trimmingCharacters(in: .whitespacesAndNewlines)
             guard !trimmed.isEmpty else { return nil }

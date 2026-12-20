@@ -282,7 +282,7 @@ extension AppState {
     ) {
         guard let firstUser = messages.first(where: { $0.role == .user })?.content,
               let firstAssistant = messages.first(where: {
-                  $0.role == .assistant && !$0.content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                  $0.isAssistantReply && !$0.content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
               })?.content else { return }
         scheduleSecondaryProfileTitleRecovery(
             sessionId: sessionId,

@@ -43,7 +43,7 @@ struct ChatPinReplyAction: Equatable {
     /// pinned (a room, the saved copy, a chat with no id yet).
     @MainActor
     init?(message: ChatMessage, appState: AppState) {
-        guard message.role == .assistant, appState.canPinReplies else { return nil }
+        guard message.isAssistantReply, appState.canPinReplies else { return nil }
         let id = message.id
         self.init(
             messageID: id,

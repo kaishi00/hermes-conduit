@@ -53,7 +53,7 @@ extension AppState {
               let sessionID = activeSessionId, !sessionID.isEmpty,
               composerChatOnScreen == .live(sessionID),
               !isBusy, !turnState.isRunning, !isVoiceInUse,
-              let last = messages.last, last.role == .assistant,
+              let last = messages.last, last.isAssistantReply,
               last.content.contains(where: { !$0.isWhitespace }),
               // A system notice merged into the last row isn't a reply to answer.
               MessageNormalizer.systemNoticeText(fromText: last.rawContent ?? last.content) == nil else { return nil }
@@ -123,7 +123,7 @@ extension AppState {
             shownChat.predictiveFollowUpTurn = nil
             // Only a reply the turn wrote: a [SILENT] one leaves no row, and
             // a system notice isn't Hermes following up.
-            if isReply, let reply = messages.last, reply.role == .assistant, reply.id != turn.after {
+            if isReply, let reply = messages.last, reply.isAssistantReply, reply.id != turn.after {
                 predictive.noteFollowUp(messageID: reply.id, why: turn.why)
                 objectWillChange.send()
             }

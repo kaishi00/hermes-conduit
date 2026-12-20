@@ -247,11 +247,32 @@ extension MessageNormalizerTests {
         XCTAssertNil(app.reactionTarget(for: note))
         let answer = ChatMessage(id: "answer", role: .assistant, content: note.content, timestamp: note.timestamp, rowId: 77)
         XCTAssertEqual(AppState.keepingRowIDs(from: [answer], in: resumed, durableIDs: []), resumed)
+        var other = note
+        other.historyCommentary = .init(sourceRowId: 43)
+        XCTAssertEqual(AppState.keepingRowIDs(from: stored, in: [other], durableIDs: []), [other])
         let kept = AppState.keepingRowIDs(from: stored, in: resumed, durableIDs: [])
-        let cached = try XCTUnwrap(OfflineCachedMessage(try XCTUnwrap(kept.first)))
+        let first = try XCTUnwrap(kept.first)
+        let cached = try XCTUnwrap(OfflineCachedMessage(first))
         let restored = try JSONDecoder().decode(OfflineCachedMessage.self, from: JSONEncoder().encode(cached)).chatMessage
         XCTAssertEqual(restored.historyCommentary?.sourceRowId, 42)
         XCTAssertNil(restored.rowId)
+
+        // A later legacy resume can retain the same display ID while the
+        // accompanying stored read is unavailable. The source still matters.
+        let shown = restored.withID(note.id)
+        let again = AppState.keepingRowIDs(from: [shown], in: resumed, durableIDs: [])
+        let live = ChatMessage(id: "local-a", role: .assistant, content: "Later", timestamp: "1")
+        app.messages = again + [live]
+        app.applyAgentReaction(rowId: 42, reactions: [], role: "assistant")
+        XCTAssertEqual(app.messages, [shown, live])
+        let knownAnswer = ChatMessage(id: "opaque", role: .assistant, content: "Done", timestamp: "2", rowId: 42)
+        var legacyAnswer = knownAnswer
+        legacyAnswer.rowId = nil
+        app.messages = AppState.keepingRowIDs(from: [shown, knownAnswer], in: [note, legacyAnswer], durableIDs: [])
+        XCTAssertEqual(app.messages, [shown, knownAnswer])
+        var different = note
+        different.content = "Different step"
+        XCTAssertEqual(AppState.keepingRowIDs(from: [shown], in: [different], durableIDs: []), [different])
     }
 
     // MARK: - Reacting

@@ -890,6 +890,8 @@ struct ChatMessage: Identifiable, Equatable {
         let sourceRowId: Int?
     }
     var historyCommentary: HistoryCommentary? = nil
+    /// Saved commentary reads like assistant text but isn't a reply row.
+    var isAssistantReply: Bool { role == .assistant && historyCommentary == nil }
     /// Tapback reactions persisted on the row, at most one per author.
     var reactions: [MessageReaction]
     /// How long a thinking step took, in seconds, when Conduit watched it
