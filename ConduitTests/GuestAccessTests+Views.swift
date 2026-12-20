@@ -822,16 +822,20 @@ extension GuestAccessTests {
         let uploadsRoot = Self.tempRoot()
         let downloadsRoot = Self.tempRoot()
         let old = try Self.access()
-        let oldUploads = GuestUploads(owner: old.ownerInbox, root: uploadsRoot, session: GuestFakeUploadOwner(), draft: "chat:c_1")
+        // GuestUploads holds its session weakly. Keep the old owner alive through the async copy.
+        let uploadOwner = GuestFakeUploadOwner()
+        let oldUploads = GuestUploads(owner: old.ownerInbox, root: uploadsRoot, session: uploadOwner, draft: "chat:c_1")
         _ = try await oldUploads.stage(try Self.sampleFile(10), name: "a.png")
+        withExtendedLifetime(uploadOwner) {}
+        XCTAssertTrue(FileManager.default.fileExists(atPath: uploadsRoot.appendingPathComponent(old.ownerInbox).path))
         let markerDir = downloadsRoot.appendingPathComponent(old.ownerInbox, isDirectory: true)
         try FileManager.default.createDirectory(at: markerDir, withIntermediateDirectories: true)
         let marker = markerDir.appendingPathComponent("keep.bin")
         try Data([1]).write(to: marker)
-        XCTAssertTrue(KeychainHelper.saveGuestAccess(try JSONEncoder().encode([old])))
         let backend = InMemoryKeychainBackend()
         KeychainHelper.useBackendForTesting(backend)
         addTeardownBlock { KeychainHelper.useBackendForTesting(InMemoryKeychainBackend()) }
+        XCTAssertTrue(KeychainHelper.saveGuestAccess(try JSONEncoder().encode([old])))
         backend.unreadableAccounts = [KeychainHelper.guestAccessKey]
         let store = GuestAccessStore()
         XCTAssertTrue(store.unreadable)
