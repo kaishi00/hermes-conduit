@@ -70,8 +70,34 @@ extension AppState {
         }
         let roster = (combinedDashboardBots[dashboardID]?.bots ?? [])
             + (keptDashboardRuntimes[dashboardID]?.runtime.botRoster ?? [])
+        // An exact name beats a case-folded one: two bots can differ only in
+        // case (linkedBot/farBotChatPushed take the exact name first).
         if let bot = roster.first(where: { $0.name == profile }) { return bot.displayLabel }
+        if let bot = roster.first(where: { $0.name.caseInsensitiveCompare(profile) == .orderedSame }) { return bot.displayLabel }
+        // Old sessions can still carry the profile key from before a Hermes
+        // profile rename; its previous_names names the renamed bot. A previous
+        // name two bots share doesn't name either one.
+        let renamed = roster.filter { bot in
+            bot.previousNames.contains { $0.caseInsensitiveCompare(profile) == .orderedSame }
+        }
+        // The Bots Home roster and the kept runtime's roster can both hold the
+        // same bot; count distinct bot names, not how many sources listed it.
+        let renamedNames = Set(renamed.map(\.name))
+        if renamedNames.count == 1, let name = renamedNames.first, let bot = roster.first(where: { $0.name == name }) {
+            return bot.displayLabel
+        }
         return String(profile.prefix(1)).uppercased() + String(profile.dropFirst())
+    }
+
+    /// The name a Sessions list row, profile section or chip gives `profile`
+    /// on `dashboardID`: another combined dashboard's bots are named by that
+    /// dashboard's own roster (key `planner` can have title "Riri"), while this
+    /// dashboard's profiles keep `profileDisplayName`.
+    func sessionsBotName(_ profile: String, on dashboardID: UUID?) -> String {
+        if let dashboardID, dashboardID != dashboardIDOnScreen {
+            return farBotName(profile, on: dashboardID)
+        }
+        return profileDisplayName(profile)
     }
 
     /// Whether `dashboardID`'s bots' hosts can have a Bot's Screen, as read

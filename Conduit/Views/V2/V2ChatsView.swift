@@ -656,7 +656,7 @@ struct V2ChatsView: View {
             let profile = session.profile ?? "default"
             return V2ProfileBadge(
                 profile: profile,
-                name: profile,
+                name: appState.sessionsBotName(profile, on: dashboardID),
                 url: appState.farAvatarURL(for: profile, on: dashboardID),
                 dashboardID: dashboardID
             )
@@ -2172,7 +2172,7 @@ struct V2ChatsView: View {
                 .lineLimit(1)
             // Its main profile goes unnamed: the dashboard's name says it.
             if !profile.isEmpty, profile.lowercased() != "default" {
-                Text(verbatim: profile)
+                Text(verbatim: appState.farBotName(profile, on: dashboardID))
                     .foregroundStyle(.tertiary)
                     .lineLimit(1)
             }
@@ -2716,11 +2716,11 @@ struct V2ChatsView: View {
     private func contentMatchTime(_ row: SessionContentSearchRow) -> String {
         let time = row.session?.updatedLabel ?? ""
         // Another combined dashboard's match, listed or not: its dashboard's
-        // name and its profile's, so it never reads as this one's. The
-        // profile's raw name, as CarPlay names far agents: this dashboard's
-        // display names are its own profiles', not that Hermes'.
+        // name and its bot's, so it never reads as this one's. Named by that
+        // dashboard's own roster like its Bots screen (key planner, title Riri).
         if let far = row.session?.combinedDashboardID ?? row.hit.dashboardID {
-            let place = [appState.combinedDashboardBadge(far)?.name, row.session?.profile ?? row.hit.profile]
+            let profile = row.session?.profile ?? row.hit.profile
+            let place = [appState.combinedDashboardBadge(far)?.name, profile.map { appState.farBotName($0, on: far) }]
                 .compactMap { $0 }.joined(separator: " · ")
             return [place, time].filter { !$0.isEmpty }.joined(separator: " · ")
         }

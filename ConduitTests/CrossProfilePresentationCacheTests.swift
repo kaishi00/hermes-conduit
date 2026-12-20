@@ -2284,7 +2284,7 @@ extension CrossProfilePresentationCacheTests {
         XCTAssertEqual(appState.combinedDashboardBadge(mac.id)?.letter, "M")
         XCTAssertEqual(appState.combinedDashboardBadge(mac.id)?.colorIndex, 0)
         XCTAssertEqual(appState.combinedDashboardBadge(vps.id)?.colorIndex, 1, "no two share a color")
-        XCTAssertEqual(NeedsYouRow.whose(item, appState), "Mac · atlas")
+        XCTAssertEqual(NeedsYouRow.whose(item, appState), "Mac · Atlas")
 
         // The profiles are read once per kept connection.
         await appState.readOtherCombinedDashboardsNeedsYou()
@@ -2884,6 +2884,71 @@ extension CrossProfilePresentationCacheTests {
                                                                       avatars: [:], at: Date())
         XCTAssertEqual(appState.farBotName("nahida", on: mac.id), "Nahida", "as its portrait in Bots Home names it")
         appState.combinedDashboardBots[mac.id] = nil
+        // A far bot's display title differs from its profile key (key
+        // "planner", title "Riri"): Sessions rows, sections and chips name it
+        // Riri from that dashboard's own roster, while this dashboard's
+        // profile of the same key stays named here.
+        let riri = BotProfile(name: "planner", botTitle: "Riri", displayName: "planner", profileDescription: "",
+                              model: nil, provider: nil, hasAvatar: false, isPinned: false,
+                              isHiddenByMeta: false, appearanceColor: nil, canonicalSession: nil,
+                              lastActive: nil)
+        kept.runtime.botRoster = [riri]
+        XCTAssertEqual(appState.sessionsBotName("planner", on: mac.id), "Riri",
+                       "the Sessions list names a far bot by its title, not its profile key")
+        XCTAssertEqual(appState.sessionsBotName("PLANNER", on: mac.id), "Riri",
+                       "a chat row spelling the profile in another case finds the same roster bot")
+        XCTAssertNotEqual(appState.sessionsBotName("planner", on: vps.id), "Riri",
+                          "this dashboard's profile of the same key is not named by the far dashboard's roster")
+        XCTAssertNotEqual(appState.sessionsBotName("planner", on: nil), "Riri")
+        var farWait = NeedsYouItem(waitID: "w-riri", profile: "PLANNER", kind: .approval, sessionIDs: ["planner-1"])
+        farWait.dashboardID = mac.id
+        let count = appState.combinedDashboardBadge(mac.id)?.name ?? ""
+        XCTAssertEqual(NeedsYouRow.whose(farWait, appState), "\(count) · Riri",
+                       "a Needs you row on the far dashboard names its bot by the roster too")
+        // A profile key renamed by Hermes (planner → riri): old session rows
+        // still stamped with the previous key resolve to the renamed bot too.
+        var renamed = BotProfile(name: "riri", botTitle: "Riri", displayName: "riri", profileDescription: "",
+                                 model: nil, provider: nil, hasAvatar: false, isPinned: false,
+                                 isHiddenByMeta: false, appearanceColor: nil, canonicalSession: nil,
+                                 lastActive: nil)
+        renamed.previousNames = ["planner"]
+        kept.runtime.botRoster = [renamed]
+        XCTAssertEqual(appState.sessionsBotName("planner", on: mac.id), "Riri",
+                       "an old profile key in a far session row maps through previous_names")
+        XCTAssertEqual(appState.sessionsBotName("PLANNER", on: mac.id), "Riri",
+                       "including another case of the previous key")
+        // The same renamed bot in both the Bots Home roster and the kept
+        // runtime's roster counts once, not as two renamed bots.
+        appState.combinedDashboardBots[mac.id] = CombinedDashboardBots(
+            client: ObjectIdentifier(kept.bridge), bots: [renamed], avatars: [:], at: Date()
+        )
+        XCTAssertEqual(appState.sessionsBotName("planner", on: mac.id), "Riri",
+                       "the same bot listed by both rosters is one renamed match")
+        appState.combinedDashboardBots[mac.id] = nil
+        kept.runtime.botRoster = [renamed]
+        // An exact profile name beats a case-folded one, and a previous name
+        // two bots share names neither.
+        let lowerAtlas = BotProfile(name: "atlas", botTitle: "Atlas", displayName: "atlas", profileDescription: "",
+                                    model: nil, provider: nil, hasAvatar: false, isPinned: false,
+                                    isHiddenByMeta: false, appearanceColor: nil, canonicalSession: nil,
+                                    lastActive: nil)
+        let upperAtlas = BotProfile(name: "Atlas", botTitle: "Atlas Two", displayName: "Atlas", profileDescription: "",
+                                    model: nil, provider: nil, hasAvatar: false, isPinned: false,
+                                    isHiddenByMeta: false, appearanceColor: nil, canonicalSession: nil,
+                                    lastActive: nil)
+        kept.runtime.botRoster = [lowerAtlas, renamed, upperAtlas]
+        XCTAssertEqual(appState.sessionsBotName("Atlas", on: mac.id), "Atlas Two",
+                       "the exact name wins over another bot whose name differs only in case")
+        kept.runtime.botRoster = [lowerAtlas, upperAtlas]
+        XCTAssertEqual(appState.sessionsBotName("planner", on: mac.id), "Planner",
+                       "a previous key no roster bot claims falls back to the capitalized key")
+        var sharedA = renamed
+        var sharedB = upperAtlas
+        sharedA.previousNames = ["both"]
+        sharedB.previousNames = ["both"]
+        kept.runtime.botRoster = [sharedA, sharedB]
+        XCTAssertEqual(appState.sessionsBotName("both", on: mac.id), "Both",
+                       "a previous key two bots share names neither")
         kept.runtime.botRoster = []
         _ = appState.profileAppearanceStore.saveDefaultName("Mac main", dashboardID: mac.id)
         XCTAssertEqual(appState.farBotName("default", on: mac.id), "Mac main", "its main bot by its dashboard's saved name")
