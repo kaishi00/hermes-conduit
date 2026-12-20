@@ -395,12 +395,23 @@ struct NotificationDashboardPairings: Equatable {
 /// host can't be told: it's signed out of at removal, and may never be
 /// reachable again.
 enum RemovedDashboardPairings {
+    /// How long a record whose notification registration started and died before
+    /// saving its key shields a fresh relay gateway. Bounded so an abandoned
+    /// claim is eventually dropped instead of living on the synthetic binding.
+    static let guestRegistrationWindow: TimeInterval = 300
+
     /// During registration only the synthetic binding is known. Once claimed, protect
     /// the exact active gateway so a failed Off, rollback or old key can be swept later.
     @MainActor
     static func protectedGuestGateways(_ gateways: [RelayMetaInfo.Gateway], guests: GuestAccessStore,
-                                       registering: Set<UUID>, removed: Set<String>, readKeys: () -> [E2EKeyRecord]?) -> Set<String> {
+                                       registering: Set<UUID>, removed: Set<String>, readKeys: () -> [E2EKeyRecord]?,
+                                       now: Date = Date()) -> Set<String> {
         let active = guests.all.filter { $0.pushKid != nil && $0.pushDashboardID != nil }
+        let interrupted = guests.all.filter { access in
+            guard access.pushKid == nil, let started = access.pushStartedAt else { return false }
+            let age = now.timeIntervalSince(started)
+            return age >= 0 && age < guestRegistrationWindow
+        }
         let keys: [E2EKeyRecord]? = active.isEmpty ? [] : readKeys()
         var protected = Set<String>()
         for gateway in gateways {
@@ -410,7 +421,8 @@ enum RemovedDashboardPairings {
             // gateway explicitly reported by a removed dashboard. With a readable
             // guest store but locked keys, defer only its active bindings.
             let unknown = guests.unreadable && !removed.contains(gateway.id)
-            if registering.contains(id) || unknown || active.contains(where: { access in
+            if registering.contains(id) || interrupted.contains(where: { $0.pushDashboardID == id })
+                || unknown || active.contains(where: { access in
                 guard access.pushDashboardID == id else { return false }
                 guard let keys else { return true }
                 return keys.contains { $0.kid == access.pushKid && $0.gatewayID == gateway.id }

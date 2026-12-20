@@ -70,6 +70,8 @@ struct GuestTranscript: Equatable, Sendable {
         let tools: [LostTool]?
     }
     private var pendingFailure: Failure?
+    /// A failed close held behind a gap hasn't been applied yet (used by tests).
+    var hasPendingFailure: Bool { pendingFailure != nil }
     /// A closed reply's text, restored from a relaunch (done text lives in doneText).
     private var closedText: String?
 
@@ -196,6 +198,7 @@ struct GuestTranscript: Equatable, Sendable {
             return false
         }
         placed.insert(n)
+        if state.isClosed { pendingFailure = nil }
         if let failure = pendingFailure, !hasGap, !state.isClosed {
             pendingFailure = nil
             state = failure.code == "lost" ? .lost(tools: failure.tools ?? []) : .failed(code: failure.code, tools: failure.tools)
@@ -221,6 +224,9 @@ struct GuestTranscript: Equatable, Sendable {
 
     /// The owner's ledger doesn't have this turn and sending it again didn't take.
     mutating func fail(code: String) {
-        if !state.isClosed { state = .failed(code: code, tools: nil) }
+        if !state.isClosed {
+            state = .failed(code: code, tools: nil)
+            pendingFailure = nil
+        }
     }
 }

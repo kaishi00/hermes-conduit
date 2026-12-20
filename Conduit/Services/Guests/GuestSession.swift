@@ -90,8 +90,11 @@ final class GuestSession: ObservableObject {
     private let mailbox: GuestMailboxing
     private let now: () -> Date
     private let requestWait: TimeInterval
+    private let removalRetryDelay: TimeInterval
     private var reader: Task<Void, Never>?
     private var watchdog: Task<Void, Never>?
+    private var removalTask: Task<Void, Never>?
+    private var announcedRevoke = false
     private var waiting: [String: CheckedContinuation<GuestJSON?, Never>] = [:]
     /// Sends that stopped waiting for their accept, by req: a late accept still names the turn's chat.
     private var lateSends: [String: String] = [:]
@@ -115,12 +118,13 @@ final class GuestSession: ObservableObject {
     private var stopped = false
 
     init(access: GuestAccess, store: GuestAccessStore, mailbox: GuestMailboxing, now: @escaping () -> Date = Date.init,
-         requestWait: TimeInterval = GuestSession.requestWait) {
+         requestWait: TimeInterval = GuestSession.requestWait, removalRetryDelay: TimeInterval = 2) {
         self.access = access
         self.store = store
         self.mailbox = mailbox
         self.now = now
         self.requestWait = requestWait
+        self.removalRetryDelay = removalRetryDelay
         for open in access.openTurns {
             transcripts[open.turn] = GuestTranscript(turn: open.turn)
             sentTurns[open.turn] = open
@@ -176,6 +180,8 @@ final class GuestSession: ObservableObject {
         stopped = true
         reader?.cancel()
         watchdog?.cancel()
+        removalTask?.cancel()
+        removalTask = nil
         for post in syncPosts.values { post.cancel() }
         syncPosts.removeAll()
         syncRequests.removeAll()
@@ -572,19 +578,36 @@ final class GuestSession: ObservableObject {
     /// Retries a removal that didn't land (unreadable, or a failed write) for a short window so it
     /// lands in-session once the store reads and writes again.
     private func retryRemoval(announceRevoke: Bool) {
-        Task { [weak self] in
+        if announceRevoke, !leaving {
+            store.expectRevocationNotice(ownerInbox: access.ownerInbox, deviceID: access.deviceID,
+                                         ownerName: access.ownerName, bots: access.bots, pushKid: access.pushKid)
+        }
+        removalTask?.cancel()
+        removalTask = Task { [weak self] in
             for _ in 0..<5 {
-                try? await Task.sleep(nanoseconds: 2_000_000_000)
                 guard let self else { return }
+                do { try await Task.sleep(nanoseconds: UInt64(max(0, self.removalRetryDelay) * 1_000_000_000)) }
+                catch { return }
+                guard !Task.isCancelled else { return }
                 if self.store.unreadable { self.store.reload() }
                 let removed = self.store.remove(ownerInbox: self.access.ownerInbox, deviceID: self.access.deviceID)
                 let current = self.store.access(ownerInbox: self.access.ownerInbox)
-                if removed || current?.deviceID != self.access.deviceID {
-                    if announceRevoke, !self.leaving { self.onRevoked?(self.access) }
+                if removed {
+                    if announceRevoke, !self.leaving { self.announceRevokeOnce() }
                     return
                 }
+                // A replacement sign-in keeps its record; a reset or external
+                // wipe leaves no record and must not publish a late revoke.
+                if let current, current.deviceID != self.access.deviceID { return }
+                if current == nil { return }
             }
         }
+    }
+
+    private func announceRevokeOnce() {
+        guard !announcedRevoke, !leaving else { return }
+        announcedRevoke = true
+        onRevoked?(access)
     }
 
     // MARK: - Helpers
@@ -849,10 +872,11 @@ final class GuestSession: ObservableObject {
         stop()
         let removed = store.remove(ownerInbox: access.ownerInbox, deviceID: access.deviceID)
         let current = store.access(ownerInbox: access.ownerInbox)
-        if removed || current?.deviceID != access.deviceID {
-            if !leaving { onRevoked?(access) }
+        if removed {
+            if !leaving { announceRevokeOnce() }
             return
         }
+        if let current, current.deviceID != access.deviceID { return }
         // The record still can't be removed: retry so the revocation lands and its notice shows.
         retryRemoval(announceRevoke: true)
     }

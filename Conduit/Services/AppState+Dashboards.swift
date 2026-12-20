@@ -389,7 +389,14 @@ extension AppState {
         guard let meta = notifications.relayMeta, !notifications.relayMetaFetchFailed else { return }
         let savedIDs = saved.union(savedDashboardRegistry.dashboards.map(\.id))
         let removed = removedRelayGatewayIDs
-        let guestIDs = RemovedDashboardPairings.protectedGuestGateways(meta.gateways, removed: removed)
+        // One guest record read and one key read per sweep; each per-DELETE
+        // recheck below still passes the live registering set.
+        let guestStore = GuestAccessStore()
+        let keysAtSweep = PushNotificationService.e2eKeyStore.readRecords()
+        let guestIDs = RemovedDashboardPairings.protectedGuestGateways(
+            meta.gateways, guests: guestStore, registering: GuestNotifications.registering,
+            removed: removed, readKeys: { keysAtSweep }
+        )
         let toDrop = RemovedDashboardPairings.toDrop(
             gateways: meta.gateways,
             // A dashboard added while the list was read is saved too: its
@@ -413,7 +420,10 @@ extension AppState {
             // A dashboard saved again while the sweep ran keeps its pairing.
             guard let self, let gateway = listed[gatewayID] else { return false }
             let current = self.relayPairingSweepSaved.union(self.savedDashboardRegistry.dashboards.map(\.id))
-            let guests = RemovedDashboardPairings.protectedGuestGateways([gateway], removed: self.removedRelayGatewayIDs)
+            let guests = RemovedDashboardPairings.protectedGuestGateways(
+                [gateway], guests: guestStore, registering: GuestNotifications.registering,
+                removed: self.removedRelayGatewayIDs, readKeys: { keysAtSweep }
+            )
             return RemovedDashboardPairings.stillDrops(
                 gateway,
                 savedDashboardIDs: current,

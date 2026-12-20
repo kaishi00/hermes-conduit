@@ -59,8 +59,11 @@ enum GuestNotifications {
         let dashboardID = session.access.pushDashboardID ?? UUID()
         guard registering.insert(dashboardID).inserted else { return couldNotTurnOn }
         defer { registering.remove(dashboardID) }
-        if session.access.pushDashboardID == nil {
-            guard session.update({ $0.pushDashboardID = dashboardID }) else { return couldNotTurnOn }
+        if session.access.pushDashboardID == nil || session.access.pushStartedAt == nil {
+            guard session.update({
+                $0.pushDashboardID = dashboardID
+                $0.pushStartedAt = Date()
+            }) else { return couldNotTurnOn }
         }
         do {
             let pairing = try await push.guestPairing(dashboardID: dashboardID)
@@ -84,7 +87,10 @@ enum GuestNotifications {
             }
             let old = session.access.pushKid
             // The record keeps the key it installed: a save that fails rolls the key and pairing back.
-            guard session.update({ $0.pushKid = kid }) else {
+            guard session.update({
+                $0.pushKid = kid
+                $0.pushStartedAt = nil
+            }) else {
                 retire(kid: kid)
                 push.removeGuestKey(kid: kid)
                 await push.dropGuestGateway(gateway)
@@ -115,10 +121,13 @@ enum GuestNotifications {
     @discardableResult
     static func turnOff(_ session: GuestPushRegistering, push: GuestPushPairing) async -> Bool {
         guard let kid = session.access.pushKid else { return true }
+        // Save Off first: if the record can't be written, keep the key and pairing
+        // rather than leaving a saved record naming a kid whose key is gone.
+        guard session.update({ $0.pushKid = nil }) else { return false }
         await push.dropGuestPairing(kid: kid)
         retire(kid: kid)
         push.removeGuestKey(kid: kid)
-        return session.update { $0.pushKid = nil }
+        return true
     }
 
     /// Leave or revoke, with no session to update: just the key.

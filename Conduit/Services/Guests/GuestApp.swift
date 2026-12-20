@@ -133,6 +133,7 @@ final class GuestApp: ObservableObject {
     /// Starts a session for every joined owner and stops the ones gone; a join
     /// cut off before its welcome is finished in the background.
     func refresh() {
+        deliverLandedRevocations()
         let joined = store.joined
         let inboxes = Set(joined.map(\.ownerInbox))
         for (inbox, session) in sessions where !inboxes.contains(inbox) {
@@ -248,6 +249,7 @@ final class GuestApp: ObservableObject {
         try? FileManager.default.removeItem(at: downloadsRoot)
         downloads.removeAll()
         sessions.removeAll()
+        revokedNotice = nil
         return true
     }
 
@@ -264,8 +266,21 @@ final class GuestApp: ObservableObject {
 
     /// Leave or revoke: this owner's notification key, fetched files and staged uploads go.
     private func forgetFiles(of access: GuestAccess) {
-        if let kid = access.pushKid { GuestNotifications.removeKey(kid: kid) }
-        let inbox = access.ownerInbox
+        forgetFiles(owner: access.ownerInbox, pushKid: access.pushKid)
+    }
+
+    /// A queued revocation whose removal landed later: release its files and
+    /// show its stopped-sharing notice once, unless a replacement sign-in took over.
+    private func deliverLandedRevocations() {
+        for notice in store.takeLandedRevocations() {
+            if let current = store.access(ownerInbox: notice.ownerInbox), current.deviceID != notice.deviceID { continue }
+            forgetFiles(owner: notice.ownerInbox, pushKid: notice.pushKid)
+            revokedNotice = GuestRevokedNotice(ownerName: notice.ownerName, bots: notice.bots)
+        }
+    }
+
+    private func forgetFiles(owner inbox: String, pushKid: String?) {
+        if let kid = pushKid { GuestNotifications.removeKey(kid: kid) }
         if let kept = downloads.removeValue(forKey: inbox) {
             kept.wipe()
         } else {

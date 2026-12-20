@@ -96,16 +96,26 @@ extension GuestAccessTests {
         let listed = [guest, old, removed, gateway(dashboard)]
         let key = E2EKeyRecord(kid: "active", secret: Data(), installationID: "install", gatewayID: guest.id,
                                dashboardID: synthetic.uuidString, profile: nil, createdAt: Date())
-        func protected(_ access: GuestAccess, registering: Set<UUID>, keys: [E2EKeyRecord]?) throws -> Set<String>? {
+        func protected(_ access: GuestAccess, registering: Set<UUID>, keys: [E2EKeyRecord]?, now: Date = Date()) throws -> Set<String>? {
             let record = try JSONEncoder().encode([access])
             return RemovedDashboardPairings.protectedGuestGateways(listed, guests: GuestAccessStore(read: { .data(record) }),
-                                                                    registering: registering, removed: [removed.id], readKeys: { keys })
+                                                                    registering: registering, removed: [removed.id], readKeys: { keys },
+                                                                    now: now)
         }
         XCTAssertEqual(try protected(access, registering: [synthetic], keys: []), Set([guest.id, old.id]))
         // Off or rollback failed at the relay: the retained UUID alone no longer shields either gateway.
         XCTAssertEqual(try protected(access, registering: [], keys: [key]), Set<String>())
+        // A crash between claiming and saving the key shields that synthetic binding only briefly.
+        let recent = Date(timeIntervalSince1970: 1_000_000)
+        access.pushStartedAt = recent
+        XCTAssertEqual(try protected(access, registering: [], keys: [], now: recent.addingTimeInterval(60)), Set([guest.id, old.id]))
+        XCTAssertEqual(try protected(access, registering: [], keys: [], now: recent.addingTimeInterval(301)), Set<String>())
+        access.pushStartedAt = nil
         access.pushKid = key.kid
         let kept = try XCTUnwrap(protected(access, registering: [], keys: [key]))
+        // Only the exact gateway of the active key is kept; sharing an installation
+        // or a retained synthetic dashboard UUID does not shield another claim.
+        XCTAssertEqual(kept, [guest.id])
         XCTAssertEqual(RemovedDashboardPairings.toDrop(gateways: listed, savedDashboardIDs: [dashboard],
                                                        savedGatewayIDs: kept, removedGatewayIDs: []), [old.id, removed.id])
         XCTAssertFalse(RemovedDashboardPairings.stillDrops(guest, savedDashboardIDs: [dashboard],
