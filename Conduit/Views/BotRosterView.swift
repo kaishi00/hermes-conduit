@@ -343,11 +343,13 @@ struct BotRosterView: View {
                 profile: bot.name,
                 farDashboardID: far,
                 // Edit Bot opens once the overview has closed (a sheet can't open over it from here): here for
-                // this dashboard's bot, and for another combined dashboard's bot once the switch there has landed.
-                onEdit: canManageBots ? { (edited: BotProfile) in
-                    editAfterOverview = PendingBotEdit(bot: edited, dashboardID: far)
-                    overviewBot = nil
-                } : nil,
+                // this dashboard's bot, and for another combined dashboard's bot once the switch there has
+                // landed. Another dashboard's is offered on its own kept connection, as its menu is.
+                onEdit: (far.map { appState.canManageCombinedBot(bot, in: $0) } ?? canManageBots)
+                    ? { (edited: BotProfile) in
+                        editAfterOverview = PendingBotEdit(bot: edited, dashboardID: far)
+                        overviewBot = nil
+                    } : nil,
                 onChat: {
                     overviewBot = nil
                     // Another dashboard's bot: its Bot Chat in place.
@@ -1945,12 +1947,13 @@ struct BotRosterView: View {
     @ViewBuilder
     private func farBotMenu(_ item: CombinedBotsHomeItem, section: CombinedDashboardBotsSection) -> some View {
         let bot = item.bot
+        // Its own dashboard's kept connection decides its items, not the one on screen's (`canManageBots`).
         BotRosterMenu(
             bot: bot,
-            canManage: canManageBots,
+            canManage: appState.canManageCombinedBot(bot, in: section.dashboardID),
             canDelete: appState.canDeleteCombinedBot(bot, in: section.dashboardID),
             rooms: farBotRooms(bot, on: section.dashboardID),
-            canStartGroup: canStartGroups && !bot.isHiddenByMeta,
+            canStartGroup: appState.canStartGroupWithCombinedBot(bot, in: section.dashboardID),
             actions: farActions(item, section: section),
             categoryMenu: categoryMenu(item)
         )
@@ -2008,7 +2011,11 @@ struct BotRosterView: View {
             },
             reorder: nil,
             shareWithGuest: appState.servesGuests(onFarDashboard: dashboardID) && !bot.isHiddenByMeta ? {
-                guard let client = appState.guestsClient(onFarDashboard: dashboardID) else { return }
+                guard let client = appState.guestsClient(onFarDashboard: dashboardID) else {
+                    // Its kept connection went since the menu was drawn: say so, as every far action does.
+                    managementNotice = AppLocalization.string("Connect to Hermes to manage bots.")
+                    return
+                }
                 guestShareTarget = GuestShareTarget(
                     bot: GuestBot(id: bot.name, name: bot.displayLabel),
                     allBots: (appState.combinedDashboardBots[dashboardID]?.bots ?? [])

@@ -623,14 +623,17 @@ struct V2ProfileStrip: View {
     private func overviewSheet(_ item: ProfileChipOverview) -> some View {
         let far = item.dashboardID
         let bot = item.bot
+        // Edit Bot for another combined dashboard's bot opens on its own dashboard (the switch happens once the
+        // overview has closed, then its editor opens there) and is offered on its own kept connection, as its
+        // menu is; this dashboard's bot's on this one's.
+        let canEdit = far.map { appState.canManageCombinedBot(bot, in: $0) }
+            ?? (appState.botModePhase == .available && appState.isConnected)
         return BotOverviewSheet(
             work: appState.workStore(for: far),
             needsYou: appState.needsYou,
             profile: bot.name,
             farDashboardID: far,
-            // Edit Bot for another combined dashboard's bot opens on its own dashboard: the switch happens once
-            // the overview has closed, then its editor opens there (BotRosterView's too).
-            onEdit: appState.botModePhase == .available && appState.isConnected
+            onEdit: canEdit
                 ? { (edited: BotProfile) in
                     editAfterOverview = PendingOverviewEdit(bot: edited, dashboardID: far)
                     overview = nil

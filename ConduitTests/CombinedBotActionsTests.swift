@@ -5,9 +5,10 @@
 //  Another combined dashboard's bot in Bots Home: its long-press menu has
 //  the same items as this dashboard's bots, and every action goes to the
 //  bot's own dashboard (AppState+CombinedBotActions). What can be pinned
-//  without a kept connection is here: Delete Bot's rule, the notice for a
-//  dashboard with no kept connection, and Share with a guest's per-host
-//  capability.
+//  without a kept connection is here: which menu items a far bot is offered
+//  (its own dashboard's kept connection, not the one on screen's), Delete
+//  Bot's rule, the notice for a dashboard with no kept connection, and
+//  Share with a guest's per-host capability.
 //
 
 import XCTest
@@ -79,5 +80,47 @@ final class CombinedBotActionsTests: XCTestCase {
         // Nothing awaits a plugin report for a dashboard this phone keeps no connection to.
         XCTAssertFalse(appState.awaitsFarPluginReport(far))
         XCTAssertFalse(appState.ensureFarPluginReports())
+    }
+
+    /// A far bot's manage items (Pin, Hide, Categories, Edit Bot, Duplicate, Delete) follow its own dashboard's
+    /// kept connection and whether its bots were read this run (not a kept copy from an earlier visit), never the
+    /// dashboard on screen's connection or bot-mode state.
+    func testFarBotManageItemsFollowItsOwnDashboardsKeptConnection() throws {
+        let appState = try makeAppState()
+        let far = UUID()
+        let furina = bot("furina")
+        // Its own dashboard's kept connection: connected and read this run offers them.
+        XCTAssertTrue(AppState.canManageFarBot(isKeptCopy: false, hostConnected: true))
+        XCTAssertFalse(AppState.canManageFarBot(isKeptCopy: false, hostConnected: false))
+        // A kept copy (its Hermes not read this run) is never written.
+        XCTAssertFalse(AppState.canManageFarBot(isKeptCopy: true, hostConnected: true))
+        // No kept connection to that dashboard here: its manage items aren't offered, whatever this one's is.
+        XCTAssertFalse(appState.canManageCombinedBot(furina, in: far))
+        var kept = furina
+        kept.isKeptCopy = true
+        XCTAssertFalse(appState.canManageCombinedBot(kept, in: far))
+    }
+
+    /// New Group Chat with… in a far bot's Groups submenu needs its own dashboard's kept connection, its Hermes
+    /// hosting groups, and two of its own visible bots: the people you've linked and other Hermes' bots are this
+    /// Hermes's Links, so they don't make a room on that dashboard.
+    func testFarBotNewGroupNeedsItsOwnDashboardsGroupsAndBots() throws {
+        let appState = try makeAppState()
+        XCTAssertTrue(AppState.canStartFarGroup(isKeptCopy: false, hostConnected: true, onScreen: true,
+                                                groupsAvailable: true, botHidden: false, visibleBots: 2))
+        XCTAssertFalse(AppState.canStartFarGroup(isKeptCopy: false, hostConnected: true, onScreen: true,
+                                                 groupsAvailable: true, botHidden: false, visibleBots: 1))
+        XCTAssertFalse(AppState.canStartFarGroup(isKeptCopy: false, hostConnected: true, onScreen: true,
+                                                 groupsAvailable: false, botHidden: false, visibleBots: 2))
+        XCTAssertFalse(AppState.canStartFarGroup(isKeptCopy: false, hostConnected: false, onScreen: true,
+                                                 groupsAvailable: true, botHidden: false, visibleBots: 2))
+        XCTAssertFalse(AppState.canStartFarGroup(isKeptCopy: false, hostConnected: true, onScreen: true,
+                                                 groupsAvailable: true, botHidden: true, visibleBots: 2))
+        XCTAssertFalse(AppState.canStartFarGroup(isKeptCopy: true, hostConnected: true, onScreen: true,
+                                                 groupsAvailable: true, botHidden: false, visibleBots: 2))
+        // The dashboard on screen never asks this of itself through the far rule.
+        XCTAssertFalse(AppState.canStartFarGroup(isKeptCopy: false, hostConnected: true, onScreen: false,
+                                                 groupsAvailable: true, botHidden: false, visibleBots: 2))
+        XCTAssertFalse(appState.canStartGroupWithCombinedBot(bot("furina"), in: UUID()))
     }
 }

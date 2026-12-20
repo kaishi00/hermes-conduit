@@ -8,6 +8,8 @@
 //  connection goes through it (ui_meta pin/hide, duplicate, delete, Share
 //  with a guest); Edit Bot and New Group Chat need that dashboard's own
 //  screen and switch there, as opening its bot does when it isn't kept.
+//  Its menu's items follow its own dashboard's kept connection, never the
+//  one on screen's.
 //
 
 import Foundation
@@ -43,6 +45,46 @@ extension AppState {
             if awaitsFarPluginReport(id) { waiting = true }
         }
         return waiting
+    }
+
+    // MARK: - What its menu offers (its own dashboard, not the one on screen)
+
+    /// Whether another combined dashboard's bot's manage items (Pin, Hide, Categories, Edit Bot, Duplicate,
+    /// Delete) can be offered now: its own kept connection is connected and its bots were read this run (a
+    /// kept copy from an earlier visit is never written). Whatever the dashboard on screen is doing — its own
+    /// connection dropped, an older Hermes without bot mode — doesn't decide (`canManageBots` is its own).
+    func canManageCombinedBot(_ bot: BotProfile, in dashboardID: UUID) -> Bool {
+        guard dashboardID != activeDashboardID, let kept = keptDashboardRuntimes[dashboardID] else { return false }
+        return Self.canManageFarBot(isKeptCopy: bot.isKeptCopy, hostConnected: kept.client.isConnected)
+    }
+
+    /// The rule behind `canManageCombinedBot`, for tests.
+    static func canManageFarBot(isKeptCopy: Bool, hostConnected: Bool) -> Bool {
+        !isKeptCopy && hostConnected
+    }
+
+    /// Whether another combined dashboard's bot's Groups submenu offers New Group Chat with… now: its bot is
+    /// manageable here (its own kept connection, above), its Hermes hosts groups (its kept room read answered
+    /// `groups.list`), and it has two of its own visible bots for the room — the people you've linked and the
+    /// bots of your other Hermes are this Hermes's Links, so they count for this dashboard's rooms, not another's.
+    func canStartGroupWithCombinedBot(_ bot: BotProfile, in dashboardID: UUID) -> Bool {
+        let visible = (combinedDashboardBots[dashboardID]?.bots ?? []).filter { !$0.isHiddenByMeta }.count
+        return Self.canStartFarGroup(
+            isKeptCopy: bot.isKeptCopy,
+            hostConnected: keptDashboardRuntimes[dashboardID]?.client.isConnected == true,
+            onScreen: dashboardID != activeDashboardID,
+            groupsAvailable: combinedDashboardGroupsAvailable[dashboardID] == true,
+            botHidden: bot.isHiddenByMeta,
+            visibleBots: visible
+        )
+    }
+
+    /// The rule behind `canStartGroupWithCombinedBot`, for tests.
+    static func canStartFarGroup(isKeptCopy: Bool, hostConnected: Bool, onScreen: Bool, groupsAvailable: Bool,
+                                 botHidden: Bool, visibleBots: Int) -> Bool {
+        guard onScreen, !botHidden, groupsAvailable,
+              canManageFarBot(isKeptCopy: isKeptCopy, hostConnected: hostConnected) else { return false }
+        return GroupCreateLimits.offersNewGroup(visibleBots: visibleBots, invitesPeople: false)
     }
 
     /// A guests client on another combined dashboard, through its kept connection (nil when it isn't kept
@@ -219,6 +261,18 @@ extension AppState {
 
     // MARK: - Delete
 
+    /// A bot's chat ids its pinned replies are kept under on another combined dashboard: the sessions that
+    /// dashboard's own runtime saw opened as the bot's (its in-place Bot Chats), and its canonical chat.
+    func farBotChatPinSessionIDs(of bot: BotProfile, on dashboardID: UUID) -> Set<String> {
+        var ids = Set((keptDashboardRuntimes[dashboardID]?.runtime.botChatSessionProfiles ?? [:]).compactMap { id, owner in
+            owner.caseInsensitiveCompare(bot.name) == .orderedSame ? id : nil
+        })
+        for id in [bot.canonicalSession?.id, bot.canonicalSession?.resolvedID] {
+            if let id = ChatScrollIdentityNormalization.sessionID(id) { ids.insert(id) }
+        }
+        return ids
+    }
+
     /// Whether another combined dashboard's bot can be deleted: not its primary profile, and not the profile that
     /// dashboard is working in as this phone remembers it (`canDeleteBot`).
     func canDeleteCombinedBot(_ bot: BotProfile, in dashboardID: UUID) -> Bool {
@@ -241,6 +295,8 @@ extension AppState {
         var allowed = CharacterSet.alphanumerics
         allowed.insert(charactersIn: "-_.~")
         let encodedName = bot.name.addingPercentEncoding(withAllowedCharacters: allowed) ?? bot.name
+        // Its chats' ids, from the dashboard it lives on and before the await: the screen may move meanwhile.
+        let botChatIDs = farBotChatPinSessionIDs(of: bot, on: dashboardID)
         do {
             // The gateway waits up to 10 s for a running profile gateway to stop before removing the directory.
             _ = try await kept.bridge.requestJSON(path: "/api/profiles/\(encodedName)", method: "DELETE",
@@ -250,7 +306,6 @@ extension AppState {
         }
         // What this phone kept for it on that dashboard goes too, as its own delete does here.
         let pinsBucket = Self.dashboardPreferenceBucket(dashboardID)
-        let botChatIDs = botChatPinSessionIDs(of: bot)
         forgetPinnedReplies(profile: bot.name, dashboard: pinsBucket)
         forgetBotChatPinnedReplies(of: bot, dashboard: pinsBucket, sessionIDs: botChatIDs)
         offlineChatCache.removeHeldRows(dashboardID: dashboardID, profile: bot.name)
