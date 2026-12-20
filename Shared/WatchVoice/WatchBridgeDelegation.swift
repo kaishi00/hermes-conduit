@@ -14,7 +14,82 @@
 
 import Foundation
 
+/// One spendable generation per user turn. Frameless speech may span
+/// several rows. GA closes on delegation before trailing deltas arrive:
+/// match desktop's two-second tail window until the model speaks.
+struct LiveDelegationAdmission {
+    private var seen: Set<String> = []
+    private var open = false
+    private var tailUntil: TimeInterval?
+    private(set) var generation = 0
+    private var spent: Int?
+
+    mutating func receive(_ id: String) -> Bool { seen.insert(id).inserted }
+
+    /// True for a fragment already covered by a delegation.
+    mutating func input(at time: TimeInterval) -> Bool {
+        if !open {
+            open = true
+            if tailUntil.map({ time <= $0 }) != true { generation += 1 }
+            tailUntil = nil
+        }
+        return generation == spent
+    }
+
+    mutating func finish() { open = false }
+    mutating func modelSpoke() { tailUntil = nil }
+    mutating func reconnect() {
+        open = false
+        tailUntil = nil
+    }
+
+    /// Reserve synchronously. A phone call can start with a single
+    /// provider request before speech (#4096).
+    mutating func take(at time: TimeInterval, ga: Bool, opening: Bool = false) -> Bool {
+        guard generation != spent, generation > 0 || opening else { return false }
+        spent = generation
+        if ga { tailUntil = time + 2 }
+        return true
+    }
+}
+
 enum WatchBridgeDelegation {
+    /// The user's own instruction, not a job number invented by the model,
+    /// must direct a change. Don't match quoted examples inside a sentence.
+    static func directedChange(_ said: String, number: Int? = nil, addition: Bool = false) -> Bool {
+        let words = said.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+            .replacingOccurrences(of: #"[.!?]+$"#, with: "", options: .regularExpression)
+            .replacingOccurrences(of: #"[,\s]+"#, with: " ", options: .regularExpression)
+            .replacingOccurrences(of: #"^(?:hermes |please )+"#, with: "", options: .regularExpression)
+        if let range = words.range(of: #"^(?:(?:for|add to|change|stop|pause|cancel|update) )?job #?([0-9]+)\b"#, options: .regularExpression) {
+            guard let number else { return false }
+            guard Int(String(words[range].filter(\.isNumber))) == number else { return false }
+            // Naming a job in a status question isn't a change.
+            let action = addition ? #"^add to job "# : #"^(?:change|stop|pause|cancel|update) job "#
+            if words.range(of: action, options: .regularExpression) != nil { return true }
+            let rest = String(words[range.upperBound...]).trimmingCharacters(in: CharacterSet(charactersIn: " :"))
+            return directedChange(rest, addition: addition)
+        }
+        let pattern = addition
+            ? #"^(?:also (?:ask|include|check|add|tell|find)|add (?:this|that|to)|include) .+"#
+            : #"^(?:(?:cancel|stop|pause|hold) (?:that|it|the job|that job)|no wait .+|(?:(?:wait|actually) )?(?:make it|change (?:it|that) to|use .+ instead)\b.*)$"#
+        return words.range(of: pattern, options: .regularExpression) != nil
+    }
+    static let changeNotSent = "No change sent. Ask which job the user wants to change."
+
+    /// Preserve commands but do not let an ordinary summary substitute
+    /// one subquestion for a multipart request. Context is added later.
+    static func groundedItem(_ itemText: String, userWords: String) -> String {
+        let own = itemText.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !userWords.isEmpty, !own.isEmpty else { return own }
+        if newJobMarker(in: own) != nil { return "New job: " + userWords }
+        let body = removingQuickMarker(own)
+        if VoiceSpokenCommands.isEndCallMarker(body) || VoiceChatToolText.findChatMarker(in: body) != nil
+            || VoiceChatToolText.readChatMarker(in: body) != nil || VoiceChatToolText.openChatMarker(in: body) != nil
+            || jobMarker(in: body) != nil || addToJobMarker(in: body) != nil { return own }
+        return body == own ? userWords : "Quick: " + userWords
+    }
+
     /// GPTLiveConversationController.delegationContextMarker.
     static let contextMarker = "\n\n[Recent voice conversation, for context only. Do just the request above: earlier requests marked \"handled separately\" were passed on before (to a job, the chat, or an answer, or turned down), so skip them unless the request above asks for them.]\n"
     /// The host takes up to 3,000 bytes of instructions for a Watch job

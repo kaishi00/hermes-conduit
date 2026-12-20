@@ -32,6 +32,44 @@
 
 import Foundation
 
+/// Local transcript evidence for phone and Watch. Only the result data can
+/// match, never the instructions, job title or user's question. No wire change.
+struct GPTLiveAnswerEvidence {
+    private let anchors: Set<String>
+    private let numbers: Set<String>
+
+    init(prompt: String) {
+        var data = prompt
+        if let start = prompt.range(of: "<latest_reply>\n") {
+            data = String(prompt[start.upperBound...]).replacingOccurrences(of: "</latest_reply>", with: "")
+        } else if let start = prompt.range(of: "]\n\n") {
+            data = String(prompt[start.upperBound...])
+        } else if let start = prompt.range(of: "then stop: ") {
+            data = String(prompt[start.upperBound...])
+        }
+        let words = Self.tokens(data)
+        let ignored: Set<String> = ["a", "i", "it", "an", "the", "is", "are", "of", "in", "at", "to", "and", "for", "on", "you", "your", "this", "that", "with", "from", "as", "was", "will", "be", "have", "has", "all"]
+        let meaningful = words.subtracting(ignored)
+        anchors = meaningful.isEmpty ? words : meaningful
+        numbers = words.filter { $0.allSatisfy(\.isNumber) }
+    }
+
+    private static func tokens(_ text: String) -> Set<String> {
+        Set(text.lowercased().split { !$0.isLetter && !$0.isNumber }.map(String.init))
+    }
+
+    func matches(_ transcript: String) -> Bool {
+        guard !anchors.isEmpty else { return false }
+        let words = Self.tokens(transcript)
+        let negation: Set<String> = ["not", "never", "don", "haven", "doesn", "isn", "pas", "nicht"]
+        guard anchors.isDisjoint(with: negation) == words.isDisjoint(with: negation) else { return false }
+        guard numbers.isEmpty || !numbers.isDisjoint(with: words) else { return false }
+        let units = anchors.intersection(["minute", "minutes", "hour", "hours", "second", "seconds", "heure", "heures", "seconde", "secondes", "min", "km", "mile", "miles"])
+        if !numbers.isEmpty, !units.isEmpty { return !units.isDisjoint(with: words) }
+        return anchors.intersection(words).count >= min(3, anchors.count)
+    }
+}
+
 /// Who pays for a GPT-Live call. The raw values are the host's `billing`
 /// request field and its answer's `auth`. Here, not with the client, because
 /// the Watch target shares this file.

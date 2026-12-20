@@ -140,14 +140,14 @@ final class GPTLiveConversationController: ObservableObject {
     /// tells the model what the user tapped.
     static let watchApprovals = "Never approve, deny, or answer anything on a job's behalf. When a job asks for approval, it's on the user's Watch screen with Approve and Deny: tell them in a sentence, and Conduit tells you what they tapped. If a job needs any other input, tell the user to open it in Conduit on their iPhone."
 
-    static let jobFollowUps = "When the user corrects, changes, pauses or calls off a background job that is still running (\"wait, make it Alex\", \"hold that\", \"never mind\"), delegate their words right away, starting with \"Job\" and its number, like \"Job 2: make it Alex\": Conduit puts them into that job at once, Hermes decides what they mean, and the job's result still arrives on its earlier delegation. When the user only adds to the running job without changing it, start the delegation \"Add to job 2:\" with its number instead, like \"Add to job 2: also ask for a quiet table\": Conduit steers the addition into the job."
+    static let jobFollowUps = "Delegate all parts of a request together once. Never delegate overheard speech or treat unrelated words as a change. When the user corrects, changes, pauses or calls off a background job that is still running (\"wait, make it Alex\", \"hold that\", \"never mind\"), delegate their words right away, starting with \"Job\" and its number, like \"Job 2: make it Alex\": Conduit puts them into that job at once, Hermes decides what they mean, and the job's result still arrives on its earlier delegation. When the user only adds to the running job without changing it, start the delegation \"Add to job 2:\" with its number instead, like \"Add to job 2: also ask for a quiet table\": Conduit steers the addition into the job."
 
     static let watchFollowUps = jobFollowUps + " A delegation without that start is new work, except in a call from Hermes about a question: there Conduit gives it to Hermes as the user's answer, so start separate new work with \"New job:\". Markers like \"Job 2:\" and \"New job:\" are for Conduit only: never say them aloud."
 
-    /// The only running job takes an unnumbered delegation, and asking
+    /// The only running job can take an unnumbered correction, and asking
     /// first holds a request (#451): only the phone's delegation bridge
     /// does either, so a Watch call leaves them out.
-    static let phoneFollowUps = jobFollowUps + " In a call not attached to a chat, while just one background job is running, Conduit puts a delegation without that start into it too; to start separate new work while it runs, start the delegation with \"New job:\"; if no earlier job's chat became the call's, that new job's chat does. The chat of the call's first job becomes the call's: Conduit sends later delegations there as its next message, so Hermes has the earlier requests, unless they start with \"Quick:\", say \"in the background\" or \"in a separate chat\", or name another profile. Once the call has that chat, \"New job:\" only keeps a delegation out of the request running there: it still goes to the chat, as its next message. To keep work apart, say \"in the background\" or \"in a separate chat\"."
+    static let phoneFollowUps = jobFollowUps + " In a call not attached to a chat, only an explicit correction from the user may go into a single running job; to start separate new work while it runs, start the delegation with \"New job:\"; if no earlier job's chat became the call's, that new job's chat does. The chat of the call's first job becomes the call's: Conduit sends later delegations there as its next message, so Hermes has the earlier requests, unless they start with \"Quick:\", say \"in the background\" or \"in a separate chat\", or name another profile. Once the call has that chat, \"New job:\" only keeps a delegation out of the request running there: it still goes to the chat, as its next message. To keep work apart, say \"in the background\" or \"in a separate chat\"."
         + "\nAsking first: when it is on for this call, a new delegation waits for the user's OK, and Conduit answers that it is waiting. Then tell the user in a few words what you'll do and ask whether to go ahead. When they say yes in any words, delegate \"Send:\". When they change it, delegate the new request; Conduit holds it again, and Hermes gets the user's own words, changes included. When they say no, drop it. When they tell you to send it to Hermes, it goes at once. Until Conduit says a request went, don't say it's started, under way or on its way: acknowledge with something like \"Okay\" instead. Corrections (\"Job 2: …\") and read-backs never wait; one Conduit puts into the only running job does, and Conduit says which job. When the user asks you to check with them before sending things to Hermes, delegate \"Mode: ask first\"; to stop checking, delegate \"Mode: send directly\"."
         + "\nMarkers like \"Send:\", \"Read back:\", \"Job 2:\", \"New job:\", \"Mode:\" and \"End call:\" are for Conduit only: never say them aloud."
 
@@ -553,11 +553,7 @@ final class GPTLiveConversationController: ObservableObject {
     private var modelTurnActive = false
     private var lastUserSpeechAt: Date?
     private var lastModelOutputAt: Date?
-    /// The model's last words: unlike `lastModelOutputAt`, never set by a
-    /// send of Conduit's.
-    private var lastModelWordsAt: Date?
-    /// When the model last said words: not a delegation, which moves
-    /// `lastModelWordsAt` too but puts nothing in the recap (#4574).
+    /// When the model last said words: not a delegation or a send of Conduit's (#4574).
     private var lastModelSpokeAt: Date?
     private var lastModelTurnEndedAt: Date?
     /// Something to send only while nobody speaks.
@@ -568,23 +564,20 @@ final class GPTLiveConversationController: ObservableObject {
         let jobID: UUID?
         /// The delegation it answers (a job's result), if any.
         let delegationID: String?
-        /// A result the model let pass, sent once more: how to settle it.
-        var resendSettle: (@MainActor () -> Void)? = nil
+        /// Reminder for an already-held claim, never a second claim.
+        var reminder: UUID? = nil
     }
-    /// Idle-only sends (job notices, delegation results, typed exchanges)
-    /// waiting to go out.
     private var pendingContext: [PendingSend] = []
-    /// Job results that went out and aren't yet known to be said, one per
-    /// send (two jobs can share a result's text): `settle` marks the job
-    /// told once the model has said something since, or after one more
-    /// try (#1210).
     private struct UnconfirmedResult {
+        let id: UUID
+        let jobID: UUID
         let text: String
-        let sentAt: Date
-        let resent: Bool
-        let settle: @MainActor () -> Void
+        let evidence: GPTLiveAnswerEvidence
+        var reminded = false
     }
-    private var unconfirmedResults: [UUID: UnconfirmedResult] = [:]
+    private var unconfirmedResults: [UnconfirmedResult] = []
+    private var awaitingSpeech: UUID?
+    private var interruptedAnswer = false
     /// The user's transcript entries when each open delegation was made:
     /// an entry not among them is something they said after asking. The
     /// request's own late words land in its entries, not new ones.
@@ -602,6 +595,7 @@ final class GPTLiveConversationController: ObservableObject {
     /// Transcript entries already handed to a delegation. A set, not a
     /// boundary entry: a finished turn can fold the boundary away.
     private var delegatedEntries: Set<UUID> = []
+    private var admission = LiveDelegationAdmission()
     /// The user's entries whose words went to Hermes, were turned down, or
     /// were handled here (#451): a held request the user OKs goes as the
     /// words after them. Unlike `delegatedEntries`, a delegation that did
@@ -733,10 +727,10 @@ final class GPTLiveConversationController: ObservableObject {
         modelTurnActive = false
         lastUserSpeechAt = nil
         lastModelOutputAt = nil
-        lastModelWordsAt = nil
         lastModelSpokeAt = nil
         lastModelTurnEndedAt = nil
         delegatedEntries = []
+        admission = LiveDelegationAdmission()
         sendClaimTask?.cancel()
         sendClaimTask = nil
         sendClaim = nil
@@ -848,7 +842,7 @@ final class GPTLiveConversationController: ObservableObject {
         // new session is ready; replies on their way to the old one too.
         idleFlushTask?.cancel()
         idleFlushTask = nil
-        returnPendingSends()
+        returnPendingSends(rejoining: true)
         bridge.connectionReplaced()
         modelTurnActive = false
         closeOpenEntries()
@@ -1004,6 +998,8 @@ final class GPTLiveConversationController: ObservableObject {
         carriedGapWords = nil
         if let words {
             hasUserSpoken = true
+            _ = admission.input(at: now().timeIntervalSinceReferenceDate)
+            admission.finish()
             transcript.append(VoiceConversationTranscriptEntry(speaker: .user, text: words))
             finishedTurn = FinishedTurn(speaker: .user, text: words)
         } else if heardSpeech {
@@ -1114,6 +1110,7 @@ final class GPTLiveConversationController: ObservableObject {
     func setSpeakerMuted(_ muted: Bool) {
         guard muted != isSpeakerMuted else { return }
         isSpeakerMuted = muted
+        if muted { interruptedAnswer = true }
         session?.setSpeakerEnabled(!muted)
         // Muted while Conduit says the call's line: the line stops, the
         // microphone comes back, and what waited goes out.
@@ -1373,6 +1370,7 @@ final class GPTLiveConversationController: ObservableObject {
     private func audioPauseChanged(_ paused: Bool) {
         guard audioPaused != paused else { return }
         audioPaused = paused
+        if paused { interruptedAnswer = true }
         switch phase {
         case .listening, .speaking, .paused:
             phase = paused ? .paused : modelTurnActive ? .speaking : .listening
@@ -1623,20 +1621,23 @@ final class GPTLiveConversationController: ObservableObject {
     /// Queued sends that will never go out: job notices and delegation
     /// results go back to the supervisor; typed exchanges (no job) are best
     /// effort, since the chat still has them.
-    private func returnPendingSends() {
-        let unsent = pendingContext
-        pendingContext = []
+    private func returnPendingSends(rejoining: Bool = false) {
+        let unsent = pendingContext.filter { $0.reminder == nil }
+        pendingContext = rejoining ? pendingContext.filter { $0.reminder != nil } : []
         delegationUserEntries = [:]
-        // Sent once already: it counts as said, as on the other live modes.
-        let settles = unsent.compactMap(\.resendSettle) + unconfirmedResults.values.map(\.settle)
-        unconfirmedResults = [:]
-        settles.forEach { $0() }
-        for item in unsent where item.resendSettle == nil {
+        awaitingSpeech = nil
+        interruptedAnswer = true
+        if !rejoining {
+            let outstanding = unconfirmedResults
+            unconfirmedResults = []
+            bridge.returnUnsent(jobIDs: outstanding.map(\.jobID))
+        }
+        for item in unsent {
             if let delegationID = item.delegationID {
                 bridge.replyUndelivered(delegationID: delegationID)
             }
         }
-        bridge.returnUnsent(jobIDs: unsent.filter { $0.delegationID == nil && $0.resendSettle == nil }.map(\.jobID))
+        bridge.returnUnsent(jobIDs: unsent.filter { $0.delegationID == nil }.map(\.jobID))
     }
 
     private var cardSpeechTarget: VoiceBackgroundJobSupervisor.CallChatSpeechTarget?
@@ -1679,6 +1680,7 @@ final class GPTLiveConversationController: ObservableObject {
         case .inputTranscript(let text):
             backgroundInactivityWatchdog.recordActivity()
             captureCardSpeechTarget()
+            interruptedAnswer = true
             traceFirstSpeech(of: .user, text)
             if !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                 hasUserSpoken = true
@@ -1690,13 +1692,16 @@ final class GPTLiveConversationController: ObservableObject {
             appendTranscript(text, speaker: .user)
             appendMemoryTranscript(text)
         case .outputTranscript(let text):
+            if !text.isEmpty { admission.modelSpoke() }
             backgroundInactivityWatchdog.recordActivity()
             traceFirstSpeech(of: .assistant, text)
             // Kept while paused: GPT-Live can't be told to hold its turn, so
             // what it said into the pause stays readable.
+            if assistantTurnEntries.isEmpty, !audioPaused, !isSpeakerMuted, !sawUserTranscript {
+                interruptedAnswer = false
+            }
             modelTurnActive = true
             lastModelOutputAt = now()
-            lastModelWordsAt = lastModelOutputAt
             // An empty delta isn't speech: the recap gets nothing from it.
             if !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                 lastModelSpokeAt = lastModelOutputAt
@@ -1723,6 +1728,7 @@ final class GPTLiveConversationController: ObservableObject {
                 let deferred = deferredCardDelegations
                 deferredCardDelegations = []
                 defer { for item in deferred { takeDelegation(id: item.id, text: item.text) } }
+                interruptedAnswer = true
                 // A turn can arrive whole, with no pieces before it.
                 traceFirstSpeech(of: .user, text)
                 lastUserSpeechAt = now()
@@ -1739,6 +1745,7 @@ final class GPTLiveConversationController: ObservableObject {
                 // memory was on for.
                 let turnEntries = userTurnEntries
                 let finished = finishTurn(userTurnEntries, speaker: .user, text: wholeTurn ?? text)
+                admission.finish()
                 openUserEntry = nil
                 userTurnEntries = []
                 // The later pieces folded in are gone: what was noted against
@@ -1803,17 +1810,18 @@ final class GPTLiveConversationController: ObservableObject {
             case "assistant":
                 traceFirstSpeech(of: .assistant, text)
                 modelTurnActive = false
+                awaitingSpeech = nil
                 lastModelTurnEndedAt = now()
                 clearOpeningHold()
                 bridge.modelFinishedTurn()
                 if let finished = finishTurn(assistantTurnEntries, speaker: .assistant, text: text) {
                     finishedTurn = FinishedTurn(speaker: .assistant, text: finished)
+                    confirmSpokenAnswer(finished)
                     noteSendClaim(in: finished)
                 }
                 // A turn whose words come only here was still said.
                 if !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                    lastModelWordsAt = now()
-                    lastModelSpokeAt = lastModelWordsAt
+                    lastModelSpokeAt = now()
                 }
                 openAssistantEntry = nil
                 assistantTurnEntries = []
@@ -1824,13 +1832,12 @@ final class GPTLiveConversationController: ObservableObject {
                 break
             }
         case .delegation(let id, let text):
+            guard admission.receive(id) else { return }
             backgroundInactivityWatchdog.recordActivity()
             // The model acting isn't the user speaking: the work this call
             // starts may be reported (the bridge lets it), earlier calls'
             // notices keep waiting (#4096).
-            // Acting on a result counts as taking it, as words do: its
-            // resend would ask again (#1210).
-            lastModelWordsAt = now()
+            // Delegating is not evidence that the answer was spoken.
             takeDelegation(id: id, text: text)
         case .sessionStarted, .error, .sessionClosed:
             break
@@ -1890,9 +1897,24 @@ final class GPTLiveConversationController: ObservableObject {
             if !activeEndPhrases.isEmpty { requestEnd() }
             return
         }
+        // Consent can arrive before its transcript, but a late model-only
+        // restatement must never replace a draft or start/steer work. Keep
+        // the initial pre-speech request supported by opening calls (#4096).
+        let consent = (GPTLiveDelegationBridge.isSendMarker(text) && (!bridge.hasDraft || parts.userWords.isEmpty))
+            || (text.isEmpty && bridge.hasDraft && parts.userWords.isEmpty)
+        let opening = admission.generation == 0 && !text.isEmpty && !Self.isConduitMarkerDelegation(text)
+        let readBack = GPTLiveDelegationBridge.isReadBackMarker(text)
+        if !consent && !readBack {
+            guard (opening || !parts.userWords.isEmpty),
+                  admission.take(at: now().timeIntervalSinceReferenceDate, ga: session?.dialect == .ga, opening: opening) else {
+                trace("Delegation ignored: no fresh input")
+                _ = appendContext(GPTLiveDelegationBridge.alreadySent, channel: .commentary, delegationID: id)
+                return
+            }
+        }
         let call = session
         Task { [weak self] in
-            guard let self else { return }
+            guard let self, self.session === call, self.isActive else { return }
             let outgoing = await self.bridge.handleDelegation(id: id, request: parts.request, userWords: parts.userWords)
             // Only into the call that asked: a newer call has its own.
             guard self.session === call else { return }
@@ -2355,6 +2377,7 @@ final class GPTLiveConversationController: ObservableObject {
     /// spoken for at once, so the next delegation doesn't take them as a
     /// new request.
     private func deliver(_ answer: GPTLiveDelegationBridge.SpokenAnswer) {
+        _ = admission.take(at: now().timeIntervalSinceReferenceDate, ga: session?.dialect == .ga)
         delegatedEntries.formUnion(transcript.map(\.id))
         let call = session
         Task { [weak self] in
@@ -2371,9 +2394,8 @@ final class GPTLiveConversationController: ObservableObject {
     /// copy.
     static let delegationContextMarker = "\n\n[Recent voice conversation, for context only. Do just the request above: earlier requests marked \"handled separately\" were passed on before (to a job, the chat, or an answer, or turned down), so skip them unless the request above asks for them.]\n"
 
-    /// The work a delegation asks for: its own text when that adds
-    /// something, otherwise the user's words since the last delegation
-    /// (WatchBridgeDelegation.requestWords, issue 2292), with the
+    /// The work a delegation asks for: the user's whole request or an explicit
+    /// command (WatchBridgeDelegation.requestWords, issue 2292), with the
     /// recent conversation for context. Earlier requests in that context
     /// are marked, so a second job doesn't redo the first one's work.
     /// `userWords` are the user's own words since the last delegation, as
@@ -2393,7 +2415,15 @@ final class GPTLiveConversationController: ObservableObject {
             VoiceThreadRouting.wantsLastReply($0.text) || VoiceThreadRouting.endsWithLastReplyRequest($0.text)
         }
         let userWords = (fresh.isEmpty ? reads : fresh).map(\.text).joined(separator: " ")
-        let request = WatchBridgeDelegation.requestWords(itemText: itemText, userWords: userWords)
+        // A delayed read-back can cross the next request. It must not
+        // consume the unrelated words already in the transcript.
+        if GPTLiveDelegationBridge.isReadBackMarker(itemText) {
+            delegatedEntries.subtract(fresh.map(\.id))
+        }
+        let command = Self.isConduitMarkerDelegation(itemText) || VoiceHostTool.marked(in: itemText, tools: supervisor.hostTools) != nil
+        let item = command && GPTLiveDelegationBridge.newJobMarker(in: itemText) == nil
+            ? itemText : WatchBridgeDelegation.groundedItem(itemText, userWords: userWords)
+        let request = WatchBridgeDelegation.requestWords(itemText: item, userWords: userWords)
         // Nothing new since the last delegation: no request, so Hermes asks
         // the user rather than redoing the one already passed on.
         guard !request.isEmpty else { return ("", userWords) }
@@ -2445,7 +2475,7 @@ final class GPTLiveConversationController: ObservableObject {
                     // the spoken ones instead of being lost: quiet replies
                     // carry host tools' results too (#1007).
                     if appendContext(text, channel: channel, delegationID: id) {
-                        bridge.replyDelivered(delegationID: id)
+                        bridge.replyDelivered(delegationID: id, settlesJob: text == GPTLiveDelegationBridge.chatDeletedNote)
                     } else {
                         pendingContext.append(PendingSend(text: text, channel: channel, jobID: nil, delegationID: id))
                     }
@@ -2539,29 +2569,23 @@ final class GPTLiveConversationController: ObservableObject {
                 pendingContext.insert(item, at: 0)
                 return
             }
-            // A job's result counts as told once the model has said
-            // something since; one it lets pass goes out once more (#1210).
-            let sentAt = now()
-            if let delegationID = item.delegationID {
+            if let id = item.reminder {
+                awaitSpeech(id, reminder: true)
+            } else if let delegationID = item.delegationID {
                 if !isStatus {
                     delegationUserEntries[delegationID] = nil
-                    if item.channel == .speakable, bridge.carriesJobResult(delegationID: delegationID) {
-                        awaitSaid(text, since: sentAt) { [bridge] in bridge.replyDelivered(delegationID: delegationID) }
+                    if item.channel == .speakable, let jobID = bridge.holdSentResult(delegationID: delegationID) {
+                        holdAnswer(jobID, prompt: item.text, sent: text)
                     } else {
-                        bridge.replyDelivered(delegationID: delegationID)
+                        bridge.replyDelivered(delegationID: delegationID, settlesJob: item.text == GPTLiveDelegationBridge.chatDeletedNote)
                     }
                 }
-            } else if let settle = item.resendSettle {
-                awaitSaid(item.text, since: sentAt, resent: true, settle: settle)
             } else if item.channel == .speakable, let jobID = item.jobID {
-                awaitSaid(item.text, since: sentAt) { [bridge] in bridge.contextDelivered(jobID: jobID) }
+                holdAnswer(jobID, prompt: item.text, sent: text)
             } else {
                 bridge.contextDelivered(jobID: item.jobID)
             }
             guard item.channel == .commentary else {
-                // The model speaks it next: wait for that turn before another.
-                // Only the assistant's turn.done clears this (there is no
-                // timeout), so later results wait on GPT-Live answering.
                 modelTurnActive = true
                 lastModelOutputAt = now()
                 return
@@ -2569,36 +2593,59 @@ final class GPTLiveConversationController: ObservableObject {
         }
     }
 
-    private func awaitSaid(_ text: String, since sentAt: Date, resent: Bool = false, settle: @escaping @MainActor () -> Void) {
-        let send = UUID()
-        unconfirmedResults[send] = UnconfirmedResult(text: text, sentAt: sentAt, resent: resent, settle: settle)
+    private func holdAnswer(_ jobID: UUID, prompt: String, sent: String) {
+        let id = UUID()
+        unconfirmedResults.append(UnconfirmedResult(id: id, jobID: jobID, text: sent, evidence: GPTLiveAnswerEvidence(prompt: prompt)))
+        awaitSpeech(id, reminder: false)
+    }
+
+    private func awaitSpeech(_ id: UUID, reminder: Bool) {
+        awaitingSpeech = id
+        interruptedAnswer = false
         Task { [weak self] in
             try? await Task.sleep(for: .seconds(Self.outcomeSpeechGrace))
-            guard let self else {
-                settle()
-                return
-            }
-            self.confirmResultSaid(send)
+            self?.speechGraceExpired(id, reminder: reminder)
         }
     }
 
-    /// Checks every result still waiting, as their timers would.
+    private func confirmSpokenAnswer(_ words: String) {
+        guard !audioPaused, !isSpeakerMuted, !interruptedAnswer,
+              let index = unconfirmedResults.firstIndex(where: { $0.evidence.matches(words) }) else { return }
+        let id = unconfirmedResults[index].id
+        if session?.dialect == .ga {
+            // The assembler emits an artificial final immediately *before*
+            // the barge-in delta. Let that same event finish dispatching.
+            Task { @MainActor [weak self] in self?.settleAnswer(id) }
+        } else {
+            settleAnswer(id)
+        }
+    }
+
+    private func settleAnswer(_ id: UUID) {
+        guard !audioPaused, !isSpeakerMuted, !interruptedAnswer,
+              let index = unconfirmedResults.firstIndex(where: { $0.id == id }) else { return }
+        let result = unconfirmedResults.remove(at: index)
+        pendingContext.removeAll { $0.reminder == id }
+        bridge.contextDelivered(jobID: result.jobID)
+    }
+
     func confirmResultsSaidForTesting() {
-        Array(unconfirmedResults.keys).forEach { confirmResultSaid($0) }
+        for result in unconfirmedResults { speechGraceExpired(result.id, reminder: result.reminded) }
     }
 
-    /// Settles a result that went out `outcomeSpeechGrace` ago: said if the
-    /// model spoke since (or the call is over), else queued once more.
-    private func confirmResultSaid(_ send: UUID) {
-        guard let result = unconfirmedResults.removeValue(forKey: send) else { return }
-        let spoke = lastModelWordsAt.map { $0 >= result.sentAt } ?? false
-        guard isActive, endRequestedAt == nil, !spoke, !result.resent else {
-            result.settle()
-            return
+    /// Release only our own silent wait, never an actual turn in progress.
+    /// Keep the claim after the last attempt for late speech or call teardown.
+    private func speechGraceExpired(_ id: UUID, reminder: Bool) {
+        guard isActive, endRequestedAt == nil,
+              let index = unconfirmedResults.firstIndex(where: { $0.id == id }),
+              unconfirmedResults[index].reminded == reminder else { return }
+        if awaitingSpeech == id {
+            awaitingSpeech = nil
+            if assistantTurnEntries.isEmpty || interruptedAnswer { modelTurnActive = false }
         }
-        // No answer came, so no turn is running for it.
-        modelTurnActive = false
-        pendingContext.append(PendingSend(text: result.text, channel: .speakable, jobID: nil, delegationID: nil, resendSettle: result.settle))
+        guard !reminder else { return }
+        unconfirmedResults[index].reminded = true
+        pendingContext.append(PendingSend(text: unconfirmedResults[index].text, channel: .speakable, jobID: nil, delegationID: nil, reminder: id))
         scheduleIdleFlush()
     }
 
@@ -2791,11 +2838,17 @@ final class GPTLiveConversationController: ObservableObject {
     }
 
     private func numberUserEntry(_ id: UUID) {
+        if admission.input(at: now().timeIntervalSinceReferenceDate) {
+            // An interleaved assistant can split one spent turn into rows.
+            delegatedEntries.insert(id)
+            settledEntries.insert(id)
+        }
         userEntriesBegun += 1
         userEntryNumbers[id] = userEntriesBegun
     }
 
     private func closeOpenEntries() {
+        admission.reconnect()
         openUserEntry = nil
         openAssistantEntry = nil
         userTurnEntries = []

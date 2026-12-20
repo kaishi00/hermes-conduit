@@ -39,6 +39,8 @@ final class HermesLiveTranscription: VoiceLiveTranscription {
     private var waiter: CheckedContinuation<String?, Never>?
     private var sawPartial = false
     private var ended = false
+    // A final received while the microphone is still open isn't a whole command.
+    private(set) var finalAfterEnd = false
 
     init(
         socket: any HermesSpeechSocket,
@@ -129,6 +131,7 @@ final class HermesLiveTranscription: VoiceLiveTranscription {
                 sawPartial = true
                 onPartial(text)
             case "final":
+                finalAfterEnd = ended
                 resolve(.final(frame["transcript"] as? String ?? ""))
             case "error":
                 resolve(.refused)

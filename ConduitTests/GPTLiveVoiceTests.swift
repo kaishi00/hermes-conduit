@@ -3127,14 +3127,15 @@ extension VoiceConversationControllerTests {
         XCTAssertEqual(session.speakable.last?.text, result)
         XCTAssertEqual(supervisor.listedJobs.count, 1)
 
-        // Silent again: no third try, and it counts as told.
+        // Silent again: no third try. It remains untold until matched or handed back.
         current += GPTLiveConversationController.outcomeSpeechGrace
         controller.confirmResultsSaidForTesting()
         controller.flushPendingContextIfIdle()
         XCTAssertEqual(session.speakable.count, 2)
-        XCTAssertTrue(supervisor.listedJobs.isEmpty)
+        XCTAssertEqual(supervisor.listedJobs.count, 1)
         XCTAssertNil(supervisor.takePendingNotice())
         controller.stop()
+        XCTAssertNotNil(supervisor.takePendingNotice())
     }
 
     func testGPTLiveJobResultTheModelSaysIsToldWithoutAResend() async {
@@ -3584,7 +3585,7 @@ extension VoiceConversationControllerTests {
         XCTAssertTrue(result.contains("Booked for Alex."))
 
         // Once it's over, the user hears the words weren't passed on.
-        let late = await bridge.handleDelegation(id: "del_3", request: "Job 1: and Sam too")
+        let late = await bridge.handleDelegation(id: "del_3", request: "Job 1: and Sam too", userWords: "Make it Sam too")
         guard case .delegationReply("del_3", _, .speakable)? = late.first else {
             return XCTFail("\(late)")
         }
@@ -3615,13 +3616,13 @@ extension VoiceConversationControllerTests {
         XCTAssertFalse(prompt.contains("Job 4"), prompt)
         XCTAssertTrue(fake.redirects.isEmpty)
 
-        // Without the user's words, the delegation's own are passed on,
-        // never the conversation added for context.
+        // Neither the model nor the conversation added for context is a
+        // fresh user instruction to redirect the running job.
         _ = await bridge.handleDelegation(
             id: "del_2",
             request: "Job 1: make it Milan" + GPTLiveConversationController.delegationContextMarker + "User: weather?\n"
         )
-        XCTAssertEqual(fake.redirects.map(\.1), ["(voice) make it Milan"])
+        XCTAssertTrue(fake.redirects.isEmpty)
         XCTAssertEqual(fake.created, 1)
     }
 

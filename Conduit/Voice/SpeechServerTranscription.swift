@@ -58,6 +58,9 @@ final class SpeechServerTranscription: VoiceLiveTranscription {
     /// The segment being recognized, built from deltas.
     private var pendingText = ""
     private var lastError: String?
+    // Salvaged segments still make useful dictation, but cannot authorize a hang-up.
+    private var lostSegment = false
+    private(set) var completeForCommands = false
     /// What the screen shows, so a segment that failed can clear its words.
     private var publishedPartial = ""
 
@@ -263,6 +266,7 @@ final class SpeechServerTranscription: VoiceLiveTranscription {
             publishPartial()
             resolveIfSettled()
         case "conversation.item.input_audio_transcription.failed":
+            lostSegment = true
             pendingText = ""
             finishedSegments += 1
             startedSegments = max(startedSegments, finishedSegments)
@@ -296,6 +300,7 @@ final class SpeechServerTranscription: VoiceLiveTranscription {
     private func resolveIfSettled() {
         guard ended, quietGraceElapsed, outcome == nil,
               finishedSegments >= startedSegments else { return }
+        completeForCommands = !lostSegment && lastError == nil && pendingText.isEmpty
         resolve(.finished(joinedTranscript))
     }
 
