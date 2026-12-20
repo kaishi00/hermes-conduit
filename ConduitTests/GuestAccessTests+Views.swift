@@ -781,16 +781,21 @@ extension GuestAccessTests {
     }
 
     /// Leave racing an owner's revoke while a replacement join landed tears down the dead old session
-    /// and lets the replacement's session start, without touching the replacement record.
+    /// and lets the replacement's session start, without wiping the replacement's files.
     @MainActor
     func testLeaveRacingARevokeStartsTheReplacementSession() async throws {
         let clock = GuestTestClock()
         let old = try Self.access()
         let store = GuestAccessStore()
         store.save(old)
+        let downloadsRoot = Self.tempRoot()
+        let markerDir = downloadsRoot.appendingPathComponent(old.ownerInbox, isDirectory: true)
+        try FileManager.default.createDirectory(at: markerDir, withIntermediateDirectories: true)
+        let marker = markerDir.appendingPathComponent("keep.bin")
+        try Data([1]).write(to: marker)
         let mailbox = GuestFakeOwnerMailbox(owner: try Self.keys("owner"), clock: clock, guest: old.keys)
         mailbox.respond = { opened in opened.kind == "guest.leave" ? [("guest.revoked", .obj([:]))] : [] }
-        let app = GuestApp(store: store, mailbox: { _ in mailbox }, downloadsRoot: Self.tempRoot())
+        let app = GuestApp(store: store, mailbox: { _ in mailbox }, downloadsRoot: downloadsRoot)
         app.refresh()
         let oldSession = try XCTUnwrap(app.session(ownerInbox: old.ownerInbox))
         let replacement = GuestAccess(
@@ -805,7 +810,40 @@ extension GuestAccessTests {
         let current = try XCTUnwrap(app.session(ownerInbox: old.ownerInbox))
         XCTAssertFalse(current === oldSession)
         XCTAssertTrue(current.isLive)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: marker.path))
+        XCTAssertNotNil(app.downloads(for: old.ownerInbox))
         current.stop()
+    }
+
+    /// A revoked old session's notice and cleanup are skipped when a replacement sign-in exists.
+    @MainActor
+    func testAReplacementSignInKeepsItsFilesOutOfAnOldRevoke() async throws {
+        let clock = GuestTestClock()
+        let old = try Self.access()
+        let store = GuestAccessStore()
+        store.save(old)
+        let downloadsRoot = Self.tempRoot()
+        let markerDir = downloadsRoot.appendingPathComponent(old.ownerInbox, isDirectory: true)
+        try FileManager.default.createDirectory(at: markerDir, withIntermediateDirectories: true)
+        let marker = markerDir.appendingPathComponent("keep.bin")
+        try Data([1]).write(to: marker)
+        let mailbox = GuestFakeOwnerMailbox(owner: try Self.keys("owner"), clock: clock, guest: old.keys)
+        let app = GuestApp(store: store, mailbox: { _ in mailbox }, downloadsRoot: downloadsRoot)
+        app.refresh()
+        let oldSession = try XCTUnwrap(app.session(ownerInbox: old.ownerInbox))
+        let replacement = GuestAccess(
+            ownerInbox: old.ownerInbox, ownerName: old.ownerName, mailbox: old.mailbox, ownerSign: old.ownerSign,
+            ownerSeal: old.ownerSeal, keys: old.keys, deviceID: "dev_replacement", laneToken: old.laneToken,
+            pendingJoin: nil, sendToken: old.sendToken, guestID: old.guestID, guestName: old.guestName,
+            bots: old.bots, cursor: 0, openTurns: [])
+        XCTAssertTrue(store.save(replacement))
+        try mailbox.deliver(kind: "guest.revoked", body: .obj([:]), link: "dev_owner")
+        try await waitUntil { oldSession.revoked }
+        XCTAssertNil(app.revokedNotice)
+        XCTAssertEqual(store.access(ownerInbox: old.ownerInbox)?.deviceID, "dev_replacement")
+        XCTAssertTrue(FileManager.default.fileExists(atPath: marker.path))
+        oldSession.stop()
+        app.session(ownerInbox: old.ownerInbox)?.stop()
     }
 
     /// A file row's wait handle: a second tap waits on the first, and a cancelled wait never clears a newer one.

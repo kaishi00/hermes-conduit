@@ -594,6 +594,8 @@ extension GuestAccessTests {
             guard opened.kind == "guest.page" else { return [] }
             return Self.ok(opened, .obj(["messages": .array([.obj([
                 "id": .int(1), "role": .string("user"), "text": .string("Look"), "at": .int(1_797_600_000),
+                "files": .array([.obj(["file": .string("f." + String(repeating: "e", count: 32)), "name": .string("a.png"),
+                                       "size": .int(10), "mime": .string("image/png"), "kind": .string("image")])]),
             ])]), "more": .bool(false)]))
         }
         await model.load()

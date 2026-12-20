@@ -242,12 +242,8 @@ final class GuestChatModel: ObservableObject {
         case .success(let refs):
             let files = Array(refs.prefix(ids.count))
             let voiceRef = voice.flatMap { voice in refs.last.map { GuestVoiceRef(upload: $0.upload, name: $0.name, words: voice.words) } }
-            let uploadIDs = ids + [voice?.id].compactMap { $0 }
-            guard let sent = await send(trimmed, files: files, voice: voiceRef, retryOf: nil) else { return false }
-            // The owner took the turn: its copies go (accept already cleared them; this keeps the model's own view in step).
-            if sent.accepted {
-                uploads.finished(uploadIDs)
-            }
+            // Accept cleared the copies from the shared uploads; a send that stayed pending keeps them.
+            guard (await send(trimmed, files: files, voice: voiceRef, retryOf: nil)) != nil else { return false }
             return true
         }
     }

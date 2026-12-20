@@ -530,7 +530,8 @@ final class GuestSession: ObservableObject {
         while !revoked, !stopped, now() < until { try? await Task.sleep(nanoseconds: 250_000_000) }
         if revoked {
             leaving = false
-            return true
+            // Success only if the old sign-in is gone or a replacement sign-in took its place.
+            return store.access(ownerInbox: access.ownerInbox)?.deviceID != access.deviceID
         }
         guard !stopped else {
             leaving = false
@@ -770,8 +771,24 @@ final class GuestSession: ObservableObject {
         guard !revoked else { return }
         revoked = true
         stop()
-        store.remove(ownerInbox: access.ownerInbox, deviceID: access.deviceID)
-        if !leaving { onRevoked?(access) }
+        let removed = store.remove(ownerInbox: access.ownerInbox, deviceID: access.deviceID)
+        let current = store.access(ownerInbox: access.ownerInbox)
+        if removed || current?.deviceID != access.deviceID {
+            if !leaving { onRevoked?(access) }
+            return
+        }
+        // The record still can't be read: the removal is queued; retry reading it so the revocation lands.
+        Task { [weak self] in
+            for _ in 0..<5 {
+                try? await Task.sleep(nanoseconds: 2_000_000_000)
+                guard let self else { return }
+                self.store.reload()
+                if self.store.access(ownerInbox: self.access.ownerInbox)?.deviceID != self.access.deviceID {
+                    if !self.leaving { self.onRevoked?(self.access) }
+                    return
+                }
+            }
+        }
     }
 
     @discardableResult

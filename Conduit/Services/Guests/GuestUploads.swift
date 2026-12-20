@@ -110,7 +110,10 @@ final class GuestUploads: ObservableObject {
         // An accepted or closed turn's copies are gone: never reload them as staged.
         let finished = session.finishedUploadIDs
         if !finished.isEmpty { Self.removeSaved(owner: owner, root: root, ids: Array(finished)) }
-        if let draft { items = Self.saved(in: ownerFolder, draft: draft, since: now().addingTimeInterval(-GuestFilesProtocol.uploadTTL)) }
+        if let draft {
+            items = Self.saved(in: ownerFolder, draft: draft, since: now().addingTimeInterval(-GuestFilesProtocol.uploadTTL))
+                .filter { !finished.contains($0.id) }
+        }
     }
 
     /// A chat's draft, or a new chat's with one bot.

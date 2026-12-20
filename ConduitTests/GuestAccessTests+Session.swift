@@ -849,6 +849,34 @@ extension GuestAccessTests {
         XCTAssertEqual(store.all.map(\.ownerInbox), [access.ownerInbox])
     }
 
+    /// Leave reports failure while the store is unreadable and removes the record once it reads again.
+    @MainActor
+    func testLeaveReportsFailureWhileTheStoreIsUnreadableAndRemovesWhenItHeals() async throws {
+        let backend = InMemoryKeychainBackend()
+        KeychainHelper.useBackendForTesting(backend)
+        addTeardownBlock { KeychainHelper.useBackendForTesting(InMemoryKeychainBackend()) }
+        let access = try Self.access()
+        let store = GuestAccessStore()
+        XCTAssertTrue(store.save(access))
+        let clock = GuestTestClock()
+        let mailbox = GuestFakeOwnerMailbox(owner: try Self.keys("owner"), clock: clock, guest: access.keys)
+        mailbox.advancesOnEmptyPoll = true
+        let session = GuestSession(access: access, store: store, mailbox: mailbox, now: { clock.now })
+        session.start()
+        defer { session.stop() }
+        backend.unreadableAccounts = [KeychainHelper.guestAccessKey]
+        store.reload()
+        XCTAssertTrue(store.unreadable)
+        let left = await session.leave()
+        XCTAssertFalse(left)
+        XCTAssertEqual(store.access(ownerInbox: access.ownerInbox)?.deviceID, access.deviceID)
+        backend.unreadableAccounts = []
+        store.reload()
+        XCTAssertFalse(store.unreadable)
+        XCTAssertTrue(store.all.isEmpty)
+        XCTAssertTrue(GuestAccessStore().all.isEmpty)
+    }
+
     /// Reset stops live sessions synchronously before reopening writes; a late old-session completion or
     /// Leave can't restore the old record or delete a replacement join for the same owner.
     @MainActor

@@ -199,6 +199,8 @@ final class GuestAccessStore: ObservableObject {
     private let read: () -> KeychainHelper.GuestAccessRead
     private let write: (Data) -> Bool
     private let clear: () -> Bool
+    /// Removals asked for while the record couldn't be read: applied once it reads again.
+    private var pendingRemovals: [(ownerInbox: String, deviceID: String)] = []
 
     init(read: @escaping () -> KeychainHelper.GuestAccessRead = KeychainHelper.readGuestAccess,
          write: @escaping (Data) -> Bool = { KeychainHelper.saveGuestAccess($0) },
@@ -219,15 +221,41 @@ final class GuestAccessStore: ObservableObject {
         case .empty:
             all = []
             unreadable = false
+            pendingRemovals.removeAll()
         case .unreadable:
             unreadable = true
         case .data(let data):
             if let decoded = try? JSONDecoder().decode([GuestAccess].self, from: data) {
                 all = decoded
                 unreadable = false
+                applyPendingRemovals()
             } else {
                 unreadable = true
             }
+        }
+    }
+
+    /// Applies removals queued while the record was unreadable, once it can be read and written again.
+    private func applyPendingRemovals() {
+        guard !pendingRemovals.isEmpty else { return }
+        let kept = all.filter { record in
+            !pendingRemovals.contains { $0.ownerInbox == record.ownerInbox && $0.deviceID == record.deviceID }
+        }
+        guard kept.count != all.count else {
+            pendingRemovals.removeAll()
+            return
+        }
+        let saved: Bool
+        if kept.isEmpty {
+            saved = clear()
+        } else if let data = try? JSONEncoder().encode(kept) {
+            saved = write(data)
+        } else {
+            saved = false
+        }
+        if saved {
+            all = kept
+            pendingRemovals.removeAll()
         }
     }
 
@@ -238,6 +266,7 @@ final class GuestAccessStore: ObservableObject {
         guard unreadable, clear() else { return false }
         all = []
         unreadable = false
+        pendingRemovals.removeAll()
         return true
     }
 
@@ -266,11 +295,22 @@ final class GuestAccessStore: ObservableObject {
     }
 
     /// Removes the owner's record only while it is still this sign-in (same device id): a late Leave or
-    /// revoke from an old session can't delete a replacement join saved for the same owner.
+    /// revoke from an old session can't delete a replacement join saved for the same owner. While the
+    /// record can't be read the removal is queued and applied once it reads again (returns false now).
     @discardableResult
     func remove(ownerInbox: String, deviceID: String) -> Bool {
         guard access(ownerInbox: ownerInbox)?.deviceID == deviceID else { return false }
-        return remove(ownerInbox: ownerInbox)
+        if unreadable {
+            if !pendingRemovals.contains(where: { $0.ownerInbox == ownerInbox && $0.deviceID == deviceID }) {
+                pendingRemovals.append((ownerInbox, deviceID))
+            }
+            return false
+        }
+        let removed = remove(ownerInbox: ownerInbox)
+        if removed {
+            pendingRemovals.removeAll { $0.ownerInbox == ownerInbox && $0.deviceID == deviceID }
+        }
+        return removed
     }
 
     @discardableResult

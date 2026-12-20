@@ -199,13 +199,13 @@ final class GuestApp: ObservableObject {
         }
         guard left else { return false }
         // A replacement join for the same owner meanwhile is left alone: tear down only the dead old
-        // session and its files, then let refresh start the replacement's session.
+        // session and its push key, then let refresh start the replacement's session (its files stay).
         if let access, let current = store.access(ownerInbox: ownerInbox), current.deviceID != access.deviceID {
             if let session, sessions[ownerInbox] === session {
                 session.stop()
                 sessions.removeValue(forKey: ownerInbox)
             }
-            forgetFiles(of: access)
+            if let kid = access.pushKid { GuestNotifications.removeKey(kid: kid) }
             refresh()
             return true
         }
