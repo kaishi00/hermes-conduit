@@ -764,6 +764,9 @@ extension ChatOnScreenTests {
         )
         let held = HeldDashboardRequests(baseURL: far.normalizedURL, dashboardID: far.id)
         addTeardownBlock { @MainActor in held.shutdown() }
+        let activeHeld = HeldDashboardRequests(baseURL: active.normalizedURL, dashboardID: active.id)
+        addTeardownBlock { @MainActor in activeHeld.shutdown() }
+        appState.dashboardTicketBridge = activeHeld.bridge
         let bridge = held.bridge
         let connection = HermesConnection(baseUrl: far.normalizedURL, ticket: "t")
         let kept = KeptDashboardRuntime(
@@ -774,46 +777,47 @@ extension ChatOnScreenTests {
         addTeardownBlock { @MainActor in appState.keptDashboardRuntimes[far.id] = nil }
         appState.farChat = FarChatOwner(dashboardID: far.id, profile: "work")
 
-        let recorder = NotificationClearReportRecorder()
-        appState.notificationClearReportSender = { path, body in
-            try await recorder.send(path: path, body: body)
-        }
-        let profilePath = DashboardPath.withProfile(NotificationClear.reportPath, profile: "work")
-
         appState.reportShownChatRead(sessionID: "s-1", sessionIDs: ["s-1"], dashboardID: far.id)
-        for _ in 0..<200 where recorder.reports.isEmpty { try await Task.sleep(for: .milliseconds(5)) }
-        let chat = try XCTUnwrap(recorder.reports.first)
-        XCTAssertEqual(chat.path, profilePath, "the far chat reports under its own profile")
-        XCTAssertEqual(chat.body as NSDictionary,
+        try await held.waitForRequests(1, method: "POST")
+        let chat = try XCTUnwrap(held.requests(method: "POST").first)
+        XCTAssertEqual(chat.path, NotificationClear.reportPath)
+        XCTAssertEqual(chat.query, "profile=work", "the far chat reports under its own profile")
+        XCTAssertEqual(try JSONSerialization.jsonObject(with: XCTUnwrap(chat.body)) as? NSDictionary,
                        NotificationClear.chatReadReportBody(sessionIDs: ["s-1"]) as NSDictionary)
+        try await held.answer([:], status: 200, toMethod: "POST")
+        try await Task.sleep(for: .milliseconds(20))
         XCTAssertEqual(appState.notificationClearReportKey,
                        NotificationClear.chatReportKey(dashboardID: far.id, profile: "work", sessionIDs: ["s-1"]))
         XCTAssertTrue(appState.notificationClearBridge(for: far.id) === bridge, "the kept dashboard's bridge")
-        XCTAssertNil(appState.notificationClearBridge(for: active.id), "the active dashboard has no other bridge")
+        XCTAssertTrue(appState.notificationClearBridge(for: active.id) === activeHeld.bridge)
+        XCTAssertTrue(activeHeld.sent.isEmpty, "the far report doesn't go over the active dashboard's bridge")
 
         appState.notificationClearReportKey = nil
         let room = GroupRoom(roomID: "room-1", name: "Planning", members: [], authorityGatewayID: "gw-far",
                              authorityEpoch: 1, revision: 1, createdAt: 0, updatedAt: 0, disbandedAt: nil, latestSeq: 0)
         appState.setActiveRoomSurfaceForTesting(AppState.GroupRoomSurface(dashboardID: far.id, room: room))
         appState.reportShownRoomRead(roomID: "room-1", dashboardID: far.id)
-        for _ in 0..<200 where recorder.reports.count < 2 { try await Task.sleep(for: .milliseconds(5)) }
-        let roomReport = try XCTUnwrap(recorder.reports.last)
-        XCTAssertEqual(roomReport.path, profilePath, "the far room reports under its dashboard's profile")
-        XCTAssertEqual(roomReport.body as NSDictionary,
+        try await held.waitForRequests(2, method: "POST")
+        let roomReport = try XCTUnwrap(held.requests(method: "POST").last)
+        XCTAssertEqual(roomReport.path, NotificationClear.reportPath)
+        XCTAssertEqual(roomReport.query, "profile=work", "the far room reports under its dashboard's profile")
+        XCTAssertEqual(try JSONSerialization.jsonObject(with: XCTUnwrap(roomReport.body)) as? NSDictionary,
                        NotificationClear.roomReadReportBody(roomID: "room-1") as NSDictionary)
+        try await held.answer([:], status: 200, toMethod: "POST")
+        try await Task.sleep(for: .milliseconds(20))
         XCTAssertEqual(appState.notificationClearReportKey,
                        NotificationClear.roomReportKey(dashboardID: far.id, profile: "work", roomID: "room-1"))
         appState.setActiveRoomSurfaceForTesting(nil)
 
         // Let the kept runtime go: a far report has nowhere to go and isn't sent.
         appState.keptDashboardRuntimes[far.id] = nil
-        appState.notificationClearReportSender = nil
         appState.notificationClearReportKey = nil
         XCTAssertNil(appState.notificationClearBridge(for: far.id))
         appState.reportShownChatRead(sessionID: "s-2", sessionIDs: ["s-2"], dashboardID: far.id)
         try await Task.sleep(for: .milliseconds(20))
         XCTAssertNil(appState.notificationClearReportKey, "a far chat without its kept runtime reports nothing")
-        XCTAssertEqual(recorder.reports.count, 2)
+        XCTAssertEqual(held.requests(method: "POST").count, 2)
+        XCTAssertTrue(activeHeld.sent.isEmpty, "the active dashboard's bridge is never the fallback")
     }
 
     func testASlowedWaitingReadPassesTheReadStartCutoffToReconcile() async throws {
