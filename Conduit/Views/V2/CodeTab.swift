@@ -628,7 +628,6 @@ final class CodeTerminalView: TerminalView {
         guard !getTerminal().isCurrentBufferAlternate else { return }
         setContentOffset(CGPoint(x: 0, y: latestOutputOffset), animated: false)
     }
-    }
 
     var onPaste: ((String, Bool) -> Void)?
 
