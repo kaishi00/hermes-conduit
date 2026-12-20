@@ -116,7 +116,9 @@ extension AppState {
             // after with no words of its own settles them as its row.
             setRunning(false)
         case .toolStart(_, let name, let input, let eventToolID):
+            finalizePendingStreamingCompletion()
             applyToolStart(name: name, input: input, eventToolID: eventToolID, streamSessionId: sessionID)
+            setRunning(true)
         case .toolComplete(_, let name, let output, let eventToolID):
             applyToolComplete(name: name, output: output, eventToolID: eventToolID, streamSessionId: sessionID)
         case .sessionInfo(_, let snapshot):
