@@ -237,7 +237,7 @@ extension GuestAccessTests {
         XCTAssertEqual(model.bots.map(\.id), ["furina", "zhongli"])
         await model.make()
         XCTAssertEqual(stub.calls.first?.body?["guest_id"] as? String, "g_mei")
-        XCTAssertNil(stub.calls.first?.body?["owner"])
+        XCTAssertEqual(stub.calls.first?.body?["owner"] as? String, "Eric")
     }
 
     /// A list read that started before a PATCH doesn't put the old row back over it.

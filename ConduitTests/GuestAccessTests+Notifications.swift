@@ -747,7 +747,10 @@ extension GuestAccessTests {
         let push = GuestFakePush()
         let words = await GuestNotifications.turnOn(session, push: push)
         XCTAssertEqual(words, GuestNotifications.couldNotTurnOn)
-        XCTAssertTrue(push.saved.isEmpty)
+        // The key went in, then came out again when the record couldn't keep it.
+        let kid = try XCTUnwrap(push.saved.first?.kid)
+        XCTAssertEqual(push.removed, [kid])
+        XCTAssertFalse(push.holdsGuestKey(kid: kid))
         XCTAssertEqual(push.droppedGateways, ["gw-1"])
         XCTAssertNil(session.access.pushKid)
     }
