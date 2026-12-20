@@ -152,8 +152,8 @@ final class DashboardCodeHost: CodeHost {
                 method: "DELETE",
                 timeoutMilliseconds: 20_000,
                 readsOnly: false,
-                beforeSend: { [weak owner] in
-                    guard let owner, bridge() === owner, !Task.isCancelled else { throw CodeFailure.changed }
+                beforeSend: { [weak self, weak owner] in
+                    guard let owner, self?.bridge === owner, !Task.isCancelled else { throw CodeFailure.changed }
                 })
         } catch DashboardTicketBridgeError.http(404, _) {
             // Already gone: its shell ended, or the dashboard restarted.
