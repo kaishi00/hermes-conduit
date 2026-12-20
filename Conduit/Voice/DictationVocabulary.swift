@@ -506,6 +506,27 @@ final class DictationVocabularyStore: ObservableObject {
         var desiredCorrections: [DictationCorrection]
         var hermesID: String?
         var supportsEdits: Bool
+        // A request can land even if we lose its answer. Keep the keys it
+        // touched until an authoritative read or acknowledgement, including
+        // an undo that happens to restore the original baseline.
+        var uncertainWords: Set<String>?
+        var uncertainHeard: Set<String>?
+
+        var pending: DictationVocabularyEdits {
+            var delta = DictationVocabulary.changes(
+                from: (baselineWords, baselineCorrections), to: (desiredWords, desiredCorrections))
+            let changed = Set((delta.addWords + delta.removeWords).map { $0.lowercased() })
+            for key in (uncertainWords ?? []).subtracting(changed).sorted() {
+                if let word = desiredWords.first(where: { $0.lowercased() == key }) { delta.addWords.append(word) }
+                else { delta.removeWords.append(key) }
+            }
+            let changedPairs = Set(delta.setCorrections.map(\.id) + delta.removeCorrections.map { $0.lowercased() })
+            for key in (uncertainHeard ?? []).subtracting(changedPairs).sorted() {
+                if let pair = desiredCorrections.first(where: { $0.id == key }) { delta.setCorrections.append(pair) }
+                else { delta.removeCorrections.append(key) }
+            }
+            return delta
+        }
 
         // The device can only show 100 entries. A remote entry hidden to
         // make room for a pending addition was not deleted by this user.
@@ -607,7 +628,7 @@ final class DictationVocabularyStore: ObservableObject {
         let previousOwner = ownerKeyValue()
         let hostKey: String
         if let hermesID = host.hermesID, !hermesID.isEmpty {
-            hostKey = Self.hermesPrefix + hermesID
+            hostKey = Self.hermesPrefix + dashboardID.uuidString + ":" + hermesID
         } else {
             hostKey = Self.dashboardPrefix + dashboardID.uuidString
         }
@@ -619,9 +640,9 @@ final class DictationVocabularyStore: ObservableObject {
             // the list it answers with now, so remote deletes and changes of
             // untouched keys are kept and our changed keys still win.
             record = stored
-            let pending = DictationVocabulary.changes(
-                from: (stored.baselineWords, stored.baselineCorrections),
-                to: (stored.desiredWords, stored.desiredCorrections))
+            let pending = stored.pending
+            record.uncertainWords = nil
+            record.uncertainHeard = nil
             let rebased = DictationVocabulary.applying(pending, to: hostLists)
             record.baselineWords = host.words
             record.baselineCorrections = host.corrections
@@ -670,12 +691,12 @@ final class DictationVocabularyStore: ObservableObject {
             records = loadRecords()
             guard let currentRecord = records[hostKey] else { break }
             let desired = (words: currentRecord.desiredWords, corrections: currentRecord.desiredCorrections)
-            let baseline = (words: currentRecord.baselineWords, corrections: currentRecord.baselineCorrections)
-            let delta = DictationVocabulary.changes(from: baseline, to: desired)
+            let delta = currentRecord.pending
             if !delta.isEmpty {
                 do {
                     if host.supportsEdits, let hermesID = host.hermesID {
                         let editsPath = DashboardPath.withProfile(DictationVocabulary.editsPath, profile: profile)
+                        markSent(delta, for: hostKey)
                         let saved = try await bridge.requestJSON(
                             path: editsPath, method: "POST", body: delta.body(hermesID: hermesID))
                         guard current == generation else { return }
@@ -701,11 +722,10 @@ final class DictationVocabularyStore: ObservableObject {
                         guard current == generation else { return }
                         records = loadRecords()
                         guard let latestRecord = records[hostKey] else { break }
-                        let latestDelta = DictationVocabulary.changes(
-                            from: (latestRecord.baselineWords, latestRecord.baselineCorrections),
-                            to: (latestRecord.desiredWords, latestRecord.desiredCorrections))
+                        let latestDelta = latestRecord.pending
                         let rebased = DictationVocabulary.applying(
                             latestDelta, to: (fresh.words, fresh.corrections))
+                        markSent(latestDelta, for: hostKey)
                         let saved = try await bridge.requestJSON(
                             path: path, method: "PUT",
                             body: DictationVocabulary.body(words: rebased.words, corrections: rebased.corrections))
@@ -780,6 +800,13 @@ final class DictationVocabularyStore: ObservableObject {
         saveRecords(records)
     }
 
+    private func markSent(_ edits: DictationVocabularyEdits, for key: String) {
+        var records = loadRecords()
+        records[key]?.uncertainWords = Set((edits.addWords + edits.removeWords).map { $0.lowercased() })
+        records[key]?.uncertainHeard = Set(edits.setCorrections.map(\.id) + edits.removeCorrections.map { $0.lowercased() })
+        saveRecords(records)
+    }
+
     private func loadRecords() -> [String: HostRecord] {
         guard let data = defaults.data(forKey: Self.recordsKey) else { return [:] }
         guard let records = try? JSONDecoder().decode([String: HostRecord].self, from: data) else {
@@ -845,9 +872,7 @@ final class DictationVocabularyStore: ObservableObject {
         guard let pair = DictationCorrections.canonicalized(pair) else { return }
         let hadPending: Bool
         if let key = ownerKeyValue(), let record = loadRecords()[key] {
-            hadPending = !DictationVocabulary.changes(
-                from: (record.baselineWords, record.baselineCorrections),
-                to: (record.desiredWords, record.desiredCorrections)).isEmpty
+            hadPending = !record.pending.isEmpty
         } else {
             hadPending = false
         }
@@ -879,12 +904,12 @@ final class DictationVocabularyStore: ObservableObject {
         var records = loadRecords()
         guard let record = records[key] else { return }
         let desired = (words: record.desiredWords, corrections: record.desiredCorrections)
-        let delta = DictationVocabulary.changes(
-            from: (record.baselineWords, record.baselineCorrections), to: desired)
+        let delta = record.pending
         guard !delta.isEmpty else { return }
         do {
             if record.supportsEdits, let hermesID = record.hermesID {
                 let path = DashboardPath.withProfile(DictationVocabulary.editsPath, profile: profile)
+                markSent(delta, for: key)
                 let saved = try await bridge.requestJSON(
                     path: path, method: "POST", body: delta.body(hermesID: hermesID))
                 guard current == generation else { return }
@@ -898,6 +923,7 @@ final class DictationVocabularyStore: ObservableObject {
             let readPath = DashboardPath.withProfile(DictationVocabulary.path, profile: profile)
             if let learn, isOnlyLearnedCorrection(delta, pair: learn), record.hermesID == nil {
                 let path = DashboardPath.withProfile(DictationVocabulary.learnPath, profile: profile)
+                markSent(delta, for: key)
                 let saved = try await bridge.requestJSON(
                     path: path, method: "POST",
                     body: ["heard": learn.heard, "written": learn.written])
@@ -924,12 +950,11 @@ final class DictationVocabularyStore: ObservableObject {
             }
             records = loadRecords()
             guard let latest = records[key] else { return }
-            let latestDelta = DictationVocabulary.changes(
-                from: (latest.baselineWords, latest.baselineCorrections),
-                to: (latest.desiredWords, latest.desiredCorrections))
+            let latestDelta = latest.pending
             guard !latestDelta.isEmpty else { return }
             let rebased = DictationVocabulary.applying(
                 latestDelta, to: (fresh.words, fresh.corrections))
+            markSent(latestDelta, for: key)
             let saved = try await bridge.requestJSON(
                 path: readPath, method: "PUT",
                 body: DictationVocabulary.body(words: rebased.words, corrections: rebased.corrections))
@@ -966,6 +991,8 @@ final class DictationVocabularyStore: ObservableObject {
             from: sentDesired,
             to: (record.desiredWords, record.desiredCorrections))
         let merged = DictationVocabulary.applying(newer, to: (answer.words, answer.corrections))
+        record.uncertainWords = nil
+        record.uncertainHeard = nil
         record.baselineWords = answer.words
         record.baselineCorrections = answer.corrections
         record.desiredWords = merged.words

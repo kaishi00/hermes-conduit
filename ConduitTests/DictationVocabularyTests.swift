@@ -655,13 +655,40 @@ extension ComposerFullEditorTests {
     }
 
     @MainActor
+    func testRestoredWordSurvivesLostDeleteReplyAndASecondDashboardClaimingSameID() async throws {
+        let suite = "VocabularyUndo.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let a = FakeVocabularyHermes(words: ["Mine"])
+        let b = FakeVocabularyHermes(words: [])
+        for host in [a, b] { host.hermesID = "same"; host.supportsEdits = true }
+        let store = DictationVocabularyStore(defaults: defaults)
+        let id = UUID()
+        await store.connect(bridge: a, dashboardID: id, profile: "default")
+        a.onRequest = { [weak store] method in
+            guard method == "POST" else { return }
+            store?.save(words: ["Mine"], corrections: [])
+            store?.disconnect()
+        }
+        store.save(words: [], corrections: [])
+        await store.settled()
+        XCTAssertTrue(a.words.isEmpty)
+        a.onRequest = nil
+        await store.connect(bridge: b, dashboardID: UUID(), profile: "default")
+        XCTAssertTrue(b.editBodies.isEmpty)
+        await store.connect(bridge: a, dashboardID: id, profile: "default")
+        XCTAssertEqual(a.words, ["Mine"])
+    }
+
+    @MainActor
     func testFirstOfflineEditWithOwnerButNoUsableRecord() async throws {
         for corrupt in [false, true] {
             let suite = "VocabularyMigration.\(UUID().uuidString)"
             let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
             defer { defaults.removePersistentDomain(forName: suite) }
             let key = DictationVocabularyStore.recordsKey
-            defaults.set("hermes:same", forKey: DictationVocabularyStore.ownerKey)
+            let id = UUID()
+            defaults.set("hermes:\(id.uuidString):same", forKey: DictationVocabularyStore.ownerKey)
             if corrupt { defaults.set(Data([0xff]), forKey: key) }
             DictationCustomWords.save(["Removed", "Untouched"], defaults: defaults)
             let store = DictationVocabularyStore(defaults: defaults)
@@ -669,7 +696,7 @@ extension ComposerFullEditorTests {
             let host = FakeVocabularyHermes(words: ["Removed", "Remote"])
             host.hermesID = "same"
             host.supportsEdits = true
-            await store.connect(bridge: host, dashboardID: UUID(), profile: "default")
+            await store.connect(bridge: host, dashboardID: id, profile: "default")
             XCTAssertEqual(host.words, ["Remote", "Mine"])
             if corrupt { XCTAssertEqual(defaults.data(forKey: key + ".unreadable"), Data([0xff])) }
         }
