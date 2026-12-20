@@ -80,7 +80,12 @@ extension AppState {
         let renamed = roster.filter { bot in
             bot.previousNames.contains { $0.caseInsensitiveCompare(profile) == .orderedSame }
         }
-        if renamed.count == 1 { return renamed[0].displayLabel }
+        // The Bots Home roster and the kept runtime's roster can both hold the
+        // same bot; count distinct bot names, not how many sources listed it.
+        let renamedNames = Set(renamed.map(\.name))
+        if renamedNames.count == 1, let name = renamedNames.first, let bot = roster.first(where: { $0.name == name }) {
+            return bot.displayLabel
+        }
         return String(profile.prefix(1)).uppercased() + String(profile.dropFirst())
     }
 

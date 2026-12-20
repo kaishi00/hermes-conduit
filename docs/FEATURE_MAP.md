@@ -13086,6 +13086,7 @@ All profiles, chat placeholders, call screens, voice settings, widgets, the
 Add a provider sheet) ·
 Siri and Shortcuts' profile picker (`conduit.knownProfileNames.v1`) ·
 spoken "for <name>, …" jobs on the phone and the Watch (`voiceJobProfileTarget`, `watchJobProfileNames`) ·
+the Sessions list's far-profile section headers, row badges, strip chips and content-search places, and the Needs you sheet's rows, for another combined dashboard's bots (`farBotName`/`sessionsBotName`, including a uniquely renamed profile's `previous_names`) ·
 the Bots list and Bot Chats, rooms, the widget and Artifacts (`displayLabel`; the main bot's carries its Conduit name, `conduitName`; a rename replaces the label an open Bot Chat captured) · pushes and calls from Hermes,
 named by the notifier's `bot_name` in the same order, the main bot's by its Conduit name on the phone (`NotificationCopy.named`, from `NotificationSharedSettings.mainProfileNames`) · the Watch's caller
 name (`mainProfileNamesByDashboard`) · the text that describes them (the

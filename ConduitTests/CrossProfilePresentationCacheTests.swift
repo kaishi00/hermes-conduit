@@ -2917,6 +2917,15 @@ extension CrossProfilePresentationCacheTests {
                        "an old profile key in a far session row maps through previous_names")
         XCTAssertEqual(appState.sessionsBotName("PLANNER", on: mac.id), "Riri",
                        "including another case of the previous key")
+        // The same renamed bot in both the Bots Home roster and the kept
+        // runtime's roster counts once, not as two renamed bots.
+        appState.combinedDashboardBots[mac.id] = CombinedDashboardBots(
+            client: ObjectIdentifier(kept.bridge), bots: [renamed], avatars: [:], at: Date()
+        )
+        XCTAssertEqual(appState.sessionsBotName("planner", on: mac.id), "Riri",
+                       "the same bot listed by both rosters is one renamed match")
+        appState.combinedDashboardBots[mac.id] = nil
+        kept.runtime.botRoster = [renamed]
         // An exact profile name beats a case-folded one, and a previous name
         // two bots share names neither.
         let lowerAtlas = BotProfile(name: "atlas", botTitle: "Atlas", displayName: "atlas", profileDescription: "",
