@@ -3,6 +3,16 @@ import OSLog
 
 private let botWorkLogger = Logger(subsystem: "com.milim.relay", category: "BotWork")
 
+/// A Bot Chat hold released while its dashboard was going away: retried when
+/// that dashboard connects again (#5060's leftovers).
+struct PendingVoiceCallLeft: Equatable {
+    let dashboard: UUID
+    let profile: String
+    let chat: String
+    let call: String?
+    let at: Date
+}
+
 /// Each bot's work as Conduit last read it, by bot profile, for the Bot
 /// Chat's Work strip and panel and a workstream's bar. It opens on the
 /// answer kept on the phone and asks the plugin again (#1533).
@@ -295,20 +305,56 @@ extension AppState {
 
     /// A call that kept a job with `chat` ended: the bot's plugin sends what
     /// its Bot Chat's call held (Classic never saves its turns with the
-    /// chat, so this is its only end). Best effort, on the dashboard in use.
+    /// chat, so this is its only end). Best effort, on the dashboard in use;
+    /// a send that can't land while its bridge is torn down (sign-out) waits
+    /// for that dashboard to connect again.
     func voiceCallLeftChat(profile: String?, chat: String, call: String? = nil) {
         guard onCallRuntime({ notifierPlugin.reports(BotWorkstreamsClient.callEndedCapability) }), !chat.isEmpty else { return }
-        let client = callBotWorkClient(profile: profile ?? voiceCallProfile)
-        let dashboard = voiceCallDashboardID
-        Task { @MainActor [weak self] in
-            _ = await AppState.adoptOnce(
-                stillCurrent: { AppState.sameDashboard(madeOn: dashboard, now: self?.liveDashboard(dashboard), appAlive: self != nil) },
-                send: { try await client.callEnded(chat: chat, call: call) },
-                wait: { try? await Task.sleep(for: .seconds(3)) },
-                failed: { attempt, error in
-                    botWorkLogger.notice("Telling the bot's work a call ended failed (try \(attempt, privacy: .public)): \(String(describing: type(of: error)), privacy: .public)")
+        let target = profile ?? voiceCallProfile
+        if let dashboard = voiceCallDashboardID {
+            let pending = PendingVoiceCallLeft(dashboard: dashboard, profile: target, chat: chat, call: call, at: Date())
+            if !pendingVoiceCallLefts.contains(where: {
+                $0.dashboard == pending.dashboard && $0.profile == pending.profile
+                    && $0.chat == pending.chat && $0.call == pending.call
+            }) {
+                pendingVoiceCallLefts.append(pending)
+            }
+        }
+        flushPendingVoiceCallLefts()
+    }
+
+    /// Sends the call-ended releases waiting for the call's dashboard, once
+    /// each: an entry is taken off the queue before its send, and put back
+    /// for the next connect if the send doesn't land. Entries older than
+    /// the plugin's two-hour hold are dropped.
+    func flushPendingVoiceCallLefts() {
+        guard let dashboard = voiceCallDashboardID,
+              onCallRuntime({ notifierPlugin.reports(BotWorkstreamsClient.callEndedCapability) }) else { return }
+        let now = Date()
+        pendingVoiceCallLefts.removeAll { now.timeIntervalSince($0.at) > 2 * 60 * 60 }
+        let waiting = pendingVoiceCallLefts.filter { $0.dashboard == dashboard }
+        guard !waiting.isEmpty else { return }
+        pendingVoiceCallLefts.removeAll { $0.dashboard == dashboard }
+        for item in waiting {
+            let client = callBotWorkClient(profile: item.profile)
+            Task { @MainActor [weak self] in
+                var landed = false
+                _ = await AppState.adoptOnce(
+                    stillCurrent: { AppState.sameDashboard(madeOn: item.dashboard, now: self?.liveDashboard(item.dashboard), appAlive: self != nil) },
+                    send: { try await client.callEnded(chat: item.chat, call: item.call); landed = true },
+                    wait: { try? await Task.sleep(for: .seconds(3)) },
+                    failed: { attempt, error in
+                        botWorkLogger.notice("Telling the bot's work a call ended failed (try \(attempt, privacy: .public)): \(String(describing: type(of: error)), privacy: .public)")
+                    }
+                )
+                guard let self, !landed else { return }
+                if !self.pendingVoiceCallLefts.contains(where: {
+                    $0.dashboard == item.dashboard && $0.profile == item.profile
+                        && $0.chat == item.chat && $0.call == item.call
+                }) {
+                    self.pendingVoiceCallLefts.append(item)
                 }
-            )
+            }
         }
     }
 
