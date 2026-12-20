@@ -234,6 +234,13 @@ The call keeps that source when you switch profiles in the UI. If the Dashboard
 signs in again during the same call, new reads use the renewed connection and
 old replies are dropped.
 
+Turning this on during an iPhone or iPad call starts discovery for the call's
+speaker. Only new words are eligible for recall. If speech started before
+opt-in and its first transcript arrives later, Conduit skips the ambiguous
+turn. Startup facts wait for the next call. Turning it off discards pending
+reads and removes memory from unsent briefing text, not the call rules or
+language. It cannot retract facts already sent.
+
 Reads are optional context and never hold the voice conversation. Conduit
 keeps the user's fragments together when the assistant speaks mid-turn. With GA
 events, a question can continue across assistant speech until the user's own
@@ -272,8 +279,20 @@ Queued context is not confirmation that the model used it. GPT-Live cannot be
 reliably paused before every answer, so a late lookup may help a later part of
 the conversation rather than its first words.
 
-Watch GPT-Live and desktop automatic recall are not connected in this phone
-change. Gemini, Qwen and Grok retain their existing model-triggered recall.
+On desktop, choose **Settings → Voice → GPT-Live → Use Hermes memory** for
+this dashboard and profile. **Off** shares no memory. **At start only** keeps
+the previous startup behavior. **Automatic** also uses new speech to search
+Hermes memory during a call and sends matching facts to OpenAI. An existing
+startup preference never opts you into those searches.
+
+Switching away from Automatic stops searches and discards pending results;
+it cannot retract context already sent. When you enable it mid-call, only
+new transcript fragments count, not earlier words repeated in a corrected
+final. If Conduit cannot separate them, it skips the lookup. A reconnect
+starts a fresh reference. Changes for another profile do not affect this call.
+
+Watch GPT-Live does not schedule automatic transcript searches. Gemini,
+Qwen and Grok retain their existing model-triggered recall.
 Apple device audio, ASR accuracy and actual model memory use require separate
 validation; portable coordinator tests do not establish those outcomes.
 
