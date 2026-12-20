@@ -57,9 +57,9 @@ struct GuestFilesView: View {
 
 extension GuestFilesView {
     /// The picture tiles, four to a grid: each picture by its offer, then a placeholder for each
-    /// one the owner couldn't offer (`missing:<n>`, at most 16).
+    /// one the owner couldn't offer (`missing:<n>`, at most 64, as the page reads them).
     static func pictureGroups(_ pictures: [GuestFile], missing: Int) -> [[String]] {
-        let tiles = pictures.map(\.offer) + (0..<min(max(missing, 0), 16)).map { "missing:\($0)" }
+        let tiles = pictures.map(\.offer) + (0..<min(max(missing, 0), 64)).map { "missing:\($0)" }
         return stride(from: 0, to: tiles.count, by: 4).map { Array(tiles[$0..<min($0 + 4, tiles.count)]) }
     }
 }
