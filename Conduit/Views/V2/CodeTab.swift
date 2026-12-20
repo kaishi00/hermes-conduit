@@ -242,6 +242,28 @@ private struct CodeResumePicker: View {
     }
 }
 
+/// Snapshot what a mounted page can watch, including bridge replacements
+/// that leave connectivity unchanged. A drop or return needs only one edge.
+struct CodePageWatch: Equatable {
+    var watching: Bool
+    let connection: ObjectIdentifier?
+
+    @MainActor
+    init(host: CodeHost, eligible: Bool) {
+        watching = eligible && host.current
+        connection = host.connectionIdentity
+    }
+
+    func transition(from old: Self, update: (Bool) -> Void) {
+        if watching != old.watching {
+            update(watching)
+        } else if watching, let previous = old.connection, let current = connection, previous != current {
+            update(false)
+            update(true)
+        }
+    }
+}
+
 struct CodeTerminalPage: View {
     @StateObject private var session: CodeSession
     @StateObject private var display = CodeDisplay()
@@ -258,8 +280,7 @@ struct CodeTerminalPage: View {
     let active: Bool
     let connected: Bool
     let supported: Bool
-    private let hostReady: Bool
-    private let hostConnection: ObjectIdentifier?
+    private let hostWatch: CodePageWatch
     /// The plugin hasn't said yet whether it serves terminals.
     let pending: Bool
     private let mayCreate: Bool
@@ -273,8 +294,7 @@ struct CodeTerminalPage: View {
          onSelected: @escaping (String?) -> Void = { _ in }) {
         _session = StateObject(wrappedValue: CodeSession(host: host, resuming: shell))
         self.active = active
-        hostReady = host.current
-        hostConnection = host.connectionIdentity
+        hostWatch = CodePageWatch(host: host, eligible: active && connected && supported)
         self.connected = connected
         self.supported = supported
         self.pending = pending
@@ -283,8 +303,12 @@ struct CodeTerminalPage: View {
         self.onSelected = onSelected
     }
 
-    private var mayWatch: Bool { active && connected && supported && hostReady }
-    private var watching: Bool { mayWatch && scene == .active }
+    private var watch: CodePageWatch {
+        var snapshot = hostWatch
+        if scene != .active { snapshot.watching = false }
+        return snapshot
+    }
+    private var watching: Bool { watch.watching }
     private var typing: Bool { watching && session.acceptsInput }
 
     var body: some View {
@@ -330,11 +354,8 @@ struct CodeTerminalPage: View {
         }
         .onChange(of: session.updating) { _, value in onBusy(value) }
         .onChange(of: session.selected?.id) { _, id in onSelected(id) }
-        .onChange(of: watching) { _, value in updateWatching(value) }
-        .onChange(of: hostConnection) { previous, current in
-            guard watching, previous != nil, current != nil else { return }
-            updateWatching(false)
-            updateWatching(true)
+        .onChange(of: watch) { previous, current in
+            current.transition(from: previous, update: updateWatching)
         }
         .onChange(of: typing) { _, value in
             if value && restoreKeyboard { display.focus() }
@@ -441,8 +462,9 @@ struct CodeTerminalPage: View {
                         Image(systemName: "keyboard").frame(width: 44, height: 44)
                     }
                     .accessibilityLabel(Text(AppLocalization.string("Keyboard")))
-                } else if session.phase == .connecting || (active && connected && supported && !hostReady) {
+                } else if session.phase == .connecting || (active && connected && supported && !hostWatch.watching) {
                     ProgressView()
+                        .accessibilityLabel(AppLocalization.string("Connecting…"))
                 }
                 Button { display.page(up: true) } label: {
                     Image(systemName: "chevron.up").frame(width: 44, height: 44)
