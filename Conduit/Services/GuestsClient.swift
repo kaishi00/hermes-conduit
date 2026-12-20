@@ -115,7 +115,9 @@ struct GuestsClient {
         guard let url = response["url"] as? String, GuestInvite.prefixes.contains(where: url.hasPrefix),
               let invite = response["invite"] as? [String: Any], let id = invite["id"] as? String,
               let expires = invite["expires_at"] as? NSNumber else { throw HermesError.invalidResponse }
-        return GuestInviteMade(url: url, id: id, name: invite["name"] as? String ?? name,
+        // The tappable https link where the plugin sends one (`link`), else the conduit:// one.
+        let link = (response["link"] as? String).flatMap { $0.hasPrefix(GuestInvite.webPrefix) ? $0 : nil } ?? url
+        return GuestInviteMade(url: link, id: id, name: invite["name"] as? String ?? name,
                                expiresAt: Date(timeIntervalSince1970: expires.doubleValue))
     }
 
