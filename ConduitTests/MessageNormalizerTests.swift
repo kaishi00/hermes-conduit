@@ -2299,6 +2299,20 @@ final class MessageNormalizerTests: XCTestCase {
         XCTAssertFalse(UserMessageMoreMenu(message: clipRow).canEdit)
     }
 
+    func testMultipartVideoFramesAndMixedClipEdgesKeepOnlyTheWords() throws {
+        func prompt(_ parts: [String]) throws -> ChatMessage {
+            try XCTUnwrap(MessageNormalizer.normalizeMessages([.object([
+                "role": .string("user"), "content": .array(parts.map { .object(["type": .string("text"), "text": .string($0)]) })
+            ])]).first)
+        }
+        let marker = "[audio omitted: not kept in saved history]"
+        let video = try prompt(["Watch", "[Video attached at: /c/w.mov | 4s]", "[Video frames from /c/w.mov | 2 frames]",
+                                "[screenshot]", "[screenshot]", marker])
+        XCTAssertEqual(video.content, "Watch")
+        XCTAssertEqual(video.attachments?.map(\.uri), ["/c/w.mov"])
+        XCTAssertEqual(try prompt(["Hel", "lo\n\(marker)\nwor", "ld"]).content, "Hello\nworld")
+    }
+
     func testClipOnlyTurnDropsHermesCaptionAndTextModeNote() {
         let lifted = MessageNormalizer.liftClipHints(
             "What's in this attachment?\n[The user attached an audio file at: /tmp/memo.m4a]",

@@ -8592,15 +8592,25 @@ enum MessageNormalizer {
         guard case .array(let parts) = value, parts.count > 1 else { return extractContent(value) }
         var result = ""
         var afterClip = false
+        var frames = false
         for part in parts {
             let fragment = extractContent(part)
             guard !fragment.isEmpty else { continue }
-            let clip = holdsClipLines(fragment)
-            if (clip || afterClip), !result.isEmpty, !result.hasSuffix("\n"), !fragment.hasPrefix("\n") {
-                result += "\n"
+            // One part may start or end mid-word, or contain one of several
+            // consecutive screenshot markers belonging to a video.
+            for (index, line) in fragment.components(separatedBy: "\n").enumerated() {
+                let trimmed = line.trimmingCharacters(in: .whitespacesAndNewlines)
+                let picture = frames && (isStoredPictureLine(trimmed) || trimmed == inlineImageMarker)
+                let clip = picture || holdsClipLines(line)
+                if index > 0 || ((clip || afterClip) && !result.isEmpty && !result.hasSuffix("\n") && !line.isEmpty) {
+                    result += "\n"
+                }
+                result += line
+                if !trimmed.isEmpty {
+                    frames = picture || (trimmed.hasPrefix("[Video frames from ") && trimmed.hasSuffix("]"))
+                }
+                afterClip = clip
             }
-            result += fragment
-            afterClip = clip
         }
         return result
     }
