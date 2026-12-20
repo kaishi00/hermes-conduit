@@ -1955,8 +1955,10 @@ struct BotRosterView: View {
             rooms: farBotRooms(bot, on: section.dashboardID),
             canStartGroup: appState.canStartGroupWithCombinedBot(bot, in: section.dashboardID),
             // The room being started is on the dashboard on screen, by a Link this one has: not its dashboard's
-            // group rule (its actions.startRoom already needs the Link, `bringsFar`).
-            canStartRoom: canStartGroups && !bot.isHiddenByMeta,
+            // group rule.
+            canStartRoom: AppState.canStartFarRoom(onScreenCanStartGroups: canStartGroups,
+                                                   botHidden: bot.isHiddenByMeta,
+                                                   linkBrings: bringsFar(item.id) != nil),
             actions: farActions(item, section: section),
             categoryMenu: categoryMenu(item)
         )

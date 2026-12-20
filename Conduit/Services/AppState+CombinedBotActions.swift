@@ -26,23 +26,32 @@ extension AppState {
         return report.capabilities.contains(GuestsClient.capability)
     }
 
-    /// Whether another combined dashboard's plugin report is still unanswered for the kept connection it has
-    /// now (its read failed or hasn't landed). A Hermes that answered it doesn't serve guests stays answered,
-    /// as one too old to list capabilities does, so only an unknown one is asked again.
-    func awaitsFarPluginReport(_ dashboardID: UUID) -> Bool {
-        guard dashboardID != dashboardIDOnScreen, let kept = keptDashboardRuntimes[dashboardID] else { return false }
-        return kept.runtime.notifierPlugin.state == .unknown
-    }
+    // MARK: - Its plugin's report (Share with a guest)
 
-    /// Asks each other combined dashboard's plugin report that hasn't answered yet, for a far bot's menu
-    /// (Share with a guest where its own host keeps guests): true while one is still unknown, so Bots Home
-    /// asks again a little later, as the desktop's menu does.
-    @discardableResult
-    func ensureFarPluginReports() -> Bool {
+    /// Asks each other combined dashboard's plugin report that hasn't answered yet, for a far bot's menu (Share
+    /// with a guest where its own host keeps guests): returns true while one can still answer — a read that
+    /// failed (its socket dropped, a timeout) is asked again a little later while Bots Home shows, as the
+    /// desktop's menu does. A host that answered isn't asked again: a plugin that reported sets its
+    /// capabilities, and one that isn't there (or an older Hermes with no capabilities route, 404 or 405) has
+    /// said what it serves — nothing, so no guests.
+    func ensureFarPluginReports() async -> Bool {
         var waiting = false
         for id in otherCombinedDashboardsBots.map(\.dashboardID) {
-            ensureKeptPluginReport(for: id)
-            if awaitsFarPluginReport(id) { waiting = true }
+            guard let kept = keptDashboardRuntimes[id], kept.runtime.notifierPlugin.state == .unknown else { continue }
+            do {
+                let response = try await readKeptDashboardJSON(kept.bridge, path: NotifierPluginStatus.path)
+                guard keptDashboardRuntimes[id]?.bridge === kept.bridge else { continue }
+                keepPluginReport(response, of: kept, for: id)
+            } catch {
+                guard keptDashboardRuntimes[id]?.bridge === kept.bridge else { continue }
+                let state = NotifierPluginStatus.state(from: error)
+                if state == .unknown {
+                    waiting = true
+                } else if kept.runtime.notifierPlugin.state != state {
+                    kept.runtime.notifierPlugin.state = state
+                    objectWillChange.send()
+                }
+            }
         }
         return waiting
     }
@@ -85,6 +94,13 @@ extension AppState {
         guard isFar, !botHidden, groupsAvailable,
               canManageFarBot(isKeptCopy: isKeptCopy, hostConnected: hostConnected) else { return false }
         return GroupCreateLimits.offersNewGroup(visibleBots: visibleBots, invitesPeople: false)
+    }
+
+    /// Whether another combined dashboard's bot's menu offers Start a Room with… now: the room is being started
+    /// on the dashboard on screen (`canStartGroups`), the bot isn't hidden, and a Link to its Hermes can bring it
+    /// (`bringsFar`). Its own dashboard's groups and bots don't decide this — nothing is asked of its Hermes.
+    static func canStartFarRoom(onScreenCanStartGroups: Bool, botHidden: Bool, linkBrings: Bool) -> Bool {
+        onScreenCanStartGroups && !botHidden && linkBrings
     }
 
     /// A guests client on another combined dashboard, through its kept connection (nil when it isn't kept

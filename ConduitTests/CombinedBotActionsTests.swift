@@ -72,14 +72,14 @@ final class CombinedBotActionsTests: XCTestCase {
 
     /// Share with a guest and the guests client follow the bot's own host through its kept connection: neither
     /// exists for a dashboard that isn't kept connected.
-    func testFarBotGuestsFollowItsOwnDashboardsKeptConnection() throws {
+    func testFarBotGuestsFollowItsOwnDashboardsKeptConnection() async throws {
         let appState = try makeAppState()
         let far = UUID()
         XCTAssertFalse(appState.servesGuests(onFarDashboard: far))
         XCTAssertNil(appState.guestsClient(onFarDashboard: far))
         // Nothing awaits a plugin report for a dashboard this phone keeps no connection to.
-        XCTAssertFalse(appState.awaitsFarPluginReport(far))
-        XCTAssertFalse(appState.ensureFarPluginReports())
+        let waiting = await appState.ensureFarPluginReports()
+        XCTAssertFalse(waiting)
     }
 
     /// A far bot's manage items (Pin, Hide, Categories, Edit Bot, Duplicate, Delete) follow its own dashboard's
@@ -122,5 +122,14 @@ final class CombinedBotActionsTests: XCTestCase {
         XCTAssertFalse(AppState.canStartFarGroup(isKeptCopy: false, hostConnected: true, isFar: false,
                                                  groupsAvailable: true, botHidden: false, visibleBots: 2))
         XCTAssertFalse(appState.canStartGroupWithCombinedBot(bot("furina"), in: UUID()))
+    }
+
+    /// Start a Room with… in a far bot's menu follows the room being started on the dashboard on screen and the
+    /// Link that brings the bot, not the bot's own dashboard's groups or bots.
+    func testFarBotStartRoomFollowsTheOnScreenRoomAndItsLink() throws {
+        XCTAssertTrue(AppState.canStartFarRoom(onScreenCanStartGroups: true, botHidden: false, linkBrings: true))
+        XCTAssertFalse(AppState.canStartFarRoom(onScreenCanStartGroups: false, botHidden: false, linkBrings: true))
+        XCTAssertFalse(AppState.canStartFarRoom(onScreenCanStartGroups: true, botHidden: true, linkBrings: true))
+        XCTAssertFalse(AppState.canStartFarRoom(onScreenCanStartGroups: true, botHidden: false, linkBrings: false))
     }
 }
