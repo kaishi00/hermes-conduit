@@ -7167,11 +7167,9 @@ enum MessageNormalizer {
             let projectedContent = isToolResult ? nil : projectedDisplayContent(in: obj)
             let extractedContent = isToolResult
                 ? extractToolOutput(obj)
-                : projectedContent ?? extractContent(
-                    role == .user
-                        ? droppingTurnContextPart(obj["content"] ?? obj["text"] ?? .null)
-                        : obj["content"] ?? obj["text"] ?? .null
-                )
+                : projectedContent ?? (role == .user
+                    ? extractUserContent(droppingTurnContextPart(obj["content"] ?? obj["text"] ?? .null))
+                    : extractContent(obj["content"] ?? obj["text"] ?? .null))
             // Compaction bookkeeping is removed before role/system/runtime
             // normalization so no summary text — standalone or merged onto a
             // real prompt — can reach a ChatMessage and the renderer.
@@ -8028,7 +8026,9 @@ enum MessageNormalizer {
             removingContextFooter(images.content),
             messageId: messageId
         )
-        guard files.content != images.content || !clips.attachments.isEmpty else { return images }
+        // A pathless clip line still retires the stored prompt's text: keep
+        // it as the raw words `holdsClipLines` asks about (#4765).
+        guard files.content != images.content || !clips.attachments.isEmpty || clips.content != typed else { return images }
         let attachments = files.attachments + clips.attachments + (images.attachments ?? [])
         // Without Hermes' picture stand-ins, which a branch must not replay.
         return (files.content, images.rawContent ?? typed, attachments.isEmpty ? nil : attachments)
@@ -8601,6 +8601,35 @@ enum MessageNormalizer {
         else if labels.count > 1 { summary = AppLocalization.string("Memory and skills updated", table: .connection) }
         else { summary = AppLocalization.string("Self-improvement updates saved", table: .connection) }
         return ReviewActivity(summary: summary, details: details, fullSessionId: nil)
+    }
+
+    /// Keep ordinary fragments joined as before. For a clip turn preserve the
+    /// line boundaries used by the rewind snapshot so Edit sees the same hints.
+    private static func extractUserContent(_ value: AnyCodable) -> String {
+        guard case .array(let parts) = value, parts.count > 1 else { return extractContent(value) }
+        var result = ""
+        var afterClip = false
+        var frames = false
+        for part in parts {
+            let fragment = extractContent(part)
+            guard !fragment.isEmpty else { continue }
+            // One part may start or end mid-word, or contain one of several
+            // consecutive screenshot markers belonging to a video.
+            for (index, line) in fragment.components(separatedBy: "\n").enumerated() {
+                let trimmed = line.trimmingCharacters(in: .whitespacesAndNewlines)
+                let picture = frames && (isStoredPictureLine(trimmed) || trimmed == inlineImageMarker)
+                let clip = picture || holdsClipLines(line)
+                if index > 0 || ((clip || afterClip) && !result.isEmpty && !result.hasSuffix("\n") && !line.isEmpty) {
+                    result += "\n"
+                }
+                result += line
+                if !trimmed.isEmpty {
+                    frames = picture || (trimmed.hasPrefix("[Video frames from ") && trimmed.hasSuffix("]"))
+                }
+                afterClip = clip
+            }
+        }
+        return result
     }
 
     private static func extractContent(_ value: AnyCodable) -> String {

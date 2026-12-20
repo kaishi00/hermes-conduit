@@ -6869,7 +6869,29 @@ final class OfflineChatCacheTests: XCTestCase {
         XCTAssertEqual(copy.state.messages.filter { $0.rowId == 12 }.count, 1)
         // And the reply of that turn still reaches the copy beside its user row.
         state.handleStreamEvent(.messageStart(sessionId: "f1"))
-        XCTAssertEqual(copy.state.messages.map(\.role), [.user])
+        XCTAssertTrue(copy.isRunning)
+        state.handleStreamEvent(.messageDelta(sessionId: "f1", text: "Got"))
+        state.handleStreamEvent(.messageComplete(sessionId: "f1", messageId: "r1", content: "Got it.", reasoning: nil))
+        XCTAssertEqual(copy.state.messages.map(\.role), [.user, .assistant])
+        XCTAssertEqual(copy.state.messages.map(\.content), ["From my laptop", "Got it."])
+    }
+
+    func testOnScreenKeptCopyStartsOneStoredPromptReadAndEndsItWithTheTurn() throws {
+        let (state, _, dashboard) = makeAppState()
+        state.setActiveSessionState(id: "film")
+        let copy = BackgroundChat(sessionIDs: ["film"], durableSessionID: "film", title: "Film",
+                                  dashboardID: dashboard, profile: state.activeProfile, isBotChat: false, state: ChatState())
+        state.besideChatIDs = copy.sessionIDs
+        state.backgroundChats = [copy]
+        let key = ObjectIdentifier(copy.state)
+        // No user.message. The screen still consumes the event after the kept copy sees it.
+        XCTAssertFalse(state.applyBackgroundChatEvent(.messageStart(sessionId: "film")))
+        let read = try XCTUnwrap(state.keptTurnElsewhereReads[key])
+        XCTAssertTrue(copy.state.keptTurnElsewhereMessageMissing)
+        XCTAssertFalse(state.applyBackgroundChatEvent(.messageStart(sessionId: "film")))
+        XCTAssertEqual(state.keptTurnElsewhereReads[key], read)
+        XCTAssertFalse(state.applyBackgroundChatEvent(.messageInterrupted(sessionId: "film")))
+        XCTAssertNil(state.keptTurnElsewhereReads[key])
     }
 
     /// The Room's open says why it can't show a chat, and shows a copy

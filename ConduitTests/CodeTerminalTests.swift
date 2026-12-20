@@ -48,6 +48,7 @@ private final class ScratchSocket: CodeSocket {
 private final class ScratchHost: CodeHost {
     let workspace = folder
     var current = true
+    var connectionIdentity: ObjectIdentifier?
     var creations = 0
     var holdCreate = false
     var createReply: CheckedContinuation<CodeShell, Never>?
@@ -817,6 +818,48 @@ final class CodeTerminalTests: XCTestCase {
         XCTAssertTrue(CodeSearch(terminal: view.getTerminal()).text.contains("resumed output"))
         XCTAssertTrue(display.view === view)
         session.activate(false)
+    }
+
+    @MainActor
+    func testPageWaitsForReadinessAndReattachesOnLiveBridgeReplacement() async throws {
+        let host = ScratchHost()
+        host.current = false
+        let session = CodeSession(host: host, resuming: row)
+        let display = CodeDisplay()
+        display.bind(session)
+        defer { session.activate(false) }
+        let bridges = [NSObject(), NSObject()]
+        var watch = CodePageWatch(host: host, eligible: true)
+        XCTAssertFalse(watch.watching)
+        var edges: [Bool] = []
+        func refresh() {
+            let next = CodePageWatch(host: host, eligible: true)
+            next.transition(from: watch) { visible in
+                edges.append(visible)
+                session.activate(visible)
+            }
+            watch = next
+        }
+        host.current = true
+        host.connectionIdentity = ObjectIdentifier(bridges[0])
+        refresh()
+        await settle { session.phase == .live }
+        let first = try XCTUnwrap(host.sockets.first)
+        let bytes = Array("\r\nbridge output".utf8)
+        let end = 2 + bytes.count
+        first.deliver(frame("output", end, bytes, start: 2))
+        await settle { CodeSearch(terminal: display.view.getTerminal()).text.contains("bridge output") }
+        refresh()
+        XCTAssertEqual(edges, [true])
+        host.connectionIdentity = ObjectIdentifier(bridges[1])
+        refresh()
+        XCTAssertTrue(first.cancelled)
+        await settle { host.offsets.count == 2 && session.phase == .live }
+        XCTAssertEqual(edges, [true, false, true])
+        XCTAssertEqual(host.offsets, [0, end])
+        XCTAssertEqual(session.selected?.id, row.id)
+        XCTAssertEqual(host.creations, 0)
+        XCTAssertTrue(host.ended.isEmpty)
     }
 
     @MainActor
