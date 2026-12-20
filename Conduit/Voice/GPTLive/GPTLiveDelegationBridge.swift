@@ -158,6 +158,7 @@ final class GPTLiveDelegationBridge {
     }
 
     var openDelegationCount: Int { openDelegations.count }
+    var hasDraft: Bool { draft != nil }
 
     // MARK: Delegations
 
@@ -167,7 +168,8 @@ final class GPTLiveDelegationBridge {
     /// Hermes is still doing hands it those (#451).
     /// `answersQuestion` false: work inside a marker ("Call me: check the
     /// server") that never answers the call's question.
-    func handleDelegation(id: String, request: String, userWords: String = "", answersQuestion: Bool = true) async -> [Outgoing] {
+    func handleDelegation(id: String, request: String, userWords: String = "", answersQuestion: Bool = true,
+                          onChatMatches: ((Int) -> Void)? = nil) async -> [Outgoing] {
         // "Approve:", "Deny:" or "Answer: …" (#449 step 4): the user's answer
         // to what a call from Hermes waits on. Never reaches Hermes as work.
         // Only in such a call: anywhere else the words are a request.
@@ -257,20 +259,15 @@ final class GPTLiveDelegationBridge {
         var startsNewJob = false
         // "Job 2: make it Alex" puts the user's words into background job 2
         // while it runs (#451). A number with no job is just new work.
-        if let marker = Self.addToJobMarker(in: instructions) {
+        let addition = Self.addToJobMarker(in: instructions)
+        if let marker = addition ?? Self.jobMarker(in: instructions) {
             if let job = supervisor.backgroundJob(numbered: marker.number) {
+                let adds = addition != nil || WatchBridgeDelegation.directedChange(spoken, number: marker.number, addition: true)
+                guard WatchBridgeDelegation.directedChange(spoken, number: marker.number, addition: adds) else {
+                    return [.delegationReply(delegationID: id, text: WatchBridgeDelegation.changeNotSent, channel: .commentary)]
+                }
                 spokenWords?.settleWords(.delegation(id))
-                let outcome = await supervisor.followUp(jobID: job.id, words: Self.followUpWords(userWords: spoken, delegated: marker.rest), kind: "add")
-                guard callGeneration == call, !isEnding else { return [] }
-                noteTaker(outcome, jobID: job.id, delegationID: id)
-                return [Self.followUpReply(delegationID: id, outcome)]
-            }
-            instructions = marker.rest
-            startsNewJob = true
-        } else if let marker = Self.jobMarker(in: instructions) {
-            if let job = supervisor.backgroundJob(numbered: marker.number) {
-                spokenWords?.settleWords(.delegation(id))
-                let outcome = await supervisor.followUp(jobID: job.id, words: Self.followUpWords(userWords: spoken, delegated: marker.rest), kind: nil)
+                let outcome = await supervisor.followUp(jobID: job.id, words: spoken, kind: adds ? "add" : nil)
                 guard callGeneration == call, !isEnding else { return [] }
                 noteTaker(outcome, jobID: job.id, delegationID: id)
                 return [Self.followUpReply(delegationID: id, outcome)]
@@ -345,6 +342,7 @@ final class GPTLiveDelegationBridge {
             // GPT-Live can leave a delegation's text empty: the user's own words then.
             let outcome = await supervisor.findChats(query: query.isEmpty ? spoken : query, retryingWords: true)
             guard callGeneration == call, !isEnding else { return [] }
+            if case .found(let matches) = outcome { onChatMatches?(matches.count) }
             return [.delegationReply(delegationID: id, text: Self.chatSearchReply(outcome), channel: .commentary)]
         }
         if let reference = Self.openChatMarker(in: markedWords) {
@@ -466,7 +464,8 @@ final class GPTLiveDelegationBridge {
             // Attached to a chat: the call's request still running there
             // takes this as a follow-up. "New job:" is new work, the chat's
             // next turn, in a call that took its first job's chat (#1250).
-            if !startsNewJob, let target = supervisor.threadFollowUpTarget() {
+            if !startsNewJob, WatchBridgeDelegation.directedChange(spoken),
+               let target = supervisor.threadFollowUpTarget() {
                 let outcome = await supervisor.followUp(jobID: target, words: Self.followUpWords(userWords: spoken, delegated: ownWords), kind: nil)
                 guard callGeneration == call, !isEnding else { return [] }
                 noteTaker(outcome, jobID: target, delegationID: id)
@@ -478,7 +477,7 @@ final class GPTLiveDelegationBridge {
             }
         } else if supervisor.liveThread == nil, !startsNewJob,
                   !VoiceThreadRouting.wantsNewWork(ownWords), !VoiceThreadRouting.wantsNewWork(spoken),
-                  let job = onlyRunningJob {
+                  WatchBridgeDelegation.directedChange(spoken), let job = onlyRunningJob {
             // One background job running and no "Job N:" (#451): GPT-Live
             // often drops the marker, so a correction ("cancel that") goes
             // into that job rather than becoming a second one. It is a
@@ -1561,9 +1560,10 @@ final class GPTLiveDelegationBridge {
         supervisor.returnUndeliveredNotice(jobID: jobID)
     }
 
-    /// A delegation answer reached GPT-Live.
-    func replyDelivered(delegationID: String) {
-        if let jobID = deliveredReplies.removeValue(forKey: delegationID) {
+    /// Quiet progress may arrive after its result was queued. It cannot
+    /// acknowledge that result, even when they share a delegation ID.
+    func replyDelivered(delegationID: String, settlesJob: Bool = true) {
+        if settlesJob, let jobID = deliveredReplies.removeValue(forKey: delegationID) {
             supervisor.noticeSent(jobID: jobID)
         }
         if delegationID == readBackDelegationID { readBackDelegationID = nil }
@@ -1572,9 +1572,12 @@ final class GPTLiveDelegationBridge {
     /// Settled delegations whose answer is on its way, by delegation.
     private var deliveredReplies: [String: UUID] = [:]
 
-    /// Whether this delegation's answer is a job's result.
-    func carriesJobResult(delegationID: String) -> Bool {
-        deliveredReplies[delegationID] != nil
+    /// Transfer the existing in-flight claim to the call. Once appended, its
+    /// receipt must survive a reconnect without reusing an old delegation ID.
+    func holdSentResult(delegationID: String) -> UUID? {
+        guard let jobID = deliveredReplies.removeValue(forKey: delegationID) else { return nil }
+        queuedNotices[jobID, default: 0] += 1
+        return jobID
     }
 
     /// How a "call me" went, for the model as quiet context (#449).

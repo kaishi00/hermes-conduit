@@ -14,7 +14,153 @@
 
 import Foundation
 
+/// One spendable generation per user turn. Frameless speech may span
+/// several rows. GA closes on delegation before trailing deltas arrive:
+/// match desktop's two-second tail window until the model speaks.
+struct LiveDelegationAdmission {
+    private var seen: Set<String> = []
+    private var open = false
+    static let noNewInput = "No new user input. Do not repeat a previous request or claim a new send."
+    static let waitingForInput = "No new request sent yet. Wait for the final words. If no send is confirmed, ask the user to repeat; do not retry yourself."
+    static let tailWindow: TimeInterval = 2
+    private var tailUntil: TimeInterval?
+    private var gaTail = false
+    private(set) var generation = 0
+    private var spent: Int?
+    private(set) var speechAt: TimeInterval?
+    private var early: (id: String, expected: String?, bound: Bool, until: TimeInterval)?
+    private var chat: (count: Int, until: TimeInterval)?
+
+    mutating func speechStarted(at time: TimeInterval) {
+        // Only an unbound exact echo may cross into its first spoken turn.
+        if early?.bound == true { early = nil } else { early?.bound = true }
+        chat = nil
+        if gaTail { open = false }
+        gaTail = false
+        tailUntil = nil
+        speechAt = time
+    }
+
+    /// A clock alone cannot tie a textless call to a future speaker. Require
+    /// an already-started input turn, or an exact echo of the next final.
+    /// Retry as plain user words, never replay a model's command/permission.
+    mutating func waitForWords(id: String, text: String, at time: TimeInterval) -> Bool {
+        let plain = WatchBridgeDelegation.removingQuickMarker(text)
+        let checked = plain.replacingOccurrences(of: #"\d:\d"#, with: "", options: .regularExpression)
+        guard !open, early.map({ $0.until < time }) ?? true else { return false }
+        let echo = Self.echo(plain)
+        // Punctuation alone is not a command. Require an exact echo for colon text.
+        let bound = speechAt.map { (0...5).contains(time - $0) } == true
+        let started = bound && !checked.contains(":") && !checked.contains("：")
+        guard started || !echo.isEmpty else { return false }
+        early = (id, started ? nil : echo, bound, time + 5)
+        return true
+    }
+
+    private static func echo(_ text: String) -> String {
+        text.lowercased().split(whereSeparator: \.isWhitespace).joined(separator: " ")
+            .trimmingCharacters(in: CharacterSet(charactersIn: ".,!?"))
+    }
+
+    mutating func retryID(for words: String, at time: TimeInterval) -> String? {
+        defer { early = nil; speechAt = nil }
+        guard let early, time <= early.until, generation != spent, !Self.echo(words).isEmpty,
+              early.expected == nil || early.expected == Self.echo(words) else { return nil }
+        return early.id
+    }
+
+    mutating func foundChats(_ count: Int, for turn: Int, at time: TimeInterval) {
+        guard generation == turn, spent == turn, speechAt == nil, count > 0 else { return }
+        chat = (count, time + 30)
+    }
+
+    mutating func takeChat(_ text: String, at time: TimeInterval) -> Bool {
+        guard let chat, time <= chat.until,
+              let raw = VoiceChatToolText.readChatMarker(in: text) ?? VoiceChatToolText.openChatMarker(in: text),
+              let number = Int(raw), number > 0, number <= chat.count else { return false }
+        self.chat = nil
+        return true
+    }
+
+    mutating func receive(_ id: String) -> Bool { seen.insert(id).inserted }
+
+    /// True for a fragment already covered by a delegation.
+    mutating func input(at time: TimeInterval) -> Bool {
+        if !open {
+            open = true
+            gaTail = tailUntil.map { time <= $0 } == true
+            if !gaTail {
+                generation += 1
+                chat = nil
+            }
+            tailUntil = nil
+        }
+        return generation == spent
+    }
+
+    mutating func finish() { open = false }
+    mutating func modelSpoke() {
+        if gaTail { open = false }
+        tailUntil = nil
+    }
+    mutating func reconnect() {
+        early = nil
+        speechAt = nil
+        chat = nil
+        open = false
+        tailUntil = nil
+    }
+
+    /// Reserve synchronously. A phone call can start with a single
+    /// provider request before speech (#4096).
+    mutating func take(at time: TimeInterval, ga: Bool, opening: Bool = false) -> Bool {
+        guard generation != spent, generation > 0 || opening else { return false }
+        early = nil
+        speechAt = nil
+        chat = nil
+        spent = generation
+        if ga { tailUntil = time + Self.tailWindow }
+        return true
+    }
+}
+
 enum WatchBridgeDelegation {
+    /// The user's own instruction, not a job number invented by the model,
+    /// must direct a change. Don't match quoted examples inside a sentence.
+    static func directedChange(_ said: String, number: Int? = nil, addition: Bool = false) -> Bool {
+        let words = said.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+            .replacingOccurrences(of: #"[.!?]+$"#, with: "", options: .regularExpression)
+            .replacingOccurrences(of: #"[,\s]+"#, with: " ", options: .regularExpression)
+            .replacingOccurrences(of: #"^(?:hermes |please )+"#, with: "", options: .regularExpression)
+        if let range = words.range(of: #"^(?:(?:for|add to|change|stop|pause|cancel|update) )?job #?([0-9]+)\b"#, options: .regularExpression) {
+            guard let number else { return false }
+            guard Int(String(words[range].filter(\.isNumber))) == number else { return false }
+            // Naming a job in a status question isn't a change.
+            let action = addition ? #"^add to job "# : #"^(?:change|stop|pause|cancel|update) job "#
+            if words.range(of: action, options: .regularExpression) != nil { return true }
+            let rest = String(words[range.upperBound...]).trimmingCharacters(in: CharacterSet(charactersIn: " :"))
+            return directedChange(rest, addition: addition)
+        }
+        let pattern = addition
+            ? #"^(?:also (?:ask|include|check|add|tell|find)|add|include) .+|^and (?!.*\b(?:cancel|stop|pause|hold|change|redirect|never mind|instead|make it|don[’\x27]t|not)\b).+ too$"#
+            : #"^(?:(?:(?:no wait|wait|actually) )?(?:(?:cancel|stop|pause|hold) (?:that|it|the job|that job)(?: for a minute)?|never mind)(?: please)?|(?:annule|arrête|suspends) (?:ça|la tâche|cette tâche)|(?:(?:no wait|wait|actually) )?(?:make it|change (?:it|that) to|use .+ instead)\b.*)$"#
+        return words.range(of: pattern, options: .regularExpression) != nil
+    }
+    static let changeNotSent = "No change sent. Ask which job the user wants to change."
+
+    /// Preserve commands but do not let an ordinary summary substitute
+    /// one subquestion for a multipart request. Context is added later.
+    static func groundedItem(_ itemText: String, userWords: String) -> String {
+        let own = itemText.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !userWords.isEmpty, !own.isEmpty else { return own }
+        if newJobMarker(in: own) != nil { return "New job: " + userWords }
+        let body = removingQuickMarker(own)
+        if VoiceSpokenCommands.isEndCallMarker(body) || VoiceChatToolText.findChatMarker(in: body) != nil
+            || VoiceChatToolText.readChatMarker(in: body) != nil || VoiceChatToolText.openChatMarker(in: body) != nil
+            || jobMarker(in: body) != nil || addToJobMarker(in: body) != nil { return own }
+        return body == own ? userWords : "Quick: " + userWords
+    }
+
     /// GPTLiveConversationController.delegationContextMarker.
     static let contextMarker = "\n\n[Recent voice conversation, for context only. Do just the request above: earlier requests marked \"handled separately\" were passed on before (to a job, the chat, or an answer, or turned down), so skip them unless the request above asks for them.]\n"
     /// The host takes up to 3,000 bytes of instructions for a Watch job
@@ -232,6 +378,8 @@ enum WatchBridgeDelegation {
             return (relay("\(WatchJobAnswer.quoted(title)) had already finished, so this didn't reach it. Ask the user what they want instead."), true)
         case .failed(let message):
             return (relay("That didn't go through (\(message))."), true)
+        case .unconfirmed:
+            return (relay(WatchJobAnswer.unconfirmedChange), true)
         case .unknownJob:
             return (relay("That didn't go through (that job isn't one this call started)."), true)
         }

@@ -32,6 +32,92 @@
 
 import Foundation
 
+/// Local transcript evidence for phone and Watch. Only the result data can
+/// match, never the instructions, job title or user's question. No wire change.
+struct GPTLiveAnswerEvidence {
+    private let anchors: Set<String>
+    private let numbers: Set<String>
+    private let quantities: Set<String>
+
+    init(prompt: String) {
+        var data = prompt
+        if let start = prompt.range(of: "<latest_reply>\n") {
+            data = String(prompt[start.upperBound...]).replacingOccurrences(of: "</latest_reply>", with: "")
+        } else if let start = prompt.range(of: "]\n\n") {
+            data = String(prompt[start.upperBound...])
+        } else if let start = prompt.range(of: "then stop: ") {
+            data = String(prompt[start.upperBound...])
+        }
+        quantities = Self.quantities(in: data)
+        let words = Self.tokens(data)
+        let ignored: Set<String> = ["a", "i", "it", "an", "the", "is", "are", "of", "in", "at", "to", "and", "for", "on", "you", "your", "this", "that", "with", "from", "as", "was", "will", "be", "have", "has", "all"]
+        let meaningful = words.subtracting(ignored)
+        anchors = meaningful.isEmpty ? words : meaningful
+        numbers = words.filter { $0.allSatisfy(\.isNumber) }
+    }
+
+    private static func tokens(_ text: String) -> Set<String> {
+        let normalized = text.lowercased().replacingOccurrences(of: #"\b[a-z]+n['’]t\b"#, with: "not", options: .regularExpression)
+        return Set(normalized.split { !$0.isLetter && !$0.isNumber }.map(String.init))
+    }
+
+    private static func quantities(in text: String) -> Set<String> {
+        let pattern = #"\p{N}+(?:[.,]\p{N}+)?\s*(?:minutes?|hours?|seconds?|heures?|secondes?|min|km|miles?)\b"#
+        var rest = text.lowercased()[...]
+        var found: Set<String> = []
+        while let range = rest.range(of: pattern, options: .regularExpression) {
+            found.insert(String(rest[range].filter { !$0.isWhitespace }))
+            rest = rest[range.upperBound...]
+        }
+        return found
+    }
+
+    /// Two results can be spoken in one turn. Require a distinct, spoken
+    /// anchor for each before settling both; shared words cannot identify one.
+    static func confirmed<ID>(_ candidates: [(ID, Self)], in text: String) -> [ID] {
+        let spoken = tokens(text)
+        let hits = candidates.filter { $0.1.matches(text) }
+        // A short answer wholly contained in a longer pending one is
+        // ambiguous if the model also named the longer answer's details.
+        if let hit = hits.first, hits.count == 1, candidates.contains(where: { other in
+            hit.1.anchors.isStrictSubset(of: other.1.anchors) &&
+                !other.1.anchors.subtracting(hit.1.anchors).isDisjoint(with: spoken)
+        }) { return [] }
+        guard hits.count > 1 else { return hits.map { $0.0 } }
+        var counts: [String: Int] = [:]
+        for (_, evidence) in hits {
+            for word in evidence.anchors { counts[word, default: 0] += 1 }
+        }
+        guard hits.allSatisfy({ hit in
+            hit.1.anchors.contains { counts[$0] == 1 && spoken.contains($0) }
+        }) else { return [] }
+        return hits.map { $0.0 }
+    }
+
+    func matches(_ transcript: String) -> Bool {
+        guard !anchors.isEmpty else { return false }
+        let words = Self.tokens(transcript)
+        let negation: Set<String> = ["not", "never", "no", "cannot", "pas", "nicht"]
+        guard anchors.isDisjoint(with: negation) == words.isDisjoint(with: negation) else { return false }
+        guard numbers.isSubset(of: words) else { return false }
+        if !quantities.isEmpty {
+            guard quantities.isSubset(of: Self.quantities(in: transcript)) else { return false }
+            let generic: Set<String> = ["a", "an", "i", "it", "its", "the", "this", "that", "is", "are", "of", "in", "at", "to", "and", "for", "on", "you", "your", "with", "from", "as", "was", "will", "be", "take", "takes", "about", "around", "minute", "minutes", "hour", "hours", "second", "seconds", "heure", "heures", "seconde", "secondes", "min", "km", "mile", "miles"]
+            let topic = anchors.subtracting(generic).subtracting(numbers)
+            if topic.isEmpty || words.subtracting(generic).subtracting(numbers).isEmpty { return true }
+            // A pending update cannot borrow the previous subject's duration.
+            let clauses = transcript.lowercased().replacingOccurrences(
+                of: #"[!?;。！？\n]|\.(?!\d)|\b(?:and|but|et|mais)\b"#, with: "\n", options: .regularExpression
+            )
+            return clauses.split(separator: "\n").contains { clause in
+                !topic.isDisjoint(with: Self.tokens(String(clause))) &&
+                    !quantities.isDisjoint(with: Self.quantities(in: String(clause)))
+            }
+        }
+        return anchors.intersection(words).count >= min(3, anchors.count)
+    }
+}
+
 /// Who pays for a GPT-Live call. The raw values are the host's `billing`
 /// request field and its answer's `auth`. Here, not with the client, because
 /// the Watch target shares this file.
@@ -74,6 +160,7 @@ enum GPTLiveProtocol {
         case sessionStarted(id: String?)
         /// A fragment of what the user said (no timestamps).
         case inputTranscript(String)
+        case speechStarted
         /// A fragment of what the model is saying.
         case outputTranscript(String)
         /// A finished turn with its whole transcript.
@@ -94,6 +181,8 @@ enum GPTLiveProtocol {
         switch type {
         case "session.started", "session.updated":
             return .sessionStarted(id: (object["session"] as? [String: Any])?["id"] as? String)
+        case "input_audio_buffer.speech_started":
+            return .speechStarted
         case "input_transcript.added":
             return transcriptText(object).map(ServerEvent.inputTranscript)
         case "output_transcript.added":
@@ -255,6 +344,9 @@ enum GPTLiveProtocol {
         private let keepsUserTurnAcrossAssistantSpeech: Bool
         private var userText: String?
         private var assistantText: String?
+        private var tailUntil: TimeInterval?
+        private var isDelegatedTail = false
+        private var delegationIDs: Set<String> = []
 
         init(keepsUserTurnAcrossAssistantSpeech: Bool = false) {
             self.keepsUserTurnAcrossAssistantSpeech = keepsUserTurnAcrossAssistantSpeech
@@ -271,20 +363,33 @@ enum GPTLiveProtocol {
 
         /// The events to hand on for `event`: a `turnDone` first when it
         /// closes the open turn, then the event itself.
-        mutating func receive(_ event: ServerEvent) -> [ServerEvent] {
+        mutating func receive(_ event: ServerEvent, now: TimeInterval = ProcessInfo.processInfo.systemUptime) -> [ServerEvent] {
             switch event {
+            case .speechStarted:
+                tailUntil = nil
+                guard isDelegatedTail, let done = flushUserTurn() else { return [event] }
+                return [done, event]
             case .inputTranscript(let fragment):
                 let done = flushAssistantTurn()
-                if userText == nil { userText = "" }
+                if userText == nil {
+                    isDelegatedTail = tailUntil.map { now <= $0 } == true
+                    tailUntil = nil
+                    userText = ""
+                }
                 userText?.append(fragment)
                 return done.map { [$0, event] } ?? [event]
             case .outputTranscript(let fragment):
-                let done = keepsUserTurnAcrossAssistantSpeech ? nil : flushUserTurn()
+                // A spent tail must not be folded into a fresh follow-up when the
+                // phone's longer user-quiet timer fires. Keep unspent questions open.
+                if !fragment.isEmpty { tailUntil = nil }
+                let done = keepsUserTurnAcrossAssistantSpeech && !(isDelegatedTail && !fragment.isEmpty) ? nil : flushUserTurn()
                 if assistantText == nil { assistantText = "" }
                 assistantText?.append(fragment)
                 return done.map { [$0, event] } ?? [event]
-            case .delegation:
+            case .delegation(let id, _):
+                guard delegationIDs.insert(id).inserted else { return [] }
                 guard let done = flushUserTurn() else { return [event] }
+                tailUntil = now + LiveDelegationAdmission.tailWindow
                 return [done, event]
             case .sessionClosed:
                 return [flushUserTurn(), flushAssistantTurn()].compactMap { $0 } + [event]
@@ -307,6 +412,7 @@ enum GPTLiveProtocol {
         mutating func flushUserTurn() -> ServerEvent? {
             guard let userText else { return nil }
             self.userText = nil
+            isDelegatedTail = false
             return .turnDone(role: "user", transcript: userText)
         }
 

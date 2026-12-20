@@ -103,6 +103,7 @@ enum WatchJobAnswer {
         case queued(title: String)
         case finished(title: String)
         case failed(String)
+        case unconfirmed
         case unknownJob
 
         init(body: [String: Any]) {
@@ -116,6 +117,7 @@ enum WatchJobAnswer {
             case "interrupted": self = .interrupted(title: title)
             case "queued": self = .queued(title: title)
             case "finished": self = .finished(title: title)
+            case "unconfirmed": self = .unconfirmed
             case "unknown_job": self = .unknownJob
             default:
                 // The plugin answers only the outcomes above or failed (a
@@ -127,6 +129,8 @@ enum WatchJobAnswer {
             }
         }
     }
+
+    static let unconfirmedChange = "The change may already have reached Hermes. Do not resend unless the user asks."
 
     /// VoiceFollowUpOutcome.quoted.
     static func quoted(_ title: String) -> String {
@@ -146,6 +150,8 @@ enum WatchJobAnswer {
             return ["status": "not_sent", "message": "\(quoted(title)) had already finished, so this wasn't sent. Tell the user, and ask what they want instead."]
         case .failed(let message):
             return ["status": "not_sent", "error": message]
+        case .unconfirmed:
+            return ["status": "unknown", "delivery": "unknown", "message": unconfirmedChange]
         case .unknownJob:
             return unknownJob
         }

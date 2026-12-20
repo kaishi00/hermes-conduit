@@ -33,12 +33,28 @@ extension HermesVoiceGatewayTimeoutTests {
         let transcript = await finishing.value
 
         XCTAssertEqual(transcript, "hello world")
+        XCTAssertTrue(live.finalAfterEnd)
         XCTAssertEqual(socket.sent, [
             .text(#"{"sample_rate":16000}"#),
             .binary(Data([1, 0, 2, 0])),
             .text(#"{"eos":true}"#)
         ])
         XCTAssertFalse(unavailable)
+    }
+
+    func testLiveTranscriptionEarlyFinalIsDictationNotAWholeCommand() async {
+        let socket = LiveTranscriptionSocket()
+        let live = HermesLiveTranscription(
+            socket: socket, sampleRate: 16_000, onPartial: { _ in }, onUnavailable: {}
+        )
+        live.push(Data([1, 0, 2, 0]))
+        socket.deliver(.string(#"{"type":"final","transcript":"hang up"}"#))
+        // Wait for the receiver to process the final before ending capture.
+        let closed = await Self.eventually { socket.isClosed }
+        XCTAssertTrue(closed)
+        let transcript = await live.finish()
+        XCTAssertEqual(transcript, "hang up")
+        XCTAssertFalse(live.finalAfterEnd)
     }
 
     func testLiveTranscriptionErrorBeforeAnyWordsMarksItUnavailable() async {
@@ -146,6 +162,7 @@ private final class LiveTranscriptionSocket: HermesSpeechSocket, @unchecked Send
     private var parked: CheckedContinuation<URLSessionWebSocketTask.Message, Error>?
 
     var sent: [Sent] { lock.withLock { sentMessages } }
+    var isClosed: Bool { lock.withLock { cancelled } }
 
     func deliver(_ message: URLSessionWebSocketTask.Message) {
         let waiting: CheckedContinuation<URLSessionWebSocketTask.Message, Error>? = lock.withLock {

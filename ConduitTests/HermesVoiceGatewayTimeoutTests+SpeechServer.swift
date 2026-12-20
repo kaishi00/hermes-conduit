@@ -57,7 +57,27 @@ extension HermesVoiceGatewayTimeoutTests {
         let transcript = await finishing.value
 
         XCTAssertEqual(transcript, "turn on the lights in the kitchen")
+        XCTAssertTrue(live.completeForCommands)
         XCTAssertEqual(socket.sentTypes.suffix(2), ["input_audio_buffer.append", "input_audio_buffer.commit"])
+    }
+
+    func testSpeechServerSalvagedWordsCannotAuthorizeHangUp() async {
+        let socket = SpeechServerSocket()
+        var partials: [String] = []
+        let live = SpeechServerTranscription(
+            socket: socket, sampleRate: 16_000, quietGrace: .milliseconds(50),
+            onPartial: { partials.append($0) }
+        )
+        // A missing first segment could have negated the whole command.
+        socket.deliver(#"{"type":"input_audio_buffer.speech_started"}"#)
+        socket.deliver(#"{"type":"conversation.item.input_audio_transcription.failed"}"#)
+        socket.deliver(#"{"type":"input_audio_buffer.speech_started"}"#)
+        socket.deliver(#"{"type":"conversation.item.input_audio_transcription.completed","transcript":"hang up"}"#)
+        let salvaged = await Self.speechServerEventually { partials.last == "hang up" }
+        XCTAssertTrue(salvaged)
+        let transcript = await live.finish()
+        XCTAssertEqual(transcript, "hang up")
+        XCTAssertFalse(live.completeForCommands)
     }
 
     func testSpeechServerThatHeardNothingReturnsNilAfterTheQuietGrace() async {
@@ -161,6 +181,23 @@ extension HermesVoiceGatewayTimeoutTests {
         let transcript = await finishing.value
         XCTAssertNil(transcript)
         XCTAssertNil(failure)
+    }
+
+    func testSpeechServerCloseBeforeGraceSalvagesTextButCannotHangUp() async {
+        let socket = SpeechServerSocket()
+        var partial = ""
+        let live = SpeechServerTranscription(socket: socket, sampleRate: 16_000, quietGrace: .seconds(5),
+                                             onPartial: { partial = $0 })
+        socket.deliver(#"{"type":"conversation.item.input_audio_transcription.completed","transcript":"hang up"}"#)
+        let heard = await Self.speechServerEventually { partial == "hang up" }
+        XCTAssertTrue(heard)
+        let finishing = Task { await live.finish() }
+        let committed = await Self.speechServerEventually { socket.sentTypes.last == "input_audio_buffer.commit" }
+        XCTAssertTrue(committed)
+        socket.cancel(with: .abnormalClosure, reason: nil)
+        let transcript = await finishing.value
+        XCTAssertEqual(transcript, "hang up")
+        XCTAssertFalse(live.completeForCommands)
     }
 
     func testSpeechServerFailedSegmentClearsItsWordsFromTheScreen() async {
