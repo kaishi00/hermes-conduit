@@ -74,7 +74,7 @@ final class InMemoryKeychainBackend: KeychainHelper.Backend {
     }
 
     func data(for query: [String: Any]) -> Data? {
-        guard let key = key(for: query), readableNow(key) else { return nil }
+        guard let key = key(for: query), !unreadableAccounts.contains(key.account), readableNow(key) else { return nil }
         return storage[key]
     }
 
