@@ -2284,7 +2284,7 @@ extension CrossProfilePresentationCacheTests {
         XCTAssertEqual(appState.combinedDashboardBadge(mac.id)?.letter, "M")
         XCTAssertEqual(appState.combinedDashboardBadge(mac.id)?.colorIndex, 0)
         XCTAssertEqual(appState.combinedDashboardBadge(vps.id)?.colorIndex, 1, "no two share a color")
-        XCTAssertEqual(NeedsYouRow.whose(item, appState), "Mac · atlas")
+        XCTAssertEqual(NeedsYouRow.whose(item, appState), "Mac · Atlas")
 
         // The profiles are read once per kept connection.
         await appState.readOtherCombinedDashboardsNeedsYou()
@@ -2895,9 +2895,16 @@ extension CrossProfilePresentationCacheTests {
         kept.runtime.botRoster = [riri]
         XCTAssertEqual(appState.sessionsBotName("planner", on: mac.id), "Riri",
                        "the Sessions list names a far bot by its title, not its profile key")
+        XCTAssertEqual(appState.sessionsBotName("PLANNER", on: mac.id), "Riri",
+                       "a chat row spelling the profile in another case finds the same roster bot")
         XCTAssertNotEqual(appState.sessionsBotName("planner", on: vps.id), "Riri",
                           "this dashboard's profile of the same key is not named by the far dashboard's roster")
         XCTAssertNotEqual(appState.sessionsBotName("planner", on: nil), "Riri")
+        var farWait = NeedsYouItem(waitID: "w-riri", profile: "PLANNER", kind: .approval, sessionIDs: ["planner-1"])
+        farWait.dashboardID = mac.id
+        let count = appState.combinedDashboardBadge(mac.id)?.name ?? ""
+        XCTAssertEqual(NeedsYouRow.whose(farWait, appState), "\(count) · Riri",
+                       "a Needs you row on the far dashboard names its bot by the roster too")
         // A profile key renamed by Hermes (planner → riri): old session rows
         // still stamped with the previous key resolve to the renamed bot too.
         var renamed = BotProfile(name: "riri", botTitle: "Riri", displayName: "riri", profileDescription: "",
@@ -2908,6 +2915,8 @@ extension CrossProfilePresentationCacheTests {
         kept.runtime.botRoster = [renamed]
         XCTAssertEqual(appState.sessionsBotName("planner", on: mac.id), "Riri",
                        "an old profile key in a far session row maps through previous_names")
+        XCTAssertEqual(appState.sessionsBotName("PLANNER", on: mac.id), "Riri",
+                       "including another case of the previous key")
         kept.runtime.botRoster = []
         _ = appState.profileAppearanceStore.saveDefaultName("Mac main", dashboardID: mac.id)
         XCTAssertEqual(appState.farBotName("default", on: mac.id), "Mac main", "its main bot by its dashboard's saved name")

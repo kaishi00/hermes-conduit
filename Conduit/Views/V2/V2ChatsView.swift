@@ -656,7 +656,7 @@ struct V2ChatsView: View {
             let profile = session.profile ?? "default"
             return V2ProfileBadge(
                 profile: profile,
-                name: appState.farBotName(profile, on: dashboardID),
+                name: appState.sessionsBotName(profile, on: dashboardID),
                 url: appState.farAvatarURL(for: profile, on: dashboardID),
                 dashboardID: dashboardID
             )

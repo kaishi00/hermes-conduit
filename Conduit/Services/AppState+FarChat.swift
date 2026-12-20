@@ -84,7 +84,7 @@ extension AppState {
     /// dashboard's own roster (key `planner` can have title "Riri"), while this
     /// dashboard's profiles keep `profileDisplayName`.
     func sessionsBotName(_ profile: String, on dashboardID: UUID?) -> String {
-        if let dashboardID, dashboardID != activeDashboardID {
+        if let dashboardID, dashboardID != dashboardIDOnScreen {
             return farBotName(profile, on: dashboardID)
         }
         return profileDisplayName(profile)
