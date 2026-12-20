@@ -101,6 +101,8 @@ final class FakeVoiceJobBackend {
     private(set) var kept: [(String?, String, String, Bool)] = []
     /// The call's chat each kept job named, as kept.
     private(set) var keptChats: [String?] = []
+    /// The call id each kept job named, as kept.
+    private(set) var keptCalls: [String?] = []
     /// The reply each kept job had already ended with, if any.
     private(set) var keptEndings: [String?] = []
     /// Chats that are workstreams', and what their calls sent there.
@@ -108,6 +110,8 @@ final class FakeVoiceJobBackend {
     var workstreamReply = VoiceWorkstreamSend(message: AppState.workstreamCallSent, passedOn: true)
     private(set) var workstreamSends: [(String, String)] = []
     private(set) var leftChats: [(String?, String)] = []
+    /// The call id each left chat named.
+    private(set) var leftCalls: [String?] = []
     var activeProfile: String? = "default"
     private(set) var submissions: [(String, String)] = []
     /// Each turn surface reported before a submit: session, text, whether a
@@ -190,17 +194,21 @@ final class FakeVoiceJobBackend {
                 return ("rt-\(self.created)", self.storedIDs ? "st-\(self.created)" : nil, madeOn)
             },
             setTitle: { [self] id, title in self.titles.append((id, title)) },
-            keepInRegistry: { [self] profile, id, title, _, fromWatch, chat, endedWith, _ in
+            keepInRegistry: { [self] profile, id, title, _, fromWatch, chat, endedWith, call in
                 self.kept.append((profile, id, title, fromWatch))
                 self.keptChats.append(chat)
                 self.keptEndings.append(endedWith)
+                self.keptCalls.append(call)
             },
             sendToCallWorkstream: { [self] thread, request in
                 guard self.workstreamChats.contains(thread.runtimeSessionID) else { return nil }
                 self.workstreamSends.append((thread.runtimeSessionID, request))
                 return self.workstreamReply
             },
-            callLeftChat: { [self] profile, chat, _ in self.leftChats.append((profile, chat)) },
+            callLeftChat: { [self] profile, chat, call in
+                self.leftChats.append((profile, chat))
+                self.leftCalls.append(call)
+            },
             activeProfile: { [self] in self.activeProfile },
             submit: { [self] id, text in
                 self.submissions.append((id, text))

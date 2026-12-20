@@ -14,6 +14,10 @@
     <true/>
     <key>com.apple.developer.location.push</key>
     <true/>
+    <key>com.apple.developer.associated-domains</key>
+    <array>
+        <string>applinks:hermesconduit.app</string>
+    </array>
     <key>aps-environment</key>
     <string>production</string>
     <key>com.apple.security.application-groups</key>

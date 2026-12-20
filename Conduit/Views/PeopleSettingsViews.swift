@@ -146,6 +146,7 @@ struct PeopleSettingsPage: View {
     @State private var opened: RoomLinkURL?
     @State private var pasteError: String?
     @ObservedObject private var guestApp = GuestApp.shared
+    @State private var joiningAsGuest = false
     @State private var showsSharedWithYou = false
 
     /// Links are the installation's, so the dashboard is the whole key.
@@ -193,14 +194,16 @@ struct PeopleSettingsPage: View {
                 OwnerGuestsSection(client: appState.guestsClient)
                     .id(key)
             }
-            // Bots other people share with this device as their guest.
-            if guestApp.hasAccess {
-                GuestSharedWithYouSection(app: guestApp) { showsSharedWithYou = true }
-            }
+            // Bots other people share with this device as their guest, and Join as guest for another owner's invite.
+            GuestSharedWithYouSection(app: guestApp, open: { showsSharedWithYou = true }, join: { joiningAsGuest = true })
         }
         .navigationTitle(Text(AppLocalization.string("Multiplayer")))
         .sheet(isPresented: $showsSharedWithYou) {
             GuestRootView(app: guestApp, insideFullApp: true)
+                .environmentObject(appState)
+        }
+        .sheet(isPresented: $joiningAsGuest) {
+            GuestJoinView(app: guestApp)
                 .environmentObject(appState)
         }
         .task(id: key) { await load(key) }
@@ -1366,6 +1369,7 @@ struct RoomSetupSection: View {
 struct GuestSharedWithYouSection: View {
     @ObservedObject var app: GuestApp
     let open: () -> Void
+    let join: () -> Void
 
     var body: some View {
         ConduitSettingsSection(title: AppLocalization.string("Shared with you", table: .rooms), symbol: "person.2.wave.2", tint: .conduitAccent) {
@@ -1386,6 +1390,11 @@ struct GuestSharedWithYouSection: View {
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("multiplayer.shared-with-you")
             }
+            // Someone else's invite, scanned or pasted here: a dashboard doesn't hide Join as guest.
+            Button(action: join) {
+                Label(AppLocalization.string("Join as guest"), systemImage: "person.badge.plus")
+            }
+            .accessibilityIdentifier("multiplayer.join-as-guest")
         }
     }
 }

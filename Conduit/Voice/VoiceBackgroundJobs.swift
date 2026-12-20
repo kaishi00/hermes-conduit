@@ -602,6 +602,9 @@ final class VoiceBackgroundJobSupervisor: ObservableObject, VoiceBackgroundJobHa
     @Published var liveThread: VoiceThreadTarget?
     /// The chat this call kept a job with, and its bot: told when the call leaves it.
     private var keptCallChat: (profile: String?, chat: String, call: String?)?
+    /// The side chat last adopted for that hold, so a replacement made after
+    /// it is deleted adopts with the same home and call (#1785).
+    private var keptCallSideChat: String?
     /// The job whose chat an unattached call took as its own (#1250): the
     /// call's first ordinary request. Its chat is `liveThread`.
     private(set) var callChatJobID: UUID?
@@ -806,6 +809,11 @@ final class VoiceBackgroundJobSupervisor: ObservableObject, VoiceBackgroundJobHa
         screenCards.removeAll()
         // A read-back reads only this call's results.
         lastCallResult = nil
+        // A call that goes on in its last call's side chat (Local Live too)
+        // adopts it with this call's own id now that it exists (#1785).
+        if let thread = liveThread, callHome != nil, callChatJobID == nil {
+            keepSideChatForCall(thread)
+        }
     }
 
     /// Switches asking first for the running call. `byModel`: the live model
@@ -1842,7 +1850,8 @@ final class VoiceBackgroundJobSupervisor: ObservableObject, VoiceBackgroundJobHa
         onJobCreated: (@MainActor (UUID) -> Void)? = nil
     ) async -> String {
         // A workstream's call: every request stays in its session.
-        if let thread = liveThread, let said = await backend.sendToCallWorkstream(thread, requested) { return said.message }
+        if let thread = liveThread, !isCallOwnChat(thread),
+           let said = await backend.sendToCallWorkstream(thread, requested) { return said.message }
         if joinsCall, liveThread == nil {
             // Said while the call's first job is still making its chat: it
             // joins that chat once it's made.
@@ -1921,9 +1930,11 @@ final class VoiceBackgroundJobSupervisor: ObservableObject, VoiceBackgroundJobHa
         // The bot the job is made on, before the wait for its session.
         var botProfile = profile ?? backend.activeProfile()
         // The call's chat as the job starts (a hang-up during its submit
-        // doesn't make it another kind of job), and the bot it lives on.
+        // doesn't make it another kind of job), the chat the call is kept
+        // with (its home when its requests run in a side chat, else the
+        // chat it is attached to), and the bot they live on.
         let startCall = liveCallID?.uuidString
-        let startChat = liveThread.map { thread in
+        let startHomeChat = (callHome ?? (sideChatHomeTakesNoTurns ? nil : liveThread)).map { thread in
             (profile: thread.profile ?? backend.activeProfile(),
              id: [thread.storedSessionID, thread.runtimeSessionID].compactMap { $0 }.first { !$0.isEmpty })
         }
@@ -1932,16 +1943,23 @@ final class VoiceBackgroundJobSupervisor: ObservableObject, VoiceBackgroundJobHa
             // The call's chat, only to the bot it lives on: a job naming
             // another bot is that bot's call job. The plugin makes it the
             // coordinator's only when the chat is its Bot Chat; any other
-            // chat's call keeps its jobs as call jobs.
-            let chat = startChat.flatMap { $0.profile == botProfile ? $0.id : nil }
+            // chat's call keeps its jobs as call jobs. A long Bot Chat
+            // call's side chat is kept with the Bot Chat its call came from
+            // (#1785).
+            let chat = startHomeChat.flatMap { $0.profile == botProfile ? $0.id : nil }
             let now = self.job(job.id)
             backend.keepInRegistry(botProfile, registryID, job.title, now?.instructions ?? instructions,
                                    fromWatch, chat, now?.status == .finished ? (now?.result ?? "") : nil,
                                    chat == nil ? nil : startCall)
             if let chat {
-                // A call that already left its chat is told now; one still on, when it leaves.
-                if liveThread == nil { backend.callLeftChat(botProfile, chat, startCall) } else {
+                // A call already over (hung up during its submit, or its chat
+                // gone) is told now; one still on, when it leaves. A side-chat
+                // call has no liveThread yet, so it waits for the hang-up.
+                let over = (liveThread == nil && callHome == nil)
+                    || (startCall != nil && liveCallID?.uuidString != startCall)
+                if over { backend.callLeftChat(botProfile, chat, startCall) } else {
                     keptCallChat = (botProfile, chat, startCall)
+                    keptCallSideChat = registryID
                 }
             }
         }
@@ -2336,10 +2354,25 @@ final class VoiceBackgroundJobSupervisor: ObservableObject, VoiceBackgroundJobHa
         job.isThreadTurn || (job.id == callChatJobID && liveThread != nil)
     }
 
+    /// Whether `thread` is the call's own chat: the side chat its first job
+    /// made, or the continuing side chat it goes on in, never one of the
+    /// bot's workstreams' chats the call is kept with. Its work row may be
+    /// a workstream (a Bot Chat call's own, #1785), but its turns are the
+    /// call's and their replies are spoken here, not sent through the Work
+    /// panel's send route.
+    private func isCallOwnChat(_ thread: VoiceThreadTarget) -> Bool {
+        if let id = callChatJobID, let job = job(id),
+           [job.runtimeSessionID, job.storedSessionID].compactMap({ $0 }).contains(where: { thread.owns(sessionID: $0) }) {
+            return true
+        }
+        if sideChatHome != nil, let live = liveThread, Self.sameChat(live, thread) { return true }
+        return false
+    }
+
     /// A workstream's call: a request the live model sends as the chat's
     /// turn goes to the workstream too (see startJob).
     func sendToWorkstream(_ request: String) async -> VoiceWorkstreamSend? {
-        guard let thread = liveThread else { return nil }
+        guard let thread = liveThread, !isCallOwnChat(thread) else { return nil }
         return await backend.sendToCallWorkstream(thread, request)
     }
 
@@ -2621,6 +2654,39 @@ final class VoiceBackgroundJobSupervisor: ObservableObject, VoiceBackgroundJobHa
         sideChatContext = continuing == nil ? carried : nil
     }
 
+    /// A chat a call adopts without a job (Local Live's side chat) is kept
+    /// in its bot's work registry with the home chat and the call id when
+    /// the home is a Bot Chat (#1785). A chat a job makes adopts in `keep()`
+    /// once Hermes takes its request; a continuing side chat in
+    /// `beginLiveCall()` once its call id exists.
+    func noteAdoptedSideChat(_ thread: VoiceThreadTarget) {
+        guard callChatJobID == nil else { return }
+        keepSideChatForCall(thread)
+    }
+
+    /// Keeps `thread` (the call's own side chat) with `callHome` when that
+    /// is the bot's Bot Chat, naming the call so the plugin's hold and end
+    /// follow the call it runs in. A non-Bot-Chat home keeps nothing new.
+    private func keepSideChatForCall(_ thread: VoiceThreadTarget) {
+        guard let homeChat = callHome,
+              backend.isBotChat(homeChat),
+              let sessionID = [thread.storedSessionID, thread.runtimeSessionID].compactMap({ $0 }).first(where: { !$0.isEmpty })
+        else { return }
+        let botProfile = thread.profile ?? homeChat.profile ?? backend.activeProfile()
+        let homeProfile = homeChat.profile ?? backend.activeProfile()
+        let homeID = [homeChat.storedSessionID, homeChat.runtimeSessionID].compactMap { $0 }.first { !$0.isEmpty }
+        let chat = homeID.flatMap { homeProfile == botProfile ? $0 : nil }
+        let call = liveCallID?.uuidString
+        if let kept = keptCallChat, keptCallSideChat == sessionID, kept.call == call { return }
+        let title = thread.title.isEmpty ? homeChat.title : thread.title
+        backend.keepInRegistry(botProfile, sessionID, title, "", false, chat, nil,
+                               chat == nil ? nil : call)
+        keptCallSideChat = sessionID
+        if let chat {
+            keptCallChat = (botProfile, chat, call)
+        }
+    }
+
     /// A call that says nothing but its own replies (Local Live) drops what
     /// would be said to it: notes on the attached chat's turns, its own turns
     /// among them, and any job update.
@@ -2813,9 +2879,13 @@ final class VoiceBackgroundJobSupervisor: ObservableObject, VoiceBackgroundJobHa
         deletedLiveThread = thread
         liveThread = nil
         // Its bot still hears the call left it, as at a hang-up, so nothing
-        // it holds for the call waits on.
-        if let kept = keptCallChat {
+        // it holds for the call waits on. Only when the deleted chat is the
+        // one the call is kept with: a side chat deleted mid-call leaves the
+        // home Bot Chat's hold for the rest of the call (#1785).
+        if let kept = keptCallChat,
+           [thread.runtimeSessionID, thread.storedSessionID].compactMap({ $0 }).contains(kept.chat) {
             keptCallChat = nil
+            keptCallSideChat = nil
             backend.callLeftChat(kept.profile, kept.chat, kept.call)
         }
         // The request whose chat it was is let go of, as at a hang-up: a
@@ -2872,6 +2942,7 @@ final class VoiceBackgroundJobSupervisor: ObservableObject, VoiceBackgroundJobHa
         sideChatContext = nil
         if let kept = keptCallChat {
             keptCallChat = nil
+            keptCallSideChat = nil
             backend.callLeftChat(kept.profile, kept.chat, kept.call)
         }
         let callChatJob = callChatJobID
@@ -3586,6 +3657,7 @@ final class VoiceBackgroundJobSupervisor: ObservableObject, VoiceBackgroundJobHa
         threadSubmitInFlight = nil
         lastJobNumber = 0
         keptCallChat = nil  // another dashboard's chat: never told to the next
+        keptCallSideChat = nil
         chatMatches = []
         asksBeforeSending = false
         lastCallResult = nil

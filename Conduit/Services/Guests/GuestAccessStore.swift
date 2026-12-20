@@ -32,11 +32,14 @@ struct GuestBot: Codable, Equatable, Hashable, Identifiable, Sendable {
     }
 }
 
-/// An invite an owner's Share with a guest made: `conduit://guest#` and
-/// base64url JSON (hermes-conduit-notifier guest_handlers.invite_link). Good
-/// for one join within 24 hours.
+/// An invite an owner's Share with a guest made: `https://hermesconduit.app/join#`
+/// (or the older `conduit://guest#`) and base64url JSON (hermes-conduit-notifier
+/// guest_handlers.invite_link). The invite rides after `#`, which a browser never
+/// sends to the site. Good for one join within 24 hours.
 struct GuestInvite: Equatable, Sendable {
     static let prefix = "conduit://guest#"
+    static let webPrefix = "https://hermesconduit.app/join#"
+    static let prefixes = [webPrefix, prefix]
     static let maxLength = 4096
 
     let owner: String
@@ -52,8 +55,21 @@ struct GuestInvite: Equatable, Sendable {
 
     /// The invite inside pasted or scanned text, if there is one.
     static func parse(_ text: String) -> GuestInvite? {
-        guard let start = text.range(of: prefix) else { return nil }
-        let payload = text[start.upperBound...].prefix { $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "-" || $0 == "_") }
+        // The first good invite in the text, whichever spelling it uses: a
+        // bare mention of the join page before it doesn't hide it.
+        var starts: [Range<String.Index>] = []
+        for prefix in prefixes {
+            var from = text.startIndex
+            while let found = text.range(of: prefix, options: .caseInsensitive, range: from..<text.endIndex) {
+                starts.append(found)
+                from = found.upperBound
+            }
+        }
+        return starts.sorted { $0.lowerBound < $1.lowerBound }.lazy.compactMap { read(text[$0.upperBound...]) }.first
+    }
+
+    private static func read(_ rest: Substring) -> GuestInvite? {
+        let payload = rest.prefix { $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "-" || $0 == "_") }
         guard !payload.isEmpty, payload.count <= maxLength, let data = Data(base64URL: String(payload)),
               let json = try? GuestJSON.parse(data), json["v"]?.int == 1 else { return nil }
         guard let owner = json["owner"]?.string, let mailboxText = json["mailbox"]?.string,

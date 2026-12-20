@@ -47,6 +47,25 @@ extension GuestAccessTests {
 
     // MARK: - GuestsClient
 
+    /// A plugin that sends the tappable https link: Share with a guest shows and copies it (an older plugin's
+    /// conduit:// link is shown as before).
+    @MainActor
+    func testAnInviteShowsThePluginsHttpsLink() async throws {
+        let stub = GuestsRouteStub()
+        stub.answer = { _, _, _ in
+            ["url": GuestInvite.prefix + "abc", "link": GuestInvite.webPrefix + "abc",
+             "invite": ["id": "inv_1", "name": "Mei", "expires_at": 1_797_686_400]]
+        }
+        let made = try await stub.client.invite(name: "Mei", mode: .shared, bots: ["furina"], owner: "Eric")
+        XCTAssertEqual(made.url, GuestInvite.webPrefix + "abc")
+        stub.answer = { _, _, _ in
+            ["url": GuestInvite.prefix + "abc", "link": "https://example.com/join#abc",
+             "invite": ["id": "inv_1", "name": "Mei", "expires_at": 1_797_686_400]]
+        }
+        let other = try await stub.client.invite(name: "Mei", mode: .shared, bots: ["furina"], owner: "Eric")
+        XCTAssertEqual(other.url, GuestInvite.prefix + "abc")
+    }
+
     @MainActor
     func testClientRequestsAndParsesEveryRoute() async throws {
         let stub = GuestsRouteStub()

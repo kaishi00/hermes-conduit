@@ -143,6 +143,13 @@ final class ConduitAppDelegate: NSObject, UIApplicationDelegate, UNUserNotificat
             }
             return
         }
+        if NotificationClearTarget.isClearPush(userInfo) {
+            Task { @MainActor in
+                let removed = await AppStateRuntimeRegistry.shared.appState.handleNotificationClearPush(userInfo)
+                completionHandler(removed ? .newData : .noData)
+            }
+            return
+        }
         if NotificationE2E.routingStub(userInfo)?["type"] as? String == "response.ready" {
             Task { @MainActor in
                 guard application.applicationState == .background,
@@ -580,6 +587,8 @@ struct ConduitApp: App {
                 if appState.routeComputerPairingLink(url) { return .handled }
                 // And a computer's code to sign this phone in.
                 if appState.routeComputerSignInLink(url) { return .handled }
+                // And a guest invite, on Join as guest's card.
+                if GuestApp.shared.openLink(url) { return .handled }
                 guard let link = ConduitAppLink(url: url) else {
                     // The scheme is registered, so the system would hand a
                     // conduit link Conduit can't read straight back to it.
@@ -607,6 +616,9 @@ struct ConduitApp: App {
                 // A Link invite someone sent, or its QR code read by the
                 // Camera: Conduit asks before linking.
                 if appState.routeRoomLink(url) { return }
+                // A guest invite someone sent, or its QR code read by the
+                // Camera: Join as guest opens on its card, with or without a dashboard.
+                if GuestApp.shared.openLink(url) { return }
                 // A computer's pairing code read by the Camera.
                 if appState.routeComputerPairingLink(url) { return }
                 // Conduit for desktop's code to sign this phone in, read by the Camera.

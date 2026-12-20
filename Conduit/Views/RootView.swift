@@ -109,6 +109,26 @@ struct ScenePrivacyShieldCover: View {
     }
 }
 
+/// A tapped guest invite (GuestApp.openLink): Join as guest on its card, over the guest app, sign-in or
+/// the full app, and over a sheet that's already up (sheetAboveAll). Its own modifier keeps RootView's
+/// chain small enough to type-check.
+struct GuestInviteLinkHost: ViewModifier {
+    @ObservedObject var appState: AppState
+    @ObservedObject var guestApp: GuestApp
+    let isPrimaryWindow: Bool
+
+    func body(content: Content) -> some View {
+        content.sheetAboveAll(item: Binding(get: { isPrimaryWindow ? guestApp.linkedInvite : nil },
+                                            // The sheet it showed over coming back (the one over it
+                                            // closed) is written too, so a tap of the closed one shows it again.
+                                            set: { if isPrimaryWindow { guestApp.linkedInvite = $0 } }),
+                              preferredColorScheme: appState.themePreference.colorScheme) { linked in
+            GuestJoinView(app: guestApp, invite: linked.text)
+                .environmentObject(appState)
+        }
+    }
+}
+
 /// A sheet is above RootView's shield. Observe the phase inside the sheet:
 /// sheetAboveAll can keep its original content in a separate hosting controller.
 struct NeedsYouWidgetSheet: View {
@@ -386,6 +406,7 @@ struct RootView: View {
                 openWindow(id: V2ChatWindow.sceneID, value: key)
             }
         }
+        .modifier(GuestInviteLinkHost(appState: appState, guestApp: guestApp, isPrimaryWindow: isPrimaryWindow))
         // "Eric stopped sharing Furina": shown here, so it outlives the guest app the revoke ends.
         .alert(item: Binding(get: { isPrimaryWindow ? guestApp.revokedNotice : nil },
                              set: { if $0 == nil { guestApp.revokedNotice = nil } })) { notice in

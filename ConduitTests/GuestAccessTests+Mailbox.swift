@@ -157,6 +157,55 @@ extension GuestAccessTests {
         XCTAssertNil(GuestInvite.parse("no invite here"))
     }
 
+    /// The https link the plugin makes, and the older conduit:// one, read as the same invite.
+    func testInviteParsesTheWebLink() throws {
+        let vector = try XCTUnwrap(try Self.vectors()["invites"]?.array?.first)
+        let url = try XCTUnwrap(vector["url"]?.string)
+        let payload = try XCTUnwrap(url.components(separatedBy: "#").last)
+        let old = try XCTUnwrap(GuestInvite.parse(GuestInvite.prefix + payload))
+        XCTAssertEqual(GuestInvite.parse(GuestInvite.webPrefix + payload), old)
+        XCTAssertEqual(GuestInvite.parse("Join my bots: " + GuestInvite.webPrefix + payload + " (Eric)"), old)
+        XCTAssertNil(GuestInvite.parse("https://example.com/join#" + payload))
+        // The first invite in the text wins, whichever spelling comes later.
+        XCTAssertEqual(GuestInvite.parse(GuestInvite.prefix + payload + " then " + GuestInvite.webPrefix + "AAAA"), old)
+        // A bare mention of the join page before the invite doesn't hide it, however many.
+        XCTAssertEqual(GuestInvite.parse(String(repeating: GuestInvite.webPrefix + " ", count: 20) + GuestInvite.prefix + payload), old)
+        XCTAssertEqual(GuestInvite.parse("Open " + GuestInvite.webPrefix + " or paste " + GuestInvite.prefix + payload), old)
+    }
+
+    /// A tapped invite link opens Join as guest on its card; other links are left for the rest of the app.
+    @MainActor
+    func testATappedInviteLinkOpensJoin() throws {
+        let vector = try XCTUnwrap(try Self.vectors()["invites"]?.array?.first)
+        let payload = try XCTUnwrap(XCTUnwrap(vector["url"]?.string).components(separatedBy: "#").last)
+        let app = GuestApp(store: GuestAccessStore(), mailbox: { _ in GuestFakeOwnerMailbox(owner: try! Self.keys("owner"), clock: GuestTestClock()) })
+        XCTAssertFalse(app.openLink(try XCTUnwrap(URL(string: "conduit://new"))))
+        // Another link that only carries an invite in it is left for its own handler.
+        XCTAssertFalse(app.openLink(try XCTUnwrap(URL(string: "conduit://settings?x=" + GuestInvite.prefix.replacingOccurrences(of: "#", with: "") + "#" + payload))))
+        XCTAssertNil(app.linkedInvite)
+        for prefix in GuestInvite.prefixes {
+            app.linkedInvite = nil
+            XCTAssertTrue(app.openLink(try XCTUnwrap(URL(string: prefix + payload))))
+            let linked = try XCTUnwrap(app.linkedInvite)
+            let model = GuestJoinModel(app: app, deviceName: "Test")
+            XCTAssertTrue(model.read(linked.text))
+            guard case .card(let invite) = model.phase else { return XCTFail("no card for \(prefix)") }
+            XCTAssertEqual(invite.invite, "inv_abc123")
+            // Tapped again while its card is up, that card stays (no second Join).
+            XCTAssertTrue(app.openLink(try XCTUnwrap(URL(string: prefix + payload))))
+            XCTAssertEqual(app.linkedInvite, linked)
+            // So is the same invite in the other spelling.
+            for other in GuestInvite.prefixes {
+                XCTAssertTrue(app.openLink(try XCTUnwrap(URL(string: other + payload))))
+                XCTAssertEqual(app.linkedInvite, linked)
+            }
+            // Once it's closed, a tap shows it again.
+            app.linkedInvite = nil
+            XCTAssertTrue(app.openLink(try XCTUnwrap(URL(string: prefix + payload))))
+            XCTAssertEqual(app.linkedInvite?.text, linked.text)
+        }
+    }
+
     func testInviteRefusesOtherVersionsAndBadFields() throws {
         let vector = try XCTUnwrap(try Self.vectors()["invites"]?.array?.first)
         let fields = try XCTUnwrap(vector["fields"])
