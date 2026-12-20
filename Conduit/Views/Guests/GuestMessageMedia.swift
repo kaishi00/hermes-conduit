@@ -11,7 +11,7 @@
 import SwiftUI
 import UIKit
 
-/// A message's files: pictures in a grid, voice messages and videos as players, other files as rows.
+/// A message's files: pictures in a grid, voice messages as players, videos and other files as rows.
 struct GuestFilesView: View {
     let files: [GuestFile]
     var missingPictures: Int = 0

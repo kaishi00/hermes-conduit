@@ -201,10 +201,12 @@ struct GuestComposer: View {
             try? await Task.sleep(nanoseconds: 20_000_000)
             waited += 1
         }
-        if recorder.phase == .starting || recorder.phase == .finishing {
+        if recorder.phase == .starting {
             recorder.cancel()
             return
         }
+        // Words still settling past the wait: the take stays kept, not thrown away.
+        if recorder.phase == .finishing { return }
         // A call, Siri or the length limit may have stopped it already (`.recorded`): it's sent as it is.
         guard [.recording, .paused, .recorded].contains(recorder.phase) else { return }
         guard let recording = await recorder.stop() else {
