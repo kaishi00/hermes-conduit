@@ -137,72 +137,103 @@ extension AppState {
     }
 
     /// Reports a completed chat read to the host plugin's clear route so
-    /// the user's other devices clear their completion notifications. Only
-    /// for a chat on the active dashboard (a far chat's own dashboard would
-    /// need its kept bridge), at most once per chat-open (dashboard,
-    /// profile and sorted ids). Errors, including a host without the route
-    /// (404), are ignored; the local clear already happened.
+    /// the user's other devices clear their completion notifications. A chat
+    /// on the active dashboard goes through this dashboard's bridge; a far
+    /// chat reports on its own dashboard through its kept connection and its
+    /// own profile. At most once per chat-open (dashboard, profile and sorted
+    /// ids). Errors, including a host without the route (404), are ignored;
+    /// the local clear already happened.
     private func reportShownChatRead(sessionID: String?, sessionIDs: Set<String>, dashboardID: UUID?) {
         guard let sessionID, !sessionIDs.isEmpty,
-              farChatDashboardID == nil,
               let currentDashboardID = activeDashboardID,
-              let dashboardID, dashboardID == currentDashboardID,
-              let bridge = dashboardTicketBridge else { return }
-        let profile = persistedTailProfile(for: sessionID)
+              let dashboardID else { return }
+        let isFar = dashboardID != currentDashboardID
+        let profile: String
+        if isFar {
+            guard farChatDashboardID == dashboardID else { return }
+            profile = farBotChatProfile(in: dashboardID) ?? farChat?.profile
+                ?? persistedTailProfile(for: sessionID)
+        } else {
+            guard farChatDashboardID == nil else { return }
+            profile = persistedTailProfile(for: sessionID)
+        }
         let ids = Array(sessionIDs.sorted().prefix(ChatOnScreen.maximumIDs))
         guard !ids.isEmpty else { return }
-        let key = NotificationClear.chatReportKey(dashboardID: currentDashboardID, profile: profile, sessionIDs: ids)
-        guard notificationClearReportKey != key else { return }
-        notificationClearReportKey = key
+        let key = NotificationClear.chatReportKey(dashboardID: dashboardID, profile: profile, sessionIDs: ids)
         let path = DashboardPath.withProfile(NotificationClear.reportPath, profile: profile)
-        let body: [String: Any] = [
-            "session_ids": ids,
-            "kind": NotificationClearTarget.Kind.completion.rawValue,
-        ]
-        let timeout = NotificationClear.reportTimeoutMilliseconds
-        Task { @MainActor in
-            do {
-                _ = try await bridge.requestJSON(path: path, method: "POST", body: body,
-                                                 timeoutMilliseconds: timeout)
-            } catch {
-                // Let a later pass retry this still-open chat's read report.
-                if notificationClearReportKey == key { notificationClearReportKey = nil }
-            }
-        }
+        sendNotificationClearReport(
+            dashboardID: dashboardID,
+            path: path,
+            body: NotificationClear.chatReadReportBody(sessionIDs: ids),
+            key: key
+        )
     }
 
     /// Reports a completed group-room read to the host plugin's clear route
     /// so the other paired devices clear the room's completion notifications.
     /// Only for the room on the active dashboard (not a far room and not
-    /// covered), at most once per room-open. A room has no chat profile of
-    /// its own, so it reports under the active profile on this dashboard.
-    /// Errors, including a host without the route (404), are ignored.
+    /// covered), at most once per room-open. `GroupRoomSurface` has no
+    /// profile field (a hosted room may have several of your agents), so it
+    /// reports under the active profile on this dashboard. Errors, including
+    /// a host without the route (404), are ignored.
     private func reportShownRoomRead(roomID: String?, dashboardID: UUID?) {
         guard let roomID, !roomID.isEmpty,
               let surface = activeRoomSurface, surface.room.roomID == roomID,
               let currentDashboardID = activeDashboardID,
               let dashboardID, dashboardID == currentDashboardID,
-              surface.dashboardID == currentDashboardID,
-              let bridge = dashboardTicketBridge else { return }
+              surface.dashboardID == currentDashboardID else { return }
         let profile = activeProfile
         let key = NotificationClear.roomReportKey(dashboardID: currentDashboardID, profile: profile, roomID: roomID)
-        guard notificationClearReportKey != key else { return }
-        notificationClearReportKey = key
         let path = DashboardPath.withProfile(NotificationClear.reportPath, profile: profile)
-        let body: [String: Any] = [
-            "kind": NotificationClearTarget.Kind.completion.rawValue,
-            "room": roomID,
-        ]
-        let timeout = NotificationClear.reportTimeoutMilliseconds
-        Task { @MainActor in
-            do {
+        sendNotificationClearReport(
+            dashboardID: currentDashboardID,
+            path: path,
+            body: NotificationClear.roomReadReportBody(roomID: roomID),
+            key: key
+        )
+    }
+
+    /// Sends one read report to the host's clear route at most once per key.
+    /// Uses `notificationClearReportSender` when a test injected it;
+    /// otherwise the POST goes over the dashboard's bridge — the active one,
+    /// or a far chat's kept connection. A thrown error resets the key so a
+    /// later pass can retry while that chat/room is still on screen.
+    /// Internal so the seam, dedupe and retry are testable.
+    func sendNotificationClearReport(
+        dashboardID: UUID,
+        path: String,
+        body: [String: Any],
+        key: String
+    ) {
+        guard notificationClearReportKey != key else { return }
+        let send: (String, [String: Any]) async throws -> Void
+        if let notificationClearReportSender {
+            send = notificationClearReportSender
+        } else if let bridge = notificationClearBridge(for: dashboardID) {
+            let timeout = NotificationClear.reportTimeoutMilliseconds
+            send = { path, body in
                 _ = try await bridge.requestJSON(path: path, method: "POST", body: body,
                                                  timeoutMilliseconds: timeout)
+            }
+        } else {
+            return
+        }
+        notificationClearReportKey = key
+        Task { @MainActor in
+            do {
+                try await send(path, body)
             } catch {
-                // Let a later pass retry this still-open room's read report.
+                // Let a later pass retry this still-open chat/room's report.
                 if notificationClearReportKey == key { notificationClearReportKey = nil }
             }
         }
+    }
+
+    /// The bridge for a report: the dashboard on screen's, or a far
+    /// dashboard's kept one (nil once it was let go).
+    private func notificationClearBridge(for dashboardID: UUID) -> DashboardTicketBridge? {
+        if dashboardID == activeDashboardID { return dashboardTicketBridge }
+        return keptDashboardRuntimes[dashboardID]?.bridge
     }
 
     /// The ids a shown chat's notifications go by. A far chat's come from

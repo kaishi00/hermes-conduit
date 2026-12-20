@@ -33,8 +33,15 @@ extension AppState {
             activeDashboardGatewayIDs: activeDashboardID.map { relayGatewayIDs(of: $0) } ?? []
         )
         guard !removed.isEmpty else { return false }
+        // The clear is content-free and names only the chat/room/request read
+        // on the other device; a clear racing a brand-new alert for the same
+        // chat is accepted (the wire contract has no alert ids to compare).
         center.removeDeliveredNotifications(withIdentifiers: removed)
-        scheduleAppIconBadgeRefresh()
+        // Count the badge and rewrite the extension's ledger before the
+        // background fetch completes, rather than leaving a detached task
+        // that iOS may suspend with the app. refreshAppIconBadge persists
+        // under its own background-task hold.
+        await refreshAppIconBadge()
         return true
     }
 

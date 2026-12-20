@@ -523,7 +523,75 @@ final class NotificationClearTests: XCTestCase {
                        "a wait alert arriving while the list read is in flight is left for the next pass")
     }
 
-    func testRoomCompletionClearAndReportKeysSeparateChatsAndRooms() throws {
+    func testEmptySessionIDsWithRequestOrRoomAreValidAndMatch() throws {
+        let question = entry(
+            "question",
+            target("s-1", dashboard: dashboardA, type: "input.needed",
+                    decision: .clarify(requestId: "conduit-push-old1", question: "Q?", choices: ["Yes"])),
+            decisionRequestID: "conduit-push-old1"
+        )
+        let room = entry("room-reply", target("hidden", dashboard: dashboardA, room: "room-1"))
+
+        let waiting = try XCTUnwrap(parsedClear([
+            "kind": "waiting",
+            "session_ids": [],
+            "request_id": "conduit-push-old1",
+        ], dashboard: dashboardA.uuidString))
+        XCTAssertFalse(waiting.isMalformed)
+        XCTAssertTrue(waiting.sessionIDs.isEmpty)
+        XCTAssertEqual(
+            NotificationClear.identifiers(
+                of: [question, room], clear: waiting, activeDashboardID: dashboardA,
+                savedDashboardIDs: [dashboardA], activeDashboardGatewayIDs: []
+            ),
+            ["question"]
+        )
+
+        let completion = try XCTUnwrap(parsedClear([
+            "kind": "completion",
+            "session_ids": [],
+            "room": "room-1",
+        ], dashboard: dashboardA.uuidString))
+        XCTAssertFalse(completion.isMalformed)
+        XCTAssertEqual(
+            NotificationClear.identifiers(
+                of: [question, room], clear: completion, activeDashboardID: dashboardA,
+                savedDashboardIDs: [dashboardA], activeDashboardGatewayIDs: []
+            ),
+            ["room-reply"]
+        )
+    }
+
+    func testReconcileReadMustStillOwnDashboardRuntimeSceneAndNotBeSuperseded() {
+        XCTAssertTrue(NotificationClear.readIsStillCurrent(
+            isSceneActive: true, dashboardMatches: true, runtimeMatches: true
+        ))
+        XCTAssertFalse(NotificationClear.readIsStillCurrent(
+            isSceneActive: true, dashboardMatches: false, runtimeMatches: true
+        ), "a dashboard switch invalidates the read")
+        XCTAssertFalse(NotificationClear.readIsStillCurrent(
+            isSceneActive: true, dashboardMatches: true, runtimeMatches: false
+        ), "a replaced bridge or generation invalidates the read")
+        XCTAssertFalse(NotificationClear.readIsStillCurrent(
+            isSceneActive: false, dashboardMatches: true, runtimeMatches: true
+        ), "leaving the scene invalidates the read")
+        XCTAssertFalse(NotificationClear.readIsStillCurrent(
+            isSceneActive: true, dashboardMatches: true, runtimeMatches: true, superseded: true
+        ), "a loop broken by a switch is never reconciled")
+    }
+
+    func testReadReportBodiesMatchTheWireShape() {
+        XCTAssertEqual(
+            NotificationClear.chatReadReportBody(sessionIDs: ["s-2", "s-1"]) as NSDictionary,
+            ["session_ids": ["s-2", "s-1"], "kind": "completion"]
+        )
+        XCTAssertEqual(
+            NotificationClear.roomReadReportBody(roomID: "room-1") as NSDictionary,
+            ["kind": "completion", "room": "room-1"]
+        )
+    }
+
+    func testRoomCompletionClearMatchesRoomAndReportKeysSeparateChatsAndRooms() throws {
         let clear = try XCTUnwrap(parsedClear(
             ["kind": "completion", "room": "room-1"], dashboard: dashboardA.uuidString
         ))
@@ -606,5 +674,75 @@ final class NotificationClearTests: XCTestCase {
         XCTAssertEqual(PushNotificationService.readChatTarget(from: userInfo, records: [])?.sessionId, "rt-1")
         XCTAssertNil(ReadChatHint.read([ReadChatHint.userInfoKey: ["decision_request": "conduit-push-abc123"]]),
                      "a note still requires the chat's session id")
+    }
+}
+
+private final class NotificationClearReportRecorder {
+    var reports: [(path: String, body: [String: Any])] = []
+    var failNext = false
+
+    func send(path: String, body: [String: Any]) async throws {
+        if failNext {
+            failNext = false
+            throw URLError(.timedOut)
+        }
+        reports.append((path: path, body: body))
+    }
+}
+
+/// Read-report seam: dedupe per open, retry after a thrown error, and the
+/// distinct chat/room payloads and keys. The other read-clear tests live in
+/// NotificationClearTests; this uses ChatOnScreenTests' AppState fixture.
+extension ChatOnScreenTests {
+    func testReadReportsUseTheSeamDedupePerOpenAndRetryAfterFailure() async throws {
+        let appState = makeQuietAppState()
+        let recorder = NotificationClearReportRecorder()
+        appState.notificationClearReportSender = { path, body in
+            try await recorder.send(path: path, body: body)
+        }
+        let dashboard = UUID()
+        let profile = "atlas"
+        let path = DashboardPath.withProfile(NotificationClear.reportPath, profile: profile)
+        let chatBody = NotificationClear.chatReadReportBody(sessionIDs: ["s-1"])
+        let chatKey = NotificationClear.chatReportKey(dashboardID: dashboard, profile: profile, sessionIDs: ["s-1"])
+
+        // A failed report releases the key so a later pass can retry.
+        recorder.failNext = true
+        appState.sendNotificationClearReport(dashboardID: dashboard, path: path, body: chatBody, key: chatKey)
+        for _ in 0..<200 {
+            if appState.notificationClearReportKey == nil { break }
+            try await Task.sleep(for: .milliseconds(5))
+        }
+        XCTAssertNil(appState.notificationClearReportKey, "a thrown report releases its dedupe key")
+        XCTAssertTrue(recorder.reports.isEmpty)
+
+        appState.sendNotificationClearReport(dashboardID: dashboard, path: path, body: chatBody, key: chatKey)
+        for _ in 0..<200 {
+            if recorder.reports.count >= 1 { break }
+            try await Task.sleep(for: .milliseconds(5))
+        }
+        let first = try XCTUnwrap(recorder.reports.first)
+        XCTAssertEqual(first.path, path)
+        XCTAssertEqual(first.body as NSDictionary, chatBody as NSDictionary)
+        XCTAssertEqual(appState.notificationClearReportKey, chatKey)
+
+        // The same chat-open's key is sent once.
+        appState.sendNotificationClearReport(dashboardID: dashboard, path: path, body: chatBody, key: chatKey)
+        try await Task.sleep(for: .milliseconds(20))
+        XCTAssertEqual(recorder.reports.count, 1)
+
+        // A room report uses its own key and a room-only body.
+        let roomBody = NotificationClear.roomReadReportBody(roomID: "room-1")
+        let roomKey = NotificationClear.roomReportKey(dashboardID: dashboard, profile: profile, roomID: "room-1")
+        appState.sendNotificationClearReport(dashboardID: dashboard, path: path, body: roomBody, key: roomKey)
+        for _ in 0..<200 {
+            if recorder.reports.count >= 2 { break }
+            try await Task.sleep(for: .milliseconds(5))
+        }
+        let second = try XCTUnwrap(recorder.reports.last)
+        XCTAssertEqual(second.path, path)
+        XCTAssertEqual(second.body as NSDictionary, roomBody as NSDictionary)
+        XCTAssertEqual(appState.notificationClearReportKey, roomKey)
+        XCTAssertNotEqual(chatKey, roomKey)
     }
 }

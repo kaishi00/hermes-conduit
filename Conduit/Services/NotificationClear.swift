@@ -60,7 +60,10 @@ struct NotificationClearTarget: Equatable {
 
         var sessionIDs: Set<String> = []
         if let value = clear["session_ids"] {
-            if let list = value as? [String], !list.isEmpty, list.count <= 16 {
+            // The plugin always emits a `session_ids` array, empty for a
+            // request-only or room-only clear; an empty array is valid as
+            // long as another identifier names something to clear.
+            if let list = value as? [String], list.count <= 16 {
                 for raw in list {
                     let cleaned = raw.trimmingCharacters(in: .whitespacesAndNewlines)
                     if cleaned.isEmpty { malformed = true } else { sessionIDs.insert(cleaned) }
@@ -219,6 +222,35 @@ enum NotificationClear {
     /// Dedupes room-read reports per room-open separately from chat reads.
     static func roomReportKey(dashboardID: UUID, profile: String, roomID: String) -> String {
         "room|\(dashboardID.uuidString)|\(profile)|\(roomID)"
+    }
+
+    /// The chat read report body posted to `/notifications/clear`.
+    static func chatReadReportBody(sessionIDs: [String]) -> [String: Any] {
+        [
+            "session_ids": sessionIDs,
+            "kind": NotificationClearTarget.Kind.completion.rawValue,
+        ]
+    }
+
+    /// The room read report body posted to `/notifications/clear`.
+    static func roomReadReportBody(roomID: String) -> [String: Any] {
+        [
+            "kind": NotificationClearTarget.Kind.completion.rawValue,
+            "room": roomID,
+        ]
+    }
+
+    /// Whether a Needs-you read pass may still assign its result and
+    /// reconcile notifications. A dashboard switch, reset, replaced bridge
+    /// or backgrounded scene invalidates the pass; its old list must never
+    /// reconcile the newly active/reset list's notifications.
+    static func readIsStillCurrent(
+        isSceneActive: Bool,
+        dashboardMatches: Bool,
+        runtimeMatches: Bool,
+        superseded: Bool = false
+    ) -> Bool {
+        isSceneActive && !superseded && dashboardMatches && runtimeMatches
     }
 
     /// The delivered notification identifiers a clear push removes.
