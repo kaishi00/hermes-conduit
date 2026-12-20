@@ -6,7 +6,8 @@ name: CI
 #   PR / push (this file)   the cheap Linux validation beside ONE macOS job that
 #                           compiles the full app and its test targets once,
 #                           incrementally from the PR's own last build or main's.
-#                           It boots no simulator and runs no test (Eric,
+#                           Guest PRs also run GuestAccessTests. Otherwise
+#                           it boots no simulator and runs no test (Eric,
 #                           2026-12-05: the boot and the tests were 7-8 of a
 #                           PR's 30 minutes).
 #   Scheduled (this file)   every 3 hours on main, when main moved since the
@@ -129,8 +130,8 @@ jobs:
       unit-csv: "${{ steps.smoke.outputs.unit-csv }}"
       ui-csv: "${{ steps.smoke.outputs.ui-csv }}"
       smoke: "${{ steps.needs-build.outputs.smoke }}"
-      # 'true' on a scheduled or dispatched run, the only runs that boot a
-      # simulator and run the smoke tests (Eric, 2026-12-05).
+      # Full smoke stays scheduled/dispatched. Guest PRs run only their class.
+      guest: "${{ steps.guest.outputs.required }}"
       tests: "${{ steps.tests.outputs.tests }}"
     steps:
       - name: Cancel this PR's older runs
@@ -235,6 +236,16 @@ jobs:
           echo "since=$since" >> "$GITHUB_OUTPUT"
           echo "fresh=$fresh" >> "$GITHUB_OUTPUT"
 
+      - name: Require guest tests on guest PRs
+        id: guest
+        if: github.event_name == 'pull_request'
+        run: |
+          set -euo pipefail
+          required=$(python3 scripts/guest-ci.py)
+          case "$required" in true|false) ;; *) exit 1 ;; esac
+          echo "required=$required" >> "$GITHUB_OUTPUT"
+          echo "- GuestAccessTests required: $required" >> "$GITHUB_STEP_SUMMARY"
+
       - name: Select the hosted smoke suite
         id: smoke
         env:
@@ -292,6 +303,7 @@ jobs:
           BASE_REF: ${{ github.base_ref }}
           GH_TOKEN: ${{ github.token }}
           FRESH: ${{ steps.tests.outputs.fresh }}
+          GUEST: ${{ steps.guest.outputs.required }}
         run: |
           set -euo pipefail
           smoke=true
@@ -328,7 +340,11 @@ jobs:
           fi
           # The change id counts Markdown by its words, so Markdown under an
           # app or test folder (which may ship in the app) always builds.
-          if [ "$smoke" = true ] && [ "$EVENT" = "pull_request" ] && [ -n "$PR_NUMBER" ] \
+          if [ "${GUEST:-}" = true ]; then
+            # Never inherit a compile-only pass from an earlier PR commit.
+            smoke=true
+            why="GuestAccessTests required"
+          elif [ "$smoke" = true ] && [ "$EVENT" = "pull_request" ] && [ -n "$PR_NUMBER" ] \
             && [ "$(git rev-parse -q --verify 'HEAD^2' || true)" = "$PR_HEAD" ] \
             && changed=$(git -c core.quotePath=false diff --no-renames --name-only HEAD^1 HEAD) && [ -n "$changed" ] \
             && ! printf '%s\n' "$changed" | grep -E '^"?(Conduit[^/]*|Shared)/.*\.md"?$' >/dev/null; then
@@ -530,6 +546,8 @@ jobs:
     timeout-minutes: 75
     steps:
       - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
 
       - name: Select Xcode
         run: sudo --preserve-env=GITHUB_ENV bash scripts/ci-select-xcode.sh
@@ -604,8 +622,14 @@ jobs:
         env:
           EVENT: ${{ github.event_name }}
           UNIT_CLASSES: ${{ needs.plan.outputs.unit-csv }}
+          GUEST: ${{ needs.plan.outputs.guest }}
         run: |
           set -euo pipefail
+          # Add the class outside the planner's cap; keep every selected file.
+          # smoke-test-sources.py deduplicates classes before resolving files.
+          if [ "${GUEST:-}" = true ]; then
+            UNIT_CLASSES="${UNIT_CLASSES:+$UNIT_CLASSES,}GuestAccessTests"
+          fi
           spec=project.yml
           if [ "$EVENT" = "pull_request" ] && [ -n "$UNIT_CLASSES" ]; then
             rc=0
@@ -624,10 +648,10 @@ jobs:
         # ci-prepare-smoke.sh (bounded device lookup, boot and bootstatus) runs
         # in the background first, and the build starts once it ends (#629).
         # Exports XCRUN_FILE, DESTINATION and SIMULATOR_UDID for the steps
-        # below. A PR or push run tests nothing and boots nothing
+        # below. Except for guest PRs, PRs and pushes skip the boot
         # (SMOKE_BOOT=0): the boot wait was 120-360 s of every build.
         env:
-          SMOKE_BOOT: ${{ needs.plan.outputs.tests == 'true' && '1' || '0' }}
+          SMOKE_BOOT: ${{ (needs.plan.outputs.tests == 'true' || needs.plan.outputs.guest == 'true') && '1' || '0' }}
           # 1500: main's own cached builds took 1050-1100 s on 2026-11-19,
           # and a PR that edits AppState.swift (a near-full rebuild) outran
           # 1200 s three times in a row (#2830).
@@ -689,11 +713,11 @@ jobs:
         # -collect-test-diagnostics never, because Xcode's on-failure default
         # gathers a simulator payload under its own 600s timeout (docs/CI.md).
         id: unit
-        # Scheduled and dispatched runs only (Eric, 2026-12-05): a PR or push
-        # builds without testing.
-        if: needs.plan.outputs.tests == 'true'
+        # Same runner, destination, timeout and failure handling as scheduled smoke.
+        if: needs.plan.outputs.tests == 'true' || needs.plan.outputs.guest == 'true'
         env:
-          UNIT_CLASSES: "${{ needs.plan.outputs.unit-csv }}"
+          UNIT_CLASSES: "${{ needs.plan.outputs.guest == 'true' && 'GuestAccessTests' || needs.plan.outputs.unit-csv }}"
+          GUEST_REQUIRED: ${{ needs.plan.outputs.guest }}
           UNIT_SMOKE_LOG: ci-lane/unit-smoke.log
           UNIT_TEST_ALLOWANCE_S: "180"
         run: |
@@ -750,6 +774,13 @@ jobs:
             echo "::notice title=unit smoke took ${total}s::$tests tests ran for ${wall}s of it"
           else
             echo "::notice title=unit smoke took ${total}s::its output has no test totals"
+          fi
+          # Xcode can succeed with a stale filter and zero tests. Require
+          # evidence of an actual pass from this class, not just a suite banner.
+          if [ "$rc" -eq 0 ] && [ "${GUEST_REQUIRED:-}" = true ] &&
+             ! grep -Eq "^Test Case '-\[ConduitTests\.GuestAccessTests test[^]]+\]' passed" "$UNIT_SMOKE_LOG"; then
+            echo "::error::No passing GuestAccessTests case recorded"
+            exit 1
           fi
           if [ "$rc" -ne 0 ]; then
             echo "::error::unit smoke failed: $UNIT_CLASSES"

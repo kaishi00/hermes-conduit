@@ -87,6 +87,8 @@ final class GuestApp: ObservableObject {
     private let mailbox: (URL) -> GuestMailboxing
     /// Where fetched files and bot pictures are kept (a temp folder in tests).
     private let downloadsRoot: URL
+    /// Where staged upload copies are kept (a temp folder in tests).
+    private let uploadsRoot: URL
     private var watching: AnyCancellable?
     private var finishing: Set<String> = []
     /// Joins the Join card is sending now: their saved record is the card's, so it neither routes to
@@ -98,11 +100,13 @@ final class GuestApp: ObservableObject {
     static let finishTries = 5
 
     init(store: GuestAccessStore? = nil, mailbox: @escaping (URL) -> GuestMailboxing = { GuestMailbox(url: $0) },
-         finishRetryDelay: TimeInterval = 15, downloadsRoot: URL = GuestDownloads.defaultRoot) {
+         finishRetryDelay: TimeInterval = 15, downloadsRoot: URL = GuestDownloads.defaultRoot,
+         uploadsRoot: URL = GuestUploads.defaultRoot) {
         self.store = store ?? GuestAccessStore()
         self.mailbox = mailbox
         self.finishRetryDelay = finishRetryDelay
         self.downloadsRoot = downloadsRoot
+        self.uploadsRoot = uploadsRoot
         // Whatever reads the app (its route, Shared with you) reads the store through it,
         // so a record forgotten in the background redraws them too.
         watching = self.store.$all.sink { [weak self] _ in
@@ -139,12 +143,15 @@ final class GuestApp: ObservableObject {
         for access in joined where sessions[access.ownerInbox] == nil {
             let session = GuestSession(access: access, store: store, mailbox: mailbox(access.mailbox))
             session.onRevoked = { [weak self] gone in
-                self?.revokedNotice = GuestRevokedNotice(ownerName: gone.ownerName, bots: gone.bots)
-                self?.forgetFiles(of: gone)
+                guard let self else { return }
+                // A replacement sign-in for the same owner keeps its notice/files; a normal revoke (record gone) shows.
+                if let current = self.store.access(ownerInbox: gone.ownerInbox), current.deviceID != gone.deviceID { return }
+                self.revokedNotice = GuestRevokedNotice(ownerName: gone.ownerName, bots: gone.bots)
+                self.forgetFiles(of: gone)
             }
             sessions[access.ownerInbox] = session
             downloads[access.ownerInbox] = GuestDownloads(owner: access.ownerInbox, root: downloadsRoot, session: session)
-            GuestUploads(owner: access.ownerInbox, session: session).sweep()
+            GuestUploads(owner: access.ownerInbox, root: uploadsRoot, session: session).sweep()
             session.start()
         }
         for access in store.all where access.pendingJoin != nil && !joiningHere.contains(access.ownerInbox) {
@@ -184,16 +191,57 @@ final class GuestApp: ObservableObject {
     /// False when the record couldn't be removed: Leave stays available rather than reporting done.
     @discardableResult
     func leave(ownerInbox: String) async -> Bool {
-        let access = store.access(ownerInbox: ownerInbox)
+        let session = sessions[ownerInbox]
+        let access = session?.access ?? store.access(ownerInbox: ownerInbox)
         let left: Bool
-        if let session = sessions[ownerInbox] {
+        if let session {
             left = await session.leave()
+        } else if let access {
+            left = store.remove(ownerInbox: ownerInbox, deviceID: access.deviceID)
         } else {
             left = store.remove(ownerInbox: ownerInbox)
         }
         guard left else { return false }
-        sessions.removeValue(forKey: ownerInbox)
+        // A replacement join for the same owner meanwhile is left alone: tear down only the dead old
+        // session and its push key, then let refresh start the replacement's session (its files stay).
+        if let access, let current = store.access(ownerInbox: ownerInbox), current.deviceID != access.deviceID {
+            if let session, sessions[ownerInbox] === session {
+                session.stop()
+                sessions.removeValue(forKey: ownerInbox)
+            }
+            if let kid = access.pushKid { GuestNotifications.removeKey(kid: kid) }
+            refresh()
+            return true
+        }
+        if let session {
+            if sessions[ownerInbox] === session { sessions.removeValue(forKey: ownerInbox) }
+        } else {
+            sessions.removeValue(forKey: ownerInbox)
+        }
         if let access { forgetFiles(of: access) }
+        return true
+    }
+
+    /// Clears an unreadable saved guest record: stops sessions synchronously first so their late
+    /// completions can't save the old record back once writes reopen, then forgets their files.
+    @discardableResult
+    func resetUnreadableStore() -> Bool {
+        let previous = store.all
+        let running = Array(sessions.values)
+        for session in running { session.stop() }
+        guard store.resetUnreadable() else {
+            // Clear failed: the record stays unreadable; the sessions can carry on.
+            for session in running { session.start() }
+            return false
+        }
+        for access in previous { forgetFiles(of: access) }
+        for session in running { forgetFiles(of: session.access) }
+        // Reset forgets every saved guest sign-in, so wipe all guest files too (a cold unreadable
+        // store has no records in memory, and a replacement for the same owner must start clean).
+        try? FileManager.default.removeItem(at: uploadsRoot)
+        try? FileManager.default.removeItem(at: downloadsRoot)
+        downloads.removeAll()
+        sessions.removeAll()
         return true
     }
 
@@ -217,7 +265,7 @@ final class GuestApp: ObservableObject {
         } else {
             try? FileManager.default.removeItem(at: downloadsRoot.appendingPathComponent(inbox, isDirectory: true))
         }
-        try? FileManager.default.removeItem(at: GuestUploads.defaultRoot.appendingPathComponent(inbox, isDirectory: true))
+        try? FileManager.default.removeItem(at: uploadsRoot.appendingPathComponent(inbox, isDirectory: true))
     }
 }
 
@@ -233,6 +281,12 @@ final class GuestJoinModel: ObservableObject {
 
     @Published private(set) var phase: Phase = .scanning
     @Published private(set) var error: String?
+    /// The saved guest record can't be read: the Join screen offers Reset guest access beside the error.
+    @Published private(set) var storeUnreadable = false
+    /// The Reset guest access confirmation alert.
+    @Published var confirmingReset = false
+    /// The invite box's refusal is showing for its current text.
+    private var typedRefusalShown = false
 
     private let app: GuestApp
     private let deviceName: String
@@ -249,6 +303,8 @@ final class GuestJoinModel: ObservableObject {
     func read(_ text: String) -> Bool {
         guard let invite = GuestInvite.parse(text) else { return false }
         error = invite.isExpired(now: now()) ? Self.message(.expired, owner: invite.owner) : nil
+        typedRefusalShown = false
+        storeUnreadable = false
         phase = .card(invite)
         app.cardShows(text)
         return true
@@ -256,28 +312,60 @@ final class GuestJoinModel: ObservableObject {
 
     func pasteRefused() {
         error = AppLocalization.string("The clipboard has no guest invite.", table: .rooms)
+        typedRefusalShown = false
     }
 
     /// Go on the invite box with text that holds no invite.
     func typedRefused() {
         error = Self.typedRefusal
+        typedRefusalShown = true
     }
 
     /// The box changed: its refusal was for the text that was there.
     func typedEdited() {
-        if error == Self.typedRefusal { error = nil }
+        if typedRefusalShown {
+            error = nil
+            typedRefusalShown = false
+        }
     }
 
     private static var typedRefusal: String { AppLocalization.string("That isn't a guest invite link.", table: .rooms) }
 
     func scanAgain() {
         error = nil
+        typedRefusalShown = false
+        storeUnreadable = false
         phase = .scanning
         release()
     }
 
     /// The Join screen went away: a join it left saved is the guest app's now.
     func close() { release() }
+
+    /// Asks before clearing an unreadable saved sign-in: it may be a live record behind a transient failure.
+    func askReset() { confirmingReset = true }
+
+    /// Dismissed the confirmation without clearing anything.
+    func cancelReset() { confirmingReset = false }
+
+    /// Clears the unreadable saved guest sign-in after confirmation; on failure keeps the error and says so.
+    @discardableResult
+    func resetGuestAccess() -> Bool {
+        confirmingReset = false
+        guard app.store.unreadable else {
+            // The store healed meanwhile: nothing to reset, and no failure to report.
+            storeUnreadable = false
+            error = nil
+            return true
+        }
+        guard app.resetUnreadableStore() else {
+            error = Self.resetFailed
+            return false
+        }
+        storeUnreadable = false
+        error = nil
+        return true
+    }
 
     /// The invite whose join this card holds: kept past a failed try, so the card and its error
     /// stay up (the saved join isn't the guest app's) until the person scans again or leaves.
@@ -301,13 +389,16 @@ final class GuestJoinModel: ObservableObject {
         do {
             let access = try await GuestJoin.join(invite, deviceName: deviceName, store: app.store,
                                                   mailbox: app.mailbox(for: invite.mailbox), now: now)
+            storeUnreadable = false
             release()
             app.refresh()
             phase = .joined(access)
         } catch let failure as GuestJoinError {
+            storeUnreadable = failure == .storeUnreadable
             error = Self.message(failure, owner: invite.owner)
             phase = .card(invite)
         } catch {
+            storeUnreadable = false
             self.error = Self.message(.unavailable, owner: invite.owner)
             phase = .card(invite)
         }
@@ -340,9 +431,17 @@ final class GuestJoinModel: ObservableObject {
         case .alreadyJoined:
             return AppLocalization.string("This device already joined. Open Settings to see who's sharing with you.", table: .rooms)
         case .storeUnreadable:
-            return String(format: AppLocalization.string("This device can't read your saved guest sign-in. Join again with a new invite from %@.", table: .rooms), owner)
+            return AppLocalization.string("This device's saved guest sign-in can't be read. Reset guest access to join again.", table: .rooms)
         case .unavailable, .unreachable, .timedOut:
             return String(format: AppLocalization.string("Couldn't reach %@'s Hermes. Check your connection and try again.", table: .rooms), owner)
         }
     }
+
+    static var resetTitle: String { AppLocalization.string("Reset guest access?", table: .rooms) }
+
+    static var resetMessage: String {
+        AppLocalization.string("This removes the saved guest sign-in on this device. You'll need a new invite to join again.", table: .rooms)
+    }
+
+    static var resetFailed: String { AppLocalization.string("Couldn't reset guest access. Try again.", table: .rooms) }
 }

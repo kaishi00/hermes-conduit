@@ -120,7 +120,7 @@ final class ShareWithGuestModel: ObservableObject {
                 return
             }
             guard await checks.check(selected), selected == bots.map(\.id) else {
-                error = AppLocalization.string("Couldn’t check", table: .rooms)
+                // The observed rows and submit label reflect the current failure and clear on refresh.
                 phase = .asking
                 return
             }

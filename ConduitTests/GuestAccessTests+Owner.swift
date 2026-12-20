@@ -388,7 +388,8 @@ extension GuestAccessTests {
         XCTAssertNil(model.stillStopping["g_mei"])
     }
 
-    /// Two quick changes: a failed one doesn't undo the other that Hermes took.
+    /// Two quick changes to different settings: a failed one doesn't undo the other that Hermes took,
+    /// and its failure stays visible since the newer change didn't replace that setting.
     @MainActor
     func testAFailedChangeKeepsAnotherThatLanded() async throws {
         let client = GuestsClient { path, method, body, _ in
@@ -411,6 +412,33 @@ extension GuestAccessTests {
         XCTAssertEqual(model.guest("g_mei")?.commands, true)
         XCTAssertEqual(model.guest("g_mei")?.name, "Mei")
         XCTAssertNotNil(model.errors["g_mei"])
+    }
+
+    /// A failed change superseded by a newer change to the same setting leaves no stale error.
+    @MainActor
+    func testASupersededSameSettingErrorDoesNotStay() async throws {
+        let client = GuestsClient { path, method, body, _ in
+            if method == "GET" { return ["guests": [Self.guestRow], "private_sessions": []] }
+            if let name = body?["name"] as? String {
+                if name == "Mia" {
+                    try await Task.sleep(nanoseconds: 100_000_000)
+                    throw GuestsRouteStub.refusal("unavailable", status: 503)
+                }
+                var row = Self.guestRow
+                row["name"] = name
+                return ["guest": row]
+            }
+            return ["guest": Self.guestRow]
+        }
+        let model = OwnerGuestsModel(client: client)
+        await model.load()
+        let naming = Task { await model.setName("g_mei", "Mia") }
+        try await Task.sleep(nanoseconds: 10_000_000)
+        let renaming = Task { await model.setName("g_mei", "Maya") }
+        await naming.value
+        await renaming.value
+        XCTAssertEqual(model.guest("g_mei")?.name, "Maya")
+        XCTAssertNil(model.errors["g_mei"])
     }
 
     /// With All profiles on, other profiles' rows leave out Private guests' chats too.

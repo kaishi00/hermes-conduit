@@ -46,6 +46,8 @@ enum GuestJoin {
 
     static func join(_ invite: GuestInvite, deviceName: String, store: GuestAccessStore, mailbox: GuestMailboxing,
                      now: @escaping () -> Date = Date.init) async throws -> GuestAccess {
+        // Re-read first: a transient unreadable record (a locked Keychain) heals once it clears.
+        store.reload()
         // The saved record exists but can't be read: joining would replace records this device can't see.
         guard !store.unreadable else { throw GuestJoinError.storeUnreadable }
         guard !invite.isExpired(now: now()) else { throw GuestJoinError.expired }

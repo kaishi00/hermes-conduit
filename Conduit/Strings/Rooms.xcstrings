@@ -247,84 +247,84 @@
         }
       }
     },
-    "This device can't read your saved guest sign-in. Join again with a new invite from %@." : {
+    "This device's saved guest sign-in can't be read. Reset guest access to join again." : {
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Dieses Gerät kann deine gespeicherte Gast-Anmeldung nicht lesen. Tritt mit einer neuen Einladung von %@ erneut bei."
+            "value" : "Die gespeicherte Gast-Anmeldung dieses Geräts kann nicht gelesen werden. Setze den Gastzugang zurück, um erneut beizutreten."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Este dispositivo no puede leer tu inicio de sesión de invitado guardado. Únete de nuevo con una invitación nueva de %@."
+            "value" : "No se puede leer el inicio de sesión de invitado guardado en este dispositivo. Restablece el acceso de invitado para unirte de nuevo."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Cet appareil ne peut pas lire votre connexion invité enregistrée. Rejoignez à nouveau avec une nouvelle invitation de %@."
+            "value" : "La connexion invité enregistrée sur cet appareil est illisible. Réinitialisez l'accès invité pour rejoindre à nouveau."
           }
         },
         "id" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Perangkat ini tidak dapat membaca login tamu tersimpan Anda. Bergabunglah lagi dengan undangan baru dari %@."
+            "value" : "Login tamu tersimpan di perangkat ini tidak dapat dibaca. Setel ulang akses tamu untuk bergabung lagi."
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Questo dispositivo non riesce a leggere il tuo accesso ospite salvato. Unisciti di nuovo con un nuovo invito da %@."
+            "value" : "L'accesso ospite salvato su questo dispositivo non è leggibile. Reimposta l'accesso ospite per unirti di nuovo."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "このデバイスは保存されたゲストログインを読み取れません。%@ からの新しい招待で再度参加してください。"
+            "value" : "このデバイスに保存されたゲストログインを読み取れません。もう一度参加するにはゲストアクセスをリセットしてください。"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "이 기기는 저장된 게스트 로그인을 읽을 수 없습니다. %@의 새 초대장으로 다시 참여하세요."
+            "value" : "이 기기에 저장된 게스트 로그인을 읽을 수 없습니다. 다시 참여하려면 게스트 액세스를 재설정하세요."
           }
         },
         "pl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "To urządzenie nie może odczytać zapisanego logowania gościa. Dołącz ponownie z nowym zaproszeniem od %@."
+            "value" : "Nie można odczytać zapisanego logowania gościa na tym urządzeniu. Zresetuj dostęp gościa, aby dołączyć ponownie."
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Este dispositivo não consegue ler seu login de convidado salvo. Entre novamente com um novo convite de %@."
+            "value" : "Não é possível ler o login de convidado salvo neste dispositivo. Redefina o acesso de convidado para entrar novamente."
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Это устройство не может прочитать сохранённый вход гостя. Присоединитесь снова по новому приглашению от %@."
+            "value" : "Не удаётся прочитать сохранённый вход гостя на этом устройстве. Сбросьте гостевой доступ, чтобы присоединиться снова."
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Bu cihaz kayıtlı misafir oturumunuzu okuyamıyor. %@ kişisinden yeni bir davetle yeniden katılın."
+            "value" : "Bu cihazdaki kayıtlı misafir oturumu okunamıyor. Yeniden katılmak için misafir erişimini sıfırlayın."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "此设备无法读取你保存的访客登录信息。请使用 %@ 的新邀请重新加入。"
+            "value" : "无法读取此设备上保存的访客登录信息。请重置访客访问以重新加入。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "此裝置無法讀取你儲存的訪客登入資訊。請使用 %@ 的新邀請重新加入。"
+            "value" : "無法讀取此裝置上儲存的訪客登入資訊。請重置訪客存取以重新加入。"
           }
         }
       }
@@ -46135,6 +46135,498 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "接收來自%@的回覆和提問通知。"
+          }
+        }
+      }
+    },
+    "Reset guest access" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gastzugang zurücksetzen"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Restablecer acceso de invitado"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Réinitialiser l'accès invité"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Setel ulang akses tamu"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Reimposta accesso ospite"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ゲストアクセスをリセット"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "게스트 액세스 재설정"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zresetuj dostęp gościa"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Redefinir acesso de convidado"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Сбросить гостевой доступ"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Misafir erişimini sıfırla"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "重置访客访问"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "重置訪客存取"
+          }
+        }
+      }
+    },
+    "Reset guest access?" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gastzugang zurücksetzen?"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "¿Restablecer el acceso de invitado?"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Réinitialiser l'accès invité ?"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Setel ulang akses tamu?"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Reimpostare l'accesso ospite?"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ゲストアクセスをリセットしますか？"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "게스트 액세스를 재설정할까요?"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zresetować dostęp gościa?"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Redefinir o acesso de convidado?"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Сбросить гостевой доступ?"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Misafir erişimi sıfırlansın mı?"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "重置访客访问？"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "重置訪客存取？"
+          }
+        }
+      }
+    },
+    "This removes the saved guest sign-in on this device. You'll need a new invite to join again." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dadurch wird die gespeicherte Gast-Anmeldung auf diesem Gerät entfernt. Zum erneuten Beitreten brauchst du eine neue Einladung."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Esto elimina el inicio de sesión de invitado guardado en este dispositivo. Necesitarás una invitación nueva para unirte de nuevo."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cela supprime la connexion invité enregistrée sur cet appareil. Vous aurez besoin d'une nouvelle invitation pour rejoindre à nouveau."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ini menghapus login tamu tersimpan di perangkat ini. Anda memerlukan undangan baru untuk bergabung lagi."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Questo rimuove l'accesso ospite salvato su questo dispositivo. Ti servirà un nuovo invito per unirti di nuovo."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "これにより、このデバイスに保存されたゲストログインが削除されます。再度参加するには新しい招待が必要です。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 기기에 저장된 게스트 로그인이 삭제됩니다. 다시 참여하려면 새 초대장이 필요합니다."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Spowoduje to usunięcie zapisanego logowania gościa na tym urządzeniu. Aby dołączyć ponownie, potrzebujesz nowego zaproszenia."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Isso remove o login de convidado salvo neste dispositivo. Você precisará de um novo convite para entrar novamente."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Это удалит сохранённый вход гостя на этом устройстве. Для повторного присоединения понадобится новое приглашение."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu, bu cihazdaki kayıtlı misafir oturumunu kaldırır. Yeniden katılmak için yeni bir davetiyeye ihtiyacınız olacak."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "这将移除此设备上保存的访客登录信息。你需要新的邀请才能重新加入。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "這將移除此裝置上儲存的訪客登入資訊。你需要新的邀請才能重新加入。"
+          }
+        }
+      }
+    },
+    "Couldn't reset guest access. Try again." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Der Gastzugang konnte nicht zurückgesetzt werden. Versuche es noch einmal."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No se pudo restablecer el acceso de invitado. Inténtalo de nuevo."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Impossible de réinitialiser l'accès invité. Réessayez."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tidak dapat menyetel ulang akses tamu. Coba lagi."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Impossibile reimpostare l'accesso ospite. Riprova."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ゲストアクセスをリセットできませんでした。もう一度お試しください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "게스트 액세스를 재설정하지 못했습니다. 다시 시도하세요."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nie udało się zresetować dostępu gościa. Spróbuj ponownie."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Não foi possível redefinir o acesso de convidado. Tente novamente."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Не удалось сбросить гостевой доступ. Попробуйте ещё раз."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Misafir erişimi sıfırlanamadı. Tekrar deneyin."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法重置访客访问。请重试。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "無法重置訪客存取。請重試。"
+          }
+        }
+      }
+    },
+    "This chat isn't yours anymore." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dieser Chat gehört dir nicht mehr."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Este chat ya no es tuyo."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cette discussion ne vous appartient plus."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Obrolan ini bukan milik Anda lagi."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Questa chat non è più tua."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このチャットはもうあなたのものではありません。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 채팅은 더 이상 내 것이 아닙니다."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ten czat nie należy już do ciebie."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Esta conversa não é mais sua."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Этот чат больше не ваш."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu sohbet artık size ait değil."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "这个聊天不再属于你。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "這個聊天不再屬於你。"
+          }
+        }
+      }
+    },
+    "You no longer have access to this chat." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Du hast keinen Zugriff mehr auf diesen Chat."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ya no tienes acceso a este chat."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vous n'avez plus accès à cette discussion."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Anda tidak lagi memiliki akses ke obrolan ini."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Non hai più accesso a questa chat."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このチャットへのアクセス権がなくなりました。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 채팅에 더 이상 액세스할 수 없습니다."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nie masz już dostępu do tego czatu."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Você não tem mais acesso a esta conversa."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "У вас больше нет доступа к этому чату."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu sohbete artık erişiminiz yok."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "你已无法再访问这个聊天。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "你已無法再存取這個聊天。"
           }
         }
       }
