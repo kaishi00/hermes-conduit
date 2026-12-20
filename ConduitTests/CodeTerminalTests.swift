@@ -23,7 +23,15 @@ private final class ScratchSocket: CodeSocket {
         if !frames.isEmpty { return frames.removeFirst() }
         return try await withCheckedThrowingContinuation { waiting = $0 }
     }
-    func send(_ text: String) async throws { sent.append(text) }
+    var holdSend = false
+    var sendReply: CheckedContinuation<Void, Error>?
+    func send(_ text: String) async throws {
+        if holdSend {
+            holdSend = false
+            try await withCheckedThrowingContinuation { sendReply = $0 }
+        }
+        sent.append(text)
+    }
     func deliver(_ data: Data) {
         guard let waiting else { frames.append(data); return }
         self.waiting = nil
@@ -296,6 +304,57 @@ final class CodeTerminalTests: XCTestCase {
         XCTAssertTrue(gate.begin(key))
         gate.finish(key, refused: true)
         model.activate(true)
+        await settle { model.actionError == .end }
+        XCTAssertEqual(model.phase, .ended)
+        XCTAssertEqual(model.selected, row)
+        XCTAssertFalse(gate.takeRefusal(key))
+        model.activate(false)
+    }
+
+    @MainActor
+    func testAdoptedEndPauseDropsQueuedInputInSiblingViewer() async throws {
+        let gate = CodeEndGate()
+        let host = ScratchHost()
+        host.endGate = gate
+        let one = await attached(host)
+        let two = await attached(host)
+        let socket = try XCTUnwrap(host.sockets.last)
+        socket.holdSend = true
+        two.input("before")
+        await settle { socket.sendReply != nil }
+        two.input("queued")
+        host.holdEnd = true
+        one.end(row.id)
+        await settle { host.endReply != nil }
+        XCTAssertFalse(two.acceptsInput)
+        socket.sendReply?.resume(returning: ())
+        await settle { socket.sent.count == 1 }
+        XCTAssertEqual(socket.sent.filter { $0.contains("\"type\":\"input\"") }.count, 1)
+        XCTAssertFalse(socket.sent.contains { $0.contains("queued") })
+        host.endReply?.resume()
+        await settle { one.phase == .choosing }
+        one.activate(false)
+        two.activate(false)
+    }
+
+    @MainActor
+    func testStoredRefusalIsShownWhenSwitchingBackToAnExitedTab() async throws {
+        let gate = CodeEndGate()
+        let host = ScratchHost()
+        host.endGate = gate
+        let model = await attached(host)
+        host.sockets.last?.deliver(frame("exit", 2))
+        await settle { model.phase == .ended }
+        let other = CodeShell(id: "t2", root: folder.folder, title: "Other", exited: false)
+        host.rows.append(other)
+        model.showPicker()
+        await settle { model.phase == .choosing }
+        model.choose(other)
+        await settle { model.phase == .live }
+        let key = CodeEndGate.key(row, host.workspace)
+        XCTAssertTrue(gate.begin(key))
+        gate.finish(key, refused: true)
+        model.switchTab(row.id)
         await settle { model.actionError == .end }
         XCTAssertEqual(model.phase, .ended)
         XCTAssertEqual(model.selected, row)

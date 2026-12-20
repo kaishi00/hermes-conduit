@@ -147,7 +147,7 @@ final class DashboardCodeHost: CodeHost {
             // An accepted DELETE is not retried. If the dashboard accepted it
             // and then the bridge changed under a switch, that is still an
             // ended shell, not a refusal (the gate must not keep it).
-            _ = try await owner.requestJSON(
+            let answer = try await owner.requestJSON(
                 path: workspace.endPath(id: shell.id),
                 method: "DELETE",
                 timeoutMilliseconds: 20_000,
@@ -155,6 +155,7 @@ final class DashboardCodeHost: CodeHost {
                 beforeSend: { [weak self, weak owner] in
                     guard let owner, self?.bridge === owner, !Task.isCancelled else { throw CodeFailure.changed }
                 })
+            guard answer["ok"] as? Bool == true else { throw CodeFailure.changed }
         } catch DashboardTicketBridgeError.http(404, _) {
             // Already gone: its shell ended, or the dashboard restarted.
         } catch DashboardTicketBridgeError.answeredAfterSwitch {
