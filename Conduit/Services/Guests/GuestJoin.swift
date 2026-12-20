@@ -72,6 +72,15 @@ enum GuestJoin {
     static func finish(_ saved: GuestAccess, store: GuestAccessStore, mailbox: GuestMailboxing,
                        now: @escaping () -> Date = Date.init) async throws -> GuestAccess {
         guard let pending = saved.pendingJoin else { return saved }
+        return try await store.finishOnce(owner: saved.ownerInbox, req: pending.req) {
+            try await exchange(saved, pending: pending, store: store, mailbox: mailbox, now: now)
+        }
+    }
+
+    private static func exchange(_ saved: GuestAccess, pending: GuestAccess.PendingJoin, store: GuestAccessStore,
+                                 mailbox: GuestMailboxing, now: @escaping () -> Date) async throws -> GuestAccess {
+        try Task.checkCancellation()
+        guard store.access(ownerInbox: saved.ownerInbox)?.pendingJoin?.req == pending.req else { throw CancellationError() }
         var access = saved
         do {
             try await mailbox.register(keys: access.keys)

@@ -62,13 +62,24 @@ struct GuestRootView: View {
         .onAppear { app.refresh() }
     }
 
-    /// A join that hasn't been welcomed yet (cut off, finishing in the background).
+    static func joinFailure(_ access: GuestAccess) -> String {
+        String(format: AppLocalization.string("Could not join: %@", table: .rooms), access.ownerName)
+    }
+
+    /// A pending join can still be retried from an invite or cancelled in Settings.
     private var waiting: some View {
         VStack(spacing: 14) {
-            ProgressView()
-            Text(AppLocalization.string("Finishing your join…", table: .rooms))
-                .scaledFont(.subheadline)
-                .foregroundStyle(.secondary)
+            if app.store.all.contains(where: { !app.joinStopped($0) }) {
+                ProgressView()
+                Text(AppLocalization.string("Finishing your join…", table: .rooms))
+                    .scaledFont(.subheadline)
+                    .foregroundStyle(.secondary)
+            }
+            ForEach(app.store.all.filter { app.joinStopped($0) }) { access in
+                Text(verbatim: Self.joinFailure(access))
+                    .scaledFont(.subheadline)
+                    .accessibilityIdentifier("guest.join.stopped")
+            }
             Button(AppLocalization.string("Join another invite", table: .rooms)) { joining = true }
                 .scaledFont(.footnote)
         }
