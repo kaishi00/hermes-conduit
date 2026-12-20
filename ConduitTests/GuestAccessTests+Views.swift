@@ -77,6 +77,22 @@ extension GuestAccessTests {
         XCTAssertNil(model.error)
     }
 
+    /// The invite box: text that holds no invite says so (not the clipboard line), and an invite then
+    /// opens its card and clears that line.
+    @MainActor
+    func testTypedTextWithNoInviteSaysSoThenAnInviteOpensItsCard() throws {
+        let clock = GuestTestClock()
+        let app = guestApp(GuestFakeOwnerMailbox(owner: try Self.keys("owner"), clock: clock))
+        let model = GuestJoinModel(app: app, deviceName: "iPhone", now: { clock.now })
+        XCTAssertFalse(model.read("hermesconduit.app/join"))
+        model.typedRefused()
+        XCTAssertEqual(model.error, "That isn't a guest invite link.")
+        XCTAssertEqual(model.phase, .scanning)
+        XCTAssertTrue(model.read(try Self.inviteURL()))
+        XCTAssertEqual(model.phase, .card(try Self.invite()))
+        XCTAssertNil(model.error)
+    }
+
     @MainActor
     func testJoinModelJoinsAndStartsTheSession() async throws {
         let clock = GuestTestClock()

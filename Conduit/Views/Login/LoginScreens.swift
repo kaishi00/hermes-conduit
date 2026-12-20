@@ -95,17 +95,22 @@ struct LoginAddressStep: View {
                 }
                 .disabled(!flow.canContinue)
                 .accessibilityIdentifier("\(prefix).connect")
+                // The other way in, right under Continue: someone with no
+                // Hermes of their own joins a bot shared with them.
+                if context == .firstLaunch {
+                    GuestJoinEntry()
+                        .padding(.top, 10)
+                }
                 LoginHelpLink(identifier: "\(prefix).connection-setup") {
                     focusedField = nil
                     flow.connectionSetupDestination = .start
                 }
+                .padding(.top, context == .firstLaunch ? 8 : 0)
                 if context == .firstLaunch {
                     LoginDiagnosticsLink(identifier: "\(prefix).diagnostics") {
                         focusedField = nil
                         flow.showsDiagnostics = true
                     }
-                    GuestJoinEntry()
-                        .padding(.top, 14)
                 }
             }
         }
@@ -1574,14 +1579,30 @@ struct AddDashboardSheet: View {
     }
 }
 
-/// The first screen's way in for someone with no Hermes: Join as guest, under
-/// Connect to my Hermes (Welcome mockup).
+/// "or" between two ways in.
+struct LoginOrDivider: View {
+    var body: some View {
+        HStack(spacing: 10) {
+            Rectangle().fill(.secondary.opacity(0.35)).frame(height: 1)
+            Text(AppLocalization.string("or"))
+                .scaledFont(.footnote)
+                .foregroundStyle(.secondary)
+            Rectangle().fill(.secondary.opacity(0.35)).frame(height: 1)
+        }
+        .accessibilityHidden(true)
+    }
+}
+
+/// The first screen's way in for someone with no Hermes: Join as guest, right
+/// under Continue (Welcome mockup).
 struct GuestJoinEntry: View {
     @ObservedObject var appLanguage = AppLanguageStore.shared
     @State private var joining = false
 
     var body: some View {
         VStack(spacing: 6) {
+            LoginOrDivider()
+                .padding(.bottom, 4)
             Button {
                 joining = true
             } label: {
@@ -1594,7 +1615,7 @@ struct GuestJoinEntry: View {
             .tint(.conduitAccent)
             .accessibilityIdentifier("login.join-as-guest")
             Text(AppLocalization.string(
-                "Someone shared a bot with you? Scan the code on their screen. You don't need a Hermes of your own."))
+                "Someone shared a bot with you? Scan the code on their screen, or open or paste the link they sent. You don't need a Hermes of your own."))
                 .scaledFont(.footnote)
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)

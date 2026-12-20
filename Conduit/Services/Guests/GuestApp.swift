@@ -231,6 +231,11 @@ final class GuestJoinModel: ObservableObject {
         error = AppLocalization.string("The clipboard has no guest invite.", table: .rooms)
     }
 
+    /// Go on the invite box with text that holds no invite.
+    func typedRefused() {
+        error = AppLocalization.string("That isn't a guest invite link.", table: .rooms)
+    }
+
     func scanAgain() {
         error = nil
         phase = .scanning
