@@ -1912,7 +1912,9 @@ final class GPTLiveConversationController: ObservableObject {
             guard (opening || !parts.userWords.isEmpty),
                   admission.take(at: now().timeIntervalSinceReferenceDate, ga: session?.dialect == .ga, opening: opening) else {
                 trace("Delegation ignored: no fresh input")
-                _ = appendContext(GPTLiveDelegationBridge.alreadySent, channel: .commentary, delegationID: id)
+                let note = bridge.hasDraft ? GPTLiveDelegationBridge.waitingForAnswer
+                    : "No new user input. Do not repeat a previous request or claim a new send."
+                _ = appendContext(note, channel: .commentary, delegationID: id)
                 return
             }
         }

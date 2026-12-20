@@ -308,7 +308,8 @@ final class SpeechServerTranscription: VoiceLiveTranscription {
         guard outcome == nil else { return }
         // Every segment the server started has finished: what it heard is
         // complete, even if that was nothing, so a close during the quiet
-        // grace is no failure.
+        // grace is no failure. A receive error here cannot prove the server
+        // processed the last audio. Salvage text, not permission to hang up.
         if ended, startedSegments > 0, finishedSegments >= startedSegments {
             resolve(.finished(joinedTranscript))
         } else {
