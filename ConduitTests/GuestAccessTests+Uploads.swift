@@ -106,7 +106,9 @@ extension GuestAccessTests {
     @MainActor
     func testStageCopiesAndHashes() async throws {
         let root = Self.tempRoot()
-        let uploads = GuestUploads(owner: Self.owner, root: root, session: GuestFakeUploadOwner())
+        // GuestUploads holds its session weakly: the test keeps it.
+        let owner = GuestFakeUploadOwner()
+        let uploads = GuestUploads(owner: Self.owner, root: root, session: owner)
         let source = try Self.sampleFile(200_000)
         let item = try await uploads.stage(source, name: "menu.jpg")
         XCTAssertTrue(GuestFilesProtocol.isUploadID(item.id))
@@ -116,6 +118,7 @@ extension GuestAccessTests {
             .appendingPathComponent(item.id).appendingPathComponent("state.json"))) as? [String: Any]
         let expected = SHA256.hash(data: try Data(contentsOf: source)).map { String(format: "%02x", $0) }.joined()
         XCTAssertEqual(state?["sha256"] as? String, expected)
+        withExtendedLifetime(owner) {}
     }
 
     @MainActor
@@ -133,7 +136,8 @@ extension GuestAccessTests {
 
     @MainActor
     func testTenFilesIsTheMostOnASend() async throws {
-        let uploads = GuestUploads(owner: Self.owner, root: Self.tempRoot(), session: GuestFakeUploadOwner())
+        let owner = GuestFakeUploadOwner()
+        let uploads = GuestUploads(owner: Self.owner, root: Self.tempRoot(), session: owner)
         let source = try Self.sampleFile(10)
         for _ in 0..<10 { try await uploads.stage(source, name: "p.png") }
         do {
@@ -142,6 +146,7 @@ extension GuestAccessTests {
         } catch {
             XCTAssertEqual(error as? GuestUploadError, .tooMany)
         }
+        withExtendedLifetime(owner) {}
     }
 
     @MainActor
@@ -231,7 +236,8 @@ extension GuestAccessTests {
     func testSweepDropsFoldersOlderThanADay() async throws {
         let root = Self.tempRoot()
         var clock = Date(timeIntervalSince1970: 1_797_600_000)
-        let uploads = GuestUploads(owner: Self.owner, root: root, session: GuestFakeUploadOwner(), now: { clock })
+        let owner = GuestFakeUploadOwner()
+        let uploads = GuestUploads(owner: Self.owner, root: root, session: owner, now: { clock })
         let old = try await uploads.stage(try Self.sampleFile(10), name: "old.png")
         clock = clock.addingTimeInterval(25 * 3600)
         let fresh = try await uploads.stage(try Self.sampleFile(10), name: "new.png")
@@ -239,6 +245,7 @@ extension GuestAccessTests {
         let left = try FileManager.default.contentsOfDirectory(atPath: root.appendingPathComponent(Self.owner).path)
         XCTAssertEqual(left, [fresh.id])
         XCTAssertFalse(left.contains(old.id))
+        withExtendedLifetime(owner) {}
     }
 
     // MARK: - Downloads
