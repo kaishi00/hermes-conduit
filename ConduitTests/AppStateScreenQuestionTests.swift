@@ -1080,6 +1080,73 @@ final class AppStateScreenQuestionTests: XCTestCase {
         XCTAssertTrue(harness.appState.isWatchVoiceCallActive, "The call goes on")
     }
 
+    // This seam handles only creates without a composer model. A leaked pick
+    // would bypass it and try the unconnected HermesClient instead.
+    func testScreenQuestionRetryLeavesTheEmptyComposersModelAlone() async throws {
+        var attempts = 0
+        var operations = ChatResumeLifecycleOperations(sendPrompt: { _, _, _ in .accepted })
+        operations.createSession = { _, _ in
+            attempts += 1
+            if attempts == 1 { throw URLError(.networkConnectionLost) }
+            return ("screen-runtime", "screen-stored", "default")
+        }
+        let harness = makeHarness(lifecycleOperations: operations)
+        installComposerClient(in: harness)
+        let state = harness.appState
+        state.isConnected = true
+        XCTAssertTrue(state.stageNewChatModel("first", provider: "a"))
+        let shot = try stagedScreenshot()
+        let opened = await state.openScreenQuestion(intent(for: shot, startWith: .keyboard, startsNewChat: true))
+        XCTAssertTrue(opened)
+        XCTAssertEqual(attempts, 1)
+        XCTAssertEqual(state.parkedScreenQuestion?.request.attachment, shot)
+        XCTAssertEqual(state.newChatModelDraft?.model, "first")
+        XCTAssertTrue(state.stageNewChatModel("replacement", provider: "b"))
+        let replacement = try XCTUnwrap(state.newChatModelDraft)
+        await state.resumeParkedScreenQuestion()
+        XCTAssertEqual(attempts, 2)
+        XCTAssertNil(state.parkedScreenQuestion)
+        XCTAssertEqual(state.activeSessionId, "screen-runtime")
+        XCTAssertEqual(state.shownChat.newChatOpenedDurableSessionID, "screen-stored")
+        XCTAssertEqual(state.pendingScreenshot(forSession: "screen-runtime"), shot)
+        XCTAssertNil(state.newChatModelDraft)
+        state.activeSessionId = nil
+        XCTAssertEqual(state.newChatModelDraft, replacement)
+    }
+
+    func testFreshClassicVoiceOwnsItsSessionButNotTheEmptyComposersModel() async throws {
+        var attempts = 0
+        var operations = ChatResumeLifecycleOperations(sendPrompt: { _, _, _ in .accepted })
+        operations.createSession = { _, _ in
+            attempts += 1
+            return ("voice-runtime", "voice-stored", "default")
+        }
+        let harness = makeHarness(lifecycleOperations: operations)
+        installComposerClient(in: harness)
+        let state = harness.appState
+        state.isConnected = true
+        state.voiceStartRefreshEndedForTesting = { [weak state] in
+            state?.installVoiceCapabilityStateForTesting(
+                bridge: DashboardTicketBridge(baseURL: "https://one.example"),
+                snapshot: VoiceCapabilitySnapshot(isGatewayConnected: true, supportsTranscription: true,
+                                                  supportsSpeech: true, unavailableReason: nil),
+                isVoiceEnabled: true, transcriptionMode: .hermes, speechOutput: .hermes
+            )
+        }
+        defer { state.voiceConversationController.endVoiceSession() }
+        XCTAssertTrue(state.stageNewChatModel("first", provider: "a"))
+        let draft = try XCTUnwrap(state.newChatModelDraft)
+        let outcome = await state.prepareVoiceConversation(profile: nil, startsFreshConversation: true)
+        XCTAssertEqual(outcome, .handled)
+        XCTAssertEqual(attempts, 1)
+        XCTAssertEqual(state.activeSessionId, "voice-runtime")
+        XCTAssertEqual(state.classicVoiceChatToArchive?.chatID, "voice-runtime")
+        XCTAssertEqual(state.shownChat.newChatOpenedDurableSessionID, "voice-stored")
+        XCTAssertNil(state.newChatModelDraft)
+        state.activeSessionId = nil
+        XCTAssertEqual(state.newChatModelDraft, draft)
+    }
+
     func testNewChatThatCannotStartKeepsTheScreenshot() async throws {
         let harness = makeHarness(recorder: ScreenQuestionCallRecorder())
         // Connected, but no client: no chat can be started.
