@@ -86,7 +86,7 @@ extension GuestAccessTests {
         let model = GuestJoinModel(app: app, deviceName: "iPhone", now: { clock.now })
         XCTAssertFalse(model.read("hermesconduit.app/join"))
         model.typedRefused()
-        XCTAssertEqual(model.error, "That isn't a guest invite link.")
+        XCTAssertEqual(model.error, AppLocalization.string("That isn't a guest invite link.", table: .rooms))
         XCTAssertEqual(model.phase, .scanning)
         XCTAssertTrue(model.read(try Self.inviteURL()))
         XCTAssertEqual(model.phase, .card(try Self.invite()))
