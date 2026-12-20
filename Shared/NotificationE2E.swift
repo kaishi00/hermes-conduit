@@ -718,14 +718,16 @@ enum ReadChatHint {
     /// it replaces only another such push of its room, never a verified one.
     /// `decisionRequestID` is the clarify request a question push answers,
     /// kept so a `waiting` clear naming that request can clear only this
-    /// question and never a newer one in the same chat.
+    /// question and never a newer one in the same chat. The push's profile
+    /// is kept too so a multi-profile dashboard reconciles each profile's
+    /// waits from its own read rather than needing every profile to succeed.
     static func note(
         _ routing: [String: Any],
         plaintext: Bool = false,
         decisionRequestID: String? = nil
     ) -> [String: String] {
         var note: [String: String] = [:]
-        for field in ["session_id", "stored_session_id", "session_key", "dashboard_id", "gateway_id", "type"] {
+        for field in ["session_id", "stored_session_id", "session_key", "profile", "dashboard_id", "gateway_id", "type"] {
             if let value = routing[field] as? String, !value.isEmpty { note[field] = value }
         }
         // The group room a turn's push opens (issue 2064), so reading that

@@ -161,8 +161,13 @@ extension AppState {
         ]
         let timeout = NotificationClear.reportTimeoutMilliseconds
         Task { @MainActor in
-            _ = try? await bridge.requestJSON(path: path, method: "POST", body: body,
-                                              timeoutMilliseconds: timeout)
+            do {
+                _ = try await bridge.requestJSON(path: path, method: "POST", body: body,
+                                                 timeoutMilliseconds: timeout)
+            } catch {
+                // Let a later pass retry this still-open chat's read report.
+                if notificationClearReportKey == key { notificationClearReportKey = nil }
+            }
         }
     }
 
@@ -190,8 +195,13 @@ extension AppState {
         ]
         let timeout = NotificationClear.reportTimeoutMilliseconds
         Task { @MainActor in
-            _ = try? await bridge.requestJSON(path: path, method: "POST", body: body,
-                                              timeoutMilliseconds: timeout)
+            do {
+                _ = try await bridge.requestJSON(path: path, method: "POST", body: body,
+                                                 timeoutMilliseconds: timeout)
+            } catch {
+                // Let a later pass retry this still-open room's read report.
+                if notificationClearReportKey == key { notificationClearReportKey = nil }
+            }
         }
     }
 

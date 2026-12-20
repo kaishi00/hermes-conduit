@@ -51,12 +51,6 @@ struct NotificationClearTarget: Equatable {
         return parse(routing: routing, clear: clear)
     }
 
-    static func parse(fromRouting routing: [String: Any]) -> NotificationClearTarget? {
-        guard routing["type"] as? String == NotificationClear.pushType,
-              let clear = routing["clear"] as? [String: Any] else { return nil }
-        return parse(routing: routing, clear: clear)
-    }
-
     private static func parse(routing: [String: Any], clear: [String: Any]) -> NotificationClearTarget {
         var malformed = false
 
