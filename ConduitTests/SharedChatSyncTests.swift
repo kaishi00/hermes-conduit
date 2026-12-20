@@ -729,4 +729,21 @@ final class SharedChatSyncTests: XCTestCase {
         XCTAssertEqual(store.updatedAtOf(key), 100)
         XCTAssertEqual(store.owner(of: key), "durable")
     }
+
+    func testSavingUnderAReusedKeyKeepsAnotherChatsTombstoneUntilItsOwnWordsSave() {
+        let dashboard = UUID()
+        let store = ComposerDraftStore(capacity: 12, now: { 100 })
+        let key = makeKey(dashboard, "chat-1")
+        store.save(ComposerDraft(text: "old", attachments: []), for: key, owner: "durable-a")
+        store.removeDraft(for: key, chatID: "durable-a")
+        store.save(ComposerDraft(text: "successor words", attachments: []), for: key, owner: "durable-b")
+        var records = store.sharedChatDraftRecords(dashboardID: dashboard, profile: "default")
+        XCTAssertEqual(records["durable-a"]?.isCleared, true)
+        XCTAssertEqual(records["durable-b"]?.text, "successor words")
+        // The original chat's own save is what takes its clear back.
+        store.save(ComposerDraft(text: "back in chat a", attachments: []), for: key, owner: "durable-a")
+        records = store.sharedChatDraftRecords(dashboardID: dashboard, profile: "default")
+        XCTAssertNil(records["durable-a"]?.isCleared)
+        XCTAssertEqual(records["durable-a"]?.text, "back in chat a")
+    }
 }

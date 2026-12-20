@@ -2362,10 +2362,13 @@ struct ComposerBar: View {
                 Haptics.error()
                 return
             }
-            // Only clear the draft these words came from: a newer host copy
+            // Only clear the draft these words came from (the saved words the
+            // field loaded and edited, or the words sent): a newer host copy
             // applied here that the field never showed stays.
             let storedNow = draftStore.draft(for: submittedDraftKey)
-            if !draftStore.hasDraft(for: submittedDraftKey) || sameSyncedContent(storedNow, submittedDraftContent) {
+            let matchesSent = sameSyncedContent(storedNow, submittedDraftContent)
+            let matchesLoaded = baselineAtCollapse.map { sameSyncedContent(storedNow, $0) } ?? false
+            if !draftStore.hasDraft(for: submittedDraftKey) || matchesSent || matchesLoaded {
                 draftStore.removeDraft(for: submittedDraftBucket)
             }
             guard loadedDraftKey == submittedDraftKey else { return }

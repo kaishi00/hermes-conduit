@@ -375,4 +375,56 @@ final class SyncedPreferencesTests: XCTestCase {
         XCTAssertEqual(appState.projectOrderSlot.merge, .appendHostNames)
         XCTAssertEqual(appState.groupRoomCategoriesSlot.merge, .replace)
     }
+
+    func testSyncedFirstSyncLocalEditDuringPutKeepsHostNamesAndOrder() {
+        let box = SyncedBox()
+        box.values["projects.order"] = ["sort": "name", "order": ["p1", "p2"]]
+        let slot = box.slot("projects.order", merge: .appendHostNames)
+        let before = SyncedPreferencesEngine.snapshot([slot])
+        // The user switches to Custom and reorders while the first PUT is out.
+        box.values["projects.order"] = ["sort": "custom", "order": ["p2", "p1"]]
+        let entry = SyncedPreferencesEngine.apply(
+            host: ["projects.order": ["sort": "name", "order": ["p3", "p1"]]],
+            slots: [slot], uploaded: [], ledger: nil, before: before
+        )
+        let value = box.values["projects.order"] as? [String: Any]
+        XCTAssertEqual(value?["sort"] as? String, "custom")
+        XCTAssertEqual(value?["order"] as? [String], ["p2", "p1", "p3"])
+        // Still owed: the next sync uploads the newer local sort/order + host name.
+        let next = SyncedPreferencesEngine.changes(slots: [slot], ledger: entry, host: nil, start: .useHost)
+        let nextValue = next["projects.order"] as? [String: Any]
+        XCTAssertEqual(nextValue?["sort"] as? String, "custom")
+        XCTAssertEqual(nextValue?["order"] as? [String], ["p2", "p1", "p3"])
+    }
+
+    func testSyncedFirstSyncResetToDefaultDuringPutStaysOwed() {
+        let box = SyncedBox()
+        box.values["projects.order"] = ["sort": "name", "order": ["p1"]]
+        let slot = box.slot("projects.order", merge: .appendHostNames)
+        let before = SyncedPreferencesEngine.snapshot([slot])
+        // The user selects Recent (nil) while the first PUT is out.
+        box.values["projects.order"] = nil
+        let entry = SyncedPreferencesEngine.apply(
+            host: ["projects.order": ["sort": "name", "order": ["p2"]]],
+            slots: [slot], uploaded: [], ledger: nil, before: before
+        )
+        XCTAssertNil(box.values["projects.order"])
+        XCTAssertTrue(SyncedPreferencesEngine.changes(slots: [slot], ledger: entry, host: nil, start: .useHost)["projects.order"] is NSNull)
+    }
+
+    func testSyncedFirstSyncNonUploadedMergeOwedWhenHostAnswerDiffers() {
+        let box = SyncedBox()
+        box.values["bots.order"] = ["b", "a"]
+        let slot = box.slot("bots.order", merge: .appendHostNames)
+        let entry = SyncedPreferencesEngine.apply(
+            host: ["bots.order": ["a", "b", "c"]],
+            slots: [slot], uploaded: [], ledger: nil
+        )
+        XCTAssertEqual(box.values["bots.order"] as? [String], ["b", "a", "c"])
+        XCTAssertNil(entry.lastLocal["bots.order"])
+        XCTAssertEqual(
+            SyncedPreferencesEngine.changes(slots: [slot], ledger: entry, host: nil, start: .useHost)["bots.order"] as? [String],
+            ["b", "a", "c"]
+        )
+    }
 }

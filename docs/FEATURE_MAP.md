@@ -5906,8 +5906,11 @@ lost, replaced by a fresh one
   another device's clear never deletes them); a files-only draft has nothing
   to send and stays on its device. Bringing a host snapshot in at a
   dashboard's draft cap evicts only drafts the host can give back (words it
-  has a record for in this profile); attachment-only, New Chat, other-profile
-  and not-yet-uploaded drafts are not evicted by a host import.
+  has a record for in this profile and not newer locally than that record);
+  drafts with staged files (mixed or files-only), New Chat drafts,
+  other-profile drafts and local drafts newer than or absent from the host
+  snapshot are not evicted by a host import, so an incoming host record can be
+  skipped entirely when every slot is protected.
   A draft for a New Chat that isn't a chat yet is not synced. A local change
   saves here at once and uploads on connect, debounced after a local change
   (the phone saves a draft when its composer is left or the app backgrounds,
