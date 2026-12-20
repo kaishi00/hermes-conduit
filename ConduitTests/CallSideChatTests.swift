@@ -165,6 +165,11 @@ final class CallSideChatTests: XCTestCase {
         XCTAssertEqual(fake.keptChats, [nil])
         XCTAssertEqual(fake.keptCalls, [nil])
         XCTAssertTrue(fake.leftChats.isEmpty, "no chat to leave")
+        // Its later requests run in its own chat but keep no chat either.
+        _ = await supervisor.startJob(instructions: "check it again", joinsCall: true)
+        XCTAssertEqual(fake.keptChats, [nil, nil])
+        XCTAssertEqual(fake.keptCalls, [nil, nil])
+        XCTAssertTrue(fake.leftChats.isEmpty, "no chat to leave")
     }
 
     func testACallKeptWithANonBotChatLongChatNamesThatChat() async {
@@ -193,7 +198,7 @@ final class CallSideChatTests: XCTestCase {
         supervisor.attachLiveThread(nil)
         supervisor.beginLiveCall()
         let call = supervisor.liveCallID?.uuidString
-        fake.onSubmit = { _ in supervisor.detachLiveThread() }
+        fake.onSubmit = { [weak supervisor] _ in supervisor?.detachLiveThread() }
         _ = await supervisor.startJob(instructions: "start the report", joinsCall: true)
         XCTAssertEqual(fake.keptChats, ["st-bot"])
         XCTAssertEqual(fake.keptCalls, [call])

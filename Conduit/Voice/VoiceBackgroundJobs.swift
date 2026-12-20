@@ -1926,7 +1926,7 @@ final class VoiceBackgroundJobSupervisor: ObservableObject, VoiceBackgroundJobHa
         // with (its home when its requests run in a side chat, else the
         // chat it is attached to), and the bot they live on.
         let startCall = liveCallID?.uuidString
-        let startHomeChat = (callHome ?? liveThread).map { thread in
+        let startHomeChat = (callHome ?? (sideChatHomeTakesNoTurns ? nil : liveThread)).map { thread in
             (profile: thread.profile ?? backend.activeProfile(),
              id: [thread.storedSessionID, thread.runtimeSessionID].compactMap { $0 }.first { !$0.isEmpty })
         }
