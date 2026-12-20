@@ -218,6 +218,22 @@ final class ComposerDraftStore {
         }
     }
 
+    /// Keeps a local attachment change without restamping shared words or
+    /// replacing a newer host copy the field didn't show.
+    func updateAttachments(_ attachments: [Attachment], for key: ComposerDraftKey) {
+        guard var kept = drafts[key], kept.attachments != attachments else { return }
+        if attachments.isEmpty, !hasSyncedContent(kept) {
+            removeDraftInternally(for: key)
+            scheduleWrite(soon: true)
+            onChange?()
+            return
+        }
+        kept.attachments = attachments
+        drafts[key] = kept
+        scheduleWrite(soon: true)
+        onChange?()
+    }
+
     /// Records a newly learned durable chat id on a kept draft without
     /// changing its time or treating it as a new edit.
     func updateOwner(_ owner: String?, for key: ComposerDraftKey) {
@@ -237,7 +253,7 @@ final class ComposerDraftStore {
         removeDraft(for: key, chatID: sharedChatID(for: key))
     }
 
-    private func removeDraft(for key: ComposerDraftKey, chatID: String) {
+    func removeDraft(for key: ComposerDraftKey, chatID: String) {
         removeDraftInternally(for: key)
         guard !key.isNewConversation else { return }
         recordTombstone(for: key, chatID: chatID)
@@ -342,10 +358,11 @@ final class ComposerDraftStore {
 
     /// The cap is each dashboard's: drafts outlive a switch, so one
     /// dashboard's never push out another's (#2708).
-    private func evictIfNeeded(in dashboard: UUID?) {
+    private func evictIfNeeded(in dashboard: UUID?, protecting: (ComposerDraftKey) -> Bool = { _ in false }) {
         var held = order.filter { $0.dashboard == dashboard }
         while held.count > capacity {
-            removeDraftInternally(for: held.removeFirst())
+            guard let index = held.firstIndex(where: { !protecting($0) }) else { break }
+            removeDraftInternally(for: held.remove(at: index))
         }
     }
 
@@ -445,6 +462,7 @@ final class ComposerDraftStore {
             if lhs.value.updatedAt != rhs.value.updatedAt { return lhs.value.updatedAt < rhs.value.updatedAt }
             return lhs.key < rhs.key
         }
+        let hostChatIDs = Set(host.keys)
         for (chatID, remote) in sorted {
             guard !chatID.isEmpty else { continue }
             let matchingKeys = drafts.keys.filter { key in
@@ -468,15 +486,24 @@ final class ComposerDraftStore {
             if let localStamp, localStamp > remote.updatedAt { continue }
             if remote.isCleared {
                 for key in matchingKeys {
-                    // An attachment-only draft here has no shared words to clear:
-                    // keep this device's files. A draft with words is dropped whole.
-                    if let local = drafts[key], !hasSyncedContent(local) {
-                        if let stamp = updatedAt[key], stamp < remote.updatedAt {
-                            updatedAt[key] = remote.updatedAt
-                        }
+                    guard let local = drafts[key] else { continue }
+                    if local.attachments.isEmpty {
+                        discardDraft(for: key)
                         continue
                     }
-                    discardDraft(for: key)
+                    // Staged files never left this device; a remote clear drops
+                    // the synced words and quotes but keeps them as an
+                    // attachment-only draft, stamped with the clear.
+                    let kept = ComposerDraft(text: "", attachments: local.attachments, replyReference: nil)
+                    if kept != local {
+                        drafts[key] = kept
+                        refreshGeneration(for: key)
+                        scheduleWrite(soon: true)
+                    }
+                    if (updatedAt[key] ?? 0) < remote.updatedAt {
+                        updatedAt[key] = remote.updatedAt
+                        scheduleWrite(soon: true)
+                    }
                 }
                 if !matchingTombstones.isEmpty {
                     for tombstone in matchingTombstones { tombstones.removeValue(forKey: tombstone.key) }
@@ -500,9 +527,12 @@ final class ComposerDraftStore {
             let sameSynced = existingDraft.map {
                 $0.text == remoteText && SharedChatSync.quoteRecords(from: $0) == remoteQuotes
             } ?? false
-            let draft = sameSynced
-                ? existingDraft!
-                : SharedChatSync.composerDraft(from: remote, attachments: existingDraft?.attachments ?? [])
+            let draft: ComposerDraft
+            if sameSynced, let existingDraft {
+                draft = existingDraft
+            } else {
+                draft = SharedChatSync.composerDraft(from: remote, attachments: existingDraft?.attachments ?? [])
+            }
             if draft.isEmpty, existingDraft == nil { continue }
             guard capacity > 0 else {
                 discardDraft(for: existingKey)
@@ -530,7 +560,16 @@ final class ComposerDraftStore {
             // generation alone, so a successful send still removes the draft.
             if draftChanged { refreshGeneration(for: existingKey) }
             touch(existingKey)
-            evictIfNeeded(in: existingKey.dashboard)
+        }
+        // Host imports evict only drafts the host could give back: keep
+        // attachment-only, New Chat, other-profile and not-yet-uploaded
+        // drafts out of the quota.
+        evictIfNeeded(in: dashboardID) { key in
+            guard key.dashboard == dashboardID else { return false }
+            if key.profile.caseInsensitiveCompare(profile) != .orderedSame { return true }
+            if key.isNewConversation { return true }
+            if let local = drafts[key], !hasSyncedContent(local) { return true }
+            return !hostChatIDs.contains(sharedChatID(for: key))
         }
         NotificationCenter.default.post(
             name: .composerDraftStoreRemoteChange,

@@ -5885,7 +5885,10 @@ lost, replaced by a fresh one
   their bytes are staged locally and are never uploaded, so the wire carries
   the words and quoted passages (author, words, comment) only. A newer remote
   draft replaces this device's words and quotes and keeps its own staged
-  attachments; a files-only draft has nothing to send and stays on its device.
+  attachments; a remote clear drops the words and quotes on every device too,
+  but files staged here stay here as a files-only draft (never uploaded, so
+  another device's clear never deletes them); a files-only draft has nothing
+  to send and stays on its device.
   A draft for a New Chat that isn't a chat yet is not synced. A local change
   saves here at once and uploads on connect, debounced after a local change
   (the phone saves a draft when its composer is left or the app backgrounds,

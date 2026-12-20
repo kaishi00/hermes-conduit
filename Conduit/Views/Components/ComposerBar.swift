@@ -2356,6 +2356,10 @@ struct ComposerBar: View {
             }
             draftStore.removeDraft(for: submittedDraftBucket)
             guard loadedDraftKey == submittedDraftKey else { return }
+            // The field is now the emptied baseline: a lifecycle save after
+            // this must not record a clear that would wipe a newer host draft
+            // this send didn't clear.
+            loadedDraftContent = ComposerDraft(text: text, attachments: attachments, replyReference: replyReference)
             // A prefill the reply asked for (a slash command's) goes in
             // here if its update hasn't put it in yet.
             applyPendingPrefill()
@@ -2397,7 +2401,8 @@ struct ComposerBar: View {
         let wasTyping = isFocused || fromFullEditor
         isShowingFullEditor = false
         collapseSubmittedDraft(clearingReply: submittedReply != nil, keepingFocus: wasTyping, fromFullEditor: fromFullEditor)
-        draftStore.removeDraft(for: submittedDraftKey)
+        let queuedDurable = submittedDraftKey == activeDraftKey ? chat.durableComposerDraftKeyOnScreen : submittedDraftKey
+        draftStore.removeDraft(for: submittedDraftKey, chatID: queuedDurable.sessionID)
         Haptics.medium()
     }
 
@@ -3284,17 +3289,31 @@ struct ComposerBar: View {
         showAttachmentMenu = true
     }
 
+    private func sameSyncedContent(_ lhs: ComposerDraft, _ rhs: ComposerDraft) -> Bool {
+        lhs.text == rhs.text && SharedChatSync.quoteRecords(from: lhs) == SharedChatSync.quoteRecords(from: rhs)
+    }
+
     private func saveDraft(for key: ComposerDraftKey) {
         let draft = ComposerDraft(text: text, attachments: attachments, replyReference: replyReference)
         let owner = loadedDraftOwner ?? chat.composerDraftOwner(for: key)
-        if key == loadedDraftKey, draft == loadedDraftContent {
-            // The field hasn't changed since it loaded: leave a newer host
-            // copy (or clear) alone. Only a newly learned owner is recorded,
-            // without saving the stale field over that copy.
-            if !draft.isEmpty, draftStore.hasDraft(for: key), draftStore.owner(of: key) != owner {
-                draftStore.updateOwner(owner, for: key)
+        if key == loadedDraftKey, let loaded = loadedDraftContent, sameSyncedContent(loaded, draft) {
+            // The shared words haven't changed since loading: leave a newer
+            // host copy (or clear) alone. A local attachment change updates
+            // only the kept attachments without restamping stale words, and
+            // only a newly learned owner is recorded.
+            if draftStore.hasDraft(for: key) {
+                if draft.attachments != loaded.attachments {
+                    draftStore.updateAttachments(draft.attachments, for: key)
+                }
+                if !draft.isEmpty, draftStore.owner(of: key) != owner {
+                    draftStore.updateOwner(owner, for: key)
+                }
+                return
             }
-            return
+            // Loaded words the store no longer has were cleared elsewhere:
+            // don't put them back. An empty field gaining a first file still
+            // saves that files-only draft below.
+            if !loaded.isEmpty || draft.isEmpty { return }
         }
         // Kept with the durable id of its chat, while the list names one: a
         // runtime id Hermes later hands to another chat doesn't take the
@@ -3324,7 +3343,7 @@ struct ComposerBar: View {
               let dashboard = notification.userInfo?["dashboard"] as? String,
               dashboard == key.dashboard?.uuidString,
               let profile = notification.userInfo?["profile"] as? String,
-              profile == key.profile,
+              profilesMatch(profile, key.profile),
               draftStore.clearCount(for: key.dashboard) == loadedDraftClearCount else { return }
         let field = ComposerDraft(text: text, attachments: attachments, replyReference: replyReference)
         guard field == loadedDraftContent else { return }

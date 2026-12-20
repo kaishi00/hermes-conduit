@@ -311,12 +311,16 @@ final class SharedChatSyncTests: XCTestCase {
         )
         XCTAssertEqual(store.draft(for: key).text, "From host")
 
-        // A newer cleared record drops the draft whole, attachments too.
+        // A newer cleared record drops the synced words and quotes but keeps
+        // this device's staged file as an attachment-only draft.
         store.applySharedChatDraftRecords(
             ["chat-1": SharedChatSync.DraftRecord(updatedAt: 600, cleared: true)],
             dashboardID: dashboard, profile: "default"
         )
-        XCTAssertFalse(store.hasDraft(for: key))
+        XCTAssertTrue(store.hasDraft(for: key))
+        XCTAssertEqual(store.draft(for: key).text, "")
+        XCTAssertEqual(store.draft(for: key).attachments, [attachment])
+        XCTAssertEqual(store.updatedAtOf(key), 600)
         XCTAssertNil(store.sharedChatDraftRecords(dashboardID: dashboard, profile: "default")["chat-1"])
     }
 
