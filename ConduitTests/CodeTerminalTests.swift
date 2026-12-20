@@ -483,13 +483,24 @@ final class CodeTerminalTests: XCTestCase {
             .compactMap { $0["data"] as? String }
         XCTAssertEqual(keys, ["\u{1b}[5~", "\u{1b}[6~"])
 
-        // An ended shell gets no Page Up or Page Down, but its normal
-        // scrollback still pages locally.
-        socket.deliver(frame("exit", 2))
+        // A dropped connection gets no Page Up or Page Down either.
+        socket.cancel()
+        await settle { model.phase == .disconnected }
+        display.page(up: true)
+        display.page(up: false)
+        await Task.yield()
+        XCTAssertEqual(socket.sent.filter { $0.contains("\"type\":\"input\"") }.count, 2)
+
+        // Reconnecting and then ending the shell stops the keys too, while
+        // its normal scrollback still pages locally.
+        model.resume()
+        await settle { model.phase == .live && host.sockets.count == 2 }
+        let resumed = try XCTUnwrap(host.sockets.last)
+        resumed.deliver(frame("exit", 2))
         await settle { model.phase == .ended }
         display.page(up: true)
         await Task.yield()
-        XCTAssertEqual(socket.sent.filter { $0.contains("\"type\":\"input\"") }.count, 2)
+        XCTAssertEqual(resumed.sent.filter { $0.contains("\"type\":\"input\"") }.count, 0)
 
         draw(Data("\u{1b}[?1049l".utf8))
         XCTAssertFalse(view.getTerminal().isCurrentBufferAlternate)
@@ -498,7 +509,7 @@ final class CodeTerminalTests: XCTestCase {
         view.setContentOffset(CGPoint(x: 0, y: latest), animated: false)
         display.page(up: true)
         XCTAssertEqual(view.contentOffset.y, latest - view.bounds.height, accuracy: 1)
-        XCTAssertEqual(socket.sent.filter { $0.contains("\"type\":\"input\"") }.count, 2)
+        XCTAssertEqual(resumed.sent.filter { $0.contains("\"type\":\"input\"") }.count, 0)
         model.activate(false)
     }
     #endif
