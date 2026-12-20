@@ -79,6 +79,7 @@ extension AppState {
     /// A store's pages: the dashboard on screen's, or another combined
     /// dashboard's through its kept connection, while it has one.
     func pagesClient(for source: PageSource) -> PagesClient {
+        if let pagesClientOverride { return pagesClientOverride(source) }
         let visit = dashboardSwitchGeneration
         return PagesClient(profile: source.profile) { [weak self] path, method, body in
             // A request a switch outdated would read or write another

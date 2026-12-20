@@ -737,7 +737,9 @@ extension AppState {
         if !sameHermes {
             // The old address's host reported them; the new one reports its own.
             forgetRelayGatewayIDs(of: id)
-            // The old host's Live Pages listing too: a pin's slug may name another page there.
+            // The old host's Live Pages listing too: a pin's slug may name
+            // another page there, so the new host's pages get new ids.
+            noteLivePagesWidgetHostMoved(dashboardID: id)
             removeLivePagesWidget(dashboardID: id)
             // Who manages the plugin, and what it served, go with the host: a
             // moved entry's new host says for itself. Signing out keeps them
@@ -1331,6 +1333,7 @@ extension AppState {
             KeychainHelper.clearConnection(dashboardID: other)
             KeychainHelper.clearCredentials(dashboardID: other)
             KeychainHelper.clearCloudflareAccess(dashboardID: other)
+            forgetLivePagesWidgetHost(dashboardID: other)
         }
         // Read before the sign-out below, which forgets them.
         let reportedGatewayIDs = relayGatewayIDs(of: id)
@@ -1382,6 +1385,8 @@ extension AppState {
         NotifierPluginStatus.Remembered.remember(nil, for: id, in: defaults)
         NotifierPluginStatus.Remembered.remember(.predatesCapabilities, for: id, in: defaults)
         NotifierPluginStatus.Remembered.remember(signInEndsOnRestart: false, for: id, in: defaults)
+        // Its Live Pages host count: the id is never used again.
+        forgetLivePagesWidgetHost(dashboardID: id)
         // So do the chats it kept to resume.
         chatResumeCoordinator.forgetServer(id.uuidString)
         // Log to Hermes events waiting for it, and its inbox keys.
@@ -1449,6 +1454,7 @@ extension AppState {
             KeychainHelper.clearConnection(dashboardID: other)
             KeychainHelper.clearCredentials(dashboardID: other)
             KeychainHelper.clearCloudflareAccess(dashboardID: other)
+            forgetLivePagesWidgetHost(dashboardID: other)
         }
         if pendingSetAsideForgets.isEmpty, !forgotten.isEmpty { endSharingWithRemovedDashboards() }
     }

@@ -11047,6 +11047,359 @@ final class AppStateChatResumeTests: XCTestCase {
         XCTAssertEqual(sendSessionIDs, ["runtime-recovered"])
     }
 
+    func testInterruptFallsBackToInterruptAndSendOnAuthorityRedirectRefusals() async {
+        for reason in ["execution_not_ready", "unsupported_control"] {
+            var interruptIDs: [String] = []
+            var sentPrompts: [(String, String)] = []
+            let harness = makeHarness(
+                lifecycleOperations: ChatResumeLifecycleOperations(
+                    sendPrompt: { _, sessionID, text in
+                        sentPrompts.append((sessionID, text))
+                        return .accepted
+                    },
+                    redirect: { _, _, _ in
+                        throw RpcError(code: 4001, message: reason, reason: reason)
+                    },
+                    interrupt: { _, sessionID in
+                        interruptIDs.append(sessionID)
+                    },
+                    setBusyInputMode: { _, _ in }
+                )
+            )
+            installComposerClient(in: harness)
+            let changedMode = await harness.appState.setBusyInputMode(.interrupt)
+            XCTAssertTrue(changedMode, reason)
+            let active = session("stored-a")
+            harness.appState.sessions = [active]
+            harness.appState.activeSessionId = active.id
+            harness.appState.handleStreamEvent(.sessionBusy(sessionId: active.id, busy: true))
+
+            let submitted = await harness.appState.submitComposer(text: "Switch course")
+
+            XCTAssertTrue(submitted, reason)
+            XCTAssertNil(harness.appState.errorMessage, reason)
+            XCTAssertEqual(interruptIDs, [active.id], reason)
+            XCTAssertEqual(sentPrompts.map(\.0), [active.id], reason)
+            XCTAssertEqual(sentPrompts.map(\.1), ["Switch course"], reason)
+        }
+    }
+
+    func testInterruptFallsThroughToSendWhenSessionInterruptIsUnsupported() async {
+        for interruptError in [
+            RpcError(code: 4001, message: "unsupported_control", reason: "unsupported_control"),
+            RpcError(code: -32601, message: "unknown method: session.interrupt")
+        ] {
+            var sentTexts: [String] = []
+            let harness = makeHarness(
+                lifecycleOperations: ChatResumeLifecycleOperations(
+                    sendPrompt: { _, _, text in
+                        sentTexts.append(text)
+                        return .queued
+                    },
+                    redirect: { _, _, _ in
+                        throw RpcError(code: 4001, message: "unsupported_control", reason: "unsupported_control")
+                    },
+                    interrupt: { _, _ in
+                        throw interruptError
+                    },
+                    setBusyInputMode: { _, _ in }
+                )
+            )
+            installComposerClient(in: harness)
+            let changedMode = await harness.appState.setBusyInputMode(.interrupt)
+            XCTAssertTrue(changedMode)
+            let active = session("stored-a")
+            harness.appState.sessions = [active]
+            harness.appState.activeSessionId = active.id
+            harness.appState.handleStreamEvent(.messageDelta(sessionId: active.id, text: "Still streaming"))
+            XCTAssertEqual(harness.appState.turnState, .running)
+
+            let submitted = await harness.appState.submitComposer(text: "Do this next")
+
+            XCTAssertTrue(submitted)
+            XCTAssertNil(harness.appState.errorMessage)
+            XCTAssertEqual(sentTexts, ["Do this next"])
+            XCTAssertEqual(harness.appState.shownChat.streamingBuffer, "Still streaming",
+                           "uninterrupted turn keeps its live reply buffer")
+
+            // Explicit Stop still surfaces the refusal rather than succeeding silently.
+            let stopped = await harness.appState.cancelCurrent()
+            XCTAssertFalse(stopped)
+            XCTAssertNotNil(harness.appState.errorMessage)
+        }
+    }
+
+    func testInterruptSecondSendBeforeMessageStartInterruptsAndSubmits() async {
+        var redirects: [String] = []
+        var interrupts: [String] = []
+        var sentTexts: [String] = []
+        let harness = makeHarness(
+            lifecycleOperations: ChatResumeLifecycleOperations(
+                sendPrompt: { _, _, text in
+                    sentTexts.append(text)
+                    return .accepted
+                },
+                redirect: { _, _, text in
+                    redirects.append(text)
+                    throw RpcError(code: 4001, message: "execution_not_ready", reason: "execution_not_ready")
+                },
+                interrupt: { _, sessionID in
+                    interrupts.append(sessionID)
+                },
+                setBusyInputMode: { _, _ in }
+            )
+        )
+        installComposerClient(in: harness)
+        let changedMode = await harness.appState.setBusyInputMode(.interrupt)
+        XCTAssertTrue(changedMode)
+        let active = session("stored-a")
+        harness.appState.sessions = [active]
+        harness.appState.activeSessionId = active.id
+        harness.appState.turnState = .idle
+
+        // First send submits, before any `message.start` arrives.
+        let firstSent = await harness.appState.submitComposer(text: "First prompt")
+        XCTAssertTrue(firstSent)
+        XCTAssertEqual(harness.appState.turnState, .running)
+
+        // Second send in Interrupt mode routes through redirect -> interrupt -> prompt.submit.
+        let secondSent = await harness.appState.submitComposer(text: "Actually do this")
+        XCTAssertTrue(secondSent)
+        XCTAssertEqual(redirects, ["Actually do this"])
+        XCTAssertEqual(interrupts, [active.id])
+        XCTAssertEqual(sentTexts, ["First prompt", "Actually do this"])
+    }
+
+    func testToolStartAndReasoningDeltaMarkTurnRunningForInterruptRouting() async {
+        var redirects: [String] = []
+        var sentTexts: [String] = []
+        let harness = makeHarness(
+            lifecycleOperations: ChatResumeLifecycleOperations(
+                sendPrompt: { _, _, text in
+                    sentTexts.append(text)
+                    return .accepted
+                },
+                redirect: { _, _, text in
+                    redirects.append(text)
+                    return .redirected
+                },
+                setBusyInputMode: { _, _ in }
+            )
+        )
+        installComposerClient(in: harness)
+        let changedMode = await harness.appState.setBusyInputMode(.interrupt)
+        XCTAssertTrue(changedMode)
+        let active = session("stored-a")
+        harness.appState.sessions = [active]
+        harness.appState.activeSessionId = active.id
+        harness.appState.turnState = .idle
+
+        // `tool.start` without a prior `message.start` marks the turn running.
+        harness.appState.handleStreamEvent(.toolStart(sessionId: active.id, toolName: "terminal", toolInput: "ls", toolID: "t1"))
+        XCTAssertEqual(harness.appState.turnState, .running)
+        let afterTool = await harness.appState.submitComposer(text: "Stop that tool")
+        XCTAssertTrue(afterTool)
+        XCTAssertEqual(redirects, ["Stop that tool"])
+        XCTAssertTrue(sentTexts.isEmpty)
+
+        // A replayed/duplicate `tool.start` on an idle state also marks the turn running.
+        harness.appState.turnState = .idle
+        harness.appState.handleStreamEvent(.toolStart(sessionId: active.id, toolName: "terminal", toolInput: "ls", toolID: "t1"))
+        XCTAssertEqual(harness.appState.turnState, .running)
+
+        // `reasoning.delta` without `message.start` marks the turn running too.
+        harness.appState.turnState = .idle
+        harness.appState.handleStreamEvent(.reasoningDelta(sessionId: active.id, text: "Thinking…"))
+        XCTAssertEqual(harness.appState.turnState, .running)
+        let afterReasoning = await harness.appState.submitComposer(text: "Change direction")
+        XCTAssertTrue(afterReasoning)
+        XCTAssertEqual(redirects, ["Stop that tool", "Change direction"])
+        XCTAssertTrue(sentTexts.isEmpty)
+    }
+
+    func testUnsupportedRedirectIdleBranchCommitsPendingStreamingCompletionBeforeSending() async {
+        let redirectGate = ControlledSuspension()
+        var sentTexts: [String] = []
+        let harness = makeHarness(
+            lifecycleOperations: ChatResumeLifecycleOperations(
+                sendPrompt: { _, _, text in
+                    sentTexts.append(text)
+                    return .accepted
+                },
+                redirect: { _, _, _ in
+                    await redirectGate.suspend()
+                    throw RpcError(code: 4001, message: "execution_not_ready", reason: "execution_not_ready")
+                },
+                setBusyInputMode: { _, _ in }
+            )
+        )
+        installComposerClient(in: harness)
+        let changedMode = await harness.appState.setBusyInputMode(.interrupt)
+        XCTAssertTrue(changedMode)
+        let active = session("stored-a")
+        harness.appState.sessions = [active]
+        harness.appState.activeSessionId = active.id
+        harness.appState.handleStreamEvent(.messageDelta(sessionId: active.id, text: "Finished answer."))
+        XCTAssertEqual(harness.appState.turnState, .running)
+
+        let submission = Task { @MainActor in
+            await harness.appState.submitComposer(text: "Follow-up")
+        }
+        await redirectGate.waitUntilSuspended()
+
+        // The running reply finishes while `redirect` is suspended, leaving its
+        // final tail in `pendingStreamingCompletion` while `turnState` becomes `.idle`.
+        harness.appState.handleStreamEvent(.messageComplete(
+            sessionId: active.id,
+            messageId: "m-done",
+            content: "Finished answer.",
+            reasoning: nil
+        ))
+        XCTAssertEqual(harness.appState.turnState, .idle)
+
+        redirectGate.resume()
+        let submitted = await submission.value
+        XCTAssertTrue(submitted)
+        XCTAssertEqual(sentTexts, ["Follow-up"])
+        let assistantIdx = harness.appState.messages.firstIndex { $0.role == .assistant && $0.content == "Finished answer." }
+        let userIdx = harness.appState.messages.firstIndex { $0.role == .user && $0.content == "Follow-up" }
+        XCTAssertNotNil(assistantIdx, "completed answer must be committed instead of discarded")
+        XCTAssertNotNil(userIdx)
+        if let assistantIdx, let userIdx {
+            XCTAssertLessThan(assistantIdx, userIdx)
+        }
+    }
+
+    func testUnsupportedInterruptFallbackCommitsPendingStreamingCompletionWhenIdle() async {
+        let interruptGate = ControlledSuspension()
+        var sentTexts: [String] = []
+        let harness = makeHarness(
+            lifecycleOperations: ChatResumeLifecycleOperations(
+                sendPrompt: { _, _, text in
+                    sentTexts.append(text)
+                    return .accepted
+                },
+                redirect: { _, _, _ in
+                    throw RpcError(code: 4001, message: "unsupported_control", reason: "unsupported_control")
+                },
+                interrupt: { _, _ in
+                    await interruptGate.suspend()
+                    throw RpcError(code: 4001, message: "unsupported_control", reason: "unsupported_control")
+                },
+                setBusyInputMode: { _, _ in }
+            )
+        )
+        installComposerClient(in: harness)
+        let changedMode = await harness.appState.setBusyInputMode(.interrupt)
+        XCTAssertTrue(changedMode)
+        let active = session("stored-a")
+        harness.appState.sessions = [active]
+        harness.appState.activeSessionId = active.id
+        harness.appState.handleStreamEvent(.messageDelta(sessionId: active.id, text: "Done during interrupt."))
+        XCTAssertEqual(harness.appState.turnState, .running)
+
+        let submission = Task { @MainActor in
+            await harness.appState.submitComposer(text: "Next question")
+        }
+        await interruptGate.waitUntilSuspended()
+
+        harness.appState.handleStreamEvent(.messageComplete(
+            sessionId: active.id,
+            messageId: "m-done-2",
+            content: "Done during interrupt.",
+            reasoning: nil
+        ))
+        XCTAssertEqual(harness.appState.turnState, .idle)
+
+        interruptGate.resume()
+        let submitted = await submission.value
+        XCTAssertTrue(submitted)
+        XCTAssertEqual(sentTexts, ["Next question"])
+        let assistantIdx = harness.appState.messages.firstIndex { $0.role == .assistant && $0.content == "Done during interrupt." }
+        let userIdx = harness.appState.messages.firstIndex { $0.role == .user && $0.content == "Next question" }
+        XCTAssertNotNil(assistantIdx, "completed answer arriving during interrupt must be committed")
+        XCTAssertNotNil(userIdx)
+        if let assistantIdx, let userIdx {
+            XCTAssertLessThan(assistantIdx, userIdx)
+        }
+    }
+
+    func testAmbiguousFallbackSubmissionDoesNotTreatEarlierRunningTurnAsAcceptance() async {
+        XCTAssertEqual(
+            AppState.classifyAmbiguousSubmission(registryLiveness: .committedBusy, transcript: .indeterminate, joinsRunningTurn: false),
+            .acceptedRunning
+        )
+        XCTAssertEqual(
+            AppState.classifyAmbiguousSubmission(registryLiveness: .committedBusy, transcript: .absent, joinsRunningTurn: true),
+            .unresolved
+        )
+        XCTAssertEqual(
+            AppState.classifyAmbiguousSubmission(registryLiveness: .committedBusy, transcript: .indeterminate, joinsRunningTurn: true),
+            .unresolved
+        )
+        XCTAssertEqual(
+            AppState.classifyAmbiguousSubmission(registryLiveness: .committedBusy, transcript: .present, joinsRunningTurn: true),
+            .acceptedRunning
+        )
+
+        let active = session("stored-a")
+        let harness = makeHarness(
+            lifecycleOperations: ChatResumeLifecycleOperations(
+                openSession: { _, _, _ in
+                    SessionResumeResult(
+                        sessionId: active.id,
+                        messages: [ChatMessage(id: "u-old", role: .user, content: "Earlier prompt", timestamp: "1")],
+                        snapshot: SessionRuntimeSnapshot(object: ["running": .bool(true)])
+                    )
+                },
+                persistedTranscript: { _, _, _ in
+                    .payload([
+                        "messages": [
+                            [
+                                "id": "u-old",
+                                "role": "user",
+                                "content": "Earlier prompt",
+                                "timestamp": "1"
+                            ]
+                        ],
+                        "pagination": [
+                            "limit": 120,
+                            "offset": 0,
+                            "order": "latest",
+                            "returned": 1
+                        ]
+                    ])
+                },
+                sendPrompt: { _, _, _ in
+                    throw HermesError.timeout("prompt.submit")
+                },
+                probeActiveSessions: { _ in
+                    [LiveSessionStatus(runtimeSessionId: active.id, storedSessionId: active.id, status: "working")]
+                },
+                redirect: { _, _, _ in
+                    throw RpcError(code: 4001, message: "unsupported_control", reason: "unsupported_control")
+                },
+                interrupt: { _, _ in
+                    throw RpcError(code: 4001, message: "unsupported_control", reason: "unsupported_control")
+                },
+                setBusyInputMode: { _, _ in }
+            )
+        )
+        installComposerClient(in: harness)
+        let changedMode = await harness.appState.setBusyInputMode(.interrupt)
+        XCTAssertTrue(changedMode)
+        harness.appState.sessions = [active]
+        harness.appState.activeSessionId = active.id
+        harness.appState.messages = [ChatMessage(id: "u-old", role: .user, content: "Earlier prompt", timestamp: "1")]
+        harness.appState.shownChat.durablePersistedRowIDs = ["u-old"]
+        harness.appState.handleStreamEvent(.sessionBusy(sessionId: active.id, busy: true))
+
+        let submitted = await harness.appState.submitComposer(text: "Replacement prompt")
+
+        XCTAssertFalse(submitted, "original running turn alone must not confirm an ambiguous replacement")
+        XCTAssertNotNil(harness.appState.errorMessage)
+    }
+
     /// Since #1154 a busy attachment goes as Queue; the one the app still
     /// refuses before sending anything is on a Hermes already known to
     /// refuse Queue. Nothing went, so the pending restoration stays.

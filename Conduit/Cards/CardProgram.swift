@@ -329,7 +329,9 @@ final class CardProgram: ObservableObject {
             // A save replaces the card's whole state on the host, so a card
             // whose kept state couldn't be read saves nothing: its first
             // change would put every untouched field back to its default.
-            if unread { self.hostUnread = true }
+            // A launch that read the host says whether it could; a restart from
+            // the card's own last state keeps what the first read found.
+            if readsHost { self.hostUnread = unread }
             var message: [String: Any] = ["op": "load", "card": json]
             if let saved { message["saved"] = saved }
             let answer = await self.ask(worker, message, limit: CardCode.loadLimit)

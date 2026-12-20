@@ -149,6 +149,20 @@ extension AppState {
                 guard let currentContext = currentComposerSubmissionContextIfOwnedAndAliased(submissionContext) else {
                     return false
                 }
+                if turnState == .idle {
+                    // A `message.complete` arriving while `redirect` awaited
+                    // marks the turn idle while its visual tail drains in
+                    // `pendingStreamingCompletion`; commit it before
+                    // `sendMessage` clears streaming state.
+                    finalizePendingStreamingCompletion()
+                    return await sendMessage(
+                        text,
+                        attachments: [],
+                        context: currentContext,
+                        voiceTurn: voiceTurn,
+                        turnSurface: turnSurface
+                    )
+                }
                 return await interruptAndSendLegacy(
                     text, context: currentContext, voiceTurn: voiceTurn, turnSurface: turnSurface
                 )
@@ -203,12 +217,19 @@ extension AppState {
         voiceTurn: Bool = false,
         turnSurface: TurnSurface? = nil
     ) async -> Bool {
-        guard await interruptForReplacement(context: context) else { return false }
+        let outcome = await interruptForReplacement(context: context, fallsThroughOnUnsupported: true)
+        guard outcome != .failed else { return false }
         guard let currentContext = currentComposerSubmissionContextIfOwnedAndAliased(context) else {
             return false
         }
+        // A `message.complete` arriving while `interrupt` awaited marks the
+        // turn idle while its visual tail drains in
+        // `pendingStreamingCompletion`; commit it before `sendMessage` clears
+        // streaming state.
+        if turnState == .idle { finalizePendingStreamingCompletion() }
         return await sendMessage(
             text, attachments: [], context: currentContext,
+            preservesRunningTurn: outcome == .unsupportedStillRunning,
             voiceTurn: voiceTurn, turnSurface: turnSurface
         )
     }
@@ -726,21 +747,51 @@ extension AppState {
     static let localCorrectionIDPrefix = ChatMessage.localCorrectionIDPrefix
 
     func isUnsupportedRedirect(_ error: RpcError) -> Bool {
-        Self.isUnsupportedRedirect(code: error.code, message: error.message)
+        Self.isUnsupportedRedirect(code: error.code, message: error.message, reason: error.reason)
     }
 
     /// A gateway without `session.redirect` (Hermes before the active-turn
     /// redirect) answers JSON-RPC "method not found": code -32601 with
-    /// "unknown method: session.redirect" on the TUI gateway.
-    nonisolated static func isUnsupportedRedirect(code: Int?, message: String) -> Bool {
+    /// "unknown method: session.redirect" on the TUI gateway. On the session
+    /// authority, `unsupported_control` (a managed worker or agent without
+    /// redirect) and `execution_not_ready` (the turn's startup / agent-build
+    /// window before an agent exists) mean the same thing: fall back to
+    /// `session.interrupt` + `prompt.submit`.
+    nonisolated static func isUnsupportedRedirect(code: Int?, message: String, reason: String? = nil) -> Bool {
+        let reason = reason?.lowercased()
         let message = message.lowercased()
         return code == 4010
             || code == -32601
+            || reason == "unsupported_control"
+            || reason == "execution_not_ready"
+            || message == "unsupported_control"
+            || message == "execution_not_ready"
             || message.contains("does not support active-turn redirect")
             || message.contains("method not found")
             // The TUI gateway's wording ("unknown method: session.redirect"):
             // only when it names this method.
             || (message.contains("unknown method") && message.contains("session.redirect"))
+    }
+
+    func isUnsupportedInterrupt(_ error: RpcError) -> Bool {
+        Self.isUnsupportedInterrupt(code: error.code, message: error.message, reason: error.reason)
+    }
+
+    /// A gateway or worker that cannot handle `session.interrupt` for the
+    /// running turn. Used only when Interrupt falls back after
+    /// `session.redirect` so the replacement message still goes to
+    /// `prompt.submit`; Stop still surfaces the refusal.
+    nonisolated static func isUnsupportedInterrupt(code: Int?, message: String, reason: String? = nil) -> Bool {
+        let reason = reason?.lowercased()
+        let message = message.lowercased()
+        return code == 4010
+            || code == -32601
+            || reason == "unsupported_control"
+            || reason == "execution_not_ready"
+            || message == "unsupported_control"
+            || message == "execution_not_ready"
+            || message.contains("method not found")
+            || (message.contains("unknown method") && message.contains("session.interrupt"))
     }
 
     /// A gateway without `session.steer` answers JSON-RPC "method not found",
@@ -756,14 +807,21 @@ extension AppState {
         error.message.lowercased().contains("session not found")
     }
 
+    private enum ReplacementInterruptOutcome {
+        case interrupted
+        case unsupportedStillRunning
+        case failed
+    }
+
     private func interruptForReplacement(
-        context: ComposerSubmissionContext? = nil
-    ) async -> Bool {
+        context: ComposerSubmissionContext? = nil,
+        fallsThroughOnUnsupported: Bool = false
+    ) async -> ReplacementInterruptOutcome {
         let submissionContext = context ?? composerSubmissionContext()
         guard let currentContext = currentComposerSubmissionContextIfOwnedAndAliased(submissionContext) else {
-            return false
+            return .failed
         }
-        guard let client, let sessionId = currentContext.sessionID else { return false }
+        guard let client, let sessionId = currentContext.sessionID else { return .failed }
         let noteBeforeCancel = voiceCancelNote(in: sessionId)
         let wasRunning = isBusy
         noteRunningTurnBeforeCancel(in: sessionId)
@@ -777,15 +835,19 @@ extension AppState {
                 let stopped = try await client.cancel(sessionId, profile: presentationProfile(for: sessionId))
                 noteVoiceStoppedTurn(sessionId: sessionId, generation: stopped, wasRunning: wasRunning, ifStill: noteWrite)
             }
-            guard isCurrentOrAliasedComposerSubmission(currentContext) else { return false }
-            return true
+            guard isCurrentOrAliasedComposerSubmission(currentContext) else { return .failed }
+            return .interrupted
         } catch {
             // The turn wasn't stopped, so Voice may still hear it.
             restoreVoiceCancelNote(in: sessionId, to: noteBeforeCancel, ifStill: noteWrite)
-            guard isCurrentOrAliasedComposerSubmission(currentContext) else { return false }
+            guard isCurrentOrAliasedComposerSubmission(currentContext) else { return .failed }
+            if fallsThroughOnUnsupported, let rpcError = error as? RpcError, isUnsupportedInterrupt(rpcError) {
+                if turnState == .synchronizing { turnState = wasRunning ? .running : .idle }
+                return turnState.isRunning ? .unsupportedStillRunning : .interrupted
+            }
             errorMessage = AppLocalization.string("Could not interrupt the active response: \(UserFacingError.message(for: error))")
             await recoverComposerSubmission(using: currentContext)
-            return false
+            return .failed
         }
     }
 
@@ -807,7 +869,7 @@ extension AppState {
             return true
         }
         let submissionContext = composerSubmissionContext()
-        guard await interruptForReplacement(context: submissionContext) else { return false }
+        guard await interruptForReplacement(context: submissionContext) == .interrupted else { return false }
         guard let currentContext = currentComposerSubmissionContextIfOwnedAndAliased(submissionContext) else { return true }
         await recoverComposerSubmission(using: currentContext)
         return true

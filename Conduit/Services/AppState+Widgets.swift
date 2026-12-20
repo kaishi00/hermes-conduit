@@ -318,6 +318,9 @@ extension AppState {
     }
 
     func removeWidgetSnapshot(dashboardID: UUID) {
+        // The Live Pages listing has a file of its own, gone or revoked
+        // whatever becomes of this one.
+        removeLivePagesWidget(dashboardID: dashboardID)
         guard let store = widgetStore else { return }
         let publisher = WidgetSnapshotPublisher(store: store, reloadWithBots: widgetReload)
         do { try publisher.remove(dashboardID: dashboardID) }
@@ -325,7 +328,6 @@ extension AppState {
         removePulseWidget(dashboardID: dashboardID)
         removeUsageWidget(dashboardID: dashboardID)
         removeInboxWidget(dashboardID: dashboardID)
-        removeLivePagesWidget(dashboardID: dashboardID)
     }
 
     func retainWidgetProfiles(_ profiles: Set<String>, dashboardID: UUID) {
