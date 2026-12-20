@@ -389,13 +389,15 @@ extension AppState {
         guard let meta = notifications.relayMeta, !notifications.relayMetaFetchFailed else { return }
         let savedIDs = saved.union(savedDashboardRegistry.dashboards.map(\.id))
         let removed = removedRelayGatewayIDs
-        // One guest record read and one key read per sweep; each per-DELETE
-        // recheck below still passes the live registering set.
-        let guestStore = GuestAccessStore()
-        let keysAtSweep = PushNotificationService.e2eKeyStore.readRecords()
-        let guestIDs = RemovedDashboardPairings.protectedGuestGateways(
-            meta.gateways, guests: guestStore, registering: GuestNotifications.registering,
-            removed: removed, readKeys: { keysAtSweep }
+        // The app's live guest store, not a temporary one, so pending
+        // removals/notices stay for GuestApp. The protection refreshes its
+        // snapshot and keys whenever the store changes before a DELETE.
+        let guestProtection = GuestPairingProtection(
+            store: GuestApp.shared.store,
+            readKeys: { PushNotificationService.e2eKeyStore.readRecords() }
+        )
+        let guestIDs = guestProtection.protected(
+            meta.gateways, registering: GuestNotifications.registering, removed: removed
         )
         let toDrop = RemovedDashboardPairings.toDrop(
             gateways: meta.gateways,
@@ -420,9 +422,8 @@ extension AppState {
             // A dashboard saved again while the sweep ran keeps its pairing.
             guard let self, let gateway = listed[gatewayID] else { return false }
             let current = self.relayPairingSweepSaved.union(self.savedDashboardRegistry.dashboards.map(\.id))
-            let guests = RemovedDashboardPairings.protectedGuestGateways(
-                [gateway], guests: guestStore, registering: GuestNotifications.registering,
-                removed: self.removedRelayGatewayIDs, readKeys: { keysAtSweep }
+            let guests = guestProtection.protected(
+                [gateway], registering: GuestNotifications.registering, removed: self.removedRelayGatewayIDs
             )
             return RemovedDashboardPairings.stillDrops(
                 gateway,

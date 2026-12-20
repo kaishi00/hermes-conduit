@@ -130,6 +130,45 @@ extension GuestAccessTests {
                                                        savedGatewayIDs: locked, removedGatewayIDs: explicit), [removed.id, legacy.id])
     }
 
+    /// A registration completing between awaited DELETEs refreshes the sweep's
+    /// live protection even after the registering set is empty.
+    @MainActor
+    func testGuestPairingProtectionRefreshesWhenARegistrationCompletes() throws {
+        let synthetic = UUID()
+        var access = try Self.access()
+        access.pushDashboardID = synthetic
+        access.pushStartedAt = Date()
+        func gateway(_ binding: UUID) -> RelayMetaInfo.Gateway {
+            RelayMetaInfo.Gateway(id: UUID().uuidString, name: "Hermes", pluginVersion: nil, pluginCapabilities: [],
+                                  lastEventAt: nil, dashboardID: binding.uuidString.lowercased())
+        }
+        let guest = gateway(synthetic), old = gateway(synthetic)
+        var recordData = try JSONEncoder().encode([access])
+        var keys: [E2EKeyRecord] = []
+        var keyReads = 0
+        let store = GuestAccessStore(read: { .data(recordData) }, write: { recordData = $0; return true },
+                                     clear: { recordData = Data(); return true }, appliesPending: false)
+        let protection = GuestPairingProtection(store: store, readKeys: { keyReads += 1; return keys })
+        // A claim still registering shields the synthetic binding.
+        XCTAssertEqual(protection.protected([guest, old], registering: [synthetic], removed: []), [guest.id, old.id])
+        // Registration finishes while a DELETE is awaited; its key is saved and
+        // the live registering set is already empty at the next recheck.
+        access.pushStartedAt = nil
+        access.pushKid = "active"
+        recordData = try JSONEncoder().encode([access])
+        store.reload()
+        keys = [E2EKeyRecord(kid: "active", secret: Data(), installationID: "install", gatewayID: guest.id,
+                             dashboardID: synthetic.uuidString, profile: nil, createdAt: Date())]
+        let nowRegistering = Set<UUID>()
+        let protected = protection.protected([guest, old], registering: nowRegistering, removed: [])
+        XCTAssertEqual(protected, [guest.id])
+        XCTAssertGreaterThanOrEqual(keyReads, 2, "the completed registration refreshes the key snapshot")
+        XCTAssertTrue(RemovedDashboardPairings.stillDrops(old, savedDashboardIDs: [],
+                                                          savedGatewayIDs: protected, removedGatewayIDs: []))
+        XCTAssertFalse(RemovedDashboardPairings.stillDrops(guest, savedDashboardIDs: [],
+                                                           savedGatewayIDs: protected, removedGatewayIDs: []))
+    }
+
     func testFetchSignsAndSendsWait() async throws {
         let guest = try Self.keys("guest")
         let mailbox = stubbedMailbox()

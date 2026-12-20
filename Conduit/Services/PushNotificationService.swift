@@ -390,6 +390,41 @@ struct NotificationDashboardPairings: Equatable {
     }
 }
 
+/// Live guest protection for a relay sweep: reads the app's real store (never a
+/// temporary store that could apply/consume pending removals) and refreshes the
+/// key snapshot whenever the store changed, so a registration completing between
+/// awaited DELETEs is checked against its live record and key.
+@MainActor
+final class GuestPairingProtection {
+    private let store: GuestAccessStore
+    private let readKeys: () -> [E2EKeyRecord]?
+    private var guests: [GuestAccess]
+    private var unreadable: Bool
+    private var keys: [E2EKeyRecord]?
+    private var registering: Set<UUID>?
+
+    init(store: GuestAccessStore, readKeys: @escaping () -> [E2EKeyRecord]?) {
+        self.store = store
+        self.readKeys = readKeys
+        self.guests = store.all
+        self.unreadable = store.unreadable
+    }
+
+    func protected(_ gateways: [RelayMetaInfo.Gateway], registering: Set<UUID>, removed: Set<String>,
+                   now: Date = Date()) -> Set<String> {
+        if keys == nil || store.all != guests || store.unreadable != unreadable || self.registering != registering {
+            guests = store.all
+            unreadable = store.unreadable
+            self.registering = registering
+            keys = readKeys()
+        }
+        return RemovedDashboardPairings.protectedGuestGateways(
+            gateways, guests: store, registering: registering, removed: removed,
+            readKeys: { keys }, now: now
+        )
+    }
+}
+
 /// Which of this iPhone's relay pairings belong to dashboards removed from
 /// it, so Conduit drops them at the relay and their hosts' pushes stop. A
 /// host can't be told: it's signed out of at removal, and may never be
@@ -435,7 +470,7 @@ enum RemovedDashboardPairings {
 
     @MainActor
     static func protectedGuestGateways(_ gateways: [RelayMetaInfo.Gateway], removed: Set<String>) -> Set<String> {
-        protectedGuestGateways(gateways, guests: GuestAccessStore(), registering: GuestNotifications.registering,
+        protectedGuestGateways(gateways, guests: GuestAccessStore(appliesPending: false), registering: GuestNotifications.registering,
                                removed: removed, readKeys: { PushNotificationService.e2eKeyStore.readRecords() })
     }
 
@@ -1750,7 +1785,7 @@ final class PushNotificationService: ObservableObject {
         // go on the next removal.
         if let stored = Self.e2eKeyStore.readRecords() {
             // A guest's key goes too; a push sealed for it, tapped later, still opens the guest home.
-            let guestKids = Set(GuestAccessStore().all.compactMap(\.pushKid))
+            let guestKids = Set(GuestAccessStore(appliesPending: false).all.compactMap(\.pushKid))
             for record in stored where record.installationID == installationID {
                 if guestKids.contains(record.kid) { GuestNotifications.retire(kid: record.kid) }
                 Self.e2eKeyStore.remove(kid: record.kid)

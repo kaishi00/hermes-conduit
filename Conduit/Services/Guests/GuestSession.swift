@@ -579,8 +579,7 @@ final class GuestSession: ObservableObject {
     /// lands in-session once the store reads and writes again.
     private func retryRemoval(announceRevoke: Bool) {
         if announceRevoke, !leaving {
-            store.expectRevocationNotice(ownerInbox: access.ownerInbox, deviceID: access.deviceID,
-                                         ownerName: access.ownerName, bots: access.bots, pushKid: access.pushKid)
+            store.expectRevocationNotice(ownerInbox: access.ownerInbox, deviceID: access.deviceID)
         }
         removalTask?.cancel()
         removalTask = Task { [weak self] in

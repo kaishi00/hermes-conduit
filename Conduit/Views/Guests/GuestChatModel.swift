@@ -128,7 +128,7 @@ final class GuestChatModel: ObservableObject {
             func consume(newest: Bool) -> PageCopy? {
                 guard let index = copies.firstIndex(where: { copy in
                     guard copy.newest == newest else { return false }
-                    let matches = copy.key == key || (voiceFiles != nil && copy.voiceKey == voiceFiles)
+                    let matches = copy.key == key || (voiceFiles != nil && copy.voiceKey == voiceFiles.map { Self.filesKey($0) })
                     guard matches else { return false }
                     // A dated row older than this turn can't be its message.
                     if copy.at != .distantPast, Int(copy.at.timeIntervalSince1970) < Int(sentAt.timeIntervalSince1970) {
@@ -150,9 +150,7 @@ final class GuestChatModel: ObservableObject {
                             retried: retried.contains(sent.turn))
             let files = (sent.files ?? []).map(\.name) + [sent.voice?.name].compactMap { $0 }
             let key = Self.pageKey(sent.text, files: files)
-            // An undated page has no clock to compare against: let retained rows
-            // participate, while pageTurns still keeps turns sent since the read out.
-            let older = newestOnPage == .distantPast || sent.sentAt < newestOnPage
+            let older = sent.sentAt < newestOnPage
             var matched = false
             if let id = matchedRows[sent.turn], let index = copies.firstIndex(where: { $0.id == id }) {
                 copies.remove(at: index)

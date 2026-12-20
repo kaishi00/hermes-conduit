@@ -393,6 +393,30 @@ extension GuestAccessTests {
         XCTAssertEqual(model.turns.map(\.wordsOnPage), [true])
     }
 
+    /// A saved finished reply stays visible before the page loads and after an
+    /// empty page, while an undated/absent page clock isn't taken as "older".
+    @MainActor
+    func testAFinishedTurnSavedBeforeThePageStaysUntilThePageConfirmsIt() async throws {
+        let clock = GuestTestClock()
+        let open = GuestOpenTurn(turn: "t_saved", chat: "c_1", bot: "furina", text: "Saved question", lastContiguous: -1,
+                                 sentAt: clock.now, retryOf: nil)
+        let (session, mailbox, _, _) = try sessionFixture(respond: { opened in
+            opened.kind == "guest.page" ? Self.ok(opened, .obj(["messages": .array([]), "more": .bool(false)])) : []
+        }, openTurns: [open])
+        session.start()
+        defer { session.stop() }
+        session.handle(try mailbox.sealedForGuest(kind: "guest.done", body: .obj([
+            "turn": .string("t_saved"), "n": .int(0), "part": .int(0), "parts": .int(1),
+            "text": .string("Saved reply"), "usage": .obj([:]),
+        ]), link: "dev_owner", seq: 90))
+        let model = GuestChatModel(session: session, bot: GuestBot(id: "furina", name: "Furina"), chat: "c_1", now: { clock.now })
+        XCTAssertEqual(model.turns.map(\.text), ["Saved question"])
+        XCTAssertEqual(model.reply("t_saved"), .done(text: "Saved reply", files: [], cards: nil))
+        await model.load()
+        XCTAssertEqual(model.turns.map(\.text), ["Saved question"])
+        XCTAssertEqual(model.turns.map(\.wordsOnPage), [false])
+    }
+
     /// A failed turn's established page row keeps matching after it scrolls into expanded history.
     @MainActor
     func testAFailedTurnKeepsItsRowWhenItScrollsIntoExpandedHistory() async throws {

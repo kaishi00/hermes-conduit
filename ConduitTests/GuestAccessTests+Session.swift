@@ -1276,6 +1276,8 @@ extension GuestAccessTests {
         backend.unreadableAccounts = []
         session.stop()
         XCTAssertTrue(store.resetUnreadable())
+        XCTAssertNil(defaults.data(forKey: GuestAccessStore.pendingRemovalsKey))
+        XCTAssertNil(defaults.data(forKey: GuestAccessStore.pendingNoticesKey))
         store.reload()
         try await Task.sleep(nanoseconds: 300_000_000)
         XCTAssertTrue(told.isEmpty)
@@ -1302,6 +1304,63 @@ extension GuestAccessTests {
         XCTAssertTrue(told.isEmpty)
         XCTAssertFalse(store.all.isEmpty)
         session.stop()
+        // Only hashed obligations are durable: no owner name, bot name or inbox in UserDefaults.
+        let persisted = [defaults.data(forKey: GuestAccessStore.pendingRemovalsKey),
+                         defaults.data(forKey: GuestAccessStore.pendingNoticesKey)]
+            .compactMap { $0 }.compactMap { String(data: $0, encoding: .utf8) }.joined()
+        XCTAssertFalse(persisted.isEmpty)
+        XCTAssertFalse(persisted.contains(session.access.ownerName))
+        XCTAssertFalse(persisted.contains(session.access.ownerInbox))
+        if let bot = session.access.bots.first { XCTAssertFalse(persisted.contains(bot.name)) }
+        backend.failingDeletes = []
+        let relaunched = GuestAccessStore(defaults: defaults)
+        XCTAssertTrue(relaunched.all.isEmpty)
+        let app = GuestApp(store: relaunched, mailbox: { _ in mailbox }, downloadsRoot: Self.tempRoot(), uploadsRoot: Self.tempRoot())
+        app.refresh()
+        XCTAssertEqual(app.revokedNotice?.title, "Eric stopped sharing Furina")
+        XCTAssertTrue(relaunched.takeLandedRevocations().isEmpty)
+        XCTAssertNil(defaults.data(forKey: GuestAccessStore.pendingRemovalsKey))
+        XCTAssertNil(defaults.data(forKey: GuestAccessStore.pendingNoticesKey))
+    }
+
+    /// A temporary/read-only store (relay sweep, key cleanup) never applies or
+    /// consumes the live store's queued removal and notice before GuestApp sees it.
+    @MainActor
+    func testATemporaryReadOnlyStoreDoesNotConsumeAQueuedNotice() async throws {
+        let suite = "GuestAccessTests.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        addTeardownBlock { defaults.removePersistentDomain(forName: suite) }
+        let backend = InMemoryKeychainBackend()
+        KeychainHelper.useBackendForTesting(backend)
+        addTeardownBlock { KeychainHelper.useBackendForTesting(InMemoryKeychainBackend()) }
+        let (session, mailbox, store, _) = try sessionFixture(removalRetryDelay: 0.02, defaults: defaults)
+        session.start()
+        backend.failingDeletes = [KeychainHelper.guestAccessKey]
+        try mailbox.deliver(kind: "guest.revoked", body: .obj([:]), link: "dev_owner")
+        try await waitUntil { session.revoked }
+        session.stop()
+        let queuedRemoval = try XCTUnwrap(defaults.data(forKey: GuestAccessStore.pendingRemovalsKey))
+        let queuedNotice = try XCTUnwrap(defaults.data(forKey: GuestAccessStore.pendingNoticesKey))
+        var wrote = false, cleared = false
+        let record = try JSONEncoder().encode(store.all)
+        let temporaryWithRecord = GuestAccessStore(
+            read: { .data(record) }, write: { _ in wrote = true; return true },
+            clear: { cleared = true; return false }, defaults: defaults, appliesPending: false)
+        XCTAssertFalse(wrote)
+        XCTAssertFalse(cleared)
+        XCTAssertEqual(temporaryWithRecord.all.map(\.ownerInbox), [session.access.ownerInbox])
+        XCTAssertTrue(temporaryWithRecord.takeLandedRevocations().isEmpty)
+        XCTAssertEqual(defaults.data(forKey: GuestAccessStore.pendingRemovalsKey), queuedRemoval)
+        XCTAssertEqual(defaults.data(forKey: GuestAccessStore.pendingNoticesKey), queuedNotice)
+        // Even an empty read must leave the obligations for the live store.
+        let temporaryEmpty = GuestAccessStore(
+            read: { .empty }, write: { _ in wrote = true; return true },
+            clear: { cleared = true; return false }, defaults: defaults, appliesPending: false)
+        XCTAssertTrue(temporaryEmpty.all.isEmpty)
+        XCTAssertFalse(wrote)
+        XCTAssertFalse(cleared)
+        XCTAssertEqual(defaults.data(forKey: GuestAccessStore.pendingRemovalsKey), queuedRemoval)
+        XCTAssertEqual(defaults.data(forKey: GuestAccessStore.pendingNoticesKey), queuedNotice)
         backend.failingDeletes = []
         let relaunched = GuestAccessStore(defaults: defaults)
         XCTAssertTrue(relaunched.all.isEmpty)
