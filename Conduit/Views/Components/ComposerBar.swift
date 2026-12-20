@@ -3343,7 +3343,7 @@ struct ComposerBar: View {
               let dashboard = notification.userInfo?["dashboard"] as? String,
               dashboard == key.dashboard?.uuidString,
               let profile = notification.userInfo?["profile"] as? String,
-              profilesMatch(profile, key.profile),
+              AppState.profilesMatch(profile, key.profile),
               draftStore.clearCount(for: key.dashboard) == loadedDraftClearCount else { return }
         let field = ComposerDraft(text: text, attachments: attachments, replyReference: replyReference)
         guard field == loadedDraftContent else { return }
