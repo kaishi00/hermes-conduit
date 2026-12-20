@@ -2837,8 +2837,11 @@ final class VoiceBackgroundJobSupervisor: ObservableObject, VoiceBackgroundJobHa
         deletedLiveThread = thread
         liveThread = nil
         // Its bot still hears the call left it, as at a hang-up, so nothing
-        // it holds for the call waits on.
-        if let kept = keptCallChat {
+        // it holds for the call waits on. Only when the deleted chat is the
+        // one the call is kept with: a side chat deleted mid-call leaves the
+        // home Bot Chat's hold for the rest of the call (#1785).
+        if let kept = keptCallChat,
+           [thread.runtimeSessionID, thread.storedSessionID].compactMap({ $0 }).contains(kept.chat) {
             keptCallChat = nil
             backend.callLeftChat(kept.profile, kept.chat, kept.call)
         }

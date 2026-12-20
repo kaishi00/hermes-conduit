@@ -240,6 +240,26 @@ final class CallSideChatTests: XCTestCase {
         XCTAssertTrue(continuedFake.workstreamSends.isEmpty)
     }
 
+    /// Deleting the call's own side chat mid-call leaves the home Bot Chat's
+    /// hold armed until the call hangs up: the next request makes a new side
+    /// chat on the same call (#1785, DeepSeek's review).
+    func testDeletingTheSideChatMidCallKeepsTheBotChatsHoldUntilHangUp() async {
+        let (supervisor, fake) = makeSupervisor()
+        let home = VoiceThreadTarget(runtimeSessionID: "rt-bot", storedSessionID: "st-bot",
+                                      title: "Bot Chat", profile: "furina")
+        supervisor.pendingSideChat = home
+        supervisor.attachLiveThread(nil)
+        supervisor.beginLiveCall()
+        _ = await supervisor.startJob(instructions: "start the report", joinsCall: true)
+        guard let side = supervisor.liveThread else { return XCTFail("no side chat adopted") }
+
+        supervisor.noteChatDeleted(Set([side.runtimeSessionID, side.storedSessionID].compactMap { $0 }))
+        XCTAssertNil(supervisor.liveThread)
+        XCTAssertTrue(fake.leftChats.isEmpty, "the call is still on: its Bot Chat stays held")
+        supervisor.detachLiveThread()
+        XCTAssertEqual(fake.leftChats.map(\.1), ["st-bot"])
+    }
+
     func testACallWithNoHomeSendsNoContext() async {
         let (supervisor, fake) = makeSupervisor()
         supervisor.attachLiveThread(nil)
