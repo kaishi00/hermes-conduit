@@ -3656,7 +3656,13 @@ final class VoiceBackgroundJobSupervisor: ObservableObject, VoiceBackgroundJobHa
         callChatClaimWaits = 0
         threadSubmitInFlight = nil
         lastJobNumber = 0
-        keptCallChat = nil  // another dashboard's chat: never told to the next
+        if let kept = keptCallChat {
+            // A boundary reset drops the hold too: tell the outgoing backend
+            // before clearing it, so the Bot Chat's coordinator updates aren't
+            // held until the two-hour expiry (and live teardown sends no second).
+            backend.callLeftChat(kept.profile, kept.chat, kept.call)
+        }
+        keptCallChat = nil
         keptCallSideChat = nil
         chatMatches = []
         asksBeforeSending = false

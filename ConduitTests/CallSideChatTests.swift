@@ -239,6 +239,29 @@ final class CallSideChatTests: XCTestCase {
         XCTAssertEqual(fake.leftCalls, [call])
     }
 
+    /// #5060: a boundary reset releases the Bot Chat's hold through the
+    /// outgoing backend before clearing it, and a later live teardown doesn't
+    /// send the leave a second time.
+    func testABoundaryResetReleasesTheKeptBotChatHoldOnce() async {
+        let (supervisor, fake) = makeSupervisor()
+        let home = VoiceThreadTarget(runtimeSessionID: "rt-bot", storedSessionID: "st-bot",
+                                      title: "Bot Chat", profile: "furina")
+        supervisor.pendingSideChat = home
+        supervisor.attachLiveThread(nil)
+        supervisor.beginLiveCall()
+        let call = supervisor.liveCallID?.uuidString
+        _ = await supervisor.startJob(instructions: "start the report", joinsCall: true)
+        XCTAssertEqual(fake.keptChats, ["st-bot"])
+        XCTAssertTrue(fake.leftChats.isEmpty)
+
+        supervisor.reset()
+        XCTAssertEqual(fake.leftChats.map(\.1), ["st-bot"], "reset tells the Bot Chat its hold is released")
+        XCTAssertEqual(fake.leftChats.first?.0, "furina")
+        XCTAssertEqual(fake.leftCalls, [call])
+        supervisor.detachLiveThread()
+        XCTAssertEqual(fake.leftChats.count, 1, "the later live teardown doesn't send it again")
+    }
+
     func testASideChatCallThatHangsUpDuringTheSubmitLeavesItsBotChatAtOnce() async {
         let (supervisor, fake) = makeSupervisor()
         let home = VoiceThreadTarget(runtimeSessionID: "rt-bot", storedSessionID: "st-bot",

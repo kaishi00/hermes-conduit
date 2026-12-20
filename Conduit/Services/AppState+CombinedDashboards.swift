@@ -458,6 +458,9 @@ extension AppState {
         // Audios chips), so an answer that changes what it serves publishes
         // wherever it's set, not only for the chat on screen.
         if farChatDashboardID == id || kept.runtime.notifierPlugin != before { objectWillChange.send() }
+        // Its plugin may now report call-ended: send a hold released while
+        // this kept dashboard was away (#5060's leftovers).
+        flushPendingVoiceCallLefts(for: id)
     }
 
     /// Ensures a kept runtime knows what its plugin serves (from the report

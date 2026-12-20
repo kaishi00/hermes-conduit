@@ -518,6 +518,11 @@ final class AppState: ObservableObject {
     /// again after a sign-out cleared it.
     var combinedSignInBridges: [UUID: DashboardTicketBridge] = [:]
     var keptDashboardRuntimesGeneration: UInt64 = 0
+    /// Call-ended releases for a Bot Chat's hold that couldn't reach their
+    /// dashboard as it was left (sign-out, switch): sent when that dashboard
+    /// connects again, so the plugin drops its coordinator updates before
+    /// the two-hour expiry (#5060's leftovers).
+    var pendingVoiceCallLefts: [PendingVoiceCallLeft] = []
     /// Each kept dashboard's profiles, read through its kept bridge (stage
     /// 4a's Needs you reads every one of them), with the bridge they were
     /// read through and when: a new kept connection reads them again, and
@@ -2553,6 +2558,9 @@ final class AppState: ObservableObject {
     /// Seam for tests: sends a read report (path, body) to the host's clear
     /// route instead of the dashboard bridge.
     var notificationClearReportSender: ((String, [String: Any]) async throws -> Void)?
+    /// Seam for tests: observes the cutoff a foreground waiting reconcile was
+    /// called with, pinning that callers capture it before their reads.
+    var waitingReconcileDeliveredBeforeProbe: ((Date) -> Void)?
     /// When the last hold sent runs out on the host; nil once let go.
     var chatOnScreenHoldEnds: Date?
     /// Seam for tests: takes the on-screen reports (path, body).

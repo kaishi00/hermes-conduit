@@ -677,6 +677,7 @@ final class NotificationClearTests: XCTestCase {
     }
 }
 
+@MainActor
 private final class NotificationClearReportRecorder {
     var reports: [(path: String, body: [String: Any])] = []
     var failNext = false
@@ -744,5 +745,189 @@ extension ChatOnScreenTests {
         XCTAssertEqual(second.body as NSDictionary, roomBody as NSDictionary)
         XCTAssertEqual(appState.notificationClearReportKey, roomKey)
         XCTAssertNotEqual(chatKey, roomKey)
+    }
+
+    func testFarChatAndRoomReportsUseTheirKeptDashboardsProfilePathAndBridge() async throws {
+        let suite = "NotificationClearFarReports.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        addTeardownBlock { defaults.removePersistentDomain(forName: suite) }
+        let active = SavedDashboard(id: UUID(), label: "Here",
+                                    normalizedURL: "https://here-\(UUID().uuidString.lowercased()).invalid")
+        let far = SavedDashboard(id: UUID(), label: "Far",
+                                 normalizedURL: "https://far-\(UUID().uuidString.lowercased()).invalid")
+        var registry = SavedDashboardRegistry(activeDashboardID: active.id, dashboards: [active, far])
+        registry.dashboards = registry.dashboards.map { var dashboard = $0; dashboard.combined = true; return dashboard }
+        let appState = AppState(
+            defaults: defaults, loadSavedConnection: false, dashboardRegistry: registry,
+            clearSessionPresentationCache: {},
+            sessionPresentationCache: SessionPresentationCache(defaults: defaults)
+        )
+        let held = HeldDashboardRequests(baseURL: far.normalizedURL, dashboardID: far.id)
+        addTeardownBlock { @MainActor in held.shutdown() }
+        let activeHeld = HeldDashboardRequests(baseURL: active.normalizedURL, dashboardID: active.id)
+        addTeardownBlock { @MainActor in activeHeld.shutdown() }
+        appState.dashboardTicketBridge = activeHeld.bridge
+        let bridge = held.bridge
+        let connection = HermesConnection(baseUrl: far.normalizedURL, ticket: "t")
+        let kept = KeptDashboardRuntime(
+            client: HermesClient(connection: connection, profile: "default", keepaliveInterval: nil, monitorsPath: false),
+            bridge: bridge, connection: connection, keptAt: Date()
+        )
+        appState.keptDashboardRuntimes[far.id] = kept
+        addTeardownBlock { @MainActor in appState.keptDashboardRuntimes[far.id] = nil }
+        appState.farChat = FarChatOwner(dashboardID: far.id, profile: "work")
+
+        appState.reportShownChatRead(sessionID: "s-1", sessionIDs: ["s-1"], dashboardID: far.id)
+        try await held.waitForRequests(1, method: "POST")
+        let chat = try XCTUnwrap(held.requests(method: "POST").first)
+        XCTAssertEqual(chat.path, NotificationClear.reportPath)
+        XCTAssertEqual(chat.query, "profile=work", "the far chat reports under its own profile")
+        XCTAssertEqual(try JSONSerialization.jsonObject(with: XCTUnwrap(chat.body)) as? NSDictionary,
+                       NotificationClear.chatReadReportBody(sessionIDs: ["s-1"]) as NSDictionary)
+        try await held.answer([:], status: 200, toMethod: "POST")
+        try await Task.sleep(for: .milliseconds(20))
+        XCTAssertEqual(appState.notificationClearReportKey,
+                       NotificationClear.chatReportKey(dashboardID: far.id, profile: "work", sessionIDs: ["s-1"]))
+        XCTAssertTrue(appState.notificationClearBridge(for: far.id) === bridge, "the kept dashboard's bridge")
+        XCTAssertTrue(appState.notificationClearBridge(for: active.id) === activeHeld.bridge)
+        XCTAssertTrue(activeHeld.sent.isEmpty, "the far report doesn't go over the active dashboard's bridge")
+
+        appState.notificationClearReportKey = nil
+        let room = GroupRoom(roomID: "room-1", name: "Planning", members: [], authorityGatewayID: "gw-far",
+                             authorityEpoch: 1, revision: 1, createdAt: 0, updatedAt: 0, disbandedAt: nil, latestSeq: 0)
+        appState.setActiveRoomSurfaceForTesting(AppState.GroupRoomSurface(dashboardID: far.id, room: room))
+        appState.reportShownRoomRead(roomID: "room-1", dashboardID: far.id)
+        try await held.waitForRequests(2, method: "POST")
+        let roomReport = try XCTUnwrap(held.requests(method: "POST").last)
+        XCTAssertEqual(roomReport.path, NotificationClear.reportPath)
+        XCTAssertEqual(roomReport.query, "profile=work", "the far room reports under its dashboard's profile")
+        XCTAssertEqual(try JSONSerialization.jsonObject(with: XCTUnwrap(roomReport.body)) as? NSDictionary,
+                       NotificationClear.roomReadReportBody(roomID: "room-1") as NSDictionary)
+        try await held.answer([:], status: 200, toMethod: "POST")
+        try await Task.sleep(for: .milliseconds(20))
+        XCTAssertEqual(appState.notificationClearReportKey,
+                       NotificationClear.roomReportKey(dashboardID: far.id, profile: "work", roomID: "room-1"))
+        appState.setActiveRoomSurfaceForTesting(nil)
+
+        // Let the kept runtime go: a far report has nowhere to go and isn't sent.
+        appState.keptDashboardRuntimes[far.id] = nil
+        appState.notificationClearReportKey = nil
+        XCTAssertNil(appState.notificationClearBridge(for: far.id))
+        appState.reportShownChatRead(sessionID: "s-2", sessionIDs: ["s-2"], dashboardID: far.id)
+        try await Task.sleep(for: .milliseconds(20))
+        XCTAssertNil(appState.notificationClearReportKey, "a far chat without its kept runtime reports nothing")
+        XCTAssertEqual(held.requests(method: "POST").count, 2)
+        XCTAssertTrue(activeHeld.sent.isEmpty, "the active dashboard's bridge is never the fallback")
+    }
+
+    func testPendingVoiceCallLeftsFlushOneDashboardKeepOtherHostsAndDropMovedOrExpired() async throws {
+        let suite = "PendingVoiceCallLefts.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        addTeardownBlock { defaults.removePersistentDomain(forName: suite) }
+        let a = SavedDashboard(id: UUID(), label: "A",
+                               normalizedURL: "https://a-\(UUID().uuidString.lowercased()).invalid")
+        let b = SavedDashboard(id: UUID(), label: "B",
+                               normalizedURL: "https://b-\(UUID().uuidString.lowercased()).invalid")
+        var registry = SavedDashboardRegistry(activeDashboardID: a.id, dashboards: [a, b])
+        registry.dashboards = registry.dashboards.map { var dashboard = $0; dashboard.combined = true; return dashboard }
+        let appState = AppState(
+            defaults: defaults, loadSavedConnection: false, dashboardRegistry: registry,
+            clearSessionPresentationCache: {},
+            sessionPresentationCache: SessionPresentationCache(defaults: defaults)
+        )
+        let heldA = HeldDashboardRequests(baseURL: a.normalizedURL, dashboardID: a.id)
+        let heldB = HeldDashboardRequests(baseURL: b.normalizedURL, dashboardID: b.id)
+        addTeardownBlock { @MainActor in heldA.shutdown(); heldB.shutdown() }
+        appState.dashboardTicketBridge = heldA.bridge
+        appState.notifierPlugin = NotifierPluginStatus(
+            state: .reported(version: "0.316.0", capabilities: [BotWorkstreamsClient.callEndedCapability])
+        )
+        let connectionB = HermesConnection(baseUrl: b.normalizedURL, ticket: "t")
+        let keptB = KeptDashboardRuntime(
+            client: HermesClient(connection: connectionB, profile: "default", keepaliveInterval: nil, monitorsPath: false),
+            bridge: heldB.bridge, connection: connectionB, keptAt: Date()
+        )
+        keptB.runtime.notifierPlugin.state = .reported(
+            version: "0.316.0", capabilities: [BotWorkstreamsClient.callEndedCapability]
+        )
+        appState.keptDashboardRuntimes[b.id] = keptB
+        addTeardownBlock { @MainActor in appState.keptDashboardRuntimes[b.id] = nil }
+
+        appState.pendingVoiceCallLefts = [
+            PendingVoiceCallLeft(dashboard: a.id, origin: a.normalizedURL, profile: "default",
+                                 chat: "chat-a", call: "call-a", at: Date()),
+            PendingVoiceCallLeft(dashboard: b.id, origin: b.normalizedURL, profile: "default",
+                                 chat: "chat-b", call: "call-b", at: Date()),
+        ]
+        appState.flushPendingVoiceCallLefts(for: a.id)
+        try await heldA.waitForRequests(1, method: "POST")
+        let postA = try XCTUnwrap(heldA.requests(method: "POST").first)
+        XCTAssertEqual(postA.path, BotWorkstreamsClient.path + "/call-ended")
+        XCTAssertEqual(try JSONSerialization.jsonObject(with: XCTUnwrap(postA.body)) as? NSDictionary,
+                       ["chat": "chat-a", "call": "call-a"] as NSDictionary)
+        XCTAssertEqual(appState.pendingVoiceCallLefts.map(\.dashboard), [b.id],
+                       "flushing A keeps B's queued release on another host")
+        XCTAssertTrue(heldB.sent.isEmpty)
+        try await heldA.answer(["ok": true], status: 200, toMethod: "POST")
+        try await Task.sleep(for: .milliseconds(20))
+
+        appState.flushPendingVoiceCallLefts(for: b.id)
+        try await heldB.waitForRequests(1, method: "POST")
+        let postB = try XCTUnwrap(heldB.requests(method: "POST").first)
+        XCTAssertEqual(postB.path, BotWorkstreamsClient.path + "/call-ended")
+        XCTAssertEqual(try JSONSerialization.jsonObject(with: XCTUnwrap(postB.body)) as? NSDictionary,
+                       ["chat": "chat-b", "call": "call-b"] as NSDictionary)
+        try await heldB.answer(["ok": true], status: 200, toMethod: "POST")
+        try await Task.sleep(for: .milliseconds(20))
+        XCTAssertTrue(appState.pendingVoiceCallLefts.isEmpty)
+
+        // Moved host: the queued release is dropped without a send.
+        appState.pendingVoiceCallLefts = [
+            PendingVoiceCallLeft(dashboard: a.id, origin: "https://moved.invalid", profile: "default",
+                                 chat: "chat-x", call: nil, at: Date()),
+        ]
+        appState.flushPendingVoiceCallLefts(for: a.id)
+        try await Task.sleep(for: .milliseconds(20))
+        XCTAssertTrue(appState.pendingVoiceCallLefts.isEmpty)
+        XCTAssertEqual(heldA.requests(method: "POST").count, 1)
+
+        // Expired past the two-hour hold: dropped without a send.
+        appState.pendingVoiceCallLefts = [
+            PendingVoiceCallLeft(dashboard: a.id, origin: a.normalizedURL, profile: "default",
+                                 chat: "chat-old", call: nil, at: Date(timeIntervalSinceNow: -3 * 60 * 60)),
+        ]
+        appState.flushPendingVoiceCallLefts(for: a.id)
+        try await Task.sleep(for: .milliseconds(20))
+        XCTAssertTrue(appState.pendingVoiceCallLefts.isEmpty)
+        XCTAssertEqual(heldA.requests(method: "POST").count, 1)
+    }
+
+    func testASlowedWaitingReadPassesTheReadStartCutoffToReconcile() async throws {
+        let appState = makeQuietAppState()
+        appState.notifierPlugin = NotifierPluginStatus(
+            state: .reported(version: "0.316.0", capabilities: [NeedsYouStore.capability])
+        )
+        appState.isConnected = true
+        let held = HeldDashboardRequests(baseURL: "http://127.0.0.1:1")
+        addTeardownBlock { @MainActor in held.shutdown() }
+        appState.dashboardTicketBridge = held.bridge
+        var cutoffs: [Date] = []
+        appState.waitingReconcileDeliveredBeforeProbe = { cutoffs.append($0) }
+
+        let began = Date()
+        let pass = Task { @MainActor in await appState.refreshNeedsYou(force: true) }
+        try await held.waitForRequests(1)
+        XCTAssertEqual(held.sent.first?.path, NeedsYouStore.path)
+        // A waiting alert delivered while the /waiting read is still out.
+        try await Task.sleep(for: .milliseconds(30))
+        let deliveredWhileRead = Date()
+        try await held.answer(["waiting": [], "questions": []])
+        await pass.value
+
+        XCTAssertEqual(cutoffs.count, 1)
+        let cutoff = try XCTUnwrap(cutoffs.first)
+        XCTAssertGreaterThanOrEqual(cutoff, began)
+        XCTAssertLessThan(cutoff, deliveredWhileRead,
+                          "the reconcile cutoff is readStarted, captured before the slowed read answered")
     }
 }

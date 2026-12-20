@@ -3,6 +3,20 @@ import OSLog
 
 private let botWorkLogger = Logger(subsystem: "com.milim.relay", category: "BotWork")
 
+/// A Bot Chat hold released while its dashboard was going away: retried when
+/// that dashboard connects again (#5060's leftovers).
+struct PendingVoiceCallLeft: Equatable {
+    let dashboard: UUID
+    /// The dashboard's normalized host when the release was queued: a saved
+    /// dashboard moved to another server doesn't get this server's call
+    /// metadata (#5060's leftovers).
+    let origin: String
+    let profile: String
+    let chat: String
+    let call: String?
+    let at: Date
+}
+
 /// Each bot's work as Conduit last read it, by bot profile, for the Bot
 /// Chat's Work strip and panel and a workstream's bar. It opens on the
 /// answer kept on the phone and asks the plugin again (#1533).
@@ -295,20 +309,117 @@ extension AppState {
 
     /// A call that kept a job with `chat` ended: the bot's plugin sends what
     /// its Bot Chat's call held (Classic never saves its turns with the
-    /// chat, so this is its only end). Best effort, on the dashboard in use.
+    /// chat, so this is its only end). Best effort, on the dashboard in use;
+    /// a send that can't land while its bridge is torn down (sign-out) waits
+    /// for that dashboard to connect again.
     func voiceCallLeftChat(profile: String?, chat: String, call: String? = nil) {
         guard onCallRuntime({ notifierPlugin.reports(BotWorkstreamsClient.callEndedCapability) }), !chat.isEmpty else { return }
-        let client = callBotWorkClient(profile: profile ?? voiceCallProfile)
-        let dashboard = voiceCallDashboardID
-        Task { @MainActor [weak self] in
-            _ = await AppState.adoptOnce(
-                stillCurrent: { AppState.sameDashboard(madeOn: dashboard, now: self?.liveDashboard(dashboard), appAlive: self != nil) },
-                send: { try await client.callEnded(chat: chat, call: call) },
-                wait: { try? await Task.sleep(for: .seconds(3)) },
-                failed: { attempt, error in
-                    botWorkLogger.notice("Telling the bot's work a call ended failed (try \(attempt, privacy: .public)): \(String(describing: type(of: error)), privacy: .public)")
+        let target = profile ?? voiceCallProfile
+        guard let dashboard = voiceCallDashboardID, let origin = voiceCallLeftOrigin(for: dashboard) else {
+            botWorkLogger.notice("Dropping a call-ended release for a Bot Chat with no connected dashboard to send it to")
+            return
+        }
+        let pending = PendingVoiceCallLeft(dashboard: dashboard, origin: origin, profile: target,
+                                           chat: chat, call: call, at: Date())
+        if !pendingVoiceCallLefts.contains(where: {
+            $0.dashboard == pending.dashboard && $0.origin == pending.origin && $0.profile == pending.profile
+                && $0.chat == pending.chat && $0.call == pending.call
+        }) {
+            pendingVoiceCallLefts.append(pending)
+        }
+        flushPendingVoiceCallLefts(for: dashboard)
+    }
+
+    /// The bridge a release for `dashboard` goes over: the dashboard on
+    /// screen's, a kept combined dashboard's, or the call's off-screen one.
+    private func voiceCallLeftBridge(for dashboard: UUID) -> DashboardTicketBridge? {
+        if dashboard == activeDashboardID { return dashboardTicketBridge }
+        if let kept = keptDashboardRuntimes[dashboard] { return kept.bridge }
+        if dashboard == callDashboardOffScreen { return callRuntimeOffScreen?.dashboardTicketBridge }
+        return nil
+    }
+
+    /// The plugin status that knows `dashboard`'s capabilities.
+    private func voiceCallLeftPlugin(for dashboard: UUID) -> NotifierPluginStatus? {
+        if dashboard == activeDashboardID { return notifierPlugin }
+        if let kept = keptDashboardRuntimes[dashboard] { return kept.runtime.notifierPlugin }
+        if dashboard == callDashboardOffScreen { return callRuntimeOffScreen?.notifierPlugin }
+        return nil
+    }
+
+    /// `dashboard`'s normalized host now, or nil when it isn't connected.
+    private func voiceCallLeftOrigin(for dashboard: UUID) -> String? {
+        let baseURL: String?
+        if dashboard == activeDashboardID {
+            baseURL = connection?.baseUrl
+        } else if let kept = keptDashboardRuntimes[dashboard] {
+            baseURL = kept.connection.baseUrl
+        } else if dashboard == callDashboardOffScreen {
+            baseURL = callRuntimeOffScreen?.connection?.baseUrl
+        } else {
+            baseURL = nil
+        }
+        if let baseURL, let normalized = try? ConnectionURLPolicy.normalizedBaseURL(baseURL) {
+            return normalized
+        }
+        return savedDashboardRegistry.dashboard(with: dashboard)?.normalizedURL
+    }
+
+    /// Sends the call-ended releases waiting for `dashboard` (the call's
+    /// then, else the one on screen), once each: an entry is taken off the
+    /// queue before its send, and put back for the next try if it doesn't
+    /// land. Entries whose dashboard moved to another host or outlived the
+    /// plugin's two-hour hold are dropped.
+    func flushPendingVoiceCallLefts(for dashboard: UUID) {
+        guard let origin = voiceCallLeftOrigin(for: dashboard),
+              let bridge = voiceCallLeftBridge(for: dashboard),
+              let plugin = voiceCallLeftPlugin(for: dashboard),
+              plugin.reports(BotWorkstreamsClient.callEndedCapability) else { return }
+        let now = Date()
+        pendingVoiceCallLefts.removeAll { entry in
+            if now.timeIntervalSince(entry.at) > 2 * 60 * 60 { return true }
+            // Only an entry whose own dashboard moved to another host is
+            // dropped; other dashboards' queued releases stay.
+            guard let current = voiceCallLeftOrigin(for: entry.dashboard) else { return false }
+            return entry.origin != current
+        }
+        let waiting = pendingVoiceCallLefts.filter { $0.dashboard == dashboard }
+        guard !waiting.isEmpty else { return }
+        pendingVoiceCallLefts.removeAll { $0.dashboard == dashboard }
+        let parameter = plugin.dashboardProfileParameter
+        for item in waiting {
+            let client = BotWorkstreamsClient(
+                profile: item.profile,
+                parameter: parameter,
+                request: { path, method, body in
+                    try await bridge.requestJSON(path: path, method: method, body: body, timeoutMilliseconds: 30_000)
                 }
             )
+            Task { @MainActor [weak self] in
+                var landed = false
+                _ = await AppState.adoptOnce(
+                    stillCurrent: { AppState.sameDashboard(madeOn: item.dashboard, now: self?.liveDashboard(item.dashboard), appAlive: self != nil) },
+                    send: { try await client.callEnded(chat: item.chat, call: item.call); landed = true },
+                    wait: { try? await Task.sleep(for: .seconds(3)) },
+                    failed: { attempt, error in
+                        botWorkLogger.notice("Telling the bot's work a call ended failed (try \(attempt, privacy: .public)): \(String(describing: type(of: error)), privacy: .public)")
+                    }
+                )
+                guard let self, !landed else { return }
+                if !self.pendingVoiceCallLefts.contains(where: {
+                    $0.dashboard == item.dashboard && $0.origin == item.origin && $0.profile == item.profile
+                        && $0.chat == item.chat && $0.call == item.call
+                }) {
+                    self.pendingVoiceCallLefts.append(item)
+                }
+                // The dashboard reconnected while this send was failing: try
+                // it once on the replacement bridge, never in a loop on the
+                // same one.
+                if self.voiceCallLeftBridge(for: item.dashboard) !== bridge,
+                   self.liveDashboard(item.dashboard) == item.dashboard {
+                    self.flushPendingVoiceCallLefts(for: item.dashboard)
+                }
+            }
         }
     }
 
