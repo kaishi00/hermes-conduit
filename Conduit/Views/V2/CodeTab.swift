@@ -198,6 +198,16 @@ struct CodeTerminalPage: View {
                 } else if session.phase == .connecting {
                     ProgressView()
                 }
+                Button { display.page(up: true) } label: {
+                    Image(systemName: "chevron.up").frame(width: 44, height: 44)
+                }
+                .accessibilityLabel(Text(AppLocalization.string("Page up")))
+                .accessibilityIdentifier("code.pageUp")
+                Button { display.page(up: false) } label: {
+                    Image(systemName: "chevron.down").frame(width: 44, height: 44)
+                }
+                .accessibilityLabel(Text(AppLocalization.string("Page down")))
+                .accessibilityIdentifier("code.pageDown")
                 if let row = session.selected { actions(row) }
             } else if session.phase == .choosing {
                 Button { session.resume() } label: {
@@ -281,7 +291,7 @@ struct CodeTerminalPage: View {
                     search = CodeSearch(terminal: display.view.getTerminal())
                 } label: { Label(AppLocalization.string("Find in scrollback"), systemImage: "magnifyingglass") }
                 .accessibilityIdentifier("code.find")
-                Button { display.view.scrollDown(lines: 1_000_000) } label: {
+                Button { display.view.jumpToLatestOutput() } label: {
                     Label(AppLocalization.string("Jump to bottom"), systemImage: "arrow.down.to.line")
                 }
                 Button {
@@ -326,8 +336,6 @@ struct CodeTerminalPage: View {
         HStack(spacing: 0) {
             navigationKey(AppLocalization.string("Line start"), display.lineKey(home: true))
             navigationKey(AppLocalization.string("Line end"), display.lineKey(home: false))
-            navigationKey(AppLocalization.string("Page up"), "\u{1b}[5~")
-            navigationKey(AppLocalization.string("Page down"), "\u{1b}[6~")
             Button { _ = display.view.resignFirstResponder() } label: {
                 Image(systemName: "keyboard.chevron.compact.down").frame(width: 44, height: 44)
             }.accessibilityLabel(Text(AppLocalization.string("Keyboard")))
@@ -430,6 +438,19 @@ final class CodeDisplay: ObservableObject, @preconcurrency TerminalViewDelegate 
         return String(decoding: bytes, as: UTF8.self)
     }
 
+    /// Page the terminal as desktop's buttons do: local scrollback in the
+    /// normal buffer, without terminal input, or Page Up/Down to a live
+    /// full-screen program that owns its own viewport.
+    func page(up: Bool) {
+        let terminal = view.getTerminal()
+        if terminal.isCurrentBufferAlternate {
+            guard view.acceptsInput, session?.acceptsInput == true else { return }
+            session?.input(up ? "\u{1b}[5~" : "\u{1b}[6~")
+        } else {
+            view.pageScrollback(up: up)
+        }
+    }
+
     private func show(_ id: String?, session: CodeSession) {
         guard displayedID != id else { return }
         cancelPaste()
@@ -473,7 +494,7 @@ final class CodeDisplay: ObservableObject, @preconcurrency TerminalViewDelegate 
         view.nativeForegroundColor = .white
         view.keyboardAppearance = .dark
         view.accessibilityIdentifier = "code.terminal"
-        session.draw = { [weak self] bytes in self?.view.feed(byteArray: Array(bytes)[...]) }
+        session.draw = { [weak self] bytes in self?.view.feedOutput(bytes) }
         let terminal = view.getTerminal()
         session.resize(columns: terminal.cols, rows: terminal.rows)
     }
@@ -522,6 +543,90 @@ final class CodeTerminalView: TerminalView {
         let applicationCursor = terminal.applicationCursor
         font = .monospacedSystemFont(ofSize: size, weight: .regular)
         terminal.applicationCursor = applicationCursor
+    }
+
+    private var holdingScrollbackDuringOutput = false
+    private weak var trackedNormalBuffer: Buffer?
+    private var oldestNormalRow = 0
+
+    private var latestOutputOffset: CGFloat {
+        max(0, contentSize.height - bounds.height)
+    }
+
+    /// Move the visible scrollback one page, as a drag would, keeping the
+    /// terminal's logical position untouched so no input or mouse report goes out.
+    func pageScrollback(up: Bool) {
+        guard !getTerminal().isCurrentBufferAlternate else { return }
+        let page = max(bounds.height, 1)
+        let limit = latestOutputOffset
+        let target = up ? max(0, contentOffset.y - page) : min(limit, contentOffset.y + page)
+        setContentOffset(CGPoint(x: 0, y: target), animated: false)
+    }
+
+    // SwiftTerm uses UIKit's contentOffset to render the scrollback. Its
+    // terminal updates also assign a bottom offset on each output line, even
+    // after the user has dragged elsewhere. Ignore just those synchronous
+    // output writes so UIKit can keep the user's offset and momentum.
+    override var contentOffset: CGPoint {
+        get { super.contentOffset }
+        set {
+            if holdingScrollbackDuringOutput, !getTerminal().isCurrentBufferAlternate,
+               super.contentOffset.y <= latestOutputOffset { return }
+            super.contentOffset = newValue
+        }
+    }
+
+    override func bufferActivated(source terminal: Terminal) {
+        // SwiftTerm resizes and restores the active buffer's scroll view.
+        // A single feed can enter and leave the alternate screen.
+        holdingScrollbackDuringOutput = false
+        super.bufferActivated(source: terminal)
+    }
+
+    override func scrolled(source terminal: Terminal, yDisp: Int) {
+        if !terminal.isCurrentBufferAlternate {
+            if trackedNormalBuffer !== terminal.buffer
+                || (oldestNormalRow > 0 && terminal.getScrollInvariantLine(row: 0) != nil) {
+                // A hard reset replaces the buffer; clearing scrollback
+                // restarts its absolute row numbering in the same buffer.
+                trackedNormalBuffer = terminal.buffer
+                oldestNormalRow = 0
+                holdingScrollbackDuringOutput = false
+            }
+            // Each normal scroll callback can evict at most one oldest row.
+            if terminal.getScrollInvariantLine(row: oldestNormalRow) == nil,
+               terminal.getScrollInvariantLine(row: oldestNormalRow + 1) != nil {
+                oldestNormalRow += 1
+            }
+        }
+        super.scrolled(source: terminal, yDisp: yDisp)
+    }
+
+    func feedOutput(_ bytes: Data) {
+        let terminal = getTerminal()
+        let oldFirstRow = oldestNormalRow
+        holdingScrollbackDuringOutput = !terminal.isCurrentBufferAlternate
+            && latestOutputOffset > 0
+            && contentOffset.y < latestOutputOffset - 1
+        feed(byteArray: Array(bytes)[...])
+        let evictedRows = holdingScrollbackDuringOutput ? oldestNormalRow - oldFirstRow : 0
+        holdingScrollbackDuringOutput = false
+
+        if evictedRows > 0 {
+            // The viewport's pixel extent is unchanged at history capacity,
+            // but the same text now sits closer to its first retained row.
+            let rowHeight = getOptimalFrameSize().height / CGFloat(terminal.rows)
+            var offset = contentOffset
+            offset.y = max(0, offset.y - CGFloat(evictedRows) * rowHeight)
+            setContentOffset(offset, animated: false)
+        }
+    }
+
+    func jumpToLatestOutput() {
+        // UIKit gestures don't update SwiftTerm's logical yDisp. Drive the
+        // visible scroll view even when SwiftTerm thinks it is at the bottom.
+        guard !getTerminal().isCurrentBufferAlternate else { return }
+        setContentOffset(CGPoint(x: 0, y: latestOutputOffset), animated: false)
     }
 
     var onPaste: ((String, Bool) -> Void)?
