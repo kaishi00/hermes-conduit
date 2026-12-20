@@ -2187,9 +2187,12 @@ struct BotRosterView: View {
             await appState.readOtherCombinedDashboardsBots()
             // Their group chats too, under Group Chats (Eric, 2026-11-20).
             await appState.readOtherCombinedDashboardsRooms()
-            // Their plugins' capabilities, for a far bot's menu (Share with a guest where its own host keeps guests).
-            for id in appState.otherCombinedDashboardsBots.map(\.dashboardID) {
-                await appState.ensureKeptPluginReport(for: id)
+            // Their plugins' capabilities, for a far bot's menu (Share with a guest where its own host keeps
+            // guests): one whose read failed is asked again 30 s later while Bots Home shows, as the desktop's
+            // menu does.
+            while !Task.isCancelled {
+                guard await appState.ensureFarPluginReports() else { return }
+                try? await Task.sleep(for: .seconds(30))
             }
         }
         .task(id: "\(botsHomeShowsLiveStatus)|\(appState.isConnected)|\(visibleBotNames)") {

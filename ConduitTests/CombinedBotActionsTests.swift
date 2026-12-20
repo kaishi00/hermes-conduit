@@ -76,5 +76,8 @@ final class CombinedBotActionsTests: XCTestCase {
         let far = UUID()
         XCTAssertFalse(appState.servesGuests(onFarDashboard: far))
         XCTAssertNil(appState.guestsClient(onFarDashboard: far))
+        // Nothing awaits a plugin report for a dashboard this phone keeps no connection to.
+        XCTAssertFalse(appState.awaitsFarPluginReport(far))
+        XCTAssertFalse(appState.ensureFarPluginReports())
     }
 }

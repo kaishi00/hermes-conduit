@@ -24,6 +24,27 @@ extension AppState {
         return report.capabilities.contains(GuestsClient.capability)
     }
 
+    /// Whether another combined dashboard's plugin report is still unanswered for the kept connection it has
+    /// now (its read failed or hasn't landed). A Hermes that answered it doesn't serve guests stays answered,
+    /// as one too old to list capabilities does, so only an unknown one is asked again.
+    func awaitsFarPluginReport(_ dashboardID: UUID) -> Bool {
+        guard dashboardID != dashboardIDOnScreen, let kept = keptDashboardRuntimes[dashboardID] else { return false }
+        return kept.runtime.notifierPlugin.state == .unknown
+    }
+
+    /// Asks each other combined dashboard's plugin report that hasn't answered yet, for a far bot's menu
+    /// (Share with a guest where its own host keeps guests): true while one is still unknown, so Bots Home
+    /// asks again a little later, as the desktop's menu does.
+    @discardableResult
+    func ensureFarPluginReports() -> Bool {
+        var waiting = false
+        for id in otherCombinedDashboardsBots.map(\.dashboardID) {
+            ensureKeptPluginReport(for: id)
+            if awaitsFarPluginReport(id) { waiting = true }
+        }
+        return waiting
+    }
+
     /// A guests client on another combined dashboard, through its kept connection (nil when it isn't kept
     /// connected): Share with a guest from its bot's menu writes there, as this dashboard's writes here.
     func guestsClient(onFarDashboard dashboardID: UUID) -> GuestsClient? {
