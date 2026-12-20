@@ -154,12 +154,11 @@ final class DashboardCodeHost: CodeHost {
                 readsOnly: false,
                 beforeSend: { [weak self, weak owner] in
                     guard let owner, self?.bridge === owner, !Task.isCancelled else { throw CodeFailure.changed }
-                })
+                },
+                acceptAfterSwitch: true)
             guard answer["ok"] as? Bool == true else { throw CodeFailure.changed }
         } catch DashboardTicketBridgeError.http(404, _) {
             // Already gone: its shell ended, or the dashboard restarted.
-        } catch DashboardTicketBridgeError.answeredAfterSwitch {
-            // The old dashboard accepted the DELETE before the switch.
         }
     }
 
