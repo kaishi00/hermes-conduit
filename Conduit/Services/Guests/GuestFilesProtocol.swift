@@ -35,25 +35,40 @@ enum GuestFilesProtocol {
         RoomEnvelope.matches(text, "^f\\.[0-9a-f]{32}$")
     }
 
-    /// A name the owner takes: 1 to 255 characters, no slashes, control characters or bidi marks.
+    /// The longest name the owner takes, in UTF-8 bytes.
+    static let maxNameBytes = 255
+
+    /// A name the owner takes (the plugin's `room_files_link._name_ok`): 1 to 255 UTF-8 bytes, none
+    /// of the slashes, colon, asterisk, question mark, quotes, backtick, angle brackets or bar, and no
+    /// control characters, zero-width or bidi marks.
     static func isFileName(_ name: String) -> Bool {
-        guard (1...255).contains(name.count), name != ".", name != ".." else { return false }
+        guard (1...maxNameBytes).contains(name.utf8.count), name != ".", name != ".." else { return false }
         return !name.unicodeScalars.contains(where: isBadScalar)
     }
 
-    /// A name made safe to send and to keep on disk: bad characters become `_`, cut to its last 255.
+    /// A name made safe to send and to keep on disk: bad characters become `_`, and a name past
+    /// 255 UTF-8 bytes is cut at the end of its stem, keeping its extension.
     static func safeName(_ name: String) -> String {
         let cleaned = String(String.UnicodeScalarView(name.unicodeScalars.map { isBadScalar($0) ? "_" : $0 }))
             .trimmingCharacters(in: .whitespacesAndNewlines)
-        let cut = String(cleaned.suffix(255))
+        let cut = fit(cleaned)
         return cut.isEmpty || cut == "." || cut == ".." ? "file" : cut
     }
 
+    private static func fit(_ name: String) -> String {
+        guard name.utf8.count > maxNameBytes else { return name }
+        let ext = (name as NSString).pathExtension
+        let suffix = !ext.isEmpty && ext.utf8.count <= 16 ? "." + ext : ""
+        var stem = suffix.isEmpty ? name : String(name.dropLast(suffix.count))
+        while !stem.isEmpty && stem.utf8.count + suffix.utf8.count > maxNameBytes { stem.removeLast() }
+        return stem + suffix
+    }
+
     private static func isBadScalar(_ scalar: Unicode.Scalar) -> Bool {
-        if scalar == "/" || scalar == "\\" { return true }
+        if "\\/:*?\"'`<>|".unicodeScalars.contains(scalar) { return true }
         if scalar.value < 0x20 || (0x7F...0x9F).contains(scalar.value) { return true }
-        return [0x200E, 0x200F, 0x061C].contains(scalar.value) || (0x202A...0x202E).contains(scalar.value)
-            || (0x2066...0x2069).contains(scalar.value)
+        return [0x061C, 0x2028, 0x2029].contains(scalar.value) || (0x200B...0x200F).contains(scalar.value)
+            || (0x202A...0x202E).contains(scalar.value) || (0x2066...0x2069).contains(scalar.value)
     }
 
     /// A file's kind by its name, as the owner sorts offers.

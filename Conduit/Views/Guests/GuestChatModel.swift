@@ -55,7 +55,9 @@ final class GuestChatModel: ObservableObject {
     let uploads: GuestUploads
     /// The owner's files and bot pictures, shared with the owner's other chats.
     let downloads: GuestDownloads?
-    @Published private(set) var chat: String?
+    @Published private(set) var chat: String? {
+        didSet { uploads.move(to: GuestUploads.draftKey(chat: chat, bot: bot.id)) }
+    }
     /// Others can post here (the owner or another guest started it).
     let isShared: Bool
     @Published private(set) var messages: [GuestMessage] = []
@@ -78,7 +80,8 @@ final class GuestChatModel: ObservableObject {
         self.session = session
         self.bot = bot
         self.downloads = downloads
-        self.uploads = GuestUploads(owner: session.access.ownerInbox, root: uploadsRoot, session: session, now: now)
+        self.uploads = GuestUploads(owner: session.access.ownerInbox, root: uploadsRoot, session: session,
+                                    draft: GuestUploads.draftKey(chat: chat, bot: bot.id), now: now)
         self.chat = chat
         self.isShared = isShared
         self.now = now

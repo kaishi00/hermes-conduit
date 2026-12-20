@@ -2457,6 +2457,9 @@ final class PushNotificationService: ObservableObject {
     func guestPairing(dashboardID: UUID) async throws -> (code: String, relayURL: URL, installationID: String) {
         if registration == nil { await enable() }
         guard let registration else { throw PushNotificationError.permissionDenied }
+        // The first key freezes the keyless pairings plaintext may still come from (#431): read
+        // the relay's list first, so a dashboard here that sends plaintext keeps its words.
+        if relayMeta == nil { await refreshMeta() }
         let relay = relayURL
         let pairing = try await requestPairingCode(registration: registration, dashboardID: dashboardID)
         return (pairing.pairingCode, relay, registration.installationID)
@@ -2468,6 +2471,17 @@ final class PushNotificationService: ObservableObject {
     func saveGuestKey(kid: String, secret: Data, installationID: String, gatewayID: String, dashboardID: UUID) -> Bool {
         let record = E2EKeyRecord(kid: kid, secret: secret, installationID: installationID, gatewayID: gatewayID,
                                   dashboardID: dashboardID.uuidString, profile: nil, createdAt: Date())
+        let markerWasSet = NotificationSharedSettings.keysProvisioned
+        if Self.e2eKeyStore.readRecords()?.isEmpty == true {
+            // The first key on this iPhone, as a dashboard's would: it freezes the keyless pairings
+            // plaintext may still come from, from the relay's list.
+            guard let relayMeta else { return false }
+            NotificationSharedSettings.knownGatewayIDs = NotificationE2E.knownGatewayIDs(
+                listed: Set(relayMeta.gateways.map(\.id)),
+                previous: NotificationSharedSettings.knownGatewayIDs,
+                holdsKeys: markerWasSet
+            )
+        }
         // The marker first: with it unwritten, no key may be stored.
         guard NotificationSharedSettings.markKeysProvisioned() else { return false }
         return Self.e2eKeyStore.save(record)
@@ -2475,6 +2489,18 @@ final class PushNotificationService: ObservableObject {
 
     func removeGuestKey(kid: String) {
         Self.e2eKeyStore.remove(kid: kid)
+    }
+
+    func dropGuestPairing(kid: String) {
+        let records = Self.e2eKeyStore.records()
+        guard let gatewayID = records.first(where: { $0.kid == kid })?.gatewayID,
+              registration?.installationID == records.first(where: { $0.kid == kid })?.installationID,
+              !records.contains(where: { $0.kid != kid && $0.gatewayID == gatewayID }) else { return }
+        Task { _ = await dropRelayPairings([gatewayID]) }
+    }
+
+    func holdsGuestKey(kid: String) -> Bool {
+        Self.e2eKeyStore.records().contains { $0.kid == kid }
     }
 
     static let pairPath = "/api/plugins/conduit_push/pair"

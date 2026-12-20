@@ -48,7 +48,7 @@ struct GuestSettingsView: View {
                 ForEach(app.joined.filter(\.takesPush)) { access in
                     Section {
                         Toggle(AppLocalization.string("Notifications"), isOn: Binding(
-                            get: { access.pushKid != nil },
+                            get: { GuestNotifications.isOn(access, push: PushNotificationService.shared) },
                             set: { on in setNotifications(on, for: access.ownerInbox) }
                         ))
                         .disabled(turning.contains(access.ownerInbox) || app.session(ownerInbox: access.ownerInbox) == nil)

@@ -149,6 +149,33 @@ extension GuestAccessTests {
     }
 
     @MainActor
+    func testADraftsFilesComeBackAfterARelaunch() throws {
+        let root = Self.tempRoot()
+        let owner = GuestFakeUploadOwner()
+        let first = GuestUploads(owner: Self.owner, root: root, session: owner, draft: "chat:c_1")
+        let menu = try first.stage(try Self.sampleFile(10), name: "menu.jpg")
+        let notes = try first.stage(try Self.sampleFile(20, name: "notes.pdf"), name: "notes.pdf")
+        let relaunched = GuestUploads(owner: Self.owner, root: root, session: owner, draft: "chat:c_1")
+        XCTAssertEqual(relaunched.items.map(\.id), [menu.id, notes.id])
+        XCTAssertEqual(relaunched.items.map(\.state), [.staged, .staged])
+        XCTAssertTrue(GuestUploads(owner: Self.owner, root: root, session: owner, draft: "chat:c_2").items.isEmpty)
+        // A sent file is gone from the draft.
+        relaunched.finished([menu.id])
+        XCTAssertEqual(GuestUploads(owner: Self.owner, root: root, session: owner, draft: "chat:c_1").items.map(\.id), [notes.id])
+    }
+
+    @MainActor
+    func testANewChatsDraftMovesWithItsID() throws {
+        let root = Self.tempRoot()
+        let owner = GuestFakeUploadOwner()
+        let uploads = GuestUploads(owner: Self.owner, root: root, session: owner, draft: GuestUploads.draftKey(chat: nil, bot: "furina"))
+        let item = try uploads.stage(try Self.sampleFile(10), name: "a.png")
+        uploads.move(to: GuestUploads.draftKey(chat: "c_9", bot: "furina"))
+        XCTAssertEqual(GuestUploads(owner: Self.owner, root: root, session: owner, draft: "chat:c_9").items.map(\.id), [item.id])
+        XCTAssertTrue(GuestUploads(owner: Self.owner, root: root, session: owner, draft: "new:furina").items.isEmpty)
+    }
+
+    @MainActor
     func testARefusalFailsTheItemWithItsCode() async throws {
         let owner = GuestFakeUploadOwner()
         owner.refuse = "upload_budget"
@@ -256,7 +283,8 @@ extension GuestAccessTests {
     @MainActor
     func testWipeRemovesTheOwnersFolder() async throws {
         let root = Self.tempRoot()
-        let downloads = GuestDownloads(owner: Self.owner, root: root, session: GuestFakeFileOwner(bytes: Data([1, 2])))
+        let owner = GuestFakeFileOwner(bytes: Data([1, 2]))
+        let downloads = GuestDownloads(owner: Self.owner, root: root, session: owner)
         await downloads.fetch(Self.offer(2))
         XCTAssertTrue(FileManager.default.fileExists(atPath: root.appendingPathComponent(Self.owner).path))
         downloads.wipe()

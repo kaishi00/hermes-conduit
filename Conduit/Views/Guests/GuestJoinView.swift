@@ -192,6 +192,6 @@ struct GuestBotAvatar: View {
     /// The bot's picture, fetched once per revision; nil for none (the starter face).
     static func picture(for bot: GuestBot, downloads: GuestDownloads?) async -> UIImage? {
         guard bot.avatar != nil, let downloads, let url = await downloads.avatar(for: bot) else { return nil }
-        return UIImage(contentsOfFile: url.path)
+        return await ImageGalleryThumbnails.image(at: url)
     }
 }

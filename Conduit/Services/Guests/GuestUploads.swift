@@ -73,13 +73,45 @@ final class GuestUploads: ObservableObject {
         let at: Date
         /// Some chunk went: next time, ask the owner what it holds first.
         var sent: Bool?
+        /// The draft it was picked for (`draftKey(chat:bot:)`), so the chat opened again, or after a
+        /// relaunch, shows it still waiting to go.
+        var draft: String?
     }
 
-    init(owner: String, root: URL = GuestUploads.defaultRoot, session: GuestUploading, now: @escaping () -> Date = Date.init) {
+    /// The draft these files belong to; nil keeps them only while this object lives.
+    private(set) var draft: String?
+
+    init(owner: String, root: URL = GuestUploads.defaultRoot, session: GuestUploading, draft: String? = nil,
+         now: @escaping () -> Date = Date.init) {
         self.owner = owner
         self.root = root
         self.session = session
+        self.draft = draft
         self.now = now
+        if let draft { items = Self.saved(in: ownerFolder, draft: draft, since: now().addingTimeInterval(-GuestFilesProtocol.uploadTTL)) }
+    }
+
+    /// A chat's draft, or a new chat's with one bot.
+    nonisolated static func draftKey(chat: String?, bot: String) -> String {
+        chat.map { "chat:" + $0 } ?? "new:" + bot
+    }
+
+    /// The files a quit or a closed chat left in this draft, oldest first.
+    private static func saved(in ownerFolder: URL, draft: String, since cutoff: Date) -> [GuestUploadItem] {
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .secondsSince1970
+        let folders = (try? FileManager.default.contentsOfDirectory(at: ownerFolder, includingPropertiesForKeys: nil)) ?? []
+        let found: [(Date, GuestUploadItem)] = folders.compactMap { dir in
+            let upload = dir.lastPathComponent
+            let file = dir.appendingPathComponent("data")
+            guard GuestFilesProtocol.isUploadID(upload),
+                  let raw = try? Data(contentsOf: dir.appendingPathComponent("state.json")),
+                  let state = try? decoder.decode(SavedState.self, from: raw),
+                  state.draft == draft, state.at >= cutoff, FileManager.default.fileExists(atPath: file.path) else { return nil }
+            return (state.at, GuestUploadItem(id: upload, name: state.name, size: state.size,
+                                              kind: GuestFilesProtocol.kind(ofName: state.name), url: file, state: .staged))
+        }
+        return Array(found.sorted { $0.0 == $1.0 ? $0.1.id < $1.1.id : $0.0 < $1.0 }.map(\.1).prefix(GuestFilesProtocol.maxFilesPerSend))
     }
 
     nonisolated static var defaultRoot: URL {
@@ -106,7 +138,7 @@ final class GuestUploads: ObservableObject {
             try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
             try data.write(to: dir.appendingPathComponent("data"), options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
             let digest = SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
-            try write(SavedState(name: safe, size: data.count, sha256: digest, at: now(), sent: nil), to: upload)
+            try write(SavedState(name: safe, size: data.count, sha256: digest, at: now(), sent: nil, draft: draft), to: upload)
         } catch {
             try? FileManager.default.removeItem(at: dir)
             throw GuestUploadError.unreadable
@@ -115,6 +147,17 @@ final class GuestUploads: ObservableObject {
                                    url: dir.appendingPathComponent("data"), state: .staged)
         items.append(item)
         return item
+    }
+
+    /// A new chat got its id: the files waiting in its draft move with it.
+    func move(to newDraft: String) {
+        guard newDraft != draft else { return }
+        draft = newDraft
+        for item in items {
+            guard var state = read(item.id) else { continue }
+            state.draft = newDraft
+            try? write(state, to: item.id)
+        }
     }
 
     /// Takes a file off the draft and deletes its copy.

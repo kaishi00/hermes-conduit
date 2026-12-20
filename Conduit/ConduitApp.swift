@@ -183,13 +183,17 @@ final class ConduitAppDelegate: NSObject, UIApplicationDelegate, UNUserNotificat
         let request = response.notification.request
         // A guest's notification (guest access stage 3) opens the guest chat it's for, never a
         // dashboard: no launch dashboard pick, and no dashboard routing.
-        if request.trigger is UNPushNotificationTrigger, response.actionIdentifier != UNNotificationDismissActionIdentifier,
-           let route = GuestNotifications.route(userInfo: request.content.userInfo) {
-            Task { @MainActor in
-                GuestApp.shared.open(route)
-                completionHandler()
+        if request.trigger is UNPushNotificationTrigger, response.actionIdentifier != UNNotificationDismissActionIdentifier {
+            // One sealed for a guest key since removed (Leave, revoke, off) opens the guest home.
+            let route = GuestNotifications.route(userInfo: request.content.userInfo)
+                ?? (GuestNotifications.isRetiredGuestPush(request.content.userInfo) ? GuestRoute(owner: "", bot: nil, chat: nil) : nil)
+            if let route {
+                Task { @MainActor in
+                    GuestApp.shared.open(route)
+                    completionHandler()
+                }
+                return
             }
-            return
         }
         // Ask Which Dashboard at Launch (#1908): whatever a tapped
         // notification or its button does next needs Hermes, so a launch

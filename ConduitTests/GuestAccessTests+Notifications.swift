@@ -29,7 +29,11 @@ final class GuestFakePush: GuestPushPairing {
         return true
     }
 
+    var dropped: [String] = []
+
     func removeGuestKey(kid: String) { removed.append(kid) }
+    func dropGuestPairing(kid: String) { dropped.append(kid) }
+    func holdsGuestKey(kid: String) -> Bool { saved.contains { $0.kid == kid } && !removed.contains(kid) }
 }
 
 extension GuestAccessTests {
@@ -101,9 +105,36 @@ extension GuestAccessTests {
         let push = GuestFakePush()
         _ = await GuestNotifications.turnOn(session, push: push)
         let kid = try XCTUnwrap(session.access.pushKid)
+        XCTAssertTrue(GuestNotifications.isOn(session.access, push: push))
         GuestNotifications.turnOff(session, push: push)
         XCTAssertEqual(push.removed, [kid])
         XCTAssertNil(session.access.pushKid)
+        XCTAssertFalse(GuestNotifications.isOn(session.access, push: push))
+    }
+
+    /// Off stops the owner's pushes at the relay: the device drops the pairing itself.
+    @MainActor
+    func testTurnOffDropsTheRelayPairing() async throws {
+        let (session, _, _, _) = try sessionFixture(respond: Self.pushOK)
+        session.start()
+        defer { session.stop() }
+        let push = GuestFakePush()
+        _ = await GuestNotifications.turnOn(session, push: push)
+        let kid = try XCTUnwrap(session.access.pushKid)
+        GuestNotifications.turnOff(session, push: push)
+        XCTAssertEqual(push.dropped, [kid])
+    }
+
+    /// The app's own notifications turned off took the key: the switch says Off, not On.
+    @MainActor
+    func testAKeyRemovedElsewhereShowsOff() async throws {
+        let (session, _, _, _) = try sessionFixture(respond: Self.pushOK)
+        session.start()
+        defer { session.stop() }
+        let push = GuestFakePush()
+        _ = await GuestNotifications.turnOn(session, push: push)
+        push.removed.append(try XCTUnwrap(session.access.pushKid))
+        XCTAssertFalse(GuestNotifications.isOn(session.access, push: push))
     }
 
     func testRouteReadsGuestBotAndChat() throws {
@@ -138,6 +169,31 @@ extension GuestAccessTests {
         await app.leave(ownerInbox: access.ownerInbox)
         XCTAssertFalse(keys.records().contains { $0.kid == record.kid })
         XCTAssertFalse(FileManager.default.fileExists(atPath: cache.path))
+        // A push sealed for that key, tapped after the leave, is still known as a guest's.
+        XCTAssertTrue(GuestNotifications.isRetiredGuestPush(Self.sealedPush(kid: record.kid)))
+    }
+
+    /// A push sealed for a key, as the relay delivers it (its bytes aren't opened here).
+    static func sealedPush(kid: String) -> [AnyHashable: Any] {
+        [NotificationE2E.userInfoKey: ["v": 1, "kid": kid, "msg": "m1", "iat": 1_797_600_000, "tok": "0123456789abcdef", "z": 0,
+                                       "req": "", "n": NotificationE2E.base64URL(Data(count: 12)),
+                                       "ct": NotificationE2E.base64URL(Data(count: 16))] as [String: Any],
+         "conduit": ["type": "response.ready"]]
+    }
+
+    /// Off: a push sealed for the key it removed opens the guest home, never a dashboard.
+    @MainActor
+    func testATapOnAPushForAKeyTurnedOffIsAGuests() async throws {
+        let (session, _, _, _) = try sessionFixture(respond: Self.pushOK)
+        session.start()
+        defer { session.stop() }
+        let push = GuestFakePush()
+        _ = await GuestNotifications.turnOn(session, push: push)
+        let kid = try XCTUnwrap(session.access.pushKid)
+        XCTAssertFalse(GuestNotifications.isRetiredGuestPush(Self.sealedPush(kid: kid)))
+        GuestNotifications.turnOff(session, push: push)
+        XCTAssertTrue(GuestNotifications.isRetiredGuestPush(Self.sealedPush(kid: kid)))
+        XCTAssertFalse(GuestNotifications.isRetiredGuestPush(Self.sealedPush(kid: NotificationE2E.newKid())))
     }
 
     // MARK: - The chat (stage 3)
@@ -222,6 +278,19 @@ extension GuestAccessTests {
         XCTAssertFalse(mailbox.kinds.contains("guest.send"))
         XCTAssertEqual(model.notice, "You've sent a lot of files today. Try again tomorrow.")
         XCTAssertEqual(model.uploads.items.map(\.id), [item.id])
+    }
+
+    @MainActor
+    func testAChatOpenedAgainShowsItsStagedFiles() throws {
+        let (_, session, _) = try chatFixture(features: ["files"])
+        defer { session.stop() }
+        let root = Self.tempRoot()
+        let bot = GuestBot(id: "furina", name: "Furina")
+        let first = GuestChatModel(session: session, bot: bot, chat: "c_1", uploadsRoot: root)
+        let item = try XCTUnwrap(first.stage(try Self.sampleFile(10), name: "a.png"))
+        let again = GuestChatModel(session: session, bot: bot, chat: "c_1", uploadsRoot: root)
+        XCTAssertEqual(again.uploads.items.map(\.id), [item.id])
+        XCTAssertTrue(GuestChatModel(session: session, bot: bot, chat: nil, uploadsRoot: root).uploads.items.isEmpty)
     }
 
     @MainActor

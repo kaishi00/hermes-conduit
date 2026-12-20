@@ -46,6 +46,23 @@ extension GuestAccessTests {
         XCTAssertEqual(GuestFilesProtocol.safeName(""), "file")
     }
 
+    /// The owner refuses what the plugin's `_name_ok` refuses, so the app sends none of it.
+    func testNamesTheOwnerWouldRefuseAreCleaned() {
+        let name = GuestFilesProtocol.safeName("Eric's: plan?.pdf")
+        XCTAssertEqual(name, "Eric_s_ plan_.pdf")
+        XCTAssertTrue(GuestFilesProtocol.isFileName(name))
+        for bad in ["a*b", "a\"b", "a`b", "a<b>", "a|b", "a\u{200B}b", "a\u{2028}b", "C:x"] {
+            XCTAssertFalse(GuestFilesProtocol.isFileName(bad), bad)
+            XCTAssertTrue(GuestFilesProtocol.isFileName(GuestFilesProtocol.safeName(bad)), bad)
+        }
+        // 100 CJK characters are 300 UTF-8 bytes: cut to 255, keeping the extension.
+        let long = GuestFilesProtocol.safeName(String(repeating: "\u{6587}", count: 100) + ".pdf")
+        XCTAssertLessThanOrEqual(long.utf8.count, 255)
+        XCTAssertTrue(long.hasSuffix(".pdf"))
+        XCTAssertTrue(GuestFilesProtocol.isFileName(long))
+        XCTAssertFalse(GuestFilesProtocol.isFileName(String(repeating: "\u{6587}", count: 100)))
+    }
+
     func testStageTwoRecordsStillDecode() throws {
         let json = """
         [{"ownerInbox":"\(try Self.keys("owner").inbox)","ownerName":"Eric","mailbox":"https://rooms.milim.dev",
@@ -214,7 +231,15 @@ extension GuestAccessTests {
         transcript.place(kind: "guest.done", body: body)
         XCTAssertEqual(transcript.files.count, 1)
         XCTAssertEqual(transcript.files.first?.kind, .image)
-        XCTAssertEqual(transcript.cards?.richCards.count, 1)
+        XCTAssertNotNil(transcript.cards)
+    }
+
+    /// A card the plugin's schema keeps draws as Conduit's own card.
+    func testGuestCardsDrawSchemaCards() throws {
+        let stat = GuestJSON.obj(["label": .string("Steps"), "value": .string("9,000")])
+        let cards = try XCTUnwrap(GuestCards(.obj(["cards": .array([.obj(["type": .string("stats"), "title": .string("Today"),
+                                                                           "stats": .array([stat])])])])))
+        XCTAssertEqual(cards.richCards.count, 1)
     }
 
     func testDoneFilesComeFromTheLastPartOnly() {

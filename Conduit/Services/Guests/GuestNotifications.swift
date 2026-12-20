@@ -15,6 +15,11 @@ protocol GuestPushPairing: AnyObject {
     @discardableResult
     func saveGuestKey(kid: String, secret: Data, installationID: String, gatewayID: String, dashboardID: UUID) -> Bool
     func removeGuestKey(kid: String)
+    /// Drops the relay pairing the key `kid` was saved under, from this device: the owner's
+    /// later pushes are refused at the relay.
+    func dropGuestPairing(kid: String)
+    /// The key is still here (turning the app's notifications off, or a relay move, removes it).
+    func holdsGuestKey(kid: String) -> Bool
 }
 
 extension PushNotificationService: GuestPushPairing {}
@@ -55,23 +60,53 @@ enum GuestNotifications {
                                     dashboardID: dashboardID) else { return couldNotTurnOn }
             let old = session.access.pushKid
             session.update { $0.pushKid = kid }
-            if let old, old != kid { push.removeGuestKey(kid: old) }
+            if let old, old != kid {
+                retire(kid: old)
+                push.removeGuestKey(kid: old)
+            }
             return nil
         } catch {
             return couldNotTurnOn
         }
     }
 
-    /// Off: the key goes, so a later push from this owner can't be opened.
+    /// On in Settings: a key was made for this owner and is still here.
+    static func isOn(_ access: GuestAccess, push: GuestPushPairing) -> Bool {
+        access.pushKid.map(push.holdsGuestKey(kid:)) ?? false
+    }
+
+    /// Off: the device drops the relay pairing, so the owner's pushes stop at the relay, and the key
+    /// goes, so one already on its way can't be opened.
     static func turnOff(_ session: GuestPushRegistering, push: GuestPushPairing) {
         guard let kid = session.access.pushKid else { return }
+        push.dropGuestPairing(kid: kid)
+        retire(kid: kid)
         push.removeGuestKey(kid: kid)
         session.update { $0.pushKid = nil }
     }
 
     /// Leave or revoke, with no session to update: just the key.
     static func removeKey(kid: String) {
+        retire(kid: kid)
         PushNotificationService.e2eKeyStore.remove(kid: kid)
+    }
+
+    static let retiredKidsKey = "guest.retiredPushKids"
+
+    /// A guest key removed (off, Leave, revoke, a new key): a push sealed for it that's tapped
+    /// later can't be opened, but is still a guest's, so it opens the guest home and never a
+    /// dashboard. The newest 64 are kept.
+    nonisolated static func retire(kid: String, defaults: UserDefaults = .standard) {
+        var kids = defaults.stringArray(forKey: retiredKidsKey) ?? []
+        kids.removeAll { $0 == kid }
+        kids.append(kid)
+        defaults.set(Array(kids.suffix(64)), forKey: retiredKidsKey)
+    }
+
+    /// A tapped push sealed for a guest key this device removed.
+    nonisolated static func isRetiredGuestPush(_ userInfo: [AnyHashable: Any], defaults: UserDefaults = .standard) -> Bool {
+        guard let kid = NotificationE2E.envelopeKid(userInfo) else { return false }
+        return (defaults.stringArray(forKey: retiredKidsKey) ?? []).contains(kid)
     }
 
     /// The place a guest push names, from its verified routing payload; nil for any other push.

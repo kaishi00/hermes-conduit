@@ -9,6 +9,7 @@
 //
 
 import PhotosUI
+import UniformTypeIdentifiers
 import SwiftUI
 import UniformTypeIdentifiers
 
@@ -206,12 +207,12 @@ struct GuestComposer: View {
 
     private func stagePhotos(_ picked: [PhotosPickerItem]) async {
         for item in picked {
-            guard let data = try? await item.loadTransferable(type: Data.self) else { continue }
-            let type = item.supportedContentTypes.first
-            let ext = type?.preferredFilenameExtension ?? "jpg"
-            let source = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + "." + ext)
-            guard (try? data.write(to: source)) != nil else { continue }
+            // Received as a file: a long video is never read into memory before the 16 MB check.
+            guard let picked = try? await item.loadTransferable(type: PickedMediaFile.self) else { continue }
+            let source = picked.url
             defer { try? FileManager.default.removeItem(at: source) }
+            let ext = source.pathExtension.isEmpty ? "jpg" : source.pathExtension
+            let type = UTType(filenameExtension: ext) ?? item.supportedContentTypes.first
             // A picture the owner can't hand the model as one goes as JPEG; HEIC goes as it is (a file reference).
             let kept = ["jpg", "jpeg", "png", "webp", "gif", "heic", "heif"]
             if type?.conforms(to: .image) == true, !kept.contains(ext.lowercased()) {

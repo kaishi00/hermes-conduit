@@ -62,6 +62,7 @@ struct GuestPictureTile: View {
     let file: GuestFile
     @ObservedObject var downloads: GuestDownloads
     @State private var image: UIImage?
+    @State private var undecodable = false
 
     var body: some View {
         let outcome = downloads.outcome(file)
@@ -71,8 +72,14 @@ struct GuestPictureTile: View {
             case .ready(let url):
                 if let image {
                     Image(uiImage: image).resizable().scaledToFill()
+                } else if undecodable {
+                    Text(verbatim: GuestFileWords.failed).scaledFont(.caption2).foregroundStyle(.secondary).padding(6)
                 } else {
-                    ProgressView().task(id: url) { image = UIImage(contentsOfFile: url.path) }
+                    // A small copy, decoded off the main actor: an owner's 16 MB photo never decodes whole.
+                    ProgressView().task(id: url) {
+                        image = await ImageGalleryThumbnails.image(at: url)
+                        undecodable = image == nil
+                    }
                 }
             case .unavailable:
                 Text(verbatim: GuestFileWords.unavailable).scaledFont(.caption2).foregroundStyle(.secondary).padding(6)
