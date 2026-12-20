@@ -122,7 +122,9 @@ extension AppState {
 
     /// Switches to another combined dashboard for an action on its bot (Edit Bot, New Group Chat with it) and
     /// waits for its sync, as opening its bot does. Refused during a call the switch would end, saying so.
-    /// True when that dashboard is the one on screen afterward.
+    /// `stillWanted` is asked before the switch, while waiting for its sync and after it: a newer navigation
+    /// there stops the switch taking the screen. True when that dashboard is the one on screen afterward and
+    /// `stillWanted` held; false when it didn't, the switch was refused, or its sync wasn't for this dashboard.
     @discardableResult
     func switchToCombinedDashboardForBot(in dashboardID: UUID,
                                          stillWanted: @escaping () -> Bool = { true }) async -> Bool {
@@ -164,11 +166,7 @@ extension AppState {
                 if let said, self.chatNavigationGeneration == navigation { self.showChatOpenFailure(said) }
             case .notInPlace:
                 // A chat the person opened meanwhile is the newer choice: no switch, nor a chat, for this then.
-                let stillWatching = { [weak self] in
-                    guard let self else { return false }
-                    return self.chatNavigationGeneration == navigation && self.activeDashboardID != dashboardID
-                }
-                guard stillWatching(),
+                guard stillWanted(),
                       await self.switchToCombinedDashboardForBot(in: dashboardID, stillWanted: { [weak self] in
                           self?.chatNavigationGeneration == navigation
                       }),
