@@ -125,11 +125,9 @@ enum GuestJoin {
                     access.sendToken = token
                     if let owner = opened.body["owner"]?.string, !owner.isEmpty { access.ownerName = owner }
                     if let bots = opened.body["bots"]?.array {
-                        access.bots = bots.compactMap { row in
-                            guard let id = row["id"]?.string, let name = row["name"]?.string else { return nil }
-                            return GuestBot(id: id, name: name)
-                        }
+                        access.bots = bots.compactMap(GuestBot.init(json:))
                     }
+                    access.featureList = opened.body["features"]?.array?.compactMap(\.string)
                     access.pendingJoin = nil
                 } else if opened.kind == "guest.reply", opened.body["ok"]?.bool == false {
                     let code = opened.body["code"]?.string ?? "unavailable"

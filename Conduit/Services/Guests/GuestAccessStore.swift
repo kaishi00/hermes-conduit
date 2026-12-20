@@ -5,6 +5,31 @@ import Foundation
 struct GuestBot: Codable, Equatable, Hashable, Identifiable, Sendable {
     let id: String
     let name: String
+    /// The bot's own picture, offered by the owner (stage 3); nil draws the starter face.
+    var avatar: Avatar? = nil
+
+    struct Avatar: Codable, Equatable, Hashable, Sendable {
+        let file: String
+        /// Changes when the owner changes the picture, so a new one is fetched once.
+        let revision: String
+    }
+
+    /// A row of the welcome's, an invite's or `guest.bots`' `bots`.
+    init?(json row: GuestJSON) {
+        guard let id = row["id"]?.string, let name = row["name"]?.string else { return nil }
+        var avatar: Avatar?
+        if let file = row["avatar"]?["file"]?.string, GuestFilesProtocol.isOfferID(file),
+           let revision = row["avatar"]?["revision"]?.string, !revision.isEmpty, revision.count <= 128 {
+            avatar = Avatar(file: file, revision: revision)
+        }
+        self.init(id: id, name: name, avatar: avatar)
+    }
+
+    init(id: String, name: String, avatar: Avatar? = nil) {
+        self.id = id
+        self.name = name
+        self.avatar = avatar
+    }
 }
 
 /// An invite an owner's Share with a guest made: `conduit://guest#` and
@@ -41,10 +66,7 @@ struct GuestInvite: Equatable, Sendable {
               let token = json["token"]?.string, GuestMailbox.isToken(token),
               let secret = json["secret"]?.string, RoomEnvelope.matches(secret, "^[A-Za-z0-9_-]{16,128}$"),
               let exp = json["exp"]?.int, let rows = json["bots"]?.array else { return nil }
-        let bots = rows.compactMap { row -> GuestBot? in
-            guard let id = row["id"]?.string, let name = row["name"]?.string else { return nil }
-            return GuestBot(id: id, name: name)
-        }
+        let bots = rows.compactMap(GuestBot.init(json:))
         let ownerName = owner.trimmingCharacters(in: .whitespacesAndNewlines)
         return GuestInvite(owner: ownerName.isEmpty ? AppLocalization.string("Your host", table: .rooms) : ownerName, mailbox: mailbox, inbox: inbox, sign: sign,
                            seal: seal, invite: invite, token: token, secret: secret, exp: exp, bots: bots)
@@ -65,6 +87,9 @@ struct GuestOpenTurn: Codable, Equatable, Sendable {
     var lastContiguous: Int
     let sentAt: Date
     let retryOf: String?
+    /// The uploads the send named, the same on a resend (stage 3).
+    var files: [GuestUploadRef]? = nil
+    var voice: GuestVoiceRef? = nil
 }
 
 /// Everything this device keeps for one owner who shares bots with it.
@@ -89,6 +114,17 @@ struct GuestAccess: Codable, Equatable, Identifiable, Sendable {
     /// The inbox seq read through.
     var cursor: Int
     var openTurns: [GuestOpenTurn]
+    /// What the owner's plugin takes beyond text ("files", "push"), from the welcome and each bots reply.
+    /// Nil on an owner whose plugin sends none (0.309 or older), or a record from before stage 3.
+    var featureList: [String]? = nil
+    /// The id this device's notifications pairing for this owner is minted under, made once.
+    var pushDashboardID: UUID? = nil
+    /// The kid of this owner's notification key, while notifications are on.
+    var pushKid: String? = nil
+
+    var features: Set<String> { Set(featureList ?? []) }
+    var takesFiles: Bool { features.contains("files") }
+    var takesPush: Bool { features.contains("push") }
 
     struct PendingJoin: Codable, Equatable, Sendable {
         let req: String

@@ -78,6 +78,7 @@ final class GPTLiveMemoryCoordinator {
     private let timeoutSeconds: TimeInterval
     private let maximumRequestsPerMinute: Int
     private let failureCooldownSeconds: TimeInterval
+    private let timeoutSecondsForLookup: (@MainActor () -> TimeInterval)?
 
     private var active = false
     private var generation: UInt64 = 0
@@ -105,6 +106,9 @@ final class GPTLiveMemoryCoordinator {
     /// continuation after a short pause replaces them instead of sending half
     /// an utterance. The call's controller uses it too.
     static let defaultDebounceSeconds: TimeInterval = 0.3
+    /// Default ceiling for one lookup: past the historical 750 ms provider
+    /// budget, though still shorter than the 2 s transport timeout.
+    static let defaultTimeoutSeconds: TimeInterval = 1.5
 
     init(
         lookup: @escaping Lookup,
@@ -116,7 +120,8 @@ final class GPTLiveMemoryCoordinator {
         minimumIntervalSeconds: TimeInterval = 3,
         timeoutSeconds: TimeInterval = 1.5,
         maximumRequestsPerMinute: Int = 20,
-        failureCooldownSeconds: TimeInterval = 10
+        failureCooldownSeconds: TimeInterval = 10,
+        timeoutSecondsForLookup: (@MainActor () -> TimeInterval)? = nil
     ) {
         precondition(debounceSeconds.isFinite && debounceSeconds >= 0)
         precondition(minimumIntervalSeconds.isFinite && minimumIntervalSeconds >= 0)
@@ -133,6 +138,7 @@ final class GPTLiveMemoryCoordinator {
         self.timeoutSeconds = timeoutSeconds
         self.maximumRequestsPerMinute = maximumRequestsPerMinute
         self.failureCooldownSeconds = failureCooldownSeconds
+        self.timeoutSecondsForLookup = timeoutSecondsForLookup
     }
 
     /// A ready call may listen for queries. Starting it does not itself
@@ -304,7 +310,9 @@ final class GPTLiveMemoryCoordinator {
         let time = now()
         attemptTimes.append(time)
         let id = UUID()
-        let deadline = time + timeoutSeconds
+        let configuredTimeout = timeoutSecondsForLookup?() ?? timeoutSeconds
+        let lookupTimeout = configuredTimeout.isFinite && configuredTimeout > 0 ? configuredTimeout : timeoutSeconds
+        let deadline = time + lookupTimeout
         flight = Flight(id: id, candidate: candidate, deadline: deadline)
         let sleep = self.sleep
         let now = self.now

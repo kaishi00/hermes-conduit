@@ -2,8 +2,8 @@ import Combine
 import Foundation
 
 /// A chat in a guest's list (guest_chats._list_row).
-struct GuestChatRow: Equatable, Identifiable, Sendable {
-    enum StartedBy: Equatable, Sendable {
+struct GuestChatRow: Equatable, Hashable, Identifiable, Sendable {
+    enum StartedBy: Equatable, Hashable, Sendable {
         case owner
         case guest(id: String, name: String)
     }
@@ -30,6 +30,12 @@ struct GuestMessage: Equatable, Identifiable, Sendable {
     let author: Author?
     /// The owner cut it to fit one envelope.
     let truncated: Bool
+    /// Its pictures and files, offered to this guest (stage 3).
+    var files: [GuestFile] = []
+    /// The cards a reply showed.
+    var cards: GuestCards? = nil
+    /// Pictures the owner couldn't offer: one placeholder each.
+    var missingPictures: Int = 0
 }
 
 struct GuestPage: Equatable, Sendable {
@@ -85,6 +91,11 @@ final class GuestSession: ObservableObject {
     private var lastSync: [String: Date] = [:]
     private var unansweredSyncs: [String: Int] = [:]
     private var resentUnknown: Set<String> = []
+    /// Upload chunks sent, by req, so a refusal of one is kept for that upload's attach.
+    private var uploadRequests: [String: String] = [:]
+    private var uploadRefusals: [String: String] = [:]
+    /// `guest.chunk`s arriving for a `guest.file` request, by req.
+    private var chunkBuffers: [String: [Int: Data]] = [:]
     private var leaving = false
     /// Set by stop(): work still in flight then (a fetch, a send's accept) changes nothing saved, so a session
     /// stopped because its record was removed never writes the record back.
@@ -185,6 +196,9 @@ final class GuestSession: ObservableObject {
                     transcripts[turn]?.fail(code: body["code"]?.string ?? "unavailable")
                     closed(turn: turn)
                 }
+            } else if let upload = uploadRequests.removeValue(forKey: req) {
+                // A chunk is answered only when it's refused: its upload's attach says why.
+                if body["ok"]?.bool == false { uploadRefusals[upload] = body["code"]?.string ?? "bad_upload" }
             } else if early.count < 64 {
                 early[req] = body
             }
@@ -198,6 +212,12 @@ final class GuestSession: ObservableObject {
             }
             transcripts[turn] = transcript
             if transcript.state.isClosed { closed(turn: turn) }
+        case "guest.chunk":
+            // A chunk nobody waits for (its window gave up, or a repeat) is dropped; the reader acks it.
+            guard let req = body["req"]?.string, chunkBuffers[req] != nil, let i = body["i"]?.int, i >= 0,
+                  let text = body["data"]?.string, let data = Data(base64Encoded: text),
+                  data.count <= GuestFilesProtocol.chunkBytes else { return }
+            chunkBuffers[req]?[i] = data
         case "guest.revoked":
             revokedNow()
         default:
@@ -227,10 +247,12 @@ final class GuestSession: ObservableObject {
 
     func bots() async throws -> [GuestBot] {
         let data = try await request("guest.bots", [:])
-        return (data["bots"]?.array ?? []).compactMap { row in
-            guard let id = row["id"]?.string, let name = row["name"]?.string else { return nil }
-            return GuestBot(id: id, name: name)
+        let features = data["features"]?.array?.compactMap(\.string)
+        if features != access.featureList {
+            access.featureList = features
+            persist()
         }
+        return (data["bots"]?.array ?? []).compactMap(GuestBot.init(json:))
     }
 
     /// Asks the owner which bots they share now and keeps the answer, so a bot they add or take
@@ -269,7 +291,8 @@ final class GuestSession: ObservableObject {
                 author = .guest(id: named["id"]?.string, name: name)
             }
             return GuestMessage(id: id, role: role, text: row["text"]?.string ?? "", at: Self.date(row["at"]), author: author,
-                                truncated: row["truncated"]?.bool ?? false)
+                                truncated: row["truncated"]?.bool ?? false, files: GuestFile.rows(row["files"]),
+                                cards: GuestCards(row["cards"]), missingPictures: max(0, min(64, row["missing_pictures"]?.int ?? 0)))
         }
         return GuestPage(messages: messages, more: data["more"]?.bool ?? false)
     }
@@ -278,18 +301,28 @@ final class GuestSession: ObservableObject {
     /// turn and its chat (a `new` chat's id comes from the owner's accept; while it hasn't come,
     /// the turn stays open and is asked after, so this returns "new" then).
     @discardableResult
-    func send(chat: String, bot: String?, text: String, retryOf: String? = nil) async throws -> (turn: String, chat: String) {
+    func send(chat: String, bot: String?, text: String, files: [GuestUploadRef] = [], voice: GuestVoiceRef? = nil,
+              retryOf: String? = nil) async throws -> (turn: String, chat: String) {
         if text.hasPrefix("/") { throw GuestRequestError(code: "slash_refused") }
-        guard !text.isEmpty, text.count <= Self.maxText else { throw GuestRequestError(code: "too_large") }
+        var files = files
+        var voice = voice
+        // A retry names the files and recording its message sent: the owner still holds them, so the same refs go again.
+        if let retryOf, files.isEmpty, voice == nil, let retried = sentTurns[retryOf] {
+            files = retried.files ?? []
+            voice = retried.voice
+        }
+        guard !text.isEmpty || !files.isEmpty || voice != nil, text.count <= Self.maxText,
+              files.count <= GuestFilesProtocol.maxFilesPerSend else { throw GuestRequestError(code: "too_large") }
         let turn = "t" + GuestJoin.randomID(21)
-        let sent = GuestOpenTurn(turn: turn, chat: chat, bot: bot ?? "", text: text, lastContiguous: -1, sentAt: now(), retryOf: retryOf)
+        let sent = GuestOpenTurn(turn: turn, chat: chat, bot: bot ?? "", text: text, lastContiguous: -1, sentAt: now(), retryOf: retryOf,
+                                 files: files.isEmpty ? nil : files, voice: voice)
         access.openTurns.append(sent)
         transcripts[turn] = GuestTranscript(turn: turn)
         sentTurns[turn] = sent
         sendOrder[turn] = sendOrder.count
         persist()
         do {
-            let data = try await sendTurn(turn: turn, chat: chat, bot: bot, text: text, retryOf: retryOf)
+            let data = try await sendTurn(sent)
             let accepted = data["chat"]?.string ?? chat
             accept(turn: turn, chat: accepted)
             return (turn, accepted)
@@ -299,6 +332,81 @@ final class GuestSession: ObservableObject {
             forget(turn: turn)
             throw error
         }
+    }
+
+    // MARK: - Files (stage 3)
+
+    /// One chunk of an upload. It's answered only when refused, and that refusal comes back from
+    /// the upload's `attach`, so this waits for nothing.
+    func uploadChunk(upload: String, name: String, size: Int, sha256: String, i: Int, of: Int, data: Data) async throws {
+        if revoked { throw GuestRequestError(code: "revoked") }
+        let req = "u" + GuestJoin.randomID(15)
+        if uploadRequests.count >= 256 { uploadRequests.removeAll() }
+        uploadRequests[req] = upload
+        let body = GuestJSON.object([
+            .init("req", .string(req)), .init("upload", .string(upload)), .init("name", .string(name)), .init("size", .int(size)),
+            .init("sha256", .string(sha256)), .init("i", .int(i)), .init("of", .int(of)), .init("data", .string(data.base64EncodedString())),
+        ])
+        do {
+            try await post("guest.upload", req: req, body: body)
+        } catch {
+            uploadRequests.removeValue(forKey: req)
+            throw error
+        }
+    }
+
+    /// Whether the owner holds an upload whole, or which chunks it still needs. A chunk the owner
+    /// refused makes this throw that refusal's code.
+    func attach(upload: String) async throws -> GuestAttachState {
+        if let code = uploadRefusals.removeValue(forKey: upload) { throw GuestRequestError(code: code) }
+        let data = try await request("guest.attach", ["upload": .string(upload)])
+        if let code = uploadRefusals.removeValue(forKey: upload) { throw GuestRequestError(code: code) }
+        if data["stored"]?.bool == true {
+            return .stored(size: data["size"]?.int ?? 0, name: data["name"]?.string ?? "")
+        }
+        return .missing((data["missing"]?.array ?? []).compactMap(\.int).filter { $0 >= 0 })
+    }
+
+    /// A window of an offer: its head, and the chunks that came within the wait (the caller asks
+    /// again from the first gap).
+    func fileWindow(offer: String, from: Int) async throws -> (GuestFileHead, [Int: Data]) {
+        if revoked { throw GuestRequestError(code: "revoked") }
+        let req = "q" + GuestJoin.randomID(15)
+        chunkBuffers[req] = [:]
+        defer { chunkBuffers.removeValue(forKey: req) }
+        let data = try await request("guest.file", [.init("file", .string(offer)), .init("from", .int(from))], givenReq: req)
+        guard let name = data["name"]?.string, let size = data["size"]?.int, size >= 0, size <= GuestFilesProtocol.maxFileBytes,
+              let sha256 = data["sha256"]?.string, let of = data["of"]?.int, of == GuestFilesProtocol.chunkCount(size: size),
+              case let start = data["from"]?.int ?? from, (0..<of).contains(start) else { throw GuestRequestError(code: "unavailable") }
+        let head = GuestFileHead(offer: data["file"]?.string ?? offer, name: name, size: size,
+                                 mime: data["mime"]?.string ?? "application/octet-stream", sha256: sha256, of: of, from: start)
+        let wanted = Set(head.from..<min(head.of, head.from + GuestFilesProtocol.fileWindow))
+        let deadline = Date().addingTimeInterval(requestWait)
+        while !wanted.isSubset(of: Set((chunkBuffers[req] ?? [:]).keys)), Date() < deadline, !stopped {
+            try? await Task.sleep(nanoseconds: 20_000_000)
+        }
+        return (head, (chunkBuffers[req] ?? [:]).filter { wanted.contains($0.key) })
+    }
+
+    /// Turns this device's notifications for this owner on: the owner claims the pairing code at
+    /// the relay and answers with the relay's id for it, which the device's key is saved under.
+    func registerPush(relayURL: URL, code: String, installationID: String, kid: String, secret: Data) async throws -> String {
+        let data = try await request("guest.push", [
+            .init("relay_url", .string(relayURL.absoluteString)), .init("code", .string(code)),
+            .init("installation_id", .string(installationID)),
+            .init("e2e", .object([.init("kid", .string(kid)), .init("secret", .string(secret.base64URLEncoded()))])),
+        ])
+        guard let gateway = data["gateway_id"]?.string, !gateway.isEmpty else { throw GuestRequestError(code: "relay_refused") }
+        return gateway
+    }
+
+    /// Still this owner's guest: not left, revoked or stopped.
+    var isLive: Bool { !revoked && !stopped }
+
+    /// Keeps the session's record in step with a change made beside it (notifications on or off).
+    func update(_ change: (inout GuestAccess) -> Void) {
+        change(&access)
+        persist()
     }
 
     func stopTurn(_ turn: String) async throws {
@@ -340,11 +448,20 @@ final class GuestSession: ObservableObject {
 
     // MARK: - Helpers
 
-    private func sendTurn(turn: String, chat: String, bot: String?, text: String, retryOf: String?) async throws -> GuestJSON {
-        var members: [GuestJSON.Member] = [.init("turn", .string(turn)), .init("chat", .string(chat)), .init("text", .string(text))]
-        if let bot, !bot.isEmpty { members.append(.init("bot", .string(bot))) }
-        if let retryOf { members.append(.init("retry_of", .string(retryOf))) }
-        return try await request("guest.send", members, lateTurn: turn)
+    private func sendTurn(_ sent: GuestOpenTurn) async throws -> GuestJSON {
+        var members: [GuestJSON.Member] = [.init("turn", .string(sent.turn)), .init("chat", .string(sent.chat))]
+        if let files = sent.files, !files.isEmpty {
+            members.append(.init("files", .array(files.map { .object([.init("upload", .string($0.upload)), .init("name", .string($0.name))]) })))
+        }
+        if let voice = sent.voice {
+            var fields: [GuestJSON.Member] = [.init("upload", .string(voice.upload)), .init("name", .string(voice.name))]
+            if let words = voice.words, !words.isEmpty { fields.append(.init("words", .string(words))) }
+            members.append(.init("voice", .object(fields)))
+        }
+        members.append(.init("text", .string(sent.text)))
+        if !sent.bot.isEmpty { members.append(.init("bot", .string(sent.bot))) }
+        if let retryOf = sent.retryOf { members.append(.init("retry_of", .string(retryOf))) }
+        return try await request("guest.send", members, lateTurn: sent.turn)
     }
 
     private func request(_ kind: String, _ fields: KeyValuePairs<String, GuestJSON>) async throws -> GuestJSON {
@@ -354,9 +471,10 @@ final class GuestSession: ObservableObject {
     /// A request and its answer: sent, answered within `requestWait` or sent once more with the
     /// same `req` (the owner answers a repeat from its reply cache), then `unreachable`.
     /// `lateTurn`: a send's turn, whose answer is still taken after this stops waiting.
-    private func request(_ kind: String, _ fields: [GuestJSON.Member], lateTurn: String? = nil) async throws -> GuestJSON {
+    private func request(_ kind: String, _ fields: [GuestJSON.Member], lateTurn: String? = nil,
+                         givenReq: String? = nil) async throws -> GuestJSON {
         if revoked { throw GuestRequestError(code: "revoked") }
-        let req = "q" + GuestJoin.randomID(15)
+        let req = givenReq ?? "q" + GuestJoin.randomID(15)
         let body = GuestJSON.object([.init("req", .string(req))] + fields)
         for _ in 0..<2 {
             try await post(kind, req: req, body: body)
@@ -399,7 +517,8 @@ final class GuestSession: ObservableObject {
         if let index = access.openTurns.firstIndex(where: { $0.turn == turn }), access.openTurns[index].chat != chat {
             let open = access.openTurns[index]
             access.openTurns[index] = GuestOpenTurn(turn: open.turn, chat: chat, bot: open.bot, text: open.text,
-                                                    lastContiguous: open.lastContiguous, sentAt: open.sentAt, retryOf: open.retryOf)
+                                                    lastContiguous: open.lastContiguous, sentAt: open.sentAt, retryOf: open.retryOf,
+                                                    files: open.files, voice: open.voice)
             persist()
         }
     }
@@ -429,7 +548,7 @@ final class GuestSession: ObservableObject {
             resentUnknown.insert(turn)
             Task { [weak self] in
                 guard let self else { return }
-                if let data = try? await self.sendTurn(turn: turn, chat: open.chat, bot: open.bot, text: open.text, retryOf: open.retryOf) {
+                if let data = try? await self.sendTurn(open) {
                     self.accept(turn: turn, chat: data["chat"]?.string ?? open.chat)
                 }
             }

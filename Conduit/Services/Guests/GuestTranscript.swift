@@ -54,6 +54,9 @@ struct GuestTranscript: Equatable, Sendable {
     let turn: String
     private(set) var state: State = .arriving
     private(set) var prompts: [Prompt] = []
+    /// The reply's pictures and files and the cards it showed, from the done's last part (stage 3).
+    private(set) var files: [GuestFile] = []
+    private(set) var cards: GuestCards?
 
     private var stream: [Int: [GuestJSON]] = [:]
     private var placed: Set<Int> = []
@@ -140,6 +143,10 @@ struct GuestTranscript: Equatable, Sendable {
             doneCount = parts
             doneParts[part] = text
             if let usage = body["usage"] { doneUsage = usage }
+            if part == parts - 1 {
+                files = GuestFile.rows(body["files"])
+                cards = GuestCards(body["cards"])
+            }
             if doneParts.count == parts, !state.isClosed {
                 doneText = (0..<parts).map { doneParts[$0] ?? "" }.joined()
                 state = .done(usage: doneUsage)

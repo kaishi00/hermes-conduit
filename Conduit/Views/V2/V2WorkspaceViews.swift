@@ -909,7 +909,7 @@ struct WorkspaceFolderView: View {
                 let dataURL = await resolver.dataURL(for: entry.path)
                 guard finishOpening(token) else { return }
                 guard let dataURL, let html = HTMLPreviewPage.decodedDocument(fromDataURL: dataURL) else {
-                    failure = AppLocalization.string("This file couldn't be opened.", table: .chat)
+                    failure = AppLocalization.string("This file couldn't be opened.")
                     return
                 }
                 page = OpenPage(name: entry.name, html: html)
@@ -936,7 +936,7 @@ struct WorkspaceFolderView: View {
         let listed = lists.first { $0.contains { $0.path == entry.path } } ?? [entry]
         let images = listed.filter { !$0.isDirectory && GatewayMediaKind(path: $0.name) == .image }
         if !ImageGallery.open(item(entry), in: ImageGallerySource { images.map(item) }) {
-            failure = AppLocalization.string("This file couldn't be opened.", table: .chat)
+            failure = AppLocalization.string("This file couldn't be opened.")
         }
     }
 
@@ -980,7 +980,7 @@ struct WorkspaceFolderView: View {
             let dataURL = await resolver.dataURL(for: entry.path)
             guard finishOpening(token) else { return }
             guard let dataURL, await MediaPreviewPresenter.shared.present(dataURL: dataURL, filename: entry.name) else {
-                failure = AppLocalization.string("This file couldn't be opened.", table: .chat)
+                failure = AppLocalization.string("This file couldn't be opened.")
                 return
             }
         }

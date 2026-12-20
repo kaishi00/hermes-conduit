@@ -28,7 +28,7 @@ jobs:
   # docs and config files (Markdown, text, JSON, YAML, TOML; not .github/,
   # opencode.json, or manifests that declare code or dependencies) to GLM-5.3-Flash
   # alone. A manual run, or adding run-review to a fork's PR, always reviews.
-  # GLM-5.3-Flash (GATE_REVIEWER, falling back to Step 5 Preview when GLM
+  # GLM-5.3-Flash (GATE_REVIEWER, falling back to Step 5 when GLM
   # can't review) reviews first, in the review job; the other
   # reviewers run in second-review only when its verdict isn't
   # REQUEST_CHANGES, so they argue a PR isn't ready rather than repeat the
@@ -90,7 +90,7 @@ jobs:
                {"name": "Beam", "model": "go-custom/beam-contributor", "key": "OPENCODE_GO_API_KEY"}]},
              {"reviewer": "GLM-5.3-Flash", "chain": [
                {"name": "GLM-5.3-Flash", "model": "zai-custom/glm-5.3-flash", "key": "ZAI_API_KEY"},
-               {"name": "Step 5 Preview", "model": "stepfun/step-5-preview", "key": "STEPFUN_API_KEY"}]}]
+               {"name": "Step 5", "model": "stepfun/step-5", "key": "STEPFUN_API_KEY"}]}]
           DOCS_REVIEWER: GLM-5.3-Flash
           GATE_REVIEWER: GLM-5.3-Flash
           CHANGE_ID_PY: |
