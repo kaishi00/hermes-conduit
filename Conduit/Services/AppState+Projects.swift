@@ -107,7 +107,7 @@ extension AppState {
     /// A project's chats with Private guests' left out (design: Private guests).
     func withoutGuestPrivateLanes(_ detail: ProjectSessionDetail?, dashboard: UUID? = nil) -> ProjectSessionDetail? {
         guard let detail else { return nil }
-        let hidden = guestPrivateSessions[dashboard ?? activeDashboardID] ?? []
+        let hidden = (dashboard ?? activeDashboardID).flatMap { guestPrivateSessions[$0] } ?? []
         guard !hidden.isEmpty else { return detail }
         var kept = detail
         kept.lanes = detail.lanes.compactMap { lane in

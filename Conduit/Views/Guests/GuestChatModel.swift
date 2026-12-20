@@ -234,7 +234,7 @@ final class GuestChatModel: ObservableObject {
         guard !trimmed.isEmpty || !ids.isEmpty || voice != nil, !sending, runningTurn == nil else { return false }
         guard !uploads.items.contains(where: { ids.contains($0.id) && $0.state != .staged && $0.state != .stored
                                                 && !Self.isFailed($0.state) }) else { return false }
-        guard !ids.isEmpty || voice != nil else { return await send(trimmed, retryOf: nil) }
+        guard !ids.isEmpty || voice != nil else { return await send(trimmed, retryOf: nil) != nil }
         notice = nil
         sending = true
         let stored = await uploads.storeAll(ids + [voice?.id].compactMap { $0 })

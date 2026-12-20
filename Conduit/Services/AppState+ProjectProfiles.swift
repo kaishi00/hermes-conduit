@@ -185,7 +185,7 @@ extension AppState {
             read.failed = true
             return read
         }
-        let hidden = guestPrivateSessions[activeDashboardID] ?? []
+        let hidden = activeDashboardID.flatMap { guestPrivateSessions[$0] } ?? []
         let lanes = detail.lanes.compactMap { lane -> ProjectSessionLane? in
             var lane = lane
             lane.sessions = otherProfileRowsShown(lane.sessions).filter { !GuestsClient.isPrivate($0, in: hidden) }
