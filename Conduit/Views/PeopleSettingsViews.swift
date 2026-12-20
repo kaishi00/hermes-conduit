@@ -940,6 +940,10 @@ struct RoomSetupSection: View {
     @EnvironmentObject private var appState: AppState
     let profile: String
     let profileName: String
+    /// A guest share can be for a kept dashboard rather than the one on screen.
+    @Environment(\.dismiss) private var dismissSetup
+    var guestSetup: RoomSetupClient? = nil
+    private var setupClient: RoomSetupClient { guestSetup ?? appState.roomSetupClient }
 
     private struct Outcome {
         let text: String
@@ -984,7 +988,7 @@ struct RoomSetupSection: View {
     /// the profile it had then.
     @State private var currentKey: String?
 
-    private var key: String { "\(appState.activeDashboardID?.uuidString ?? "")|\(profile)" }
+    private var key: String { "\(setupClient.dashboardID?.uuidString ?? "")|\(profile)" }
 
     private var shown: RoomSetupState? { loadedKey == key ? state : nil }
 
@@ -1029,6 +1033,16 @@ struct RoomSetupSection: View {
             await load(key)
         }
         .task(id: restartWait) { await followRestart() }
+        .interactiveDismissDisabled(guestSetup != nil && working)
+        .toolbar {
+            if guestSetup != nil {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button(AppLocalization.string("Done")) { dismissSetup() }
+                        .disabled(working)
+                        .accessibilityIdentifier("guest.setup.done")
+                }
+            }
+        }
         .confirmationDialog(AppLocalization.string("Restart the gateway now?", table: .rooms), isPresented: busyPresented, titleVisibility: .visible) {
             Button(AppLocalization.string("Restart now", table: .rooms), role: .destructive) { setUp(interrupt: true) }
             Button(AppLocalization.string("Later", table: .rooms), role: .cancel) {}
@@ -1145,12 +1159,21 @@ struct RoomSetupSection: View {
                         working = true
                         let key = key
                         Task {
+                            // A kept host's rooms aren't listed here. Always ask, without
+                            // borrowing the active host's room names or assuming none.
+                            guard setupClient.dashboardID == appState.activeDashboardID else {
+                                working = false
+                                roomsHeld = nil
+                                confirmsChange = true
+                                return
+                            }
                             await appState.refreshGroupRooms()
                             if appState.canInviteLinkedPeople { await appState.refreshLinkedRoomCopies() }
                             working = false
                             // Another agent or Hermes picked meanwhile: its own Save asks for it.
                             guard key == currentKey else { return }
-                            roomsHeld = appState.roomsHoldingTools(of: profile)
+                            roomsHeld = setupClient.dashboardID == appState.activeDashboardID
+                                ? appState.roomsHoldingTools(of: profile) : nil
                             // No room going on holds it: nothing stops, so nothing to ask.
                             if roomsHeld == [] { setUp() } else { confirmsChange = true }
                         }
@@ -1268,7 +1291,7 @@ struct RoomSetupSection: View {
         }
         loadError = nil
         do {
-            let read = try await appState.roomSetupClient.state(profile: profile)
+            let read = try await setupClient.state(profile: profile)
             guard key == currentKey else { return }
             show(read, key: key)
         } catch {
@@ -1302,7 +1325,7 @@ struct RoomSetupSection: View {
         Task {
             defer { working = false }
             do {
-                let result = try await appState.roomSetupClient.setUp(profile: profile, ceiling: ceiling, mcpServers: servers,
+                let result = try await setupClient.setUp(profile: profile, ceiling: ceiling, mcpServers: servers,
                                                                       interrupt: interrupt)
                 guard key == currentKey else { return }
                 Haptics.success()
@@ -1347,7 +1370,7 @@ struct RoomSetupSection: View {
         for check in 1...15 {
             try? await Task.sleep(for: .seconds(2))
             guard !Task.isCancelled, key == currentKey else { return }
-            guard let read = try? await appState.roomSetupClient.state(profile: profile), key == currentKey else { continue }
+            guard let read = try? await setupClient.state(profile: profile), key == currentKey else { continue }
             show(read, key: key)
             let server = read.apiServer
             if server.running {

@@ -109,8 +109,16 @@ extension AppState {
         guard dashboardID != dashboardIDOnScreen,
               let kept = keptDashboardRuntimes[dashboardID], kept.client.isConnected else { return nil }
         let bridge = kept.bridge
-        return GuestsClient(dashboardID: dashboardID) { [weak self] path, method, body, timeout in
-            guard let self, self.keptDashboardRuntimes[dashboardID]?.bridge === bridge else {
+        let parameter = kept.runtime.notifierPlugin.roomDashboardProfileParameter
+        return GuestsClient(dashboardID: dashboardID, setupParameter: parameter, setupAvailable: { [weak self] in
+            guard let current = self?.keptDashboardRuntimes[dashboardID], current.bridge === bridge,
+                  current.client.isConnected else { return false }
+            let plugin = current.runtime.notifierPlugin
+            return plugin.reports(RoomSetupClient.capability) && plugin.reports(GuestsClient.capability)
+                && plugin.roomDashboardProfileParameter == parameter
+        }) { [weak self] path, method, body, timeout in
+            guard let self, let current = self.keptDashboardRuntimes[dashboardID], current.bridge === bridge,
+                  current.client.isConnected else {
                 throw DashboardTicketBridgeError.notReady
             }
             return try await bridge.requestJSON(path: path, method: method, body: body,
