@@ -2911,6 +2911,37 @@ final class HermesClientTests: XCTestCase {
         client.disconnect()
     }
 
+    func testCreateSessionCarriesPreselectedModelAndProvider() async throws {
+        let transport = FakeTransport()
+        let socket = FakeSocket()
+        transport.nextSocket = { socket }
+        let client = makeClient(transport: transport)
+        let connectTask = Task { try? await client.connect() }
+        transport.open(socket)
+        try await awaitCompletion(of: connectTask, "connect() to complete")
+
+        let sent = Gate()
+        socket.onSend = { sent.signal() }
+        let createTask = Task {
+            try await client.createSession(model: "qwen4-test", provider: "coder")
+        }
+        try await sent.wait("session.create with the preselected model")
+        let request = try XCTUnwrap(JSONSerialization.jsonObject(
+            with: Data(try XCTUnwrap(socket.sentTexts.last).utf8)
+        ) as? [String: Any])
+        let params = try XCTUnwrap(request["params"] as? [String: Any])
+        XCTAssertEqual(params["model"] as? String, "qwen4-test")
+        XCTAssertEqual(params["provider"] as? String, "coder")
+
+        socket.deliver(try XCTUnwrap(String(data: try JSONSerialization.data(withJSONObject: [
+            "jsonrpc": "2.0", "id": try XCTUnwrap(request["id"] as? Int),
+            "result": ["session_id": "rt-preselected", "stored_session_id": "st-preselected"]
+        ]), encoding: .utf8)))
+        let created = try await awaitResult(of: createTask, "the preselected session.create response")
+        XCTAssertEqual(created.sessionId, "rt-preselected")
+        client.disconnect()
+    }
+
     func testBranchSessionWithCwdMarksCwdExplicitAndDropsItWhenTheGatewayRefusesTheKey() async throws {
         // A branch of a project chat is created in its folder like any other
         // (issue 4001, from 3910): the legacy `session.create` carries the

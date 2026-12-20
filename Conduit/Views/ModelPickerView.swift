@@ -341,6 +341,7 @@ struct ModelPickerView: View {
     @EnvironmentObject var appState: AppState
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.dismiss) private var dismiss
+    @State private var pickerOwner: ComposerDraftKey?
     @State private var selectedModel = ""
     @State private var selectedProvider = ""
     /// The runtime's effort word ("none" when off); set on tap.
@@ -505,15 +506,17 @@ struct ModelPickerView: View {
             // follows (#1533). Hermes' kept answer leaves out a provider it
             // can't detect the credentials of, so the chat's model is folded
             // in here too (issue 3595).
+            pickerOwner = appState.composerDraftKeyOnScreen
+            let initial = appState.composerModelChoice
             let kept = appState.keptChatModelProviders()
             catalog.showKept(kept, display: modelProvidersIncludingCurrentSelection(
                 kept,
-                model: appState.chatRuntimeState.model,
-                provider: appState.chatRuntimeState.provider
+                model: initial?.model ?? appState.chatRuntimeState.model,
+                provider: initial?.provider ?? appState.chatRuntimeState.provider
             ))
             if switchingRow == nil {
-                selectedModel = appState.chatRuntimeState.model
-                selectedProvider = appState.chatRuntimeState.provider
+                selectedModel = initial?.model ?? appState.chatRuntimeState.model
+                selectedProvider = initial?.provider ?? appState.chatRuntimeState.provider
             }
         }
         .task {
@@ -532,6 +535,10 @@ struct ModelPickerView: View {
             try? await Task.sleep(for: .milliseconds(400))
             guard !Task.isCancelled, !searchWasFocused, !editingVisibility else { return }
             searchFocused = true
+        }
+        .onChange(of: appState.composerDraftKeyOnScreen) { _, owner in
+            guard pickerStillOwnsChat else { dismiss(); return }
+            pickerOwner = owner
         }
         .onChange(of: searchQuery) { _, _ in highlightedMatch = 0 }
         // Edit can hide the highlighted match.
@@ -1165,15 +1172,34 @@ struct ModelPickerView: View {
         }
     }
 
+    // As for the sheet's presentation in AppState, a confirmed runtime
+    // rotation is not navigation. An empty composer becoming live is.
+    private var pickerStillOwnsChat: Bool {
+        let current = appState.composerDraftKeyOnScreen
+        guard let pickerOwner, pickerOwner.dashboard == current.dashboard,
+              pickerOwner.profile == current.profile else { return false }
+        return pickerOwner == current || (!pickerOwner.isNewConversation && !current.isNewConversation
+            && appState.leftChatIsChatOnScreen(pickerOwner.sessionID))
+    }
+
     /// Rows switch once Hermes answered, one at a time, and not under
     /// another write.
     private var modelRowsLocked: Bool {
-        !catalog.answered || switchingRow != nil || isApplyingReasoning || writingSpeed != nil || writingYolo != nil
+        appState.modelPickLocked || !pickerStillOwnsChat
+            || !catalog.answered || switchingRow != nil || isApplyingReasoning || writingSpeed != nil || writingYolo != nil
             || writingApprovalMode != nil
     }
 
     /// A tapped row, or the search match Return picked.
     private func pick(_ model: ModelInfo, provider: ProviderInfo) {
+        guard !modelRowsLocked else { return }
+        // Stage synchronously: a first send must not race an enqueued switch.
+        if appState.activeSessionId == nil {
+            guard appState.stageNewChatModel(model.id, provider: provider.name) else { return }
+            Haptics.selection()
+            dismiss()
+            return
+        }
         let isSelected = selectedModel == model.id && provider.matches(selectedProvider)
         Haptics.selectionChanged(!isSelected)
         let previous = ModelPickerSelection(model: selectedModel, provider: selectedProvider)
@@ -1371,8 +1397,9 @@ struct ModelPickerView: View {
         let before = searchMatches
         let held = before.indices.contains(highlightedMatch) ? before[highlightedMatch].id : nil
         let runtime = appState.chatRuntimeState
+        let draft = appState.composerModelChoice
         catalog.hermesAnswered(loaded, display: modelProvidersIncludingCurrentSelection(
-            loaded, model: runtime.model, provider: runtime.provider
+            loaded, model: draft?.model ?? runtime.model, provider: draft?.provider ?? runtime.provider
         ))
         if let held {
             highlightedMatch = searchMatches.firstIndex { $0.id == held } ?? 0
@@ -1391,8 +1418,8 @@ struct ModelPickerView: View {
             selectedProvider = switchedRow.selection.provider
             return
         }
-        selectedModel = appState.chatRuntimeState.model
-        selectedProvider = appState.chatRuntimeState.provider
+        selectedModel = draft?.model ?? appState.chatRuntimeState.model
+        selectedProvider = draft?.provider ?? appState.chatRuntimeState.provider
     }
 
     /// An error row appears silently; tell VoiceOver what failed.
@@ -1452,6 +1479,8 @@ struct ModelPickerView: View {
         // Ultrafast fallback reads the speed the switch lands on.
         guard switchingRow == nil, !isApplyingReasoning, writingSpeed == nil, writingYolo == nil,
               writingApprovalMode == nil else { return }
+        guard appState.activeSessionId != nil, pickerStillOwnsChat,
+              !appState.modelPickLocked else { return }
         // A confirmed retry always re-sends: the runtime may have moved while
         // the alert was up, and the confirmation must reach Hermes.
         guard confirmed || modelPickerShouldSwitch(
@@ -1487,6 +1516,13 @@ struct ModelPickerView: View {
             appState.updateChatRuntimeState {
                 $0.model = model
                 $0.provider = selection.provider
+            }
+            // A live pick supersedes the creation pick if this empty chat
+            // later needs replacing before its first send.
+            if appState.shownChat.newChatOpenedSessionID == sessionId {
+                appState.shownChat.newChatModelChoice = AppState.NewChatModelDraft(
+                    owner: appState.composerDraftKeyOnScreen, model: selection.model, provider: selection.provider
+                )
             }
             // A new chat's baseline, shown or still being measured, was for
             // the last model's window: read it again for this one's.

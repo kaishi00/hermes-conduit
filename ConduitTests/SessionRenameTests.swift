@@ -969,6 +969,25 @@ final class SessionRenameTests: XCTestCase {
         XCTAssertNil(appState.errorMessage)
     }
 
+    func testFirstSendReplacesLostChatWithItsOwnModelAndProvider() async throws {
+        var lost: Set<String> = []
+        var sentTo: [String] = []
+        let state = makeLostChatAppState(lost: { lost }) { id, _ in sentTo.append(id) }
+        XCTAssertTrue(state.stageNewChatModel("chosen", provider: "custom"))
+        let pick = try XCTUnwrap(state.newChatModelDraft)
+        let first = await state.createNewSession(modelDraftID: pick.id)
+        XCTAssertEqual(first, "created-runtime-1")
+        XCTAssertNil(state.currentModelDraft(id: pick.id))
+        lost = ["created-runtime-1", "created-stored-1"]
+        let sent = await state.sendMessage("hello")
+        XCTAssertTrue(sent)
+        XCTAssertEqual(sentTo, ["created-runtime-2"])
+        XCTAssertEqual(state.shownChat.newChatModelChoice, pick)
+        let independent = await state.createNewSession()
+        XCTAssertEqual(independent, "created-runtime-3")
+        XCTAssertNil(state.shownChat.newChatModelChoice)
+    }
+
     func testTheFirstMessageIntoALostEmptyNewChatGoesIntoAFreshOne() async {
         var lost: Set<String> = []
         var prompts: [(String, String)] = []

@@ -908,9 +908,10 @@ extension AppState {
         if canStartNewChatNow {
             isStartingNewChat = true
             let hold = chatListHoldID
+            let draftID = newChatModelDraft?.id
             Task {
                 // Only the chat this New Chat created, while it's open.
-                guard let created = await createNewSessionMarkingStart() else {
+                guard let created = await createNewSessionMarkingStart(modelDraftID: draftID) else {
                     // Nothing opens: the chat the list closed over shows again.
                     releaseChatListHold(hold: hold)
                     return
@@ -980,6 +981,10 @@ extension AppState {
         widgetLease: WidgetLaunchLease? = nil
     ) async -> Bool {
         let cwd = openNewChatAwaitingListing?.cwd
+        let choice = shownChat.newChatModelChoice
+        if let choice {
+            guard choice.owner.dashboard == activeDashboardID, choice.owner.profile == profile else { return false }
+        }
         // New Chat's chat is listed at once; one a sync opened because there
         // was nothing to resume waits for Hermes, and so does its stand-in.
         let listsBeforeHermes = openNewChatAwaitingListing != nil
@@ -994,7 +999,8 @@ extension AppState {
             requiredViewportTransitionGeneration: requiredViewportTransitionGeneration,
             cwd: cwd,
             widgetLease: widgetLease,
-            listsBeforeHermes: listsBeforeHermes
+            listsBeforeHermes: listsBeforeHermes,
+            modelDraft: choice
         )
         guard let created else { return false }
         // A fresh chat lost in its turn still answers for the first one's
@@ -1052,12 +1058,20 @@ extension AppState {
     /// Returns the chat this call created and opened, nil when it opened
     /// none (refused, failed, or replaced by a newer navigation).
     @discardableResult
-    func createNewSession(cwd: String? = nil, widgetLease: WidgetLaunchLease? = nil) async -> String? {
+    func createNewSession(
+        cwd: String? = nil, widgetLease: WidgetLaunchLease? = nil, modelDraftID: UUID? = nil
+    ) async -> String? {
         guard !isProfileSwitching, isConnected, !isConnecting, let client else {
             if isProfileSwitching || isConnecting {
                 errorMessage = AppLocalization.string("Wait for the workspace switch to finish before starting a conversation.")
             }
             return nil
+        }
+        // Only the empty editor's own send or explicit New Chat opts in.
+        // Voice, Screen Question, Pulse and other starts keep their defaults.
+        let newChatDraft = modelDraftID.flatMap { currentModelDraft(id: $0) }
+        if modelDraftID != nil {
+            guard newChatDraft != nil, widgetLease != nil || newChatDraft == newChatModelDraft else { return nil }
         }
         // A new conversation takes the viewport back from an open room, the
         // same as a session open: otherwise the room stays on screen while
@@ -1115,7 +1129,8 @@ extension AppState {
             cwd: cwd,
             widgetLease: widgetLease,
             listsBeforeHermes: true,
-            survivesReconnect: true
+            survivesReconnect: true,
+            modelDraft: newChatDraft
         )
         // No chat started: the one still open is on screen, not left. A
         // New Chat tapped again meanwhile still leaves it, so it stays until
@@ -1144,6 +1159,7 @@ extension AppState {
             activeSessionTitle = previousTitle
         }
         guard widgetLease?.isCurrent != false else { return nil }
+        if created != nil, let newChatDraft { consumeNewChatModel(newChatDraft) }
         return created
     }
 
