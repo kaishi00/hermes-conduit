@@ -129,7 +129,7 @@ final class LoginKeyboardUITests: XCTestCase {
 
         sheetDone.tap()
         XCTAssertTrue(
-            serverField.waitForExistence(timeout: 5),
+            app.textFields[Identity.serverURL].waitForExistence(timeout: 5),
             "Dismissing the Connection Setup sheet must return to the login form"
         )
     }

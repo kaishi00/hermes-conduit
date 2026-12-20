@@ -897,6 +897,10 @@ class WorkflowContractTests(unittest.TestCase):
         # Model the merge tree and the already-filtered gh --jq responses.
         # Both commits have the same diff; use the real pr-change-id.py.
         fixtures = textwrap.dedent('''\
+            # macOS lacks GNU tac. Keep the prior-pass control active there too.
+            if ! command -v tac >/dev/null; then
+              tac() { python3 -c 'import sys; sys.stdout.writelines(reversed(sys.stdin.readlines()))'; }
+            fi
             git() {
               case "$*" in
                 'rev-parse -q --verify HEAD^2') echo "$PR_HEAD" ;;
