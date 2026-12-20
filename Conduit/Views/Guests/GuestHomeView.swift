@@ -26,6 +26,10 @@ struct GuestHomeView: View {
         .navigationTitle(Text(AppLocalization.string("Shared bots", table: .rooms)))
         // Here, outside the List: a destination inside its lazy rows breaks the section's layout
         // (SwiftUI's "navigation destination inside a lazy container").
+        .onChange(of: app.joined.map(\.ownerInbox)) { _, owners in
+            // Its owner revoked or left: back home rather than a blank page.
+            if let open = opened, !owners.contains(open.ownerInbox) { opened = nil }
+        }
         .navigationDestination(item: $opened) { open in
             if let session = app.session(ownerInbox: open.ownerInbox) {
                 GuestChatView(model: GuestChatModel(session: session, bot: open.bot, chat: open.chat, isShared: open.isShared,
