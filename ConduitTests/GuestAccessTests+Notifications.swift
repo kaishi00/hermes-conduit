@@ -567,7 +567,7 @@ extension GuestAccessTests {
 
     /// A PushNotificationService with a saved registration for `installationID`.
     @MainActor
-    func serviceWithRegistration(_ installationID: String) throws -> PushNotificationService {
+    static func serviceWithRegistration(_ installationID: String) throws -> PushNotificationService {
         KeychainHelper.clearPushRegistration()
         let json: [String: Any] = ["credential": "***", "installationID": installationID,
                                    "preferences": [String: Any](), "relayURL": "https://push.milim.dev"]
@@ -660,7 +660,7 @@ extension GuestAccessTests {
         PushNotificationService.e2eKeyStore = keys
         addTeardownBlock { PushNotificationService.e2eKeyStore = previous }
         let service = try Self.serviceWithRegistration("inst-1")
-        service.sendMetaRequest = { request in
+        service.sendMetaRequest = { (request: URLRequest) in
             let data = Data("{\"version\":\"1.0\",\"capabilities\":[],\"gateways\":[]}".utf8)
             let response = HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!
             return (data, response as URLResponse)

@@ -165,7 +165,7 @@ final class GuestUploads: ObservableObject {
             return (data.count, digest)
         }.value
         // Left or revoked while it copied: the owner's folder stays gone.
-        guard session?.isLive != false else {
+        guard session?.isLive == true else {
             try? FileManager.default.removeItem(at: dir)
             throw CancellationError()
         }

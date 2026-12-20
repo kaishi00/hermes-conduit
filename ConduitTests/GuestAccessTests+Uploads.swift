@@ -99,7 +99,7 @@ extension GuestAccessTests {
             XCTFail("staged")
         } catch {}
         XCTAssertTrue(uploads.items.isEmpty)
-        let left = (try? FileManager.default.contentsOfDirectory(at: root.appendingPathComponent(Self.owner))) ?? []
+        let left = (try? FileManager.default.contentsOfDirectory(at: root.appendingPathComponent(Self.owner), includingPropertiesForKeys: nil)) ?? []
         XCTAssertTrue(left.isEmpty)
     }
 
