@@ -2676,7 +2676,12 @@ final class AppState: ObservableObject {
         gptLiveAutomaticMemoryBinding = binding
         gptLiveMemoryRefresh = Task { @MainActor [weak self] in
             defer {
-                if self?.gptLiveAutomaticMemoryBinding === binding { self?.gptLiveMemoryRefresh = nil }
+                if let self, self.gptLiveAutomaticMemoryBinding === binding {
+                    self.gptLiveMemoryRefresh = nil
+                    // A failed discovery must not fence a later successful
+                    // availability read for this same speaker.
+                    if self.gptLiveMemoryContext == nil { self.gptLiveAutomaticMemoryBinding = nil }
+                }
             }
             guard !Task.isCancelled, let context = await binding.client.memoryContext(),
                   !Task.isCancelled, let self, self.gptLiveAutomaticMemoryBinding === binding,
