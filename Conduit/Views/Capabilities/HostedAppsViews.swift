@@ -251,6 +251,7 @@ struct HostedAppsDirectoryPage: View {
 struct HostedAppPage: View {
     @EnvironmentObject private var appState: AppState
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @AccessibilityFocusState private var toolsHeaderFocused: Bool
     @ObservedObject var appLanguage = AppLanguageStore.shared
     let slug: String
     let model: HostedAppsModel
@@ -302,18 +303,7 @@ struct HostedAppPage: View {
     private var canAddAccount: Bool { canAct && !rulesFailed }
 
     var body: some View {
-        SettingsDetailContainer {
-            if let app {
-                header(app)
-                connectionSection(app)
-                if app.connected {
-                    accountsSection(app)
-                    toolsSection(app)
-                }
-            } else {
-                ProgressView().frame(maxWidth: .infinity).padding(.vertical, 40)
-            }
-        }
+        detailScroll
         .animation(ConduitMotion.ease(reduceMotion: reduceMotion), value: app)
         .navigationTitle(Text(verbatim: app?.title ?? HostedApps.title(slug)))
         .task(id: app?.connected == true ? slug : nil) {
@@ -369,6 +359,35 @@ struct HostedAppPage: View {
         } message: { account in
             Text(AppLocalization.string("Hermes signs out of “\(account.name)” and can't use it until you connect it again.", table: .bots))
         }
+    }
+
+    private var detailScroll: some View {
+        ZStack {
+            SettingsBackdrop()
+            ScrollView {
+                // Keep the tools card out of the eager stack for the short
+                // sections, so its rows can lay out with the scroll viewport.
+                LazyVStack(alignment: .leading, spacing: 0) {
+                    if let app {
+                        VStack(alignment: .leading, spacing: 24) {
+                            header(app)
+                            connectionSection(app)
+                            if app.connected { accountsSection(app) }
+                        }
+                        if app.connected { toolsSection(app) }
+                    } else {
+                        ProgressView().frame(maxWidth: .infinity).padding(.vertical, 40)
+                    }
+                }
+                .padding(.horizontal, 16)
+                .padding(.top, 8)
+                .padding(.bottom, 24)
+            }
+            .scrollDismissesKeyboard(.interactively)
+            .modifier(V2SoftTopScrollEdge(isOn: true))
+        }
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbarBackground(.hidden, for: .navigationBar)
     }
 
     private func header(_ app: HostedApp) -> some View {
@@ -537,7 +556,13 @@ struct HostedAppPage: View {
 
     @ViewBuilder
     private func toolsSection(_ app: HostedApp) -> some View {
-        ConduitSettingsSection(title: AppLocalization.string("Tools"), symbol: "wrench.and.screwdriver", tint: .conduitAccent) {
+        let title = AppLocalization.string("Tools")
+        SettingsSectionHeader(title: title, symbol: "wrench.and.screwdriver", tint: .conduitAccent)
+            .accessibilityFocused($toolsHeaderFocused)
+            .settingsSearchAnchor(title) { toolsHeaderFocused = true }
+            .padding(.top, 24)
+            .padding(.bottom, 8)
+        LazyVStack(alignment: .leading, spacing: 14) {
             if let tools {
                 if tools.isEmpty {
                     Text(AppLocalization.string("This app brings no tools.", table: .bots))
@@ -598,6 +623,9 @@ struct HostedAppPage: View {
                 }
             }
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(16)
+        .settingsCard()
     }
 
     // MARK: Actions

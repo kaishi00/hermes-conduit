@@ -7477,20 +7477,27 @@ enum MessageNormalizer {
 
     /// Whether an untyped user row is a note Hermes wrote between turns:
     /// its metadata is a completion note's (`append_completion_note` stamps
-    /// the completions it stands for and its admission on each), or its
-    /// text is a cron report's, first line and all (the plugin's HEADER).
+    /// the completions it stands for and its admission on each; a one-way
+    /// handoff note or its receipt also stamps `conduit_handoff` /
+    /// `conduit_handoff_receipt` and `handoff_ref`), or its text is a cron
+    /// report's or an event route's, first line and all (the plugin's HEADER).
+    ///
+    /// A handoff note is told by its metadata alone, never by its text: the
+    /// plugin always writes that metadata on a handoff note (`work_handoff.py`),
+    /// and a person's own message can quote the `[Conduit handoff …]` header.
     static func isUntypedNote(metadata: AnyCodable?, text: String?) -> Bool {
         if let object = displayMetadataObject(metadata),
            object["completion_note"]?.arrayValue != nil
-            || !(object["completion_admission"]?.descriptiveStringValue ?? "").isEmpty {
+            || !(object["completion_admission"]?.descriptiveStringValue ?? "").isEmpty
+            || object["conduit_handoff"]?.boolValue == true
+            || object["conduit_handoff_receipt"]?.boolValue == true
+            || !(object["handoff_ref"]?.descriptiveStringValue ?? "").isEmpty {
             return true
         }
         guard let text else { return false }
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        // Or an event a bot's rule brought (the plugin's event_routes headers),
-        // or a one-way handoff note or its receipt (work_handoff.py).
+        // Or an event a bot's rule brought (the plugin's event_routes headers).
         return CronBotChatReport.parse(trimmed) != nil || ConnectorEvent.parse(trimmed) != nil
-            || ConduitHandoffNote.parse(trimmed) != nil
     }
 
     /// The one-line title Hermes stamps on a background completion's

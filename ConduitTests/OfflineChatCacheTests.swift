@@ -6843,6 +6843,34 @@ final class OfflineChatCacheTests: XCTestCase {
         XCTAssertNotNil(state.studioRoom)
     }
 
+    /// A message another device sent to the film chat reaches the Room's copy
+    /// too while that chat is also the one on screen (#5023): the copy follows
+    /// the same turn's replies, so it must hold the turn's user row as well.
+    @MainActor
+    func testAnotherDevicesMessageReachesTheRoomsCopyWhileItsChatIsAlsoOnScreen() throws {
+        let (state, _, dashboard) = makeAppState()
+        let profile = state.runtimeOnScreen.activeProfile
+        let copy = BackgroundChat(sessionIDs: ["f1", "rt-f1"], durableSessionID: "f1", title: "Duel · Studio",
+                                  dashboardID: dashboard, profile: profile, isBotChat: false, state: ChatState())
+        state.studioRoom = StudioRoomChat(ids: copy.sessionIDs, session: "f1", profile: profile, title: "Duel · Studio",
+                                          dashboardID: dashboard, isOpening: false)
+        state.backgroundChats = BackgroundChat.adding(copy, to: [], keeping: state.keptChatIDs)
+        state.setActiveSessionState(id: "f1")
+        XCTAssertTrue(state.eventBelongsToActiveSession("f1"), "the film chat is the chat on screen")
+
+        state.handleStreamEvent(.userMessage(sessionId: "f1", rowId: 12, text: "From my laptop", origin: nil))
+        let mirrored = try XCTUnwrap(copy.state.messages.last)
+        XCTAssertEqual(mirrored.role, .user)
+        XCTAssertEqual(mirrored.content, "From my laptop")
+        XCTAssertEqual(mirrored.rowId, 12)
+        // The same announcement again is the row already shown, never a second one.
+        state.handleStreamEvent(.userMessage(sessionId: "f1", rowId: 12, text: "From my laptop", origin: nil))
+        XCTAssertEqual(copy.state.messages.filter { $0.rowId == 12 }.count, 1)
+        // And the reply of that turn still reaches the copy beside its user row.
+        state.handleStreamEvent(.messageStart(sessionId: "f1"))
+        XCTAssertEqual(copy.state.messages.map(\.role), [.user])
+    }
+
     /// The Room's open says why it can't show a chat, and shows a copy
     /// already followed as it is (DeepSeek on #5022).
     func testTheRoomsOpenSaysWhyAndAdoptsACopyAlreadyFollowed() async throws {

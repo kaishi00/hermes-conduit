@@ -202,6 +202,7 @@ protocol CodeSocket: AnyObject {
 protocol CodeHost: AnyObject {
     var workspace: CodeWorkspace { get }
     var current: Bool { get }
+    var connectionIdentity: ObjectIdentifier? { get }
     func list() async throws -> [CodeShell]
     func create() async throws -> CodeShell
     func rename(_ shell: CodeShell, title: String) async throws -> CodeShell
@@ -214,4 +215,5 @@ protocol CodeHost: AnyObject {
 @MainActor
 extension CodeHost {
     var endGate: CodeEndGate? { nil }
+    var connectionIdentity: ObjectIdentifier? { nil }
 }

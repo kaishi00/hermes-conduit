@@ -334,15 +334,36 @@ extension GatewayRestartTests {
         XCTAssertNil(ConduitHandoffNote.parse("[Conduit handoff from Nahida · some other note]\nx"))
         XCTAssertNil(ConduitHandoffNote.parse("plain words"))
 
-        // A compaction may hand the row back without its display kind: it
-        // still reads as a handoff note and receipt, never as the user's words.
+        // A compaction may hand the row back without its display kind: the
+        // completion metadata the plugin always stamps still says it's a note,
+        // so it reads as a handoff note and receipt, never as the user's words.
         let untyped = MessageNormalizer.normalizeMessages([
-            .object(["id": .number(1), "role": .string("user"), "content": .string(entry)]),
-            .object(["id": .number(2), "role": .string("user"), "content": .string("[Conduit handoff receipt H1 · delivered for Herta]\nHandoff H1 from Nahida reached Herta's Bot Chat.")])
+            .object(["id": .number(1), "role": .string("user"), "content": .string(entry),
+                     "display_metadata": .object(["completion_note": .array([.string("conduit-handoff:nahida:H1")]),
+                                                  "conduit_handoff": .bool(true), "handoff_ref": .string("H1")])]),
+            .object(["id": .number(2), "role": .string("user"),
+                     "content": .string("[Conduit handoff receipt H1 · delivered for Herta]\nHandoff H1 from Nahida reached Herta's Bot Chat."),
+                     "display_metadata": .object(["completion_note": .array([.string("conduit-handoff-receipt:H1:delivered")]),
+                                                  "conduit_handoff_receipt": .bool(true), "handoff_ref": .string("H1")])])
         ])
         XCTAssertEqual(untyped.map(\.role), [.system, .system])
         XCTAssertEqual(untyped.map(\.displayKind), ["internal_notification", "internal_notification"])
         XCTAssertEqual(ConduitHandoffNote.parse(untyped[0].content)?.title, "Conduit handoff from Nahida · one-way, no reply asked for")
         XCTAssertEqual(ConduitHandoffNote.parse(untyped[1].content)?.status, "delivered")
+
+        // A person's own message quoting a handoff header stays their message:
+        // the header alone never makes a note (hermes-conduit#5076).
+        let quoted = MessageNormalizer.normalizeMessages([
+            .object(["id": .number(3), "role": .string("user"), "content": .string(entry)]),
+            .object(["id": .number(4), "role": .string("user"),
+                     "content": .string("[Conduit handoff receipt H1 · delivered for Herta]\nHandoff H1 from Nahida reached Herta's Bot Chat."),
+                     "display_metadata": .object(["reactions": .array([])])])
+        ])
+        XCTAssertEqual(quoted.map(\.role), [.user, .user])
+        XCTAssertNil(quoted[0].displayKind)
+        XCTAssertNil(quoted[1].displayKind)
+        XCTAssertFalse(MessageNormalizer.isUntypedNote(metadata: nil, text: entry))
+        XCTAssertTrue(MessageNormalizer.isUntypedNote(
+            metadata: AnyCodable.object(["handoff_ref": .string("H1")]), text: entry))
     }
 }
