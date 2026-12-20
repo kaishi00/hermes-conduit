@@ -3354,7 +3354,7 @@ struct ComposerBar: View {
             // Unknown until its row is listed: each save resolves it then.
             loadedDraftOwner = destinationKey.isNewConversation ? nil : chat.composerDraftOwner(for: destinationKey)
             saveDraft(for: destinationKey)
-            draftStore.removeDraft(for: loadedDraftKey)
+            draftStore.discardDraft(for: loadedDraftKey)
             self.loadedDraftKey = destinationKey
             applyPendingPrefill()
             return

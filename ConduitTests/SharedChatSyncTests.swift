@@ -1,0 +1,515 @@
+import Foundation
+import XCTest
+@testable import Conduit
+
+/// Composer drafts and starred chats shared through the notifier's
+/// chat-sync route: timestamps, tombstones, wire mapping and applying the
+/// host's newer copy.
+@MainActor
+final class SharedChatSyncTests: XCTestCase {
+    private func makeChat(_ id: String = "chat-1", lineageRootId: String? = nil) -> SessionSummary {
+        SessionSummary(
+            id: id,
+            alternateIds: [],
+            title: "Chat",
+            model: "Hermes",
+            updatedLabel: "now",
+            profile: "default",
+            source: .chat,
+            isActive: false,
+            isArchived: false,
+            lineageRootId: lineageRootId
+        )
+    }
+
+    private func makeKey(_ dashboard: UUID, _ id: String = "chat-1", profile: String = "default") -> ComposerDraftKey {
+        ComposerDraftKey(dashboard: dashboard, profile: profile, sessionID: id)
+    }
+
+    private func makeDefaults() -> UserDefaults {
+        let name = "SharedChatSyncTests.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: name)!
+        defaults.removePersistentDomain(forName: name)
+        addTeardownBlock { defaults.removePersistentDomain(forName: name) }
+        return defaults
+    }
+
+    private func draftsFile() -> URL {
+        let folder = FileManager.default.temporaryDirectory
+            .appendingPathComponent("SharedChatSyncTests-\(UUID().uuidString)", isDirectory: true)
+        addTeardownBlock { try? FileManager.default.removeItem(at: folder) }
+        return folder.appendingPathComponent("drafts.json")
+    }
+
+    // MARK: - Stars
+
+    func testStarsLegacyStorageMigratesWithZeroTimestamp() throws {
+        let defaults = makeDefaults()
+        let legacy = ["default": ["chat-1"]]
+        defaults.set(try JSONEncoder().encode(legacy), forKey: SessionStars.storageKey)
+
+        let stars = SessionStars(defaults: defaults)
+        XCTAssertEqual(stars.idsByProfile["default"], ["chat-1"])
+        XCTAssertEqual(
+            stars.sharedChatStarRecords(for: "default")["chat-1"],
+            SharedChatSync.StarRecord(starred: true, updatedAt: 0)
+        )
+    }
+
+    func testStarsSetRecordsTimestampsAndUnstarKeepsTombstone() {
+        let chat = makeChat()
+        var stars = SessionStars()
+
+        stars.set(chat, starred: true, profile: "default", now: 100)
+        XCTAssertTrue(stars.isStarred(chat, profile: "default"))
+        XCTAssertEqual(
+            stars.sharedChatStarRecords(for: "default")["chat-1"],
+            SharedChatSync.StarRecord(starred: true, updatedAt: 100)
+        )
+
+        stars.set(chat, starred: false, profile: "default", now: 200)
+        XCTAssertFalse(stars.isStarred(chat, profile: "default"))
+        XCTAssertTrue(stars.idsByProfile.isEmpty)
+        let tombstone = stars.sharedChatStarRecords(for: "default")["chat-1"]
+        XCTAssertEqual(tombstone?.starred, false)
+        XCTAssertEqual(tombstone?.updatedAt, 200)
+    }
+
+    func testStarsApplyHostRecordsNewerWinsAndTombstoneIsNotReuploaded() {
+        let chat = makeChat()
+        var stars = SessionStars()
+        stars.set(chat, starred: true, profile: "default", now: 100)
+
+        // An older host star doesn't undo a newer local unstar.
+        stars.set(chat, starred: false, profile: "default", now: 200)
+        stars.applySharedChatStarRecords(
+            ["chat-1": SharedChatSync.StarRecord(starred: true, updatedAt: 150)],
+            profile: "default"
+        )
+        XCTAssertFalse(stars.isStarred(chat, profile: "default"))
+        XCTAssertEqual(stars.sharedChatStarRecords(for: "default")["chat-1"]?.updatedAt, 200)
+
+        // A newer host star adds the id.
+        stars.applySharedChatStarRecords(
+            ["chat-1": SharedChatSync.StarRecord(starred: true, updatedAt: 300)],
+            profile: "default"
+        )
+        XCTAssertTrue(stars.isStarred(chat, profile: "default"))
+
+        // A newer host unstar removes the id and keeps its timestamped record.
+        stars.applySharedChatStarRecords(
+            ["chat-1": SharedChatSync.StarRecord(starred: false, updatedAt: 400)],
+            profile: "default"
+        )
+        XCTAssertFalse(stars.isStarred(chat, profile: "default"))
+        XCTAssertEqual(stars.sharedChatStarRecords(for: "default")["chat-1"]?.starred, false)
+        XCTAssertEqual(stars.sharedChatStarRecords(for: "default")["chat-1"]?.updatedAt, 400)
+    }
+
+    func testStarsTombstonePersistsWhenItIsTheOnlyRecord() {
+        let defaults = makeDefaults()
+        let chat = makeChat()
+        var stars = SessionStars()
+        stars.set(chat, starred: true, profile: "default", now: 100)
+        stars.set(chat, starred: false, profile: "default", now: 200)
+        stars.save(to: defaults, scope: "scope")
+
+        // The old main key stays absent when there are no visible stars.
+        XCTAssertNil(defaults.data(forKey: SessionStars.storageKey(scope: "scope")))
+        let loaded = SessionStars(defaults: defaults, scope: "scope")
+        XCTAssertEqual(loaded.sharedChatStarRecords(for: "default")["chat-1"]?.starred, false)
+        XCTAssertEqual(loaded.sharedChatStarRecords(for: "default")["chat-1"]?.updatedAt, 200)
+    }
+
+    func testStarsPruneTombstoneOnceHostHoldsIt() {
+        let chat = makeChat()
+        var stars = SessionStars()
+        stars.set(chat, starred: true, profile: "default", now: 100)
+        stars.set(chat, starred: false, profile: "default", now: 200)
+
+        stars.pruneSharedChatStarTombstones(
+            hostRecords: ["chat-1": SharedChatSync.StarRecord(starred: false, updatedAt: 200)],
+            profile: "default"
+        )
+        XCTAssertNil(stars.sharedChatStarRecords(for: "default")["chat-1"])
+    }
+
+    // MARK: - Composer drafts
+
+    func testDraftSaveTimestampsOnlyWhenSyncedContentChanges() {
+        let dashboard = UUID()
+        var clock = 1000.0
+        let store = ComposerDraftStore(capacity: 12, now: { clock })
+        let key = makeKey(dashboard)
+        let attachment = Attachment(
+            id: "a1", name: "plan.txt", uri: "file:///tmp/plan.txt",
+            mimeType: "text/plain", kind: .document
+        )
+
+        store.save(ComposerDraft(text: "Hello", attachments: []), for: key)
+        var records = store.sharedChatDraftRecords(dashboardID: dashboard, profile: "default")
+        XCTAssertEqual(records["chat-1"]?.text, "Hello")
+        XCTAssertEqual(records["chat-1"]?.updatedAt, 1000)
+
+        clock = 2000
+        store.save(ComposerDraft(text: "Hello", attachments: []), for: key)
+        records = store.sharedChatDraftRecords(dashboardID: dashboard, profile: "default")
+        XCTAssertEqual(records["chat-1"]?.updatedAt, 1000, "unchanged content keeps its timestamp")
+
+        clock = 2500
+        store.save(ComposerDraft(text: "Hello", attachments: [attachment]), for: key)
+        records = store.sharedChatDraftRecords(dashboardID: dashboard, profile: "default")
+        XCTAssertEqual(records["chat-1"]?.updatedAt, 1000, "attachments stay device-local")
+
+        clock = 3000
+        let reply = ComposerReplyReference(quotes: [
+            ComposerQuote(authorName: "Furina", text: "Earlier", comment: "note"),
+        ])!
+        store.save(ComposerDraft(text: "Hello", attachments: [], replyReference: reply), for: key)
+        records = store.sharedChatDraftRecords(dashboardID: dashboard, profile: "default")
+        XCTAssertEqual(records["chat-1"]?.updatedAt, 3000)
+        XCTAssertEqual(records["chat-1"]?.quotes?.first?.author, "Furina")
+        XCTAssertEqual(records["chat-1"]?.quotes?.first?.comment, "note")
+    }
+
+    func testDraftExportExcludesNewConversationDashboardlessAndAttachmentOnly() {
+        let dashboard = UUID()
+        let store = ComposerDraftStore(capacity: 12, now: { 100 })
+        let newKey = makeKey(dashboard, ComposerDraftKey.newConversationSessionID)
+        let nilDashboard = ComposerDraftKey(dashboard: nil, profile: "default", sessionID: "chat-nil")
+        let otherProfile = makeKey(dashboard, "chat-other", profile: "work")
+        let attachmentOnly = makeKey(dashboard, "chat-attachment")
+        let attachment = Attachment(
+            id: "a1", name: "plan.txt", uri: "file:///tmp/plan.txt",
+            mimeType: "text/plain", kind: .document
+        )
+
+        store.save(ComposerDraft(text: "new", attachments: []), for: newKey)
+        store.save(ComposerDraft(text: "nil", attachments: []), for: nilDashboard)
+        store.save(ComposerDraft(text: "other", attachments: []), for: otherProfile)
+        store.save(ComposerDraft(text: "", attachments: [attachment]), for: attachmentOnly)
+
+        XCTAssertTrue(store.sharedChatDraftRecords(dashboardID: dashboard, profile: "default").isEmpty)
+        XCTAssertEqual(
+            Set(store.sharedChatDraftRecords(dashboardID: dashboard, profile: "work").keys),
+            ["chat-other"]
+        )
+    }
+
+    func testDraftExplicitRemovalsRecordTombstonesButInternalRemovalsDoNot() {
+        let dashboard = UUID()
+        var clock = 100.0
+        let store = ComposerDraftStore(capacity: 12, now: { clock })
+        let first = makeKey(dashboard, "chat-1")
+
+        store.save(ComposerDraft(text: "One", attachments: []), for: first)
+        clock = 200
+        store.removeDraft(for: first)
+        var records = store.sharedChatDraftRecords(dashboardID: dashboard, profile: "default")
+        XCTAssertEqual(records["chat-1"]?.isCleared, true)
+        XCTAssertEqual(records["chat-1"]?.updatedAt, 200)
+
+        let second = makeKey(dashboard, "chat-2")
+        store.save(ComposerDraft(text: "Two", attachments: []), for: second)
+        let bucket = store.submissionBucket(for: second)
+        clock = 300
+        store.removeDraft(for: bucket)
+        records = store.sharedChatDraftRecords(dashboardID: dashboard, profile: "default")
+        XCTAssertEqual(records["chat-2"]?.isCleared, true)
+        XCTAssertEqual(records["chat-2"]?.updatedAt, 300)
+
+        let newKey = makeKey(dashboard, ComposerDraftKey.newConversationSessionID)
+        store.save(ComposerDraft(text: "New", attachments: []), for: newKey)
+        clock = 350
+        store.removeDraft(for: newKey)
+        records = store.sharedChatDraftRecords(dashboardID: dashboard, profile: "default")
+        XCTAssertNil(records[ComposerDraftKey.newConversationSessionID])
+
+        let third = makeKey(dashboard, "chat-3")
+        store.save(ComposerDraft(text: "Three", attachments: []), for: third)
+        clock = 400
+        store.save(.empty, for: third)
+        records = store.sharedChatDraftRecords(dashboardID: dashboard, profile: "default")
+        XCTAssertEqual(records["chat-3"]?.isCleared, true)
+
+        // Eviction (capacity), migration, return and whole-store clears
+        // remove drafts without leaving tombstones.
+        let evicting = ComposerDraftStore(capacity: 1, now: { 500 })
+        evicting.save(ComposerDraft(text: "A", attachments: []), for: makeKey(dashboard, "chat-a"))
+        evicting.save(ComposerDraft(text: "B", attachments: []), for: makeKey(dashboard, "chat-b"))
+        let evictedRecords = evicting.sharedChatDraftRecords(dashboardID: dashboard, profile: "default")
+        XCTAssertNil(evictedRecords["chat-a"])
+        XCTAssertEqual(evictedRecords["chat-b"]?.text, "B")
+
+        let migrating = ComposerDraftStore(capacity: 12, now: { 600 })
+        let runtimeKey = makeKey(dashboard, "runtime-id")
+        let storedKey = makeKey(dashboard, "stored-id")
+        migrating.save(ComposerDraft(text: "Moved", attachments: []), for: runtimeKey, owner: "stored-id")
+        migrating.migrateDraft(from: runtimeKey, to: storedKey)
+        let migratedRecords = migrating.sharedChatDraftRecords(dashboardID: dashboard, profile: "default")
+        XCTAssertEqual(migratedRecords["stored-id"]?.text, "Moved")
+        XCTAssertNil(migratedRecords["runtime-id"])
+
+        let returning = ComposerDraftStore(capacity: 12, now: { 650 })
+        let source = makeKey(dashboard, "runtime-alias")
+        returning.save(ComposerDraft(text: "Return", attachments: []), for: source)
+        returning.returnDraft(from: source, toOwner: "durable-chat")
+        let returnedRecords = returning.sharedChatDraftRecords(dashboardID: dashboard, profile: "default")
+        XCTAssertEqual(returnedRecords["durable-chat"]?.text, "Return")
+        XCTAssertNil(returnedRecords["runtime-alias"])
+
+        let otherDashboard = UUID()
+        let clearing = ComposerDraftStore(capacity: 12, now: { 700 })
+        clearing.save(ComposerDraft(text: "Keep", attachments: []), for: makeKey(dashboard, "keep"))
+        clearing.save(ComposerDraft(text: "Gone", attachments: []), for: makeKey(otherDashboard, "gone"))
+        clearing.removeDrafts(forDashboard: otherDashboard)
+        XCTAssertTrue(clearing.sharedChatDraftRecords(dashboardID: otherDashboard, profile: "default").isEmpty)
+        XCTAssertEqual(
+            clearing.sharedChatDraftRecords(dashboardID: dashboard, profile: "default")["keep"]?.text,
+            "Keep"
+        )
+        clearing.removeAll()
+        XCTAssertTrue(clearing.sharedChatDraftRecords(dashboardID: dashboard, profile: "default").isEmpty)
+    }
+
+    func testDraftApplyHostCopyKeepsAttachmentsMapsQuotesAndDropsOldLocalFields() {
+        let dashboard = UUID()
+        let store = ComposerDraftStore(capacity: 12, now: { 100 })
+        let key = makeKey(dashboard)
+        let attachment = Attachment(
+            id: "a1", name: "plan.txt", uri: "file:///tmp/plan.txt",
+            mimeType: "text/plain", kind: .document
+        )
+        store.save(ComposerDraft(text: "Local", attachments: [attachment]), for: key)
+
+        let quote = SharedChatSync.QuoteRecord(author: "Furina", text: "Earlier", comment: "note")
+        let remote = SharedChatSync.DraftRecord(text: "From host", quotes: [quote], updatedAt: 500)
+        store.applySharedChatDraftRecords(
+            ["chat-1": remote], dashboardID: dashboard, profile: "default"
+        )
+
+        let draft = store.draft(for: key)
+        XCTAssertEqual(draft.text, "From host")
+        XCTAssertEqual(draft.attachments, [attachment])
+        let reference = draft.replyReference
+        XCTAssertNil(reference?.threadID)
+        XCTAssertEqual(reference?.quotes.first?.authorName, "Furina")
+        XCTAssertEqual(reference?.quotes.first?.text, "Earlier")
+        XCTAssertEqual(reference?.quotes.first?.comment, "note")
+        XCTAssertNil(reference?.quotes.first?.messageID)
+        XCTAssertEqual(reference?.quotes.first?.isPassage, false)
+        XCTAssertNil(reference?.quotes.first?.occurrence)
+        XCTAssertEqual(
+            store.sharedChatDraftRecords(dashboardID: dashboard, profile: "default")["chat-1"]?.updatedAt,
+            500
+        )
+
+        // An older host copy doesn't overwrite a newer local edit.
+        store.applySharedChatDraftRecords(
+            ["chat-1": SharedChatSync.DraftRecord(text: "Old", updatedAt: 400)],
+            dashboardID: dashboard, profile: "default"
+        )
+        XCTAssertEqual(store.draft(for: key).text, "From host")
+
+        // A newer cleared record drops the draft whole, attachments too.
+        store.applySharedChatDraftRecords(
+            ["chat-1": SharedChatSync.DraftRecord(updatedAt: 600, cleared: true)],
+            dashboardID: dashboard, profile: "default"
+        )
+        XCTAssertFalse(store.hasDraft(for: key))
+        XCTAssertNil(store.sharedChatDraftRecords(dashboardID: dashboard, profile: "default")["chat-1"])
+    }
+
+    func testDraftApplyCreatesOwnedDraftAndRespectsCapacity() {
+        let dashboard = UUID()
+        let store = ComposerDraftStore(capacity: 1, now: { 100 })
+        let second = SharedChatSync.DraftRecord(text: "Second", updatedAt: 200)
+        let third = SharedChatSync.DraftRecord(text: "Third", updatedAt: 300)
+        store.applySharedChatDraftRecords(
+            ["chat-2": second, "chat-3": third],
+            dashboardID: dashboard, profile: "default"
+        )
+
+        let secondKey = makeKey(dashboard, "chat-2")
+        let thirdKey = makeKey(dashboard, "chat-3")
+        XCTAssertFalse(store.hasDraft(for: secondKey), "oldest remote draft makes room for the newest")
+        XCTAssertTrue(store.hasDraft(for: thirdKey))
+        XCTAssertEqual(store.owner(of: thirdKey), "chat-3")
+        XCTAssertEqual(store.draft(for: thirdKey).text, "Third")
+        let records = store.sharedChatDraftRecords(dashboardID: dashboard, profile: "default")
+        XCTAssertNil(records["chat-2"])
+        XCTAssertEqual(records["chat-3"]?.text, "Third")
+    }
+
+    func testDraftPruneTombstoneOnceHostHoldsIt() {
+        let dashboard = UUID()
+        let store = ComposerDraftStore(capacity: 12, now: { 100 })
+        let key = makeKey(dashboard)
+        store.save(ComposerDraft(text: "Draft", attachments: []), for: key)
+        store.removeDraft(for: key)
+        XCTAssertEqual(
+            store.sharedChatDraftRecords(dashboardID: dashboard, profile: "default")["chat-1"]?.isCleared,
+            true
+        )
+
+        store.pruneSharedChatDraftTombstones(
+            hostRecords: ["chat-1": SharedChatSync.DraftRecord(updatedAt: 100, cleared: true)],
+            dashboardID: dashboard, profile: "default"
+        )
+        XCTAssertTrue(store.sharedChatDraftRecords(dashboardID: dashboard, profile: "default").isEmpty)
+    }
+
+    // MARK: - Kept drafts
+
+    func testDraftTimestampsAndTombstonesRoundTripThroughFile() {
+        let file = draftsFile()
+        let dashboard = UUID()
+        var clock = 500.0
+        let first = ComposerDraftStore(fileURL: file, now: { clock })
+        let saved = makeKey(dashboard, "chat-1")
+        let cleared = makeKey(dashboard, "chat-2")
+        first.save(ComposerDraft(text: "Saved", attachments: []), for: saved)
+        clock = 600
+        first.save(ComposerDraft(text: "Cleared", attachments: []), for: cleared)
+        clock = 700
+        first.removeDraft(for: cleared)
+        first.flush()
+
+        let next = ComposerDraftStore(fileURL: file)
+        let records = next.sharedChatDraftRecords(dashboardID: dashboard, profile: "default")
+        XCTAssertEqual(records["chat-1"]?.text, "Saved")
+        XCTAssertEqual(records["chat-1"]?.updatedAt, 500)
+        XCTAssertEqual(records["chat-2"]?.isCleared, true)
+        XCTAssertEqual(records["chat-2"]?.updatedAt, 700)
+    }
+
+    func testDraftFileWithoutTimestampOrTombstonesStillLoads() throws {
+        let file = draftsFile()
+        let dashboard = UUID()
+        let json: [String: Any] = [
+            "chats": [[
+                "key": [
+                    "dashboard": dashboard.uuidString,
+                    "profile": "default",
+                    "sessionID": "chat-1",
+                ],
+                "text": "Legacy draft",
+                "attachments": [Any](),
+            ]],
+            "roomTexts": [String: Any](),
+            "roomFiles": [String: Any](),
+        ]
+        try FileManager.default.createDirectory(
+            at: file.deletingLastPathComponent(), withIntermediateDirectories: true
+        )
+        try JSONSerialization.data(withJSONObject: json).write(to: file)
+
+        let store = ComposerDraftStore(fileURL: file)
+        let records = store.sharedChatDraftRecords(dashboardID: dashboard, profile: "default")
+        XCTAssertEqual(records["chat-1"]?.text, "Legacy draft")
+        XCTAssertEqual(records["chat-1"]?.updatedAt, 0)
+    }
+
+    // MARK: - Wire format and merge
+
+    func testSharedChatSyncDecodesSnapshotAndEncodesUploadBody() {
+        let response: [String: Any] = [
+            "ok": true,
+            "revision": 7,
+            "server_time": 123.5,
+            "drafts": [
+                "chat-1": [
+                    "text": "Hi",
+                    "quotes": [["author": "Furina", "text": "Earlier", "comment": "note"]],
+                    "updated_at": 1000,
+                    "by": "Phone",
+                ],
+            ],
+            "stars": [
+                "chat-1": ["starred": true, "updated_at": 2000, "by": "Phone"],
+                "chat-2": ["starred": false, "updated_at": 3000],
+            ],
+        ]
+        let snapshot = SharedChatSync.snapshot(from: response)
+        XCTAssertEqual(snapshot?.revision, 7)
+        XCTAssertEqual(snapshot?.serverTime, 123.5)
+        XCTAssertEqual(snapshot?.drafts["chat-1"]?.text, "Hi")
+        XCTAssertEqual(snapshot?.drafts["chat-1"]?.quotes?.first?.comment, "note")
+        XCTAssertEqual(snapshot?.drafts["chat-1"]?.by, "Phone")
+        XCTAssertEqual(snapshot?.stars["chat-1"]?.starred, true)
+        XCTAssertEqual(snapshot?.stars["chat-2"]?.updatedAt, 3000)
+        // A malformed answer isn't an empty host (which would clear nothing
+        // here anyway, but must not be applied as a snapshot).
+        XCTAssertNil(SharedChatSync.snapshot(from: ["ok": true]))
+        XCTAssertNil(SharedChatSync.snapshot(from: ["ok": true, "drafts": [String: Any]()]))
+
+        let draft = SharedChatSync.DraftRecord(
+            text: "Hi",
+            quotes: [SharedChatSync.QuoteRecord(author: "Furina", text: "Earlier", comment: "note")],
+            updatedAt: 1000
+        )
+        let star = SharedChatSync.StarRecord(starred: true, updatedAt: 2000)
+        let cleared = SharedChatSync.DraftRecord(updatedAt: 1500, cleared: true)
+        let body = SharedChatSync.requestBody(
+            installationID: "install", device: "Conduit",
+            drafts: ["chat-1": draft, "chat-3": cleared], stars: ["chat-1": star]
+        )
+        XCTAssertEqual(body["installation_id"] as? String, "install")
+        XCTAssertEqual(body["device"] as? String, "Conduit")
+        let rawDrafts = body["drafts"] as? [String: Any]
+        let rawDraft = rawDrafts?["chat-1"] as? [String: Any]
+        XCTAssertEqual(rawDraft?["text"] as? String, "Hi")
+        XCTAssertEqual(rawDraft?["updated_at"] as? Double, 1000)
+        XCTAssertNil(rawDraft?["by"])
+        let rawQuotes = rawDraft?["quotes"] as? [[String: Any]]
+        XCTAssertEqual(rawQuotes?.first?["author"] as? String, "Furina")
+        XCTAssertEqual(rawQuotes?.first?["comment"] as? String, "note")
+        let rawCleared = rawDrafts?["chat-3"] as? [String: Any]
+        XCTAssertEqual(rawCleared?["cleared"] as? Bool, true)
+        XCTAssertNil(rawCleared?["text"])
+        XCTAssertNil(rawCleared?["quotes"])
+        let rawStars = body["stars"] as? [String: Any]
+        let rawStar = rawStars?["chat-1"] as? [String: Any]
+        XCTAssertEqual(rawStar?["starred"] as? Bool, true)
+        XCTAssertEqual(rawStar?["updated_at"] as? Double, 2000)
+    }
+
+    func testSharedChatSyncUploadsNewerOrMissingRecordsIncludingTombstones() {
+        let localDrafts = [
+            "new": SharedChatSync.DraftRecord(text: "new", updatedAt: 100),
+            "newer": SharedChatSync.DraftRecord(text: "newer", updatedAt: 200),
+            "older": SharedChatSync.DraftRecord(text: "older", updatedAt: 50),
+            "equal": SharedChatSync.DraftRecord(text: "draft", updatedAt: 100),
+            "tieClear": SharedChatSync.DraftRecord(updatedAt: 100, cleared: true),
+        ]
+        let hostDrafts = [
+            "newer": SharedChatSync.DraftRecord(text: "host", updatedAt: 150),
+            "older": SharedChatSync.DraftRecord(text: "host", updatedAt: 100),
+            "equal": SharedChatSync.DraftRecord(text: "host", updatedAt: 100),
+            "tieClear": SharedChatSync.DraftRecord(text: "host", updatedAt: 100),
+        ]
+        let localStars = [
+            "newStar": SharedChatSync.StarRecord(starred: true, updatedAt: 100),
+            "newerStar": SharedChatSync.StarRecord(starred: true, updatedAt: 200),
+            "olderStar": SharedChatSync.StarRecord(starred: true, updatedAt: 50),
+            "equalStar": SharedChatSync.StarRecord(starred: true, updatedAt: 100),
+            "tieUnstar": SharedChatSync.StarRecord(starred: false, updatedAt: 100),
+        ]
+        let hostStars = [
+            "newerStar": SharedChatSync.StarRecord(starred: false, updatedAt: 150),
+            "olderStar": SharedChatSync.StarRecord(starred: true, updatedAt: 100),
+            "equalStar": SharedChatSync.StarRecord(starred: true, updatedAt: 100),
+            "tieUnstar": SharedChatSync.StarRecord(starred: true, updatedAt: 100),
+        ]
+
+        let upload = SharedChatSync.uploads(
+            localDrafts: localDrafts, hostDrafts: hostDrafts,
+            localStars: localStars, hostStars: hostStars
+        )
+        // Equal timestamps stand on the host's copy rather than re-uploading.
+        XCTAssertEqual(Set(upload.drafts.keys), ["new", "newer"])
+        XCTAssertEqual(Set(upload.stars.keys), ["newStar", "newerStar"])
+        XCTAssertEqual(upload.drafts["newer"]?.text, "newer")
+        XCTAssertEqual(upload.stars["newStar"]?.starred, true)
+    }
+}

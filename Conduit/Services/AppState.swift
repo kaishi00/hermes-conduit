@@ -3825,6 +3825,10 @@ final class AppState: ObservableObject {
     /// per-view store would be destroyed by the very navigation the save
     /// is meant to survive. It keeps them between runs too (issue 4311).
     let composerDraftStore = AppState.makeDefaultComposerDraftStore()
+    /// Composer drafts and stars shared with this profile's other devices
+    /// (`SharedChatSync`): a debounced upload and the merge's task.
+    var sharedChatSyncTask: Task<Void, Never>?
+    var sharedChatSyncDebounce: Duration = .seconds(2)
     /// Coalesces presentation-cache flushes during streaming so we
     /// don't serialize and write UserDefaults on every WebSocket frame.
     var presentationCacheFlushTask: Task<Void, Never>?
@@ -4388,6 +4392,10 @@ final class AppState: ObservableObject {
         sessionPresentationCache.prewarm()
         installRichDiffReader()
         installRichReviewReader()
+        // Draft edits/clears schedule the shared chat sync, debounced.
+        composerDraftStore.onChange = { [weak self] in
+            self?.scheduleSharedChatSync()
+        }
     }
 
     /// A call that failed in the car for a reason the car couldn't name

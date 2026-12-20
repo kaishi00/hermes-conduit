@@ -24,7 +24,8 @@ extension AppState {
             },
             write: { [weak self] value in
                 self?.setBotCategoryOrder(BotOrder(names: value as? [String] ?? []))
-            }
+            },
+            merge: .appendHostNames
         )
     }
 

@@ -231,4 +231,106 @@ final class SyncedPreferencesTests: XCTestCase {
                        "the background write blocked on the main thread")
         await fulfillment(of: [uploaded], timeout: 10)
     }
+
+    /// Issue 4370: a first sync with the host keeps this device's order and
+    /// appends names only the host's copy has, without duplicates.
+    func testSyncedFirstSyncAppendsHostOnlyOrderNamesAndKeepsLocalOrder() {
+        let box = SyncedBox()
+        box.values["bots.order"] = ["b", "a"]
+        let slot = box.slot("bots.order", merge: .appendHostNames)
+        let host: [String: Any] = ["bots.order": ["c", "a", "c", "d"]]
+
+        let entry = SyncedPreferencesEngine.apply(host: host, slots: [slot], uploaded: [], ledger: nil)
+
+        XCTAssertEqual(box.values["bots.order"] as? [String], ["b", "a", "c", "d"])
+        XCTAssertEqual(entry.lastLocal["bots.order"], "[\"b\",\"a\",\"c\",\"d\"]")
+
+        // Host removals don't remove this device's order either.
+        let again = SyncedPreferencesEngine.apply(
+            host: ["bots.order": ["a", "b"]], slots: [slot], uploaded: [], ledger: entry
+        )
+        XCTAssertEqual(box.values["bots.order"] as? [String], ["b", "a", "c", "d"])
+        XCTAssertEqual(again.lastLocal["bots.order"], entry.lastLocal["bots.order"])
+    }
+
+    /// The first sync uploads the merged order so the host's copy settles
+    /// on this device's names plus the host's extra ones (issue 4370).
+    func testSyncedFirstSyncUploadsMergedOrder() {
+        let box = SyncedBox()
+        box.values["bots.order"] = ["b", "a"]
+        let slot = box.slot("bots.order", merge: .appendHostNames)
+        let host: [String: Any] = ["bots.order": ["c", "a"]]
+
+        let changes = SyncedPreferencesEngine.changes(slots: [slot], ledger: nil, host: host, start: .useHost)
+        XCTAssertEqual(changes["bots.order"] as? [String], ["b", "a", "c"])
+
+        // The phone's order still goes over when the host names the same
+        // bots in another order; the host copy settles on the merge.
+        box.values["bots.order"] = ["c", "b", "a"]
+        let settled = SyncedPreferencesEngine.changes(slots: [slot], ledger: nil, host: ["bots.order": ["a", "b"]], start: .useHost)
+        XCTAssertEqual(settled["bots.order"] as? [String], ["c", "b", "a"])
+    }
+
+    /// No local order (or an empty one) applies the host's value as before.
+    func testSyncedAppendHostNamesUsesHostWhenLocalIsAbsent() {
+        let absent = SyncedBox()
+        let absentSlot = absent.slot("groups.order", merge: .appendHostNames)
+        SyncedPreferencesEngine.apply(host: ["groups.order": ["room-2", "room-1"]],
+                                      slots: [absentSlot], uploaded: [], ledger: nil)
+        XCTAssertEqual(absent.values["groups.order"] as? [String], ["room-2", "room-1"])
+
+        let empty = SyncedBox()
+        empty.values["groups.order"] = [String]()
+        let emptySlot = empty.slot("groups.order", merge: .appendHostNames)
+        SyncedPreferencesEngine.apply(host: ["groups.order": ["room-1"]],
+                                      slots: [emptySlot], uploaded: [], ledger: nil)
+        XCTAssertEqual(empty.values["groups.order"] as? [String], ["room-1"])
+
+        let localOnly = SyncedBox()
+        localOnly.values["bots.order"] = ["b", "a"]
+        let localOnlySlot = localOnly.slot("bots.order", merge: .appendHostNames)
+        SyncedPreferencesEngine.apply(host: [:], slots: [localOnlySlot], uploaded: [], ledger: nil)
+        XCTAssertEqual(localOnly.values["bots.order"] as? [String], ["b", "a"])
+    }
+
+    /// `projects.order` is a `{sort, order}` object: the device's sort and
+    /// names stay, and only host names not listed here follow them.
+    func testSyncedProjectOrderMergeKeepsLocalSortAndOrder() {
+        let box = SyncedBox()
+        box.values["projects.order"] = ["sort": "custom", "order": ["/srv/app", "/srv/work"]]
+        let slot = box.slot("projects.order", merge: .appendHostNames)
+        let host: [String: Any] = [
+            "projects.order": [
+                "sort": "name",
+                "order": ["/srv/other", "/srv/work", "/srv/other", "/srv/new"],
+            ],
+        ]
+
+        SyncedPreferencesEngine.apply(host: host, slots: [slot], uploaded: [], ledger: nil)
+
+        let value = box.values["projects.order"] as? [String: Any]
+        XCTAssertEqual(value?["sort"] as? String, "custom")
+        XCTAssertEqual(value?["order"] as? [String], ["/srv/app", "/srv/work", "/srv/other", "/srv/new"])
+
+        let absent = SyncedBox()
+        let absentSlot = absent.slot("projects.order", merge: .appendHostNames)
+        SyncedPreferencesEngine.apply(host: host, slots: [absentSlot], uploaded: [], ledger: nil)
+        let applied = absent.values["projects.order"] as? [String: Any]
+        XCTAssertEqual(applied?["sort"] as? String, "name")
+        XCTAssertEqual(applied?["order"] as? [String], ["/srv/other", "/srv/work", "/srv/other", "/srv/new"])
+    }
+
+    /// The order slots that share #4370's first-sync bug opt into the merge;
+    /// the room-category map stays .replace.
+    @MainActor
+    func testSyncedOrderSlotsOptIntoAppendHostNamesMerge() {
+        let defaults = syncedDefaults()
+        let appState = AppState(defaults: defaults, loadSavedConnection: false)
+        XCTAssertEqual(appState.botOrderSlot.merge, .appendHostNames)
+        XCTAssertEqual(appState.groupRoomOrderSlot.merge, .appendHostNames)
+        XCTAssertEqual(appState.pinnedChatOrderSlot.merge, .appendHostNames)
+        XCTAssertEqual(appState.botCategoryOrderSlot.merge, .appendHostNames)
+        XCTAssertEqual(appState.projectOrderSlot.merge, .appendHostNames)
+        XCTAssertEqual(appState.groupRoomCategoriesSlot.merge, .replace)
+    }
 }

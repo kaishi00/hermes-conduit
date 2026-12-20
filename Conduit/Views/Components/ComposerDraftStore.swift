@@ -40,6 +40,14 @@ struct ComposerDraftSubmissionBucket: Equatable {
     fileprivate let generation: UUID?
 }
 
+/// A clear/send that other devices should see, kept until the host holds
+/// it too. `at` is epoch milliseconds.
+struct ComposerDraftTombstone: Codable, Equatable {
+    let key: ComposerDraftKey
+    let chatID: String
+    let at: Double
+}
+
 @MainActor
 final class ComposerDraftStore {
     private let capacity: Int
@@ -55,6 +63,14 @@ final class ComposerDraftStore {
     }
     private var order: [ComposerDraftKey] = []
     private var generations: [ComposerDraftKey: UUID] = [:]
+    /// When each saved draft's synced content last changed (epoch ms).
+    private var updatedAt: [ComposerDraftKey: Double] = [:]
+    /// Explicit clears and sends, by key, until the host holds them too.
+    private var tombstones: [ComposerDraftKey: ComposerDraftTombstone] = [:]
+    /// Called after a local edit or clear changes what is shared with other
+    /// devices. Never called while restoring or applying the host's copy.
+    var onChange: (@MainActor () -> Void)?
+    private let now: () -> Double
     /// The durable id of the chat each draft was saved for, when the list
     /// named one: a key's runtime id can later be handed to another chat
     /// (issue 2782), and the draft stays its own chat's.
@@ -89,9 +105,10 @@ final class ComposerDraftStore {
     private var unwritten = false
     private var isRestoring = false
 
-    init(capacity: Int = 12, fileURL: URL? = nil) {
+    init(capacity: Int = 12, fileURL: URL? = nil, now: (() -> Double)? = nil) {
         self.capacity = max(0, capacity)
         self.fileURL = fileURL
+        self.now = now ?? { Date().timeIntervalSince1970 * 1000 }
         restoreFromFile()
     }
 
@@ -105,20 +122,26 @@ final class ComposerDraftStore {
     /// for, replaces the one kept; nil keeps it (the same key's chat).
     func save(_ draft: ComposerDraft, for key: ComposerDraftKey, owner: String? = nil) {
         if draft.isEmpty {
-            removeDraft(for: key)
+            clearDraft(for: key)
             return
         }
 
         guard capacity > 0 else {
-            removeDraft(for: key)
+            discardDraft(for: key)
             return
         }
 
+        let previous = drafts[key]
+        let previousOwner = owners[key]
+        let changed = syncedContentChanged(previous, draft)
         drafts[key] = draft
         if let owner, !owner.isEmpty { owners[key] = owner }
+        if changed { updatedAt[key] = now() }
+        clearTombstones(for: key)
         refreshGeneration(for: key)
         touch(key)
         evictIfNeeded(in: key.dashboard)
+        if previous != draft || previousOwner != owners[key] { onChange?() }
     }
 
     func hasDraft(for key: ComposerDraftKey) -> Bool {
@@ -146,8 +169,12 @@ final class ComposerDraftStore {
     func migrateDraft(from source: ComposerDraftKey, to destination: ComposerDraftKey) {
         guard source != destination, let draft = drafts[source] else { return }
         let owner = owners[source]
-        removeDraft(for: source)
+        let stamp = updatedAt[source]
+        removeDraftInternally(for: source)
         save(draft, for: destination, owner: owner)
+        if let stamp, updatedAt[destination] != stamp {
+            updatedAt[destination] = stamp
+        }
     }
 
     /// A draft whose key's runtime id now names another chat goes back
@@ -157,7 +184,7 @@ final class ComposerDraftStore {
     func returnDraft(from source: ComposerDraftKey, toOwner owner: String) {
         let destination = ComposerDraftKey(dashboard: source.dashboard, profile: source.profile, sessionID: owner)
         guard source != destination, let draft = drafts[source] else { return }
-        removeDraft(for: source)
+        removeDraftInternally(for: source)
         save(self.draft(for: destination).restoring(draft), for: destination, owner: owner)
     }
 
@@ -166,16 +193,45 @@ final class ComposerDraftStore {
     }
 
     func removeDraft(for key: ComposerDraftKey) {
-        drafts.removeValue(forKey: key)
-        generations.removeValue(forKey: key)
-        owners.removeValue(forKey: key)
-        order.removeAll { $0 == key }
+        let chatID = sharedChatID(for: key)
+        removeDraftInternally(for: key)
+        guard !key.isNewConversation else { return }
+        recordTombstone(for: key, chatID: chatID)
+        onChange?()
     }
 
     func removeDraft(for bucket: ComposerDraftSubmissionBucket) {
         guard let generation = bucket.generation,
               generations[bucket.key] == generation else { return }
         removeDraft(for: bucket.key)
+    }
+
+    /// Removes a draft without recording a clear: moving it to another key
+    /// or leaving a composer handoff isn't a user clearing or sending it.
+    func discardDraft(for key: ComposerDraftKey) {
+        removeDraftInternally(for: key)
+    }
+
+    private func removeDraftInternally(for key: ComposerDraftKey) {
+        drafts.removeValue(forKey: key)
+        generations.removeValue(forKey: key)
+        owners.removeValue(forKey: key)
+        updatedAt.removeValue(forKey: key)
+        order.removeAll { $0 == key }
+    }
+
+    /// An empty save clears whatever draft was here; only a draft that had
+    /// synced content leaves a tombstone for other devices.
+    private func clearDraft(for key: ComposerDraftKey) {
+        let previous = drafts[key]
+        let chatID = sharedChatID(for: key)
+        let hadSyncedContent = previous.map(hasSyncedContent) ?? false
+        let hadDraft = previous != nil || updatedAt[key] != nil
+        removeDraftInternally(for: key)
+        if hadSyncedContent, !key.isNewConversation {
+            recordTombstone(for: key, chatID: chatID)
+        }
+        if hadDraft, !key.isNewConversation { onChange?() }
     }
 
     /// A sign-out of a dashboard that isn't on screen: its drafts go, the
@@ -196,7 +252,7 @@ final class ComposerDraftStore {
 
     private func removeDraftsKept(under dashboard: UUID?) {
         for key in drafts.keys.filter({ $0.dashboard == dashboard }) {
-            removeDraft(for: key)
+            removeDraftInternally(for: key)
         }
     }
 
@@ -213,6 +269,8 @@ final class ComposerDraftStore {
         drafts.removeAll()
         generations.removeAll()
         owners.removeAll()
+        updatedAt.removeAll()
+        tombstones.removeAll()
         order.removeAll()
     }
 
@@ -226,12 +284,188 @@ final class ComposerDraftStore {
     private func evictIfNeeded(in dashboard: UUID?) {
         var held = order.filter { $0.dashboard == dashboard }
         while held.count > capacity {
-            removeDraft(for: held.removeFirst())
+            removeDraftInternally(for: held.removeFirst())
         }
     }
 
     private func refreshGeneration(for key: ComposerDraftKey) {
         generations[key] = UUID()
+    }
+
+    // MARK: - Shared chat sync
+
+    private func sharedChatID(for key: ComposerDraftKey) -> String {
+        if let owner = owners[key], !owner.isEmpty { return owner }
+        return key.sessionID
+    }
+
+    private func hasSyncedContent(_ draft: ComposerDraft) -> Bool {
+        !draft.text.isEmpty || !SharedChatSync.quoteRecords(from: draft).isEmpty
+    }
+
+    private func syncedContentChanged(_ previous: ComposerDraft?, _ draft: ComposerDraft) -> Bool {
+        guard let previous else { return hasSyncedContent(draft) }
+        return previous.text != draft.text
+            || SharedChatSync.quoteRecords(from: previous) != SharedChatSync.quoteRecords(from: draft)
+    }
+
+    private func recordTombstone(for key: ComposerDraftKey, chatID: String) {
+        guard !key.isNewConversation, !chatID.isEmpty else { return }
+        for (existingKey, existing) in Array(tombstones) where existing.chatID == chatID
+            && existing.key.dashboard == key.dashboard
+            && AppState.profilesMatch(existing.key.profile, key.profile)
+            && existingKey != key {
+            tombstones.removeValue(forKey: existingKey)
+        }
+        tombstones[key] = ComposerDraftTombstone(key: key, chatID: chatID, at: now())
+        scheduleWrite(soon: true)
+    }
+
+    private func clearTombstones(for key: ComposerDraftKey) {
+        let chatID = sharedChatID(for: key)
+        var changed = false
+        for (tombstoneKey, tombstone) in Array(tombstones) {
+            let sameKey = tombstoneKey == key
+            let sameChat = tombstone.chatID == chatID
+                && tombstone.key.dashboard == key.dashboard
+                && AppState.profilesMatch(tombstone.key.profile, key.profile)
+            if sameKey || sameChat {
+                tombstones.removeValue(forKey: tombstoneKey)
+                changed = true
+            }
+        }
+        if changed { scheduleWrite(soon: true) }
+    }
+
+    /// Whether a draft key takes part in the shared chat sync for a
+    /// dashboard and profile.
+    private func isSharedChatKey(_ key: ComposerDraftKey, dashboardID: UUID, profile: String) -> Bool {
+        key.dashboard == dashboardID && !key.isNewConversation
+            && AppState.profilesMatch(key.profile, profile)
+    }
+
+    /// This device's drafts and clears for the on-screen dashboard and
+    /// profile, keyed by chat id. Empty and attachment-only drafts are not
+    /// shared, and neither are new-conversation or dashboard-less keys.
+    func sharedChatDraftRecords(dashboardID: UUID?, profile: String) -> [String: SharedChatSync.DraftRecord] {
+        guard let dashboardID else { return [:] }
+        var records: [String: SharedChatSync.DraftRecord] = [:]
+        for (key, draft) in drafts {
+            guard isSharedChatKey(key, dashboardID: dashboardID, profile: profile) else { continue }
+            let chatID = sharedChatID(for: key)
+            guard !chatID.isEmpty else { continue }
+            let stamp = updatedAt[key] ?? 0
+            guard let record = SharedChatSync.draftRecord(from: draft, updatedAt: stamp) else { continue }
+            if let tombstone = tombstones[key], tombstone.at > stamp { continue }
+            if let existing = records[chatID], existing.updatedAt > record.updatedAt { continue }
+            records[chatID] = record
+        }
+        for tombstone in tombstones.values {
+            let key = tombstone.key
+            guard isSharedChatKey(key, dashboardID: dashboardID, profile: profile),
+                  !tombstone.chatID.isEmpty else { continue }
+            if let existing = records[tombstone.chatID], existing.updatedAt > tombstone.at { continue }
+            records[tombstone.chatID] = SharedChatSync.DraftRecord(updatedAt: tombstone.at, cleared: true)
+        }
+        return records
+    }
+
+    /// Applies the host's draft snapshot for the on-screen dashboard and
+    /// profile. Newer host entries replace text and quotes while keeping
+    /// this device's attachments; a newer cleared entry removes the draft
+    /// whole. LRU capacity and generation bookkeeping follow `save`.
+    func applySharedChatDraftRecords(
+        _ host: [String: SharedChatSync.DraftRecord],
+        dashboardID: UUID?,
+        profile: String
+    ) {
+        guard let dashboardID else { return }
+        let sorted = host.sorted { lhs, rhs in
+            if lhs.value.updatedAt != rhs.value.updatedAt { return lhs.value.updatedAt < rhs.value.updatedAt }
+            return lhs.key < rhs.key
+        }
+        for (chatID, remote) in sorted {
+            guard !chatID.isEmpty else { continue }
+            let matchingKeys = drafts.keys.filter { key in
+                isSharedChatKey(key, dashboardID: dashboardID, profile: profile)
+                    && sharedChatID(for: key) == chatID
+            }
+            let matchingTombstones = tombstones.values.filter { tombstone in
+                tombstone.chatID == chatID
+                    && isSharedChatKey(tombstone.key, dashboardID: dashboardID, profile: profile)
+            }
+            let localDraftStamp = matchingKeys.compactMap { updatedAt[$0] }.max()
+            let localTombstoneStamp = matchingTombstones.map(\.at).max()
+            let localStamp: Double?
+            if let localDraftStamp, let localTombstoneStamp {
+                localStamp = max(localDraftStamp, localTombstoneStamp)
+            } else {
+                localStamp = localDraftStamp ?? localTombstoneStamp
+            }
+            // A local record newer than the host's stays and is uploaded;
+            // on an equal timestamp the host's copy stands.
+            if let localStamp, localStamp > remote.updatedAt { continue }
+            if remote.isCleared {
+                for key in matchingKeys { discardDraft(for: key) }
+                if !matchingTombstones.isEmpty {
+                    for tombstone in matchingTombstones { tombstones.removeValue(forKey: tombstone.key) }
+                    scheduleWrite(soon: true)
+                }
+                continue
+            }
+            if !remote.hasSyncedContent, matchingKeys.isEmpty { continue }
+            let existingKey: ComposerDraftKey
+            let existingDraft: ComposerDraft?
+            if let key = matchingKeys.first(where: { $0.sessionID == chatID })
+                ?? matchingKeys.max(by: { (updatedAt[$0] ?? 0) < (updatedAt[$1] ?? 0) }) {
+                existingKey = key
+                existingDraft = drafts[key]
+            } else {
+                existingKey = ComposerDraftKey(dashboard: dashboardID, profile: profile, sessionID: chatID)
+                existingDraft = nil
+            }
+            let draft = SharedChatSync.composerDraft(from: remote, attachments: existingDraft?.attachments ?? [])
+            if draft.isEmpty, existingDraft == nil { continue }
+            guard capacity > 0 else {
+                discardDraft(for: existingKey)
+                if !matchingTombstones.isEmpty {
+                    for tombstone in matchingTombstones { tombstones.removeValue(forKey: tombstone.key) }
+                    scheduleWrite(soon: true)
+                }
+                continue
+            }
+            var owner = owners[existingKey]
+            if owner == nil, existingDraft == nil { owner = chatID }
+            drafts[existingKey] = draft
+            if let owner, !owner.isEmpty { owners[existingKey] = owner }
+            updatedAt[existingKey] = remote.updatedAt
+            if !matchingTombstones.isEmpty {
+                for tombstone in matchingTombstones { tombstones.removeValue(forKey: tombstone.key) }
+                scheduleWrite(soon: true)
+            }
+            refreshGeneration(for: existingKey)
+            touch(existingKey)
+            evictIfNeeded(in: existingKey.dashboard)
+        }
+    }
+
+    /// Drops local draft tombstones the host already holds as cleared at
+    /// the same or a newer timestamp, after a successful merge.
+    func pruneSharedChatDraftTombstones(
+        hostRecords: [String: SharedChatSync.DraftRecord],
+        dashboardID: UUID?,
+        profile: String
+    ) {
+        guard let dashboardID else { return }
+        var changed = false
+        for (key, tombstone) in Array(tombstones) {
+            guard isSharedChatKey(tombstone.key, dashboardID: dashboardID, profile: profile),
+                  let host = hostRecords[tombstone.chatID],
+                  host.isCleared, host.updatedAt >= tombstone.at else { continue }
+            tombstones.removeValue(forKey: key)
+            changed = true
+        }
+        if changed { scheduleWrite(soon: true) }
     }
 
     // MARK: Kept between runs
@@ -267,9 +501,17 @@ final class ComposerDraftStore {
         // chats' ids apart, and its drafts go once a saved one is used.
         let chats = order.compactMap { key -> ComposerDraftFile.Chat? in
             guard key.dashboard != nil, let draft = drafts[key] else { return nil }
-            return ComposerDraftFile.Chat(key: key, draft: draft, owner: owners[key])
+            return ComposerDraftFile.Chat(key: key, draft: draft, owner: owners[key], updatedAt: updatedAt[key])
         }
-        let file = ComposerDraftFile(chats: chats, roomTexts: roomTexts, roomFiles: roomFiles)
+        let savedTombstones = tombstones.values.sorted { lhs, rhs in
+            let left = "\(lhs.key.dashboard?.uuidString ?? "")|\(lhs.key.profile)|\(lhs.key.sessionID)"
+            let right = "\(rhs.key.dashboard?.uuidString ?? "")|\(rhs.key.profile)|\(rhs.key.sessionID)"
+            return left < right
+        }
+        let file = ComposerDraftFile(
+            chats: chats, roomTexts: roomTexts, roomFiles: roomFiles,
+            tombstones: savedTombstones.isEmpty ? nil : savedTombstones
+        )
         do {
             if file.isEmpty {
                 if FileManager.default.fileExists(atPath: fileURL.path) {
@@ -306,9 +548,13 @@ final class ComposerDraftStore {
             draft.attachments = draft.attachments.compactMap(Self.stagedFileStillThere)
             guard !draft.isEmpty, drafts[chat.key] == nil else { continue }
             drafts[chat.key] = draft
+            updatedAt[chat.key] = chat.updatedAt ?? 0
             if let owner = chat.owner, !owner.isEmpty { owners[chat.key] = owner }
             refreshGeneration(for: chat.key)
             order.append(chat.key)
+        }
+        for tombstone in file.tombstones ?? [] {
+            tombstones[tombstone.key] = tombstone
         }
         roomTexts = file.roomTexts.filter { !$0.value.isEmpty }
         roomFiles = file.roomFiles
@@ -355,8 +601,10 @@ private struct ComposerDraftFile: Codable {
         /// before then has the one quote above.
         let replyQuotes: [ComposerQuote]?
         let owner: String?
+        /// Last synced-content change, epoch ms; missing in older files is 0.
+        let updatedAt: Double?
 
-        init(key: ComposerDraftKey, draft: ComposerDraft, owner: String?) {
+        init(key: ComposerDraftKey, draft: ComposerDraft, owner: String?, updatedAt: Double? = nil) {
             self.key = key
             text = draft.text
             attachments = draft.attachments
@@ -365,6 +613,7 @@ private struct ComposerDraftFile: Codable {
             replyThreadID = draft.replyReference?.threadID
             replyQuotes = draft.replyReference?.quotes
             self.owner = owner
+            self.updatedAt = updatedAt
         }
 
         var draft: ComposerDraft {
@@ -379,6 +628,11 @@ private struct ComposerDraftFile: Codable {
     var chats: [Chat]
     var roomTexts: [String: String]
     var roomFiles: [String: [Attachment]]
+    /// Explicit clears/sends waiting to reach the host; absent in older
+    /// files.
+    var tombstones: [ComposerDraftTombstone]?
 
-    var isEmpty: Bool { chats.isEmpty && roomTexts.isEmpty && roomFiles.isEmpty }
+    var isEmpty: Bool {
+        chats.isEmpty && roomTexts.isEmpty && roomFiles.isEmpty && (tombstones?.isEmpty ?? true)
+    }
 }

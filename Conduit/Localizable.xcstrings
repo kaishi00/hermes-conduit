@@ -188114,84 +188114,84 @@
         }
       }
     },
-    "Your iPhone and iPad share Conduit's preferences through the Conduit plugin on your Hermes host: appearance, chat and voice settings, the order of your pinned chats, bots and group chats, CarPlay, and your other saved dashboards (their addresses only)." : {
+    "Your iPhone and iPad share Conduit's preferences through the Conduit plugin on your Hermes host: appearance, chat and voice settings, the order of your pinned chats, bots and group chats, CarPlay, and your other saved dashboards (their addresses only). Composer drafts and starred chats sync too; files attached to a draft stay on the device that added them." : {
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Dein iPhone und iPad teilen die Einstellungen von Conduit über das Conduit-Plugin auf deinem Hermes-Host: Darstellung, Chat- und Spracheinstellungen, die Reihenfolge deiner angehefteten Chats, Bots und Gruppenchats, CarPlay und deine anderen gespeicherten Dashboards (nur ihre Adressen)."
+            "value" : "Dein iPhone und iPad teilen die Einstellungen von Conduit über das Conduit-Plugin auf deinem Hermes-Host: Darstellung, Chat- und Spracheinstellungen, die Reihenfolge deiner angehefteten Chats, Bots und Gruppenchats, CarPlay und deine anderen gespeicherten Dashboards (nur ihre Adressen). Auch Entwürfe im Eingabefeld und markierte Chats werden synchronisiert; an einen Entwurf angehängte Dateien bleiben auf dem Gerät, auf dem sie hinzugefügt wurden."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Tu iPhone y tu iPad comparten las preferencias de Conduit a través del plugin de Conduit en tu host de Hermes: apariencia, ajustes de chat y voz, el orden de tus chats fijados, tus bots y tus chats de grupo, CarPlay y tus otros paneles guardados (solo sus direcciones)."
+            "value" : "Tu iPhone y tu iPad comparten las preferencias de Conduit a través del plugin de Conduit en tu host de Hermes: apariencia, ajustes de chat y voz, el orden de tus chats fijados, tus bots y tus chats de grupo, CarPlay y tus otros paneles guardados (solo sus direcciones). Los borradores del compositor y los chats destacados también se sincronizan; los archivos adjuntos a un borrador permanecen en el dispositivo donde se añadieron."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Votre iPhone et votre iPad partagent les préférences de Conduit via le plugin Conduit sur votre hôte Hermes : apparence, réglages de chat et de voix, l’ordre de vos chats épinglés, de vos bots et de vos discussions de groupe, CarPlay et vos autres tableaux de bord enregistrés (leurs adresses uniquement)."
+            "value" : "Votre iPhone et votre iPad partagent les préférences de Conduit via le plugin Conduit sur votre hôte Hermes : apparence, réglages de chat et de voix, l’ordre de vos chats épinglés, de vos bots et de vos discussions de groupe, CarPlay et vos autres tableaux de bord enregistrés (leurs adresses uniquement). Les brouillons du composeur et les discussions favorites sont aussi synchronisés ; les fichiers joints à un brouillon restent sur l’appareil qui les a ajoutés."
           }
         },
         "id" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "iPhone dan iPad-mu berbagi preferensi Conduit melalui plugin Conduit di host Hermes-mu: tampilan, pengaturan chat dan suara, urutan chat yang disematkan, bot, dan obrolan grup-mu, CarPlay, dan dasbor tersimpan lainnya (hanya alamatnya)."
+            "value" : "iPhone dan iPad-mu berbagi preferensi Conduit melalui plugin Conduit di host Hermes-mu: tampilan, pengaturan chat dan suara, urutan chat yang disematkan, bot, dan obrolan grup-mu, CarPlay, dan dasbor tersimpan lainnya (hanya alamatnya). Draf komposer dan chat berbintang juga disinkronkan; file yang dilampirkan ke draf tetap di perangkat yang menambahkannya."
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "iPhone e iPad condividono le preferenze di Conduit tramite il plugin Conduit sul tuo host Hermes: aspetto, impostazioni di chat e voce, l’ordine delle chat fissate, dei bot e delle chat di gruppo, CarPlay e le altre dashboard salvate (solo gli indirizzi)."
+            "value" : "iPhone e iPad condividono le preferenze di Conduit tramite il plugin Conduit sul tuo host Hermes: aspetto, impostazioni di chat e voce, l’ordine delle chat fissate, dei bot e delle chat di gruppo, CarPlay e le altre dashboard salvate (solo gli indirizzi). Anche le bozze del compositore e le chat speciali vengono sincronizzate; i file allegati a una bozza restano sul dispositivo che li ha aggiunti."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "iPhone と iPad は、Hermes ホストの Conduit プラグインを通じて Conduit の設定を共有します：外観、チャットと音声の設定、ピンで固定したチャット、ボット、グループチャットの順番、CarPlay、保存済みの他のダッシュボード（アドレスのみ）。"
+            "value" : "iPhone と iPad は、Hermes ホストの Conduit プラグインを通じて Conduit の設定を共有します：外観、チャットと音声の設定、ピンで固定したチャット、ボット、グループチャットの順番、CarPlay、保存済みの他のダッシュボード（アドレスのみ）。 入力中の下書きとスター付きチャットも同期されます。下書きに添付されたファイルは、追加したデバイスに残ります。"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "iPhone과 iPad는 Hermes 호스트의 Conduit 플러그인을 통해 Conduit 환경설정을 공유합니다: 화면 모양, 채팅 및 음성 설정, 고정한 채팅, 봇, 그룹 채팅의 순서, CarPlay, 저장된 다른 대시보드(주소만)."
+            "value" : "iPhone과 iPad는 Hermes 호스트의 Conduit 플러그인을 통해 Conduit 환경설정을 공유합니다: 화면 모양, 채팅 및 음성 설정, 고정한 채팅, 봇, 그룹 채팅의 순서, CarPlay, 저장된 다른 대시보드(주소만). 작성 중인 초안과 별표 표시한 채팅도 동기화됩니다. 초안에 첨부한 파일은 추가한 기기에 남습니다."
           }
         },
         "pl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Twój iPhone i iPad dzielą preferencje Conduit przez wtyczkę Conduit na hoście Hermes: wygląd, ustawienia czatu i głosu, kolejność przypiętych czatów, botów i czatów grupowych, CarPlay oraz inne zapisane panele (tylko ich adresy)."
+            "value" : "Twój iPhone i iPad dzielą preferencje Conduit przez wtyczkę Conduit na hoście Hermes: wygląd, ustawienia czatu i głosu, kolejność przypiętych czatów, botów i czatów grupowych, CarPlay oraz inne zapisane panele (tylko ich adresy). Szkice w polu wiadomości i oznaczone gwiazdką czaty są też synchronizowane; pliki dołączone do szkicu pozostają na urządzeniu, które je dodało."
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Seu iPhone e iPad compartilham as preferências do Conduit pelo plugin do Conduit no seu host Hermes: aparência, ajustes de chat e voz, a ordem das suas conversas fixadas, dos seus bots e dos seus chats em grupo, CarPlay e seus outros painéis salvos (só os endereços)."
+            "value" : "Seu iPhone e iPad compartilham as preferências do Conduit pelo plugin do Conduit no seu host Hermes: aparência, ajustes de chat e voz, a ordem das suas conversas fixadas, dos seus bots e dos seus chats em grupo, CarPlay e seus outros painéis salvos (só os endereços). Rascunhos do compositor e conversas favoritas também são sincronizados; os arquivos anexados a um rascunho ficam no dispositivo que os adicionou."
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ваши iPhone и iPad делят настройки Conduit через плагин Conduit на хосте Hermes: оформление, настройки чата и голоса, порядок закреплённых чатов, ботов и групповых чатов, CarPlay и другие сохранённые панели (только их адреса)."
+            "value" : "Ваши iPhone и iPad делят настройки Conduit через плагин Conduit на хосте Hermes: оформление, настройки чата и голоса, порядок закреплённых чатов, ботов и групповых чатов, CarPlay и другие сохранённые панели (только их адреса). Черновики в поле ввода и чаты со звёздочкой тоже синхронизируются; файлы, прикреплённые к черновику, остаются на устройстве, где их добавили."
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "iPhone ve iPad’in, Hermes ana makinendeki Conduit eklentisi üzerinden Conduit tercihlerini paylaşır: görünüm, sohbet ve ses ayarları, sabitlenen sohbetlerinin, botlarının ve grup sohbetlerinin sırası, CarPlay ve kayıtlı diğer panoların (yalnızca adresleri)."
+            "value" : "iPhone ve iPad’in, Hermes ana makinendeki Conduit eklentisi üzerinden Conduit tercihlerini paylaşır: görünüm, sohbet ve ses ayarları, sabitlenen sohbetlerinin, botlarının ve grup sohbetlerinin sırası, CarPlay ve kayıtlı diğer panoların (yalnızca adresleri). Bestecideki taslaklar ve yıldızlı sohbetler de eşitlenir; bir taslağa eklenen dosyalar, eklendikleri cihazda kalır."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "你的 iPhone 和 iPad 通过 Hermes 主机上的 Conduit 插件共享 Conduit 偏好设置：外观、聊天和语音设置、置顶聊天、机器人和群聊的顺序、CarPlay，以及你保存的其他仪表板（仅地址）。"
+            "value" : "你的 iPhone 和 iPad 通过 Hermes 主机上的 Conduit 插件共享 Conduit 偏好设置：外观、聊天和语音设置、置顶聊天、机器人和群聊的顺序、CarPlay，以及你保存的其他仪表板（仅地址）。 输入框草稿和星标聊天也会同步；草稿中附加的文件会保留在添加该文件的设备上。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "你的 iPhone 和 iPad 透過 Hermes 主機上的 Conduit 外掛共享 Conduit 偏好設定：外觀、聊天和語音設定、釘選聊天、機器人和群組聊天的順序、CarPlay，以及你儲存的其他儀表板（僅位址）。"
+            "value" : "你的 iPhone 和 iPad 透過 Hermes 主機上的 Conduit 外掛共享 Conduit 偏好設定：外觀、聊天和語音設定、釘選聊天、機器人和群組聊天的順序、CarPlay，以及你儲存的其他儀表板（僅位址）。 輸入框草稿和星標聊天也會同步；草稿中附加的檔案會保留在新增該檔案的裝置上。"
           }
         }
       }

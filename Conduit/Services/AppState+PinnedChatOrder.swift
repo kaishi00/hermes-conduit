@@ -244,7 +244,8 @@ extension AppState {
             write: { [weak self] value in
                 guard let self else { return }
                 self.setPinnedChatOrder(value as? [String] ?? [], profile: self.activeProfile)
-            }
+            },
+            merge: .appendHostNames
         )
     }
 }
@@ -802,6 +803,7 @@ extension AppState {
         }
         for key in [
             SessionStars.storageKey(scope: scope),
+            SessionStars.tombstoneStorageKey(scope: scope),
             PinnedChatOrder.storageKey(scope: scope),
             PinnedChatOrder.mixedStorageKey(scope: scope),
             BotOrder.storageKey(scope: scope),
