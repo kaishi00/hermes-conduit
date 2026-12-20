@@ -400,6 +400,9 @@ final class GuestSession: ObservableObject {
         return gateway
     }
 
+    /// Still this owner's guest: not left, revoked or stopped.
+    var isLive: Bool { !revoked && !stopped }
+
     /// Keeps the session's record in step with a change made beside it (notifications on or off).
     func update(_ change: (inout GuestAccess) -> Void) {
         change(&access)

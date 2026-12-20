@@ -36,6 +36,8 @@ final class GuestDownloads: ObservableObject {
     private let root: URL
     private weak var session: GuestFetching?
     private var running: [String: Task<Void, Never>] = [:]
+    /// Each bot's newest picture revision asked for.
+    private var wantedAvatar: [String: String] = [:]
 
     init(owner: String, root: URL = GuestDownloads.defaultRoot, session: GuestFetching) {
         self.owner = owner
@@ -99,6 +101,8 @@ final class GuestDownloads: ObservableObject {
         let safeBot = GuestFilesProtocol.safeName(bot.id)
         let revision = String(avatar.revision.unicodeScalars.map { CharacterSet.alphanumerics.contains($0) ? Character($0) : "_" })
         let target = avatarFolder.appendingPathComponent("\(safeBot)-\(revision)")
+        // The newest revision asked for wins: an older one finishing late neither deletes it nor shows.
+        wantedAvatar[bot.id] = revision
         if FileManager.default.fileExists(atPath: target.path) {
             avatars[bot.id] = target
             return target
@@ -111,6 +115,10 @@ final class GuestDownloads: ObservableObject {
         let task = Task { [weak self] in
             guard let self else { return }
             guard case .ready = await self.download(avatar.file, to: target) else { return }
+            guard self.wantedAvatar[bot.id] == revision else {
+                try? FileManager.default.removeItem(at: target)
+                return
+            }
             // Older revisions of this bot's picture go: exactly this bot's, never another bot whose id starts the same.
             let kept = (try? FileManager.default.contentsOfDirectory(atPath: self.avatarFolder.path)) ?? []
             for name in kept where name != target.lastPathComponent && Self.avatarBot(name) == safeBot {
@@ -172,7 +180,8 @@ final class GuestDownloads: ObservableObject {
         let digest = SHA256.hash(data: whole).map { String(format: "%02x", $0) }.joined()
         guard whole.count == head.size, digest == head.sha256 else { return .failed }
         if Task.isCancelled { return .failed }  // wiped (Leave or revoke) while it came: nothing is kept
-        let part = target.appendingPathExtension("part")
+        // Its own short name: a 255-byte file name with ".part" added would be too long to write.
+        let part = target.deletingLastPathComponent().appendingPathComponent(".\(UUID().uuidString).part")
         do {
             try FileManager.default.createDirectory(at: target.deletingLastPathComponent(), withIntermediateDirectories: true)
             try whole.write(to: part, options: .atomic)

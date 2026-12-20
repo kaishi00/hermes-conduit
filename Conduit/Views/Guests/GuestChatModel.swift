@@ -243,6 +243,8 @@ final class GuestChatModel: ObservableObject {
     /// Picked, pasted or recorded: kept for the send, or why not.
     @discardableResult
     func stage(_ url: URL, name: String, voice: Bool = false, words: String? = nil) -> GuestUploadItem? {
+        // Left or revoked while a picker or the camera was open: its folder is gone and stays gone.
+        guard session.isLive else { return nil }
         do {
             notice = nil
             return try uploads.stage(url, name: name, voice: voice, words: words)

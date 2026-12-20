@@ -26,6 +26,8 @@ struct GuestComposer: View {
     @State private var choosingPhotos = false
     @State private var choosingFile = false
     @State private var usingCamera = false
+    /// Photos still being received from the picker: Send waits for them, as for a file still copying.
+    @State private var importingPhotos = 0
 
     init(model: GuestChatModel, draft: Binding<String>) {
         self.model = model
@@ -34,8 +36,8 @@ struct GuestComposer: View {
     }
 
     /// Send waits for a file still being copied or sent.
-    static func canSend(draft: String, items: [GuestUploadItem], sending: Bool) -> Bool {
-        guard !sending else { return false }
+    static func canSend(draft: String, items: [GuestUploadItem], sending: Bool, importing: Bool = false) -> Bool {
+        guard !sending, !importing else { return false }
         if items.contains(where: { if case .sending = $0.state { return true } else { return false } }) { return false }
         return !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !items.isEmpty
     }
@@ -61,7 +63,7 @@ struct GuestComposer: View {
                     }
                     .accessibilityLabel(Text(AppLocalization.string("Stop")))
                     .accessibilityIdentifier("guest.stop")
-                } else if model.takesFiles, draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, uploads.items.isEmpty {
+                } else if model.takesFiles, draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, uploads.items.isEmpty, importingPhotos == 0 {
                     mic
                 } else {
                     send
@@ -79,7 +81,11 @@ struct GuestComposer: View {
         .onChange(of: photos) { _, picked in
             guard !picked.isEmpty else { return }
             photos = []
-            Task { await stagePhotos(picked) }
+            importingPhotos += 1
+            Task {
+                await stagePhotos(picked)
+                importingPhotos -= 1
+            }
         }
         .fileImporter(isPresented: $choosingFile, allowedContentTypes: [.item], allowsMultipleSelection: true) { result in
             guard case .success(let urls) = result else { return }
@@ -112,7 +118,7 @@ struct GuestComposer: View {
         } label: {
             Image(systemName: "arrow.up.circle.fill").scaledFont(.title)
         }
-        .disabled(!Self.canSend(draft: draft, items: uploads.items, sending: model.sending))
+        .disabled(!Self.canSend(draft: draft, items: uploads.items, sending: model.sending, importing: importingPhotos > 0))
         .accessibilityLabel(Text(AppLocalization.string("Send")))
         .accessibilityIdentifier("guest.send")
     }
@@ -221,6 +227,8 @@ struct GuestComposer: View {
             try? await Task.sleep(nanoseconds: 20_000_000)
             waited += 1
         }
+        // Each wait gives other chats a turn: the take is checked again before it's touched.
+        guard ownsTake else { return }
         if recorder.phase == .starting {
             recorder.cancel()
             return
@@ -232,12 +240,14 @@ struct GuestComposer: View {
             try? await Task.sleep(nanoseconds: 20_000_000)
             waited += 1
         }
-        // Still settling past that: the take stays kept, and the next hold of the mic sends it.
+        // Still settling past that: the take stays kept. The next hold starts nothing (the recorder
+        // isn't idle), and letting go comes back here, which sends it once it's `.recorded`.
         if recorder.phase == .finishing { return }
         // A call, Siri or the length limit may have stopped it already (`.recorded`): it's sent as it is.
-        guard [.recording, .paused, .recorded].contains(recorder.phase) else { return }
+        guard ownsTake, [.recording, .paused, .recorded].contains(recorder.phase) else { return }
         guard let recording = await recorder.stop() else {
-            recorder.cancel()
+            // A write that failed has said so and reset the recorder already: its words stay on screen.
+            if ownsTake, recorder.errorMessage == nil { recorder.cancel() }
             return
         }
         let words = recording.transcriptIsComplete && !recording.transcript.isEmpty ? recording.transcript : nil
@@ -246,8 +256,9 @@ struct GuestComposer: View {
             recorder.cancel()
             return
         }
-        // The staged copy is the message now; the recorder's own goes.
+        // The staged copy is the message now; the recorder's own goes, and so does this chat's claim on it.
         recorder.finishSending()
+        takeSession = nil
         let others = uploads.items.filter { !$0.voice }.map(\.id)
         if !(await model.send(text: "", uploads: others, voice: (id: item.id, name: item.name, words: words))) {
             // Kept on the draft to send again by hand.

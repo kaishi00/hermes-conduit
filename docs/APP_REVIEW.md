@@ -22,8 +22,9 @@ shares one or more bots with them (docs/FEATURE_MAP.md, Guest access).
   documents and voice messages (up to 10 a message, 16 MB each) and see what
   the bot sends back. Everything goes to the owner's own Hermes through its
   plugin, end to end encrypted over the rooms mailbox; Conduit keeps no copy
-  on a server. Files a guest picked are deleted from the device after a day,
-  and everything is deleted on Leave or Revoke.
+  on a server. Conduit's copies of files a guest picked expire after a day
+  and are deleted the next time the app starts (the originals in Photos or
+  Files are never touched), and everything is deleted on Leave or Revoke.
 - **Notifications.** Off until the guest turns them on in Settings >
   Notifications; each push is sealed for that device only.
 - **Trying it.** An invite is good for one join within 24 hours, so there's

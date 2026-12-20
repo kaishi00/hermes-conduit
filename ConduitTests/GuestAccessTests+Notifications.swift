@@ -38,7 +38,31 @@ final class GuestFakePush: GuestPushPairing {
     func holdsGuestKey(kid: String) -> Bool { saved.contains { $0.kid == kid } && !removed.contains(kid) }
 }
 
+/// A session the owner revoked while its `guest.push` was out.
+@MainActor
+final class GuestRevokedMidPush: GuestPushRegistering {
+    var access: GuestAccess
+    var isLive = true
+    init(access: GuestAccess) { self.access = access }
+    func registerPush(relayURL: URL, code: String, installationID: String, kid: String, secret: Data) async throws -> String {
+        isLive = false
+        return "gw-1"
+    }
+    func update(_ change: (inout GuestAccess) -> Void) { change(&access) }
+}
+
 extension GuestAccessTests {
+    @MainActor
+    func testARevokeDuringTurnOnKeepsNoKey() async throws {
+        let session = GuestRevokedMidPush(access: try Self.access())
+        let push = GuestFakePush()
+        let error = await GuestNotifications.turnOn(session, push: push)
+        XCTAssertEqual(error, GuestNotifications.couldNotTurnOn)
+        XCTAssertTrue(push.saved.isEmpty)
+        XCTAssertEqual(push.droppedGateways, ["gw-1"])
+        XCTAssertNil(session.access.pushKid)
+    }
+
     static func pushOK(_ opened: RoomEnvelope.Opened) -> [(String, GuestJSON)] {
         opened.kind == "guest.push" ? ok(opened, .obj(["push": .bool(true), "gateway_id": .string("gw-1")])) : []
     }
@@ -94,7 +118,7 @@ extension GuestAccessTests {
         defer { session.stop() }
         let push = GuestFakePush()
         let error = await GuestNotifications.turnOn(session, push: push)
-        XCTAssertEqual(error, "Notifications couldn't be turned on. Try again later.")
+        XCTAssertEqual(error, GuestNotifications.couldNotTurnOn)
         XCTAssertTrue(push.saved.isEmpty)
         XCTAssertNil(session.access.pushKid)
     }
@@ -280,6 +304,8 @@ extension GuestAccessTests {
         staged.state = .staged
         XCTAssertTrue(GuestComposer.canSend(draft: "", items: [staged], sending: false))
         XCTAssertFalse(GuestComposer.canSend(draft: "", items: [], sending: false))
+        // Photos still coming from the picker: the words wait for them.
+        XCTAssertFalse(GuestComposer.canSend(draft: "Hi", items: [], sending: false, importing: true))
     }
 
     @MainActor
@@ -296,7 +322,7 @@ extension GuestAccessTests {
         let sent = await model.send(text: "Look", uploads: [item.id], voice: nil)
         XCTAssertFalse(sent)
         XCTAssertFalse(mailbox.kinds.contains("guest.send"))
-        XCTAssertEqual(model.notice, "You've sent a lot of files today. Try again tomorrow.")
+        XCTAssertEqual(model.notice, AppLocalization.string("You've sent a lot of files today. Try again tomorrow.", table: .rooms))
         XCTAssertEqual(model.uploads.items.map(\.id), [item.id])
     }
 
@@ -311,6 +337,15 @@ extension GuestAccessTests {
         let again = GuestChatModel(session: session, bot: bot, chat: "c_1", uploadsRoot: root)
         XCTAssertEqual(again.uploads.items.map(\.id), [item.id])
         XCTAssertTrue(GuestChatModel(session: session, bot: bot, chat: nil, uploadsRoot: root).uploads.items.isEmpty)
+    }
+
+    /// A picker or the camera that comes back after Leave or revoke keeps nothing.
+    @MainActor
+    func testNothingIsStagedOnceTheSessionStops() throws {
+        let (model, session, _) = try chatFixture(features: ["files"])
+        session.stop()
+        XCTAssertNil(model.stage(try Self.sampleFile(10), name: "late.png"))
+        XCTAssertTrue(model.uploads.items.isEmpty)
     }
 
     /// A voice message kept after a send that didn't go, sent again (after the chat reopens), is still one, with its words.

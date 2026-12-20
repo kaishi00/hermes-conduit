@@ -260,6 +260,19 @@ extension GuestAccessTests {
         XCTAssertEqual(file.kind, .image)
     }
 
+    /// Five pictures and two the owner couldn't offer: every tile shows, four to a grid.
+    @MainActor
+    func testEveryPictureShowsPastTheFourth() throws {
+        let pictures = try (0..<5).map { i in
+            try XCTUnwrap(GuestFile(json: .obj(["file": .string("f." + String(repeating: String(i), count: 32)),
+                                                "name": .string("p\(i).png"), "size": .int(3), "mime": .string("image/png")])))
+        }
+        let groups = GuestFilesView.pictureGroups(pictures, missing: 2)
+        XCTAssertEqual(groups.map(\.count), [4, 3])
+        XCTAssertEqual(groups.flatMap { $0 }.count, 7)
+        XCTAssertEqual(groups[1].last, "missing:1")
+    }
+
     /// A card the plugin's schema keeps draws as Conduit's own card.
     func testGuestCardsDrawSchemaCards() throws {
         let stat = GuestJSON.obj(["label": .string("Steps"), "value": .string("9,000")])
