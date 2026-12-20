@@ -168,7 +168,8 @@ extension GuestAccessTests {
         XCTAssertNil(GuestInvite.parse("https://example.com/join#" + payload))
         // The first invite in the text wins, whichever spelling comes later.
         XCTAssertEqual(GuestInvite.parse(GuestInvite.prefix + payload + " then " + GuestInvite.webPrefix + "AAAA"), old)
-        // A bare mention of the join page before the invite doesn't hide it.
+        // A bare mention of the join page before the invite doesn't hide it, however many.
+        XCTAssertEqual(GuestInvite.parse(String(repeating: GuestInvite.webPrefix + " ", count: 20) + GuestInvite.prefix + payload), old)
         XCTAssertEqual(GuestInvite.parse("Open " + GuestInvite.webPrefix + " or paste " + GuestInvite.prefix + payload), old)
     }
 
@@ -179,6 +180,8 @@ extension GuestAccessTests {
         let payload = try XCTUnwrap(XCTUnwrap(vector["url"]?.string).components(separatedBy: "#").last)
         let app = GuestApp(store: GuestAccessStore(), mailbox: { _ in GuestFakeOwnerMailbox(owner: try! Self.keys("owner"), clock: GuestTestClock()) })
         XCTAssertFalse(app.openLink(try XCTUnwrap(URL(string: "conduit://new"))))
+        // Another link that only carries an invite in it is left for its own handler.
+        XCTAssertFalse(app.openLink(try XCTUnwrap(URL(string: "conduit://settings?x=" + GuestInvite.prefix.replacingOccurrences(of: "#", with: "") + "#" + payload))))
         XCTAssertNil(app.linkedInvite)
         for prefix in GuestInvite.prefixes {
             app.linkedInvite = nil
@@ -188,9 +191,10 @@ extension GuestAccessTests {
             XCTAssertTrue(model.read(linked.text))
             guard case .card(let invite) = model.phase else { return XCTFail("no card for \(prefix)") }
             XCTAssertEqual(invite.invite, "inv_abc123")
-            // The same link tapped again keeps the shown card.
+            // Tapped again (after Scan another, say), it shows its card again.
             XCTAssertTrue(app.openLink(try XCTUnwrap(URL(string: prefix + payload))))
-            XCTAssertEqual(app.linkedInvite, linked)
+            XCTAssertEqual(app.linkedInvite?.text, linked.text)
+            XCTAssertNotEqual(app.linkedInvite, linked)
         }
     }
 

@@ -17,8 +17,7 @@ enum GuestRootRoute: Equatable {
 
 /// An invite link waiting for its Join as guest card (GuestApp.openLink).
 struct GuestLinkedInvite: Identifiable, Equatable {
-    /// The invite itself, so the same link tapped again leaves the shown card in place.
-    var id: String { text }
+    let id = UUID()
     let text: String
 }
 
@@ -61,8 +60,10 @@ final class GuestApp: ObservableObject {
     @discardableResult
     func openLink(_ url: URL) -> Bool {
         let text = url.absoluteString
-        guard GuestInvite.parse(text) != nil else { return false }
-        if linkedInvite?.text != text { linkedInvite = GuestLinkedInvite(text: text) }
+        // An invite link itself, not another link that carries one somewhere in it.
+        guard GuestInvite.prefixes.contains(where: { text.lowercased().hasPrefix($0.lowercased()) }),
+              GuestInvite.parse(text) != nil else { return false }
+        linkedInvite = GuestLinkedInvite(text: text)
         return true
     }
 

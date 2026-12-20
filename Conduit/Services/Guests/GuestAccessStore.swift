@@ -60,7 +60,7 @@ struct GuestInvite: Equatable, Sendable {
         var starts: [Range<String.Index>] = []
         for prefix in prefixes {
             var from = text.startIndex
-            while starts.count < 16, let found = text.range(of: prefix, options: .caseInsensitive, range: from..<text.endIndex) {
+            while let found = text.range(of: prefix, options: .caseInsensitive, range: from..<text.endIndex) {
                 starts.append(found)
                 from = found.upperBound
             }
