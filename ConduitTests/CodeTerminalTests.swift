@@ -284,12 +284,36 @@ final class CodeTerminalTests: XCTestCase {
     }
 
     @MainActor
+    func testStoredRefusalIsShownWhenReturningToAnExitedShell() async throws {
+        let gate = CodeEndGate()
+        let host = ScratchHost()
+        host.endGate = gate
+        let key = CodeEndGate.key(row, host.workspace)
+        let model = await attached(host)
+        host.sockets.last?.deliver(frame("exit", 2))
+        await settle { model.phase == .ended }
+        model.activate(false)
+        XCTAssertTrue(gate.begin(key))
+        gate.finish(key, refused: true)
+        model.activate(true)
+        await settle { model.actionError == .end }
+        XCTAssertEqual(model.phase, .ended)
+        XCTAssertEqual(model.selected, row)
+        XCTAssertFalse(gate.takeRefusal(key))
+        model.activate(false)
+    }
+
+    @MainActor
     func testGateKeyNamesTheDashboardAndATornDownSessionDropsItsWatcher() async throws {
         let gate = CodeEndGate()
         let host = ScratchHost()
         host.endGate = gate
-        let other = try XCTUnwrap(CodeWorkspace(dashboard: UUID(), baseURL: folder.baseURL, profile: "dev", folder: folder.folder))
+        let other = try XCTUnwrap(CodeWorkspace(dashboard: UUID(), baseURL: folder.baseURL,
+                                                profile: folder.profile, folder: folder.folder))
+        let otherProfile = try XCTUnwrap(CodeWorkspace(dashboard: folder.dashboard, baseURL: folder.baseURL,
+                                                       profile: "other", folder: folder.folder))
         XCTAssertNotEqual(CodeEndGate.key(row, folder), CodeEndGate.key(row, other))
+        XCTAssertNotEqual(CodeEndGate.key(row, folder), CodeEndGate.key(row, otherProfile))
         var model: CodeSession? = await attached(host)
         XCTAssertEqual(gate.watcherCount, 1)
         model?.activate(false)

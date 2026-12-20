@@ -70,7 +70,12 @@ final class CodeSession: ObservableObject {
                 endRefusedAway = false
                 actionError = .end
             }
-            if !cursor.exited { resume() }
+            if !cursor.exited {
+                resume()
+            } else if let row = selected {
+                // A stored refusal is shown even when the shell's cursor already exited.
+                adoptEnd(for: row)
+            }
         } else {
             stop()
             if !cursor.exited { phase = .idle }
@@ -112,7 +117,12 @@ final class CodeSession: ObservableObject {
               let row = tabs.first(where: { $0.id == id }) else { return }
         park()
         select(row)
-        if cursor.exited { phase = .ended } else { resume() }
+        if cursor.exited {
+            phase = .ended
+            adoptEnd(for: row)
+        } else {
+            resume()
+        }
     }
 
     private func select(_ row: CodeShell) {
@@ -232,7 +242,12 @@ final class CodeSession: ObservableObject {
         guard visible, host.current, phase == .choosing, shells.contains(shell),
               shell.matches(host.workspace), !shell.exited else { return }
         select(shell)
-        if cursor.exited { phase = .ended } else { resume() }
+        if cursor.exited {
+            phase = .ended
+            adoptEnd(for: shell)
+        } else {
+            resume()
+        }
     }
 
     func newTerminal() {
