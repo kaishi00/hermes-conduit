@@ -60,6 +60,16 @@ extension GuestAccessTests {
         XCTAssertEqual(mailbox.sent.first?.opened.body["turn"]?.string, "new")
     }
 
+    @MainActor
+    func testOversizedSendReceiptKeepsTheOriginalTurn() async throws {
+        let (session, mailbox, store, _) = try sessionFixture()
+        mailbox.sendError = { _ in GuestMailboxError(code: "bad_answer", status: 201) }
+        let sent = try await session.send(chat: "c_1", bot: "furina", text: "Hello")
+        XCTAssertFalse(sent.accepted)
+        XCTAssertEqual(store.all.first?.openTurns.map(\.turn), [sent.turn])
+        XCTAssertEqual(mailbox.kinds.count, 1)
+    }
+
     private static func historyPage(_ ids: [Int], more: Bool, text: String = "row") -> GuestJSON {
         let rows: [GuestJSON] = ids.map { id in
             .obj(["id": .int(id), "role": .string("user"), "text": .string(text)])
@@ -93,22 +103,26 @@ extension GuestAccessTests {
         await earlier.value
         XCTAssertFalse(model.loadingPage)
         XCTAssertEqual(model.messages.map(\.id), [1, 2, 3, 4])
-        XCTAssertFalse(model.more)
+        XCTAssertTrue(model.earlier.isEmpty)
 
         // The skipped tick didn't move the refresh deadline. The newer copy of row 4 wins.
         mailbox.respond = { Self.ok($0, Self.historyPage([4, 5, 5], more: true, text: "fresh")) }
         await model.tick()
         XCTAssertEqual(model.messages.map(\.id), [1, 2, 3, 4, 5])
         XCTAssertEqual(model.messages.first(where: { $0.id == 4 })?.text, "fresh")
-        XCTAssertFalse(model.more)
+        XCTAssertTrue(model.earlier.isEmpty)
         await model.loadEarlier()
         XCTAssertEqual(mailbox.kinds.count, 3)
 
         // With no overlap a splice would silently skip history; restore the owner's cursor.
         mailbox.respond = { Self.ok($0, Self.historyPage([10, 11], more: true)) }
         await model.load()
-        XCTAssertEqual(model.messages.map(\.id), [10, 11])
-        XCTAssertTrue(model.more)
+        XCTAssertEqual(model.messages.map(\.id), [1, 2, 3, 4, 5, 10, 11])
+        XCTAssertEqual(model.earlier, [10])
+        mailbox.respond = { Self.ok($0, Self.historyPage([5, 6, 7, 8, 9], more: true)) }
+        await model.loadEarlier(before: 10)
+        XCTAssertEqual(model.messages.map(\.id), Array(1...11))
+        XCTAssertTrue(model.earlier.isEmpty)
     }
 
     @MainActor

@@ -595,7 +595,10 @@ final class GuestSession: ObservableObject {
             revokedNow()
             throw GuestRequestError(code: "revoked")
         } catch let error as GuestMailboxError {
-            throw GuestRequestError(code: error.isRetryable ? "unreachable" : "unavailable")
+            // A 2xx receipt over the byte limit is not a refusal. Keep the original
+            // turn for reconciliation instead of offering a duplicate send.
+            let uncertain = kind == "guest.send" && (200..<300).contains(error.status ?? 0)
+            throw GuestRequestError(code: error.isRetryable || uncertain ? "unreachable" : "unavailable")
         }
     }
 

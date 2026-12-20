@@ -26,15 +26,15 @@ struct GuestChatView: View {
             ScrollViewReader { proxy in
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 14) {
-                        if model.more {
-                            Button(AppLocalization.string("Show earlier messages", table: .rooms)) {
-                                Task { await model.loadEarlier() }
-                            }
-                            .disabled(model.loadingPage)
-                            .scaledFont(.footnote)
-                            .frame(maxWidth: .infinity)
-                        }
                         ForEach(model.messages) { message in
+                            if model.earlier.contains(message.id) {
+                                Button(AppLocalization.string("Show earlier messages", table: .rooms)) {
+                                    Task { await model.loadEarlier(before: message.id) }
+                                }
+                                .disabled(model.loadingPage)
+                                .scaledFont(.footnote)
+                                .frame(maxWidth: .infinity)
+                            }
                             GuestMessageRow(message: message, author: model.authorName(message), owner: model.ownerName,
                                             downloads: model.downloads, chat: model.chat ?? "new", canSend: canSendCards,
                                             send: sendFollowUp)

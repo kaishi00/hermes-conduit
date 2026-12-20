@@ -63,9 +63,8 @@ final class GuestChatModel: ObservableObject {
     /// Others can post here (the owner or another guest started it).
     let isShared: Bool
     @Published private(set) var messages: [GuestMessage] = []
-    @Published private(set) var more = false
+    @Published private(set) var earlier = Set<Int>()
     @Published private(set) var loadingPage = false
-    private var expandedHistory = false
     @Published private(set) var notice: String?
     /// A send is waiting for the owner's accept: Send waits too.
     @Published private(set) var sending = false
@@ -173,18 +172,7 @@ final class GuestChatModel: ObservableObject {
         do {
             let page = try await session.page(chat: chat)
             guard self.chat == chat, !Task.isCancelled else { return }
-            var seen = Set<Int>()
-            let latest = page.messages.filter { seen.insert($0.id).inserted }
-            // Only splice at a shared boundary. A full replacement or a gap needs a fresh
-            // cursor; otherwise the older window still owns `more` and the latest rows win.
-            if expandedHistory, page.more, let first = latest.first,
-               let boundary = messages.firstIndex(where: { $0.id == first.id }) {
-                messages = messages[..<boundary].filter { !seen.contains($0.id) } + latest
-            } else {
-                messages = latest
-                more = page.more
-                expandedHistory = false
-            }
+            merge(page, before: nil)
             // Finished turns the page now holds needn't be kept for a relaunch; failed or lost ones stay for Retry.
             let shown = Set(turns.map(\.id))
             for sent in session.sentTurns(inChat: chat, bot: bot.id)
@@ -196,19 +184,34 @@ final class GuestChatModel: ObservableObject {
         } catch {}
     }
 
-    func loadEarlier() async {
-        guard !loadingPage, more, let chat, let first = messages.first else { return }
+    func loadEarlier(before cursor: Int? = nil) async {
+        guard !loadingPage, let chat, let before = cursor ?? messages.first?.id, earlier.contains(before) else { return }
         loadingPage = true
         defer { loadingPage = false }
-        guard let page = try? await session.page(chat: chat, before: first.id),
-              self.chat == chat, messages.first?.id == first.id, !Task.isCancelled else { return }
-        var known = Set(messages.map(\.id))
-        let earlier = page.messages.filter { known.insert($0.id).inserted }
-        if !earlier.isEmpty {
-            messages = earlier + messages
-            expandedHistory = true
+        guard let page = try? await session.page(chat: chat, before: before),
+              self.chat == chat, earlier.contains(before), !Task.isCancelled else { return }
+        merge(page, before: before)
+    }
+
+    /// Replace only the answered range. A disjoint refresh leaves a load button at
+    /// the gap, not a jump in history or a discarded older page (desktop#2230).
+    private func merge(_ page: GuestPage, before: Int?) {
+        var seen = Set<Int>()
+        let incoming = page.messages.filter { row in
+            if let before, row.id >= before { return false }
+            return seen.insert(row.id).inserted
         }
-        more = page.more
+        let first = incoming.first?.id
+        guard !page.more || first != nil else { return }
+        let older = page.more ? messages.filter { $0.id < (first ?? Int.min) } : []
+        let newer = before.map { cursor in messages.filter { $0.id >= cursor } } ?? []
+        var gaps = earlier.intersection((older + newer).map(\.id))
+        if let before { gaps.remove(before) }
+        if page.more, let first, earlier.contains(first) || !messages.contains(where: { $0.id == first }) {
+            gaps.insert(first)
+        }
+        messages = older + incoming + newer
+        earlier = gaps
     }
 
     /// The open chat's clock: a Shared chat is read again every 30 s.
