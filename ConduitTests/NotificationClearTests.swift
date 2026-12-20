@@ -677,6 +677,7 @@ final class NotificationClearTests: XCTestCase {
     }
 }
 
+@MainActor
 private final class NotificationClearReportRecorder {
     var reports: [(path: String, body: [String: Any])] = []
     var failNext = false
@@ -744,5 +745,103 @@ extension ChatOnScreenTests {
         XCTAssertEqual(second.body as NSDictionary, roomBody as NSDictionary)
         XCTAssertEqual(appState.notificationClearReportKey, roomKey)
         XCTAssertNotEqual(chatKey, roomKey)
+    }
+
+    func testFarChatAndRoomReportsUseTheirKeptDashboardsProfilePathAndBridge() async throws {
+        let suite = "NotificationClearFarReports.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        addTeardownBlock { defaults.removePersistentDomain(forName: suite) }
+        let active = SavedDashboard(id: UUID(), label: "Here",
+                                    normalizedURL: "https://here-\(UUID().uuidString.lowercased()).invalid")
+        let far = SavedDashboard(id: UUID(), label: "Far",
+                                 normalizedURL: "https://far-\(UUID().uuidString.lowercased()).invalid")
+        var registry = SavedDashboardRegistry(activeDashboardID: active.id, dashboards: [active, far])
+        registry.dashboards = registry.dashboards.map { var dashboard = $0; dashboard.combined = true; return dashboard }
+        let appState = AppState(
+            defaults: defaults, loadSavedConnection: false, dashboardRegistry: registry,
+            clearSessionPresentationCache: {},
+            sessionPresentationCache: SessionPresentationCache(defaults: defaults)
+        )
+        let held = HeldDashboardRequests(baseURL: far.normalizedURL, dashboardID: far.id)
+        addTeardownBlock { @MainActor in held.shutdown() }
+        let bridge = held.bridge
+        let connection = HermesConnection(baseUrl: far.normalizedURL, ticket: "t")
+        let kept = KeptDashboardRuntime(
+            client: HermesClient(connection: connection, profile: "default", keepaliveInterval: nil, monitorsPath: false),
+            bridge: bridge, connection: connection, keptAt: Date()
+        )
+        appState.keptDashboardRuntimes[far.id] = kept
+        addTeardownBlock { @MainActor in appState.keptDashboardRuntimes[far.id] = nil }
+        appState.farChat = FarChatOwner(dashboardID: far.id, profile: "work")
+
+        let recorder = NotificationClearReportRecorder()
+        appState.notificationClearReportSender = { path, body in
+            try await recorder.send(path: path, body: body)
+        }
+        let profilePath = DashboardPath.withProfile(NotificationClear.reportPath, profile: "work")
+
+        appState.reportShownChatRead(sessionID: "s-1", sessionIDs: ["s-1"], dashboardID: far.id)
+        for _ in 0..<200 where recorder.reports.isEmpty { try await Task.sleep(for: .milliseconds(5)) }
+        let chat = try XCTUnwrap(recorder.reports.first)
+        XCTAssertEqual(chat.path, profilePath, "the far chat reports under its own profile")
+        XCTAssertEqual(chat.body as NSDictionary,
+                       NotificationClear.chatReadReportBody(sessionIDs: ["s-1"]) as NSDictionary)
+        XCTAssertEqual(appState.notificationClearReportKey,
+                       NotificationClear.chatReportKey(dashboardID: far.id, profile: "work", sessionIDs: ["s-1"]))
+        XCTAssertTrue(appState.notificationClearBridge(for: far.id) === bridge, "the kept dashboard's bridge")
+        XCTAssertNil(appState.notificationClearBridge(for: active.id), "the active dashboard has no other bridge")
+
+        appState.notificationClearReportKey = nil
+        let room = GroupRoom(roomID: "room-1", name: "Planning", members: [], authorityGatewayID: "gw-far",
+                             authorityEpoch: 1, revision: 1, createdAt: 0, updatedAt: 0, disbandedAt: nil, latestSeq: 0)
+        appState.setActiveRoomSurfaceForTesting(AppState.GroupRoomSurface(dashboardID: far.id, room: room))
+        appState.reportShownRoomRead(roomID: "room-1", dashboardID: far.id)
+        for _ in 0..<200 where recorder.reports.count < 2 { try await Task.sleep(for: .milliseconds(5)) }
+        let roomReport = try XCTUnwrap(recorder.reports.last)
+        XCTAssertEqual(roomReport.path, profilePath, "the far room reports under its dashboard's profile")
+        XCTAssertEqual(roomReport.body as NSDictionary,
+                       NotificationClear.roomReadReportBody(roomID: "room-1") as NSDictionary)
+        XCTAssertEqual(appState.notificationClearReportKey,
+                       NotificationClear.roomReportKey(dashboardID: far.id, profile: "work", roomID: "room-1"))
+        appState.setActiveRoomSurfaceForTesting(nil)
+
+        // Let the kept runtime go: a far report has nowhere to go and isn't sent.
+        appState.keptDashboardRuntimes[far.id] = nil
+        appState.notificationClearReportSender = nil
+        appState.notificationClearReportKey = nil
+        XCTAssertNil(appState.notificationClearBridge(for: far.id))
+        appState.reportShownChatRead(sessionID: "s-2", sessionIDs: ["s-2"], dashboardID: far.id)
+        try await Task.sleep(for: .milliseconds(20))
+        XCTAssertNil(appState.notificationClearReportKey, "a far chat without its kept runtime reports nothing")
+        XCTAssertEqual(recorder.reports.count, 2)
+    }
+
+    func testASlowedWaitingReadPassesTheReadStartCutoffToReconcile() async throws {
+        let appState = makeQuietAppState()
+        appState.notifierPlugin = NotifierPluginStatus(
+            state: .reported(version: "0.316.0", capabilities: [NeedsYouStore.capability])
+        )
+        appState.isConnected = true
+        let held = HeldDashboardRequests(baseURL: "http://127.0.0.1:1")
+        addTeardownBlock { @MainActor in held.shutdown() }
+        appState.dashboardTicketBridge = held.bridge
+        var cutoffs: [Date] = []
+        appState.waitingReconcileDeliveredBeforeProbe = { cutoffs.append($0) }
+
+        let began = Date()
+        let pass = Task { @MainActor in await appState.refreshNeedsYou(force: true) }
+        try await held.waitForRequests(1)
+        XCTAssertEqual(held.sent.first?.path, NeedsYouStore.path)
+        // A waiting alert delivered while the /waiting read is still out.
+        try await Task.sleep(for: .milliseconds(30))
+        let deliveredWhileRead = Date()
+        try await held.answer(["waiting": [], "questions": []])
+        await pass.value
+
+        XCTAssertEqual(cutoffs.count, 1)
+        let cutoff = try XCTUnwrap(cutoffs.first)
+        XCTAssertGreaterThanOrEqual(cutoff, began)
+        XCTAssertLessThan(cutoff, deliveredWhileRead,
+                          "the reconcile cutoff is readStarted, captured before the slowed read answered")
     }
 }

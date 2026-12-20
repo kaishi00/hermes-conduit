@@ -284,6 +284,9 @@ enum NotificationClear {
                 if let requestID = clear.requestID {
                     // Only the question that request names: never a newer
                     // question, approval, or anything else in the chat.
+                    // assignedNotificationEntries folds the original payload's
+                    // id into entry.decisionRequestID; the target fallback
+                    // serves hand-built test entries only.
                     let deliveredRequest = entry.decisionRequestID ?? target.decision?.requestID
                     return deliveredRequest == requestID ? entry.identifier : nil
                 }
@@ -416,6 +419,9 @@ enum NotificationClear {
                 let value = raw.trimmingCharacters(in: .whitespacesAndNewlines)
                 return value.isEmpty ? nil : value
             })
+            // deliveredNotificationEntries folds the original payload's id into
+            // entry.decisionRequestID; the target fallback serves hand-built
+            // test entries only.
             let requestID = entry.decisionRequestID ?? target.decision?.requestID
 
             let stillOpen = open.contains { wait in

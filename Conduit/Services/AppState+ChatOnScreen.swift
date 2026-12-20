@@ -142,8 +142,9 @@ extension AppState {
     /// chat reports on its own dashboard through its kept connection and its
     /// own profile. At most once per chat-open (dashboard, profile and sorted
     /// ids). Errors, including a host without the route (404), are ignored;
-    /// the local clear already happened.
-    private func reportShownChatRead(sessionID: String?, sessionIDs: Set<String>, dashboardID: UUID?) {
+    /// the local clear already happened. Internal so the far destination
+    /// seam is testable.
+    func reportShownChatRead(sessionID: String?, sessionIDs: Set<String>, dashboardID: UUID?) {
         guard let sessionID, !sessionIDs.isEmpty,
               let currentDashboardID = activeDashboardID,
               let dashboardID else { return }
@@ -177,8 +178,8 @@ extension AppState {
     /// profile field (a hosted room may have several of your agents), so a
     /// far room prefers that dashboard's bot profile and otherwise both use
     /// the active profile. Errors, including a host without the route (404),
-    /// are ignored.
-    private func reportShownRoomRead(roomID: String?, dashboardID: UUID?) {
+    /// are ignored. Internal so the far destination seam is testable.
+    func reportShownRoomRead(roomID: String?, dashboardID: UUID?) {
         guard let roomID, !roomID.isEmpty,
               let surface = activeRoomSurface, surface.room.roomID == roomID,
               let currentDashboardID = activeDashboardID,
@@ -235,8 +236,9 @@ extension AppState {
     }
 
     /// The bridge for a report: the dashboard on screen's, or a far
-    /// dashboard's kept one (nil once it was let go).
-    private func notificationClearBridge(for dashboardID: UUID) -> DashboardTicketBridge? {
+    /// dashboard's kept one (nil once it was let go). Internal so tests pin
+    /// the far bridge choice.
+    func notificationClearBridge(for dashboardID: UUID) -> DashboardTicketBridge? {
         if dashboardID == activeDashboardID { return dashboardTicketBridge }
         return keptDashboardRuntimes[dashboardID]?.bridge
     }

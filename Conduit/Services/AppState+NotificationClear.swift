@@ -61,6 +61,7 @@ extension AppState {
         savedDashboardIDs: [UUID]? = nil
     ) async {
         guard !profiles.isEmpty else { return }
+        waitingReconcileDeliveredBeforeProbe?(deliveredBefore)
         let center = UNUserNotificationCenter.current()
         let delivered = await center.deliveredNotifications()
         // Only notifications already delivered when the list read began are

@@ -2553,6 +2553,9 @@ final class AppState: ObservableObject {
     /// Seam for tests: sends a read report (path, body) to the host's clear
     /// route instead of the dashboard bridge.
     var notificationClearReportSender: ((String, [String: Any]) async throws -> Void)?
+    /// Seam for tests: observes the cutoff a foreground waiting reconcile was
+    /// called with, pinning that callers capture it before their reads.
+    var waitingReconcileDeliveredBeforeProbe: ((Date) -> Void)?
     /// When the last hold sent runs out on the host; nil once let go.
     var chatOnScreenHoldEnds: Date?
     /// Seam for tests: takes the on-screen reports (path, body).
