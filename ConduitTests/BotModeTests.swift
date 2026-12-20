@@ -462,7 +462,9 @@ final class BotModeTests: XCTestCase {
             connection: HermesConnection(baseUrl: "https://one.example", ticket: "ticket"),
             profile: "default"
         )
-        let bot = makeBot(name: "atlas")
+        // A stale roster pointer (an empty Bot Chat row the host let go)
+        // must not turn the host's clear not_found into a refusal.
+        let bot = makeBot(name: "atlas", canonicalID: "stored-stale")
 
         let opened = await harness.appState.openBotChat(for: bot)
 

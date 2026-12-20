@@ -113,8 +113,11 @@ extension AppState {
     /// Opens a bot's canonical Bot Chat: consult the name-identity registry,
     /// open the confirmed chat (lineage tip), or — only once absence is
     /// CONFIRMED — create the one hidden "Bot Chat". Fail-closed throughout:
-    /// a failed or unconfirmable lookup NEVER mints a chat, because that is
-    /// the one remaining way to fork a bot's forever chat. Concurrent opens
+    /// any other failed lookup, or an empty answer the roster still
+    /// contradicts, NEVER mints a chat, because that is the one remaining
+    /// way to fork a bot's forever chat; a lookup the host itself answers
+    /// `not_found` ("session not found") is confirmed absence and creates
+    /// it. Concurrent opens
     /// of the same bot share one flight. `presentationMigrationSessionIDs`
     /// are the ids a notification recorded its decision card under; the
     /// open (existing, created or adopted chat) promotes that card into the
@@ -387,7 +390,9 @@ extension AppState {
     ) async -> Bool {
         let epoch = botRosterEpoch
         // THE identity lookup, on the bot's own profile. A failed RPC is not
-        // "no Bot Chat exists" — it is "unknown", and unknown means retry.
+        // "no Bot Chat exists" — it is "unknown", and unknown means retry —
+        // except the host's own `not_found` ("session not found"), which is
+        // confirmed absence and creates the one hidden chat below.
         var rows: [BotChatLookupRow] = []
         var lookupConfirmedMissing = false
         do {
