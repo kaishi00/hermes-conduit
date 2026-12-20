@@ -1325,12 +1325,14 @@ final class AppStateWidgetLaunchTests: XCTestCase {
             XCTAssertTrue(appState.showsPendingNewChat)
             XCTAssertNil(appState.newChatModelDraft)
             XCTAssertEqual(appState.currentModelDraft(id: pick.id), pick)
+            XCTAssertEqual(ComposerInputs(appState, chat: appState).composerModel, "queued-pick")
             appState.isConnecting = false
             appState.isConnected = true
             guard await waitForLaunchCompletion(appState) else { return }
 
             XCTAssertEqual(appState.activeSessionId, "queued-new")
             XCTAssertNil(appState.currentModelDraft(id: pick.id), "The queued in-app launch consumed its own pick")
+            XCTAssertEqual(appState.shownChat.newChatModelChoice, pick)
             XCTAssertEqual(appState.composerFocusRequest?.sessionID, focuses ? "queued-new" : nil)
 
             appState.composerFocusRequest = nil

@@ -981,6 +981,10 @@ extension AppState {
         widgetLease: WidgetLaunchLease? = nil
     ) async -> Bool {
         let cwd = openNewChatAwaitingListing?.cwd
+        let choice = shownChat.newChatModelChoice
+        if let choice {
+            guard choice.owner.dashboard == activeDashboardID, choice.owner.profile == profile else { return false }
+        }
         // New Chat's chat is listed at once; one a sync opened because there
         // was nothing to resume waits for Hermes, and so does its stand-in.
         let listsBeforeHermes = openNewChatAwaitingListing != nil
@@ -995,7 +999,8 @@ extension AppState {
             requiredViewportTransitionGeneration: requiredViewportTransitionGeneration,
             cwd: cwd,
             widgetLease: widgetLease,
-            listsBeforeHermes: listsBeforeHermes
+            listsBeforeHermes: listsBeforeHermes,
+            modelDraft: choice
         )
         guard let created else { return false }
         // A fresh chat lost in its turn still answers for the first one's

@@ -102,7 +102,7 @@ struct ComposerInputs: Equatable {
         botChatComing = appState.botChatComingOverAnother != nil
         runtime = chat.chatRuntimeState
         composerModel = chat === appState
-            ? appState.newChatModelDraft?.model ?? chat.chatRuntimeState.model : chat.chatRuntimeState.model
+            ? appState.composerModelChoice?.model ?? chat.chatRuntimeState.model : chat.chatRuntimeState.model
         isWritingReasoningEffort = appState.isWritingReasoningEffort
         activeAgents = appState.activeAgents
         showModelPicker = appState.showModelPicker

@@ -167,6 +167,7 @@ final class WidgetLaunchCoordinator {
     var hasPendingRequest: Bool { request != nil }
     /// The link still waiting to be carried out, if any.
     var pendingLink: WidgetLaunchLink? { request?.link }
+    var pendingModelDraftID: UUID? { request == nil ? nil : activeLease?.modelDraftID }
 
     /// False when the same link is already being carried out: that launch
     /// goes on, and this one adds nothing to it.

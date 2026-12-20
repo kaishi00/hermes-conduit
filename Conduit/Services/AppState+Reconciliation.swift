@@ -3054,6 +3054,7 @@ extension AppState {
             runtime.cwd = cwd?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
             keepDelegateAgents(of: [])
             shownChat.newChatOpenedSessionID = runtimeSessionID
+            shownChat.newChatModelChoice = modelDraft
             shownChat.newChatOpenedDurableSessionID = created.storedSessionId ?? runtimeSessionID
             messages = []
             dismissOfflineChatPresentation()

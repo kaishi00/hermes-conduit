@@ -2027,6 +2027,13 @@ final class AppState: ObservableObject {
         return composerDraftStore.newChatModels[composerDraftKeyOnScreen]
     }
 
+    var composerModelChoice: NewChatModelDraft? {
+        if showsPendingNewChat, let id = widgetLaunchCoordinator.pendingModelDraftID {
+            return currentModelDraft(id: id)
+        }
+        return newChatModelDraft
+    }
+
     // The pending New Chat already covers its empty composer. Look up the
     // exact edit captured by the launch, not a later pick after sign-in.
     func currentModelDraft(id: UUID) -> NewChatModelDraft? {
@@ -2039,7 +2046,7 @@ final class AppState: ObservableObject {
     // Queued New Chat and saved copies are already on their way to sessions.
     // Don't acknowledge a pick after creation took its snapshot.
     var modelPickLocked: Bool {
-        isStartingNewChat || newSessionCreationsInFlight > 0 || isProfileSwitching
+        isStartingNewChat || showsPendingNewChat || newSessionCreationsInFlight > 0 || isProfileSwitching
             || (activeSessionId == nil && (composerChatOnScreen != .none || farChat != nil || turnState == .synchronizing))
     }
 

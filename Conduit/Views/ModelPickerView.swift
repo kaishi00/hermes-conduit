@@ -507,7 +507,7 @@ struct ModelPickerView: View {
             // can't detect the credentials of, so the chat's model is folded
             // in here too (issue 3595).
             pickerOwner = appState.composerDraftKeyOnScreen
-            let initial = appState.newChatModelDraft
+            let initial = appState.composerModelChoice
             let kept = appState.keptChatModelProviders()
             catalog.showKept(kept, display: modelProvidersIncludingCurrentSelection(
                 kept,
@@ -1397,7 +1397,7 @@ struct ModelPickerView: View {
         let before = searchMatches
         let held = before.indices.contains(highlightedMatch) ? before[highlightedMatch].id : nil
         let runtime = appState.chatRuntimeState
-        let draft = appState.newChatModelDraft
+        let draft = appState.composerModelChoice
         catalog.hermesAnswered(loaded, display: modelProvidersIncludingCurrentSelection(
             loaded, model: draft?.model ?? runtime.model, provider: draft?.provider ?? runtime.provider
         ))
@@ -1516,6 +1516,13 @@ struct ModelPickerView: View {
             appState.updateChatRuntimeState {
                 $0.model = model
                 $0.provider = selection.provider
+            }
+            // A live pick supersedes the creation pick if this empty chat
+            // later needs replacing before its first send.
+            if appState.shownChat.newChatOpenedSessionID == sessionId {
+                appState.shownChat.newChatModelChoice = AppState.NewChatModelDraft(
+                    owner: appState.composerDraftKeyOnScreen, model: selection.model, provider: selection.provider
+                )
             }
             // A new chat's baseline, shown or still being measured, was for
             // the last model's window: read it again for this one's.
