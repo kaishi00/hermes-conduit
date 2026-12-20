@@ -179,10 +179,19 @@ enum SyncedPreferencesEngine {
         for slot in slots {
             let current = canonical(slot.read())
             if let before, before[slot.key] != current {
+                // Changed while the request was out. On a first sync, carry
+                // the host-only names into that newer local value (keeping
+                // its sort and relative order); the ledger keeps the value
+                // from before the edit, so the next sync uploads it.
+                if ledger == nil, slot.merge == .appendHostNames, slot.canApply() {
+                    let merged = Self.appendingHostNames(local: slot.read(), host: host[slot.key])
+                    if canonical(merged) != current { slot.write(merged) }
+                }
                 // Missing from the ledger when it had the default before.
                 entry.lastLocal[slot.key] = before[slot.key]
                 continue
             }
+            var owesUpload = false
             if uploaded.contains(slot.key) {
                 // An order slot's first upload merged the host's extra names:
                 // take that merged order here too, since the key is skipped
@@ -219,6 +228,10 @@ enum SyncedPreferencesEngine {
                         let merged = appendingHostNames(local: slot.read(), host: value)
                         if canonical(merged) != current {
                             slot.write(merged)
+                            // The host's PUT answer didn't carry the merge
+                            // (another device changed it): keep the key out
+                            // of the ledger so the next sync uploads it.
+                            if canonical(merged) != canonical(value) { owesUpload = true }
                         }
                     } else if canonical(value) != current {
                         // Later syncs take the host's value when this device
@@ -228,6 +241,7 @@ enum SyncedPreferencesEngine {
                     }
                 }
             }
+            if owesUpload { continue }
             if let local = canonical(slot.read()) {
                 entry.lastLocal[slot.key] = local
             }

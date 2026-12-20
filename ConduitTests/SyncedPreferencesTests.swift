@@ -243,7 +243,9 @@ final class SyncedPreferencesTests: XCTestCase {
         let entry = SyncedPreferencesEngine.apply(host: host, slots: [slot], uploaded: [], ledger: nil)
 
         XCTAssertEqual(box.values["bots.order"] as? [String], ["b", "a", "c", "d"])
-        XCTAssertEqual(entry.lastLocal["bots.order"], "[\"b\",\"a\",\"c\",\"d\"]")
+        // The host's PUT answer didn't carry the merge, so the key stays owed:
+        // the next sync uploads it rather than treating it as clean.
+        XCTAssertNil(entry.lastLocal["bots.order"])
 
         // After the first sync the host's value wins when this device hasn't
         // changed its copy: a later reorder, sort change or removed name lands.

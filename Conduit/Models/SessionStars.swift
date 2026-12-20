@@ -158,7 +158,12 @@ struct SessionStars: Equatable {
                       now: Double = Date().timeIntervalSince1970 * 1000) {
         let sessionIDs = SessionPinSync.pinIDs(for: session)
         let pinID = SessionPinSync.pinID(for: session)
-        var entries = recordsByProfile[profile] ?? []
+        // Change the bucket reads use: an exact key wins, else the first
+        // case-normalized match, else a new exact bucket.
+        let bucket = recordsByProfile[profile] != nil
+            ? profile
+            : (Self.matchingProfiles(profile, in: recordsByProfile).first ?? profile)
+        var entries = recordsByProfile[bucket] ?? []
         if starred {
             entries.removeAll { sessionIDs.contains($0.id) }
             entries.append(StoredRecord(id: pinID, starred: true, updatedAt: now))
@@ -174,7 +179,7 @@ struct SessionStars: Equatable {
                 entries.append(StoredRecord(id: pinID, starred: false, updatedAt: now))
             }
         }
-        recordsByProfile[profile] = entries.isEmpty ? nil : entries
+        recordsByProfile[bucket] = entries.isEmpty ? nil : entries
     }
 
     mutating func forget(profile: String) {

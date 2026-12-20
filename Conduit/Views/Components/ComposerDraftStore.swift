@@ -38,6 +38,18 @@ struct ComposerDraftKey: Hashable, Codable {
 struct ComposerDraftSubmissionBucket: Equatable {
     let key: ComposerDraftKey
     let generation: UUID?
+    let chatID: String?
+
+    init(key: ComposerDraftKey, generation: UUID?, chatID: String? = nil) {
+        self.key = key
+        self.generation = generation
+        self.chatID = chatID
+    }
+}
+
+extension Notification.Name {
+    /// A host sync changed the stored drafts of a dashboard profile.
+    static let composerDraftStoreRemoteChange = Notification.Name("composerDraftStoreRemoteChange")
 }
 
 /// A clear/send that other devices should see, kept until the host holds
@@ -210,15 +222,22 @@ final class ComposerDraftStore {
     /// changing its time or treating it as a new edit.
     func updateOwner(_ owner: String?, for key: ComposerDraftKey) {
         guard drafts[key] != nil else { return }
-        if let owner, !owner.isEmpty { owners[key] = owner } else { owners[key] = nil }
+        let next = owner?.isEmpty == false ? owner : nil
+        guard owners[key] != next else { return }
+        owners[key] = next
+        scheduleWrite(soon: true)
+        onChange?()
     }
 
-    func submissionBucket(for key: ComposerDraftKey) -> ComposerDraftSubmissionBucket {
-        ComposerDraftSubmissionBucket(key: key, generation: generations[key])
+    func submissionBucket(for key: ComposerDraftKey, chatID: String? = nil) -> ComposerDraftSubmissionBucket {
+        ComposerDraftSubmissionBucket(key: key, generation: generations[key], chatID: chatID ?? sharedChatID(for: key))
     }
 
     func removeDraft(for key: ComposerDraftKey) {
-        let chatID = sharedChatID(for: key)
+        removeDraft(for: key, chatID: sharedChatID(for: key))
+    }
+
+    private func removeDraft(for key: ComposerDraftKey, chatID: String) {
         removeDraftInternally(for: key)
         guard !key.isNewConversation else { return }
         recordTombstone(for: key, chatID: chatID)
@@ -226,16 +245,17 @@ final class ComposerDraftStore {
     }
 
     func removeDraft(for bucket: ComposerDraftSubmissionBucket) {
+        let chatID = bucket.chatID ?? sharedChatID(for: bucket.key)
         if let generation = bucket.generation {
             guard generations[bucket.key] == generation else { return }
-            removeDraft(for: bucket.key)
+            removeDraft(for: bucket.key, chatID: chatID)
             return
         }
         // A fresh send began before the field was ever saved (ordinary typing
         // is saved on leaving or backgrounding): still record the clear so an
         // older host draft goes, unless newer words were saved here since.
         guard !hasDraft(for: bucket.key) else { return }
-        removeDraft(for: bucket.key)
+        removeDraft(for: bucket.key, chatID: chatID)
     }
 
     /// Removes a draft without recording a clear: moving it to another key
@@ -512,6 +532,11 @@ final class ComposerDraftStore {
             touch(existingKey)
             evictIfNeeded(in: existingKey.dashboard)
         }
+        NotificationCenter.default.post(
+            name: .composerDraftStoreRemoteChange,
+            object: nil,
+            userInfo: ["dashboard": dashboardID.uuidString, "profile": profile]
+        )
     }
 
     /// Drops local draft tombstones the host already holds as cleared at

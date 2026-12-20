@@ -765,6 +765,9 @@ struct ComposerBar: View {
             // its draft is loaded now, so send it.
             resendAfterChatTakeover()
         }
+        .onReceive(NotificationCenter.default.publisher(for: .composerDraftStoreRemoteChange)) { notification in
+            remoteDraftStoreChanged(notification)
+        }
         .onChange(of: action) { _, _ in
             // The composer offers Send again (a turn finished, or sync
             // settled after the refusal).
@@ -2300,7 +2303,6 @@ struct ComposerBar: View {
         let outboundText = choice?.slashCommand.map { "/\($0) \(repliedText)" } ?? repliedText
         let submittedAction = choice.map { $0.busyInputMode?.composerAction ?? .send } ?? action
         let submittedDraftKey = loadedDraftKey ?? activeDraftKey
-        let submittedDraftBucket = draftStore.submissionBucket(for: submittedDraftKey)
         let submittedClearCount = draftStore.clearCount(for: submittedDraftKey.dashboard)
         // A far chat's draft is its own dashboard's, not the screen's.
         let submittedDashboardID = submittedDraftKey.dashboard ?? chat.activeDashboardID
@@ -2309,6 +2311,8 @@ struct ComposerBar: View {
         // they go back by its durable id, as a waiting message's do.
         let submittedRestoreKey = submittedDraftKey == activeDraftKey
             ? chat.durableComposerDraftKeyOnScreen : submittedDraftKey
+        // Clear the chat's durable record, not a runtime id it moved past.
+        let submittedDraftBucket = draftStore.submissionBucket(for: submittedDraftKey, chatID: submittedRestoreKey.sessionID)
         let submissionContext = chat.composerSubmissionContext()
         rotateAttachmentGeneration()
         collapseSubmittedDraft(clearingReply: submittedReply != nil, keepingFocus: wasTyping, fromFullEditor: fromFullEditor)
@@ -3285,9 +3289,10 @@ struct ComposerBar: View {
         let owner = loadedDraftOwner ?? chat.composerDraftOwner(for: key)
         if key == loadedDraftKey, draft == loadedDraftContent {
             // The field hasn't changed since it loaded: leave a newer host
-            // copy (or clear) alone. Only a newly learned owner still saves.
+            // copy (or clear) alone. Only a newly learned owner is recorded,
+            // without saving the stale field over that copy.
             if !draft.isEmpty, draftStore.hasDraft(for: key), draftStore.owner(of: key) != owner {
-                draftStore.save(draft, for: key, owner: owner)
+                draftStore.updateOwner(owner, for: key)
             }
             return
         }
@@ -3308,6 +3313,29 @@ struct ComposerBar: View {
                 draftStore.returnDraft(from: other, toOwner: owner)
             }
         }
+    }
+
+    /// A host sync changed stored drafts: take a newer copy (or clear) into
+    /// this mounted field while it still holds what it loaded, so words don't
+    /// sit visible to Send after another device cleared them. Words the
+    /// person edited here stay and upload on their next save.
+    private func remoteDraftStoreChanged(_ notification: Notification) {
+        guard let key = loadedDraftKey,
+              let dashboard = notification.userInfo?["dashboard"] as? String,
+              dashboard == key.dashboard?.uuidString,
+              let profile = notification.userInfo?["profile"] as? String,
+              profile == key.profile,
+              draftStore.clearCount(for: key.dashboard) == loadedDraftClearCount else { return }
+        let field = ComposerDraft(text: text, attachments: attachments, replyReference: replyReference)
+        guard field == loadedDraftContent else { return }
+        let draft = draftStore.draft(for: key)
+        guard draft != loadedDraftContent else { return }
+        if text != draft.text { suppressNextTextChangeSuggestions = true }
+        replaceComposerText(draft.text)
+        attachments = draft.attachments
+        replyReference = draft.replyReference
+        loadedDraftContent = draft
+        loadedDraftOwner = draftStore.owner(of: key) ?? chat.composerDraftOwner(for: key)
     }
 
     private func loadDraft(for key: ComposerDraftKey) {
@@ -3365,16 +3393,21 @@ struct ComposerBar: View {
             // Unknown until its row is listed: each save resolves it then.
             loadedDraftOwner = destinationKey.isNewConversation ? nil : chat.composerDraftOwner(for: destinationKey)
             let field = ComposerDraft(text: text, attachments: attachments, replyReference: replyReference)
-            if field == loadedDraftContent, draftStore.hasDraft(for: loadedDraftKey) {
-                // Same words under the chat's other id: keep the draft's time
-                // instead of stamping an edit that didn't happen.
-                draftStore.migrateDraft(from: loadedDraftKey, to: destinationKey)
-                draftStore.updateOwner(loadedDraftOwner, for: destinationKey)
+            if field == loadedDraftContent {
+                // Untouched field: same words under the chat's other id keep
+                // the draft's time instead of stamping an edit that didn't
+                // happen. If the store no longer has them (the host cleared
+                // the draft), don't recreate them under the new key.
+                if draftStore.hasDraft(for: loadedDraftKey) {
+                    draftStore.migrateDraft(from: loadedDraftKey, to: destinationKey)
+                    draftStore.updateOwner(loadedDraftOwner, for: destinationKey)
+                }
             } else {
                 saveDraft(for: destinationKey)
                 draftStore.discardDraft(for: loadedDraftKey)
             }
             self.loadedDraftKey = destinationKey
+            self.loadedDraftContent = field
             applyPendingPrefill()
             return
         }
