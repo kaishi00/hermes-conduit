@@ -35,7 +35,7 @@ extension AppState {
         isBusy: Bool,
         latestAssistantMessageID: String?
     ) -> MessageReactionTarget? {
-        guard message.role == .assistant else { return nil }
+        guard message.role == .assistant, message.historyCommentary == nil else { return nil }
         if let rowId = message.rowId { return .row(rowId) }
         guard !isBusy, latestAssistantMessageID == message.id else { return nil }
         return .newest(role: "assistant")
@@ -97,7 +97,7 @@ extension AppState {
             }
             guard activeSessionId == sessionId,
                   shownChat.reactionRequestGenerations[messageId] == generation,
-                  let current = messages.firstIndex(where: { $0.id == messageId }) else { return }
+                  let current = messages.firstIndex(where: { $0.id == messageId && $0.historyCommentary == nil }) else { return }
             // "Newest assistant row" is resolved when Hermes handles the
             // call. The result belongs to this reply when the reply has
             // since learned that same row id, or is still the newest reply
@@ -107,7 +107,8 @@ extension AppState {
             if case .newest = target {
                 let message = messages[current]
                 let confirmed = message.rowId.map { $0 == result.rowId }
-                    ?? (!isBusy && messages.last(where: { $0.role == .assistant })?.id == message.id)
+                    ?? (!isBusy && messages.last(where: { $0.role == .assistant })?.id == message.id
+                        && !messages.contains(where: { $0.historyCommentary?.sourceRowId == result.rowId }))
                 if !confirmed {
                     messages[current].reactions = Self.reactions(
                         message.reactions,
@@ -121,7 +122,7 @@ extension AppState {
         } catch {
             guard activeSessionId == sessionId,
                   shownChat.reactionRequestGenerations[messageId] == generation,
-                  let current = messages.firstIndex(where: { $0.id == messageId }) else { return }
+                  let current = messages.firstIndex(where: { $0.id == messageId && $0.historyCommentary == nil }) else { return }
             // Put back only the user's own reaction: an agent reaction that
             // arrived during the call stays.
             messages[current].reactions = Self.reactions(
@@ -153,17 +154,22 @@ extension AppState {
     /// tool's default target, and learns its id so a later tapback
     /// addresses it directly. An unknown role only matches by id.
     func applyAgentReaction(rowId: Int, reactions: [MessageReaction], role: String) {
-        if let index = messages.firstIndex(where: { $0.rowId == rowId }) {
+        if let index = messages.firstIndex(where: { $0.rowId == rowId && $0.historyCommentary == nil }) {
             paintAgentReactions(reactions, at: index)
             return
         }
+        // A tool-only source can have notes but no answer bubble. Its
+        // reaction isn't evidence of an unrelated live message's identity.
+        guard !messages.contains(where: { $0.historyCommentary?.sourceRowId == rowId }) else { return }
         let messageRole: MessageRole
         switch role {
         case "assistant": messageRole = .assistant
         case "user": messageRole = .user
         default: return
         }
-        guard let index = messages.lastIndex(where: { $0.role == messageRole && $0.rowId == nil }) else { return }
+        guard let index = messages.lastIndex(where: {
+            $0.role == messageRole && $0.rowId == nil && $0.historyCommentary == nil
+        }) else { return }
         messages[index].rowId = rowId
         paintAgentReactions(reactions, at: index)
     }

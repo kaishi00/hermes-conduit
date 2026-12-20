@@ -4421,12 +4421,14 @@ extension AppState {
             let role: MessageRole
             let content: String
             let tool: String?
+            let isCommentary: Bool
         }
         func signature(_ message: ChatMessage) -> Signature {
             let tool = message.tool.map { tool in
                 tool.id.flatMap { $0.isEmpty ? nil : $0 } ?? tool.name
             }
-            return Signature(role: message.role, content: message.content, tool: tool)
+            return Signature(role: message.role, content: message.content, tool: tool,
+                             isCommentary: message.historyCommentary != nil)
         }
         // Only a message both lists hold once pairs: a text repeated ("yes",
         // "continue") can't tell which copy is which, above all against a
@@ -4465,7 +4467,17 @@ extension AppState {
             var kept = message.withID(shown.id)
             // What only the shown row knew: its stored row (reactions and
             // rewinds address it) and a step's measured time.
-            kept.rowId = kept.rowId ?? shown.rowId
+            if let note = shown.historyCommentary {
+                // A legacy resume may omit the stored source address. Never
+                // migrate a note between two distinct known sources.
+                if let source = message.historyCommentary?.sourceRowId {
+                    if let old = note.sourceRowId, old != source { continue }
+                } else {
+                    kept.historyCommentary = note
+                }
+            } else {
+                kept.rowId = kept.rowId ?? shown.rowId
+            }
             kept.stepDuration = kept.stepDuration ?? shown.stepDuration
             result[pair.rebuilt] = kept
         }
