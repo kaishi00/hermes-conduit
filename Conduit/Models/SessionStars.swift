@@ -255,8 +255,4 @@ struct SessionStars: Equatable {
         lhs.trimmingCharacters(in: .whitespacesAndNewlines)
             .caseInsensitiveCompare(rhs.trimmingCharacters(in: .whitespacesAndNewlines)) == .orderedSame
     }
-
-    static func == (lhs: SessionStars, rhs: SessionStars) -> Bool {
-        lhs.idsByProfile == rhs.idsByProfile
-    }
 }
