@@ -8590,9 +8590,19 @@ enum MessageNormalizer {
     /// line boundaries used by the rewind snapshot so Edit sees the same hints.
     private static func extractUserContent(_ value: AnyCodable) -> String {
         guard case .array(let parts) = value, parts.count > 1 else { return extractContent(value) }
-        let fragments = parts.map { extractContent($0) }
-        let lines = fragments.joined(separator: "\n")
-        return holdsClipLines(lines) ? lines : fragments.joined()
+        var result = ""
+        var afterClip = false
+        for part in parts {
+            let fragment = extractContent(part)
+            guard !fragment.isEmpty else { continue }
+            let clip = holdsClipLines(fragment)
+            if (clip || afterClip), !result.isEmpty, !result.hasSuffix("\n"), !fragment.hasPrefix("\n") {
+                result += "\n"
+            }
+            result += fragment
+            afterClip = clip
+        }
+        return result
     }
 
     private static func extractContent(_ value: AnyCodable) -> String {

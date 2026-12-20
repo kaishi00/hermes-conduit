@@ -2267,7 +2267,8 @@ final class MessageNormalizerTests: XCTestCase {
                 "id": .number(71),
                 "role": .string("user"),
                 "content": .array([
-                    .object(["type": .string("text"), "text": .string("Listen")]),
+                    .object(["type": .string("text"), "text": .string("Lis")]),
+                    .object(["type": .string("text"), "text": .string("ten")]),
                     .object(["type": .string("text"), "text": .string("[audio omitted: not kept in saved history]")])
                 ])
             ])
