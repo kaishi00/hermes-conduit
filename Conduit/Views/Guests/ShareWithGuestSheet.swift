@@ -120,6 +120,7 @@ final class ShareWithGuestModel: ObservableObject {
                 return
             }
             guard await checks.check(selected), selected == bots.map(\.id) else {
+                error = AppLocalization.string("Couldn’t check", table: .rooms)
                 phase = .asking
                 return
             }
@@ -209,78 +210,95 @@ struct ShareWithGuestSheet: View {
 
     private var bot: String { model.bots.count == 1 ? model.bots[0].name : AppLocalization.string("these bots", table: .rooms) }
 
-    private var ask: some View {
-        Group {
-            ConduitSettingsSection(title: AppLocalization.string("Guest", table: .rooms), symbol: "person.badge.plus", tint: .conduitAccent) {
-                if !model.bots.isEmpty {
-                    Text(verbatim: model.subtitle).scaledFont(.footnote).foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                if model.guestID == nil {
-                    TextField(AppLocalization.string("Guest's name", table: .rooms), text: $model.name)
-                        .textContentType(.name)
-                        .textInputAutocapitalization(.words)
-                        .autocorrectionDisabled()
-                        .padding(10)
-                        .background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-                        .accessibilityIdentifier("share-guest.name")
-                } else {
-                    Text(verbatim: model.name).scaledFont(.body.weight(.semibold))
-                }
-                if model.asksOwnerName {
-                    TextField(AppLocalization.string("Your name", table: .rooms), text: $model.ownerName)
-                        .textContentType(.name)
-                        .textInputAutocapitalization(.words)
-                        .autocorrectionDisabled()
-                        .padding(10)
-                        .background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-                        .accessibilityIdentifier("share-guest.owner-name")
-                    Text(verbatim: AppLocalization.string("Your guest sees the invite is from this name.", table: .rooms))
-                        .scaledFont(.footnote)
-                        .foregroundStyle(.secondary)
-                }
-            }
-            ConduitSettingsSection(title: AppLocalization.string("Bots"), symbol: "face.smiling", tint: .conduitAccent) {
-                GuestBotRows(checks: model.checks, bots: model.bots, remove: model.guestID == nil ? model.remove : nil,
-                             refreshGuest: model.refreshGuest)
-                if !model.addableBots.isEmpty, model.guestID == nil {
-                    Menu {
-                        ForEach(model.addableBots, id: \.id) { more in
-                            Button(more.name) { model.add(more) }
-                        }
-                    } label: {
-                        Label(AppLocalization.string("Add another bot", table: .rooms), systemImage: "plus")
-                    }
-                    .accessibilityIdentifier("share-guest.add")
-                }
-            }
-            ConduitSettingsSection(title: model.howTheyShare, symbol: "person.2", tint: .conduitAccent) {
-                if model.guestID == nil {
-                    ForEach(GuestMode.allCases, id: \.self) { mode in
-                        Button { model.mode = mode } label: {
-                            Label(OwnerGuestsModel.modeName(mode), systemImage: model.mode == mode ? "checkmark.circle.fill" : "circle")
-                                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-                                .contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityAddTraits(model.mode == mode ? .isSelected : [])
-                        .accessibilityIdentifier("share-guest.mode.\(mode.rawValue)")
-                    }
-                } else {
-                    Text(verbatim: OwnerGuestsModel.modeName(model.mode)).scaledFont(.body.weight(.medium))
-                }
-                Text(verbatim: ShareWithGuestModel.modeText(model.mode, guest: model.guestName, bot: bot, multiple: model.bots.count > 1))
-                    .scaledFont(.footnote)
+    private var guestFields: some View {
+        ConduitSettingsSection(title: AppLocalization.string("Guest", table: .rooms), symbol: "person.badge.plus", tint: .conduitAccent) {
+            if !model.bots.isEmpty {
+                Text(verbatim: model.subtitle).scaledFont(.footnote).foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
-                Divider()
-                Label(AppLocalization.string("Permissions", table: .rooms), systemImage: "lock.shield")
-                    .scaledFont(.subheadline.weight(.semibold))
-                    .accessibilityAddTraits(.isHeader)
-                Text(verbatim: ShareWithGuestModel.permissionsNote(guest: model.guestName, bot: bot))
+            }
+            if model.guestID == nil {
+                TextField(AppLocalization.string("Guest's name", table: .rooms), text: $model.name)
+                    .textContentType(.name)
+                    .textInputAutocapitalization(.words)
+                    .autocorrectionDisabled()
+                    .padding(10)
+                    .background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    .accessibilityIdentifier("share-guest.name")
+            } else {
+                Text(verbatim: model.name).scaledFont(.body.weight(.semibold))
+            }
+            if model.asksOwnerName {
+                TextField(AppLocalization.string("Your name", table: .rooms), text: $model.ownerName)
+                    .textContentType(.name)
+                    .textInputAutocapitalization(.words)
+                    .autocorrectionDisabled()
+                    .padding(10)
+                    .background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    .accessibilityIdentifier("share-guest.owner-name")
+                Text(verbatim: AppLocalization.string("Your guest sees the invite is from this name.", table: .rooms))
                     .scaledFont(.footnote)
                     .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
             }
+        }
+    }
+
+    private var removeBot: ((GuestBot) -> Void)? {
+        guard model.guestID == nil else { return nil }
+        return { bot in model.remove(bot) }
+    }
+
+    private var botFields: some View {
+        ConduitSettingsSection(title: AppLocalization.string("Bots"), symbol: "face.smiling", tint: .conduitAccent) {
+            GuestBotRows(checks: model.checks, bots: model.bots, remove: removeBot,
+                         refreshGuest: { await model.refreshGuest() })
+            if !model.addableBots.isEmpty, model.guestID == nil {
+                Menu {
+                    ForEach(model.addableBots, id: \.id) { more in
+                        Button(more.name) { model.add(more) }
+                    }
+                } label: {
+                    Label(AppLocalization.string("Add another bot", table: .rooms), systemImage: "plus")
+                }
+                .accessibilityIdentifier("share-guest.add")
+            }
+        }
+    }
+
+    private var sharingFields: some View {
+        ConduitSettingsSection(title: model.howTheyShare, symbol: "person.2", tint: .conduitAccent) {
+            if model.guestID == nil {
+                ForEach(GuestMode.allCases, id: \.self) { mode in
+                    Button { model.mode = mode } label: {
+                        Label(OwnerGuestsModel.modeName(mode), systemImage: model.mode == mode ? "checkmark.circle.fill" : "circle")
+                            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityAddTraits(model.mode == mode ? .isSelected : [])
+                    .accessibilityIdentifier("share-guest.mode.\(mode.rawValue)")
+                }
+            } else {
+                Text(verbatim: OwnerGuestsModel.modeName(model.mode)).scaledFont(.body.weight(.medium))
+            }
+            Text(verbatim: ShareWithGuestModel.modeText(model.mode, guest: model.guestName, bot: bot, multiple: model.bots.count > 1))
+                .scaledFont(.footnote)
+                .fixedSize(horizontal: false, vertical: true)
+            Divider()
+            Label(AppLocalization.string("Permissions", table: .rooms), systemImage: "lock.shield")
+                .scaledFont(.subheadline.weight(.semibold))
+                .accessibilityAddTraits(.isHeader)
+            Text(verbatim: ShareWithGuestModel.permissionsNote(guest: model.guestName, bot: bot))
+                .scaledFont(.footnote)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    private var ask: some View {
+        Group {
+            guestFields
+            botFields
+            sharingFields
             if let error = model.error {
                 Label(error, systemImage: "exclamationmark.triangle.fill")
                     .scaledFont(.footnote)

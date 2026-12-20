@@ -102,6 +102,31 @@ extension GuestAccessTests {
     }
 
     @MainActor
+    func testSharingOffersSetupAndWaitsForGatewayRestart() async throws {
+        let stub = GuestsRouteStub()
+        stub.answer = { _, method, _ in
+            var state = GuestsRouteStub.sharingState("work")
+            state["ready"] = false
+            state["needs"] = ["restart"]
+            var server = state["api_server"] as! [String: Any]
+            server["running"] = false
+            state["api_server"] = server
+            if method == "POST" { state["restart"] = ["started": true, "busy": false] }
+            return state
+        }
+        let checks = GuestBotReadiness(client: stub.client)
+        await checks.check(["work"])
+        XCTAssertEqual(checks.status["work"], .setup)
+        let result = try await stub.client.setup(for: "work").setUp(profile: "work", ceiling: nil)
+        XCTAssertEqual(result.restart?.started, true)
+        XCTAssertFalse(result.state.ready)
+        XCTAssertFalse(checks.ready(["work"]))
+        stub.answer = { _, _, _ in GuestsRouteStub.sharingState("work") }
+        await checks.check(["work"])
+        XCTAssertTrue(checks.ready(["work"]))
+    }
+
+    @MainActor
     func testSharingRejectsDisconnectedAndSupersededReads() async {
         let online = GuestToggle(true)
         let client = GuestsClient(setupAvailable: { online.value }) { _, _, _, _ in
