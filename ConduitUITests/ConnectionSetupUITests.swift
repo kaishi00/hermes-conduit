@@ -206,9 +206,20 @@ final class ConnectionSetupUITests: XCTestCase {
 
         let setup = app.buttons[Identity.connectionSetup]
         XCTAssertTrue(setup.waitForExistence(timeout: 5), "Connection Setup entry point missing. Tree:\n\(app.debugDescription)")
-        if !setup.isHittable { app.swipeDown() }
+        // Join as guest can put Setup below the fold on first launch.
+        scrollToCard(setup, in: app)
         XCTAssertTrue(pollHittability(of: setup, timeout: 5))
         setup.tap()
+    }
+
+    private func scrollToCard(_ card: XCUIElement, in app: XCUIApplication) {
+        let bounds = app.windows.firstMatch.frame
+        for _ in 0..<6 {
+            if card.isHittable { return }
+            // Scroll toward the card: a card below the fold needs a swipe up,
+            // one above it a swipe down.
+            if card.frame.midY > bounds.midY { app.swipeUp() } else { app.swipeDown() }
+        }
     }
 
     private func stepLabel(_ app: XCUIApplication, _ expected: String) {
@@ -385,14 +396,9 @@ final class ConnectionSetupUITests: XCTestCase {
     /// uses (the login column insets by 24, the wizard by 16).
     private func tapCardWhitespace(_ app: XCUIApplication, on card: XCUIElement, side: CardProbeSide) {
         XCTAssertTrue(card.waitForExistence(timeout: 5), "Card not found. Tree:\n\(app.debugDescription)")
+        scrollToCard(card, in: app)
         let window = app.windows.firstMatch
         let bounds = window.frame
-        for _ in 0..<6 {
-            if card.isHittable { break }
-            // Scroll toward the card: a card below the fold needs a swipe up,
-            // one above it a swipe down.
-            if card.frame.midY > bounds.midY { app.swipeUp() } else { app.swipeDown() }
-        }
         XCTAssertTrue(card.isHittable, "Card was never reachable. Tree:\n\(app.debugDescription)")
         waitUntilSettled(card)
         let frame = card.frame
