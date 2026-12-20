@@ -6186,6 +6186,66 @@ extension CrossProfilePresentationCacheTests {
         XCTAssertEqual(appState.activeDashboardID, mac.id)
     }
 
+    /// A far dashboard's never-spoken bot whose exact-title lookup answers
+    /// not_found creates its one Bot Chat on that dashboard's kept runtime,
+    /// with no switch, exactly as this dashboard's would.
+    func testFarBotChatNotFoundLookupCreatesItsChatInPlace() async throws {
+        final class Calls {
+            var looked: [(ObjectIdentifier, String)] = []
+            var created = 0
+            var titled = 0
+            var opened: [(String, String?)] = []
+        }
+        let calls = Calls()
+        var operations = switchLifecycleOperations(workCatalog: []) { _ in [] }
+        operations.persistedTranscript = { _, _, _ in .unavailable }
+        operations.findBotChat = { client, name in
+            calls.looked.append((ObjectIdentifier(client), name))
+            throw RpcError(code: 4001, message: "not_found", reason: "not_found")
+        }
+        operations.createBotChat = { _, _ in
+            calls.created += 1
+            return ("runtime-riri", "stored-riri")
+        }
+        operations.titleBotChat = { _, _, _, _ in calls.titled += 1 }
+        operations.openSessionWithProfile = { _, id, _, profile in
+            calls.opened.append((id, profile))
+            return SessionResumeResult(
+                sessionId: "runtime-riri",
+                storedSessionId: "stored-riri",
+                messages: [],
+                snapshot: SessionRuntimeSnapshot(object: ["running": .bool(false)])
+            )
+        }
+        let (appState, mac, vps, outgoing, _) = try await combinedDashboards(operations: operations)
+        await appState.switchDashboard(to: vps.id)
+        _ = try XCTUnwrap(appState.keptDashboardRuntimes[mac.id])
+        appState.combinedDashboardChats[mac.id] = nil
+        appState.runtimeOnScreen.sessions = []
+
+        let riri = BotProfile(name: "riri", botTitle: nil, displayName: "Riri", profileDescription: "",
+                              model: nil, provider: nil, hasAvatar: false, isPinned: false,
+                              isHiddenByMeta: false, appearanceColor: nil, canonicalSession: nil,
+                              lastActive: nil)
+        appState.combinedDashboardBots[mac.id] = CombinedDashboardBots(
+            client: ObjectIdentifier(outgoing), bots: [riri], avatars: [:], at: Date()
+        )
+
+        appState.openCombinedBot(riri, in: mac.id)
+        await waitUntil { appState.activeSessionId == "runtime-riri" }
+
+        XCTAssertEqual(calls.looked.map(\.1), ["riri"], "the lookup runs on its own dashboard's runtime")
+        XCTAssertEqual(calls.looked.first?.0, ObjectIdentifier(outgoing))
+        XCTAssertEqual(calls.created, 1, "not_found creates the one Bot Chat")
+        XCTAssertEqual(calls.titled, 1)
+        XCTAssertEqual(calls.opened.map(\.0), ["stored-riri"])
+        XCTAssertEqual(calls.opened.map(\.1), ["riri"])
+        XCTAssertEqual(appState.activeDashboardID, vps.id, "no switch")
+        XCTAssertEqual(appState.farChatDashboardID, mac.id)
+        XCTAssertEqual(appState.farBotChatProfile(in: mac.id), "riri")
+        XCTAssertNil(appState.errorMessage)
+    }
+
     /// Far room pushes, far Pulse `response.ready` pushes (opening that
     /// dashboard's Pulse feed per the per-instance ruling), and unlisted far
     /// chat pushes open in place on their kept runtime; peer-hosted room

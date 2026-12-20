@@ -339,8 +339,16 @@ enum BotChatResolver {
     /// that read is the one remaining way to fork a forever chat.
     static func resolve(
         rows: [BotChatLookupRow],
-        rosterCanonicalID: String?
+        rosterCanonicalID: String?,
+        lookupConfirmedMissing: Bool = false
     ) -> Result<BotChatResolution, BotChatRefusal> {
+        // The host answered the exact-title lookup itself with not_found:
+        // there is no Bot Chat this client may open, even when the roster
+        // still carries an older canonical pointer (a never-spoken or
+        // unadoptable chat whose row the host has already let go). That is
+        // confirmed absence — the clear signal to create the one hidden
+        // chat — not an unknown lookup failure, which never reaches here.
+        if lookupConfirmedMissing { return .success(.create) }
         let canonicalRows = rows.filter { $0.isCanonicalTitle() }
         if !canonicalRows.isEmpty {
             // Legacy forks can leave more than one canonical-titled row;

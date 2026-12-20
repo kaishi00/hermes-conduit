@@ -161,6 +161,19 @@ final class BotModeTests: XCTestCase {
         XCTAssertEqual(resolution, .failure(.unconfirmedAbsence))
     }
 
+    func testResolverCreatesWhenTheHostItselfSaidNotFound() throws {
+        // A title lookup answered not_found is the host saying no chat is
+        // there to open, even beside an older roster pointer: create the
+        // one hidden chat instead of refusing the open.
+        let resolution = BotChatResolver.resolve(
+            rows: [],
+            rosterCanonicalID: "stored-stale",
+            lookupConfirmedMissing: true
+        )
+
+        XCTAssertEqual(try resolution.get(), .create)
+    }
+
     // MARK: - adopt-before-mint classification
 
     func testTitleCollisionClassifierMatchesGatewayRejection() {
@@ -417,6 +430,50 @@ final class BotModeTests: XCTestCase {
         XCTAssertNil(harness.appState.activeSessionId)
         XCTAssertNotNil(harness.appState.errorMessage)
         XCTAssertEqual(harness.appState.botModePhase, .idle, "an ordinary lookup failure is not a gateway gap")
+    }
+
+    func testNotFoundLookupCreatesCanonicalChat() async throws {
+        var created = 0
+        var titled = 0
+        var resumedIDs: [String] = []
+        var resumeProfiles: [String?] = []
+        let harness = makeBotHarness(lifecycleOperations: ChatResumeLifecycleOperations(
+            openSessionWithProfile: { _, id, _, profile in
+                resumedIDs.append(id)
+                resumeProfiles.append(profile)
+                return SessionResumeResult(
+                    sessionId: "runtime-new",
+                    storedSessionId: "stored-new",
+                    messages: [],
+                    snapshot: SessionRuntimeSnapshot(object: ["running": .bool(false)])
+                )
+            },
+            refreshContext: { _, _ in },
+            findBotChat: { _, _ in
+                throw RpcError(code: 4001, message: "not_found", reason: "not_found")
+            },
+            createBotChat: { _, _ in
+                created += 1
+                return ("runtime-new", "stored-new")
+            },
+            titleBotChat: { _, _, _, _ in titled += 1 }
+        ))
+        harness.appState.client = HermesClient(
+            connection: HermesConnection(baseUrl: "https://one.example", ticket: "ticket"),
+            profile: "default"
+        )
+        let bot = makeBot(name: "atlas")
+
+        let opened = await harness.appState.openBotChat(for: bot)
+
+        XCTAssertTrue(opened, "a never-spoken bot's not_found lookup creates its Bot Chat")
+        XCTAssertEqual(created, 1)
+        XCTAssertEqual(titled, 1)
+        XCTAssertEqual(resumedIDs, ["stored-new"], "the created chat opens by its stored id")
+        XCTAssertEqual(resumeProfiles, ["atlas"], "the resume rides the bot's profile")
+        XCTAssertEqual(harness.appState.activeSessionId, "runtime-new")
+        XCTAssertEqual(harness.appState.activeBotChatProfile, "atlas")
+        XCTAssertNil(harness.appState.errorMessage)
     }
 
     func testMissingMethodLookupMarksGatewayUnsupportedWithoutCreating() async {
