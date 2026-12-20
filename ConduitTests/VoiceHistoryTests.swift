@@ -1922,6 +1922,17 @@ extension HermesVoiceGatewayTimeoutTests {
         // question.
         let reread = Array(messages.dropLast()) + [row("17", .user, "Trains?"), row("18-commentary-0", .assistant, "Checking.")]
         XCTAssertEqual(try XCTUnwrap(VoiceResumeContext.chat(reread, runningNotes: [])).recent.map(\.text), context.recent.map(\.text))
+        // A host with only positional IDs: after reconciliation rekeys the
+        // display row, the explicit source still identifies an unfinished note.
+        let projected = MessageNormalizer.normalizeMessages([
+            .object(["role": .string("assistant"), "content": .string(""),
+                     "display_commentary": .array([.string("Checking.")])])
+        ])
+        let remapped = try XCTUnwrap(projected.first).withID("local-progress")
+        XCTAssertEqual(remapped.historyCommentary?.sourceTranscriptID, "0")
+        XCTAssertNil(remapped.historyCommentary?.sourceRowId)
+        let rekeyed = Array(reread.dropLast()) + [remapped]
+        XCTAssertEqual(try XCTUnwrap(VoiceResumeContext.chat(rekeyed, runningNotes: [])).recent.map(\.text), context.recent.map(\.text))
         let emptyReply = reread + [row("18", .assistant, "")]
         XCTAssertEqual(try XCTUnwrap(VoiceResumeContext.chat(emptyReply, runningNotes: [])).recent.map(\.text), context.recent.map(\.text))
         // A stored reply's progress notes come before it, so a finished

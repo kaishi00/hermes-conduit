@@ -187,6 +187,7 @@ extension AppState {
         let notes = records
             .filter { record in
                 record.profile == activeProfile
+                    && localNoteBelongsToDashboard(record, dashboardID: activeDashboardID)
                     && !shownIDs.contains(record.id)
                     && !rowTexts.contains(record.content)
                     && savedRecordBelongs(sessionId: record.sessionId, toOwnIDs: ownIDs)
@@ -648,8 +649,12 @@ extension AppState {
     /// Device-local, like the review cache: Hermes never stores the notes.
     func persistLocalNote(_ record: LocalChatNoteRecord) {
         var records = cachedLocalNotes()
-        // A notice Hermes updates in place keeps one record.
-        records.removeAll { $0.id == record.id }
+        // A notice Hermes updates in place keeps one record per dashboard;
+        // another dashboard's notice under the same chat id and key stays
+        // (issue 4299).
+        records.removeAll {
+            $0.id == record.id && localNoteBelongsToDashboard($0, dashboardID: record.dashboardID)
+        }
         records.append(record)
         records = Self.trimmedLocalNotes(records)
         if let data = try? JSONEncoder().encode(records) {
@@ -660,9 +665,18 @@ extension AppState {
     /// Removes one of the chat's own notes from the chat on screen and from
     /// the device, so no rebuild puts it back (issue 3696). Only a note
     /// Conduit drew (`slash-`); Hermes' rows, questions and approvals stay.
-    func removeLocalNote(id: String) {
+    /// The saved copy of every chat that held it is rewritten too, not only
+    /// the chat on screen; a clear of one dashboard never touches another
+    /// dashboard's record or the far chat it shows (issue 4299).
+    func removeLocalNote(id: String, dashboardID: UUID? = nil, mutatesShownChat: Bool = true) {
         guard id.hasPrefix("slash-") else { return }
-        if messages.contains(where: { $0.id == id }) {
+        // An interactive Remove is the chat on screen's; a clear passes the
+        // dashboard it came through and whether the shown chat is that one.
+        let scope = dashboardID ?? chatOnScreenDashboardID ?? activeDashboardID
+        let matchedRecords = localNotes(where: {
+            $0.id == id && localNoteBelongsToDashboard($0, dashboardID: scope)
+        })
+        if mutatesShownChat, messages.contains(where: { $0.id == id }) {
             messages.removeAll { $0.id == id }
             cacheMessagePresentation()
             // The saved copies the chat opens on next follow while connected,
@@ -670,14 +684,81 @@ extension AppState {
             recordOfflineChatCopy()
             keepBotChatCopy()
         }
+        for record in matchedRecords {
+            rewriteSavedChatCopy(removing: [id], for: record)
+        }
+        removeStoredLocalNotes(ids: [id], dashboardID: scope)
+    }
+
+    /// Whether a saved local note belongs to `dashboardID`: notices saved
+    /// since issue 4299 carry their dashboard; nil (older notices, command
+    /// notes) matches any scope, and a nil scope (tests, no saved dashboard)
+    /// matches all.
+    func localNoteBelongsToDashboard(_ record: LocalChatNoteRecord, dashboardID: UUID?) -> Bool {
+        guard let dashboardID else { return true }
+        return record.dashboardID == nil || record.dashboardID == dashboardID
+    }
+
+    /// Removes saved note records by id from the device only, leaving the
+    /// chat on screen and its saved copy alone (used after a row moved to
+    /// the chat's durable id, issue 4299).
+    func removeStoredLocalNotes(ids: Set<String>, dashboardID: UUID?) {
+        guard !ids.isEmpty else { return }
         var records = cachedLocalNotes()
         let count = records.count
-        records.removeAll { $0.id == id }
+        records.removeAll { ids.contains($0.id) && localNoteBelongsToDashboard($0, dashboardID: dashboardID) }
         guard records.count != count else { return }
         if records.isEmpty {
             defaults.removeObject(forKey: localChatNoteCacheKey)
         } else if let data = try? JSONEncoder().encode(records) {
             defaults.set(data, forKey: localChatNoteCacheKey)
+        }
+    }
+
+    /// Rewrites the saved copy a removed note lived in — a profile's saved
+    /// transcript and, when it is a Bot Chat's, its bot copy too — so an
+    /// offline open doesn't draw it again (issue 4299).
+    private func rewriteSavedChatCopy(removing ids: Set<String>, for record: LocalChatNoteRecord) {
+        guard let dashboardID = record.dashboardID ?? activeDashboardID else { return }
+        var identities: Set<String> = []
+        if let normalized = ChatScrollIdentityNormalization.sessionID(record.sessionId) {
+            identities.insert(normalized)
+        }
+        if let durable = ChatScrollIdentityNormalization.sessionID(confirmedDurableSessionID(forRuntime: record.sessionId)) {
+            identities.insert(durable)
+        }
+        for row in sessions + cronSessions {
+            let rowIDs = Set([row.id, row.storedSessionId].compactMap {
+                ChatScrollIdentityNormalization.sessionID($0)
+            } + row.alternateIds.compactMap { ChatScrollIdentityNormalization.sessionID($0) })
+            guard !rowIDs.isDisjoint(with: identities) else { continue }
+            identities.formUnion(rowIDs)
+        }
+        guard !identities.isEmpty else { return }
+        removeRowsFromSavedCopies(
+            ids: ids,
+            identities: identities,
+            dashboardID: dashboardID,
+            profile: record.profile
+        )
+    }
+
+    /// Rewrites a profile's saved transcript and the Bot Chat copy, when the
+    /// chat has one, without `ids` (issue 4299).
+    func removeRowsFromSavedCopies(
+        ids: Set<String>,
+        identities: Set<String>,
+        dashboardID: UUID,
+        profile: String
+    ) {
+        guard !ids.isEmpty, !identities.isEmpty else { return }
+        offlineChatCache.removeRows(ids: ids, identities: identities, dashboardID: dashboardID, profile: profile)
+        // The store serializes disk changes with outstanding writes. Only
+        // the runtime’s in-memory view needs updating on the main actor.
+        let prefix = "\(dashboardID.uuidString)|"
+        for (key, kept) in keptBotChatCopies where key.hasPrefix(prefix) {
+            guard let transcript = kept.transcript.removingRows(ids) else { continue }
+            keptBotChatCopies[key] = KeptBotChatCopy(sessionIDs: kept.sessionIDs, transcript: transcript)
         }
     }
 

@@ -404,6 +404,40 @@ final class AppStateWidgetLaunchTests: XCTestCase {
         XCTAssertFalse(appState.opensAtPushedReply("runtime-1", row: nil))
     }
 
+    /// Issue 4299: a compressed Bot Chat's reply push names a runtime/root
+    /// while its canonical lookup opens the tip with no catalog row. The
+    /// confirmed ids noteBotChatOpen registers extend this tap's landing set,
+    /// so the tip still lands at the reply; another push's open stays alone.
+    func testACompressedBotChatReplyPushLandsAtTheConfirmedTip() throws {
+        let suite = "AppStateWidgetLaunchTests.bot-reply-landing.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let current = dashboard("Current", id: "00000000-0000-0000-0000-0000000000b9")
+        let appState = makeAppState(defaults: defaults, active: current, dashboards: [current])
+        let reply = ConduitNotificationTarget(
+            profile: "atlas", sessionId: "old-runtime", durableSessionID: "root", type: "response.ready"
+        )
+        let bot = BotProfile(
+            name: "atlas", botTitle: nil, displayName: "Atlas", profileDescription: "",
+            model: nil, provider: nil, hasAvatar: false, isPinned: false, isHiddenByMeta: false,
+            appearanceColor: nil, canonicalSession: nil, lastActive: nil
+        )
+        appState.noteBotChatOpen(["tip", "root"], bot: bot)
+        XCTAssertFalse(appState.opensAtPushedReply("tip", row: nil), "only while a push's open runs")
+        let attempt = appState.beginNotificationOpenAttempt(for: reply)
+        appState.noteBotChatOpen(["tip", "root"], bot: bot)
+        XCTAssertTrue(appState.opensAtPushedReply("tip", row: nil))
+        XCTAssertTrue(appState.opensAtPushedReply("root", row: nil))
+        appState.endNotificationOpenAttempt(id: attempt.id, transitionGeneration: attempt.transition)
+        XCTAssertFalse(appState.opensAtPushedReply("tip", row: nil))
+
+        let other = ConduitNotificationTarget(profile: "atlas", sessionId: "other-runtime", type: "response.ready")
+        let otherAttempt = appState.beginNotificationOpenAttempt(for: other)
+        appState.noteBotChatOpen(["tip", "root"], bot: bot)
+        XCTAssertFalse(appState.opensAtPushedReply("tip", row: nil), "another chat's push doesn't take these ids")
+        appState.endNotificationOpenAttempt(id: otherAttempt.id, transitionGeneration: otherAttempt.transition)
+    }
+
     /// A tapped notification's chat shows as the tap comes in, over the
     /// chat that was open and with the list out of the way, before the
     /// route can reach Hermes; once the tap is done with and that chat

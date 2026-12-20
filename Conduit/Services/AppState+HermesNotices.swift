@@ -14,9 +14,18 @@ extension AppState {
               sessionId.isEmpty ? chatOnScreenIsInScope : eventBelongsToActiveSession(sessionId) else { return }
         let chat = reviewRecordSessionID(eventSessionId: active)
         let id = Self.noticeRowID(notice, chat: chat)
+        let dashboardID = activeDashboardID
+        // A keyed notice may already be stored under an earlier runtime ID.
+        // Prefer its durable row when both are present, preserving placement.
+        let chats = noticeChatIDs([chat, active])
+        let aliases = notice.key.map { key in
+            Set(chats.map { HermesNotice.rowID(forKey: key, chat: $0) }).subtracting([id])
+        } ?? []
+        let migrates = !aliases.isEmpty && (messages.contains { aliases.contains($0.id) }
+            || !localNotes(where: { aliases.contains($0.id) && localNoteBelongsToDashboard($0, dashboardID: dashboardID) }).isEmpty)
         let timestamp: String
-        if let index = messages.firstIndex(where: { $0.id == id }) {
-            var row = messages[index]
+        if let index = messages.firstIndex(where: { $0.id == id }) ?? messages.firstIndex(where: { aliases.contains($0.id) }) {
+            var row = messages[index].withID(id)
             timestamp = row.timestamp
             row.content = notice.text
             row.rawContent = notice.detail
@@ -25,15 +34,12 @@ extension AppState {
         } else {
             settleReasoningSegmentIntoTranscript()
             timestamp = Self.reviewTimestampFormatter.string(from: Date())
-            messages.append(ChatMessage(
-                id: id,
-                role: .system,
-                content: notice.text,
-                rawContent: notice.detail,
-                timestamp: timestamp,
-                author: nil,
-                displayKind: notice.displayKind
-            ))
+            messages.append(ChatMessage(id: id, role: .system, content: notice.text, rawContent: notice.detail,
+                                        timestamp: timestamp, author: nil, displayKind: notice.displayKind))
+        }
+        if migrates {
+            messages.removeAll { aliases.contains($0.id) }
+            removeStoredLocalNotes(ids: aliases, dashboardID: dashboardID)
         }
         cacheMessagePresentation()
         persistLocalNote(LocalChatNoteRecord(
@@ -43,37 +49,97 @@ extension AppState {
             timestamp: timestamp,
             content: notice.text,
             displayKind: notice.displayKind,
-            detail: notice.detail
+            detail: notice.detail,
+            dashboardID: dashboardID
         ))
+        // Keep the chat's saved offline copy current, as removing a note
+        // does: a drop after this notice doesn't leave the older copy behind
+        // (issue 4299).
+        recordOfflineChatCopy()
+        keepBotChatCopy()
+        // A notice migrated from a runtime id also leaves its old row id in
+        // any saved copy from before this update.
+        if let dashboardID, migrates {
+            removeRowsFromSavedCopies(
+                ids: aliases,
+                identities: chats,
+                dashboardID: dashboardID,
+                profile: activeProfile
+            )
+        }
     }
 
     /// `notification.clear`: the notice under `key` is over (the agent
     /// started, credit access came back), so its row goes, from the chat on
-    /// screen and from the chat it named, or from every chat once the
-    /// account recovered.
+    /// screen and from the chat it named, or from every chat of this
+    /// dashboard once the account recovered. A clear only takes saved
+    /// notices belonging to the dashboard it came through, and never
+    /// touches a far chat that dashboard doesn't show (issue 4299).
     func clearHermesNotice(key: String, sessionId: String, everyChat: Bool = false) {
-        if everyChat {
-            // The key whole: each saved note's id is its own chat's row id for it.
-            var ids = Set(localNotes(where: { $0.id == HermesNotice.rowID(forKey: key, chat: $0.sessionId) }).map(\.id))
-            if let active = activeSessionId, !active.isEmpty, chatOnScreenIsInScope {
-                let onScreen = HermesNotice.rowID(forKey: key, chat: reviewRecordSessionID(eventSessionId: active))
-                if messages.contains(where: { $0.id == onScreen }) { ids.insert(onScreen) }
+        let dashboardID = activeDashboardID
+        let active = activeSessionId.flatMap { $0.isEmpty ? nil : $0 }
+        let activeApplies: Bool = {
+            guard active != nil else { return false }
+            if everyChat { return chatOnScreenIsInScope }
+            return sessionId.isEmpty ? chatOnScreenIsInScope : eventBelongsToActiveSession(sessionId)
+        }()
+        let activeChats: Set<String> = {
+            guard activeApplies, let active else { return [] }
+            return noticeChatIDs([reviewRecordSessionID(eventSessionId: active), active])
+        }()
+        var requestedChats: Set<String> = []
+        if !sessionId.isEmpty { requestedChats.formUnion(noticeChatIDs([sessionId])) }
+        if !everyChat { requestedChats.formUnion(activeChats) }
+        let records = localNotes(where: { record in
+            guard record.id == HermesNotice.rowID(forKey: key, chat: record.sessionId),
+                  localNoteBelongsToDashboard(record, dashboardID: dashboardID) else { return false }
+            guard !everyChat else { return true }
+            return noticeChatMatches(record.sessionId, requested: requestedChats)
+        })
+        var ids = Set(records.map(\.id))
+        for chat in activeChats {
+            let rowID = HermesNotice.rowID(forKey: key, chat: chat)
+            if messages.contains(where: { $0.id == rowID }) { ids.insert(rowID) }
+        }
+        let shownChatBelongs = activeApplies && chatOnScreenIsInScope
+        for id in ids {
+            removeLocalNote(id: id, dashboardID: dashboardID, mutatesShownChat: shownChatBelongs)
+        }
+    }
+
+    /// Every id a notice's chat answers to: its own id, the runtime and
+    /// confirmed durable ids, and its row's ids (issue 4299).
+    private func noticeChatIDs(_ seeds: [String?]) -> Set<String> {
+        var ids: Set<String> = []
+        for seed in seeds {
+            guard let normalized = ChatScrollIdentityNormalization.sessionID(seed) else { continue }
+            ids.insert(normalized)
+            for id in chatOwnSessionIDs(for: normalized) {
+                if let value = ChatScrollIdentityNormalization.sessionID(id) { ids.insert(value) }
             }
-            for id in ids { removeLocalNote(id: id) }
-            return
-        }
-        var chats: Set<String> = []
-        if let active = activeSessionId, !active.isEmpty,
-           sessionId.isEmpty ? chatOnScreenIsInScope : eventBelongsToActiveSession(sessionId) {
-            chats.insert(reviewRecordSessionID(eventSessionId: active))
-        }
-        if let named = ChatScrollIdentityNormalization.sessionID(sessionId) {
-            chats.insert(named)
-            if let durable = ChatScrollIdentityNormalization.sessionID(confirmedDurableSessionID(forRuntime: sessionId)) {
-                chats.insert(durable)
+            if let durable = ChatScrollIdentityNormalization.sessionID(
+                confirmedDurableSessionID(forRuntime: normalized)
+            ) {
+                ids.insert(durable)
+                for id in chatOwnSessionIDs(for: durable) {
+                    if let value = ChatScrollIdentityNormalization.sessionID(id) { ids.insert(value) }
+                }
             }
         }
-        for chat in chats { removeLocalNote(id: HermesNotice.rowID(forKey: key, chat: chat)) }
+        return ids
+    }
+
+    /// Whether a notice's saved chat id is one of the clear's chats, through
+    /// the chat's runtime-to-durable mapping too (issue 4299).
+    private func noticeChatMatches(_ chat: String, requested: Set<String>) -> Bool {
+        guard let normalized = ChatScrollIdentityNormalization.sessionID(chat) else { return false }
+        if requested.contains(normalized) { return true }
+        if let durable = ChatScrollIdentityNormalization.sessionID(
+            confirmedDurableSessionID(forRuntime: normalized)
+        ), requested.contains(durable) {
+            return true
+        }
+        return false
     }
 
     /// One row per key in each chat; a notice with no key is a row of its own.

@@ -568,6 +568,154 @@ final class AuthorityQueueAppStateTests: XCTestCase {
         XCTAssertEqual(appState.messages.last?.content, "First\n\nSecond")
     }
 
+    /// #4829: a withdrawal whose reply never came may have gone on Hermes,
+    /// so the row's words go back to the open chat's draft and nothing else
+    /// goes out (not even a steer or interrupt send).
+    func testAWithdrawalWithNoAnswerReturnsTheWordsToTheOpenChatsDraftAndSendsNothing() async throws {
+        let row = QueuedPrompt(admissionID: "adm-1", inputID: "in-1",
+                               text: "@file:/tmp/a.png\n\nLook at this", status: .queued, sequence: 1)
+        for mode in [BusyInputMode.steer, .interrupt] {
+            let appState = makeQueueAppState().appState
+            appState.activeSessionId = "sess-q"
+            appState.sessions = [Self.session("sess-q")]
+            let socket = ClarifyFakeSocket()
+            let transport = ClarifyFakeTransport()
+            let client = try await installAuthorityClient(appState, socket: socket, transport: transport)
+            appState.authorityQueue.apply([row], for: "sess-q")
+            let sent = ClarifyGate()
+            socket.onSend = { sent.signal() }
+            let task = Task { @MainActor in await appState.sendQueuedPrompt(row, as: mode) }
+            try await sent.wait("the withdrawal to be sent")
+            let request = try requestFrame(socket, at: 0)
+            XCTAssertEqual(request["method"] as? String, "prompt.cancel")
+            client.disconnect()
+            await task.value
+            XCTAssertEqual(socket.sentTexts.count, 1, "nothing is sent after the withdrawal (\(mode))")
+            XCTAssertTrue(appState.messages.isEmpty, "no optimistic send was started")
+            XCTAssertEqual(appState.composerRestoreRequests.map(\.draft.text), ["Look at this"])
+            XCTAssertTrue(appState.composerRestoreRequests.allSatisfy { $0.key.sessionID == "sess-q" })
+        }
+    }
+
+    /// #4829: the same withdrawal with no answer in a kept chat puts its
+    /// words back in that chat's composer and sends nothing else.
+    func testAKeptChatsWithdrawalWithNoAnswerReturnsTheWordsToItsDraftAndSendsNothing() async throws {
+        let appState = makeQueueAppState().appState
+        let socket = ClarifyFakeSocket()
+        let transport = ClarifyFakeTransport()
+        let client = try await installAuthorityClient(appState, socket: socket, transport: transport)
+        let kept = try makeKeptChat(appState, client: client)
+        let row = QueuedPrompt(admissionID: "adm-1", inputID: "in-1",
+                               text: "@file:/tmp/a.png\n\nLook at this", status: .queued, sequence: 1)
+        kept.state.authorityQueue.apply([row], for: "a")
+        kept.state.queuedSendRows["adm-1"] = ChatMessage(id: "q1", role: .user, content: "Look at this", timestamp: "2")
+        kept.state.queuedSendOrder = ["adm-1"]
+        let sent = ClarifyGate()
+        socket.onSend = { sent.signal() }
+        let task = Task { @MainActor in await appState.sendKeptChatQueuedPrompt(kept, row, as: .interrupt) }
+        try await sent.wait("the kept chat's withdrawal to be sent")
+        let request = try requestFrame(socket, at: 0)
+        XCTAssertEqual(request["method"] as? String, "prompt.cancel")
+        let params = try XCTUnwrap(request["params"] as? [String: Any])
+        XCTAssertEqual(params["session_id"] as? String, "a")
+        XCTAssertEqual(params["admission_id"] as? String, "adm-1")
+        client.disconnect()
+        await task.value
+        XCTAssertEqual(socket.sentTexts.count, 1, "nothing is sent after the withdrawal")
+        XCTAssertEqual(kept.state.composerPrefillText, "Look at this")
+        XCTAssertNil(kept.state.queuedSendRows["adm-1"])
+        XCTAssertEqual(kept.state.messages.map(\.id), ["u1"], "no send was started")
+    }
+
+    /// #4829: a withdrawal Hermes took, then a refused steer or interrupt
+    /// send, puts the words back in the open chat's draft.
+    func testARefusedSteerOrInterruptSendAfterWithdrawalReturnsTheWordsToTheDraft() async throws {
+        let row = QueuedPrompt(admissionID: "adm-1", inputID: "in-1",
+                               text: "@file:/tmp/a.png\n\nLook at this", status: .queued, sequence: 1)
+        for mode in [BusyInputMode.steer, .interrupt] {
+            let recorder = QueueActionRecorder()
+            var operations = ChatResumeLifecycleOperations()
+            let refuse: @MainActor (HermesClient, String, String) async throws -> Void = { _, _, text in
+                recorder.words.append(text)
+                // The refused send's post-error resync needs a whole catalog
+                // fixture; dropping the client ends that send at once.
+                recorder.appState?.client = nil
+                throw RpcError(code: 4001, message: "The send was refused.")
+            }
+            operations.steer = refuse
+            operations.redirect = { client, sessionID, text in
+                try await refuse(client, sessionID, text)
+                return .redirected
+            }
+            let appState = makeQueueAppState(operations: operations).appState
+            recorder.appState = appState
+            appState.activeSessionId = "sess-q"
+            appState.sessions = [Self.session("sess-q")]
+            appState.turnState = .running
+            let socket = ClarifyFakeSocket()
+            let transport = ClarifyFakeTransport()
+            let client = try await installAuthorityClient(appState, socket: socket, transport: transport)
+            appState.authorityQueue.apply([row], for: "sess-q")
+            let sent = ClarifyGate()
+            socket.onSend = { sent.signal() }
+            let task = Task { @MainActor in await appState.sendQueuedPrompt(row, as: mode) }
+            try await sent.wait("the withdrawal to be sent")
+            let request = try requestFrame(socket, at: 0)
+            XCTAssertEqual(request["method"] as? String, "prompt.cancel")
+            socket.onSend = nil
+            try deliverResult(on: socket, to: request, result: [
+                "admission_id": "adm-1", "status": "terminal", "outcome": "cancelled", "sequence": 1
+            ])
+            await task.value
+            XCTAssertEqual(recorder.words, ["Look at this"], "the refused \(mode) send tried the words only")
+            XCTAssertEqual(appState.composerRestoreRequests.map(\.draft.text), ["Look at this"])
+            XCTAssertTrue(appState.authorityQueue.isEmpty, "the row left the queue with its withdrawal")
+            XCTAssertEqual(socket.sentTexts.count, 1, "the cancellation was the only RPC that went")
+            client.disconnect()
+        }
+    }
+
+    /// #4829: a successful steer or interrupt fallback sends the row's words
+    /// without the row's file lines and leaves no draft behind.
+    func testASuccessfulFallbackSendsTheWordsWithoutTheRowsFileLines() async throws {
+        let row = QueuedPrompt(admissionID: "adm-1", inputID: "in-1",
+                               text: "@file:/tmp/a.png\n\nLook at this", status: .queued, sequence: 1)
+        for mode in [BusyInputMode.steer, .interrupt] {
+            let recorder = QueueActionRecorder()
+            var operations = ChatResumeLifecycleOperations()
+            operations.steer = { _, _, text in recorder.words.append(text) }
+            operations.redirect = { _, _, text in
+                recorder.words.append(text)
+                return .redirected
+            }
+            let appState = makeQueueAppState(operations: operations).appState
+            recorder.appState = appState
+            appState.activeSessionId = "sess-q"
+            appState.sessions = [Self.session("sess-q")]
+            appState.turnState = .running
+            let socket = ClarifyFakeSocket()
+            let transport = ClarifyFakeTransport()
+            let client = try await installAuthorityClient(appState, socket: socket, transport: transport)
+            appState.authorityQueue.apply([row], for: "sess-q")
+            let sent = ClarifyGate()
+            socket.onSend = { sent.signal() }
+            let task = Task { @MainActor in await appState.sendQueuedPrompt(row, as: mode) }
+            try await sent.wait("the withdrawal to be sent")
+            let request = try requestFrame(socket, at: 0)
+            XCTAssertEqual(request["method"] as? String, "prompt.cancel")
+            socket.onSend = nil
+            try deliverResult(on: socket, to: request, result: [
+                "admission_id": "adm-1", "status": "terminal", "outcome": "cancelled", "sequence": 1
+            ])
+            await task.value
+            XCTAssertEqual(recorder.words, ["Look at this"], "the \(mode) fallback sent the words without the files")
+            XCTAssertFalse(recorder.words.joined().contains("@file:"))
+            XCTAssertTrue(appState.composerRestoreRequests.isEmpty, "the send went, so no draft came back")
+            XCTAssertEqual(socket.sentTexts.count, 1, "the cancellation was the only RPC that went")
+            client.disconnect()
+        }
+    }
+
     private static func batchSnapshot(_ rows: [(String, String, Int?)], automated: Set<String> = []) -> SessionRuntimeSnapshot {
         SessionRuntimeSnapshot(object: [
             "running": .bool(true),
@@ -597,6 +745,76 @@ final class AuthorityQueueAppStateTests: XCTestCase {
         ])
     }
 
+    private func makeQueueAppState(
+        operations: ChatResumeLifecycleOperations = .live
+    ) -> (appState: AppState, dashboard: UUID) {
+        let suite = "AuthorityQueueAppStateTests.\(UUID().uuidString)"
+        guard let defaults = UserDefaults(suiteName: suite) else { fatalError("Failed to create test UserDefaults suite") }
+        addTeardownBlock { defaults.removePersistentDomain(forName: suite) }
+        let store = ChatResumeStore(defaults: defaults)
+        let dashboard = SavedDashboard(id: UUID(), label: "One", normalizedURL: "https://one.example")
+        let registry = SavedDashboardRegistry(activeDashboardID: dashboard.id, dashboards: [dashboard])
+        let appState = AppState(
+            defaults: defaults,
+            chatResumeCoordinator: ChatResumeCoordinator(store: store),
+            recoverySequence: ChatResumeRecoverySequence(),
+            loadSavedConnection: false,
+            dashboardRegistry: registry,
+            clearSessionPresentationCache: {},
+            chatResumeLifecycleOperations: operations,
+            sessionPresentationCache: SessionPresentationCache(defaults: defaults),
+            conversationIdentityIndex: nil
+        )
+        return (appState, dashboard.id)
+    }
+
+    private func installAuthorityClient(
+        _ appState: AppState,
+        socket: ClarifyFakeSocket,
+        transport: ClarifyFakeTransport
+    ) async throws -> HermesClient {
+        let connection = HermesConnection(baseUrl: "https://one.example", ticket: "ticket")
+        let client = HermesClient(connection: connection, profile: "default", transportFactory: { transport })
+        transport.nextSocket = { socket }
+        appState.connection = connection
+        appState.client = client
+        let connectTask = Task { try await client.connect() }
+        transport.open(socket)
+        _ = try await connectTask.value
+        client.setSessionAuthorityForTesting(true)
+        appState.isConnected = true
+        return client
+    }
+
+    private func makeKeptChat(_ appState: AppState, client: HermesClient) throws -> BackgroundChat {
+        appState.client = client
+        appState.isConnected = true
+        appState.sessions = [Self.session("a"), Self.session("b")]
+        appState.setActiveSessionState(id: "a")
+        appState.messages = [ChatMessage(id: "u1", role: .user, content: "Hi", timestamp: "1")]
+        appState.turnState = .running
+        appState.besideChatIDs = ["a"]
+        appState.setActiveSessionState(id: "b")
+        return try XCTUnwrap(appState.besideChat)
+    }
+
+    private static func session(_ id: String) -> SessionSummary {
+        SessionSummary(id: id, alternateIds: [], title: id, model: "Hermes", updatedLabel: "",
+                       profile: "default", source: .chat, isActive: true, isArchived: false)
+    }
+
+    private func requestFrame(_ socket: ClarifyFakeSocket, at index: Int) throws -> [String: Any] {
+        let text = try XCTUnwrap(socket.sentTexts.indices.contains(index) ? socket.sentTexts[index] : nil)
+        return try XCTUnwrap(JSONSerialization.jsonObject(with: Data(text.utf8)) as? [String: Any])
+    }
+
+    private func deliverResult(on socket: ClarifyFakeSocket, to request: [String: Any], result: [String: Any]) throws {
+        let id = try XCTUnwrap(request["id"] as? Int)
+        let response: [String: Any] = ["jsonrpc": "2.0", "id": id, "result": result]
+        let data = try JSONSerialization.data(withJSONObject: response)
+        socket.deliver(String(decoding: data, as: UTF8.self))
+    }
+
     private func makeAppState() -> AppState {
         let suite = "AuthorityQueueAppStateTests.\(UUID().uuidString)"
         guard let defaults = UserDefaults(suiteName: suite) else { fatalError("Failed to create test UserDefaults suite") }
@@ -614,4 +832,10 @@ final class AuthorityQueueAppStateTests: XCTestCase {
             conversationIdentityIndex: nil
         )
     }
+}
+
+@MainActor
+private final class QueueActionRecorder {
+    weak var appState: AppState?
+    var words: [String] = []
 }

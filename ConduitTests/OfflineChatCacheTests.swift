@@ -8156,6 +8156,66 @@ final class OfflineChatCacheTests: XCTestCase {
         )
     }
 
+    /// Issue 4299: a notice arriving or changing rewrites the chat's saved
+    /// offline copy, not only the saved note list, so an offline reopen
+    /// shows the notice and its latest text.
+    func testANoticeArrivesAndChangesInTheOfflineCopy() throws {
+        let store = makeStore()
+        let (state, _, dashboard) = makeAppState(store: store)
+        state.sessions = [session("chat-a")]
+        state.isConnected = true
+        state.setActiveSessionState(id: "chat-a")
+        state.messages = [ChatMessage(id: "row-1", role: .user, content: "Hi", timestamp: "1")]
+
+        state.handleStreamEvent(.notice(sessionId: "chat-a", notice: HermesNotice(
+            key: "credits.usage", id: nil, text: "• used $10", level: .info, detail: nil)))
+        store.waitForPendingWrites()
+        var saved = try XCTUnwrap(store.loadTranscript("chat-a", dashboardID: dashboard, profile: state.activeProfile))
+        XCTAssertEqual(saved.messages.map(\.content), ["Hi", "• used $10"])
+        XCTAssertEqual(saved.messages.last?.id, "slash-notice-chat-a-credits.usage")
+        XCTAssertEqual(saved.messages.last?.role, .system)
+
+        state.handleStreamEvent(.notice(sessionId: "chat-a", notice: HermesNotice(
+            key: "credits.usage", id: nil, text: "⚠ used $18", level: .warn, detail: "Resets Thursday")))
+        store.waitForPendingWrites()
+        saved = try XCTUnwrap(store.loadTranscript("chat-a", dashboardID: dashboard, profile: state.activeProfile))
+        XCTAssertEqual(saved.messages.map(\.content), ["Hi", "⚠ used $18"])
+        XCTAssertEqual(saved.messages.last?.rawContent, "Resets Thursday")
+        XCTAssertEqual(HermesNotice.level(displayKind: saved.messages.last?.displayKind), .warn)
+    }
+
+    /// Issue 4299: clearing a notice from another chat rewrites that chat's
+    /// saved offline copy too, so an offline reopen doesn't draw it again.
+    func testClearingANoticeFromAnotherChatRewritesItsOfflineCopy() throws {
+        let store = makeStore(writesAsynchronously: true)
+        let (state, _, dashboard) = makeAppState(store: store)
+        state.sessions = [session("chat-a"), session("chat-b")]
+        state.isConnected = true
+        state.setActiveSessionState(id: "chat-a")
+        state.messages = [ChatMessage(id: "row-1", role: .user, content: "Hi", timestamp: "1")]
+        state.handleStreamEvent(.notice(sessionId: "chat-a", notice: HermesNotice(
+            key: "credits.depleted", id: nil, text: "✕ Credit access paused", level: .error, detail: nil)))
+        store.waitForPendingWrites()
+        XCTAssertNotNil(store.loadTranscript("chat-a", dashboardID: dashboard, profile: state.activeProfile)?
+            .messages.first { $0.id == "slash-notice-chat-a-credits.depleted" })
+
+        // A bot copy may still be queued when the account recovers. Remove
+        // the same row there without depending on a live bot registry.
+        let transcript = try XCTUnwrap(store.loadTranscript("chat-a", dashboardID: dashboard, profile: state.activeProfile))
+        store.recordBotChatCopy(SavedBotChatCopy(bot: "atlas", sessionIDs: ["chat-a"], transcript: transcript), dashboardID: dashboard)
+        state.setActiveSessionState(id: "chat-b")
+        state.messages = [ChatMessage(id: "row-2", role: .user, content: "Other", timestamp: "2")]
+        state.handleStreamEvent(.noticeClear(sessionId: "chat-a", key: "credits.depleted", everyChat: false))
+        store.waitForPendingWrites()
+
+        let saved = try XCTUnwrap(store.loadTranscript("chat-a", dashboardID: dashboard, profile: state.activeProfile))
+        XCTAssertEqual(saved.messages.map(\.id), ["row-1"])
+        XCTAssertTrue(state.cachedLocalNoteRowsForTesting("chat-a").isEmpty)
+        let bot = try XCTUnwrap(store.loadBotChatCopy(dashboardID: dashboard, bot: "atlas"))
+        XCTAssertEqual(bot.transcript.messages.map(\.id), ["row-1"])
+        XCTAssertEqual(state.messages.map(\.id), ["row-2"], "the chat on screen is untouched")
+    }
+
     private func seedCopy(_ store: OfflineChatCacheStore, dashboard: UUID) {
         store.record(
             dashboardID: dashboard,

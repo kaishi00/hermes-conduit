@@ -637,6 +637,11 @@ extension AppStateVoiceCapabilityTests {
         var queued = ChatMessage(id: "u4", role: .user, content: "Then book it", timestamp: "2026-11-25T09:00:01Z")
         queued.isQueuedPrompt = true
         XCTAssertEqual(LineBoards.placement(in: [ask, row, queued, reply]).placed, ["a1": [id]])
+        // Even if a progress note quotes the directive, only the answer can take it.
+        var note = reply.withID("progress")
+        note.historyCommentary = .init(sourceRowId: 42)
+        XCTAssertEqual(LineBoards.placement(in: [ask, row, note, queued, reply]), placement)
+        XCTAssertEqual(LineBoards.placement(in: [ask, row, queued, note, reply]), placement)
         // The turn still ends with its reply: the queued prompt's own turn,
         // which follows with no user row, can't take the earlier board.
         XCTAssertEqual(LineBoards.placement(in: [

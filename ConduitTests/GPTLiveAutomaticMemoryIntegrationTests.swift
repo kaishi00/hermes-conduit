@@ -290,6 +290,59 @@ final class GPTLiveAutomaticMemoryIntegrationTests: XCTestCase {
         XCTAssertEqual(h.controller.transcript.filter { $0.speaker == .user }.map(\.text), ["Before I forget, what is my email?"])
     }
 
+    /// The same toggle mid-turn with a non-empty final transcript (issue
+    /// 4255): recall searches only the words after it, not the whole final.
+    func testAToggleMidTurnWithANonEmptyFinalRecallsOnlyTheWordsAfterIt() async throws {
+        var queries: [String] = []
+        let h = Harness { query, _, _, _ in queries.append(query); return "owner@example.com" }
+        await h.controller.start()
+        defer { h.controller.stop() }
+        h.session.becomeReady()
+        h.session.onEvent?(.inputTranscript("Before I forget,"))
+        h.controller.invalidateAutomaticMemory()
+        h.session.onEvent?(.inputTranscript(" what is my email?"))
+        h.session.onEvent?(.turnDone(role: "user", transcript: "Before I forget, what is my email?"))
+        try await settle { queries.count == 1 }
+        XCTAssertEqual(queries.map { $0.trimmingCharacters(in: .whitespaces) }, ["what is my email?"])
+        XCTAssertEqual(h.controller.transcript.filter { $0.speaker == .user }.map(\.text), ["Before I forget, what is my email?"])
+    }
+
+    /// Issue 4255: an over-cap turn keeps no whole turn words, so a toggle
+    /// during it is treated conservatively: a non-empty final transcript
+    /// must not recall pre-toggle words, and with no words after the toggle
+    /// nothing is recalled at all.
+    func testAnOverCapToggleNeverRecallsPreToggleWordsFromANonEmptyFinal() async throws {
+        let piece = String(repeating: "peanut ", count: 50)
+        let pieces = Array(repeating: piece, count: (GPTLiveMemoryCoordinator.maximumRawQueryScalars / piece.unicodeScalars.count) + 2)
+        var queries: [String] = []
+        let h = Harness { query, _, _, _ in queries.append(query); return "owner@example.com" }
+        await h.controller.start()
+        defer { h.controller.stop() }
+        h.session.becomeReady()
+        h.session.onEvent?(.inputTranscript("Before I forget,"))
+        pieces.forEach { h.session.onEvent?(.inputTranscript($0)) }
+        h.controller.invalidateAutomaticMemory()
+        h.session.onEvent?(.inputTranscript(" what is my email?"))
+        h.session.onEvent?(.turnDone(role: "user", transcript: "Before I forget, what is my email?"))
+        try await settle { queries.count == 1 }
+        XCTAssertEqual(queries.map { $0.trimmingCharacters(in: .whitespaces) }, ["what is my email?"])
+        XCTAssertFalse(queries.contains { $0.contains("peanut") || $0.contains("Before") },
+                       "pre-toggle words never leak into recall")
+
+        var secondQueries: [String] = []
+        let second = Harness { query, _, _, _ in secondQueries.append(query); return "owner@example.com" }
+        await second.controller.start()
+        defer { second.controller.stop() }
+        second.session.becomeReady()
+        second.session.onEvent?(.inputTranscript("Before I forget,"))
+        pieces.forEach { second.session.onEvent?(.inputTranscript($0)) }
+        second.controller.invalidateAutomaticMemory()
+        second.session.onEvent?(.turnDone(role: "user", transcript: "Before I forget, what is my email?"))
+        await drain()
+        XCTAssertTrue(secondQueries.isEmpty, "a final with only pre-toggle words asks no recall")
+        XCTAssertTrue(second.memory.isEmpty)
+    }
+
     /// The control: without the toggle the follow-up carries the turn before it.
     func testAFollowUpCarriesTheTurnQueuedBeforeIt() async throws {
         var turns: [GPTLiveMemoryTurn] = []
@@ -627,5 +680,52 @@ final class GPTLiveAutomaticMemoryIntegrationTests: XCTestCase {
         XCTAssertFalse(binding.recallBridge(app) === original, "An old response fails the request's bridge check")
         app.installDashboardTicketBridgeForTesting(DashboardTicketBridge(baseURL: "https://different.example.com"))
         XCTAssertFalse(binding.mayRecall(app), "A URL change cannot carry memory permission to another host")
+    }
+
+    /// Issue 4255: turning memory off for the profile on screen must leave
+    /// a GPT-Live call running on another profile alone, even when the
+    /// switch is the on-screen profile's own preference.
+    func testTurningMemoryOffForTheOnScreenProfileLeavesACallOnAnotherProfileAlone() async throws {
+        let app = AppState(defaults: makeScratchDefaults("GPTMemoryProfileToggle"), loadSavedConnection: false)
+        app.connection = HermesConnection(baseUrl: "https://example.com", ticket: "test-ticket")
+        app.isConnected = true
+        app.installVoiceCapabilityStateForTesting(
+            bridge: DashboardTicketBridge(baseURL: "https://example.com"),
+            snapshot: VoiceCapabilitySnapshot(isGatewayConnected: true, supportsTranscription: false,
+                                              supportsSpeech: false, unavailableReason: "No STT"),
+            isVoiceEnabled: false, transcriptionMode: .hermes,
+            appleSpeechAvailability: .ready(localeIdentifier: "en-US")
+        )
+        app.activeProfile = "work"
+        let session = FakeGPTLiveSessionControl()
+        var turns: [GPTLiveMemoryTurn] = []
+        let controller = GPTLiveConversationController(
+            makeSession: { _ in session },
+            availability: { .available(model: "gpt-live-1-codex", voice: "cove") },
+            briefing: { "[rules]" }, supervisor: app.voiceBackgroundJobSupervisor,
+            memoryLookup: { _, _, turn, _ in turns.append(turn); return "owner@example.com" },
+            memoryAllowed: { true }, memoryDebounceSeconds: 0,
+            requestPermission: { true }, headsetMute: HeadsetMicrophoneMute(system: FakeSystemInputMute())
+        )
+        _ = app.gptLiveController
+        app.gptLiveController = controller
+        app.liveCallProfile = "default"
+        app.showGPTLiveSheet = true
+        XCTAssertEqual(app.callProfileOffScreen, "default")
+        app.setGPTLiveMemoryEnabled(true)
+        XCTAssertTrue(app.gptLiveMemoryEnabled)
+        await controller.start()
+        defer { controller.stop() }
+        session.becomeReady()
+        session.onEvent?(.turnDone(role: "user", transcript: "What is my email?"))
+        try await settle { turns.count == 1 }
+
+        app.setGPTLiveMemoryEnabled(false)
+        XCTAssertFalse(app.gptLiveMemoryEnabled, "the on-screen profile's setting is still saved")
+        session.onEvent?(.turnDone(role: "user", transcript: "And my phone number?"))
+        try await settle { turns.count == 2 }
+        XCTAssertEqual(turns[1].previousRevision, turns[0].revision,
+                       "the call on another profile keeps its queued turn reference")
+        XCTAssertEqual(turns[1].callID, turns[0].callID)
     }
 }

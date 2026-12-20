@@ -608,6 +608,19 @@ extension AppState {
         if let active = activeSessionId, outgoingBotChatCopyOwner?.sessionID != active {
             outgoingBotChatCopyOwner = (active, botChatCopyOwner(openAs: active))
         }
+        let normalized = sessionIDs.compactMap(ChatScrollIdentityNormalization.sessionID)
+        // A compressed Bot Chat's reply push may name an older runtime/root
+        // while the confirmed lookup opens the tip, with no catalog row to
+        // supply the lineage root. Carry the confirmed ids into this tap's
+        // landing set so the tip still opens at the reply (issue 4299).
+        if isOpeningNotificationSession, !notificationReplyLandingIDs.isEmpty,
+           !Set(normalized).isDisjoint(with: notificationReplyLandingIDs) {
+            notificationReplyLandingIDs.formUnion(normalized)
+        }
+        if !farNotificationReplyLandingIDs.isEmpty,
+           !Set(normalized).isDisjoint(with: farNotificationReplyLandingIDs) {
+            farNotificationReplyLandingIDs.formUnion(normalized)
+        }
         for sessionID in sessionIDs {
             noteBotChatSession(sessionID, profile: bot.name, label: bot.displayLabel)
         }

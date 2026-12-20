@@ -999,7 +999,10 @@ struct VoiceResumeContext: Equatable {
             let written = Set(messages.filter { !silent($0) }.map(\.id))
             func runningNote(_ message: ChatMessage) -> Bool {
                 if runningNotes.contains(message.id) { return true }
-                guard message.role == .assistant, let mark = message.id.range(of: "-commentary-", options: .backwards) else { return false }
+                guard message.role == .assistant else { return false }
+                if let source = message.historyCommentary?.sourceTranscriptID { return !written.contains(source) }
+                // Older cached transcripts only carry the generated display ID.
+                guard let mark = message.id.range(of: "-commentary-", options: .backwards) else { return false }
                 return !written.contains(String(message.id[..<mark.lowerBound]))
             }
             // Back to the last completed reply: everything after it is the

@@ -322,6 +322,9 @@ struct LocalChatNoteRecord: Codable, Identifiable, Equatable {
     var displayKind: String? = nil
     /// A Hermes notice's longer explanation.
     var detail: String? = nil
+    /// The dashboard whose chat saved a notice: its clear only takes its
+    /// own records (issue 4299). Nil on older records and command notes.
+    var dashboardID: UUID? = nil
 }
 
 struct ClarifyChoice: Codable, Equatable, Identifiable {
@@ -888,6 +891,8 @@ struct ChatMessage: Identifiable, Equatable {
     /// can project a note; its source, when known, is NOT its own address.
     struct HistoryCommentary: Codable, Equatable {
         let sourceRowId: Int?
+        /// The source as displayed, including opaque or positional IDs. Never a reaction address.
+        var sourceTranscriptID: String? = nil
     }
     var historyCommentary: HistoryCommentary? = nil
     /// Saved commentary reads like assistant text but isn't a reply row.

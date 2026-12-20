@@ -2882,6 +2882,53 @@ extension VoiceConversationControllerTests {
         supervisor.reset()
     }
 
+    func testStoredProgressIsReadOnRequestButNeverAnnouncedAsAResult() async throws {
+        let suite = "StoredProgress.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let app = AppState(defaults: defaults, loadSavedConnection: false)
+        app.activeSessionId = "rt-chat"
+        app.messages = MessageNormalizer.normalizeMessages([
+            .object(["role": .string("assistant"), "content": .string("Earlier answer")]),
+            .object(["role": .string("user"), "content": .string("check the build")]),
+            .object(["role": .string("assistant"), "content": .string(""),
+                     "display_commentary": .array([.string("Checking logs")])])
+        ])
+        let thread = try XCTUnwrap(app.liveVoiceThreadForOpenChat())
+        let read = await app.latestLiveVoiceThreadReply(thread)
+        XCTAssertEqual(read, .commentary("Checking logs", partial: false))
+        let fake = FakeVoiceJobBackend()
+        var backend = fake.backend
+        var reads = 0
+        backend.latestThreadReply = { target in
+            reads += 1
+            return await app.latestLiveVoiceThreadReply(target)
+        }
+        let supervisor = VoiceBackgroundJobSupervisor(backend: backend, pollInterval: .seconds(3_600),
+                                                       threadWaitInterval: .milliseconds(5))
+        supervisor.liveThread = thread
+        let explicit = await supervisor.lastThreadReply()
+        XCTAssertEqual(explicit, "Checking logs")
+        let beforePoll = reads
+        _ = supervisor.startThreadTurn(request: "check the build")
+        guard await waitFor({ supervisor.jobs.first?.status == .running }) else { return }
+        await supervisor.pollOnce()
+        await supervisor.pollOnce()
+        XCTAssertGreaterThan(reads, beforePoll)
+        XCTAssertEqual(supervisor.jobs.first?.status, .finished)
+        XCTAssertNil(supervisor.jobs.first?.result)
+
+        let call = HermesCallRequest(id: "ring", kind: .done, title: "Build", sessionIDs: ["rt-chat"])
+        let target = ConduitNotificationTarget(profile: nil, sessionId: "rt-chat", type: HermesCallRequest.type, call: call)
+        let watch = await app.watchHermesCallOpening(for: target)
+        XCTAssertNil(try XCTUnwrap(watch).result)
+        XCTAssertNil(app.phoneHermesCallOpening(for: call, thread: thread).result)
+        app.messages.append(ChatMessage(id: "final", role: .assistant, content: "Passed", timestamp: "2"))
+        let done = await app.watchHermesCallOpening(for: target)
+        XCTAssertEqual(done?.result, "Passed")
+        XCTAssertEqual(app.phoneHermesCallOpening(for: call, thread: thread).result, "Passed")
+    }
+
     func testTheLastReplyIsReadWithoutANewTurn() async {
         let (supervisor, fake) = makeThreadSupervisor()
         fake.threadReply = "Here is the full report."

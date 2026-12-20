@@ -429,6 +429,9 @@ final class GPTLiveConversationController: ObservableObject {
     // reference: turning memory off or on mid-turn empties that one, and
     // the turn is still read whole (issue 4255). Nil past the cap, as above.
     private var turnWords: String? = ""
+    // A toggle between pieces of this turn means recall searches only what
+    // was said after it, even when a non-empty final repeats the whole turn.
+    private var recallAfterToggle = false
     private lazy var memoryCoordinator = GPTLiveMemoryCoordinator(
         lookup: { [weak self] query, maxUTF8Bytes, turn, maySend in
             guard let lookup = self?.memoryLookup else {
@@ -1306,6 +1309,7 @@ final class GPTLiveConversationController: ObservableObject {
                 memoryUtteranceID = nil
                 memoryTranscript = ""
                 turnWords = ""
+                recallAfterToggle = false
                 memoryCoordinator.begin()
             }
             if endRequestedAt == nil { deliverPendingJobUpdates() }
@@ -1713,7 +1717,10 @@ final class GPTLiveConversationController: ObservableObject {
             case "user":
                 // An identical final without new speech can be a replay;
                 // don't let it pick the next card's identically named choice.
-                if !sawUserTranscript, cardSpeechConsumed, lastConsumedCardSpeech == text { return }
+                if !sawUserTranscript, cardSpeechConsumed, lastConsumedCardSpeech == text {
+                    recallAfterToggle = false
+                    return
+                }
                 captureCardSpeechTarget()
                 let target = cardSpeechTarget
                 cardSpeechTarget = nil
@@ -1729,11 +1736,12 @@ final class GPTLiveConversationController: ObservableObject {
                 clearOpeningHold()
                 let utteranceID = memoryUtteranceID ?? UUID()
                 let isEmptyFinal = text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-                let recallText = isEmptyFinal ? memoryTranscript : text
+                let recallText = (isEmptyFinal || recallAfterToggle) ? memoryTranscript : text
                 let wholeTurn = isEmptyFinal ? turnWords : text
                 memoryUtteranceID = nil
                 memoryTranscript = ""
                 turnWords = ""
+                recallAfterToggle = false
                 // Frameless can finish with an empty transcript. Classify
                 // the whole collected turn; recall searches the part of it
                 // memory was on for.
@@ -2657,6 +2665,7 @@ final class GPTLiveConversationController: ObservableObject {
         memoryUtteranceID = nil
         memoryTranscript = ""
         turnWords = ""
+        recallAfterToggle = false
     }
 
     /// Memory was turned off in Settings during the call (issue 4179): what
@@ -2667,6 +2676,10 @@ final class GPTLiveConversationController: ObservableObject {
     /// (`turnWords`); only the recall reference is emptied.
     func invalidateAutomaticMemory() {
         guard memoryLookup != nil else { return }
+        // An over-cap turn keeps no full words (turnWords nil), but its final
+        // transcript can repeat pre-toggle words: treat the toggle as
+        // mid-turn and recall only the kept words after it, never the final.
+        recallAfterToggle = turnWords.map { !$0.isEmpty } ?? true
         memoryUtteranceID = nil
         memoryTranscript = ""
         memoryCoordinator.invalidate()

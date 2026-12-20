@@ -1336,6 +1336,135 @@ final class AppStateChatResumeTests: XCTestCase {
         XCTAssertEqual(appState.messages.map(\.content), ["Hi"])
     }
 
+    /// Issue 4299: a notice first kept under a chat's runtime id moves to
+    /// the durable id Hermes later confirms, so an update replaces that row
+    /// instead of adding a second one, and the saved record moves with it.
+    func testANoticeFollowsTheChatsDurableIDInsteadOfDuplicating() {
+        let harness = makeHarness()
+        let appState = harness.appState
+        appState.sessions = []
+        appState.activeSessionId = "runtime-a"
+        let earlier = ChatMessage(id: "row-1", role: .user, content: "Hi", timestamp: "1700000000")
+        appState.messages = [earlier]
+        appState.handleStreamEvent(.notice(sessionId: "runtime-a", notice: HermesNotice(
+            key: "credits.usage", id: nil, text: "• used $10", level: .info, detail: nil)))
+        XCTAssertEqual(appState.messages.last?.id, "slash-notice-runtime-a-credits.usage")
+
+        // Hermes later confirms the durable id without replacing the transcript.
+        appState.conversationIdentityIndex.recordAuthoritative(
+            runtimeID: "runtime-a", durableID: "stored-a", profile: appState.activeProfile, source: .activeList
+        )
+        appState.handleStreamEvent(.notice(sessionId: "runtime-a", notice: HermesNotice(
+            key: "credits.usage", id: nil, text: "⚠ used $18", level: .warn, detail: "Resets Thursday")))
+        XCTAssertEqual(appState.messages.map(\.content), ["Hi", "⚠ used $18"])
+        XCTAssertEqual(appState.messages.last?.id, "slash-notice-stored-a-credits.usage")
+        XCTAssertEqual(appState.messages.last?.rawContent, "Resets Thursday")
+        XCTAssertEqual(
+            appState.localNotes(where: { $0.id.hasSuffix("-credits.usage") }).map(\.sessionId),
+            ["stored-a"]
+        )
+
+        appState.handleStreamEvent(.noticeClear(sessionId: "runtime-a", key: "credits.usage", everyChat: false))
+        XCTAssertEqual(appState.messages.map(\.content), ["Hi"])
+        XCTAssertTrue(appState.localNotes(where: { $0.id.hasSuffix("-credits.usage") }).isEmpty)
+    }
+
+    /// Issue 4299: saved notices belong to the dashboard that saved them, so
+    /// the home dashboard's account clear doesn't remove a far chat's notice
+    /// of the same key.
+    func testAnAccountClearOnlyRemovesNoticesSavedByItsDashboard() {
+        let harness = makeHarness()
+        let appState = harness.appState
+        let home = SavedDashboard(id: UUID(), label: "Home", normalizedURL: "https://home.example")
+        let far = SavedDashboard(id: UUID(), label: "Far", normalizedURL: "https://far.example")
+        appState.savedDashboardRegistry = SavedDashboardRegistry(activeDashboardID: far.id, dashboards: [home, far])
+        appState.activeSessionId = "far-chat"
+        appState.messages = [ChatMessage(id: "row-far", role: .user, content: "Far", timestamp: "1")]
+        appState.handleStreamEvent(.notice(sessionId: "far-chat", notice: HermesNotice(
+            key: "credits.depleted", id: nil, text: "✕ Far paused", level: .error, detail: nil)))
+
+        appState.savedDashboardRegistry.activeDashboardID = home.id
+        appState.activeSessionId = "home-chat"
+        appState.messages = [ChatMessage(id: "row-home", role: .user, content: "Home", timestamp: "2")]
+        appState.appendSlashOutput("Loading skill: hermes-agent")
+        appState.handleStreamEvent(.notice(sessionId: "home-chat", notice: HermesNotice(
+            key: "credits.depleted", id: nil, text: "✕ Home paused", level: .error, detail: nil)))
+        appState.handleStreamEvent(.noticeClear(sessionId: "", key: "credits.depleted", everyChat: true))
+
+        XCTAssertEqual(appState.messages.map(\.content), ["Home", "Loading skill: hermes-agent"],
+                       "the home notice goes and its command note stays")
+        let remaining = appState.localNotes(where: { $0.id.hasSuffix("-credits.depleted") })
+        XCTAssertEqual(remaining.map(\.sessionId), ["far-chat"])
+        XCTAssertEqual(remaining.first?.dashboardID, far.id)
+        XCTAssertEqual(appState.localNotes(where: { $0.content == "Loading skill: hermes-agent" }).count, 1,
+                       "an unrelated command note isn't cleared with the notice")
+    }
+
+    /// Issue 4299: two dashboards can save a notice under the same chat id
+    /// and key; each dashboard keeps its own record and merge, and a home
+    /// account clear doesn't touch the far chat shown in its place.
+    func testNoticesWithTheSameSessionAndKeyStaySeparatePerDashboard() {
+        let harness = makeHarness()
+        let appState = harness.appState
+        let home = SavedDashboard(id: UUID(), label: "Home", normalizedURL: "https://home.example")
+        let far = SavedDashboard(id: UUID(), label: "Far", normalizedURL: "https://far.example")
+        let noticeID = "slash-notice-shared-session-credits.depleted"
+        appState.savedDashboardRegistry = SavedDashboardRegistry(activeDashboardID: far.id, dashboards: [home, far])
+        appState.activeSessionId = "shared-session"
+        appState.messages = [ChatMessage(id: "row-far", role: .user, content: "Far", timestamp: "1")]
+        appState.handleStreamEvent(.notice(sessionId: "shared-session", notice: HermesNotice(
+            key: "credits.depleted", id: nil, text: "✕ Far paused", level: .error, detail: nil)))
+
+        appState.savedDashboardRegistry.activeDashboardID = home.id
+        appState.activeSessionId = "shared-session"
+        appState.messages = [ChatMessage(id: "row-home", role: .user, content: "Home", timestamp: "2")]
+        appState.handleStreamEvent(.notice(sessionId: "shared-session", notice: HermesNotice(
+            key: "credits.depleted", id: nil, text: "✕ Home paused", level: .error, detail: nil)))
+        let both = appState.localNotes(where: { $0.id == noticeID })
+        XCTAssertEqual(both.count, 2, "one saved record per dashboard under the same id")
+        XCTAssertEqual(Set(both.compactMap(\.dashboardID)), [home.id, far.id])
+
+        // Reopening under home merges only home's notice.
+        let homeRow = ChatMessage(id: "row-home", role: .user, content: "Home", timestamp: "2")
+        appState.messages = []
+        XCTAssertTrue(appState.applyChatResume(SessionResumeResult(
+            sessionId: "shared-session",
+            messages: [homeRow],
+            snapshot: SessionRuntimeSnapshot(object: ["running": .bool(false)])
+        )))
+        XCTAssertEqual(appState.messages.last?.id, noticeID)
+        XCTAssertEqual(appState.messages.last?.content, "✕ Home paused")
+
+        // A far chat shown in place keeps its row and record through home's clear.
+        appState.messages = [
+            ChatMessage(id: "row-far", role: .user, content: "Far", timestamp: "1"),
+            ChatMessage(id: noticeID, role: .system, content: "✕ Far paused", timestamp: "3",
+                        author: nil, displayKind: HermesNotice(key: "credits.depleted", id: nil,
+                                                               text: "✕ Far paused", level: .error, detail: nil).displayKind)
+        ]
+        appState.farChat = FarChatOwner(dashboardID: far.id, profile: appState.activeProfile)
+        appState.handleStreamEvent(.noticeClear(sessionId: "", key: "credits.depleted", everyChat: true))
+        XCTAssertEqual(appState.messages.map(\.content), ["Far", "✕ Far paused"])
+        let remaining = appState.localNotes(where: { $0.id == noticeID })
+        XCTAssertEqual(remaining.map(\.dashboardID), [far.id])
+        XCTAssertEqual(remaining.first?.content, "✕ Far paused")
+    }
+
+    /// Issue 4299: notices saved before `dashboardID` existed still decode
+    /// (nil ownership), so those stale records stay readable and clearable.
+    func testALegacySavedNoticeRecordWithoutADashboardStillDecodes() throws {
+        let json = """
+        [{"id":"slash-notice-chat-a-credits.usage","profile":"default","sessionId":"chat-a",
+          "timestamp":"2026-12-10T12:00:00.000Z","content":"• used $10",
+          "displayKind":"conduit.notice.info","detail":"Resets Thursday"}]
+        """
+        let records = try JSONDecoder().decode([LocalChatNoteRecord].self, from: Data(json.utf8))
+        XCTAssertEqual(records.count, 1)
+        XCTAssertNil(records.first?.dashboardID)
+        XCTAssertEqual(records.first?.detail, "Resets Thursday")
+        XCTAssertEqual(HermesNotice.level(displayKind: records.first?.displayKind), .info)
+    }
+
     /// A note removed from its long-press menu leaves the chat on screen and
     /// the device, so a refresh or a later open doesn't put it back; the
     /// chat's other notes and Hermes' rows stay (issue 3696). Delete Saved

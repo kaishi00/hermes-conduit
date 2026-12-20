@@ -7350,7 +7350,7 @@ enum MessageNormalizer {
                         id: "\(id)-commentary-\(commentaryIndex)", role: .assistant,
                         content: text, timestamp: extractTimestamp(obj), author: extractAuthor(obj)
                     )
-                    note.historyCommentary = .init(sourceRowId: rowId)
+                    note.historyCommentary = .init(sourceRowId: rowId, sourceTranscriptID: id)
                     messages.append(note)
                 }
             }

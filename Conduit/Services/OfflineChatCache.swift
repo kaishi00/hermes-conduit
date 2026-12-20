@@ -160,6 +160,12 @@ struct OfflineCachedTranscript: Codable, Equatable {
     let title: String
     let savedAt: Date
     let messages: [OfflineCachedMessage]
+
+    func removingRows(_ ids: Set<String>) -> Self? {
+        let remaining = messages.filter { !ids.contains($0.id) }
+        guard remaining.count != messages.count else { return nil }
+        return Self(sessionID: sessionID, title: title, savedAt: savedAt, messages: remaining)
+    }
 }
 
 /// A Bot Chat's copy as it was left (`AppState.keepBotChatCopy`), in a file
@@ -918,6 +924,60 @@ final class OfflineChatCacheStore {
               fileManager.fileExists(atPath: url.path) else { return nil }
         keep(kept.transcript, bytes: kept.bytes, at: url)
         return entry
+    }
+
+    /// Drops rows from a saved conversation's copy under any of the chat's
+    /// `identities` (the notice cleared from another chat, issue 4299):
+    /// the file and its index entry are rewritten so an offline open doesn't
+    /// draw the cleared note again.
+    func removeRows(
+        ids: Set<String>,
+        identities: Set<String>,
+        dashboardID: UUID,
+        profile: String
+    ) {
+        let wanted = Set(identities.filter { !$0.isEmpty })
+        guard !ids.isEmpty, !wanted.isEmpty else { return }
+        perform { [self] in
+            removeRowsNow(ids: ids, identities: wanted, dashboardID: dashboardID, profile: profile)
+        }
+    }
+
+    private func removeRowsNow(
+        ids: Set<String>,
+        identities: Set<String>,
+        dashboardID: UUID,
+        profile: String
+    ) {
+        var snapshot = load(dashboardID: dashboardID, profile: profile)
+        var targets = identities
+        if let snapshot {
+            for row in snapshot.sessions where row.matches(identities) {
+                targets.insert(row.id)
+            }
+        }
+        var indexChanged = false
+        for sessionID in targets {
+            guard let updated = loadTranscript(sessionID, dashboardID: dashboardID, profile: profile)?.removingRows(ids) else { continue }
+            guard let bytes = write(updated, dashboardID: dashboardID, profile: profile) else { continue }
+            if var current = snapshot, let index = current.transcripts.firstIndex(where: { $0.sessionID == sessionID }) {
+                current.transcripts[index] = OfflineCachedTranscriptEntry(updated, bytes: bytes)
+                snapshot = current
+                indexChanged = true
+            }
+        }
+        if indexChanged, let snapshot {
+            _ = write(snapshot, dashboardID: dashboardID, profile: profile)
+        }
+        // Bot Chat files have no profile index. Read the bounded set here,
+        // not on the UI thread and not ahead of an outstanding newer copy.
+        for copy in loadBotChatCopies(dashboardID: dashboardID) {
+            guard let transcript = copy.transcript.removingRows(ids) else { continue }
+            let updated = SavedBotChatCopy(bot: copy.bot, sessionIDs: copy.sessionIDs, transcript: transcript)
+            let url = botChatCopyFileURL(dashboardID: dashboardID, bot: copy.bot)
+            guard let data = try? JSONEncoder().encode(updated), write(data, to: url) else { continue }
+            memoryLock.withLock { keptBotChatCopyFiles[url] = updated }
+        }
     }
 
     /// A deleted conversation leaves the scope: its saved rows under any of
