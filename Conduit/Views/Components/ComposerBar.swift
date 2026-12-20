@@ -2317,6 +2317,7 @@ struct ComposerBar: View {
         rotateAttachmentGeneration()
         collapseSubmittedDraft(clearingReply: submittedReply != nil, keepingFocus: wasTyping, fromFullEditor: fromFullEditor)
         let submittedBaseline = ComposerDraft(text: text, attachments: attachments, replyReference: replyReference)
+        let baselineAtCollapse = loadedDraftContent
 
         switch submittedAction {
         case .send: Haptics.medium()
@@ -2360,8 +2361,9 @@ struct ComposerBar: View {
             // The field is now the emptied baseline: a lifecycle save after
             // this must not record a clear that would wipe a newer host draft
             // this send didn't clear. Capture the collapse's state (not any
-            // next message typed during the await) so that new message saves.
-            loadedDraftContent = submittedBaseline
+            // next message typed during the await) so that new message saves,
+            // but keep a baseline a lifecycle save advanced meanwhile.
+            if loadedDraftContent == baselineAtCollapse { loadedDraftContent = submittedBaseline }
             // A prefill the reply asked for (a slash command's) goes in
             // here if its update hasn't put it in yet.
             applyPendingPrefill()
@@ -3317,18 +3319,10 @@ struct ComposerBar: View {
                 }
                 return
             }
-            // Loaded words the store no longer has were cleared elsewhere:
-            // don't put them back. Newly staged files with those cleared words
-            // still save as a files-only draft; an empty field gaining a first
-            // file saves below.
-            if !loaded.isEmpty || draft.isEmpty {
-                if draft.attachments != loaded.attachments, !draft.attachments.isEmpty {
-                    let filesOnly = ComposerDraft(text: "", attachments: draft.attachments, replyReference: nil)
-                    draftStore.save(filesOnly, for: key, owner: owner)
-                    loadedDraftContent = filesOnly
-                }
-                return
-            }
+            // No stored draft: either it was evicted while the field stayed
+            // open (keep what the field holds) or a remote clear emptied the
+            // words and this field staged new files (saves files-only below).
+            if draft.isEmpty { return }
         }
         // Kept with the durable id of its chat, while the list names one: a
         // runtime id Hermes later hands to another chat doesn't take the
@@ -3450,10 +3444,9 @@ struct ComposerBar: View {
                         replyReference = kept.replyReference
                     }
                     self.loadedDraftContent = kept
-                } else if field.attachments != loaded.attachments, !field.attachments.isEmpty {
-                    let filesOnly = ComposerDraft(text: "", attachments: field.attachments, replyReference: nil)
-                    draftStore.save(filesOnly, for: destinationKey, owner: loadedDraftOwner)
-                    self.loadedDraftContent = filesOnly
+                } else if !field.isEmpty {
+                    saveDraft(for: destinationKey)
+                    self.loadedDraftContent = field
                 } else {
                     self.loadedDraftContent = loaded
                 }
