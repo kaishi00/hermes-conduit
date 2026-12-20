@@ -194,6 +194,11 @@ extension GuestAccessTests {
             // Tapped again while its card is up, that card stays (no second Join).
             XCTAssertTrue(app.openLink(try XCTUnwrap(URL(string: prefix + payload))))
             XCTAssertEqual(app.linkedInvite, linked)
+            // So is the same invite in the other spelling.
+            for other in GuestInvite.prefixes {
+                XCTAssertTrue(app.openLink(try XCTUnwrap(URL(string: other + payload))))
+                XCTAssertEqual(app.linkedInvite, linked)
+            }
             // Once it's closed, a tap shows it again.
             app.linkedInvite = nil
             XCTAssertTrue(app.openLink(try XCTUnwrap(URL(string: prefix + payload))))
