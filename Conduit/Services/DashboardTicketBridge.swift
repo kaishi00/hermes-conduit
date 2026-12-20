@@ -1255,8 +1255,7 @@ final class DashboardTicketBridge: NSObject {
         method: String = "GET",
         body: [String: Any]? = nil,
         timeoutMilliseconds: Int = 12_000,
-        maxResponseBytes: Int = DataURLLimits.maxJSONResponseBytes,
-        acceptAfterSwitch: Bool = false
+        maxResponseBytes: Int = DataURLLimits.maxJSONResponseBytes
     ) async throws -> [String: Any] {
         try await requestJSON(
             path: path,
@@ -1264,8 +1263,7 @@ final class DashboardTicketBridge: NSObject {
             body: body,
             timeoutMilliseconds: timeoutMilliseconds,
             maxResponseBytes: maxResponseBytes,
-            readsOnly: false,
-            acceptAfterSwitch: acceptAfterSwitch
+            readsOnly: false
         )
     }
 
