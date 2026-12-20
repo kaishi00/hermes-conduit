@@ -358,6 +358,52 @@ final class GPTLiveAutomaticMemoryIntegrationTests: XCTestCase {
         h.session.onEvent?(.turnDone(role: "user", transcript: "What is my phone number?"))
         await drain()
         XCTAssertEqual(held.sent.filter { $0.path == GeminiLiveTokenClient.memoryRecallPath }.count, 1)
+
+        // GA speech started while off, but even the first transcript arrived
+        // after opt-in. It cannot prove which words are safe to send.
+        h.session.onEvent?(.speechStarted)
+        app.setGPTLiveMemoryEnabled(true)
+        try await held.answer(context, toPathEnding: GeminiLiveTokenClient.memoryContextPath)
+        await app.gptLiveMemoryRefresh?.value
+        XCTAssertTrue(app.gptLiveMayRecall)
+        h.session.onEvent?(.inputTranscript("What was my previous address?"))
+        h.session.onEvent?(.turnDone(role: "user", transcript: "What was my previous address?"))
+        await drain()
+        XCTAssertFalse(h.controller.automaticMemoryLookupInProgressForTesting)
+        XCTAssertEqual(held.sent.filter { $0.path == GeminiLiveTokenClient.memoryRecallPath }.count, requests.count,
+                       "no new POST for an ambiguous turn")
+        h.session.onEvent?(.speechStarted)
+        h.session.onEvent?(.inputTranscript("What is my favorite color?"))
+        h.session.onEvent?(.turnDone(role: "user", transcript: "What is my favorite color?"))
+        try await held.answer(["ok": true, "available": true, "results": "Green"],
+                              toPathEnding: GeminiLiveTokenClient.memoryRecallPath)
+        let all = held.sent.filter { $0.path == GeminiLiveTokenClient.memoryRecallPath }
+        XCTAssertEqual(all.count, requests.count + 1)
+        let next = try XCTUnwrap(JSONSerialization.jsonObject(with: XCTUnwrap(all.last?.body)) as? [String: Any])
+        XCTAssertEqual(next["query"] as? String, "What is my favorite color?")
+
+        // Opt-in between turns. The bot's discovery is still pending when
+        // availability falls back to the workspace. Only its binding wins.
+        app.setGPTLiveMemoryEnabled(false)
+        app.liveCallSpeaker = "atlas"
+        app.setGPTLiveMemoryEnabled(true)
+        let stale = try XCTUnwrap(app.gptLiveMemoryRefresh)
+        try await settle { held.sent.contains { $0.path == GeminiLiveTokenClient.memoryContextPath && $0.query == "profile=atlas" } }
+        h.session.onEvent?(.inputTranscript("What is my office address?"))
+        app.liveCallSpeaker = nil
+        let workspace = try XCTUnwrap(GPTLiveAutomaticMemoryBinding(app))
+        XCTAssertTrue(app.applyGPTLiveHostContext(memory: GeminiLiveMemoryContext(text: "", canRecall: true),
+                                                  personality: nil, binding: workspace))
+        try await held.answer(context, toPathEnding: GeminiLiveTokenClient.memoryContextPath)
+        await stale.value
+        XCTAssertTrue(app.gptLiveMayRecall)
+        h.session.onEvent?(.turnDone(role: "user", transcript: ""))
+        try await held.answer(["ok": true, "available": true, "results": "Oak Street"],
+                              toPathEnding: GeminiLiveTokenClient.memoryRecallPath)
+        let fallback = try XCTUnwrap(held.sent.last { $0.path == GeminiLiveTokenClient.memoryRecallPath })
+        XCTAssertTrue(fallback.query?.contains("profile=work") == true)
+        let fallbackBody = try XCTUnwrap(JSONSerialization.jsonObject(with: XCTUnwrap(fallback.body)) as? [String: Any])
+        XCTAssertEqual(fallbackBody["query"] as? String, "What is my office address?")
     }
 
     func testSpeechBeforeOptInWithoutAnyTranscriptSkipsAmbiguousTurn() async throws {

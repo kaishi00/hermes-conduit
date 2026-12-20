@@ -655,7 +655,7 @@ extension AppState {
         // another dashboard's notice under the same chat id and key stays
         // (issue 4299).
         records.removeAll {
-            $0.id == record.id && localNoteBelongsToDashboard($0, dashboardID: record.dashboardID)
+            $0.id == record.id && $0.sessionId == record.sessionId && localNoteBelongsToDashboard($0, dashboardID: record.dashboardID)
                 && $0.profile == record.profile && $0.matchesNoticeOwner(record.noticeBot)
         }
         records.append(record)
@@ -672,15 +672,17 @@ extension AppState {
     /// the chat on screen; a clear of one dashboard never touches another
     /// dashboard's record or the far chat it shows (issue 4299).
     func removeLocalNote(id: String, dashboardID: UUID? = nil, mutatesShownChat: Bool = true,
-                         bot: String? = nil, everyChat: Bool = false) {
+                         bot: String? = nil, everyChat: Bool = false, selected: [LocalChatNoteRecord]? = nil) {
         guard id.hasPrefix("slash-") else { return }
         // An interactive Remove is the chat on screen's; a clear passes the
         // dashboard it came through and whether the shown chat is that one.
         let scope = dashboardID ?? chatOnScreenDashboardID ?? activeDashboardID
         let owner = dashboardID == nil && id.hasPrefix("slash-notice-")
             ? activeSessionId.flatMap { ChatResumeStore.rpcProfileName(botChatCopyOwner(openAs: $0)) } : bot
-        let matchedRecords = localNotes(where: {
+        let own = activeSessionId.map { chatOwnSessionIDs(for: $0) } ?? []
+        let matchedRecords = selected ?? localNotes(where: {
             $0.id == id && localNoteBelongsToDashboard($0, dashboardID: scope)
+                && (!id.hasPrefix("slash-notice-") || savedRecordBelongs(sessionId: $0.sessionId, toOwnIDs: own))
                 && (everyChat || ($0.profile == activeProfile && $0.matchesNoticeOwner(owner)))
         })
         if mutatesShownChat, messages.contains(where: { $0.id == id }) {
@@ -693,10 +695,14 @@ extension AppState {
         }
         for record in matchedRecords {
             var resolved = record
-            if resolved.dashboardID == nil { resolved.noticeBot = resolved.noticeBot ?? owner }
+            if resolved.dashboardID == nil {
+                resolved.dashboardID = scope
+                let registered = scope == activeDashboardID ? botChatCopyOwner(openAs: record.sessionId) : nil
+                resolved.noticeBot = resolved.noticeBot ?? (everyChat ? ChatResumeStore.rpcProfileName(registered) : owner)
+            }
             rewriteSavedChatCopy(removing: [id], for: resolved)
         }
-        removeStoredLocalNotes(ids: [id], dashboardID: scope, bot: owner, everyChat: everyChat)
+        removeStoredLocalNotes(matchedRecords)
     }
 
     /// Whether a saved local note belongs to `dashboardID`: notices saved
@@ -708,17 +714,13 @@ extension AppState {
         return record.dashboardID == nil || record.dashboardID == dashboardID
     }
 
-    /// Removes saved note records by id from the device only, leaving the
-    /// chat on screen and its saved copy alone (used after a row moved to
-    /// the chat's durable id, issue 4299).
-    func removeStoredLocalNotes(ids: Set<String>, dashboardID: UUID?, bot: String?, everyChat: Bool = false) {
-        guard !ids.isEmpty else { return }
+    /// Display IDs alone are not record keys: session and notice key may
+    /// both contain hyphens. Delete only the records selected by the caller.
+    func removeStoredLocalNotes(_ selected: [LocalChatNoteRecord]) {
+        guard !selected.isEmpty else { return }
         var records = cachedLocalNotes()
         let count = records.count
-        records.removeAll {
-            ids.contains($0.id) && localNoteBelongsToDashboard($0, dashboardID: dashboardID)
-                && (everyChat || ($0.profile == activeProfile && $0.matchesNoticeOwner(bot)))
-        }
+        records.removeAll { selected.contains($0) }
         guard records.count != count else { return }
         if records.isEmpty {
             defaults.removeObject(forKey: localChatNoteCacheKey)

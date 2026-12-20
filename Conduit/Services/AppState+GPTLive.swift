@@ -180,7 +180,7 @@ extension AppState {
         // Enabling is a boundary too: a full final transcript can repeat
         // speech from before the user opted in.
         guard callProfileOffScreen == nil else { return }
-        if isGPTLiveActive { gptLiveController.invalidateAutomaticMemory() }
+        if isGPTLiveActive { gptLiveController.invalidateAutomaticMemory(enabling: enabled) }
         if !enabled || isGPTLiveActive { refreshGPTLiveMemoryAfterToggle(enabled: enabled) }
     }
 

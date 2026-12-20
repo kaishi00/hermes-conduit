@@ -1450,6 +1450,18 @@ final class AppStateChatResumeTests: XCTestCase {
         XCTAssertEqual(remaining.first?.content, "✕ Far paused")
     }
 
+    func testNoticeClearDoesNotRemoveAnotherSessionsHyphenatedKey() {
+        let app = makeHarness().appState
+        let both = HermesNotice.rowID(forKey: "c", chat: "a-b")
+        XCTAssertEqual(both, HermesNotice.rowID(forKey: "b-c", chat: "a"))
+        for chat in ["a", "a-b"] {
+            app.persistLocalNote(LocalChatNoteRecord(id: both, profile: app.activeProfile, sessionId: chat,
+                                                     timestamp: "1", content: chat, dashboardID: app.activeDashboardID))
+        }
+        app.clearHermesNotice(key: "c", sessionId: "a-b")
+        XCTAssertEqual(app.localNotes(where: { $0.id == both }).map(\.sessionId), ["a"])
+    }
+
     /// Issue 4299: notices saved before `dashboardID` existed still decode
     /// (nil ownership), so those stale records stay readable and clearable.
     func testALegacySavedNoticeRecordWithoutADashboardStillDecodes() throws {

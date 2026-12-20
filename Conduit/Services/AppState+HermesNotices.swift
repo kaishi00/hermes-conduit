@@ -22,8 +22,11 @@ extension AppState {
         let aliases = notice.key.map { key in
             Set(chats.map { HermesNotice.rowID(forKey: key, chat: $0) }).subtracting([id])
         } ?? []
-        let migrates = !aliases.isEmpty && (messages.contains { aliases.contains($0.id) }
-            || !localNotes(where: { aliases.contains($0.id) && localNoteBelongsToDashboard($0, dashboardID: dashboardID) }).isEmpty)
+        let oldRecords = aliases.isEmpty ? [] : localNotes(where: {
+            aliases.contains($0.id) && chats.contains($0.sessionId) && $0.profile == activeProfile
+                && $0.matchesNoticeOwner(bot) && localNoteBelongsToDashboard($0, dashboardID: dashboardID)
+        })
+        let migrates = !oldRecords.isEmpty || (!aliases.isEmpty && messages.contains { aliases.contains($0.id) })
         let timestamp: String
         if let index = messages.firstIndex(where: { $0.id == id }) ?? messages.firstIndex(where: { aliases.contains($0.id) }) {
             var row = messages[index].withID(id)
@@ -40,7 +43,7 @@ extension AppState {
         }
         if migrates {
             messages.removeAll { aliases.contains($0.id) }
-            removeStoredLocalNotes(ids: aliases, dashboardID: dashboardID, bot: bot)
+            removeStoredLocalNotes(oldRecords)
         }
         cacheMessagePresentation()
         persistLocalNote(LocalChatNoteRecord(
@@ -109,10 +112,11 @@ extension AppState {
             let rowID = HermesNotice.rowID(forKey: key, chat: chat)
             if messages.contains(where: { $0.id == rowID }) { ids.insert(rowID) }
         }
-        let shownChatBelongs = activeApplies && chatOnScreenIsInScope
+        let shownIDs = Set(activeChats.map { HermesNotice.rowID(forKey: key, chat: $0) })
         for id in ids {
-            removeLocalNote(id: id, dashboardID: dashboardID, mutatesShownChat: shownChatBelongs,
-                            bot: bot, everyChat: everyChat)
+            removeLocalNote(id: id, dashboardID: dashboardID,
+                            mutatesShownChat: chatOnScreenIsInScope && shownIDs.contains(id),
+                            bot: bot, everyChat: everyChat, selected: records.filter { $0.id == id })
         }
     }
 

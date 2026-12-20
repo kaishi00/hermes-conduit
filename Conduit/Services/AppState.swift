@@ -2669,11 +2669,18 @@ final class AppState: ObservableObject {
         gptLiveMemoryRefresh = nil
         gptLiveAutomaticMemoryBinding = nil
         gptLiveMemoryContext = nil
-        guard enabled, !gptLiveController.isEnding, LiveVoiceProviderConsent.missing(.gptLive) == nil,
+        guard enabled, isGPTLiveActive, !gptLiveController.isEnding, LiveVoiceProviderConsent.missing(.gptLive) == nil,
               let binding = GPTLiveAutomaticMemoryBinding(self) else { return }
+        // The binding records which speaker owns discovery. The gate stays
+        // closed until the context read explicitly confirms recall support.
+        gptLiveAutomaticMemoryBinding = binding
         gptLiveMemoryRefresh = Task { @MainActor [weak self] in
+            defer {
+                if self?.gptLiveAutomaticMemoryBinding === binding { self?.gptLiveMemoryRefresh = nil }
+            }
             guard !Task.isCancelled, let context = await binding.client.memoryContext(),
-                  !Task.isCancelled, let self, binding.matchesCall(self), context.canRecall,
+                  !Task.isCancelled, let self, self.gptLiveAutomaticMemoryBinding === binding,
+                  binding.matchesCall(self), context.canRecall,
                   self.gptLiveController.isActive, !self.gptLiveController.isEnding,
                   self.callVoicePreferences.gptLiveMemory == true,
                   LiveVoiceProviderConsent.missing(.gptLive) == nil else { return }
@@ -2725,8 +2732,12 @@ final class AppState: ObservableObject {
     func applyGPTLiveHostContext(memory: GeminiLiveMemoryContext?, personality: String?,
                                  binding: GPTLiveAutomaticMemoryBinding) -> Bool {
         guard binding.matchesCall(self) else { return false }
-        // A toggle while availability was loading owns the newer read.
-        if gptLiveMemoryRefresh == nil {
+        // A toggle during availability owns the newer read only for the
+        // same speaker. On bot → workspace fallback, take the resolved
+        // speaker's actual context instead of waiting on the old bot.
+        if gptLiveAutomaticMemoryBinding?.matchesCall(self) != true {
+            gptLiveMemoryRefresh?.cancel()
+            gptLiveMemoryRefresh = nil
             gptLiveMemoryContext = callVoicePreferences.gptLiveMemory == true ? memory : nil
             gptLiveAutomaticMemoryBinding = gptLiveMemoryContext?.canRecall == true ? binding : nil
         }

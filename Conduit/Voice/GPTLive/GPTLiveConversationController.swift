@@ -433,6 +433,7 @@ final class GPTLiveConversationController: ObservableObject {
     // was said after it, even when a non-empty final repeats the whole turn.
     private var recallAfterToggle = false
     private var speechAwaitingTranscript = false
+    private var collectingAfterOptIn = false
     private lazy var memoryCoordinator = GPTLiveMemoryCoordinator(
         lookup: { [weak self] query, maxUTF8Bytes, turn, maySend in
             guard let lookup = self?.memoryLookup else {
@@ -1310,6 +1311,7 @@ final class GPTLiveConversationController: ObservableObject {
                 turnWords = ""
                 recallAfterToggle = false
                 speechAwaitingTranscript = false
+                collectingAfterOptIn = false
                 memoryCoordinator.begin()
             }
             if endRequestedAt == nil { deliverPendingJobUpdates() }
@@ -2752,6 +2754,7 @@ final class GPTLiveConversationController: ObservableObject {
         turnWords = ""
         recallAfterToggle = false
         speechAwaitingTranscript = false
+        collectingAfterOptIn = false
     }
 
     /// Memory was toggled in Settings during the call (issues 4179, 4255): what
@@ -2760,11 +2763,12 @@ final class GPTLiveConversationController: ObservableObject {
     /// The call keeps its memory session, so recall goes on if it is. The
     /// words of a turn under way stay for Conduit's own reading of it
     /// (`turnWords`); only the recall reference is emptied.
-    func invalidateAutomaticMemory() {
+    func invalidateAutomaticMemory(enabling: Bool = false) {
         guard memoryLookup != nil else { return }
         // An over-cap turn keeps no full words (turnWords nil), but its final
         // transcript can repeat pre-toggle words: treat the toggle as
         // mid-turn and recall only the kept words after it, never the final.
+        collectingAfterOptIn = enabling
         recallAfterToggle = speechAwaitingTranscript || (turnWords.map { !$0.isEmpty } ?? true)
         memoryUtteranceID = nil
         // If speech began but no delta reached us before the toggle, even
@@ -2781,7 +2785,7 @@ final class GPTLiveConversationController: ObservableObject {
         }
         // Keep the bounded suffix locally during opt-in discovery. Sending
         // still requires the live binding at turn end; every toggle clears it.
-        guard mayRecallMemory || recallAfterToggle else {
+        guard mayRecallMemory || collectingAfterOptIn else {
             memoryTranscript = nil
             memoryCoordinator.invalidate()
             return
