@@ -3035,7 +3035,7 @@ private struct BotsHomeItemRow<Menu: View>: View {
             room: room,
             selection: selection,
             accessibilityExtra: farSection?.badge.name,
-            hint: farSection.map { CombinedDashboardBotPortrait.openHint(appState, dashboardID: $0.dashboardID) }
+            hint: farSection.map { CombinedBotOpenHint.of(appState, dashboardID: $0.dashboardID) }
                 ?? AppLocalization.string("Opens this bot's chat.", table: .bots),
             onTap: {
                 Haptics.light()

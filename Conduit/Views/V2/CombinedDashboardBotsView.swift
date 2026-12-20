@@ -191,7 +191,7 @@ struct CombinedDashboardBotPortrait<MenuContent: View>: View {
                 .filter { !$0.isEmpty }.joined(separator: ", ")))
             // While a room is being started, its tap puts it in or takes it
             // out, as this dashboard's portraits say.
-            .accessibilityHint(room.hint ?? Self.openHint(appState, dashboardID: section.dashboardID))
+            .accessibilityHint(room.hint ?? CombinedBotOpenHint.of(appState, dashboardID: section.dashboardID))
             .accessibilityAction(named: Text(BotStatusPill.overviewTitle)) { onOverview() }
             .accessibilityActions {
                 if case .needsYou = status, let wait = appState.combinedBotChatWaitThePillOpens(bot, in: section.dashboardID) {
@@ -241,14 +241,6 @@ struct CombinedDashboardBotPortrait<MenuContent: View>: View {
             guard shell.isTabActive else { return }
             await appState.refreshCombinedDashboardBotWork(section.dashboardID, profile: bot.name)
         }
-    }
-
-    /// What its tap does, for VoiceOver, here and on its list row: in
-    /// place through its kept connection, else through a switch.
-    static func openHint(_ appState: AppState, dashboardID: UUID) -> String {
-        appState.farBotChatRuntime(in: dashboardID) != nil
-            ? AppLocalization.string("Opens the chat, without switching", table: .chat)
-            : AppLocalization.string("Switches to that dashboard and opens the chat", table: .chat)
     }
 
     private func open() {
@@ -337,3 +329,15 @@ struct CombinedDashboardBotPortrait<MenuContent: View>: View {
         }
     }
 }
+
+/// What a far bot's tap does, for VoiceOver, on its portrait and its list row: in place through its kept
+/// connection, else through a switch.
+enum CombinedBotOpenHint {
+    static func of(_ appState: AppState, dashboardID: UUID) -> String {
+        appState.farBotChatRuntime(in: dashboardID) != nil
+            ? AppLocalization.string("Opens the chat, without switching", table: .chat)
+            : AppLocalization.string("Switches to that dashboard and opens the chat", table: .chat)
+    }
+}
+
+
