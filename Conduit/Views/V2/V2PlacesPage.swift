@@ -345,7 +345,7 @@ struct V2PlacesPage: View {
 
     private func read() async {
         if appState.offersPages {
-            await pages.reloadPages(appState.pageSources, in: appState)
+            await pages.reloadAvailablePages(in: appState)
         }
         await model.reload(appState)
     }

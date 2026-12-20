@@ -282,6 +282,24 @@ final class PagesListModel: ObservableObject {
         }
     }
 
+    /// Discovery and refresh take the same path. An unanswered capability
+    /// request isn't an authoritative empty list (including on pull-to-refresh).
+    func reloadAvailablePages(in app: AppState) async {
+        if app.isConnected, app.notifierPlugin.state == .unknown {
+            let visit = app.dashboardSwitchGeneration
+            let before = generation
+            await app.refreshNotifierPluginStatusOnce()
+            guard !Task.isCancelled, visit == app.dashboardSwitchGeneration, before == generation else { return }
+        }
+        let stores = app.pageSources
+        if stores.isEmpty, app.notifierPlugin.state == .unknown {
+            reset()
+            phase = .failed(AppLocalization.string("A network problem stopped that. Check your connection and try again."))
+            return
+        }
+        await reloadPages(stores, in: app)
+    }
+
     /// Reads every store again; a refresh keeps the rows it shows until the
     /// stores answer. A store that can't be read keeps the rows it showed,
     /// and the list fails only when none answered.

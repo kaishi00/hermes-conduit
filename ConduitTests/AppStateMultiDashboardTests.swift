@@ -3065,6 +3065,27 @@ extension AppStateMultiDashboardTests {
         XCTAssertTrue(appState.sessionStars.isStarred(vpsChat, profile: "helper"), "and its stars")
     }
 
+    func testLivePageReadsFollowTheKeptBridgeWithoutAScreenReconnect() {
+        let (appState, _, vps) = heldSwitchFixture()
+        let source = PageSource(profile: "helper", dashboardID: vps.id)
+        let own = PageSource(profile: "helper")
+        appState.isConnected = true
+        let original = appState.pageBridge(for: own)
+        XCTAssertNotNil(original)
+        let connection = HermesConnection(baseUrl: vps.normalizedURL, ticket: "held")
+        let first = DashboardTicketBridge(baseURL: vps.normalizedURL)
+        let second = DashboardTicketBridge(baseURL: vps.normalizedURL)
+        for bridge in [first, second] {
+            appState.keptDashboardRuntimes[vps.id] = KeptDashboardRuntime(
+                client: HermesClient(connection: connection, profile: "default"),
+                bridge: bridge, connection: connection, keptAt: Date())
+            XCTAssertEqual(appState.pageBridge(for: source), ObjectIdentifier(bridge))
+            XCTAssertEqual(appState.pageBridge(for: own), original)
+        }
+        appState.keptDashboardRuntimes[vps.id] = nil
+        XCTAssertNil(appState.pageBridge(for: source))
+    }
+
     /// Stage 4c (#4059 review): a kept chat on another combined dashboard
     /// asks its guesses of that dashboard's bridge, under its own profile,
     /// never the dashboard on screen's.

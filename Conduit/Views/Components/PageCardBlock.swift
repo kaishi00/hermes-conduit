@@ -48,7 +48,6 @@ struct PageCardBlock: View {
     var isComplete = true
 
     @Environment(\.gatewayMediaFiles) private var gatewayMediaFiles
-    @Environment(\.markupDrawsInPlace) private var drawsInPlace
     @State private var storages = PageStorageCache()
 
     var body: some View {
@@ -65,7 +64,7 @@ struct PageCardBlock: View {
             ) {
                 // A very large reply shows sources while it streams: the page
                 // isn't gone, it's drawn once the reply settles.
-                PageUnavailableCard(reason: drawsInPlace ? .gone : .notDrawn)
+                PageUnavailableCard(reason: .notDrawn)
             }
         } else {
             PageUnavailableCard(reason: .notAvailable)
@@ -79,7 +78,7 @@ struct PageUnavailableCard: View {
     @ObservedObject var appLanguage = AppLanguageStore.shared
 
     enum Reason {
-        case gone
+        case read(HTMLPreviewDocuments.Failure)
         case notAvailable
         /// The surface shows sources for now: the card names the page and
         /// gives no reason.
@@ -87,6 +86,18 @@ struct PageUnavailableCard: View {
     }
 
     let reason: Reason
+    var retry: (() -> Void)? = nil
+
+    private var detail: String? {
+        switch reason {
+        case .notDrawn: return nil
+        case .notAvailable: return AppLocalization.string("Live Pages need a newer Conduit plugin on your Hermes host.", table: .chat)
+        case .read(.gone): return AppLocalization.string("Page no longer on the host", table: .chat)
+        case .read(.tooLarge): return AppLocalization.string("This page is too large to show here.", table: .chat)
+        case .read(.unreachable): return AppLocalization.string("Live Pages couldn't load", table: .chat)
+        case .read(.failed(let message)): return message
+        }
+    }
 
     var body: some View {
         HStack(spacing: 10) {
@@ -97,20 +108,23 @@ struct PageUnavailableCard: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text(AppLocalization.string("Live Page", table: .chat))
                     .scaledFont(.subheadline.weight(.semibold))
-                if reason != .notDrawn {
-                    Text(reason == .gone
-                         ? AppLocalization.string("Page no longer on the host", table: .chat)
-                         : AppLocalization.string("Live Pages need a newer Conduit plugin on your Hermes host.", table: .chat))
+                if let detail {
+                    Text(verbatim: detail)
                         .scaledFont(.caption)
                         .foregroundStyle(.secondary)
                 }
             }
             Spacer(minLength: 0)
+            if let retry, case .read(let failure) = reason, failure != .gone {
+                Button("Try Again", action: retry)
+                    .buttonStyle(.bordered)
+                    .accessibilityIdentifier("livePages.retryCard")
+            }
         }
         .padding(12)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(Color.primary.opacity(0.055), in: RoundedRectangle(cornerRadius: 13, style: .continuous))
         .overlay { RoundedRectangle(cornerRadius: 13, style: .continuous).strokeBorder(Color.secondary.opacity(0.20), lineWidth: 1) }
-        .accessibilityElement(children: .combine)
+        .accessibilityElement(children: retry == nil ? .combine : .contain)
     }
 }

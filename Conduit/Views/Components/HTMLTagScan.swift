@@ -15,8 +15,9 @@ struct HTMLTagScan {
     private(set) var html: String.Index?
     /// Where the last `</body>` tag starts.
     private(set) var bodyClose: String.Index?
-    /// Where a `<plaintext>` tag starts: the rest of the page is its text,
-    /// so a script added after it would show as text.
+    /// Where a `<plaintext>` tag starts (or the enclosing template holding
+    /// one): the rest of the page is its text, so a script added after it
+    /// would show as text (or sit inert inside the template).
     private(set) var plaintext: String.Index?
 
     /// Elements whose content is text up to their own closing tag.
@@ -26,18 +27,26 @@ struct HTMLTagScan {
     /// Elements whose content the parser reads as SVG or MathML, where a
     /// `title` or a `style` is no raw text.
     private static let foreign: Set<String> = ["svg", "math"]
-    /// Elements inside SVG or MathML whose content is HTML again (the
-    /// parser's integration points): a script in a `foreignObject` is raw
-    /// text as anywhere in HTML.
-    private static let integration: [String: Set<String>] = [
-        "svg": ["foreignobject", "desc", "title"],
-        "math": ["mi", "mo", "mn", "ms", "mtext", "annotation-xml"],
-    ]
+    /// SVG elements whose content is HTML again (the parser's integration points).
+    private static let svgIntegration: Set<String> = ["foreignobject", "desc", "title"]
+    /// MathML text integration points: HTML content, except `mglyph` and
+    /// `malignmark` stay MathML.
+    private static let mathTextIntegration: Set<String> = ["mi", "mo", "mn", "ms", "mtext"]
+    /// Whether an element in `space` is one of the parser's integration points.
+    private static func integrationPoint(_ name: String, in space: String, attributes: [String: String]) -> Bool {
+        if space == "svg" { return svgIntegration.contains(name) }
+        guard space == "math" else { return false }
+        if mathTextIntegration.contains(name) { return true }
+        guard name == "annotation-xml" else { return false }
+        let encoding = attributes["encoding"]?.lowercased()
+        return encoding == "text/html" || encoding == "application/xhtml+xml"
+    }
     /// HTML tags that end SVG or MathML content where they stand (the
     /// parser's breakout tags). A start tag always does. Of end tags, `</p>`,
     /// `</br>` and `</body>` always do; another does only when it closes an
     /// HTML element of its name that is open outside the SVG, and the parser
     /// ignores one that closes nothing, so the SVG stays open (issue 4973).
+    /// Any open HTML element can be that ancestor, not only breakout names.
     private static let breakout: Set<String> = [
         "b", "big", "blockquote", "body", "br", "center", "code", "dd", "div", "dl", "dt", "em", "embed",
         "h1", "h2", "h3", "h4", "h5", "h6", "head", "hr", "i", "img", "li", "listing", "menu", "meta",
@@ -47,8 +56,17 @@ struct HTMLTagScan {
 
     /// Breakout end tags the parser takes out of SVG whatever is open.
     private static let alwaysOpen: Set<String> = ["p", "br", "body"]
-    /// Breakout elements that never stay open.
-    private static let void: Set<String> = ["br", "embed", "hr", "img", "meta"]
+    /// HTML elements that never stay open.
+    private static let void: Set<String> = [
+        "area", "base", "basefont", "bgsound", "br", "col", "embed", "frame", "hr", "img", "input",
+        "keygen", "link", "meta", "param", "source", "track", "wbr",
+    ]
+    /// Start tags allowed while the document's head is open; any other body
+    /// content closes it.
+    private static let headContent: Set<String> = [
+        "base", "basefont", "bgsound", "link", "meta", "noframes", "noscript", "script", "style",
+        "template", "title",
+    ]
 
     init(_ document: String) {
         let page = Bytes(document)
@@ -56,6 +74,9 @@ struct HTMLTagScan {
             document.utf8.index(document.utf8.startIndex, offsetBy: offset)
         }
         var template = 0
+        // Where the enclosing HTML templates start, for placing scripts
+        // before inert template content that holds a `<plaintext>`.
+        var templateStarts: [Int] = []
         // The open SVG, MathML and integration-point elements, innermost
         // last, each with the space its content is read in ("svg", "math"
         // or "html").
@@ -63,13 +84,34 @@ struct HTMLTagScan {
         // How many of each name are on it, so a closing tag that matches
         // none never searches it.
         var nested: [String: Int] = [:]
+        // HTML elements open outside SVG and MathML, oldest first, with the
+        // nesting depth they belong to.
+        // Link same-name ancestors so unmatched closes and repeated head
+        // checks don't walk a deeply nested document for every tag.
+        var openHTML: [(name: String, depth: Int, previous: Int?)] = []
+        var lastHTML: [String: Int] = [:]
+        func dropLastHTML() {
+            let entry = openHTML.removeLast()
+            lastHTML[entry.name] = entry.previous
+        }
         func pop(to depth: Int) {
             for entry in nesting[depth...] { nested[entry.name, default: 1] -= 1 }
             nesting.removeSubrange(depth...)
+            while let top = openHTML.last, top.depth > depth { dropLastHTML() }
         }
-        // How many HTML elements of each breakout name are open outside
-        // SVG and MathML, so an end tag that closes none leaves SVG open.
-        var openHTML: [String: Int] = [:]
+        func innermostHTMLDepth() -> Int {
+            (nesting.lastIndex(where: { $0.space == "html" }) ?? -1) + 1
+        }
+        func closeHTML(_ name: String, at depth: Int) {
+            if let open = lastHTML[name], openHTML[open].depth == depth {
+                while openHTML.count > open { dropLastHTML() }
+            }
+        }
+        func atMathTextPoint() -> Bool {
+            guard let top = nesting.last else { return false }
+            guard top.space == "html", Self.mathTextIntegration.contains(top.name) else { return false }
+            return openHTML.last?.depth != nesting.count
+        }
         var at = 0
         while at < page.count {
             guard page[at] == 0x3C else {
@@ -83,7 +125,9 @@ struct HTMLTagScan {
                 continue
             }
             // In SVG or MathML a CDATA section is text up to its `]]>`.
-            if (nesting.last?.space ?? "html") != "html", page.starts(with: "<![CDATA[", at: at) {
+            // The integration point itself is still foreign; only an HTML
+            // child above it switches CDATA to bogus-comment tokenization.
+            if !nesting.isEmpty, openHTML.last?.depth != nesting.count, page.starts(with: "<![CDATA[", at: at) {
                 guard let end = page.firstIndex(of: "]]>", from: at + 9) else { break }
                 at = end + 3
                 continue
@@ -95,12 +139,24 @@ struct HTMLTagScan {
                 continue
             }
             var cursor = at + 1
-            let closing = cursor < page.count && page[cursor] == 0x2F
-            if closing { cursor += 1 }
-            // A `<` not starting a tag is text.
-            guard cursor < page.count, Bytes.isLetter(page[cursor]) else {
-                at += 1
-                continue
+            let closing: Bool
+            if cursor < page.count, page[cursor] == 0x2F {
+                cursor += 1
+                if cursor < page.count, Bytes.isLetter(page[cursor]) {
+                    closing = true
+                } else {
+                    // `</` not before a letter (or `</>`) is a bogus comment up to its `>`, not markup.
+                    guard let close = page.firstIndex(of: 0x3E, from: cursor) else { break }
+                    at = close + 1
+                    continue
+                }
+            } else {
+                // A `<` not starting a tag is text.
+                guard cursor < page.count, Bytes.isLetter(page[cursor]) else {
+                    at += 1
+                    continue
+                }
+                closing = false
             }
             let nameStart = cursor
             while !page.endsName(cursor) { cursor += 1 }
@@ -108,32 +164,75 @@ struct HTMLTagScan {
             guard let tagged = page.tagEnd(from: cursor) else { break }
             let end = tagged.end
             let selfClosing = tagged.selfClosing
-            if name == "template" { template = closing ? max(0, template - 1) : template + 1 }
+            let spaceBefore = nesting.last?.space ?? "html"
+            let foreignBefore = spaceBefore != "html"
+            let attrs: [String: String]
+            if !closing, (name == "font" && foreignBefore) || (name == "annotation-xml" && spaceBefore == "math") {
+                attrs = page.attributes(from: cursor, to: end)
+            } else {
+                attrs = [:]
+            }
+            if name == "template" {
+                if !closing {
+                    // HTML ignores the self-closing flag on <template/>; a
+                    // foreign <template> is not an HTML template.
+                    if !foreignBefore {
+                        template += 1
+                        templateStarts.append(at)
+                    }
+                } else if !foreignBefore {
+                    if template > 0 {
+                        template -= 1
+                        if !templateStarts.isEmpty { templateStarts.removeLast() }
+                    }
+                } else if template > 0 {
+                    pop(to: innermostHTMLDepth())
+                    template -= 1
+                    if !templateStarts.isEmpty { templateStarts.removeLast() }
+                }
+            }
             // A breakout tag ends the SVG or MathML it stands in, an end tag
             // that closes an open HTML element too (`<p><svg>…</p>` leaves the
             // SVG at `</p>`, `<svg></span>` stays in it).
-            if Self.breakout.contains(name), (nesting.last?.space ?? "html") != "html",
-               !closing || Self.alwaysOpen.contains(name) || openHTML[name, default: 0] > 0 {
-                let depth = (nesting.lastIndex(where: { $0.space == "html" }) ?? -1) + 1
-                pop(to: depth)
+            let fontBreakout = !closing && foreignBefore && name == "font" &&
+                (attrs["color"] != nil || attrs["face"] != nil || attrs["size"] != nil)
+            let endBreakout = closing && (Self.alwaysOpen.contains(name) ||
+                (template == 0 && lastHTML[name] != nil))
+            if foreignBefore, (!closing && (Self.breakout.contains(name) || fontBreakout)) || endBreakout {
+                pop(to: innermostHTMLDepth())
             }
             // The element's own space decides raw text; its content's goes on the stack.
             let space = nesting.last?.space ?? "html"
             let foreign = space != "html"
-            if !foreign, Self.breakout.contains(name), !Self.void.contains(name) {
+            // mglyph and malignmark inside a MathML text integration point
+            // are MathML elements, not HTML.
+            let mathTextForeign = !closing && space == "html" && atMathTextPoint() &&
+                (name == "mglyph" || name == "malignmark")
+            if template == 0, !foreign, !mathTextForeign {
+                let depth = nesting.count
                 if closing {
-                    openHTML[name] = max(0, openHTML[name, default: 0] - 1)
-                } else if !selfClosing {
-                    openHTML[name, default: 0] += 1
+                    if name == "body" || name == "html" || name == "br" { closeHTML("head", at: depth) }
+                    closeHTML(name, at: depth)
+                } else {
+                    if name != "head", name != "html", !Self.headContent.contains(name) {
+                        closeHTML("head", at: depth)
+                    }
+                    if !Self.void.contains(name), !Self.foreign.contains(name), !Self.rawText.contains(name) {
+                        let previous = lastHTML.updateValue(openHTML.count, forKey: name)
+                        openHTML.append((name, depth, previous))
+                    }
                 }
             }
             if closing {
                 if nested[name, default: 0] > 0, let open = nesting.lastIndex(where: { $0.name == name }) { pop(to: open) }
             } else if !selfClosing {
-                if Self.foreign.contains(name) {
+                if mathTextForeign {
+                    nesting.append((name, "math"))
+                    nested[name, default: 0] += 1
+                } else if Self.foreign.contains(name) {
                     nesting.append((name, name))
                     nested[name, default: 0] += 1
-                } else if foreign, Self.integration[space]?.contains(name) == true {
+                } else if foreign, Self.integrationPoint(name, in: space, attributes: attrs) {
                     nesting.append((name, "html"))
                     nested[name, default: 0] += 1
                 }
@@ -142,14 +241,18 @@ struct HTMLTagScan {
             switch (name, closing) {
             case ("head", false) where head == nil && topLevel: head = index(end)
             case ("html", false) where html == nil && topLevel: html = index(end)
-            case ("body", true) where template == 0: bodyClose = index(at)
+            case ("body", true) where template == 0 && !foreignBefore: bodyClose = index(at)
             default: break
             }
-            if !closing, !foreign, name == "plaintext" {
-                plaintext = index(at)
+            if !closing, !foreign, !mathTextForeign, name == "plaintext" {
+                if template == 0 {
+                    plaintext = index(at)
+                } else if let start = templateStarts.first {
+                    plaintext = index(start)
+                }
                 break
             }
-            if !closing, !foreign, Self.rawText.contains(name) {
+            if !closing, !foreign, !mathTextForeign, Self.rawText.contains(name) {
                 // One never closed runs to the end.
                 guard let close = name == "script" ? page.scriptEnd(from: end) : page.rawTextEnd(from: end, name: name) else { break }
                 at = close
@@ -180,6 +283,13 @@ struct HTMLTagScan {
             if page.starts(with: "<!--", at: at) {
                 guard let end = page.commentEnd(at) else { return nil }
                 at = end
+                continue
+            }
+            if page.starts(with: "</", at: at) {
+                let next = at + 2
+                if next < page.count, Bytes.isLetter(page[next]) { return nil }
+                guard let close = page.firstIndex(of: 0x3E, from: next) else { return nil }
+                at = close + 1
                 continue
             }
             if at + 1 < page.count, page[at + 1] == 0x21 || page[at + 1] == 0x3F {
@@ -273,6 +383,49 @@ private struct Bytes {
             at += 1
         }
         return nil
+    }
+
+    /// A tag's attributes, from the end of its name (`from`) up to `to` (past
+    /// its `>`), read as the tokenizer reads them: whitespace and `/` separate
+    /// names, quotes open a value only after `=`, and the first of duplicate
+    /// names wins. Names are lowercased; values are returned as written.
+    func attributes(from start: Int, to end: Int) -> [String: String] {
+        var attributes: [String: String] = [:]
+        var at = start
+        let limit = min(end, count)
+        while at < limit {
+            while at < limit, Self.isSpace(bytes[at]) || bytes[at] == 0x2F { at += 1 }
+            if at >= limit || bytes[at] == 0x3E { break }
+            let nameStart = at
+            while at < limit, !Self.isSpace(bytes[at]), bytes[at] != 0x3D, bytes[at] != 0x3E, bytes[at] != 0x2F {
+                at += 1
+            }
+            if at == nameStart {
+                at += 1
+                continue
+            }
+            let name = lowercased(nameStart..<at)
+            while at < limit, Self.isSpace(bytes[at]) { at += 1 }
+            var value = ""
+            if at < limit, bytes[at] == 0x3D {
+                at += 1
+                while at < limit, Self.isSpace(bytes[at]) { at += 1 }
+                if at < limit, bytes[at] == 0x22 || bytes[at] == 0x27 {
+                    let quote = bytes[at]
+                    at += 1
+                    let valueStart = at
+                    while at < limit, bytes[at] != quote { at += 1 }
+                    value = String(decoding: bytes[valueStart..<at], as: UTF8.self)
+                    if at < limit { at += 1 }
+                } else {
+                    let valueStart = at
+                    while at < limit, !Self.isSpace(bytes[at]), bytes[at] != 0x3E { at += 1 }
+                    value = String(decoding: bytes[valueStart..<at], as: UTF8.self)
+                }
+            }
+            if attributes[name] == nil { attributes[name] = value }
+        }
+        return attributes
     }
 
     /// Where a tag whose name ends at `from` ends, past its `>`, as the parser
