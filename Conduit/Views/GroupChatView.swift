@@ -1177,6 +1177,10 @@ struct GroupMemberBubble: View {
     /// None in a room of only your own Hermes: every bot there is yours.
     private var owner: String? { GroupRoomTurns.shownOwner(of: member, ownHermes: looks.ownHermes) }
 
+    func quoteButton(text: String) -> GroupMessageQuoteButton {
+        GroupMessageQuoteButton(text: text, authorName: name, authorHandle: handle, threadID: roomThreadID)
+    }
+
     /// The member's tag, when the room can be addressed to it.
     private var handle: String? {
         // A member taken out, or out of the room over Links, keeps its name,
@@ -1242,9 +1246,7 @@ struct GroupMemberBubble: View {
                     HStack(spacing: 2) {
                         GroupMessageCopyButton(text: GroupRoomMentions.refanged(parts.text), label: .response)
                         if let roomEventID {
-                            GroupMessageQuoteButton(
-                                text: parts.text, authorName: name, authorHandle: handle, threadID: roomThreadID
-                            )
+                            quoteButton(text: parts.text)
                             GroupReadAloudButton(eventID: roomEventID, text: parts.text, memberProfile: member?.profile)
                         }
                     }
@@ -2043,11 +2045,13 @@ struct GroupMessageQuoteButton: View {
         }
     }
 
+    func quote(in state: AppState) {
+        state.replyInRoomComposer(text: text, authorName: authorName, authorHandle: authorHandle, threadID: threadID)
+    }
+
     private var button: some View {
         Button {
-            appState.replyInRoomComposer(
-                text: text, authorName: authorName, authorHandle: authorHandle, threadID: threadID
-            )
+            quote(in: appState)
         } label: {
             Image(systemName: "quote.bubble")
                 .scaledFont(.footnote.weight(.semibold))

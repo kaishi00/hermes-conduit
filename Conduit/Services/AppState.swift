@@ -5070,6 +5070,10 @@ final class AppState: ObservableObject {
     /// People reads this visit after one failed (in a copy, for your name),
     /// up to `roomCopyNameReadLimit`.
     var activeRoomPeopleRetries = 0
+    /// Poll retries left for a roster read, even without an unnamed post.
+    var roomRosterRetriesLeft = 0
+    /// The missing range already covered by a people read on a failed tail.
+    var roomFailedGapCursor: Int?
     /// The open room's last people read failed.
     var activeRoomPeopleReadFailed = false
     /// Whose the open room's people's posted messages are (RoomPosts.swift).

@@ -1270,9 +1270,9 @@ final class GroupChatSessionSafetyTests: XCTestCase {
         return capabilities
     }
 
-    private func bot(_ name: String, _ title: String) -> BotProfile {
+    private func bot(_ name: String, _ title: String, hidden: Bool = false) -> BotProfile {
         BotProfile(name: name, botTitle: nil, displayName: title, profileDescription: "", model: nil,
-                   provider: nil, hasAvatar: false, isPinned: false, isHiddenByMeta: false,
+                   provider: nil, hasAvatar: false, isPinned: false, isHiddenByMeta: hidden,
                    appearanceColor: nil, canonicalSession: nil, lastActive: nil)
     }
 
@@ -1404,6 +1404,9 @@ final class GroupChatSessionSafetyTests: XCTestCase {
         appState.botRoster = [bot("researcher", "Research Buddy"), writer]
         XCTAssertEqual(appState.activeRoomBotsToAdd.map(\.name), ["writer"],
                        "an old name another bot has now is that bot's")
+        appState.botRoster = [bot("researcher", "Research Buddy", hidden: true), writer, bot("hidden", "Hidden", hidden: true)]
+        XCTAssertEqual(appState.activeRoomBotsToAdd.map(\.name), ["writer"],
+                       "a hidden bot still owns its current profile name")
         appState.closeGroupRoom()
     }
 
