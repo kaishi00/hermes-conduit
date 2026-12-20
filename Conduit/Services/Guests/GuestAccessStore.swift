@@ -55,7 +55,9 @@ struct GuestInvite: Equatable, Sendable {
 
     /// The invite inside pasted or scanned text, if there is one.
     static func parse(_ text: String) -> GuestInvite? {
-        guard let start = prefixes.lazy.compactMap({ text.range(of: $0, options: .caseInsensitive) }).first else { return nil }
+        // The first invite in the text, whichever spelling it uses.
+        guard let start = prefixes.compactMap({ text.range(of: $0, options: .caseInsensitive) })
+            .min(by: { $0.lowerBound < $1.lowerBound }) else { return nil }
         let payload = text[start.upperBound...].prefix { $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "-" || $0 == "_") }
         guard !payload.isEmpty, payload.count <= maxLength, let data = Data(base64URL: String(payload)),
               let json = try? GuestJSON.parse(data), json["v"]?.int == 1 else { return nil }

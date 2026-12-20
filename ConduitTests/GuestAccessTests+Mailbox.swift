@@ -166,6 +166,8 @@ extension GuestAccessTests {
         XCTAssertEqual(GuestInvite.parse(GuestInvite.webPrefix + payload), old)
         XCTAssertEqual(GuestInvite.parse("Join my bots: " + GuestInvite.webPrefix + payload + " (Eric)"), old)
         XCTAssertNil(GuestInvite.parse("https://example.com/join#" + payload))
+        // The first invite in the text wins, whichever spelling comes later.
+        XCTAssertEqual(GuestInvite.parse(GuestInvite.prefix + payload + " then " + GuestInvite.webPrefix + "AAAA"), old)
     }
 
     /// A tapped invite link opens Join as guest on its card; other links are left for the rest of the app.
@@ -184,6 +186,9 @@ extension GuestAccessTests {
             XCTAssertTrue(model.read(linked.text))
             guard case .card(let invite) = model.phase else { return XCTFail("no card for \(prefix)") }
             XCTAssertEqual(invite.invite, "inv_abc123")
+            // The same link tapped again keeps the shown card.
+            XCTAssertTrue(app.openLink(try XCTUnwrap(URL(string: prefix + payload))))
+            XCTAssertEqual(app.linkedInvite, linked)
         }
     }
 
