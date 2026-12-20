@@ -142,7 +142,7 @@ extension AppState {
         // Calls declined or missed while this host was out of reach.
         deliverHermesCallOutcomes()
         // Bot Chat holds released as a dashboard was left, now it's back.
-        flushPendingVoiceCallLefts(for: activeDashboardID)
+        if let dashboard = activeDashboardID { flushPendingVoiceCallLefts(for: dashboard) }
         // Whether calls can ring the Watch, for this host and profile.
         Task { await refreshWatchCallVoices() }
         // Settings Hermes may change: share them, take its requests.

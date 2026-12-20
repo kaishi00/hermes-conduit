@@ -315,17 +315,19 @@ extension AppState {
     func voiceCallLeftChat(profile: String?, chat: String, call: String? = nil) {
         guard onCallRuntime({ notifierPlugin.reports(BotWorkstreamsClient.callEndedCapability) }), !chat.isEmpty else { return }
         let target = profile ?? voiceCallProfile
-        if let dashboard = voiceCallDashboardID, let origin = voiceCallLeftOrigin(for: dashboard) {
-            let pending = PendingVoiceCallLeft(dashboard: dashboard, origin: origin, profile: target,
-                                               chat: chat, call: call, at: Date())
-            if !pendingVoiceCallLefts.contains(where: {
-                $0.dashboard == pending.dashboard && $0.origin == pending.origin && $0.profile == pending.profile
-                    && $0.chat == pending.chat && $0.call == pending.call
-            }) {
-                pendingVoiceCallLefts.append(pending)
-            }
-            flushPendingVoiceCallLefts(for: dashboard)
+        guard let dashboard = voiceCallDashboardID, let origin = voiceCallLeftOrigin(for: dashboard) else {
+            botWorkLogger.notice("Dropping a call-ended release for a Bot Chat with no connected dashboard to send it to")
+            return
         }
+        let pending = PendingVoiceCallLeft(dashboard: dashboard, origin: origin, profile: target,
+                                           chat: chat, call: call, at: Date())
+        if !pendingVoiceCallLefts.contains(where: {
+            $0.dashboard == pending.dashboard && $0.origin == pending.origin && $0.profile == pending.profile
+                && $0.chat == pending.chat && $0.call == pending.call
+        }) {
+            pendingVoiceCallLefts.append(pending)
+        }
+        flushPendingVoiceCallLefts(for: dashboard)
     }
 
     /// The bridge a release for `dashboard` goes over: the dashboard on
@@ -368,14 +370,19 @@ extension AppState {
     /// queue before its send, and put back for the next try if it doesn't
     /// land. Entries whose dashboard moved to another host or outlived the
     /// plugin's two-hour hold are dropped.
-    func flushPendingVoiceCallLefts(for requested: UUID? = nil) {
-        guard let dashboard = requested ?? voiceCallDashboardID,
-              let origin = voiceCallLeftOrigin(for: dashboard),
+    func flushPendingVoiceCallLefts(for dashboard: UUID) {
+        guard let origin = voiceCallLeftOrigin(for: dashboard),
               let bridge = voiceCallLeftBridge(for: dashboard),
               let plugin = voiceCallLeftPlugin(for: dashboard),
               plugin.reports(BotWorkstreamsClient.callEndedCapability) else { return }
         let now = Date()
-        pendingVoiceCallLefts.removeAll { now.timeIntervalSince($0.at) > 2 * 60 * 60 || $0.origin != origin }
+        pendingVoiceCallLefts.removeAll { entry in
+            if now.timeIntervalSince(entry.at) > 2 * 60 * 60 { return true }
+            // Only an entry whose own dashboard moved to another host is
+            // dropped; other dashboards' queued releases stay.
+            guard let current = voiceCallLeftOrigin(for: entry.dashboard) else { return false }
+            return entry.origin != current
+        }
         let waiting = pendingVoiceCallLefts.filter { $0.dashboard == dashboard }
         guard !waiting.isEmpty else { return }
         pendingVoiceCallLefts.removeAll { $0.dashboard == dashboard }
