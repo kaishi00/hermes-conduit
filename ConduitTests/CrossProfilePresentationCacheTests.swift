@@ -2917,6 +2917,29 @@ extension CrossProfilePresentationCacheTests {
                        "an old profile key in a far session row maps through previous_names")
         XCTAssertEqual(appState.sessionsBotName("PLANNER", on: mac.id), "Riri",
                        "including another case of the previous key")
+        // An exact profile name beats a case-folded one, and a previous name
+        // two bots share names neither.
+        let lowerAtlas = BotProfile(name: "atlas", botTitle: "Atlas", displayName: "atlas", profileDescription: "",
+                                    model: nil, provider: nil, hasAvatar: false, isPinned: false,
+                                    isHiddenByMeta: false, appearanceColor: nil, canonicalSession: nil,
+                                    lastActive: nil)
+        let upperAtlas = BotProfile(name: "Atlas", botTitle: "Atlas Two", displayName: "Atlas", profileDescription: "",
+                                    model: nil, provider: nil, hasAvatar: false, isPinned: false,
+                                    isHiddenByMeta: false, appearanceColor: nil, canonicalSession: nil,
+                                    lastActive: nil)
+        kept.runtime.botRoster = [lowerAtlas, renamed, upperAtlas]
+        XCTAssertEqual(appState.sessionsBotName("Atlas", on: mac.id), "Atlas Two",
+                       "the exact name wins over another bot whose name differs only in case")
+        kept.runtime.botRoster = [lowerAtlas, upperAtlas]
+        XCTAssertEqual(appState.sessionsBotName("planner", on: mac.id), "Planner",
+                       "a previous key no roster bot claims falls back to the capitalized key")
+        var sharedA = renamed
+        var sharedB = upperAtlas
+        sharedA.previousNames = ["both"]
+        sharedB.previousNames = ["both"]
+        kept.runtime.botRoster = [sharedA, sharedB]
+        XCTAssertEqual(appState.sessionsBotName("both", on: mac.id), "Both",
+                       "a previous key two bots share names neither")
         kept.runtime.botRoster = []
         _ = appState.profileAppearanceStore.saveDefaultName("Mac main", dashboardID: mac.id)
         XCTAssertEqual(appState.farBotName("default", on: mac.id), "Mac main", "its main bot by its dashboard's saved name")
