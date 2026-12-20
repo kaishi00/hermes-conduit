@@ -581,6 +581,59 @@ extension DashboardTicketBridgeTests {
         XCTAssertEqual(result["ok"] as? Bool, false)
     }
 
+    /// A 404 that lands after invalidation still says the shell is gone through
+    /// the page too, for an acceptAfterSwitch write.
+    func testALate404ThroughThePageAfterInvalidationReachesAnAcceptAfterSwitchWrite() async throws {
+        let requests = DashboardTicketBridgePendingRequests()
+        let bridge = await readyPageBridge(requests)
+        let write = Task {
+            try await bridge.requestJSON(path: "/api/sessions/s", method: "DELETE",
+                                         timeoutMilliseconds: 12_000, readsOnly: false,
+                                         acceptAfterSwitch: true)
+        }
+        let answer = try await pageRequest(requests, id: 1)
+        bridge.invalidate()
+        answer.resume(throwing: DashboardTicketBridgeError.http(status: 404, detail: "Terminal not found"))
+        do {
+            _ = try await write.value
+            XCTFail("a late 404 is not an accepted answer")
+        } catch DashboardTicketBridgeError.http(let status, _) {
+            XCTAssertEqual(status, 404)
+        }
+    }
+
+    /// A write without the page keeps the accepted 2xx body after a switch, so
+    /// its caller checks ok itself (here ok true).
+    func testAnAcceptedAnswerWithoutThePageReachesAnAcceptAfterSwitchWrite() async throws {
+        let held = HeldDashboardRequests(baseURL: "https://late-\(UUID().uuidString.lowercased()).invalid")
+        let write = Task {
+            try await held.bridge.requestJSON(path: "/api/sessions/s", method: "DELETE",
+                                              timeoutMilliseconds: 12_000, readsOnly: false,
+                                              acceptAfterSwitch: true)
+        }
+        try await held.waitForRequests(1)
+        held.bridge.invalidate()
+        try await held.answer(["ok": true])
+        let result = try await write.value
+        XCTAssertEqual(result["ok"] as? Bool, true)
+    }
+
+    /// The same path without the page carries ok false to the caller instead of
+    /// calling it ended.
+    func testAnUnacceptedAnswerWithoutThePageReachesAnAcceptAfterSwitchWrite() async throws {
+        let held = HeldDashboardRequests(baseURL: "https://late-\(UUID().uuidString.lowercased()).invalid")
+        let write = Task {
+            try await held.bridge.requestJSON(path: "/api/sessions/s", method: "DELETE",
+                                              timeoutMilliseconds: 12_000, readsOnly: false,
+                                              acceptAfterSwitch: true)
+        }
+        try await held.waitForRequests(1)
+        held.bridge.invalidate()
+        try await held.answer(["ok": false])
+        let result = try await write.value
+        XCTAssertEqual(result["ok"] as? Bool, false)
+    }
+
     /// A 404 that lands after invalidation still says the shell is gone to an
     /// acceptAfterSwitch write.
     func testALate404AfterInvalidationReachesAnAcceptAfterSwitchWrite() async throws {

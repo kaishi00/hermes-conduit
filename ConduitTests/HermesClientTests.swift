@@ -4483,6 +4483,39 @@ final class HermesClientTests: XCTestCase {
         XCTAssertNil(SubagentToolRow.about(preview: nil, label: ChatStepLabel(toolName: "terminal"), arguments: nil))
     }
 
+    /// Only a row Hermes kept a preview for opens on a tap (#4765); one with
+    /// none has nothing to show under it and stays inert.
+    func testAToolRowsTapOpensOnlyAPreviewedRow() {
+        XCTAssertTrue(SubagentToolRow.opens(preview: "Build complete"))
+        XCTAssertFalse(SubagentToolRow.opens(preview: nil))
+    }
+
+    /// The Live output sheet's layout routing (#4739's review, #4765): stored
+    /// transcript rows, the live tail as text, the card's lines while no
+    /// transcript arrived, and the loading and empty states.
+    func testTheLiveOutputSheetRoutesTranscriptTextCardLinesAndStates() {
+        let said = SubagentTail.Entry.said(id: "row-1", text: "On it.")
+        let tool = SubagentTail.Entry.tool(id: "call-1", name: "terminal", preview: "swift test", arguments: nil)
+        let transcript = SubagentTail(available: true, text: "On it.\n\n› terminal", truncated: false, entries: [said, tool])
+        let live = SubagentTail(available: true, text: "Reading files…", truncated: true)
+        let offline = SubagentTail(available: false, text: "Reading files…", truncated: false)
+        let blank = SubagentTail(available: true, text: "", truncated: false)
+        let lines = [DelegateAgentActivity.StreamLine(kind: .tool, text: "› terminal", isError: false)]
+
+        XCTAssertEqual(DelegateAgentTailContent(tail: transcript, lines: lines, loaded: true, failed: false),
+                       .transcript([said, tool]), "stored rows win over the card's lines")
+        XCTAssertEqual(DelegateAgentTailContent(tail: live, lines: lines, loaded: true, failed: false),
+                       .text("Reading files…"), "a live tail with no rows is plain text")
+        XCTAssertEqual(DelegateAgentTailContent(tail: offline, lines: lines, loaded: false, failed: false),
+                       .cardLines(lines), "no transcript yet: the card's lines show at once")
+        XCTAssertEqual(DelegateAgentTailContent(tail: nil, lines: lines, loaded: true, failed: false), .cardLines(lines))
+        XCTAssertEqual(DelegateAgentTailContent(tail: nil, lines: [], loaded: false, failed: false), .loading)
+        XCTAssertEqual(DelegateAgentTailContent(tail: nil, lines: [], loaded: true, failed: false), .empty(failed: false))
+        XCTAssertEqual(DelegateAgentTailContent(tail: nil, lines: [], loaded: true, failed: true), .empty(failed: true))
+        XCTAssertEqual(DelegateAgentTailContent(tail: blank, lines: [], loaded: true, failed: false),
+                       .empty(failed: false), "an empty transcript with no lines is empty, not rows")
+    }
+
     func testStoredTranscriptTextKeepsAUserRowWhenThePageStartsLater() {
         let rows: [[String: AnyCodable]] = [
             ["role": .string("user"), "text": .string("Steer: check the tests too")],

@@ -203,6 +203,11 @@ final class CodeTerminalTests: XCTestCase {
         XCTAssertTrue(picked.canReuseViewer(for: picked, showing: row.id))
         // An in-page switch to another shell in the same folder keeps the viewer and takes that target.
         XCTAssertTrue(picked.canReuseViewer(for: sameFolder.last!, showing: "t2"))
+        // The host renamed the shell: same id and root, a new title, still the shown shell's viewer.
+        let retitled = CodeResumeTarget(scope: scope, workspace: folder,
+                                        shell: CodeShell(id: row.id, root: row.root, title: "Renamed", exited: false))
+        XCTAssertNotEqual(retitled.shell.title, picked.shell.title)
+        XCTAssertTrue(picked.canReuseViewer(for: retitled, showing: row.id))
         XCTAssertFalse(picked.canReuseViewer(for: picked, showing: "t2"))
         XCTAssertFalse(picked.canReuseViewer(for: picked, showing: nil))
         XCTAssertFalse(picked.canReuseViewer(for: otherFolder.last!, showing: "t3"))
@@ -210,6 +215,19 @@ final class CodeTerminalTests: XCTestCase {
             scope: CodeResumeScope(dashboard: folder.dashboard, baseURL: folder.baseURL,
                                    profile: folder.profile, account: "two"),
             workspace: folder, shell: row), showing: row.id))
+    }
+
+    func testTheResumePickerTellsAFencedMomentFromADisconnect() {
+        // Owned host and profile, connected: discovery runs.
+        XCTAssertEqual(CodeResumePickerAvailability(ownsScope: true, fencedOff: false, connected: true), .ready)
+        // The connection fence is up for a moment (a chat is opening) while the same host and profile are
+        // still owned: the picker waits it out instead of saying "Disconnected" with a Retry that can't work.
+        XCTAssertEqual(CodeResumePickerAvailability(ownsScope: true, fencedOff: true, connected: true), .fenced)
+        XCTAssertEqual(CodeResumePickerAvailability(ownsScope: true, fencedOff: true, connected: false), .fenced)
+        // No connection, or another dashboard, profile or account took the screen over: disconnected.
+        XCTAssertEqual(CodeResumePickerAvailability(ownsScope: true, fencedOff: false, connected: false), .disconnected)
+        XCTAssertEqual(CodeResumePickerAvailability(ownsScope: false, fencedOff: false, connected: true), .disconnected)
+        XCTAssertEqual(CodeResumePickerAvailability(ownsScope: false, fencedOff: true, connected: true), .disconnected)
     }
 
     @MainActor

@@ -249,6 +249,46 @@ final class HermesInboxTests: XCTestCase {
         XCTAssertEqual(state.unreadCount, 0)
     }
 
+    /// A dashboard switch while a read is in flight drops the optimistic count
+    /// and the pending write with the old scope: the new dashboard's count is
+    /// the server's, and the old write's late answers never touch it (#4765).
+    func testADashboardSwitchDuringAnInFlightReadDropsItsOptimisticCount() throws {
+        let scopeA = HermesInboxState.scopeKey(dashboardID: UUID(), profile: "default")
+        let scopeB = HermesInboxState.scopeKey(dashboardID: UUID(), profile: "default")
+        func item(_ id: String) -> HermesInboxItem {
+            HermesInboxItem(
+                sessionID: id, jobID: "j-\(id)", jobName: "Brief",
+                deliveredAt: Date(timeIntervalSince1970: 100),
+                preview: "Hi", unread: true, running: false
+            )
+        }
+        var state = HermesInboxState()
+        state.enterScope(scopeA)
+        state.applyList(HermesInboxListResponse(items: [item("s1"), item("s2")], unreadCount: 2), inScope: scopeA)
+        let token = try XCTUnwrap(state.beginOptimisticRead(sessionID: "s1", read: true, inScope: scopeA))
+        XCTAssertEqual(state.unreadCount, 1, "optimistically one read")
+        XCTAssertEqual(state.pendingWrites["s1"], false)
+
+        // The switch drops the old scope's optimistic count and its in-flight write.
+        state.enterScope(scopeB, resetAvailability: true)
+        XCTAssertEqual(state.unreadCount, 0)
+        XCTAssertTrue(state.items.isEmpty)
+        XCTAssertTrue(state.pendingWrites.isEmpty)
+        XCTAssertTrue(state.pendingBaselines.isEmpty)
+        XCTAssertTrue(state.pendingWriteTokens.isEmpty)
+
+        // The old write's late answers are ignored here, a confirm or a rollback alike.
+        state.confirmOptimisticRead(sessionID: "s1", unread: false, token: token, inScope: scopeA)
+        state.rollbackOptimisticRead(sessionID: "s1", read: true, token: token, inScope: scopeA)
+        XCTAssertEqual(state.unreadCount, 0)
+
+        // The new dashboard's list is its own count, adjusted by none of the old write.
+        state.applyList(HermesInboxListResponse(items: [item("t1"), item("t2")], unreadCount: 2), inScope: scopeB)
+        XCTAssertEqual(state.unreadCount, 2)
+        XCTAssertEqual(state.items.map(\.sessionID), ["t1", "t2"])
+        XCTAssertTrue(state.pendingWrites.isEmpty)
+    }
+
     /// Sign-out clears everything the session showed, a toggle still in
     /// flight too, and asks the next sign-in whether Inbox is there (issue 4167).
     func testSignOutClearsRowsPendingWritesAndAvailability() throws {

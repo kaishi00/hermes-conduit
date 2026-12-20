@@ -610,7 +610,7 @@ struct V2StudioScreen: View {
         // Studio is another Hermes now, and the chat the person tapped shows
         .onReceive(appState.$dashboardSwitchGeneration) { now in
             guard now != visit else { return }
-            guard inTab else { return dismiss() }
+            guard !Self.closesWhenBehindChanges(inTab: inTab) else { return dismiss() }
             // a tab stays, back at its list, empty until the new dashboard has taken over (below): the one
             // left's films never show under it, also while it's offline
             path = []
@@ -621,6 +621,12 @@ struct V2StudioScreen: View {
         .onChange(of: appState.activeDashboardID) { _, _ in adoptSwitch() }
         .onChange(of: appState.isConnected) { _, _ in adoptSwitch() }
     }
+
+    /// Whether Studio over the app closes when another dashboard, or a
+    /// sign-out behind it, takes over: it reads the films the dashboard it
+    /// opened on has, so it closes; a tab of its own stays and takes the new
+    /// dashboard's films (#4646, #4765).
+    static func closesWhenBehindChanges(inTab: Bool) -> Bool { !inTab }
 
     /// A tab takes the new dashboard's films, from the list, once it's connected.
     private func adoptSwitch() {

@@ -5,6 +5,10 @@ struct CodeTab: View {
     @ObservedObject var appState: AppState
     @Environment(\.v2Shell) private var shell
     @State private var showingResume = false
+    /// The host and profile the open picker was opened for: kept while a
+    /// connection fence holds (`codeResumeScope` nil), so the picker can wait
+    /// the fence out instead of closing or reading "Disconnected".
+    @State private var pickerScope: CodeResumeScope?
     @State private var resumed: CodeResumeTarget?
     @State private var resumeVisit = UUID()
     /// Each mounted page's session reports whether it holds an End, rename or
@@ -38,7 +42,7 @@ struct CodeTab: View {
                     }
                     Spacer()
                     if scope != nil, appState.isConnected, supported {
-                        Button { showingResume = true } label: {
+                        Button { pickerScope = scope; showingResume = true } label: {
                             Label(AppLocalization.string("Resume Terminal"), systemImage: "arrow.uturn.forward")
                         }
                         .disabled(busy)
@@ -80,11 +84,15 @@ struct CodeTab: View {
             }
         }
         .accessibilityIdentifier("code.tab")
-        .onChange(of: scope) { showingResume = false }
-        .onChange(of: owner) { resumed = nil }
+        // Only a new dashboard, profile, account or the sign-in screen closes the picker; a connection
+        // fence (scope nil, owner kept) leaves it to show "Terminal unavailable right now." and reload once it lifts.
+        .onChange(of: owner) {
+            resumed = nil
+            showingResume = false
+        }
         .sheet(isPresented: $showingResume) {
-            if let scope {
-                CodeResumePicker(appState: appState, scope: scope) { target in
+            if let pickerScope {
+                CodeResumePicker(appState: appState, scope: pickerScope) { target in
                     guard !busy, appState.codeResumeScope == target.scope,
                           appState.isConnected, supported else { return }
                     if let current = resumed, current.canReuseViewer(for: target, showing: resumeSelected) {
@@ -96,7 +104,7 @@ struct CodeTab: View {
                     resumeVisit = UUID()
                     showingResume = false
                 }
-                .id(scope)
+                .id(pickerScope)
             }
         }
     }
@@ -137,11 +145,17 @@ private struct CodeResumePicker: View {
     private struct Fetch: Equatable {
         let attempt: Int
         let connected: Bool
+        let mayDiscover: Bool
     }
     let scope: CodeResumeScope
     let select: (CodeResumeTarget) -> Void
 
-    private var mayDiscover: Bool { appState.codeResumeScope == scope && appState.isConnected }
+    private var availability: CodeResumePickerAvailability {
+        CodeResumePickerAvailability(ownsScope: appState.codeResumeOwner == scope,
+                                      fencedOff: appState.codeResumeScope != scope,
+                                      connected: appState.isConnected)
+    }
+    private var mayDiscover: Bool { availability == .ready }
 
     var body: some View {
         NavigationStack {
@@ -150,39 +164,54 @@ private struct CodeResumePicker: View {
                     .scaledFont(.caption).foregroundStyle(.secondary)
                     .lineLimit(1).truncationMode(.middle)
                     .padding(.horizontal)
-                switch mayDiscover ? status : .disconnected {
+                switch availability {
+                case .fenced:
+                    ContentUnavailableView {
+                        Label(AppLocalization.string("Terminal"), systemImage: "terminal")
+                    } description: {
+                        Text(AppLocalization.string("Terminal unavailable right now."))
+                    }
                 case .disconnected:
+                    // Never the discovery status here: a drop restarts load() and leaves it loading, and
+                    // reconnection restarts discovery on its own (the task's Fetch), so no Retry is offered.
                     ContentUnavailableView {
                         Label(AppLocalization.string("Disconnected"), systemImage: "terminal")
-                    } actions: {
-                        Button(AppLocalization.string("Retry")) { attempt += 1 }
-                            .disabled(!mayDiscover)
                     }
-                case .unavailable:
-                    ContentUnavailableView(AppLocalization.string("Terminals are unavailable on this host or profile."),
-                                           systemImage: "terminal")
-                case .running(let targets):
-                    if targets.isEmpty {
-                        ContentUnavailableView(AppLocalization.string("No Running Terminals"),
-                                               systemImage: "terminal")
-                    } else {
-                        List(targets) { target in
-                            Button { select(target) } label: {
-                                VStack(alignment: .leading, spacing: 4) {
-                                    Text(verbatim: target.shell.title)
-                                    Text(verbatim: target.workspace.folder)
-                                        .scaledFont(.caption).foregroundStyle(.secondary)
-                                        .truncationMode(.middle)
-                                }
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                                .contentShape(Rectangle())
-                            }
-                            .buttonStyle(.plain)
-                            .accessibilityIdentifier("code.resume.attach")
+                case .ready:
+                    switch status {
+                    case .disconnected:
+                        ContentUnavailableView {
+                            Label(AppLocalization.string("Disconnected"), systemImage: "terminal")
+                        } actions: {
+                            Button(AppLocalization.string("Retry")) { attempt += 1 }
+                                .disabled(!mayDiscover)
                         }
+                    case .unavailable:
+                        ContentUnavailableView(AppLocalization.string("Terminals are unavailable on this host or profile."),
+                                               systemImage: "terminal")
+                    case .running(let targets):
+                        if targets.isEmpty {
+                            ContentUnavailableView(AppLocalization.string("No Running Terminals"),
+                                                   systemImage: "terminal")
+                        } else {
+                            List(targets) { target in
+                                Button { select(target) } label: {
+                                    VStack(alignment: .leading, spacing: 4) {
+                                        Text(verbatim: target.shell.title)
+                                        Text(verbatim: target.workspace.folder)
+                                            .scaledFont(.caption).foregroundStyle(.secondary)
+                                            .truncationMode(.middle)
+                                    }
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                                    .contentShape(Rectangle())
+                                }
+                                .buttonStyle(.plain)
+                                .accessibilityIdentifier("code.resume.attach")
+                            }
+                        }
+                    case .loading:
+                        ProgressView()
                     }
-                case .loading:
-                    ProgressView()
                 }
             }
             .navigationTitle(AppLocalization.string("Resume Terminal"))
@@ -197,7 +226,7 @@ private struct CodeResumePicker: View {
                 }
             }
         }
-        .task(id: Fetch(attempt: attempt, connected: appState.isConnected)) { await load() }
+        .task(id: Fetch(attempt: attempt, connected: appState.isConnected, mayDiscover: mayDiscover)) { await load() }
     }
 
     private func load() async {

@@ -113,6 +113,22 @@ enum CodeResumeDiscoveryStatus {
     }
 }
 
+/// What the resume picker can do right now: discover terminals, wait out the
+/// connection fence for a moment (the same host and profile are still owned,
+/// a chat is opening under it), or say it is disconnected. A fenced-off host
+/// and profile are not a disconnect, so the picker never offers a Retry that
+/// can't work and never reads "Disconnected" while the fence is about to lift.
+enum CodeResumePickerAvailability: Equatable {
+    case ready, fenced, disconnected
+
+    init(ownsScope: Bool, fencedOff: Bool, connected: Bool) {
+        if !ownsScope { self = .disconnected }
+        else if fencedOff { self = .fenced }
+        else if !connected { self = .disconnected }
+        else { self = .ready }
+    }
+}
+
 struct CodeShell: Decodable, Equatable, Identifiable {
     let id: String
     let root: String
