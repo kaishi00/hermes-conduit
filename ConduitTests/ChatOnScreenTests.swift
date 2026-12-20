@@ -87,8 +87,9 @@ final class ChatOnScreenTests: XCTestCase {
         let note = ReadChatHint.note(["session_id": "rt-1", "stored_session_id": "stored-1", "dashboard_id": dashboard.uuidString,
                                       "type": "response.ready", "gateway_id": "gw", "decision": ["kind": "approval"],
                                       "profile": "default"])
-        XCTAssertEqual(note, ["session_id": "rt-1", "stored_session_id": "stored-1", "dashboard_id": dashboard.uuidString,
-                              "type": "response.ready", "gateway_id": "gw"], "only the chat, where it's from and its kind")
+        XCTAssertEqual(note, ["session_id": "rt-1", "stored_session_id": "stored-1", "profile": "default",
+                              "dashboard_id": dashboard.uuidString, "type": "response.ready", "gateway_id": "gw"],
+                       "the chat, its profile, where it's from and its kind")
         let userInfo: [AnyHashable: Any] = [ReadChatHint.userInfoKey: note, "conduit_e2e": ["v": 1]]
         let target = PushNotificationService.readChatTarget(from: userInfo, records: [])
         XCTAssertEqual(target?.sessionId, "rt-1")

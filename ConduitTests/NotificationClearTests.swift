@@ -574,6 +574,19 @@ final class NotificationClearTests: XCTestCase {
         )
     }
 
+    func testStaleWaitingReconcileClearsNotedProfileWhenAnotherProfileReadFails() {
+        let profiledNote = entry("note-profiled", target("s-2", dashboard: dashboardA, type: "approval.needed", profile: "default"))
+        let otherProfile = entry("note-other", target("s-3", dashboard: dashboardA, type: "approval.needed", profile: "furina"))
+        XCTAssertEqual(
+            NotificationClear.staleWaitingIdentifiers(
+                of: [profiledNote, otherProfile], open: [], dashboardID: dashboardA, profiles: ["default"],
+                savedDashboardIDs: [dashboardA], profilesAreComplete: false
+            ),
+            ["note-profiled"],
+            "a note carrying its profile reconciles against that profile's clean read without every profile"
+        )
+    }
+
     // MARK: - Extension note keeps the clarify request
 
     func testReadChatHintStoresClarifyDecisionRequestAndStillNeedsSession() throws {
