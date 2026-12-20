@@ -208,7 +208,7 @@ struct GuestFileRow: View {
     }
 
     private func open() async {
-        if case .fetching = downloads.outcome(file) { return }
+        // A download already on its way is waited for (fetch joins it), so a tap after the row came back still opens it.
         await downloads.fetch(file)
         guard !Task.isCancelled else { return }
         if case .ready(let url) = downloads.outcome(file) { _ = MediaPreviewPresenter.shared.present(fileURL: url, title: file.name) }

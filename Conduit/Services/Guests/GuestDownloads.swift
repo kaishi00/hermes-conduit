@@ -102,6 +102,8 @@ final class GuestDownloads: ObservableObject {
         let revision = String(avatar.revision.unicodeScalars.map { CharacterSet.alphanumerics.contains($0) ? Character($0) : "_" })
         let target = avatarFolder.appendingPathComponent("\(safeBot)-\(revision)")
         // The newest revision asked for wins: an older one finishing late neither deletes it nor shows.
+        // A request already replaced (its view's task cancelled) asks for nothing.
+        guard !Task.isCancelled else { return avatars[bot.id] }
         wantedAvatar[bot.id] = revision
         if FileManager.default.fileExists(atPath: target.path) {
             avatars[bot.id] = target
