@@ -61,7 +61,11 @@ extension GuestAccessTests {
                            "Couldn't reach Eric's Hermes. Check your connection and try again.")
         }
         XCTAssertEqual(GuestJoinModel.message(.storeUnreadable, owner: "Eric"),
-                       "This device can't read your saved guest sign-in. Join again with a new invite from Eric.")
+                       "This device's saved guest sign-in can't be read. Reset guest access to join again.")
+        XCTAssertEqual(GuestJoinModel.resetTitle, "Reset guest access?")
+        XCTAssertEqual(GuestJoinModel.resetMessage,
+                       "This removes the saved guest sign-in on this device. You'll need a new invite to join again.")
+        XCTAssertEqual(GuestJoinModel.resetFailed, "Couldn't reset guest access. Try again.")
     }
 
     @MainActor
@@ -244,6 +248,8 @@ extension GuestAccessTests {
         XCTAssertEqual(GuestChatModel.refusal("busy", bot: "Furina"), "Furina is still answering. Wait for that reply, then send again.")
         XCTAssertEqual(GuestChatModel.refusal("slash_refused", bot: "Furina"), "Commands aren't available to guests.")
         XCTAssertEqual(GuestChatModel.refusal("already_retried", bot: "Furina"), "This reply was already retried.")
+        XCTAssertEqual(GuestChatModel.refusal("not_yours", bot: "Furina"), "This chat isn't yours anymore.")
+        XCTAssertEqual(GuestChatModel.refusal("revoked", bot: "Furina"), "You no longer have access to this chat.")
         XCTAssertNil(GuestChatModel.refusal("unavailable", bot: "Furina"))
         // The owner's Hermes answered: a bot without its API server isn't a connection problem.
         for code in ["api_server_off", "api_key_refused"] {
@@ -562,6 +568,91 @@ extension GuestAccessTests {
         return GuestInvite.prefix + json.encoded().base64URLEncoded()
     }
 
+    /// Resetting an unreadable store asks first: cancelling leaves the record and the error.
+    @MainActor
+    func testCancellingResetLeavesTheRecordAndError() async throws {
+        let store = GuestAccessStore(read: { .unreadable }, write: { _ in true }, clear: { true })
+        let clock = GuestTestClock()
+        let app = GuestApp(store: store, mailbox: { _ in GuestFakeOwnerMailbox(owner: try! Self.keys("owner"), clock: clock) })
+        let model = GuestJoinModel(app: app, deviceName: "iPhone", now: { clock.now })
+        model.read(try Self.inviteURL())
+        await model.join()
+        XCTAssertEqual(model.error, "This device's saved guest sign-in can't be read. Reset guest access to join again.")
+        XCTAssertTrue(model.storeUnreadable)
+        model.askReset()
+        XCTAssertTrue(model.confirmingReset)
+        model.cancelReset()
+        XCTAssertFalse(model.confirmingReset)
+        XCTAssertTrue(store.unreadable)
+        XCTAssertTrue(model.storeUnreadable)
+        XCTAssertEqual(model.error, "This device's saved guest sign-in can't be read. Reset guest access to join again.")
+    }
+
+    /// A reset whose clear fails keeps the store unreadable and shows its failure copy.
+    @MainActor
+    func testResetGuestAccessFailureShowsItsCopyAndKeepsTheStoreUnreadable() async throws {
+        let store = GuestAccessStore(read: { .unreadable }, write: { _ in true }, clear: { false })
+        let clock = GuestTestClock()
+        let app = GuestApp(store: store, mailbox: { _ in GuestFakeOwnerMailbox(owner: try! Self.keys("owner"), clock: clock) })
+        let model = GuestJoinModel(app: app, deviceName: "iPhone", now: { clock.now })
+        model.read(try Self.inviteURL())
+        await model.join()
+        XCTAssertTrue(model.storeUnreadable)
+        XCTAssertFalse(model.resetGuestAccess())
+        XCTAssertEqual(model.error, "Couldn't reset guest access. Try again.")
+        XCTAssertTrue(store.unreadable)
+        XCTAssertTrue(model.storeUnreadable)
+    }
+
+    /// A healed store clears a stale unreadable flag instead of reporting a reset failure.
+    @MainActor
+    func testResetGuestAccessOnAHealedStoreClearsTheStaleFlag() async throws {
+        var readable = false
+        let store = GuestAccessStore(read: { readable ? .empty : .unreadable }, write: { _ in true }, clear: { true })
+        let clock = GuestTestClock()
+        let app = GuestApp(store: store, mailbox: { _ in GuestFakeOwnerMailbox(owner: try! Self.keys("owner"), clock: clock) })
+        let model = GuestJoinModel(app: app, deviceName: "iPhone", now: { clock.now })
+        model.read(try Self.inviteURL())
+        await model.join()
+        XCTAssertTrue(model.storeUnreadable)
+        readable = true
+        store.reload()
+        XCTAssertFalse(store.unreadable)
+        XCTAssertTrue(model.resetGuestAccess())
+        XCTAssertFalse(model.storeUnreadable)
+        XCTAssertNil(model.error)
+    }
+
+    /// A confirmed reset clears the error and unreadable flag, and the screen can join with the invite.
+    @MainActor
+    func testResettingGuestAccessClearsTheErrorAndLetsTheScreenJoinAgain() async throws {
+        let backend = InMemoryKeychainBackend()
+        KeychainHelper.useBackendForTesting(backend)
+        addTeardownBlock { KeychainHelper.useBackendForTesting(InMemoryKeychainBackend()) }
+        XCTAssertTrue(KeychainHelper.saveGuestAccess(Data("[] trailing".utf8)))
+        let store = GuestAccessStore()
+        let clock = GuestTestClock()
+        let mailbox = GuestFakeOwnerMailbox(owner: try Self.keys("owner"), clock: clock)
+        mailbox.respond = Self.welcome
+        let app = GuestApp(store: store, mailbox: { _ in mailbox })
+        let model = GuestJoinModel(app: app, deviceName: "iPhone", now: { clock.now })
+        model.read(try Self.inviteURL())
+        await model.join()
+        XCTAssertEqual(model.error, "This device's saved guest sign-in can't be read. Reset guest access to join again.")
+        XCTAssertTrue(model.storeUnreadable)
+        model.askReset()
+        XCTAssertTrue(model.resetGuestAccess())
+        XCTAssertFalse(model.confirmingReset)
+        XCTAssertNil(model.error)
+        XCTAssertFalse(model.storeUnreadable)
+        XCTAssertFalse(store.unreadable)
+        XCTAssertTrue(store.all.isEmpty)
+        await model.join()
+        guard case .joined(let access) = model.phase else { return XCTFail("\(model.phase)") }
+        XCTAssertTrue(access.isJoined)
+        app.session(ownerInbox: access.ownerInbox)?.stop()
+    }
+
     /// A join that couldn't reach the owner stays on its card with its error (the saved join isn't
     /// the guest app's yet), and is the guest app's once the person scans again.
     @MainActor
@@ -687,6 +778,118 @@ extension GuestAccessTests {
         try await waitUntil { app.revokedNotice != nil }
         XCTAssertEqual(app.revokedNotice?.title, "Eric stopped sharing Furina")
         XCTAssertFalse(app.hasAccess)
+    }
+
+    /// Leave racing an owner's revoke while a replacement join landed tears down the dead old session
+    /// and lets the replacement's session start, without wiping the replacement's files.
+    @MainActor
+    func testLeaveRacingARevokeStartsTheReplacementSession() async throws {
+        let clock = GuestTestClock()
+        let old = try Self.access()
+        let store = GuestAccessStore()
+        store.save(old)
+        let downloadsRoot = Self.tempRoot()
+        let markerDir = downloadsRoot.appendingPathComponent(old.ownerInbox, isDirectory: true)
+        try FileManager.default.createDirectory(at: markerDir, withIntermediateDirectories: true)
+        let marker = markerDir.appendingPathComponent("keep.bin")
+        try Data([1]).write(to: marker)
+        let mailbox = GuestFakeOwnerMailbox(owner: try Self.keys("owner"), clock: clock, guest: old.keys)
+        mailbox.respond = { opened in opened.kind == "guest.leave" ? [("guest.revoked", .obj([:]))] : [] }
+        let app = GuestApp(store: store, mailbox: { _ in mailbox }, downloadsRoot: downloadsRoot)
+        app.refresh()
+        let oldSession = try XCTUnwrap(app.session(ownerInbox: old.ownerInbox))
+        let replacement = GuestAccess(
+            ownerInbox: old.ownerInbox, ownerName: old.ownerName, mailbox: old.mailbox, ownerSign: old.ownerSign,
+            ownerSeal: old.ownerSeal, keys: old.keys, deviceID: "dev_replacement", laneToken: old.laneToken,
+            pendingJoin: nil, sendToken: old.sendToken, guestID: old.guestID, guestName: old.guestName,
+            bots: old.bots, cursor: 0, openTurns: [])
+        XCTAssertTrue(store.save(replacement))
+        let left = await app.leave(ownerInbox: old.ownerInbox)
+        XCTAssertTrue(left)
+        XCTAssertEqual(store.access(ownerInbox: old.ownerInbox)?.deviceID, "dev_replacement")
+        let current = try XCTUnwrap(app.session(ownerInbox: old.ownerInbox))
+        XCTAssertFalse(current === oldSession)
+        XCTAssertTrue(current.isLive)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: marker.path))
+        XCTAssertNotNil(app.downloads(for: old.ownerInbox))
+        current.stop()
+    }
+
+    /// Cold reset: the store is unreadable at launch (no records in memory) but old staged copies and
+    /// downloads remain on disk; Reset wipes them so a replacement join for the same owner starts clean.
+    @MainActor
+    func testColdResetWipesOldStagedCopiesBeforeAReplacementJoin() async throws {
+        let uploadsRoot = Self.tempRoot()
+        let downloadsRoot = Self.tempRoot()
+        let old = try Self.access()
+        // GuestUploads holds its session weakly. Keep the old owner alive through the async copy.
+        let uploadOwner = GuestFakeUploadOwner()
+        let oldUploads = GuestUploads(owner: old.ownerInbox, root: uploadsRoot, session: uploadOwner, draft: "chat:c_1")
+        _ = try await oldUploads.stage(try Self.sampleFile(10), name: "a.png")
+        withExtendedLifetime(uploadOwner) {}
+        XCTAssertTrue(FileManager.default.fileExists(atPath: uploadsRoot.appendingPathComponent(old.ownerInbox).path))
+        let markerDir = downloadsRoot.appendingPathComponent(old.ownerInbox, isDirectory: true)
+        try FileManager.default.createDirectory(at: markerDir, withIntermediateDirectories: true)
+        let marker = markerDir.appendingPathComponent("keep.bin")
+        try Data([1]).write(to: marker)
+        let backend = InMemoryKeychainBackend()
+        KeychainHelper.useBackendForTesting(backend)
+        addTeardownBlock { KeychainHelper.useBackendForTesting(InMemoryKeychainBackend()) }
+        XCTAssertTrue(KeychainHelper.saveGuestAccess(try JSONEncoder().encode([old])))
+        backend.unreadableAccounts = [KeychainHelper.guestAccessKey]
+        let store = GuestAccessStore()
+        XCTAssertTrue(store.unreadable)
+        XCTAssertTrue(store.all.isEmpty)
+        let clock = GuestTestClock()
+        let mailbox = GuestFakeOwnerMailbox(owner: try Self.keys("owner"), clock: clock)
+        let app = GuestApp(store: store, mailbox: { _ in mailbox }, downloadsRoot: downloadsRoot, uploadsRoot: uploadsRoot)
+        let model = GuestJoinModel(app: app, deviceName: "iPhone", now: { clock.now })
+        model.read(try Self.inviteURL())
+        await model.join()
+        XCTAssertTrue(model.storeUnreadable)
+        backend.unreadableAccounts = []
+        XCTAssertTrue(model.resetGuestAccess())
+        XCTAssertFalse(FileManager.default.fileExists(atPath: uploadsRoot.appendingPathComponent(old.ownerInbox).path))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: marker.path))
+        mailbox.respond = Self.welcome
+        await model.join()
+        guard case .joined(let access) = model.phase else { return XCTFail("\(model.phase)") }
+        let session = try XCTUnwrap(app.session(ownerInbox: access.ownerInbox))
+        defer { session.stop() }
+        let replacement = GuestChatModel(session: session, bot: GuestBot(id: "furina", name: "Furina"), chat: "c_1",
+                                         uploadsRoot: uploadsRoot, now: { clock.now })
+        XCTAssertTrue(replacement.uploads.items.isEmpty)
+    }
+
+    /// A revoked old session's notice and cleanup are skipped when a replacement sign-in exists.
+    @MainActor
+    func testAReplacementSignInKeepsItsFilesOutOfAnOldRevoke() async throws {
+        let clock = GuestTestClock()
+        let old = try Self.access()
+        let store = GuestAccessStore()
+        store.save(old)
+        let downloadsRoot = Self.tempRoot()
+        let markerDir = downloadsRoot.appendingPathComponent(old.ownerInbox, isDirectory: true)
+        try FileManager.default.createDirectory(at: markerDir, withIntermediateDirectories: true)
+        let marker = markerDir.appendingPathComponent("keep.bin")
+        try Data([1]).write(to: marker)
+        let mailbox = GuestFakeOwnerMailbox(owner: try Self.keys("owner"), clock: clock, guest: old.keys)
+        let app = GuestApp(store: store, mailbox: { _ in mailbox }, downloadsRoot: downloadsRoot)
+        app.refresh()
+        let oldSession = try XCTUnwrap(app.session(ownerInbox: old.ownerInbox))
+        let replacement = GuestAccess(
+            ownerInbox: old.ownerInbox, ownerName: old.ownerName, mailbox: old.mailbox, ownerSign: old.ownerSign,
+            ownerSeal: old.ownerSeal, keys: old.keys, deviceID: "dev_replacement", laneToken: old.laneToken,
+            pendingJoin: nil, sendToken: old.sendToken, guestID: old.guestID, guestName: old.guestName,
+            bots: old.bots, cursor: 0, openTurns: [])
+        XCTAssertTrue(store.save(replacement))
+        try mailbox.deliver(kind: "guest.revoked", body: .obj([:]), link: "dev_owner")
+        try await waitUntil { oldSession.revoked }
+        XCTAssertNil(app.revokedNotice)
+        XCTAssertEqual(store.access(ownerInbox: old.ownerInbox)?.deviceID, "dev_replacement")
+        XCTAssertTrue(FileManager.default.fileExists(atPath: marker.path))
+        oldSession.stop()
+        app.session(ownerInbox: old.ownerInbox)?.stop()
     }
 
     /// A file row's wait handle: a second tap waits on the first, and a cancelled wait never clears a newer one.
