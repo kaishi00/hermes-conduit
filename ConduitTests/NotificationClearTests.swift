@@ -420,6 +420,141 @@ final class NotificationClearTests: XCTestCase {
         )
     }
 
+    func testStaleWaitingReconcileKeepsUncertainQuestionsButClearsKnownOldOnes() {
+        let open: [NotificationClear.OpenWait] = [
+            NotificationClear.OpenWait(profile: "default", kind: .question, sessionIDs: ["s-1"],
+                                       requestID: "conduit-push-open1"),
+            NotificationClear.OpenWait(profile: "default", kind: .question, sessionIDs: ["s-2"],
+                                       requestID: nil),
+        ]
+        let delivered: [NotificationClear.Delivered] = [
+            // Older note without decision_request; open question has a known id.
+            entry("unknown-delivered", target("s-1", dashboard: dashboardA, type: "input.needed")),
+            // Older plugin waiting row without card/request id and an older note.
+            entry("legacy-both-missing", target("s-2", dashboard: dashboardA, type: "input.needed")),
+            // Delivered id known, open wait has no id: cannot prove they differ.
+            entry("known-delivered-missing-open",
+                  target("s-2", dashboard: dashboardA, type: "input.needed",
+                         decision: .clarify(requestId: "conduit-push-old3", question: "Old?", choices: ["Yes"])),
+                  decisionRequestID: "conduit-push-old3"),
+            // Both known and different in the same session: the old question goes.
+            entry("old-known-question",
+                  target("s-1", dashboard: dashboardA, type: "input.needed",
+                         decision: .clarify(requestId: "conduit-push-old2", question: "Old?", choices: ["Yes"])),
+                  decisionRequestID: "conduit-push-old2"),
+        ]
+        XCTAssertEqual(
+            NotificationClear.staleWaitingIdentifiers(
+                of: delivered, open: open, dashboardID: dashboardA, profiles: ["default"],
+                savedDashboardIDs: [dashboardA]
+            ),
+            ["old-known-question"],
+            "uncertain missing-id questions are preserved; a known old question with a different listed id clears"
+        )
+    }
+
+    func testClarifyRequestIDRecoveredFromOriginalPayloadWhenNoteLacksIt() throws {
+        let routing: [String: Any] = [
+            "type": "input.needed",
+            "session_id": "s-1",
+            "dashboard_id": dashboardA.uuidString,
+            "profile": "default",
+            "decision": [
+                "kind": "clarify",
+                "request_id": "conduit-push-old1",
+                "question": "Old?",
+                "choices": ["Yes", "No"],
+            ],
+        ]
+        let original = PushNotificationService.parseNotificationTarget(
+            from: ["conduit": routing], records: [], knownGatewayIDs: [], keysProvisioned: false
+        )
+        XCTAssertEqual(original?.decisionRequestID, "conduit-push-old1")
+
+        // An older extension note has no decision_request and its note target
+        // carries no decision card.
+        let note = ReadChatHint.note([
+            "session_id": "s-1",
+            "type": "input.needed",
+            "dashboard_id": dashboardA.uuidString,
+            "profile": "default",
+        ])
+        let notedTarget = PushNotificationService.readChatTarget(from: [ReadChatHint.userInfoKey: note], records: [])
+        XCTAssertEqual(notedTarget?.sessionId, "s-1")
+        XCTAssertNil(notedTarget?.decisionRequestID)
+
+        let recovered = NotificationClear.decisionRequestID(
+            noted: nil, target: notedTarget, originalTarget: { original }
+        )
+        XCTAssertEqual(recovered, "conduit-push-old1")
+        XCTAssertEqual(
+            NotificationClear.decisionRequestID(
+                noted: " conduit-push-noted2 ", target: notedTarget,
+                originalTarget: { XCTFail("the note's request id is used first"); return nil }
+            ),
+            "conduit-push-noted2"
+        )
+
+        // The recovered id matches the still-listed question and keeps it.
+        let delivered: [NotificationClear.Delivered] = [(
+            identifier: "question", target: original, threadID: nil, decisionRequestID: recovered
+        )]
+        let open = [NotificationClear.OpenWait(
+            profile: "default", kind: .question, sessionIDs: ["s-1"], requestID: "conduit-push-old1"
+        )]
+        XCTAssertEqual(
+            NotificationClear.staleWaitingIdentifiers(
+                of: delivered, open: open, dashboardID: dashboardA, profiles: ["default"],
+                savedDashboardIDs: [dashboardA]
+            ),
+            []
+        )
+    }
+
+    func testReconcileWindowExcludesNotificationsDeliveredAfterReadStarted() {
+        let started = Date(timeIntervalSince1970: 1_000)
+        let rows: [(id: String, date: Date)] = [
+            ("before", started.addingTimeInterval(-1)),
+            ("at-start", started),
+            ("after", started.addingTimeInterval(0.001)),
+        ]
+        let eligible = NotificationClear.itemsDeliveredAtOrBefore(rows, started) { $0.date }
+        XCTAssertEqual(eligible.map(\.id), ["before", "at-start"],
+                       "a wait alert arriving while the list read is in flight is left for the next pass")
+    }
+
+    func testRoomCompletionClearAndReportKeysSeparateChatsAndRooms() throws {
+        let clear = try XCTUnwrap(parsedClear(
+            ["kind": "completion", "room": "room-1"], dashboard: dashboardA.uuidString
+        ))
+        let delivered: [NotificationClear.Delivered] = [
+            entry("room-reply", target("hidden-1", dashboard: dashboardA, room: "room-1")),
+            entry("other-room", target("hidden-2", dashboard: dashboardA, room: "room-2")),
+            entry("approval", target("hidden-1", dashboard: dashboardA, type: "approval.needed", room: "room-1")),
+        ]
+        XCTAssertEqual(
+            NotificationClear.identifiers(
+                of: delivered, clear: clear, activeDashboardID: dashboardA,
+                savedDashboardIDs: [dashboardA], activeDashboardGatewayIDs: []
+            ),
+            ["room-reply"]
+        )
+
+        let chatA = NotificationClear.chatReportKey(dashboardID: dashboardA, profile: "default",
+                                                    sessionIDs: ["b", "a"])
+        let chatB = NotificationClear.chatReportKey(dashboardID: dashboardA, profile: "default",
+                                                    sessionIDs: ["a", "b"])
+        XCTAssertEqual(chatA, chatB, "chat report key sorts its session ids")
+        let roomKey = NotificationClear.roomReportKey(dashboardID: dashboardA, profile: "default", roomID: "room-1")
+        XCTAssertTrue(chatA.hasPrefix("chat|"))
+        XCTAssertTrue(roomKey.hasPrefix("room|"))
+        XCTAssertNotEqual(chatA, roomKey)
+        XCTAssertNotEqual(
+            roomKey,
+            NotificationClear.roomReportKey(dashboardID: dashboardA, profile: "default", roomID: "room-2")
+        )
+    }
+
     func testStaleWaitingReconcileHandlesLegacyNotesWithoutProfile() {
         let legacyNote = entry("note-approval", target("s-2", dashboard: dashboardA, type: "approval.needed", profile: nil))
         XCTAssertEqual(

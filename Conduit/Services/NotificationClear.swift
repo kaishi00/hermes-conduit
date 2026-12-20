@@ -188,6 +188,45 @@ enum NotificationClear {
         }
     }
 
+    /// Reconciles only notifications delivered at or before `cutoff`. A
+    /// notification delivered while a list read is in flight belongs to the
+    /// next read: clearing it against a list that predates it could remove
+    /// an alert that just arrived.
+    static func itemsDeliveredAtOrBefore<T>(_ items: [T], _ cutoff: Date, date: (T) -> Date) -> [T] {
+        items.filter { date($0) <= cutoff }
+    }
+
+    /// The clarify request id for a delivered question: the extension note's
+    /// first, then the routing target's decision, then (for older notes that
+    /// didn't record it) the still-recoverable original push payload.
+    static func decisionRequestID(
+        noted: String?,
+        target: ConduitNotificationTarget?,
+        originalTarget: () -> ConduitNotificationTarget?
+    ) -> String? {
+        if let noted = noted?.trimmingCharacters(in: .whitespacesAndNewlines), !noted.isEmpty {
+            return noted
+        }
+        if let requestID = target?.decisionRequestID, !requestID.isEmpty {
+            return requestID
+        }
+        if let requestID = originalTarget()?.decisionRequestID, !requestID.isEmpty {
+            return requestID
+        }
+        return nil
+    }
+
+    /// Dedupes chat-read reports per chat-open: dashboard, profile and the
+    /// sorted session ids.
+    static func chatReportKey(dashboardID: UUID, profile: String, sessionIDs: [String]) -> String {
+        "chat|\(dashboardID.uuidString)|\(profile)|\(sessionIDs.sorted().joined(separator: ","))"
+    }
+
+    /// Dedupes room-read reports per room-open separately from chat reads.
+    static func roomReportKey(dashboardID: UUID, profile: String, roomID: String) -> String {
+        "room|\(dashboardID.uuidString)|\(profile)|\(roomID)"
+    }
+
     /// The delivered notification identifiers a clear push removes.
     static func identifiers(
         of delivered: [Delivered],
@@ -309,9 +348,10 @@ enum NotificationClear {
     /// Delivered approval/question notifications whose wait is no longer in
     /// the authoritative Needs-you list for `dashboardID` and the covered
     /// `profiles`. Approval waits match by kind + session id, questions by
-    /// their clarify request id only. Notifications from other dashboards
-    /// or uncovered profiles are left alone; an unavailable or
-    /// non-authoritative list clears nothing.
+    /// their clarify request id (or, when either id is missing, conservatively
+    /// by session id so an unanswered question keeps its notification).
+    /// Notifications from other dashboards or uncovered profiles are left
+    /// alone; an unavailable or non-authoritative list clears nothing.
     static func staleWaitingIdentifiers(
         of delivered: [Delivered],
         open: [OpenWait],
@@ -359,8 +399,15 @@ enum NotificationClear {
                 case .approval:
                     return !wait.sessionIDs.isDisjoint(with: targetIDs)
                 case .question:
-                    guard let waitRequest = wait.requestID, let requestID else { return false }
-                    return waitRequest == requestID
+                    // Only prove a question gone when its request id is known
+                    // and differs from every open question wait. An older
+                    // extension note or plugin row can lack the id: when
+                    // either side is missing, a same-session open question is
+                    // uncertain, so preserve the notification.
+                    if let waitRequest = wait.requestID, let requestID {
+                        return waitRequest == requestID
+                    }
+                    return !wait.sessionIDs.isDisjoint(with: targetIDs)
                 }
             }
             return stillOpen ? nil : entry.identifier

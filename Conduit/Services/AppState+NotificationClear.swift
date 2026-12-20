@@ -50,12 +50,18 @@ extension AppState {
         profiles: Set<String>,
         items: [NeedsYouItem],
         profilesAreComplete: Bool,
+        deliveredBefore: Date,
         savedDashboardIDs: [UUID]? = nil
     ) async {
         guard !profiles.isEmpty else { return }
         let center = UNUserNotificationCenter.current()
         let delivered = await center.deliveredNotifications()
-        guard !delivered.isEmpty else { return }
+        // Only notifications already delivered when the list read began are
+        // judged by that list. One arriving while the read was in flight
+        // belongs to the next read; clearing it here would make a brand-new
+        // wait's alert disappear.
+        let eligible = NotificationClear.itemsDeliveredAtOrBefore(delivered, deliveredBefore) { $0.date }
+        guard !eligible.isEmpty else { return }
         let records = PushNotificationService.e2eKeyStore.records()
         let open: [NotificationClear.OpenWait] = items.compactMap { item in
             switch item.kind {
@@ -78,7 +84,7 @@ extension AppState {
             }
         }
         let stale = NotificationClear.staleWaitingIdentifiers(
-            of: Self.deliveredNotificationEntries(delivered, records: records),
+            of: Self.deliveredNotificationEntries(eligible, records: records),
             open: open,
             dashboardID: dashboardID,
             profiles: profiles,
@@ -106,12 +112,14 @@ extension AppState {
             let thread = request.content.threadIdentifier.trimmingCharacters(in: .whitespacesAndNewlines)
             let notedRequestID = (note?["decision_request"] as? String)?
                 .trimmingCharacters(in: .whitespacesAndNewlines)
-            let requestID: String?
-            if let notedRequestID, !notedRequestID.isEmpty {
-                requestID = notedRequestID
-            } else {
-                requestID = target?.decisionRequestID
-            }
+            // Older extension notes lack `decision_request` and the note's
+            // target carries no decision card, so recover the clarify request
+            // id from the original push payload when it still verifies.
+            let requestID = NotificationClear.decisionRequestID(
+                noted: notedRequestID,
+                target: target,
+                originalTarget: { PushNotificationService.parseNotificationTarget(from: userInfo) }
+            )
             return (
                 identifier: request.identifier,
                 target: target,

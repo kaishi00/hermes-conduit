@@ -141,6 +141,10 @@ extension AppState {
             }
             var readProfilesForReconcile: Set<String> = []
             var everyProfileRead = true
+            // Boundary for waiting reconciliation: only notifications already
+            // delivered when this dashboard's list reads begin can be judged
+            // by them. One arriving during the reads belongs to the next pass.
+            let readStarted = Date()
             for profile in profiles {
                 guard isSceneActive else { return }
                 let readKey = "\(id.uuidString)|\(profile.lowercased())"
@@ -192,6 +196,7 @@ extension AppState {
                     profiles: readProfilesForReconcile,
                     items: needsYou.otherDashboards[id] ?? [],
                     profilesAreComplete: everyProfileRead && readProfilesForReconcile.count >= profiles.count,
+                    deliveredBefore: readStarted,
                     savedDashboardIDs: savedDashboardRegistry.dashboards.map(\.id)
                 )
             }
@@ -297,6 +302,10 @@ extension AppState {
         // takes only a pass that read them all, so old counts still expire.
         var readEveryProfile = true
         var readProfilesForReconcile: Set<String> = []
+        // Reconciliation only judges notifications delivered before this
+        // pass's list reads began; a wait alert arriving during the reads is
+        // left for the next pass.
+        let readStarted = Date()
         for profile in profiles {
             // Off screen: keep what shows and stop before the next profile.
             guard isSceneActive else { return }
@@ -324,7 +333,8 @@ extension AppState {
             dashboardID: dashboard,
             profiles: readProfilesForReconcile,
             items: needsYou.items,
-            profilesAreComplete: readEveryProfile
+            profilesAreComplete: readEveryProfile,
+            deliveredBefore: readStarted
         )
         // The widget takes the pass once the other combined dashboards'
         // reads beside it end (refreshNeedsYou).

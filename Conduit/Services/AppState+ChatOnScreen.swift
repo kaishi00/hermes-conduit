@@ -68,9 +68,15 @@ extension AppState {
         // Usage Details themselves).
         let sessionID = chatShownOnScreen
         let roomID = roomShownOnScreen
-        // A new chat-open reports its read once; leaving the chat allows
-        // reporting it again when it is opened afresh.
-        if sessionID == nil, roomID == nil { notificationClearReportKey = nil }
+        // A new chat- or room-open reports its read once; leaving allows
+        // reporting it again when opened afresh. Chat and room keys are
+        // prefixed separately so one never hides the other's report.
+        if sessionID == nil, notificationClearReportKey?.hasPrefix("chat|") == true {
+            notificationClearReportKey = nil
+        }
+        if roomID == nil, notificationClearReportKey?.hasPrefix("room|") == true {
+            notificationClearReportKey = nil
+        }
         guard !shownChatIsCovered, sessionID != nil || roomID != nil else { return }
         // A launch in the background counts the scene active until its
         // first phase change: nobody has read anything then.
@@ -100,9 +106,10 @@ extension AppState {
         let activeDashboardID = shownChatNotificationsDashboardID
         let savedDashboardIDs = savedDashboardRegistry.dashboards.map(\.id)
         let gatewayIDs = activeDashboardID.map { relayGatewayIDs(of: $0) } ?? []
-        // Tell the host this chat was read (deduped once per chat-open), so
-        // the other paired devices clear its completion notifications too.
+        // Tell the host this chat or room was read (deduped once per open),
+        // so the other paired devices clear its completion notifications too.
         reportShownChatRead(sessionID: sessionID, sessionIDs: sessionIDs, dashboardID: activeDashboardID)
+        reportShownRoomRead(roomID: roomID, dashboardID: activeDashboardID)
         let center = UNUserNotificationCenter.current()
         Task { @MainActor in
             let delivered = await center.deliveredNotifications()
@@ -144,13 +151,42 @@ extension AppState {
         let profile = persistedTailProfile(for: sessionID)
         let ids = Array(sessionIDs.sorted().prefix(ChatOnScreen.maximumIDs))
         guard !ids.isEmpty else { return }
-        let key = "\(currentDashboardID.uuidString)|\(profile)|\(ids.joined(separator: ","))"
+        let key = NotificationClear.chatReportKey(dashboardID: currentDashboardID, profile: profile, sessionIDs: ids)
         guard notificationClearReportKey != key else { return }
         notificationClearReportKey = key
         let path = DashboardPath.withProfile(NotificationClear.reportPath, profile: profile)
         let body: [String: Any] = [
             "session_ids": ids,
             "kind": NotificationClearTarget.Kind.completion.rawValue,
+        ]
+        let timeout = NotificationClear.reportTimeoutMilliseconds
+        Task { @MainActor in
+            _ = try? await bridge.requestJSON(path: path, method: "POST", body: body,
+                                              timeoutMilliseconds: timeout)
+        }
+    }
+
+    /// Reports a completed group-room read to the host plugin's clear route
+    /// so the other paired devices clear the room's completion notifications.
+    /// Only for the room on the active dashboard (not a far room and not
+    /// covered), at most once per room-open. A room has no chat profile of
+    /// its own, so it reports under the active profile on this dashboard.
+    /// Errors, including a host without the route (404), are ignored.
+    private func reportShownRoomRead(roomID: String?, dashboardID: UUID?) {
+        guard let roomID, !roomID.isEmpty,
+              let surface = activeRoomSurface, surface.room.roomID == roomID,
+              let currentDashboardID = activeDashboardID,
+              let dashboardID, dashboardID == currentDashboardID,
+              surface.dashboardID == currentDashboardID,
+              let bridge = dashboardTicketBridge else { return }
+        let profile = activeProfile
+        let key = NotificationClear.roomReportKey(dashboardID: currentDashboardID, profile: profile, roomID: roomID)
+        guard notificationClearReportKey != key else { return }
+        notificationClearReportKey = key
+        let path = DashboardPath.withProfile(NotificationClear.reportPath, profile: profile)
+        let body: [String: Any] = [
+            "kind": NotificationClearTarget.Kind.completion.rawValue,
+            "room": roomID,
         ]
         let timeout = NotificationClear.reportTimeoutMilliseconds
         Task { @MainActor in
