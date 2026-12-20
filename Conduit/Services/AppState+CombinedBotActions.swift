@@ -108,22 +108,15 @@ extension AppState {
     func guestsClient(onFarDashboard dashboardID: UUID) -> GuestsClient? {
         guard dashboardID != dashboardIDOnScreen,
               let kept = keptDashboardRuntimes[dashboardID], kept.client.isConnected else { return nil }
-        let bridge = kept.bridge
         let parameter = kept.runtime.notifierPlugin.roomDashboardProfileParameter
-        return GuestsClient(dashboardID: dashboardID, setupParameter: parameter, setupAvailable: { [weak self] in
-            guard let current = self?.keptDashboardRuntimes[dashboardID], current.bridge === bridge,
-                  current.client.isConnected else { return false }
+        return GuestsClient(dashboardID: dashboardID, setupParameter: parameter, currentBridge: { [weak self] in
+            guard let self, dashboardID != self.dashboardIDOnScreen,
+                  let current = self.keptDashboardRuntimes[dashboardID], current.client.isConnected else { return nil }
             let plugin = current.runtime.notifierPlugin
-            return plugin.reports(RoomSetupClient.capability) && plugin.reports(GuestsClient.capability)
-                && plugin.roomDashboardProfileParameter == parameter
-        }) { [weak self] path, method, body, timeout in
-            guard let self, let current = self.keptDashboardRuntimes[dashboardID], current.bridge === bridge,
-                  current.client.isConnected else {
-                throw DashboardTicketBridgeError.notReady
-            }
-            return try await bridge.requestJSON(path: path, method: method, body: body,
-                                                timeoutMilliseconds: timeout ?? GuestsClient.mailboxTimeoutMilliseconds)
-        }
+            guard plugin.reports(RoomSetupClient.capability), plugin.reports(GuestsClient.capability),
+                  plugin.roomDashboardProfileParameter == parameter else { return nil }
+            return current.bridge
+        })
     }
 
     // MARK: - Switching there (Edit Bot, New Group Chat)

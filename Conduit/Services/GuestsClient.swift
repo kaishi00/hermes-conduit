@@ -105,6 +105,20 @@ struct GuestsClient {
     var dashboardID: UUID?
     let request: Request
 
+    /// A restart replaces the kept connection. Pin each operation, not the lifetime of the sheet.
+    init(dashboardID: UUID, setupParameter: String, currentBridge: @escaping @MainActor () -> DashboardTicketBridge?) {
+        self.init(dashboardID: dashboardID, setupParameter: setupParameter, setupAvailable: { currentBridge() != nil }) {
+            path, method, body, timeout in
+            guard let bridge = currentBridge() else { throw DashboardTicketBridgeError.notReady }
+            let reply = try await bridge.requestJSON(path: path, method: method, body: body,
+                                                      timeoutMilliseconds: timeout ?? GuestsClient.mailboxTimeoutMilliseconds)
+            // An acknowledged setup POST can itself disconnect the gateway. It is
+            // not evidence of readiness; only a fresh GET on the current bridge is.
+            if method == "GET", currentBridge() !== bridge { throw DashboardTicketBridgeError.notReady }
+            return reply
+        }
+    }
+
     // Room setup uses this same dashboard's transport, including kept dashboards.
     let setupParameter: String
     let setupAvailable: @MainActor () -> Bool
@@ -280,7 +294,7 @@ extension AppState {
             guard let self, self.activeDashboardID == dashboard else { throw DashboardTicketBridgeError.notReady }
             let bridge = self.dashboardTicketBridge
             let reply = try await self.roomRouteJSON(path: path, method: method, body: body, timeoutMilliseconds: timeout)
-            if path.hasPrefix(RoomSetupClient.path) {
+            if method == "GET", path.hasPrefix(RoomSetupClient.path) {
                 guard self.activeDashboardID == dashboard, self.dashboardTicketBridge === bridge else {
                     throw DashboardTicketBridgeError.notReady
                 }

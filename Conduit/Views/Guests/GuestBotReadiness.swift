@@ -13,27 +13,27 @@ extension GuestsClient {
             try Task.checkCancellation()
             var json = try await request(path, method, body, nil)
             try Task.checkCancellation()
-            guard setupAvailable() else { throw DashboardTicketBridgeError.notReady }
+            if method == "GET", !setupAvailable() { throw DashboardTicketBridgeError.notReady }
             // Multiplayer's compatibility parser tolerates absent fields and drops malformed
             // blockers. Neither that nor NSNumber's 1-as-true cast may authorize a grant.
-            func boolean(_ value: Any?) -> Bool {
-                guard let number = value as? NSNumber else { return false }
-                return CFGetTypeID(number) == CFBooleanGetTypeID()
+            func boolean(_ value: Any?) -> Bool? {
+                guard let number = value as? NSNumber, CFGetTypeID(number) == CFBooleanGetTypeID() else { return nil }
+                return number.boolValue
             }
             guard let profile = json["profile"] as? String, profile.utf8.elementsEqual(bot.utf8),
                   json["error"] == nil || json["error"] is NSNull || json["error"] as? String == "",
-                  boolean(json["ok"]), boolean(json["ready"]),
+                  boolean(json["ok"]) == true, let ready = boolean(json["ready"]),
                   let server = json["api_server"] as? [String: Any],
-                  ["enabled", "key_set", "profile_key_set", "running"].allSatisfy({ boolean(server[$0]) }),
+                  let enabled = boolean(server["enabled"]), let key = boolean(server["key_set"]),
+                  let profileKey = boolean(server["profile_key_set"]), let running = boolean(server["running"]),
                   server["error"] == nil || server["error"] is NSNull || server["error"] is String,
                   let blockers = json["blockers"] as? [[String: Any]],
                   blockers.allSatisfy({ ($0["message"] as? String)?.isEmpty == false })
             else { throw HermesError.invalidResponse }
             // RoomSetupClient still validates the rest of the state (needs, address,
             // ceiling, ok) and renders the same tool choices for a non-ready bot.
-            json["ready"] = json["ready"] as? Bool == true && (json["needs"] as? [String])?.isEmpty == true
-                && blockers.isEmpty && server["enabled"] as? Bool == true && server["key_set"] as? Bool == true
-                && server["profile_key_set"] as? Bool == true && server["running"] as? Bool == true
+            json["ready"] = ready && (json["needs"] as? [String])?.isEmpty == true
+                && blockers.isEmpty && enabled && key && profileKey && running
                 && (server["error"] as? String ?? "").isEmpty
             return json
         }

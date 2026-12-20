@@ -127,6 +127,42 @@ extension GuestAccessTests {
     }
 
     @MainActor
+    func testSharingRetainsSetupAcrossKeptBridgeRestartButRejectsStaleReads() async throws {
+        let id = UUID()
+        let first = HeldDashboardRequests(baseURL: "http://127.0.0.1:1", dashboardID: id)
+        let second = HeldDashboardRequests(baseURL: "http://127.0.0.1:1", dashboardID: id)
+        defer { first.shutdown(); second.shutdown() }
+        var current: DashboardTicketBridge? = first.bridge
+        let client = GuestsClient(dashboardID: id, setupParameter: "conduit_profile", currentBridge: { current })
+        let checks = GuestBotReadiness(client: client)
+        let setup = client.setup(for: "work")
+        let old = Task { await checks.check(["work"]) }
+        try await first.waitForRequests(1)
+        current = second.bridge
+        try await first.answer(GuestsRouteStub.sharingState("work"))
+        let stale = await old.value
+        XCTAssertFalse(stale)
+        let save = Task { try await setup.setUp(profile: "work", ceiling: nil) }
+        try await second.waitForRequests(1)
+        current = nil
+        var reply = GuestsRouteStub.sharingState("work")
+        reply["ready"] = false
+        reply["restart"] = ["started": true]
+        try await second.answer(reply)
+        let saved = try await save.value
+        XCTAssertEqual(saved.restart?.started, true)
+        XCTAssertFalse(client.setupAvailable())
+        current = first.bridge
+        let refreshed = Task { await checks.check(["work"]) }
+        try await first.waitForRequests(2)
+        try await first.answer(GuestsRouteStub.sharingState("work"))
+        let ready = await refreshed.value
+        XCTAssertTrue(ready)
+        XCTAssertEqual(first.sent.map(\.method), ["GET", "GET"])
+        XCTAssertEqual(second.sent.map(\.method), ["POST"])
+    }
+
+    @MainActor
     func testSharingRejectsDisconnectedAndSupersededReads() async {
         let online = GuestToggle(true)
         let client = GuestsClient(setupAvailable: { online.value }) { _, _, _, _ in

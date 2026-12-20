@@ -278,8 +278,15 @@ private struct GuestGrantsSection: View {
     var body: some View {
         Section(AppLocalization.string("Bots")) {
             GuestBotRows(checks: checks, bots: roster, selection: Binding(
-                get: { draft ?? guest.bots }, set: { draft = Set($0) == Set(guest.bots) ? nil : $0 }))
+                get: { draft ?? guest.bots }, set: { ids in
+                    let selected = Set(ids)
+                    let ordered = guest.bots.filter(selected.contains) + ids.filter { !guest.bots.contains($0) }
+                    draft = ordered == guest.bots ? nil : ordered
+                }))
                 .disabled(saving)
+                .onChange(of: guest.bots) { _, updated in
+                    if let draft, Set(updated) == Set(draft) { self.draft = nil }
+                }
             if let draft {
                 let additions = draft.filter { !guest.bots.contains($0) }
                 Button(AppLocalization.string("Save changes")) {
