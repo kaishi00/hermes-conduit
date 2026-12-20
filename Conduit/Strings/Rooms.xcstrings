@@ -43733,6 +43733,252 @@
         }
       }
     },
+    "%1$@ isn't set up for sharing yet. Ask whoever shared it to open Settings > Multiplayer, pick %2$@ and tap Set up." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ ist noch nicht zum Teilen eingerichtet. Bitte die Person, die es geteilt hat, Einstellungen > Mehrspieler zu öffnen, %2$@ auszuwählen und auf Einrichten zu tippen."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ aún no está configurado para compartir. Pide a quien lo compartió que abra Ajustes > Multijugador, elija %2$@ y toque Configurar."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ n'est pas encore configuré pour le partage. Demandez à la personne qui l'a partagé d'ouvrir Réglages > Multijoueur, de choisir %2$@ et de toucher Configurer."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ belum disiapkan untuk dibagikan. Minta orang yang membagikannya membuka Pengaturan > Multipemain, memilih %2$@, lalu mengetuk Siapkan."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ non è ancora configurato per la condivisione. Chiedi a chi l'ha condiviso di aprire Impostazioni > Multigiocatore, scegliere %2$@ e toccare Configura."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ はまだ共有の設定が済んでいません。共有した人に、設定 > マルチプレイ で %2$@ を選んで「設定する」をタップしてもらってください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@은(는) 아직 공유할 준비가 안 됐어요. 공유한 사람에게 설정 > 멀티플레이에서 %2$@을(를) 고르고 설정을 탭해 달라고 하세요."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ nie jest jeszcze skonfigurowany do udostępniania. Poproś osobę, która go udostępniła, aby otworzyła Ustawienia > Tryb wieloosobowy, wybrała %2$@ i stuknęła Skonfiguruj."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ ainda não está configurado para compartilhar. Peça a quem compartilhou para abrir Ajustes > Multijogador, escolher %2$@ e tocar em Configurar."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ ещё не настроен для общего доступа. Попросите того, кто поделился, открыть Настройки > Мультиплеер, выбрать %2$@ и нажать «Настроить»."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ henüz paylaşım için kurulmadı. Paylaşan kişiden Ayarlar > Çok Oyunculu'yu açıp %2$@ seçmesini ve Kur'a dokunmasını iste."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ 还没有设置好共享。请共享它的人打开 设置 > 多人，选择 %2$@ 并轻点“设置”。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ 還沒有設定好共享。請共享它的人打開 設定 > 多人，選擇 %2$@ 並點一下「設定」。"
+          }
+        }
+      }
+    },
+    "A bot here isn't set up for sharing yet. Open Settings > Multiplayer, pick it and tap Set up, then share again." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ein Bot hier ist noch nicht zum Teilen eingerichtet. Öffne Einstellungen > Mehrspieler, wähle ihn aus, tippe auf Einrichten und teile dann erneut."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Un bot aquí aún no está configurado para compartir. Abre Ajustes > Multijugador, elígelo, toca Configurar y vuelve a compartir."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Un bot ici n'est pas encore configuré pour le partage. Ouvrez Réglages > Multijoueur, choisissez-le, touchez Configurer, puis partagez à nouveau."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ada bot di sini yang belum disiapkan untuk dibagikan. Buka Pengaturan > Multipemain, pilih bot itu, ketuk Siapkan, lalu bagikan lagi."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Un bot qui non è ancora configurato per la condivisione. Apri Impostazioni > Multigiocatore, sceglilo, tocca Configura e poi condividi di nuovo."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ここにあるボットはまだ共有の設定が済んでいません。設定 > マルチプレイ でそのボットを選んで「設定する」をタップし、もう一度共有してください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "여기 있는 봇 중 아직 공유할 준비가 안 된 봇이 있어요. 설정 > 멀티플레이에서 그 봇을 고르고 설정을 탭한 뒤 다시 공유하세요."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Jeden z botów nie jest jeszcze skonfigurowany do udostępniania. Otwórz Ustawienia > Tryb wieloosobowy, wybierz go, stuknij Skonfiguruj i udostępnij ponownie."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Um bot aqui ainda não está configurado para compartilhar. Abra Ajustes > Multijogador, escolha-o, toque em Configurar e compartilhe de novo."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Один из ботов ещё не настроен для общего доступа. Откройте Настройки > Мультиплеер, выберите его, нажмите «Настроить» и поделитесь снова."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Buradaki bir bot henüz paylaşım için kurulmadı. Ayarlar > Çok Oyunculu'yu aç, onu seç, Kur'a dokun ve yeniden paylaş."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "这里有一个机器人还没有设置好共享。打开 设置 > 多人，选择它并轻点“设置”，然后再共享一次。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "這裡有一個機器人還沒有設定好共享。打開 設定 > 多人，選擇它並點一下「設定」，然後再共享一次。"
+          }
+        }
+      }
+    },
+    "Your guest sees the invite is from this name." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dein Gast sieht, dass die Einladung von diesem Namen kommt."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tu invitado verá que la invitación viene de este nombre."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Votre invité verra que l'invitation vient de ce nom."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tamumu melihat undangan ini dari nama ini."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Il tuo ospite vedrà che l'invito arriva da questo nome."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ゲストには、この名前から届いた招待として表示されます。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "게스트에게는 이 이름으로 초대가 온 것으로 보여요."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Twój gość zobaczy, że zaproszenie jest od tej osoby."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Seu convidado verá que o convite vem deste nome."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Гость увидит, что приглашение от этого имени."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Misafirin daveti bu isimden gelmiş olarak görür."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "你的访客会看到邀请来自这个名字。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "你的訪客會看到邀請來自這個名字。"
+          }
+        }
+      }
+    },
     "%1$@ is sharing %2$@ with you" : {
       "localizations" : {
         "de" : {

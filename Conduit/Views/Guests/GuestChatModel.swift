@@ -424,6 +424,11 @@ final class GuestChatModel: ObservableObject {
             AppLocalization.string("This chat isn't yours anymore.", table: .rooms)
         case "revoked":
             AppLocalization.string("You no longer have access to this chat.", table: .rooms)
+        case "api_server_off", "api_key_refused":
+            // The owner's Hermes answered: the bot just isn't set up for rooms (its API server), not a connection.
+            String(format: AppLocalization.string(
+                "%1$@ isn't set up for sharing yet. Ask whoever shared it to open Settings > Multiplayer, pick %2$@ and tap Set up.",
+                table: .rooms), bot, bot)
         default:
             nil
         }

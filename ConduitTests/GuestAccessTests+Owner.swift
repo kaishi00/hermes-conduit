@@ -199,6 +199,29 @@ extension GuestAccessTests {
         XCTAssertEqual(stub.calls.first?.body, ["name": "Mei", "mode": "private", "bots": ["furina"], "owner": "Eric"] as NSDictionary)
     }
 
+    /// No Multiplayer name: the sheet asks, the invite carries it, and it's kept as the Multiplayer name.
+    @MainActor
+    func testShareAsksForTheOwnersNameWhenThereIsNone() async throws {
+        let stub = GuestsRouteStub()
+        stub.answer = { _, _, _ in ["url": GuestInvite.prefix + "abc", "invite": ["id": "inv_3", "name": "Mei", "expires_at": 1]] }
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: "share-owner-\(UUID().uuidString)"))
+        let furina = GuestBot(id: "furina", name: "Furina")
+        XCTAssertFalse(ShareWithGuestModel(bot: furina, allBots: [furina], client: stub.client, owner: "Eric", defaults: defaults).asksOwnerName)
+        let model = ShareWithGuestModel(bot: furina, allBots: [furina], client: stub.client, owner: nil, defaults: defaults)
+        XCTAssertTrue(model.asksOwnerName)
+        model.name = "Mei"
+        model.ownerName = "  Eric "
+        await model.make()
+        XCTAssertEqual(stub.calls.first?.body?["owner"] as? String, "Eric")
+        XCTAssertEqual(defaults.string(forKey: RoomLinkName.storageKey), "Eric")
+    }
+
+    @MainActor
+    func testABotNotSetUpForRoomsSaysHowToSetItUp() {
+        XCTAssertEqual(GuestsError.message(for: GuestsRouteStub.refusal("bot_not_ready", status: 409)),
+                       "A bot here isn't set up for sharing yet. Open Settings > Multiplayer, pick it and tap Set up, then share again.")
+    }
+
     @MainActor
     func testAnotherDeviceInviteNamesTheGuest() async throws {
         let stub = GuestsRouteStub()
