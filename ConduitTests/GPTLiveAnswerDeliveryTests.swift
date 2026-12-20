@@ -11,6 +11,18 @@ extension VoiceConversationControllerTests {
         XCTAssertTrue(GPTLiveAnswerEvidence.confirmed([(1, route), (2, route)], in: spoken).isEmpty)
     }
 
+    func testPendingSubjectCannotBorrowAnotherDurationOrConflictingCount() {
+        let route = GPTLiveAnswerEvidence(prompt: "The route takes 43 minutes.")
+        let ferry = GPTLiveAnswerEvidence(prompt: "The ferry takes 43 minutes.")
+        let spoken = "The route takes 43 minutes. The ferry result is still pending."
+        XCTAssertEqual(GPTLiveAnswerEvidence.confirmed([(1, route), (2, ferry)], in: spoken), [1])
+        let address = GPTLiveAnswerEvidence(prompt: "The route takes 43 minutes to 12 Elm Street.")
+        XCTAssertTrue(GPTLiveAnswerEvidence.confirmed([(1, route), (2, address)],
+            in: "The route takes 43 minutes to twelve Elm Street.").isEmpty)
+        let counts = GPTLiveAnswerEvidence(prompt: "3 requests failed and 100 succeeded.")
+        XCTAssertFalse(counts.matches("3 requests failed and 900 succeeded."))
+    }
+
     func testGPTLiveAnswerEvidenceUsesOnlyThePhoneOrWatchResult() {
         let data = "The route takes 43 minutes."
         let prompts = [

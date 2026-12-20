@@ -1295,7 +1295,7 @@ final class WatchBridgeCallModel: ObservableObject {
             }
             note("bridgeNoFreshInput", [:])
             delegationConnection[id] = connection
-            answer(id, "No new user input. Do not repeat a previous request or claim a new send.", channel: .commentary)
+            answer(id, LiveDelegationAdmission.noNewInput, channel: .commentary)
             return
         }
         delegations += 1

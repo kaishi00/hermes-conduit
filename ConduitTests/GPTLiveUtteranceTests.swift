@@ -3,9 +3,21 @@ import XCTest
 
 @MainActor
 extension VoiceConversationControllerTests {
+    func testExpiredSpeechBlipDoesNotConsumeExactEcho() {
+        var admission = LiveDelegationAdmission()
+        admission.speechStarted(at: 1)
+        XCTAssertTrue(admission.waitForWords(id: "echo", text: "Check the route", at: 7))
+        admission.speechStarted(at: 8)
+        XCTAssertFalse(admission.input(at: 8.1))
+        admission.finish()
+        XCTAssertEqual(admission.retryID(for: "Check the route", at: 9), "echo")
+    }
+
     func testGPTLivePhoneAndWatchEarlyEvidenceExpiresWithItsTurn() {
         var admission = LiveDelegationAdmission()
         XCTAssertFalse(admission.waitForWords(id: "stale", text: "", at: 0))
+        XCTAssertTrue(admission.waitForWords(id: "note", text: "Note: check the weather", at: 0))
+        XCTAssertEqual(admission.retryID(for: "Note: check the weather", at: 0.5), "note")
         admission.speechStarted(at: 1)
         XCTAssertTrue(admission.waitForWords(id: "early", text: "", at: 2))
         admission.speechStarted(at: 3)
@@ -145,6 +157,8 @@ extension VoiceConversationControllerTests {
         XCTAssertTrue(WatchBridgeDelegation.directedChange("Never mind.", number: 1))
         XCTAssertTrue(WatchBridgeDelegation.directedChange("Add parking", number: 1, addition: true))
         XCTAssertTrue(WatchBridgeDelegation.directedChange("And parking too.", number: 1, addition: true))
+        XCTAssertFalse(WatchBridgeDelegation.directedChange("And cancel it too.", number: 1, addition: true))
+        XCTAssertFalse(WatchBridgeDelegation.directedChange("And stop it too.", number: 1, addition: true))
         XCTAssertTrue(WatchBridgeDelegation.directedChange("Actually, cancel it please.", number: 1))
         XCTAssertTrue(WatchBridgeDelegation.directedChange("Annule cette tâche.", number: 1))
         XCTAssertFalse(WatchBridgeDelegation.directedChange("No wait, the door is open", number: 1))

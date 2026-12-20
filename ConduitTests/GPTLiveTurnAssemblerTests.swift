@@ -2,6 +2,18 @@ import XCTest
 @testable import Conduit
 
 final class GPTLiveTurnAssemblerTests: XCTestCase {
+    func testSpeechStartFlushesTheSpentTailBeforeTheNextTurn() {
+        var turns = GPTLiveProtocol.TurnAssembler(keepsUserTurnAcrossAssistantSpeech: true)
+        _ = turns.receive(.inputTranscript("Compare them"), now: 1)
+        _ = turns.receive(.delegation(id: "one", text: ""), now: 2)
+        _ = turns.receive(.inputTranscript(" please"), now: 2.1)
+        XCTAssertEqual(turns.receive(.speechStarted, now: 2.2), [
+            .turnDone(role: "user", transcript: " please"), .speechStarted])
+        _ = turns.receive(.inputTranscript("New question"), now: 2.3)
+        _ = turns.receive(.outputTranscript("Okay"), now: 2.4)
+        XCTAssertEqual(turns.flushUserTurn(), .turnDone(role: "user", transcript: "New question"))
+    }
+
     func testSpentTailEndsBeforeImmediateFollowUpAndReplayCannotCloseTheNewQuestion() {
         var turns = GPTLiveProtocol.TurnAssembler(keepsUserTurnAcrossAssistantSpeech: true)
         let first = GPTLiveProtocol.ServerEvent.delegation(id: "one", text: "")
@@ -20,6 +32,7 @@ final class GPTLiveTurnAssemblerTests: XCTestCase {
         XCTAssertEqual(turns.receive(.inputTranscript("Am I aller")), [.inputTranscript("Am I aller")])
         XCTAssertEqual(turns.receive(.outputTranscript("Let me check.")), [.outputTranscript("Let me check.")])
         XCTAssertTrue(turns.hasOpenUserTurn)
+        XCTAssertEqual(turns.receive(.speechStarted), [.speechStarted])
         XCTAssertEqual(turns.receive(.inputTranscript("gic to")), [
             .turnDone(role: "assistant", transcript: "Let me check."), .inputTranscript("gic to"),
         ])

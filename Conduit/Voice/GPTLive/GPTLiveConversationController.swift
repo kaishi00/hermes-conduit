@@ -1929,7 +1929,7 @@ final class GPTLiveConversationController: ObservableObject {
                 }
                 trace("Delegation ignored: no fresh input")
                 let note = bridge.hasDraft ? GPTLiveDelegationBridge.waitingForAnswer
-                    : "No new user input. Do not repeat a previous request or claim a new send."
+                    : LiveDelegationAdmission.noNewInput
                 _ = appendContext(note, channel: .commentary, delegationID: id)
                 return
             }

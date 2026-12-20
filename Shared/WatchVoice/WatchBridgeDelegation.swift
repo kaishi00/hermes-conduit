@@ -20,6 +20,7 @@ import Foundation
 struct LiveDelegationAdmission {
     private var seen: Set<String> = []
     private var open = false
+    static let noNewInput = "No new user input. Do not repeat a previous request or claim a new send."
     static let waitingForInput = "No new request sent yet. Wait for the final words. If no send is confirmed, ask the user to repeat; do not retry yourself."
     static let tailWindow: TimeInterval = 2
     private var tailUntil: TimeInterval?
@@ -27,12 +28,12 @@ struct LiveDelegationAdmission {
     private(set) var generation = 0
     private var spent: Int?
     private(set) var speechAt: TimeInterval?
-    private var early: (id: String, expected: String?, until: TimeInterval)?
+    private var early: (id: String, expected: String?, bound: Bool, until: TimeInterval)?
     private var chat: (count: Int, until: TimeInterval)?
 
     mutating func speechStarted(at time: TimeInterval) {
         // Only an unbound exact echo may cross into its first spoken turn.
-        if speechAt != nil || early?.expected == nil { early = nil }
+        if early?.bound == true { early = nil } else { early?.bound = true }
         chat = nil
         if gaTail { open = false }
         gaTail = false
@@ -46,11 +47,13 @@ struct LiveDelegationAdmission {
     mutating func waitForWords(id: String, text: String, at time: TimeInterval) -> Bool {
         let plain = WatchBridgeDelegation.removingQuickMarker(text)
         let checked = plain.replacingOccurrences(of: #"\d:\d"#, with: "", options: .regularExpression)
-        guard !open, early.map({ $0.until < time }) ?? true, !checked.contains(":"), !checked.contains("：") else { return false }
+        guard !open, early.map({ $0.until < time }) ?? true else { return false }
         let echo = Self.echo(plain)
-        let started = speechAt.map { (0...5).contains(time - $0) } == true
+        // Punctuation alone is not a command. Require an exact echo for colon text.
+        let bound = speechAt.map { (0...5).contains(time - $0) } == true
+        let started = bound && !checked.contains(":") && !checked.contains("：")
         guard started || !echo.isEmpty else { return false }
-        early = (id, started ? nil : echo, time + 5)
+        early = (id, started ? nil : echo, bound, time + 5)
         return true
     }
 
@@ -139,7 +142,7 @@ enum WatchBridgeDelegation {
             return directedChange(rest, addition: addition)
         }
         let pattern = addition
-            ? #"^(?:also (?:ask|include|check|add|tell|find)|add|include) .+|^and .+ too$"#
+            ? #"^(?:also (?:ask|include|check|add|tell|find)|add|include) .+|^and (?!.*\b(?:cancel|stop|pause|hold|change|redirect|never mind|instead|make it|don[’\x27]t|not)\b).+ too$"#
             : #"^(?:(?:(?:no wait|wait|actually) )?(?:(?:cancel|stop|pause|hold) (?:that|it|the job|that job)(?: for a minute)?|never mind)(?: please)?|(?:annule|arrête|suspends) (?:ça|la tâche|cette tâche)|(?:(?:no wait|wait|actually) )?(?:make it|change (?:it|that) to|use .+ instead)\b.*)$"#
         return words.range(of: pattern, options: .regularExpression) != nil
     }

@@ -77,6 +77,12 @@ struct GPTLiveAnswerEvidence {
     static func confirmed<ID>(_ candidates: [(ID, Self)], in text: String) -> [ID] {
         let spoken = tokens(text)
         let hits = candidates.filter { $0.1.matches(text) }
+        // A short answer wholly contained in a longer pending one is
+        // ambiguous if the model also named the longer answer's details.
+        if let hit = hits.first, hits.count == 1, candidates.contains(where: { other in
+            hit.1.anchors.isStrictSubset(of: other.1.anchors) &&
+                !other.1.anchors.subtracting(hit.1.anchors).isDisjoint(with: spoken)
+        }) { return [] }
         guard hits.count > 1 else { return hits.map { $0.0 } }
         var counts: [String: Int] = [:]
         for (_, evidence) in hits {
@@ -93,12 +99,20 @@ struct GPTLiveAnswerEvidence {
         let words = Self.tokens(transcript)
         let negation: Set<String> = ["not", "never", "no", "cannot", "pas", "nicht"]
         guard anchors.isDisjoint(with: negation) == words.isDisjoint(with: negation) else { return false }
-        guard numbers.isEmpty || !numbers.isDisjoint(with: words) else { return false }
+        guard numbers.isSubset(of: words) else { return false }
         if !quantities.isEmpty {
             guard quantities.isSubset(of: Self.quantities(in: transcript)) else { return false }
             let generic: Set<String> = ["a", "an", "i", "it", "its", "the", "this", "that", "is", "are", "of", "in", "at", "to", "and", "for", "on", "you", "your", "with", "from", "as", "was", "will", "be", "take", "takes", "about", "around", "minute", "minutes", "hour", "hours", "second", "seconds", "heure", "heures", "seconde", "secondes", "min", "km", "mile", "miles"]
             let topic = anchors.subtracting(generic).subtracting(numbers)
-            return topic.isEmpty || words.subtracting(generic).subtracting(numbers).isEmpty || !topic.isDisjoint(with: words)
+            if topic.isEmpty || words.subtracting(generic).subtracting(numbers).isEmpty { return true }
+            // A pending update cannot borrow the previous subject's duration.
+            let clauses = transcript.lowercased().replacingOccurrences(
+                of: #"[!?;。！？\n]|\.(?!\d)|\b(?:and|but|et|mais)\b"#, with: "\n", options: .regularExpression
+            )
+            return clauses.split(separator: "\n").contains { clause in
+                !topic.isDisjoint(with: Self.tokens(String(clause))) &&
+                    !quantities.isDisjoint(with: Self.quantities(in: String(clause)))
+            }
         }
         return anchors.intersection(words).count >= min(3, anchors.count)
     }
@@ -353,7 +367,7 @@ enum GPTLiveProtocol {
             switch event {
             case .speechStarted:
                 tailUntil = nil
-                guard let done = flushUserTurn() else { return [event] }
+                guard isDelegatedTail, let done = flushUserTurn() else { return [event] }
                 return [done, event]
             case .inputTranscript(let fragment):
                 let done = flushAssistantTurn()
