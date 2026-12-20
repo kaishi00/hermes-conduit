@@ -232,6 +232,8 @@ extension GroupChatModelsTests {
         routes.failTail = true
         await app.pollActiveRoomNow(epoch: app.groupRoomEpoch)
         await copiesWait("roster despite lost tail", until: { !app.activeRoomPeopleRereading })
+        await app.pollActiveRoomNow(epoch: app.groupRoomEpoch)
+        XCTAssertFalse(app.activeRoomPeopleRereading, "the same failed gap must not restart a successful read")
         routes.failTail = false
         routes.ownEvents = []
         await app.pollActiveRoomNow(epoch: app.groupRoomEpoch)

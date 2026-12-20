@@ -262,6 +262,38 @@ extension GroupChatModelsTests {
     }
 
     @MainActor
+    func testCopyGapKeepsRosterFromEitherPageAndRetriesAFailedTail() async throws {
+        for (inDelta, fail) in [(true, false), (false, false), (true, true), (false, true)] {
+            let routes = CopiesRoutes(copies: [copiesCopy(lastSeq: 1)])
+            routes.events = [copiesEvent(1)]
+            routes.people = ["ok": true, "people": [[String: Any]]()]
+            let app = try copiesAppState(routes)
+            copiesConnect(app)
+            app.applyNotifierPluginReport(copiesPluginReport)
+            await app.refreshGroupChatSupport()
+            let copy = try XCTUnwrap(app.linkedRoomCopyRows.first)
+            await app.openRoomCopy(copy)
+            defer { app.closeGroupRoom() }
+            await copiesWait("opening people", until: { !routes.peopleReads.isEmpty })
+            let before = routes.peopleReads.count
+            routes.events = [copiesEvent(3, kind: inDelta ? "room.members_changed" : "room.updated")]
+            routes.replacementTail = [copiesEvent(4, kind: (inDelta || fail) ? "room.updated" : "room.members_changed")]
+            routes.failTail = fail
+            await app.pollActiveRoom()
+            await copiesWait("gap people", until: { !app.activeRoomPeopleRereading })
+            XCTAssertEqual(routes.peopleReads.count, before + 1)
+            if fail {
+                XCTAssertEqual(app.activeRoomReplay.cursor, 1)
+                routes.failTail = false
+                routes.events = [copiesEvent(3, kind: "room.updated")]
+                await app.pollActiveRoom()
+                XCTAssertEqual(routes.peopleReads.count, before + 1)
+            }
+            XCTAssertEqual(app.activeRoomReplay.cursor, 4)
+        }
+    }
+
+    @MainActor
     func testACopyOpensFromItsLogAndPollsAfterTheCursor() async throws {
         let routes = CopiesRoutes(copies: [copiesCopy(lastSeq: 2)])
         routes.events = [copiesEvent(1, kind: "message.user", actor: ["kind": "user", "id": "furina"]), copiesEvent(2)]
@@ -739,6 +771,7 @@ final class CopiesRoutes {
     var failsInvites = false
     /// The next this many log reads fail.
     var failingLogReads = 0
+    var replacementTail: [[String: Any]]?
     private(set) var copiesReads = 0
     private(set) var logReads: [(since: Int, limit: Int)] = []
     private(set) var peopleReads: [String] = []
@@ -817,6 +850,8 @@ final class CopiesRoutes {
                 failingLogReads -= 1
                 throw DashboardTicketBridgeError.http(status: 502, detail: "Bad gateway")
             }
+            if since == 0, failTail { throw URLError(.timedOut) }
+            let events = since == 0 ? (replacementTail ?? self.events) : self.events
             let page = Array(events.filter { ($0["seq"] as? Int ?? 0) > since }.prefix(limit))
             let latest = events.compactMap { $0["seq"] as? Int }.max() ?? 0
             let cursor = (page.last?["seq"] as? Int) ?? since
