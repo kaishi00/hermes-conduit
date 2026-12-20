@@ -658,7 +658,8 @@ extension GuestAccessTests {
         let service = try Self.serviceWithRegistration("inst-1")
         service.sendMetaRequest = { request in
             let data = Data("{\"version\":\"1.0\",\"capabilities\":[],\"gateways\":[]}".utf8)
-            return (data, HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!)
+            let response = HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!
+            return (data, response as URLResponse)
         }
         await service.refreshMeta()
         XCTAssertFalse(service.saveGuestKey(kid: NotificationE2E.newKid(), secret: Data(count: 32), installationID: "inst-1",

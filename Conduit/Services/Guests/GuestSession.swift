@@ -543,6 +543,8 @@ final class GuestSession: ObservableObject {
             if revoked { throw GuestRequestError(code: "revoked") }
             if stopped || Task.isCancelled { throw CancellationError() }
             try await post(kind, req: req, body: body)
+            // Stopped or cancelled while the post was out: don't wait for a reply that won't come.
+            if stopped || revoked || Task.isCancelled { throw CancellationError() }
             guard let reply = await waitReply(req) else {
                 // A stopped or cancelled wait isn't a timeout: never post a second time.
                 if stopped || revoked || Task.isCancelled { throw CancellationError() }
