@@ -139,7 +139,9 @@ final class GuestApp: ObservableObject {
         for access in joined where sessions[access.ownerInbox] == nil {
             let session = GuestSession(access: access, store: store, mailbox: mailbox(access.mailbox))
             session.onRevoked = { [weak self] gone in
-                guard let self, self.store.access(ownerInbox: gone.ownerInbox)?.deviceID == gone.deviceID else { return }
+                guard let self else { return }
+                // A replacement sign-in for the same owner keeps its notice/files; a normal revoke (record gone) shows.
+                if let current = self.store.access(ownerInbox: gone.ownerInbox), current.deviceID != gone.deviceID { return }
                 self.revokedNotice = GuestRevokedNotice(ownerName: gone.ownerName, bots: gone.bots)
                 self.forgetFiles(of: gone)
             }
@@ -185,8 +187,8 @@ final class GuestApp: ObservableObject {
     /// False when the record couldn't be removed: Leave stays available rather than reporting done.
     @discardableResult
     func leave(ownerInbox: String) async -> Bool {
-        let access = store.access(ownerInbox: ownerInbox)
         let session = sessions[ownerInbox]
+        let access = session?.access ?? store.access(ownerInbox: ownerInbox)
         let left: Bool
         if let session {
             left = await session.leave()
@@ -196,8 +198,15 @@ final class GuestApp: ObservableObject {
             left = store.remove(ownerInbox: ownerInbox)
         }
         guard left else { return false }
-        // A replacement join for the same owner meanwhile is left alone (its session and files stay).
+        // A replacement join for the same owner meanwhile is left alone: tear down only the dead old
+        // session and its files, then let refresh start the replacement's session.
         if let access, let current = store.access(ownerInbox: ownerInbox), current.deviceID != access.deviceID {
+            if let session, sessions[ownerInbox] === session {
+                session.stop()
+                sessions.removeValue(forKey: ownerInbox)
+            }
+            forgetFiles(of: access)
+            refresh()
             return true
         }
         if let session {
@@ -267,6 +276,8 @@ final class GuestJoinModel: ObservableObject {
     @Published private(set) var storeUnreadable = false
     /// The Reset guest access confirmation alert.
     @Published var confirmingReset = false
+    /// The invite box's refusal is showing for its current text.
+    private var typedRefusalShown = false
 
     private let app: GuestApp
     private let deviceName: String
@@ -283,6 +294,7 @@ final class GuestJoinModel: ObservableObject {
     func read(_ text: String) -> Bool {
         guard let invite = GuestInvite.parse(text) else { return false }
         error = invite.isExpired(now: now()) ? Self.message(.expired, owner: invite.owner) : nil
+        typedRefusalShown = false
         storeUnreadable = false
         phase = .card(invite)
         app.cardShows(text)
@@ -291,22 +303,28 @@ final class GuestJoinModel: ObservableObject {
 
     func pasteRefused() {
         error = AppLocalization.string("The clipboard has no guest invite.", table: .rooms)
+        typedRefusalShown = false
     }
 
     /// Go on the invite box with text that holds no invite.
     func typedRefused() {
         error = Self.typedRefusal
+        typedRefusalShown = true
     }
 
     /// The box changed: its refusal was for the text that was there.
     func typedEdited() {
-        if error == Self.typedRefusal { error = nil }
+        if typedRefusalShown {
+            error = nil
+            typedRefusalShown = false
+        }
     }
 
     private static var typedRefusal: String { AppLocalization.string("That isn't a guest invite link.", table: .rooms) }
 
     func scanAgain() {
         error = nil
+        typedRefusalShown = false
         storeUnreadable = false
         phase = .scanning
         release()

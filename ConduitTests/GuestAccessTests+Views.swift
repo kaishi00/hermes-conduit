@@ -780,6 +780,34 @@ extension GuestAccessTests {
         XCTAssertFalse(app.hasAccess)
     }
 
+    /// Leave racing an owner's revoke while a replacement join landed tears down the dead old session
+    /// and lets the replacement's session start, without touching the replacement record.
+    @MainActor
+    func testLeaveRacingARevokeStartsTheReplacementSession() async throws {
+        let clock = GuestTestClock()
+        let old = try Self.access()
+        let store = GuestAccessStore()
+        store.save(old)
+        let mailbox = GuestFakeOwnerMailbox(owner: try Self.keys("owner"), clock: clock, guest: old.keys)
+        mailbox.respond = { opened in opened.kind == "guest.leave" ? [("guest.revoked", .obj([:]))] : [] }
+        let app = GuestApp(store: store, mailbox: { _ in mailbox }, downloadsRoot: Self.tempRoot())
+        app.refresh()
+        let oldSession = try XCTUnwrap(app.session(ownerInbox: old.ownerInbox))
+        let replacement = GuestAccess(
+            ownerInbox: old.ownerInbox, ownerName: old.ownerName, mailbox: old.mailbox, ownerSign: old.ownerSign,
+            ownerSeal: old.ownerSeal, keys: old.keys, deviceID: "dev_replacement", laneToken: old.laneToken,
+            pendingJoin: nil, sendToken: old.sendToken, guestID: old.guestID, guestName: old.guestName,
+            bots: old.bots, cursor: 0, openTurns: [])
+        XCTAssertTrue(store.save(replacement))
+        let left = await app.leave(ownerInbox: old.ownerInbox)
+        XCTAssertTrue(left)
+        XCTAssertEqual(store.access(ownerInbox: old.ownerInbox)?.deviceID, "dev_replacement")
+        let current = try XCTUnwrap(app.session(ownerInbox: old.ownerInbox))
+        XCTAssertFalse(current === oldSession)
+        XCTAssertTrue(current.isLive)
+        current.stop()
+    }
+
     /// A file row's wait handle: a second tap waits on the first, and a cancelled wait never clears a newer one.
     func testAFileRowsWaitHandleSurvivesCancellation() {
         XCTAssertTrue(GuestFileRow.startsWait(nil))
