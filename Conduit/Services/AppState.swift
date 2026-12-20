@@ -534,6 +534,11 @@ final class AppState: ObservableObject {
     /// Each other combined dashboard's group chats (the rooms its Hermes
     /// hosts and its copies), read through its kept connection.
     @Published var combinedDashboardRooms: [UUID: CombinedDashboardRooms] = [:]
+    /// Whether each other combined dashboard's Hermes hosts group chats: its
+    /// kept room read answered `groups.list` (true), said it has no such
+    /// method (false, an older Hermes), or hasn't answered yet (absent). Its
+    /// bot's menu offers New Group Chat with… only where it's true.
+    var combinedDashboardGroupsAvailable: [UUID: Bool] = [:]
     /// Another combined dashboard's bots' work, as their pills show it on
     /// Bots Home: read through its kept connection, by bot (Eric,
     /// 2026-11-16: the far bots showed no "Needs you" or work status).

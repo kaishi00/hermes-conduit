@@ -301,8 +301,9 @@ struct V2ProfileStrip: View {
     /// A chip's Overview, from its menu (issue 3524): the overview Bots
     /// Home's Info opens, a profile and its bot being one in Hermes.
     @State private var overview: ProfileChipOverview?
-    /// Edit Bot from that overview, opened once it has closed.
-    @State private var editAfterOverview: BotProfile?
+    /// Edit Bot from that overview, opened once it has closed. Another combined dashboard's bot also switches
+    /// there first.
+    @State private var editAfterOverview: PendingOverviewEdit?
     @State private var editedBot: BotEditorSheet.Mode?
     @State private var editBotWarning: String?
     @State private var pendingEditBotWarning: String?
@@ -358,9 +359,16 @@ struct V2ProfileStrip: View {
     var body: some View {
         rows
             .sheet(item: $overview, onDismiss: {
-                if let bot = editAfterOverview {
-                    editAfterOverview = nil
-                    editedBot = .edit(bot)
+                guard let next = editAfterOverview else { return }
+                editAfterOverview = nil
+                if let far = next.dashboardID {
+                    // Another combined dashboard's bot's editor opens once the switch there has landed.
+                    Task { @MainActor in
+                        guard let onScreen = await appState.switchToCombinedDashboardAndFindBot(next.bot, in: far) else { return }
+                        editedBot = .edit(onScreen)
+                    }
+                } else {
+                    editedBot = .edit(next.bot)
                 }
             }) { item in
                 overviewSheet(item)
@@ -615,15 +623,19 @@ struct V2ProfileStrip: View {
     private func overviewSheet(_ item: ProfileChipOverview) -> some View {
         let far = item.dashboardID
         let bot = item.bot
+        // Edit Bot for another combined dashboard's bot opens on its own dashboard (the switch happens once the
+        // overview has closed, then its editor opens there) and is offered on its own kept connection, as its
+        // menu is; this dashboard's bot's on this one's.
+        let canEdit = far.map { appState.canManageCombinedBot(bot, in: $0) }
+            ?? (appState.botModePhase == .available && appState.isConnected)
         return BotOverviewSheet(
             work: appState.workStore(for: far),
             needsYou: appState.needsYou,
             profile: bot.name,
             farDashboardID: far,
-            // Edit Bot is its own dashboard's (Settings stay per instance).
-            onEdit: far == nil && appState.botModePhase == .available && appState.isConnected
+            onEdit: canEdit
                 ? { (edited: BotProfile) in
-                    editAfterOverview = edited
+                    editAfterOverview = PendingOverviewEdit(bot: edited, dashboardID: far)
                     overview = nil
                 } : nil,
             onChat: {
@@ -1385,4 +1397,11 @@ extension V2ProfileStrip {
                         matches: (String, String) -> Bool) -> Int {
         profiles.reduce(0) { $0 + needsYou.count(for: $1, matches: matches) }
     }
+}
+
+/// Edit Bot tapped in a chip's overview, opened once it has closed; on another combined dashboard `dashboardID`
+/// is that dashboard, which the app switches to first (the editor is the dashboard on screen's).
+private struct PendingOverviewEdit {
+    let bot: BotProfile
+    let dashboardID: UUID?
 }
