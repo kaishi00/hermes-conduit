@@ -1614,8 +1614,8 @@ struct GuestJoinEntry: View {
             .buttonStyle(.bordered)
             .tint(.conduitAccent)
             .accessibilityIdentifier("login.join-as-guest")
-            Text(AppLocalization.string(
-                "Someone shared a bot with you? Scan the code on their screen, or open or paste the link they sent. You don't need a Hermes of your own."))
+            // Short: the sheet says how (scan, open or paste), and the first screen is already tall.
+            Text(AppLocalization.string("Someone shared a bot with you? You don't need a Hermes of your own."))
                 .scaledFont(.footnote)
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
