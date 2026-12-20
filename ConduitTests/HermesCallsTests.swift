@@ -675,9 +675,13 @@ extension VoiceConversationControllerTests {
         let bridge = GPTLiveDelegationBridge(supervisor: supervisor)
         _ = await bridge.handleDelegation(id: "del_1", request: "check the server")
 
-        let changed = await bridge.handleDelegation(id: "del_2", request: "Call me: call me: make it the staging server")
+        let changed = await bridge.handleDelegation(
+            id: "del_2", request: "Call me: call me: make it the staging server",
+            userWords: "Actually, make it the staging server and call me when it's done."
+        )
 
         XCTAssertEqual(jobs.redirects.map(\.0), ["rt-1"], "The change went into the running job")
+        XCTAssertEqual(jobs.redirects.map(\.1), ["(voice) Actually, make it the staging server and call me when it's done."])
         let notes = changed.filter { if case .sessionContext(let text, _, _, _) = $0 { return text.hasPrefix("[Call request:") }; return false }
         XCTAssertEqual(notes.count, 1, "Asked once: \(changed)")
         XCTAssertEqual(supervisor.jobs.first?.callsBackWhenDone, true)

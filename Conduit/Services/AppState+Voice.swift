@@ -1868,7 +1868,7 @@ extension AppState {
             if let redirect = chatResumeLifecycleOperations.redirect {
                 outcome = try await redirect(client, sessionID, text)
             } else {
-                outcome = try await client.redirect(sessionID, text: text, profile: presentationProfile(for: sessionID))
+                outcome = try await client.redirect(sessionID, text: text, profile: presentationProfile(for: sessionID), voiceFollowUp: true)
             }
             switch outcome {
             case .redirected:
@@ -1892,7 +1892,7 @@ extension AppState {
                 if let steer = chatResumeLifecycleOperations.steer {
                     try await steer(client, sessionID, text)
                 } else {
-                    try await client.steer(sessionID, text: text, profile: presentationProfile(for: sessionID))
+                    try await client.steer(sessionID, text: text, profile: presentationProfile(for: sessionID), voiceFollowUp: true)
                 }
             } catch HermesError.steerRejected {
                 return .notRunning
@@ -1919,7 +1919,7 @@ extension AppState {
             if let steer = chatResumeLifecycleOperations.steer {
                 try await steer(client, sessionID, text)
             } else {
-                try await client.steer(sessionID, text: text, profile: presentationProfile(for: sessionID))
+                try await client.steer(sessionID, text: text, profile: presentationProfile(for: sessionID), voiceFollowUp: true)
             }
         } catch let error as RpcError where Self.isUnsupportedSteer(code: error.code, message: error.message) {
             // Method not found: the words never arrived, so redirecting them is safe.

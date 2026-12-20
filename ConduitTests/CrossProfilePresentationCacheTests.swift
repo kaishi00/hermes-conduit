@@ -1650,6 +1650,14 @@ extension CrossProfilePresentationCacheTests {
     /// connects opens in its place, and the one down is tried again beside
     /// it, saying so (issue 3898). The phone being offline moves nothing.
     func testACombinedDashboardOnScreenThatCantBeReachedOpensOneThatCan() async throws {
+        try await checkCombinedFailover(afterPassword: false)
+    }
+
+    func testSavedPasswordTicket503OpensAnotherCombinedDashboard() async throws {
+        try await checkCombinedFailover(afterPassword: true)
+    }
+
+    private func checkCombinedFailover(afterPassword: Bool) async throws {
         final class Counts { var mints: [String] = [] }
         let counts = Counts()
         let socket = ClarifyFakeSocket()
@@ -1678,7 +1686,12 @@ extension CrossProfilePresentationCacheTests {
         XCTAssertTrue(appState.combinedSignInsUnderWay.isEmpty, "nothing tried while the phone is offline")
         XCTAssertNil(appState.combinedScreenUnreachable)
 
-        appState.lastConnectionFailure = .unreachable
+        if afterPassword {
+            let error = AuthClientError.ticketFailed(status: 503, detail: "maintenance")
+            XCTAssertTrue(appState.presentCredentialRestoreFailure(ConnectionFailureClassifier.classify(error), switchGeneration: nil))
+        } else {
+            appState.lastConnectionFailure = .unreachable
+        }
         XCTAssertEqual(appState.combinedScreenUnreachable, mac.id)
         await waitUntil { appState.activeDashboardID == vps.id && appState.isConnected }
 

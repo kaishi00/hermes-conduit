@@ -31,6 +31,7 @@ extension AppState {
         // losing signal): the turn, and a yes or no in it, wait for the
         // connection rather than fail (#1060).
         await waitForTransportIfDropped()
+        guard !Task.isCancelled else { return false }
         // Classic joined a turn paused on an approval or question (a call
         // from Hermes, issue 2791): the words answer it as in Classic's own
         // answer window, a steer, and the turn's reply is the one this voice
@@ -50,6 +51,7 @@ extension AppState {
             // how it went.
             await answerWaitingBySpeech(transcript)
         }
+        guard !Task.isCancelled else { return false }
         // A scheduled run's call talks in a new chat: its first turn carries
         // the run's latest messages (issue 4376), put back if it didn't go.
         let runContext = classicCallRunContext
@@ -77,7 +79,9 @@ extension AppState {
         // card waiting) answers it, and the turn goes on from there.
         // Mid-reconnect, wait for the chat to be back first (#1060).
         await waitForTransportIfDropped()
+        guard !Task.isCancelled else { return .failed }
         if await answerWaitingBySpeech(text) { return .steered }
+        guard !Task.isCancelled else { return .failed }
         switch turnState {
         case .running:
             return await steer(text, surfacesFailure: false) ? .steered : .failed

@@ -251,6 +251,10 @@ final class AVAudioCaptureService: NSObject, AudioCaptureService {
         paused = false
         let pcm = capturedPCM
         capturedPCM.removeAll(keepingCapacity: true)
+        // A steer can open immediately with five seconds of pre-roll. Never
+        // transcribe this finished window again as the start of that one.
+        // Monitoring alone owns no utterance: keep its opening words.
+        if !pcm.isEmpty { preRollPCM.removeAll(keepingCapacity: true) }
         guard !pcm.isEmpty else {
             if let lastCaptureFailure {
                 // The conversion detail is for the log; the person gets what to try.
