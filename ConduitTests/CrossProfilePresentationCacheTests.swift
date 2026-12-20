@@ -4,6 +4,8 @@ import UIKit
 import XCTest
 @testable import Conduit
 
+private struct CrossProfileTestWaitTimedOut: Error {}
+
 /// Regression coverage for the cross-profile presentation-cache corruption:
 /// a coalesced stream flush scheduled under profile A was able to wake after
 /// `switchProfile(to:)` changed the active profile and write profile A's
@@ -1530,6 +1532,26 @@ extension CrossProfilePresentationCacheTests {
     func waitUntil(_ condition: @escaping @MainActor () -> Bool) async {
         let deadline = Date().addingTimeInterval(5)
         while !condition(), Date() < deadline {
+            try? await Task.sleep(for: .milliseconds(10))
+        }
+    }
+
+    /// Polls `condition` on the main actor and fails the test loudly if it
+    /// never holds, so an open that silently does nothing can't pass on the
+    /// assertions that follow it.
+    func waitUntilOrFail(
+        _ description: String,
+        timeout: TimeInterval = 5,
+        file: StaticString = #filePath,
+        line: UInt = #line,
+        _ condition: @escaping @MainActor () -> Bool
+    ) async throws {
+        let deadline = Date().addingTimeInterval(timeout)
+        while !condition() {
+            if Date() >= deadline {
+                XCTFail("Timed out waiting for \(description)", file: file, line: line)
+                throw CrossProfileTestWaitTimedOut()
+            }
             try? await Task.sleep(for: .milliseconds(10))
         }
     }
@@ -5013,6 +5035,150 @@ extension CrossProfilePresentationCacheTests {
         XCTAssertNil(appState.combinedDashboardBots[vps.id])
     }
 
+    /// After a kept connection drops, a Bots Home tap to a dashboard with a
+    /// signed-in session switches there and actually opens the bot's chat on
+    /// the new connection (#5103). The disconnected fallback stays covered
+    /// above by testBotsHomeShowsAKeptDashboardsBotsAndOpensThroughThem.
+    func testDroppedKeptDashboardsBotTapSignsInAndOpensItsChat() async throws {
+        final class Seen {
+            var rosterClients: [ObjectIdentifier] = []
+            var opened: [(client: ObjectIdentifier, id: String, profile: String?)] = []
+        }
+        let seen = Seen()
+        let raiden = BotProfile(name: "raiden", botTitle: nil, displayName: "Raiden", profileDescription: "",
+                                model: nil, provider: nil, hasAvatar: false, isPinned: false, isHiddenByMeta: false,
+                                appearanceColor: nil, canonicalSession: nil, lastActive: nil)
+        var operations = switchLifecycleOperations(workCatalog: []) { _ in [] }
+        operations.persistedTranscript = { _, _, _ in .unavailable }
+        operations.botRoster = { client in
+            seen.rosterClients.append(ObjectIdentifier(client))
+            return BotRosterSnapshot(bots: [raiden], supportsBotProtocol: true)
+        }
+        operations.findBotChat = { _, name in
+            XCTAssertEqual(name, "raiden")
+            return [BotChatLookupRow(id: "raiden-chat", title: BotMode.canonicalChatTitle)]
+        }
+        operations.openSessionWithProfile = { client, sessionID, _, profile in
+            seen.opened.append((ObjectIdentifier(client), sessionID, profile))
+            return SessionResumeResult(
+                sessionId: sessionID,
+                messages: [ChatMessage(id: "raiden-1", role: .assistant, content: "Raiden here", timestamp: "ts-r1")],
+                snapshot: SessionRuntimeSnapshot(object: ["running": .bool(false)])
+            )
+        }
+        let socket = ClarifyFakeSocket()
+        socket.refusesEveryRequest = true
+        let transport = ClarifyFakeTransport()
+        transport.nextSocket = { socket }
+        operations.makeTransport = { transport }
+        operations.connectClient = { client in try await client.connect() }
+        operations.mintTicket = { _ in "fresh-ticket" }
+        let (appState, mac, vps, outgoing, _) = try await combinedDashboards(operations: operations)
+        await appState.switchDashboard(to: vps.id)
+        appState.dropKeptDashboardRuntime(mac.id, keepingLists: true)
+        KeychainHelper.saveConnection(HermesConnection(baseUrl: mac.normalizedURL, ticket: "spent"), dashboardID: mac.id)
+        appState.chatResumeCoordinator.clearResumeState()
+        transport.open(socket)
+
+        let requestsBefore = appState.botChatOpenRequests
+        appState.openCombinedBot(raiden, in: mac.id)
+        try await waitUntilOrFail("the dropped dashboard signs in and switches") {
+            appState.activeDashboardID == mac.id && appState.isConnected
+        }
+        try await waitUntilOrFail("Raiden's Bot Chat opens on the signed-in destination") {
+            appState.activeBotChatProfile == "raiden"
+                && appState.activeSessionId == "raiden-chat"
+                && appState.messages.contains { $0.id == "raiden-1" }
+        }
+
+        XCTAssertFalse(appState.showLogin, "it signed in, with no login screen")
+        XCTAssertEqual(appState.botChatOpenRequests, requestsBefore &+ 1, "one tap, one request")
+        let destination = try XCTUnwrap(appState.client)
+        XCTAssertTrue(destination.isConnected)
+        XCTAssertFalse(destination === outgoing, "signed in anew after the kept connection dropped")
+        XCTAssertEqual(Set(seen.rosterClients), [ObjectIdentifier(destination)],
+                       "the bot roster was read on its signed-in connection")
+        XCTAssertFalse(seen.opened.isEmpty, "the Bot Chat was opened")
+        for open in seen.opened {
+            XCTAssertEqual(open.client, ObjectIdentifier(destination), "opened on its signed-in connection")
+            XCTAssertEqual(open.id, "raiden-chat")
+            XCTAssertEqual(open.profile, "raiden")
+        }
+        XCTAssertNil(appState.errorMessage)
+    }
+
+    /// After a kept connection drops, a group room tap to a dashboard with a
+    /// signed-in session switches there and actually opens the room on the
+    /// new connection (#5103). The disconnected fallback stays covered above
+    /// by testAKeptDashboardsGroupChatOpensInPlaceOnItsRuntime.
+    func testDroppedKeptDashboardsRoomTapSignsInAndOpensIt() async throws {
+        final class Calls { var clients: [String: [ObjectIdentifier]] = [:] }
+        let calls = Calls()
+        let trip = GroupRoom(roomID: "trip", name: "Trip", members: [], authorityGatewayID: "gw", authorityEpoch: 1,
+                             revision: 1, createdAt: 0, updatedAt: 1, disbandedAt: nil, latestSeq: nil)
+        func note(_ name: String, _ client: HermesClient) {
+            calls.clients[name, default: []].append(ObjectIdentifier(client))
+        }
+        let groups = GroupChatLifecycleOperations(
+            capabilities: { client in
+                note("capabilities", client)
+                return GroupCapabilities(protocolVersion: 2, driverReady: true, authorityGatewayID: "gw", features: [],
+                                         methods: GroupWire.requiredMethods, maxLogLimit: 500)
+            },
+            list: { client in
+                note("list", client)
+                return ([trip], nil)
+            },
+            state: { client, _ in
+                note("state", client)
+                return (trip, nil)
+            },
+            log: { client, _, sinceSeq, _ in
+                note("log", client)
+                return GroupLogPage(events: [], cursor: sinceSeq, latestSeq: 0, hasMore: false,
+                                    authorityGatewayID: "gw", authorityEpoch: 1)
+            }
+        )
+        let socket = ClarifyFakeSocket()
+        socket.refusesEveryRequest = true
+        let transport = ClarifyFakeTransport()
+        transport.nextSocket = { socket }
+        var operations = switchLifecycleOperations(workCatalog: []) { _ in [] }
+        operations.persistedTranscript = { _, _, _ in .unavailable }
+        operations.makeTransport = { transport }
+        operations.connectClient = { client in try await client.connect() }
+        operations.mintTicket = { _ in "fresh-ticket" }
+        let (appState, mac, vps, outgoing, _) = try await combinedDashboards(operations: operations, groups: groups)
+        await appState.switchDashboard(to: vps.id)
+        appState.dropKeptDashboardRuntime(mac.id, keepingLists: true)
+        KeychainHelper.saveConnection(HermesConnection(baseUrl: mac.normalizedURL, ticket: "spent"), dashboardID: mac.id)
+        appState.chatResumeCoordinator.clearResumeState()
+        transport.open(socket)
+        calls.clients.removeAll()
+
+        let tile = CombinedRoomTile(dashboardID: mac.id, kind: .hosted(trip))
+        await appState.openCombinedRoom(tile, inBots: true)
+        try await waitUntilOrFail("the dropped dashboard signs in and opens its room") {
+            appState.activeDashboardID == mac.id
+                && appState.activeRoomSurface?.dashboardID == mac.id
+                && appState.activeRoomSurface?.room.roomID == "trip"
+        }
+
+        XCTAssertFalse(appState.showLogin, "it signed in, with no login screen")
+        XCTAssertTrue(appState.isConnected)
+        XCTAssertEqual(appState.activeRoomSurface?.room.name, "Trip")
+        XCTAssertEqual(appState.groupRooms.map(\.roomID), ["trip"])
+        let destination = try XCTUnwrap(appState.client)
+        XCTAssertTrue(destination.isConnected)
+        XCTAssertFalse(destination === outgoing, "signed in anew after the kept connection dropped")
+        for name in ["capabilities", "list", "state", "log"] {
+            XCTAssertFalse(calls.clients[name]?.isEmpty ?? true, "\(name) was read")
+            XCTAssertEqual(Set(calls.clients[name] ?? []), [ObjectIdentifier(destination)],
+                           "\(name) through its signed-in connection")
+        }
+        XCTAssertNil(appState.errorMessage)
+    }
+
     /// Another combined dashboard's roster read through its kept client is
     /// kept on the phone for that dashboard, so a launch draws its bots on
     /// Bots Home's grid from the first frame, as kept copies, before its
@@ -7703,6 +7869,105 @@ extension CrossProfilePresentationCacheTests {
         XCTAssertEqual(shownDraft(), "", "changing profile shows that chat's own (empty) draft")
         XCTAssertEqual(appState.composerDraftStore.draft(for: vpsKey).text, "Draft on VPS", "nothing carried across owners")
         XCTAssertEqual(appState.composerDraftStore.draft(for: macKey).text, "Draft on Mac")
+    }
+
+    /// Issue 4768: the kept chat's predictive watcher lives on the pane,
+    /// outside the identity-keyed ComposerBar. Changing its session ids
+    /// rebuilds the composer, which must not fire the watcher's onDisappear
+    /// and clear its screen or cancel/clear a paused draft ask.
+    func testKeptChatPredictiveWatcherSurvivesAComposerRebuild() async throws {
+        let defaults = UserDefaults.standard
+        let keys = [Predictive.repliesKey, Predictive.pauseKey, Predictive.pauseDelayKey]
+        let saved = keys.map { ($0, defaults.object(forKey: $0)) }
+        defer { for (key, value) in saved { defaults.set(value, forKey: key) } }
+        defaults.set(true, forKey: Predictive.repliesKey)
+        defaults.set(true, forKey: Predictive.pauseKey)
+        defaults.set(5.0, forKey: Predictive.pauseDelayKey)
+
+        let operations = switchLifecycleOperations(workCatalog: []) { _ in [] }
+        let (appState, mac, _, outgoing, _) = try await combinedDashboards(operations: operations)
+        appState.isSceneActive = true
+        appState.predictiveSender = { _ in [:] }
+        appState.sessions = [session("a"), session("b")]
+        appState.setActiveSessionState(id: "a")
+        appState.messages = [
+            ChatMessage(id: "u1", role: .user, content: "Hi", timestamp: "ts-u1"),
+            ChatMessage(id: "a1", role: .assistant, content: "Done.", timestamp: "ts-a1")
+        ]
+        appState.turnState = .idle
+        appState.besideChatIDs = ["a"]
+        appState.setActiveSessionState(id: "b")
+        let kept = try XCTUnwrap(appState.besideChat)
+        kept.state.turnState = .idle
+        kept.state.messages = [
+            ChatMessage(id: "u1", role: .user, content: "Hi", timestamp: "ts-u1"),
+            ChatMessage(id: "a1", role: .assistant, content: "Done.", timestamp: "ts-a1")
+        ]
+        XCTAssertTrue(appState.isKeptChat(kept))
+        XCTAssertTrue(appState.keptChatTakesMessages(kept))
+
+        let model = MountedBesideChatModel(chat: kept)
+        let host = UIHostingController(rootView: MountedBesideChatHost(model: model).environmentObject(appState))
+        let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 420, height: 600))
+        window.rootViewController = host
+        window.makeKeyAndVisible()
+        addTeardownBlock { @MainActor in
+            window.isHidden = true
+            window.rootViewController = nil
+        }
+
+        try await waitUntilOrFail("the kept chat's predictive screen is set") {
+            kept.state.predictive.screen != nil
+        }
+        let screen = try XCTUnwrap(kept.state.predictive.screen)
+        XCTAssertEqual(screen.sessionID, "a")
+        appState.keptChatPredictiveDraftChanged(kept, text: "Let us ship")
+        let pause = try XCTUnwrap(kept.state.predictivePauseTask, "a paused draft ask is scheduled")
+        defer { pause.cancel() }
+
+        try await waitUntilOrFail("the pane's composer is mounted") {
+            host.view.setNeedsLayout()
+            host.view.layoutIfNeeded()
+            return findComposerTextView(in: window) != nil
+        }
+        let composerBefore = try XCTUnwrap(findComposerTextView(in: window))
+
+        // Hermes binds a new runtime id to the same chat: its ids change,
+        // so the identity-keyed composer is rebuilt with the same ChatState.
+        let rebuilt = BackgroundChat(
+            sessionIDs: kept.sessionIDs.union(["runtime-a"]),
+            durableSessionID: kept.durableSessionID,
+            title: kept.title,
+            dashboardID: kept.dashboardID,
+            profile: kept.profile,
+            isBotChat: kept.isBotChat,
+            botChatCopyOwner: kept.botChatCopyOwner,
+            state: kept.state,
+            leftAt: kept.leftAt
+        )
+        XCTAssertNotEqual(
+            KeptChatComposerIdentity(dashboardID: kept.dashboardID, profile: kept.profile, sessionIDs: kept.sessionIDs),
+            KeptChatComposerIdentity(dashboardID: rebuilt.dashboardID, profile: rebuilt.profile, sessionIDs: rebuilt.sessionIDs),
+            "the composer's identity changes with its session ids"
+        )
+        model.chat = rebuilt
+        try await waitUntilOrFail("the composer rebuilds for the changed session ids") {
+            host.view.setNeedsLayout()
+            host.view.layoutIfNeeded()
+            guard let current = findComposerTextView(in: window) else { return false }
+            return current !== composerBefore
+        }
+
+        XCTAssertEqual(kept.state.predictive.screen, screen,
+                       "the kept store's screen stays set across the composer rebuild")
+        XCTAssertFalse(pause.isCancelled, "the paused draft ask is not cancelled")
+        let pauseAfter = try XCTUnwrap(kept.state.predictivePauseTask,
+                                       "the paused draft ask is not cleared")
+        XCTAssertEqual(pauseAfter, pause)
+        XCTAssertFalse(pauseAfter.isCancelled)
+        XCTAssertEqual(kept.state.predictive.draft, "Let us ship")
+        XCTAssertTrue(kept.dashboardID == mac.id)
+        XCTAssertTrue(outgoing.isConnected)
     }
 
     /// Far room notifications handle kept-runtime replacement, navigation

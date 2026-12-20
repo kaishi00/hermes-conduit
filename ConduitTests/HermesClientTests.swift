@@ -2845,6 +2845,111 @@ final class HermesClientTests: XCTestCase {
         XCTAssertEqual(dashboard["cwd"] as? String, "/repo/app")
         XCTAssertEqual(dashboard["cwd_explicit"] as? Bool, true)
         XCTAssertNil(dashboard["service_tier"])
+
+        let identified = HermesClient.createParams(picks, authority: true, requestID: "req-create-1")
+        XCTAssertEqual(identified["request_id"] as? String, "req-create-1")
+        XCTAssertEqual(identified["source"] as? String, "gui")
+        let dashboardWithID = HermesClient.createParams(picks, authority: false, requestID: "req-create-1")
+        XCTAssertNil(dashboardWithID["request_id"],
+                     "hermes dashboard's closed SessionCreateParams refuses request_id; only the authority's shape carries it")
+    }
+
+    /// #5019: a create that names its `request_id` (New Chat across a drop,
+    /// #4284) waits for the socket's `gateway.ready` before it is built. Left
+    /// early it went in the dashboard's shape, and since hermes-agent
+    /// 6147d02961 the authority now makes a chat from that frame without the
+    /// id, so the retry after a drop could not find the first chat.
+    func testEarlyCreateWithRequestIDWaitsForReadyAndCarriesItToTheAuthority() async throws {
+        let (client, socket) = try await connectedClientForServerRequests()
+        let early = Task {
+            try await client.createSession(requestID: "early-create-1")
+        }
+        await flushMainActor()
+        XCTAssertEqual(socket.sentTexts.count, 0, "The early create waits for gateway.ready before going out")
+
+        try await deliverFrame([
+            "jsonrpc": "2.0", "method": "event",
+            "params": ["type": "gateway.ready", "payload": ["session_authority": true]]
+        ], to: socket)
+        await waitForSends(2, on: socket)
+
+        let create = try XCTUnwrap(socket.sentTexts.compactMap { text -> [String: Any]? in
+            guard let object = try? JSONSerialization.jsonObject(with: Data(text.utf8)),
+                  let frame = object as? [String: Any],
+                  frame["method"] as? String == "session.create" else { return nil }
+            return frame
+        }.first, "the waiting session.create")
+        let params = try XCTUnwrap(create["params"] as? [String: Any])
+        XCTAssertEqual(params["source"] as? String, "gui")
+        XCTAssertEqual(params["request_id"] as? String, "early-create-1")
+        XCTAssertNil(params["cols"], "It is built in the authority's shape, not the dashboard's")
+        XCTAssertTrue(client.speaksSessionAuthority)
+
+        try await deliverFrame([
+            "jsonrpc": "2.0", "id": try XCTUnwrap(create["id"] as? Int),
+            "result": ["session_id": "rt-early", "stored_session_id": "st-early"]
+        ], to: socket)
+        let created = try await awaitResult(of: early, "the early create's answer")
+        XCTAssertEqual(created.sessionId, "rt-early")
+        client.disconnect()
+    }
+
+    /// The other side of #5019: waiting for a dashboard's ready keeps its
+    /// create in the dashboard's shape, with no `request_id` its closed
+    /// contract would refuse.
+    func testEarlyCreateWithRequestIDWaitsForDashboardReadyAndOmitsIt() async throws {
+        let (client, socket) = try await connectedClientForServerRequests()
+        let early = Task {
+            try await client.createSession(requestID: "early-dashboard-1")
+        }
+        await flushMainActor()
+        XCTAssertEqual(socket.sentTexts.count, 0, "The early create waits for gateway.ready before going out")
+
+        try await deliverFrame([
+            "jsonrpc": "2.0", "method": "event",
+            "params": ["type": "gateway.ready", "payload": [String: Any]()]
+        ], to: socket)
+        await waitForSends(2, on: socket)
+
+        let create = try XCTUnwrap(socket.sentTexts.compactMap { text -> [String: Any]? in
+            guard let object = try? JSONSerialization.jsonObject(with: Data(text.utf8)),
+                  let frame = object as? [String: Any],
+                  frame["method"] as? String == "session.create" else { return nil }
+            return frame
+        }.first, "the waiting session.create")
+        let params = try XCTUnwrap(create["params"] as? [String: Any])
+        XCTAssertEqual(params["source"] as? String, "desktop")
+        XCTAssertEqual(params["cols"] as? Int, 96)
+        XCTAssertNil(params["request_id"], "hermes dashboard refuses request_id on session.create")
+        XCTAssertFalse(client.speaksSessionAuthority)
+
+        try await deliverFrame([
+            "jsonrpc": "2.0", "id": try XCTUnwrap(create["id"] as? Int),
+            "result": ["session_id": "rt-dashboard", "stored_session_id": "st-dashboard"]
+        ], to: socket)
+        let created = try await awaitResult(of: early, "the early dashboard create's answer")
+        XCTAssertEqual(created.sessionId, "rt-dashboard")
+        client.disconnect()
+    }
+
+    /// A drop before `gateway.ready` fails the waiting create instead of
+    /// leaving it suspended or sending a create on the dead socket.
+    func testEarlyCreateWithRequestIDFailsWhenTheSocketDropsBeforeReady() async throws {
+        let (client, socket) = try await connectedClientForServerRequests()
+        let early = Task {
+            try await client.createSession(requestID: "early-drop-1")
+        }
+        await flushMainActor()
+        XCTAssertEqual(socket.sentTexts.count, 0)
+
+        socket.failReceive(URLError(.networkConnectionLost))
+        await flushMainActor()
+        do {
+            _ = try await awaitResult(of: early, "the dropped early create")
+            XCTFail("The early create must fail with the socket")
+        } catch HermesError.connectionClosed {}
+        XCTAssertEqual(socket.sentTexts.count, 0, "No create went out on the dead socket")
+        client.disconnect()
     }
 
     func testCreateSessionWithCwdMarksCwdExplicitAndDropsItWhenTheGatewayRefusesTheKey() async throws {
