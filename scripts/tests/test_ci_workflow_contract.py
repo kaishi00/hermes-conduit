@@ -7,7 +7,8 @@ again (e.g. passing observation files positionally when the script requires
 CI v5 shape (docs/CI.md): GitHub-hosted CI is the merge gate, and it is light.
 A PR or a push runs the cheap Linux validation and ONE macOS `smoke` job
 that compiles the full app (incrementally from main's latest build) and the
-selected test files, with no simulator and no tests. The scheduled run on main
+selected test files. Guest PRs also boot the simulator and run the entire
+GuestAccessTests class; other PRs and pushes only build. The scheduled run on main
 (every 3 hours, or dispatched) boots the simulator and runs the pinned unit
 and UI smoke tests (scripts/smoke-suite.json) plus every merge's changed
 classes since the last scheduled run that passed.
@@ -644,8 +645,8 @@ class WorkflowContractTests(unittest.TestCase):
         """A scheduled run tests every merge since the newest scheduled or
         dispatched run that passed (asked per event, a failed one never the
         baseline), skips when nothing merged since, and without such a run
-        reads the last 3 hours; a PR or push reads HEAD^1 and tests nothing
-        (Eric, 2026-12-05)."""
+        reads the last 3 hours; a PR or push reads HEAD^1 and leaves full
+        smoke off. The guest PR gate is selected separately."""
         for tool in ("git", "jq"):
             if not shutil.which(tool):
                 self.skipTest(tool + " not installed")
@@ -852,7 +853,7 @@ class WorkflowContractTests(unittest.TestCase):
                     commit(paths, "change")
                 output = os.path.join(tmp, ".out")
                 env = dict(os.environ, PATH=f"{bindir}:{os.environ['PATH']}", GITHUB_REPOSITORY="k/conduit",
-                           EVENT=event, PR_HEAD="", PR_NUMBER="", BASE_REF="",
+                           EVENT=event, PR_HEAD="", PR_NUMBER="", BASE_REF="", GUEST="false", FRESH="true",
                            PUSH_BEFORE={"parent": parent, "other": "0" * 40, "none": ""}[before],
                            GITHUB_OUTPUT=output, GITHUB_STEP_SUMMARY=os.path.join(tmp, ".summary"))
                 result = subprocess.run(["bash", "-c", script], cwd=tmp, env=env,
@@ -890,6 +891,44 @@ class WorkflowContractTests(unittest.TestCase):
         self.assertEqual(smoke_for(["docs/x.md"], before="none"), "smoke=true")
         # A PR event with no merge commit of this PR builds.
         self.assertEqual(smoke_for(["docs/x.md"], event="pull_request"), "smoke=true")
+
+    def test_guest_pr_overrides_docs_and_prior_compile_only_pass(self):
+        """Exercise the real skip logic, including a non-guest control for each shortcut."""
+        # Model the merge tree and the already-filtered gh --jq responses.
+        # Both commits have the same diff; use the real pr-change-id.py.
+        fixtures = textwrap.dedent('''\
+            git() {
+              case "$*" in
+                'rev-parse -q --verify HEAD^2') echo "$PR_HEAD" ;;
+                *'diff --no-renames --name-only HEAD^1 HEAD') echo "$CHANGED" ;;
+                *) return 1 ;;
+              esac
+            }
+            gh() {
+              case "$*" in
+                *'/pulls/42/commits'*) echo previous; echo "$PR_HEAD" ;;
+                *'/workflows/ci.yml/runs'*'head_sha=previous'*) echo 123 ;;
+                *'/actions/runs/123/jobs'*) echo 1 ;;
+                *'/compare/main...'*) echo "diff --git a/$CHANGED b/$CHANGED"; echo '+same' ;;
+                *) return 1 ;;
+              esac
+            }
+            ''')
+        script = fixtures + self._needs_build_script()
+        for path, reason in (("docs/guide.md", "only docs and config"),
+                             ("Conduit/App.swift", "same as at previous")):
+            for guest in ("false", "true"):
+                with self.subTest(path=path, guest=guest), tempfile.TemporaryDirectory() as tmp:
+                    output = os.path.join(tmp, "out")
+                    summary = os.path.join(tmp, "summary")
+                    env = dict(os.environ, EVENT="pull_request", PR_HEAD="current", PR_NUMBER="42",
+                               BASE_REF="main", FRESH="true", GUEST=guest, CHANGED=path,
+                               GITHUB_REPOSITORY="k/conduit", GITHUB_OUTPUT=output, GITHUB_STEP_SUMMARY=summary)
+                    result = subprocess.run(["bash", "-c", script], cwd=REPO_ROOT, env=env,
+                                            capture_output=True, text=True)
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                    self.assertEqual(_read(output).strip(), "smoke=" + guest)
+                    self.assertIn("GuestAccessTests required" if guest == "true" else reason, _read(summary))
 
     def test_the_feature_map_check_knows_the_pr_and_its_base(self):
         """On a PR, an entry it edits names it on its Checked line: the step
@@ -961,11 +1000,10 @@ class WorkflowContractTests(unittest.TestCase):
         self.assertLess(unit, ui)
 
     def test_a_unit_smoke_failure_does_not_skip_the_ui_step(self):
-        """Both verdicts are visible on every test run: the UI step runs after
+        """On scheduled and dispatched runs, the UI step runs after
         a failed unit step (any failed step still fails the job), and only a
-        failed build or a cancelled run skips it. A PR or a push runs no
-        smoke tests (Eric, 2026-11-02, 2026-12-05): the scheduled run on main
-        and the nightly do."""
+        failed build or a cancelled run skips it. Guest PRs run GuestAccessTests
+        only; no PR or push runs UI smoke."""
         gate = "if: ${{ !cancelled() && steps.build.outcome == 'success' && needs.plan.outputs.tests == 'true' }}"
         ui = _step_text(self._job_text("smoke"), "Run the curated UI smoke suite")
         self.assertIn(gate, ui)
