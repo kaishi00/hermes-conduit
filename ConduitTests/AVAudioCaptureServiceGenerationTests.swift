@@ -97,6 +97,7 @@ final class AVAudioCaptureServiceGenerationTests: XCTestCase {
         let current = try constantBuffer(sampleRate: 48_000, frameCount: 960, amplitude: 0.25)
         service.consume(current, generation: generationB)
 
+        let admittedPreRoll = service.preRollPCM
         let audio = try service.finishUtterance()
         let samples = audio.pcm16Data.withUnsafeBytes { bytes in
             bytes.bindMemory(to: Int16.self).map { Int16(littleEndian: $0) }
@@ -127,11 +128,8 @@ final class AVAudioCaptureServiceGenerationTests: XCTestCase {
                 "captured audio must contain only the admitted generation-B frame"
             )
         }
-        XCTAssertEqual(
-            service.preRollPCM.count,
-            audio.pcm16Data.count,
-            "pre-roll must hold exactly the same admitted bytes"
-        )
+        XCTAssertEqual(admittedPreRoll, audio.pcm16Data, "pre-roll must hold exactly the same admitted bytes before finish")
+        XCTAssertTrue(service.preRollPCM.isEmpty, "a finished capture must not seed the next utterance")
 
         // Only the admitted frame may surface a level event, tagged with its
         // own generation. Drain with a deadline instead of a fixed sleep so

@@ -217,7 +217,7 @@ enum WatchToolAnswer {
     /// A find_chat answer's list and count. No list to name, whatever the
     /// count says, is no matches, as the GPT-Live reply says it; a list
     /// without a count still names one.
-    private static func chatMatches(_ body: [String: Any]) -> (chats: String, count: Int) {
+    static func chatMatches(_ body: [String: Any]) -> (chats: String, count: Int) {
         let chats = body["chats"] as? String ?? ""
         return (chats, chats.isEmpty ? 0 : max(body["count"] as? Int ?? 0, 1))
     }

@@ -4304,7 +4304,10 @@ final class HermesClient: ObservableObject {
         // Only within a few minutes: a later send of the same words is the
         // user meaning them again, never the lost one.
         let unanswered = Self.unansweredSubmissions[sessionId]
-        let reuses = !hidden && unanswered.map {
+        // A voiceTurn reaching this boundary is a new capture or explicitly admitted action.
+        // Never collapse an intentional repeat into an unanswered earlier capture. The retry
+        // loop below still uses the same ID for every attempt of this particular admission.
+        let reuses = !voiceTurn && !hidden && unanswered.map {
             $0.text == text && Date().timeIntervalSince($0.at) < Self.unansweredSubmissionWindow
         } == true
         let submissionID = reuses ? unanswered!.id : UUID().uuidString.lowercased()
@@ -4606,18 +4609,32 @@ final class HermesClient: ObservableObject {
 
     /// `profile` is the chat's own (a bot chat's), for the authority's
     /// stale-turn read; nil is the client's.
-    func steer(_ sessionId: String, text: String, profile: String? = nil) async throws {
-        guard let result = try await turnControl("session.steer", sessionId: sessionId, text: text, profile: profile).result,
-              result.objectValue?["status"]?.stringValue != "rejected" else {
+    func steer(_ sessionId: String, text: String, profile: String? = nil, voiceFollowUp: Bool = false) async throws {
+        guard let result = try await turnControl("session.steer", sessionId: sessionId, text: text, profile: profile).result else {
             throw HermesError.steerRejected
         }
+        let status = try correctionStatus(result, voiceFollowUp: voiceFollowUp)
+        if status == "rejected" { throw HermesError.steerRejected }
     }
 
-    func redirect(_ sessionId: String, text: String, profile: String? = nil) async throws -> SessionRedirectOutcome {
+    func redirect(_ sessionId: String, text: String, profile: String? = nil, voiceFollowUp: Bool = false) async throws -> SessionRedirectOutcome {
         guard let result = try await turnControl("session.redirect", sessionId: sessionId, text: text, profile: profile).result else {
             return .rejected
         }
-        return SessionRedirectOutcome(gatewayStatus: result.objectValue?["status"]?.stringValue)
+        return SessionRedirectOutcome(gatewayStatus: try correctionStatus(result, voiceFollowUp: voiceFollowUp))
+    }
+
+    /// The authority can reject after handing the words to a live agent.
+    /// Only explicit non-delivery permits voice to send them again. Legacy
+    /// dashboard refusals carry neither authority field and remain definitive.
+    private func correctionStatus(_ result: AnyCodable, voiceFollowUp: Bool) throws -> String? {
+        guard let reply = result.objectValue, let status = reply["status"]?.stringValue else { return nil }
+        guard voiceFollowUp, status.lowercased() == "rejected" else { return status }
+        let delivered = reply["delivered"]?.boolValue
+        if delivered != false, delivered == true || reply["execution_generation"] != nil || reply["authority_epoch"] != nil {
+            throw HermesError.invalidResponse
+        }
+        return "rejected"
     }
 
     /// Returns the turn the interrupt that went through named, by its

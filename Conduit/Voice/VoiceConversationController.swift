@@ -974,7 +974,8 @@ final class VoiceConversationController: ObservableObject {
             // Recording is done: the settings meter must not freeze at the
             // last captured level while the provider transcribes.
             resetMicrophoneMeter()
-            let transcript = try await transcribe(audio, gateway: gateway)
+            let heard = try await engineTranscript(audio, gateway: gateway, live: nil)
+            let transcript = DictationCorrections.apply(heard.text)
             guard isCurrent(generation) else {
                 return .failure(AppLocalization.string("The speech-to-text test was cancelled.", table: .voice))
             }
@@ -1093,10 +1094,10 @@ final class VoiceConversationController: ObservableObject {
                 // sends, and the hold ends with the finger.
                 if let started = utteranceStartedAt,
                    date.timeIntervalSince(started) >= configuration.pushToTalkMaximumUtterance {
-                    scheduleFinishUtterance()
+                    scheduleFinishUtterance(capped: true)
                 }
             } else if let started = utteranceStartedAt, date.timeIntervalSince(started) >= configuration.maximumUtterance {
-                scheduleFinishUtterance()
+                scheduleFinishUtterance(capped: true)
             } else if let speech = lastSpeechAt, date.timeIntervalSince(speech) >= configuration.trailingSilence {
                 scheduleFinishUtterance()
             } else if lastSpeechAt == nil, let started = utteranceStartedAt,
@@ -1393,17 +1394,20 @@ final class VoiceConversationController: ObservableObject {
         }
     }
 
-    private func scheduleFinishUtterance() {
+    private func scheduleFinishUtterance(capped: Bool = false) {
+        // The task claims the window synchronously, before another level or
+        // button release can finish it. A cancelled task may still run after
+        // a new call starts: don't let it consume that call's recording.
         guard utteranceTask == nil else { return }
         let generation = operationGeneration
         utteranceTask = Task { [weak self] in
-            await self?.finishUtterance(generation: generation)
+            await self?.finishUtterance(generation: generation, capped: capped)
         }
     }
 
-    private func finishUtterance(generation: UInt64) async {
+    private func finishUtterance(generation: UInt64, capped: Bool) async {
         defer { if operationGeneration == generation { utteranceTask = nil } }
-        guard state == .listening, let gateway else { return }
+        guard isCurrent(generation), !Task.isCancelled, state == .listening, let gateway else { return }
         do {
             let live = detachLiveTranscription()
             let audio: VoiceCapturedAudio
@@ -1419,7 +1423,8 @@ final class VoiceConversationController: ObservableObject {
             // into the next one.
             resetMicrophoneMeter()
             speechDetector.reset()
-            let transcript = try await transcribe(audio, gateway: gateway, live: live)
+            let heard = try await engineTranscript(audio, gateway: gateway, live: live)
+            let transcript = DictationCorrections.apply(heard.text)
             guard isCurrent(generation) else { return }
             latestTranscript = transcript
             // The final words replace the live ones on screen.
@@ -1437,7 +1442,9 @@ final class VoiceConversationController: ObservableObject {
             // existing transcription completion path, never during raw
             // capture. End Conversation is checked first so a phrase present
             // in both lists deterministically takes the stronger action.
-            if isWholeUtteranceEndConversationCommand(transcript) {
+            // A length cutoff or a vocabulary replacement cannot authorize a hang-up.
+            if !capped, heard.complete, isWholeUtteranceEndConversationCommand(heard.text),
+               isWholeUtteranceEndConversationCommand(transcript) {
                 await endConversationForSpokenCommand()
                 return
             }
@@ -1594,21 +1601,13 @@ final class VoiceConversationController: ObservableObject {
         }
     }
 
-    /// What the user said, with their dictation corrections made, whichever
-    /// engine heard it (issue 4858).
-    private func transcribe(
-        _ audio: VoiceCapturedAudio,
-        gateway: VoiceGatewayService,
-        live: VoiceLiveTranscription? = nil
-    ) async throws -> String {
-        DictationCorrections.apply(try await engineTranscript(audio, gateway: gateway, live: live))
-    }
-
+    /// Keep the original final for spoken controls. A speech server can
+    /// salvage words on timeout without having heard the whole utterance.
     private func engineTranscript(
         _ audio: VoiceCapturedAudio,
         gateway: VoiceGatewayService,
         live: VoiceLiveTranscription?
-    ) async throws -> String {
+    ) async throws -> (text: String, complete: Bool) {
         switch preferences.resolvedTranscriptionMode {
         case .hermes:
             if let live {
@@ -1617,13 +1616,13 @@ final class VoiceConversationController: ObservableObject {
                 finishingLiveTranscription = live
                 let text = await live.finish()
                 if finishingLiveTranscription === live { finishingLiveTranscription = nil }
-                if let text { return text }
+                if let text { return (text, (live as? HermesLiveTranscription)?.finalAfterEnd ?? true) }
                 try Task.checkCancellation()
             }
-            return try await gateway.transcribe(audio)
+            return (try await gateway.transcribe(audio), true)
         case .appleOnDevice:
             live?.cancel()
-            return try await deviceTranscriber.transcribe(audio)
+            return (try await deviceTranscriber.transcribe(audio), true)
         case .speechServer:
             // No upload fallback: the user chose their own server so their
             // voice stays off other services. A session that wasn't open
@@ -1646,11 +1645,11 @@ final class VoiceConversationController: ObservableObject {
             let text = await server.finish()
             if finishingLiveTranscription === server { finishingLiveTranscription = nil }
             try Task.checkCancellation()
-            if let text { return text }
+            if let text { return (text, (server as? SpeechServerTranscription)?.completeForCommands ?? false) }
             // A failure is shown; an utterance with no words (a noise the
             // server's detector skipped) just keeps listening.
             if let speechServerFailure { throw VoiceSpeechServerError.message(speechServerFailure) }
-            return ""
+            return ("", false)
         }
     }
 
@@ -2345,7 +2344,7 @@ final class VoiceConversationController: ObservableObject {
     }
 
     private func isWholeUtteranceEndConversationCommand(_ transcript: String) -> Bool {
-        VoiceSpokenCommands.matches(transcript, phrases: preferences.resolvedSpokenEndConversationPhrases)
+        ClassicEndCommand.matches(transcript, endPhrases: preferences.resolvedSpokenEndConversationPhrases)
     }
 
     private func isWholeUtteranceStopCommand(_ transcript: String) -> Bool {

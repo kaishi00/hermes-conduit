@@ -2638,6 +2638,29 @@ final class HermesClientTests: XCTestCase {
         client.disconnect()
     }
 
+    func testFreshVoiceCaptureDoesNotAdoptAnUnansweredCapturesSubmissionID() async throws {
+        let (client, socket) = try await authorityClient()
+        defer { client.disconnect() }
+        let text = "Ouais, c'est bon, tu peux raccro"
+        socket.failsNextSend = URLError(.networkConnectionLost)
+        do {
+            _ = try await client.sendPrompt("sess-capture", text: text, voiceTurn: true)
+            XCTFail("A dropped socket must not claim success")
+        } catch {}
+        let dropped = try XCTUnwrap(
+            JSONSerialization.jsonObject(with: Data(try XCTUnwrap(socket.sentTexts.last).utf8)) as? [String: Any]
+        )
+        let previous = try XCTUnwrap((dropped["params"] as? [String: Any])?["submission_id"] as? String)
+        let count = socket.sentTexts.count
+        let next = Task<PromptSubmissionOutcome, Error> {
+            try await client.sendPrompt("sess-capture", text: text, voiceTurn: true)
+        }
+        let sent = try await answerRequest(on: socket, after: count, method: "prompt.submit",
+                                           result: ["status": "queued", "sequence": 2])
+        XCTAssertNotEqual(try XCTUnwrap(sent["submission_id"] as? String), previous)
+        _ = try await awaitResult(of: next, "a new capture")
+    }
+
     func testAuthorityResendAfterAnUnansweredSendKeepsItsSubmissionID() async throws {
         let (client, socket) = try await authorityClient()
         socket.failsNextSend = URLError(.networkConnectionLost)
@@ -3037,6 +3060,46 @@ final class HermesClientTests: XCTestCase {
         ])
         _ = try await awaitResult(of: try XCTUnwrap(branchTask), "the later branch response")
         client.disconnect()
+    }
+
+    func testVoiceCorrectionsDistinguishAmbiguousDeliveryFromDefiniteRefusal() async throws {
+        let (client, socket) = try await authorityClient()
+        defer { client.disconnect() }
+        let cases: [(voice: Bool, reply: [String: Any], ambiguous: Bool)] = [
+            (true, ["status": "rejected", "execution_generation": 7], true),
+            (true, ["status": "Rejected", "authority_epoch": "epoch"], true),
+            (true, ["status": "rejected", "delivered": true], true),
+            (true, ["status": "rejected", "execution_generation": 7, "delivered": 0], true),
+            (true, ["status": "rejected", "execution_generation": 7, "delivered": false], false),
+            (true, ["status": "rejected"], false),
+            (false, ["status": "rejected", "execution_generation": 7], false),
+        ]
+        for (voice, reply, ambiguous) in cases {
+            for method in ["session.steer", "session.redirect"] {
+                let count = socket.sentTexts.count
+                let request = Task<SessionRedirectOutcome, Error> {
+                    if method == "session.steer" {
+                        try await client.steer("sess-1", text: "change", voiceFollowUp: voice)
+                        return .queued
+                    }
+                    return try await client.redirect("sess-1", text: "change", voiceFollowUp: voice)
+                }
+                try await answerRequest(on: socket, after: count, method: method, result: reply)
+                do {
+                    let outcome = try await awaitResult(of: request, method)
+                    XCTAssertEqual(method, "session.redirect")
+                    XCTAssertEqual(outcome, .rejected)
+                    XCTAssertFalse(ambiguous)
+                } catch HermesError.steerRejected {
+                    XCTAssertEqual(method, "session.steer")
+                    XCTAssertFalse(ambiguous)
+                } catch HermesError.invalidResponse {
+                    XCTAssertTrue(ambiguous)
+                    XCTAssertTrue(VoiceBackgroundJobSupervisor.followUpMayHaveGone(HermesError.invalidResponse))
+                }
+                XCTAssertEqual(socket.sentTexts.count, count + 1)
+            }
+        }
     }
 
     func testStaleGenerationReadsTheSessionAgainAndSteersOnceMore() async throws {
