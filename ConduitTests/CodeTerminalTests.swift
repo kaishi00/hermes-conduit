@@ -186,21 +186,21 @@ final class CodeTerminalTests: XCTestCase {
         XCTAssertNotEqual(twoEncodings.first?.workspace, another.first?.workspace)
     }
 
-    func testPickingTheShownResumeTargetAgainKeepsItsViewer() throws {
+    func testPickingTheShownResumeShellAgainKeepsItsViewer() throws {
         let scope = CodeResumeScope(dashboard: folder.dashboard, baseURL: folder.baseURL, profile: folder.profile)
-        let shown = CodeResumeTarget(scope: scope, workspace: folder, shell: row)
-        let same = CodeResumeTarget(scope: scope, workspace: folder, shell: row)
-        let renamed = CodeResumeTarget(scope: scope, workspace: folder,
-                                       shell: CodeShell(id: row.id, root: row.root, title: "Build", exited: false))
-        let otherFolder = scope.targets([row, CodeShell(id: "t2", root: "/other", title: "Other", exited: false)])
-        XCTAssertTrue(shown.sharesViewer(with: same))
-        XCTAssertTrue(shown.sharesViewer(with: renamed))
-        XCTAssertFalse(shown.sharesViewer(with: otherFolder.last))
-        XCTAssertFalse(shown.sharesViewer(with: CodeResumeTarget(
+        let picked = CodeResumeTarget(scope: scope, workspace: folder, shell: row)
+        let sameFolder = scope.targets([row, CodeShell(id: "t2", root: row.root, title: "Other", exited: false)])
+        let otherFolder = scope.targets([row, CodeShell(id: "t3", root: "/other", title: "Other", exited: false)])
+        XCTAssertTrue(picked.canReuseViewer(for: picked, showing: row.id))
+        // An in-page switch to another shell in the same folder keeps the viewer and takes that target.
+        XCTAssertTrue(picked.canReuseViewer(for: sameFolder.last!, showing: "t2"))
+        XCTAssertFalse(picked.canReuseViewer(for: picked, showing: "t2"))
+        XCTAssertFalse(picked.canReuseViewer(for: picked, showing: nil))
+        XCTAssertFalse(picked.canReuseViewer(for: otherFolder.last!, showing: "t3"))
+        XCTAssertFalse(picked.canReuseViewer(for: CodeResumeTarget(
             scope: CodeResumeScope(dashboard: folder.dashboard, baseURL: folder.baseURL,
                                    profile: folder.profile, account: "two"),
-            workspace: folder, shell: row)))
-        XCTAssertFalse(shown.sharesViewer(with: nil))
+            workspace: folder, shell: row), showing: row.id))
     }
 
     @MainActor

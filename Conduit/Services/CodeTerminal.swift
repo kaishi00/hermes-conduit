@@ -94,11 +94,12 @@ struct CodeResumeTarget: Identifiable {
 
     var id: String { shell.id }
 
-    /// Whether choosing `other` would show this target's already-mounted
-    /// viewer: the same dashboard, profile, folder and shell.
-    func sharesViewer(with other: CodeResumeTarget?) -> Bool {
-        guard let other else { return false }
-        return scope == other.scope && workspace == other.workspace && shell.id == other.shell.id
+    /// Whether the mounted resumed viewer, whose session shows `shown`, can
+    /// take `other` without a new session: the same dashboard, profile and
+    /// folder, and `other`'s shell is the one on screen (it may differ from
+    /// the shell first picked after an in-page switch).
+    func canReuseViewer(for other: CodeResumeTarget, showing shown: String?) -> Bool {
+        scope == other.scope && workspace == other.workspace && shown == other.shell.id
     }
 }
 

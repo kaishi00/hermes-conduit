@@ -87,7 +87,8 @@ struct CodeTab: View {
                 CodeResumePicker(appState: appState, scope: scope) { target in
                     guard !busy, appState.codeResumeScope == target.scope,
                           appState.isConnected, supported else { return }
-                    if let current = resumed, current.sharesViewer(with: target), resumeSelected == target.shell.id {
+                    if let current = resumed, current.canReuseViewer(for: target, showing: resumeSelected) {
+                        resumed = target
                         showingResume = false
                         return
                     }
