@@ -50,6 +50,15 @@ final class InMemoryKeychainBackend: KeychainHelper.Backend {
     /// Accounts whose deletes the Keychain refuses.
     var failingDeletes: Set<String> = []
 
+    /// Accounts that can't be read right now (as a locked item or a failed read): the
+    /// record is still there, the Keychain just can't say what it holds.
+    var unreadableAccounts: Set<String> = []
+
+    func status(for query: [String: Any]) -> Int32 {
+        if let key = key(for: query), unreadableAccounts.contains(key.account) { return errSecInteractionNotAllowed }
+        return data(for: query) == nil ? errSecItemNotFound : errSecSuccess
+    }
+
     private func availableNow(accessibility: String?) -> Bool {
         guard phoneLocked else { return true }
         let whenUnlocked = [

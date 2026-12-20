@@ -124,6 +124,19 @@ extension GuestAccessTests {
         XCTAssertEqual(plain.state, .failed(code: "turn_failed", tools: nil))
     }
 
+    /// A failure that arrives past a gap doesn't close the turn: the gap is still synced for.
+    func testAFailedCloseAfterAGapWaitsForTheGap() {
+        var transcript = GuestTranscript(turn: Self.turn)
+        let now = Date()
+        transcript.place(kind: "guest.stream", body: Self.stream(0, "one "))
+        transcript.place(kind: "guest.failed", body: .obj(["turn": .string(Self.turn), "n": .int(2), "code": .string("turn_failed")]))
+        XCTAssertFalse(transcript.state.isClosed)
+        XCTAssertTrue(transcript.needsSync(now: now, lastHeard: now))
+        transcript.place(kind: "guest.stream", body: Self.stream(1, "two"))
+        XCTAssertEqual(transcript.state, .failed(code: "turn_failed", tools: nil))
+        XCTAssertEqual(transcript.text, "one two")
+    }
+
     func testSilenceFor20sAsksForSync() {
         var transcript = GuestTranscript(turn: Self.turn)
         transcript.place(kind: "guest.stream", body: Self.stream(0, "Hi"))

@@ -97,6 +97,15 @@ final class SettingsSearchTests: XCTestCase {
         XCTAssertTrue(SettingsSearch.cardResults(pageTitles: [:]).isEmpty)
     }
 
+    /// A section the page doesn't draw (Guests without the guests plugin) isn't in search.
+    func testACardThePageDoesntDrawIsLeftOut() {
+        let shown = SettingsSearch.cardResults(pageTitles: [.people: "Multiplayer"])
+        XCTAssertTrue(shown.contains { $0.label == AppLocalization.string("Guests", table: .rooms) })
+        let hidden = SettingsSearch.cardResults(pageTitles: [.people: "Multiplayer"], excluding: [.key("Guests", .rooms)])
+        XCTAssertFalse(hidden.contains { $0.label == AppLocalization.string("Guests", table: .rooms) })
+        XCTAssertTrue(hidden.contains { $0.label == AppLocalization.string("Shared with you", table: .rooms) })
+    }
+
     func testARowIsFoundByTheChoicesItsPickerOffers() {
         let results = SettingsSearch.cardResults(pageTitles: [.appearance: "Appearance"])
         let found = SettingsSearch.search(results, query: AppLocalization.string("Dark"))

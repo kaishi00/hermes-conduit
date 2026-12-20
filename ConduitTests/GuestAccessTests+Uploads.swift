@@ -86,11 +86,11 @@ extension GuestAccessTests {
     // MARK: - Uploads
 
     @MainActor
-    func testStageCopiesAndHashes() throws {
+    func testStageCopiesAndHashes() async throws {
         let root = Self.tempRoot()
         let uploads = GuestUploads(owner: Self.owner, root: root, session: GuestFakeUploadOwner())
         let source = try Self.sampleFile(200_000)
-        let item = try uploads.stage(source, name: "menu.jpg")
+        let item = try await uploads.stage(source, name: "menu.jpg")
         XCTAssertTrue(GuestFilesProtocol.isUploadID(item.id))
         XCTAssertEqual(item.kind, .image)
         XCTAssertEqual(GuestFilesProtocol.chunkCount(size: item.size), 3)
@@ -101,26 +101,36 @@ extension GuestAccessTests {
     }
 
     @MainActor
-    func testStageRefusesPast16MB() throws {
+    func testStageRefusesPast16MB() async throws {
         let uploads = GuestUploads(owner: Self.owner, root: Self.tempRoot(), session: GuestFakeUploadOwner())
         let big = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try Data(count: GuestFilesProtocol.maxFileBytes + 1).write(to: big)
-        XCTAssertThrowsError(try uploads.stage(big, name: "big.bin")) { XCTAssertEqual($0 as? GuestUploadError, .tooLarge) }
+        do {
+            _ = try await uploads.stage(big, name: "big.bin")
+            XCTFail("staged")
+        } catch {
+            XCTAssertEqual(error as? GuestUploadError, .tooLarge)
+        }
     }
 
     @MainActor
-    func testTenFilesIsTheMostOnASend() throws {
+    func testTenFilesIsTheMostOnASend() async throws {
         let uploads = GuestUploads(owner: Self.owner, root: Self.tempRoot(), session: GuestFakeUploadOwner())
         let source = try Self.sampleFile(10)
-        for _ in 0..<10 { try uploads.stage(source, name: "p.png") }
-        XCTAssertThrowsError(try uploads.stage(source, name: "p.png")) { XCTAssertEqual($0 as? GuestUploadError, .tooMany) }
+        for _ in 0..<10 { try await uploads.stage(source, name: "p.png") }
+        do {
+            _ = try await uploads.stage(source, name: "p.png")
+            XCTFail("staged an eleventh")
+        } catch {
+            XCTAssertEqual(error as? GuestUploadError, .tooMany)
+        }
     }
 
     @MainActor
     func testStoreSendsEveryChunkThenAttaches() async throws {
         let owner = GuestFakeUploadOwner()
         let uploads = GuestUploads(owner: Self.owner, root: Self.tempRoot(), session: owner)
-        let item = try uploads.stage(try Self.sampleFile(200_000), name: "menu.jpg")
+        let item = try await uploads.stage(try Self.sampleFile(200_000), name: "menu.jpg")
         let result = await uploads.storeAll([item.id])
         XCTAssertEqual(try result.get(), [GuestUploadRef(upload: item.id, name: "menu.jpg")])
         XCTAssertEqual(owner.chunks.map(\.i).sorted(), [0, 1, 2])
@@ -134,7 +144,7 @@ extension GuestAccessTests {
         let root = Self.tempRoot()
         let owner = GuestFakeUploadOwner()
         let first = GuestUploads(owner: Self.owner, root: root, session: owner)
-        let item = try first.stage(try Self.sampleFile(200_000), name: "menu.jpg")
+        let item = try await first.stage(try Self.sampleFile(200_000), name: "menu.jpg")
         owner.failAt = 1
         if case .success = await first.storeAll([item.id]) { XCTFail("stored") }
         // A relaunch: a new GuestUploads over the same folder asks the owner what it holds first.
@@ -149,12 +159,12 @@ extension GuestAccessTests {
     }
 
     @MainActor
-    func testADraftsFilesComeBackAfterARelaunch() throws {
+    func testADraftsFilesComeBackAfterARelaunch() async throws {
         let root = Self.tempRoot()
         let owner = GuestFakeUploadOwner()
         let first = GuestUploads(owner: Self.owner, root: root, session: owner, draft: "chat:c_1")
-        let menu = try first.stage(try Self.sampleFile(10), name: "menu.jpg")
-        let notes = try first.stage(try Self.sampleFile(20, name: "notes.pdf"), name: "notes.pdf")
+        let menu = try await first.stage(try Self.sampleFile(10), name: "menu.jpg")
+        let notes = try await first.stage(try Self.sampleFile(20, name: "notes.pdf"), name: "notes.pdf")
         let relaunched = GuestUploads(owner: Self.owner, root: root, session: owner, draft: "chat:c_1")
         XCTAssertEqual(relaunched.items.map(\.id), [menu.id, notes.id])
         XCTAssertEqual(relaunched.items.map(\.state), [.staged, .staged])
@@ -165,11 +175,11 @@ extension GuestAccessTests {
     }
 
     @MainActor
-    func testANewChatsDraftMovesWithItsID() throws {
+    func testANewChatsDraftMovesWithItsID() async throws {
         let root = Self.tempRoot()
         let owner = GuestFakeUploadOwner()
         let uploads = GuestUploads(owner: Self.owner, root: root, session: owner, draft: GuestUploads.draftKey(chat: nil, bot: "furina"))
-        let item = try uploads.stage(try Self.sampleFile(10), name: "a.png")
+        let item = try await uploads.stage(try Self.sampleFile(10), name: "a.png")
         uploads.move(to: GuestUploads.draftKey(chat: "c_9", bot: "furina"))
         XCTAssertEqual(GuestUploads(owner: Self.owner, root: root, session: owner, draft: "chat:c_9").items.map(\.id), [item.id])
         XCTAssertTrue(GuestUploads(owner: Self.owner, root: root, session: owner, draft: "new:furina").items.isEmpty)
@@ -180,7 +190,7 @@ extension GuestAccessTests {
         let owner = GuestFakeUploadOwner()
         owner.refuse = "upload_budget"
         let uploads = GuestUploads(owner: Self.owner, root: Self.tempRoot(), session: owner)
-        let item = try uploads.stage(try Self.sampleFile(10), name: "a.png")
+        let item = try await uploads.stage(try Self.sampleFile(10), name: "a.png")
         let result = await uploads.storeAll([item.id])
         guard case .failure(let error) = result else { return XCTFail("stored") }
         XCTAssertEqual(error, .refused("upload_budget"))
@@ -192,7 +202,7 @@ extension GuestAccessTests {
         let owner = GuestFakeUploadOwner()
         owner.dropAll = true
         let uploads = GuestUploads(owner: Self.owner, root: Self.tempRoot(), session: owner)
-        let item = try uploads.stage(try Self.sampleFile(10), name: "a.png")
+        let item = try await uploads.stage(try Self.sampleFile(10), name: "a.png")
         let result = await uploads.storeAll([item.id])
         guard case .failure(let error) = result else { return XCTFail("stored") }
         XCTAssertEqual(error, .refused("bad_upload"))
@@ -200,13 +210,13 @@ extension GuestAccessTests {
     }
 
     @MainActor
-    func testSweepDropsFoldersOlderThanADay() throws {
+    func testSweepDropsFoldersOlderThanADay() async throws {
         let root = Self.tempRoot()
         var clock = Date(timeIntervalSince1970: 1_797_600_000)
         let uploads = GuestUploads(owner: Self.owner, root: root, session: GuestFakeUploadOwner(), now: { clock })
-        let old = try uploads.stage(try Self.sampleFile(10), name: "old.png")
+        let old = try await uploads.stage(try Self.sampleFile(10), name: "old.png")
         clock = clock.addingTimeInterval(25 * 3600)
-        let fresh = try uploads.stage(try Self.sampleFile(10), name: "new.png")
+        let fresh = try await uploads.stage(try Self.sampleFile(10), name: "new.png")
         uploads.sweep()
         let left = try FileManager.default.contentsOfDirectory(atPath: root.appendingPathComponent(Self.owner).path)
         XCTAssertEqual(left, [fresh.id])
@@ -316,6 +326,20 @@ extension GuestAccessTests {
         XCTAssertFalse(FileManager.default.fileExists(atPath: try XCTUnwrap(old).path))
         // Another bot whose id starts the same keeps its picture.
         XCTAssertTrue(FileManager.default.fileExists(atPath: try XCTUnwrap(neighbor).path))
+    }
+
+    /// A picture that couldn't be fetched isn't asked for again until the owner changes it.
+    @MainActor
+    func testAFailedAvatarIsNotAskedAgain() async throws {
+        let owner = GuestFakeFileOwner(bytes: Data([1]))
+        owner.refuse = "gone"
+        let downloads = GuestDownloads(owner: Self.owner, root: Self.tempRoot(), session: owner)
+        let bot = GuestBot(id: "furina", name: "Furina", avatar: .init(file: "f." + String(repeating: "d", count: 32), revision: "png:1:2"))
+        let first = await downloads.avatar(for: bot)
+        let second = await downloads.avatar(for: bot)
+        XCTAssertNil(first)
+        XCTAssertNil(second)
+        XCTAssertEqual(owner.requests, [0])
     }
 
     @MainActor

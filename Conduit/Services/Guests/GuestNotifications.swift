@@ -17,9 +17,9 @@ protocol GuestPushPairing: AnyObject {
     func removeGuestKey(kid: String)
     /// Drops the relay pairing the key `kid` was saved under, from this device: the owner's
     /// later pushes are refused at the relay.
-    func dropGuestPairing(kid: String)
+    func dropGuestPairing(kid: String) async
     /// The same for a pairing whose key was never saved.
-    func dropGuestGateway(_ gatewayID: String)
+    func dropGuestGateway(_ gatewayID: String) async
     /// The key is still here (turning the app's notifications off, or a relay move, removes it).
     func holdsGuestKey(kid: String) -> Bool
 }
@@ -33,7 +33,8 @@ protocol GuestPushRegistering: AnyObject {
     /// Still this owner's guest: not left, revoked or stopped.
     var isLive: Bool { get }
     func registerPush(relayURL: URL, code: String, installationID: String, kid: String, secret: Data) async throws -> String
-    func update(_ change: (inout GuestAccess) -> Void)
+    @discardableResult
+    func update(_ change: (inout GuestAccess) -> Void) -> Bool
 }
 
 extension GuestSession: GuestPushRegistering {}
@@ -53,7 +54,9 @@ enum GuestNotifications {
     /// the old one goes. Returns nil, or the words for why not.
     static func turnOn(_ session: GuestPushRegistering, push: GuestPushPairing) async -> String? {
         let dashboardID = session.access.pushDashboardID ?? UUID()
-        if session.access.pushDashboardID == nil { session.update { $0.pushDashboardID = dashboardID } }
+        if session.access.pushDashboardID == nil {
+            guard session.update({ $0.pushDashboardID = dashboardID }) else { return couldNotTurnOn }
+        }
         do {
             let pairing = try await push.guestPairing(dashboardID: dashboardID)
             let kid = NotificationE2E.newKid()
@@ -63,7 +66,7 @@ enum GuestNotifications {
             // Left or revoked while the owner claimed it: no key is kept, and the pairing goes.
             guard session.isLive else {
                 retire(kid: kid)
-                push.dropGuestGateway(gateway)
+                await push.dropGuestGateway(gateway)
                 return couldNotTurnOn
             }
             guard push.saveGuestKey(kid: kid, secret: secret, installationID: pairing.installationID, gatewayID: gateway,
@@ -71,16 +74,26 @@ enum GuestNotifications {
                 // The owner claimed the pairing, but no key opens it here: it goes, and a push
                 // sealed for it opens the guest home.
                 retire(kid: kid)
-                push.dropGuestGateway(gateway)
+                await push.dropGuestGateway(gateway)
                 return couldNotTurnOn
             }
             let old = session.access.pushKid
-            session.update { $0.pushKid = kid }
+            // The record keeps the key it installed: a save that fails rolls the key and pairing back.
+            guard session.update({ $0.pushKid = kid }) else {
+                retire(kid: kid)
+                push.removeGuestKey(kid: kid)
+                await push.dropGuestGateway(gateway)
+                return couldNotTurnOn
+            }
             if let old, old != kid {
                 retire(kid: old)
                 push.removeGuestKey(kid: old)
             }
             return nil
+        } catch let error as PushNotificationError {
+            // A denied permission says how to allow it in Settings, as Settings > Notifications does.
+            if case .permissionDenied = error { return error.errorDescription ?? couldNotTurnOn }
+            return couldNotTurnOn
         } catch {
             return couldNotTurnOn
         }
@@ -92,13 +105,15 @@ enum GuestNotifications {
     }
 
     /// Off: the device drops the relay pairing, so the owner's pushes stop at the relay, and the key
-    /// goes, so one already on its way can't be opened.
-    static func turnOff(_ session: GuestPushRegistering, push: GuestPushPairing) {
-        guard let kid = session.access.pushKid else { return }
-        push.dropGuestPairing(kid: kid)
+    /// goes, so one already on its way can't be opened. Waits for the relay drop so Off isn't reported
+    /// before the relay knows.
+    @discardableResult
+    static func turnOff(_ session: GuestPushRegistering, push: GuestPushPairing) async -> Bool {
+        guard let kid = session.access.pushKid else { return true }
+        await push.dropGuestPairing(kid: kid)
         retire(kid: kid)
         push.removeGuestKey(kid: kid)
-        session.update { $0.pushKid = nil }
+        return session.update { $0.pushKid = nil }
     }
 
     /// Leave or revoke, with no session to update: just the key.
@@ -122,7 +137,34 @@ enum GuestNotifications {
     /// A tapped push sealed for a guest key this device removed.
     nonisolated static func isRetiredGuestPush(_ userInfo: [AnyHashable: Any], defaults: UserDefaults = .standard) -> Bool {
         guard let kid = NotificationE2E.envelopeKid(userInfo) else { return false }
-        return (defaults.stringArray(forKey: retiredKidsKey) ?? []).contains(kid)
+        return isRetiredGuestKid(kid, defaults: defaults)
+    }
+
+    nonisolated static func isRetiredGuestKid(_ kid: String, defaults: UserDefaults = .standard) -> Bool {
+        (defaults.stringArray(forKey: retiredKidsKey) ?? []).contains(kid)
+    }
+
+    /// The saved guest records, read from the Keychain without the main-actor store (a tap can arrive off it).
+    nonisolated static func guestRecords() -> [GuestAccess] {
+        guard case .data(let data) = KeychainHelper.readGuestAccess(),
+              let records = try? JSONDecoder().decode([GuestAccess].self, from: data) else { return [] }
+        return records
+    }
+
+    /// The home-only place: the guest app's home, closing whatever chat was open, never a dashboard.
+    nonisolated static let guestHome = GuestRoute(owner: "", bot: nil, chat: nil)
+
+    /// A verified guest push's place, bound to the guest pairing whose dashboard its key was
+    /// made for: the owner is that pairing's, never only what the payload says.
+    nonisolated static func boundRoute(record: E2EKeyRecord, payload: [String: Any], guests: [GuestAccess]) -> GuestRoute? {
+        guard let dashboard = record.dashboardID,
+              let access = guests.first(where: { $0.pushDashboardID?.uuidString == dashboard }),
+              access.pushKid == record.kid else { return nil }
+        if let named = payload["guest"] as? String, RoomEnvelope.matches(named, "^[A-Za-z0-9_-]{43}$"),
+           named != access.ownerInbox { return nil }
+        let bot = (payload["profile"] as? String) ?? (payload["profile_name"] as? String)
+        let chat = payload["session_id"] as? String
+        return GuestRoute(owner: access.ownerInbox, bot: bot?.isEmpty == false ? bot : nil, chat: chat?.isEmpty == false ? chat : nil)
     }
 
     /// The place a guest push names, from its verified routing payload; nil for any other push.
@@ -134,13 +176,29 @@ enum GuestNotifications {
     }
 
     /// A tapped notification's guest place: only a push that opens with this device's key.
-    nonisolated static func route(userInfo: [AnyHashable: Any], store: E2EKeyStoring = KeychainE2EKeyStore()) -> GuestRoute? {
-        guard case .verified(let verified) = NotificationE2E.evaluate(
+    /// Its owner comes from the guest pairing whose dashboard the key was made for, never from
+    /// the payload alone; a replayed push opens only the guest home.
+    nonisolated static func route(userInfo: [AnyHashable: Any], store: E2EKeyStoring = KeychainE2EKeyStore(),
+                                  guests: [GuestAccess]? = nil, seen: E2ESeenStore = .shared) -> GuestRoute? {
+        let guests = guests ?? guestRecords()
+        let evaluation = NotificationE2E.evaluate(
             userInfo,
             records: store.records(),
             knownGatewayIDs: NotificationSharedSettings.knownGatewayIDs,
             keysProvisioned: NotificationSharedSettings.keysProvisioned
-        ) else { return nil }
-        return route(verified.routingPayload)
+        )
+        if case .verified(let verified) = evaluation {
+            guard let bound = boundRoute(record: verified.record, payload: verified.routingPayload, guests: guests) else { return nil }
+            // A sealed message routes once: a replay of it opens only the guest home.
+            guard seen.insert(verified.envelope.replayKey, namespace: "guest") else { return guestHome }
+            return bound
+        }
+        // A guest push whose key was removed, or is current but the push expired: the extension keeps
+        // the key id, and a known guest key (retired or current) opens the guest home, never a dashboard.
+        if let kid = NotificationE2E.guestHomeKid(userInfo) ?? NotificationE2E.envelopeKid(userInfo),
+           isRetiredGuestKid(kid) || guests.contains(where: { $0.pushKid == kid }) {
+            return guestHome
+        }
+        return nil
     }
 }

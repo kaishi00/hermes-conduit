@@ -193,7 +193,7 @@ final class ConduitAppDelegate: NSObject, UIApplicationDelegate, UNUserNotificat
         if request.trigger is UNPushNotificationTrigger, response.actionIdentifier != UNNotificationDismissActionIdentifier {
             // One sealed for a guest key since removed (Leave, revoke, off) opens the guest home.
             let route = GuestNotifications.route(userInfo: request.content.userInfo)
-                ?? (GuestNotifications.isRetiredGuestPush(request.content.userInfo) ? GuestRoute(owner: "", bot: nil, chat: nil) : nil)
+                ?? (GuestNotifications.isRetiredGuestPush(request.content.userInfo) ? GuestNotifications.guestHome : nil)
             if let route {
                 Task { @MainActor in
                     GuestApp.shared.open(route)

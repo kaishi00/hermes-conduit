@@ -145,7 +145,7 @@ enum SettingsSearch {
 
     /// The results the generated cards give, on the pages home lists
     /// (`pageTitles`, each page's row title on home).
-    static func cardResults(pageTitles: [SettingsDestination: String]) -> [Result] {
+    static func cardResults(pageTitles: [SettingsDestination: String], excluding: Set<Words> = []) -> [Result] {
         var results: [Result] = []
         // A title two cards on a page share (Models, on the page and on the
         // Custom endpoint page it opens) can't tell them apart: such a card
@@ -153,7 +153,7 @@ enum SettingsSearch {
         var placesByTitle: [SettingsDestination: [Words: Set<[Words]>]] = [:]
         for card in cards { placesByTitle[card.page, default: [:]][card.title, default: []].insert(card.within) }
         for card in cards {
-            guard let pageTitle = pageTitles[card.page] else { continue }
+            guard let pageTitle = pageTitles[card.page], !excluding.contains(card.title) else { continue }
             let title = card.title.text
             let within = card.within.map(\.text)
             let fallback = pageFallbacks[card.page].map(\.text)

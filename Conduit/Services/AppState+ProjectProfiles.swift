@@ -125,7 +125,7 @@ extension AppState {
         let detail = try? await client.projectSessions(project.id, inProfile: owner)
         // An answer through a connection since replaced shows nothing.
         guard self.client === client else { return nil }
-        return detail
+        return withoutGuestPrivateLanes(detail)
     }
 
     /// The same project in each of `others`, and its chats there. `known`
@@ -185,9 +185,10 @@ extension AppState {
             read.failed = true
             return read
         }
+        let hidden = guestPrivateSessions[activeDashboardID] ?? []
         let lanes = detail.lanes.compactMap { lane -> ProjectSessionLane? in
             var lane = lane
-            lane.sessions = otherProfileRowsShown(lane.sessions)
+            lane.sessions = otherProfileRowsShown(lane.sessions).filter { !GuestsClient.isPrivate($0, in: hidden) }
             return lane.sessions.isEmpty ? nil : lane
         }
         read.part = ProjectProfileLanes(profile: profile, lanes: lanes)

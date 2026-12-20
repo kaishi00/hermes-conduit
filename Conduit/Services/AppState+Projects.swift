@@ -104,13 +104,27 @@ extension AppState {
             || message.contains("unknown method")
     }
 
+    /// A project's chats with Private guests' left out (design: Private guests).
+    func withoutGuestPrivateLanes(_ detail: ProjectSessionDetail?, dashboard: UUID? = nil) -> ProjectSessionDetail? {
+        guard let detail else { return nil }
+        let hidden = guestPrivateSessions[dashboard ?? activeDashboardID] ?? []
+        guard !hidden.isEmpty else { return detail }
+        var kept = detail
+        kept.lanes = detail.lanes.compactMap { lane in
+            var lane = lane
+            lane.sessions = lane.sessions.filter { !GuestsClient.isPrivate($0, in: hidden) }
+            return lane.sessions.isEmpty ? nil : lane
+        }
+        return kept
+    }
+
     func loadProjectSessions(_ project: ProjectSummary) async -> ProjectSessionDetail? {
         guard let client, supportsProjects else { return nil }
         let profile = activeProfile
         do {
             let detail = try await client.projectSessions(project.id)
             guard profile == activeProfile, self.client === client else { return nil }
-            return detail
+            return withoutGuestPrivateLanes(detail)
         } catch {
             guard profile == activeProfile, self.client === client else { return nil }
             // A page's read cancelled by a newer one (the list changed) or

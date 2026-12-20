@@ -136,9 +136,30 @@ final class GuestAccessTests: XCTestCase {
 
     func testGuestJSONParsesSurrogatePairsAndRefusesJunk() throws {
         XCTAssertEqual(try GuestJSON.parse(Data("\"\\ud83d\\ude00\"".utf8)), .string("😀"))
-        for junk in ["", "{", "[1,]", "{\"a\" 1}", "tru", "\"\u{01}\"", "1 2"] {
+        for junk in ["", "{", "[1,]", "{\"a\" 1}", "tru", "\"\u{01}\"", "1 2", "01", "-01", "+1", "1.", "1e", "1e+"] {
             XCTAssertThrowsError(try GuestJSON.parse(Data(junk.utf8)), junk)
         }
+    }
+
+    func testGuestJSONRefusesIntegersPastInt64() throws {
+        XCTAssertEqual(try GuestJSON.parse(Data("9223372036854775807".utf8)), .int(Int.max))
+        XCTAssertEqual(try GuestJSON.parse(Data("-9223372036854775808".utf8)), .int(Int.min))
+        for big in ["9223372036854775808", "-9223372036854775809", "99999999999999999999"] {
+            XCTAssertThrowsError(try GuestJSON.parse(Data(big.utf8)), big)
+        }
+        // A decimal past Double's range is refused too, never stored as infinity.
+        XCTAssertThrowsError(try GuestJSON.parse(Data("1e400".utf8)))
+    }
+
+    func testGuestJSONKeepsCanonicallyEqualKeysApart() throws {
+        // Python dicts compare keys by code points: é (U+00E9) and e + U+0301 are two keys.
+        let parsed = try GuestJSON.parse(Data("{\"\u{00E9}\":1,\"e\u{0301}\":2}".utf8))
+        XCTAssertEqual(parsed.members?.count, 2)
+        XCTAssertEqual(parsed["\u{00E9}"], .int(1))
+        XCTAssertEqual(parsed["e\u{0301}"], .int(2))
+        let repeated = try GuestJSON.parse(Data("{\"a\":1,\"a\":2}".utf8))
+        XCTAssertEqual(repeated.members?.count, 1)
+        XCTAssertEqual(repeated["a"], .int(2))
     }
 
     // MARK: - MailboxRequestSigner

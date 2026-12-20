@@ -17,9 +17,11 @@ final class GuestFakePush: GuestPushPairing {
     var removed: [String] = []
     var dashboards: [UUID] = []
     var refuseSave = false
+    var pairingError: Error?
 
     func guestPairing(dashboardID: UUID) async throws -> (code: String, relayURL: URL, installationID: String) {
         dashboards.append(dashboardID)
+        if let pairingError { throw pairingError }
         return ("ABCDE-FGHIJ", URL(string: "https://push.milim.dev")!, "inst_0123456789")
     }
 
@@ -32,10 +34,31 @@ final class GuestFakePush: GuestPushPairing {
     var dropped: [String] = []
 
     func removeGuestKey(kid: String) { removed.append(kid) }
-    func dropGuestPairing(kid: String) { dropped.append(kid) }
+    func dropGuestPairing(kid: String) async { dropped.append(kid) }
     var droppedGateways: [String] = []
-    func dropGuestGateway(_ gatewayID: String) { droppedGateways.append(gatewayID) }
+    func dropGuestGateway(_ gatewayID: String) async { droppedGateways.append(gatewayID) }
     func holdsGuestKey(kid: String) -> Bool { saved.contains { $0.kid == kid } && !removed.contains(kid) }
+}
+
+/// The E2E key store in memory, for tests that would otherwise touch the Keychain.
+final class GuestFakeKeyStore: E2EKeyStoring, @unchecked Sendable {
+    private let lock = NSLock()
+    private var recordsByKid: [String: E2EKeyRecord] = [:]
+    /// A store that can't be read right now (locked).
+    var readable = true
+    /// A store whose saves fail (a full Keychain).
+    var failSave = false
+
+    func records() -> [E2EKeyRecord] { lock.withLock { Array(recordsByKid.values) } }
+    func readRecords() -> [E2EKeyRecord]? { readable ? records() : nil }
+    func removeUnparseable() {}
+    @discardableResult
+    func save(_ record: E2EKeyRecord) -> Bool {
+        guard !failSave else { return false }
+        lock.withLock { recordsByKid[record.kid] = record }
+        return true
+    }
+    func remove(kid: String) { lock.withLock { recordsByKid.removeValue(forKey: kid) } }
 }
 
 /// A session the owner revoked while its `guest.push` was out.
@@ -51,7 +74,8 @@ final class GuestRevokedMidPush: GuestPushRegistering {
         isLive = false
         return "gw-1"
     }
-    func update(_ change: (inout GuestAccess) -> Void) { change(&access) }
+    @discardableResult
+    func update(_ change: (inout GuestAccess) -> Void) -> Bool { change(&access); return true }
 }
 
 extension GuestAccessTests {
@@ -138,7 +162,7 @@ extension GuestAccessTests {
         _ = await GuestNotifications.turnOn(session, push: push)
         let kid = try XCTUnwrap(session.access.pushKid)
         XCTAssertTrue(GuestNotifications.isOn(session.access, push: push))
-        GuestNotifications.turnOff(session, push: push)
+        await GuestNotifications.turnOff(session, push: push)
         XCTAssertEqual(push.removed, [kid])
         XCTAssertNil(session.access.pushKid)
         XCTAssertFalse(GuestNotifications.isOn(session.access, push: push))
@@ -167,7 +191,7 @@ extension GuestAccessTests {
         let push = GuestFakePush()
         _ = await GuestNotifications.turnOn(session, push: push)
         let kid = try XCTUnwrap(session.access.pushKid)
-        GuestNotifications.turnOff(session, push: push)
+        await GuestNotifications.turnOff(session, push: push)
         XCTAssertEqual(push.dropped, [kid])
     }
 
@@ -211,11 +235,16 @@ extension GuestAccessTests {
         store.save(access)
         let record = E2EKeyRecord(kid: access.pushKid!, secret: Data(count: 32), installationID: "inst", gatewayID: "gw-1",
                                   dashboardID: UUID().uuidString, profile: nil, createdAt: Date())
-        let keys = PushNotificationService.e2eKeyStore
+        let keys = GuestFakeKeyStore()
+        let previous = PushNotificationService.e2eKeyStore
+        PushNotificationService.e2eKeyStore = keys
+        addTeardownBlock { PushNotificationService.e2eKeyStore = previous }
         keys.save(record)
-        let cache = GuestDownloads.defaultRoot.appendingPathComponent(access.ownerInbox, isDirectory: true)
+        let root = Self.tempRoot()
+        let cache = root.appendingPathComponent(access.ownerInbox, isDirectory: true)
         try FileManager.default.createDirectory(at: cache, withIntermediateDirectories: true)
-        let app = GuestApp(store: store, mailbox: { _ in GuestFakeOwnerMailbox(owner: try! Self.keys("owner"), clock: GuestTestClock()) })
+        let app = GuestApp(store: store, mailbox: { _ in GuestFakeOwnerMailbox(owner: try! Self.keys("owner"), clock: GuestTestClock()) },
+                           downloadsRoot: root)
         await app.leave(ownerInbox: access.ownerInbox)
         XCTAssertFalse(keys.records().contains { $0.kid == record.kid })
         XCTAssertFalse(FileManager.default.fileExists(atPath: cache.path))
@@ -241,7 +270,7 @@ extension GuestAccessTests {
         _ = await GuestNotifications.turnOn(session, push: push)
         let kid = try XCTUnwrap(session.access.pushKid)
         XCTAssertFalse(GuestNotifications.isRetiredGuestPush(Self.sealedPush(kid: kid)))
-        GuestNotifications.turnOff(session, push: push)
+        await GuestNotifications.turnOff(session, push: push)
         XCTAssertTrue(GuestNotifications.isRetiredGuestPush(Self.sealedPush(kid: kid)))
         XCTAssertFalse(GuestNotifications.isRetiredGuestPush(Self.sealedPush(kid: NotificationE2E.newKid())))
     }
@@ -324,7 +353,8 @@ extension GuestAccessTests {
             }
             return Self.acceptOnly(opened)
         }
-        let item = try XCTUnwrap(model.stage(try Self.sampleFile(10), name: "a.png"))
+        let staged = await model.stage(try Self.sampleFile(10), name: "a.png")
+        let item = try XCTUnwrap(staged)
         let sent = await model.send(text: "Look", uploads: [item.id], voice: nil)
         XCTAssertFalse(sent)
         XCTAssertFalse(mailbox.kinds.contains("guest.send"))
@@ -333,13 +363,14 @@ extension GuestAccessTests {
     }
 
     @MainActor
-    func testAChatOpenedAgainShowsItsStagedFiles() throws {
+    func testAChatOpenedAgainShowsItsStagedFiles() async throws {
         let (_, session, _) = try chatFixture(features: ["files"])
         defer { session.stop() }
         let root = Self.tempRoot()
         let bot = GuestBot(id: "furina", name: "Furina")
         let first = GuestChatModel(session: session, bot: bot, chat: "c_1", uploadsRoot: root)
-        let item = try XCTUnwrap(first.stage(try Self.sampleFile(10), name: "a.png"))
+        let staged = await first.stage(try Self.sampleFile(10), name: "a.png")
+        let item = try XCTUnwrap(staged)
         let again = GuestChatModel(session: session, bot: bot, chat: "c_1", uploadsRoot: root)
         XCTAssertEqual(again.uploads.items.map(\.id), [item.id])
         XCTAssertTrue(GuestChatModel(session: session, bot: bot, chat: nil, uploadsRoot: root).uploads.items.isEmpty)
@@ -350,7 +381,8 @@ extension GuestAccessTests {
     func testNothingIsStagedOnceTheSessionStops() throws {
         let (model, session, _) = try chatFixture(features: ["files"])
         session.stop()
-        XCTAssertNil(model.stage(try Self.sampleFile(10), name: "late.png"))
+        let late = await model.stage(try Self.sampleFile(10), name: "late.png")
+        XCTAssertNil(late)
         XCTAssertTrue(model.uploads.items.isEmpty)
     }
 
@@ -362,7 +394,8 @@ extension GuestAccessTests {
         let root = Self.tempRoot()
         let bot = GuestBot(id: "furina", name: "Furina")
         let first = GuestChatModel(session: session, bot: bot, chat: "c_1", uploadsRoot: root)
-        XCTAssertNotNil(first.stage(try Self.sampleFile(10, name: "v.m4a"), name: "Voice message.m4a", voice: true, words: "Hi there"))
+        let recorded = await first.stage(try Self.sampleFile(10, name: "v.m4a"), name: "Voice message.m4a", voice: true, words: "Hi there")
+        XCTAssertNotNil(recorded)
         var sent: GuestJSON?
         mailbox.respond = { opened in
             switch opened.kind {
@@ -394,7 +427,8 @@ extension GuestAccessTests {
             default: return []
             }
         }
-        let item = try XCTUnwrap(model.stage(try Self.sampleFile(10), name: "a.png"))
+        let staged = await model.stage(try Self.sampleFile(10), name: "a.png")
+        let item = try XCTUnwrap(staged)
         let sentPicture = await model.send(text: "", uploads: [item.id], voice: nil)
         XCTAssertTrue(sentPicture)
         try await waitUntil { model.turns.first.map { model.reply($0.id) } == .done(text: "Nice", files: [], cards: nil) }
@@ -410,4 +444,315 @@ extension GuestAccessTests {
         await model.load()
         XCTAssertTrue(model.turns.isEmpty)
     }
+
+    // MARK: - Kept uploads, shared drafts and page matching
+
+    /// Two open copies of one chat share their draft's files.
+    @MainActor
+    func testTwoOpenCopiesShareTheirDraftFiles() async throws {
+        let (_, session, _) = try chatFixture(features: ["files"])
+        defer { session.stop() }
+        let root = Self.tempRoot()
+        let bot = GuestBot(id: "furina", name: "Furina")
+        let first = GuestChatModel(session: session, bot: bot, chat: "c_1", uploadsRoot: root)
+        let second = GuestChatModel(session: session, bot: bot, chat: "c_1", uploadsRoot: root)
+        let staged = await first.stage(try Self.sampleFile(10), name: "a.png")
+        let item = try XCTUnwrap(staged)
+        XCTAssertEqual(second.uploads.items.map(\.id), [item.id])
+        second.uploads.remove(item.id)
+        XCTAssertTrue(first.uploads.items.isEmpty)
+    }
+
+    /// A send that came back pending keeps its copies until the owner accepts the turn.
+    @MainActor
+    func testAPendingSendKeepsItsCopiesUntilTheOwnerAccepts() async throws {
+        let (model, session, mailbox) = try chatFixture(features: ["files"])
+        defer { session.stop() }
+        mailbox.respond = { opened in
+            opened.kind == "guest.attach" ? Self.ok(opened, .obj(["stored": .bool(true), "size": .int(10), "name": .string("a.png")])) : []
+        }
+        let staged = await model.stage(try Self.sampleFile(10), name: "a.png")
+        let item = try XCTUnwrap(staged)
+        let sent = await model.send(text: "Look", uploads: [item.id], voice: nil)
+        XCTAssertTrue(sent)
+        XCTAssertEqual(model.uploads.items.map(\.id), [item.id])
+        let send = try XCTUnwrap(mailbox.sent.last { $0.opened.kind == "guest.send" }?.opened)
+        let turn = try XCTUnwrap(send.body["turn"]?.string)
+        try mailbox.deliver(kind: "guest.reply", body: .obj([
+            "req": send.body["req"] ?? .null, "ok": .bool(true),
+            "data": .obj(["turn": .string(turn), "chat": .string("c_1")]),
+        ]), link: "dev_owner")
+        try await waitUntil { session.acceptedTurns.contains(turn) }
+        await model.tick()
+        XCTAssertTrue(model.uploads.items.isEmpty)
+    }
+
+    /// A voice message's page text is the owner's "(Voice message) …" words, not its file name alone.
+    @MainActor
+    func testAVoiceTurnMatchesItsVoiceMessageOnThePage() async throws {
+        let clock = GuestTestClock()
+        let voice = GuestVoiceRef(upload: GuestFilesProtocol.newUploadID(), name: "Voice message.m4a", words: "hello")
+        let open = GuestOpenTurn(turn: "t_voice", chat: "c_1", bot: "furina", text: "", lastContiguous: -1,
+                                 sentAt: clock.now, retryOf: nil, files: nil, voice: voice)
+        let (session, mailbox, _, _) = try sessionFixture(respond: { opened in
+            guard opened.kind == "guest.page" else { return [] }
+            return Self.ok(opened, .obj(["messages": .array([.obj([
+                "id": .int(1), "role": .string("user"), "text": .string("(Voice message) hello"),
+                "at": .int(Int(clock.now.timeIntervalSince1970)),
+                "files": .array([.obj(["file": .string("f." + String(repeating: "e", count: 32)),
+                                       "name": .string("Voice message.m4a"), "size": .int(10),
+                                       "mime": .string("audio/mp4"), "kind": .string("audio")])]),
+            ])]), "more": .bool(false)]))
+        }, openTurns: [open])
+        session.start()
+        defer { session.stop() }
+        let model = GuestChatModel(session: session, bot: GuestBot(id: "furina", name: "Furina"), chat: "c_1", now: { clock.now })
+        await model.load()
+        XCTAssertEqual(model.turns.map(\.id), ["t_voice"])
+        XCTAssertEqual(model.turns.first?.wordsOnPage, true)
+    }
+
+    /// Earlier pages are asked for one at a time: two taps don't duplicate rows.
+    @MainActor
+    func testEarlierPagesDoNotOverlap() async throws {
+        let (model, session, mailbox) = try chatFixture(features: ["files"])
+        defer { session.stop() }
+        var pages = 0
+        mailbox.respond = { opened in
+            guard opened.kind == "guest.page" else { return [] }
+            pages += 1
+            if opened.body["before"] != nil {
+                return Self.ok(opened, .obj(["messages": .array([.obj([
+                    "id": .int(1), "role": .string("user"), "text": .string("Earlier"), "at": .int(1),
+                ])]), "more": .bool(false)]))
+            }
+            return Self.ok(opened, .obj(["messages": .array([.obj([
+                "id": .int(2), "role": .string("assistant"), "text": .string("Latest"), "at": .int(2),
+            ])]), "more": .bool(true)]))
+        }
+        await model.load()
+        XCTAssertEqual(model.messages.map(\.id), [2])
+        mailbox.sendDelay = 0.15
+        async let one: Void = model.loadEarlier()
+        async let two: Void = model.loadEarlier()
+        _ = await (one, two)
+        XCTAssertEqual(model.messages.map(\.id), [1, 2])
+        XCTAssertEqual(pages, 2)
+    }
+
+    /// A typed answer is only taken once the owner answered it.
+    @MainActor
+    func testAPromptAnswerReportsSuccess() async throws {
+        let (model, session, mailbox) = try chatFixture(features: nil)
+        defer { session.stop() }
+        await model.send("Hi")
+        let turn = try XCTUnwrap(model.turns.first?.id)
+        session.handle(try mailbox.sealedForGuest(kind: "guest.prompt", body: .obj([
+            "turn": .string(turn), "n": .int(0), "prompt": .string("p1"), "kind": .string("question"),
+            "text": .string("Which one?"), "choices": .array([]),
+        ]), link: "dev_owner", seq: 91))
+        mailbox.respond = { opened in
+            opened.kind == "guest.answer" ? Self.ok(opened, .obj([:])) : []
+        }
+        let ok = await model.answer(prompt: "p1", choice: "the red one")
+        XCTAssertTrue(ok)
+        XCTAssertEqual(session.transcripts[turn]?.prompts.first?.answered, "the red one")
+    }
+
+    // MARK: - Push route binding, home-only fallback, key store seams
+
+    /// A PushNotificationService with a saved registration for `installationID`.
+    @MainActor
+    func serviceWithRegistration(_ installationID: String) throws -> PushNotificationService {
+        KeychainHelper.clearPushRegistration()
+        let json: [String: Any] = ["credential": "***", "installationID": installationID,
+                                   "preferences": [String: Any](), "relayURL": "https://push.milim.dev"]
+        KeychainHelper.savePushRegistration(try JSONSerialization.data(withJSONObject: json))
+        return PushNotificationService(retryDelay: .zero)
+    }
+
+    /// The route's owner comes from the guest pairing whose dashboard the key was made for.
+    func testARouteIsBoundToItsPairing() throws {
+        var access = try Self.access()
+        let dashboard = UUID()
+        access.pushDashboardID = dashboard
+        access.pushKid = "0123456789abcdef0123456789abcdef"
+        let record = E2EKeyRecord(kid: access.pushKid!, secret: Data(count: 32), installationID: "inst", gatewayID: "gw-1",
+                                  dashboardID: dashboard.uuidString, profile: nil, createdAt: Date())
+        let payload: [String: Any] = ["profile_name": "furina", "session_id": "c1"]
+        let bound = GuestNotifications.boundRoute(record: record, payload: payload, guests: [access])
+        XCTAssertEqual(bound, GuestRoute(owner: access.ownerInbox, bot: "furina", chat: "c1"))
+        // Another owner's payload doesn't ride this pairing's key.
+        let stranger = try Self.keys("stranger").inbox
+        XCTAssertNil(GuestNotifications.boundRoute(record: record, payload: ["guest": stranger, "session_id": "c1"], guests: [access]))
+        // A record for another dashboard (or another kid) doesn't either.
+        let other = E2EKeyRecord(kid: access.pushKid!, secret: Data(count: 32), installationID: "inst", gatewayID: "gw-1",
+                                 dashboardID: UUID().uuidString, profile: nil, createdAt: Date())
+        XCTAssertNil(GuestNotifications.boundRoute(record: other, payload: payload, guests: [access]))
+    }
+
+    /// A guest push whose key was removed, or whose push expired, opens only the guest home.
+    @MainActor
+    func testAGuestPushWithNoKeyOpensTheGuestHome() throws {
+        let kid = NotificationE2E.newKid()
+        GuestNotifications.retire(kid: kid)
+        addTeardownBlock { UserDefaults.standard.removeObject(forKey: GuestNotifications.retiredKidsKey) }
+        let retired = GuestNotifications.route(userInfo: Self.sealedPush(kid: kid), store: GuestFakeKeyStore(), guests: [],
+                                                seen: E2ESeenStore(url: nil))
+        XCTAssertEqual(retired, GuestNotifications.guestHome)
+        // A current guest key's expired push, kept home-only by the extension.
+        var access = try Self.access()
+        access.pushKid = NotificationE2E.newKid()
+        let homeOnly: [AnyHashable: Any] = [NotificationE2E.guestHomeOnlyKey: access.pushKid!]
+        XCTAssertEqual(GuestNotifications.route(userInfo: homeOnly, store: GuestFakeKeyStore(), guests: [access],
+                                                seen: E2ESeenStore(url: nil)), GuestNotifications.guestHome)
+        // Some other key is not a guest's.
+        XCTAssertNil(GuestNotifications.route(userInfo: [NotificationE2E.guestHomeOnlyKey: NotificationE2E.newKid()],
+                                              store: GuestFakeKeyStore(), guests: [access], seen: E2ESeenStore(url: nil)))
+    }
+
+    /// A registration saved on this iPhone with a different installation doesn't accept a guest key.
+    @MainActor
+    func testAGuestKeyForAStaleInstallationIsRefused() async throws {
+        let root = Self.tempRoot()
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        NotificationSharedSettings.markerURLOverride = root.appendingPathComponent("marker")
+        addTeardownBlock {
+            NotificationSharedSettings.markerURLOverride = nil
+            NotificationSharedSettings.clearKeysProvisioned()
+            KeychainHelper.clearPushRegistration()
+        }
+        let keys = GuestFakeKeyStore()
+        let previous = PushNotificationService.e2eKeyStore
+        PushNotificationService.e2eKeyStore = keys
+        addTeardownBlock { PushNotificationService.e2eKeyStore = previous }
+        keys.save(E2EKeyRecord(kid: NotificationE2E.newKid(), secret: Data(count: 32), installationID: "inst-1", gatewayID: "gw-0",
+                               dashboardID: UUID().uuidString, profile: nil, createdAt: Date()))
+        let service = try Self.serviceWithRegistration("inst-1")
+        XCTAssertFalse(service.saveGuestKey(kid: NotificationE2E.newKid(), secret: Data(count: 32), installationID: "inst-other",
+                                            gatewayID: "gw-1", dashboardID: UUID()))
+        XCTAssertEqual(keys.records().count, 1)
+        let kid = NotificationE2E.newKid()
+        XCTAssertTrue(service.saveGuestKey(kid: kid, secret: Data(count: 32), installationID: "inst-1",
+                                           gatewayID: "gw-1", dashboardID: UUID()))
+        XCTAssertTrue(keys.records().contains { $0.kid == kid })
+    }
+
+    /// The first key's marker is rolled back when the key couldn't be stored.
+    @MainActor
+    func testAFirstGuestKeyThatCantBeSavedRollsTheMarkerBack() async throws {
+        let root = Self.tempRoot()
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        NotificationSharedSettings.markerURLOverride = root.appendingPathComponent("marker")
+        addTeardownBlock {
+            NotificationSharedSettings.markerURLOverride = nil
+            NotificationSharedSettings.clearKeysProvisioned()
+            KeychainHelper.clearPushRegistration()
+        }
+        NotificationSharedSettings.clearKeysProvisioned()
+        let keys = GuestFakeKeyStore()
+        keys.failSave = true
+        let previous = PushNotificationService.e2eKeyStore
+        PushNotificationService.e2eKeyStore = keys
+        addTeardownBlock { PushNotificationService.e2eKeyStore = previous }
+        let service = try Self.serviceWithRegistration("inst-1")
+        service.sendMetaRequest = { request in
+            let data = Data("{\"version\":\"1.0\",\"capabilities\":[],\"gateways\":[]}".utf8)
+            return (data, HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!)
+        }
+        await service.refreshMeta()
+        XCTAssertFalse(service.saveGuestKey(kid: NotificationE2E.newKid(), secret: Data(count: 32), installationID: "inst-1",
+                                            gatewayID: "gw-1", dashboardID: UUID()))
+        XCTAssertFalse(NotificationSharedSettings.keysProvisioned)
+        XCTAssertTrue(keys.records().isEmpty)
+    }
+
+    /// A locked key store saves no guest key.
+    @MainActor
+    func testALockedKeyStoreSavesNoGuestKey() async throws {
+        let root = Self.tempRoot()
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        NotificationSharedSettings.markerURLOverride = root.appendingPathComponent("marker")
+        addTeardownBlock {
+            NotificationSharedSettings.markerURLOverride = nil
+            NotificationSharedSettings.clearKeysProvisioned()
+            KeychainHelper.clearPushRegistration()
+        }
+        let keys = GuestFakeKeyStore()
+        keys.readable = false
+        let previous = PushNotificationService.e2eKeyStore
+        PushNotificationService.e2eKeyStore = keys
+        addTeardownBlock { PushNotificationService.e2eKeyStore = previous }
+        let service = try Self.serviceWithRegistration("inst-1")
+        XCTAssertFalse(service.saveGuestKey(kid: NotificationE2E.newKid(), secret: Data(count: 32), installationID: "inst-1",
+                                            gatewayID: "gw-1", dashboardID: UUID()))
+        XCTAssertTrue(keys.records().isEmpty)
+    }
+
+    /// Removing an installation's keys retires a guest key before removing it.
+    @MainActor
+    func testRemovingInstallationKeysRetiresGuestKeysFirst() async throws {
+        let root = Self.tempRoot()
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        NotificationSharedSettings.markerURLOverride = root.appendingPathComponent("marker")
+        addTeardownBlock {
+            NotificationSharedSettings.markerURLOverride = nil
+            NotificationSharedSettings.clearKeysProvisioned()
+            KeychainHelper.clearPushRegistration()
+            UserDefaults.standard.removeObject(forKey: GuestNotifications.retiredKidsKey)
+        }
+        let kid = NotificationE2E.newKid()
+        var access = try Self.access()
+        access.pushKid = kid
+        let store = GuestAccessStore()
+        XCTAssertTrue(store.save(access))
+        let keys = GuestFakeKeyStore()
+        keys.save(E2EKeyRecord(kid: kid, secret: Data(count: 32), installationID: "inst-old", gatewayID: "gw-1",
+                               dashboardID: UUID().uuidString, profile: nil, createdAt: Date()))
+        let previous = PushNotificationService.e2eKeyStore
+        PushNotificationService.e2eKeyStore = keys
+        addTeardownBlock { PushNotificationService.e2eKeyStore = previous }
+        let service = try Self.serviceWithRegistration("inst-new")
+        service.removeEncryptionKeys(installationID: "inst-old")
+        XCTAssertFalse(keys.records().contains { $0.kid == kid })
+        XCTAssertTrue(GuestNotifications.isRetiredGuestKid(kid))
+    }
+
+    // MARK: - Turn-on and off failures
+
+    /// A denied notification permission says how to allow it in Settings, not "Try again later".
+    @MainActor
+    func testADeniedPermissionSaysHowToAllowIt() async throws {
+        let (session, _, _, _) = try sessionFixture(respond: Self.pushOK)
+        session.start()
+        defer { session.stop() }
+        let push = GuestFakePush()
+        push.pairingError = PushNotificationError.permissionDenied
+        let words = await GuestNotifications.turnOn(session, push: push)
+        XCTAssertEqual(words, AppLocalization.string("Allow notifications in Settings to continue.", table: .notifications))
+    }
+
+    /// A record that can't keep the new key rolls the key and the pairing back.
+    @MainActor
+    func testAKeyTheRecordCantKeepRollsBack() async throws {
+        let access = try Self.access()
+        let session = GuestRefusesUpdate(access: access)
+        let push = GuestFakePush()
+        let words = await GuestNotifications.turnOn(session, push: push)
+        XCTAssertEqual(words, GuestNotifications.couldNotTurnOn)
+        XCTAssertTrue(push.saved.isEmpty)
+        XCTAssertEqual(push.droppedGateways, ["gw-1"])
+        XCTAssertNil(session.access.pushKid)
+    }
+}
+
+/// A session whose record refuses every save (a locked Keychain, say).
+@MainActor
+final class GuestRefusesUpdate: GuestPushRegistering {
+    var access: GuestAccess
+    var isLive = true
+    init(access: GuestAccess) { self.access = access }
+    func registerPush(relayURL: URL, code: String, installationID: String, kid: String, secret: Data) async throws -> String { "gw-1" }
+    @discardableResult
+    func update(_ change: (inout GuestAccess) -> Void) -> Bool { false }
 }

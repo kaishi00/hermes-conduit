@@ -62,13 +62,18 @@ struct GuestSettingsView: View {
                 ForEach(app.store.all) { access in
                     Section {
                         Button(role: .destructive) { leaving = access } label: {
-                            Text(verbatim: Self.leaveTitle(access.ownerName))
+                            Text(verbatim: access.isJoined ? Self.leaveTitle(access.ownerName) : Self.cancelJoinTitle(access.ownerName))
                         }
                         .accessibilityIdentifier("guest.leave")
                     } footer: {
-                        Text(verbatim: String(format: AppLocalization.string(
-                            "Leaving signs you out of %1$@'s bots on this device; your chats stay with %2$@.", table: .rooms),
-                                              access.ownerName, access.ownerName))
+                        if access.isJoined {
+                            Text(verbatim: String(format: AppLocalization.string(
+                                "Leaving signs you out of %1$@'s bots on this device; your chats stay with %2$@.", table: .rooms),
+                                                  access.ownerName, access.ownerName))
+                        } else {
+                            Text(verbatim: String(format: AppLocalization.string(
+                                "Stops this device from finishing its join to %@.", table: .rooms), access.ownerName))
+                        }
                     }
                 }
                 Section {
@@ -89,7 +94,9 @@ struct GuestSettingsView: View {
                 }
             }
             .confirmationDialog(
-                Text(verbatim: String(format: AppLocalization.string("Leave %@'s bots?", table: .rooms), leaving?.ownerName ?? "")),
+                Text(verbatim: leaving.map { $0.isJoined
+                    ? String(format: AppLocalization.string("Leave %@'s bots?", table: .rooms), $0.ownerName)
+                    : Self.cancelJoinQuestion($0.ownerName) } ?? ""),
                 isPresented: Binding(get: { leaving != nil }, set: { if !$0 { leaving = nil } }),
                 titleVisibility: .visible
             ) {
@@ -115,7 +122,7 @@ struct GuestSettingsView: View {
             if on {
                 notificationError[owner] = await GuestNotifications.turnOn(session, push: PushNotificationService.shared)
             } else {
-                GuestNotifications.turnOff(session, push: PushNotificationService.shared)
+                await GuestNotifications.turnOff(session, push: PushNotificationService.shared)
             }
             turning.remove(owner)
         }
@@ -134,5 +141,14 @@ struct GuestSettingsView: View {
 
     static func leaveTitle(_ owner: String) -> String {
         String(format: AppLocalization.string("Leave %@'s bots", table: .rooms), owner)
+    }
+
+    /// A join that never finished isn't bots the guest is leaving.
+    static func cancelJoinTitle(_ owner: String) -> String {
+        String(format: AppLocalization.string("Cancel joining %@'s bots", table: .rooms), owner)
+    }
+
+    static func cancelJoinQuestion(_ owner: String) -> String {
+        String(format: AppLocalization.string("Cancel joining %@'s bots?", table: .rooms), owner)
     }
 }

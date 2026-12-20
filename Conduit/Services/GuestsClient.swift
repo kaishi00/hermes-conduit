@@ -238,9 +238,13 @@ extension AppState {
     }
 
     /// Reads which chats are Private guests' on the dashboard on screen. A failed read keeps what was known.
+    /// A read that lands after a newer one for the same dashboard is dropped.
     func refreshGuestPrivateSessions() async {
-        guard canShareWithGuests, let dashboard = activeDashboardID,
-              let list = try? await guestsClient.list(), activeDashboardID == dashboard else { return }
+        guard canShareWithGuests, let dashboard = activeDashboardID else { return }
+        let generation = (guestPrivateReadGeneration[dashboard] ?? 0) + 1
+        guestPrivateReadGeneration[dashboard] = generation
+        guard let list = try? await guestsClient.list(), activeDashboardID == dashboard,
+              guestPrivateReadGeneration[dashboard] == generation else { return }
         guestPrivateSessions[dashboard] = list.privateSessions
     }
 

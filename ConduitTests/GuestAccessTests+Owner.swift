@@ -10,6 +10,17 @@ import Foundation
 import XCTest
 @testable import Conduit
 
+/// A flag two tasks can read and set.
+final class GuestToggle: @unchecked Sendable {
+    private let lock = NSLock()
+    private var on: Bool
+    init(_ on: Bool) { self.on = on }
+    var value: Bool {
+        get { lock.withLock { on } }
+        set { lock.withLock { on = newValue } }
+    }
+}
+
 /// Records every guests request and answers from a script.
 @MainActor
 final class GuestsRouteStub {
@@ -201,6 +212,61 @@ extension GuestAccessTests {
         XCTAssertNil(stub.calls.first?.body?["owner"])
     }
 
+    /// A list read that started before a PATCH doesn't put the old row back over it.
+    @MainActor
+    func testASlowListReadDoesNotUndoAPatch() async throws {
+        let slowGet = GuestToggle(false)
+        let client = GuestsClient { _, method, body, _ in
+            if method == "GET" {
+                if slowGet.value { try await Task.sleep(nanoseconds: 150_000_000) }
+                return ["guests": [Self.guestRow], "private_sessions": []]
+            }
+            var row = Self.guestRow
+            if body?["commands"] as? Bool == true { row["commands"] = true }
+            return ["ok": true, "guest": row]
+        }
+        let model = OwnerGuestsModel(client: client)
+        await model.load()
+        slowGet.value = true
+        let reload = Task { await model.load() }
+        try await Task.sleep(nanoseconds: 20_000_000)
+        await model.setCommands("g_mei", true)
+        await reload.value
+        XCTAssertEqual(model.guest("g_mei")?.commands, true)
+    }
+
+    /// A device removal is part of what a later failed change goes back to.
+    @MainActor
+    func testARemovedDeviceStaysRemovedAfterAFailedChange() async throws {
+        let stub = GuestsRouteStub()
+        stub.answer = { path, method, body in
+            if method == "GET" { return ["guests": [Self.guestRow], "private_sessions": []] }
+            if method == "DELETE", path.contains("/devices/") { return ["ok": true] }
+            throw GuestsRouteStub.refusal("unavailable", status: 503)
+        }
+        let model = OwnerGuestsModel(client: stub.client)
+        await model.load()
+        let removed = await model.removeDevice("g_mei", device: "dev_mei_iphone")
+        XCTAssertTrue(removed)
+        XCTAssertEqual(model.guest("g_mei")?.devices.isEmpty, true)
+        await model.setCommands("g_mei", true)
+        XCTAssertEqual(model.guest("g_mei")?.devices.isEmpty, true)
+    }
+
+    /// Another device's invite keeps a bot the guest already has, even one hidden from this roster.
+    @MainActor
+    func testAnotherDeviceInviteKeepsAHiddenGrantedBot() async throws {
+        let stub = GuestsRouteStub()
+        stub.answer = { _, _, _ in ["url": GuestInvite.prefix + "abc", "invite": ["id": "inv_2", "name": "Mei", "expires_at": 1]] }
+        var row = Self.guestRow
+        row["bots"] = ["furina", "hidden_bot"]
+        let guest = try XCTUnwrap(GuestsClient.guest(row))
+        let model = ShareWithGuestModel(bot: nil, allBots: [GuestBot(id: "furina", name: "Furina")], client: stub.client, owner: nil, guest: guest)
+        XCTAssertEqual(model.bots.map(\.id), ["furina", "hidden_bot"])
+        await model.make()
+        XCTAssertEqual(stub.calls.first?.body?["bots"] as? [String], ["furina", "hidden_bot"])
+    }
+
     // MARK: - Guests settings
 
     @MainActor
@@ -305,6 +371,32 @@ extension GuestAccessTests {
                                                          isLoaded: true)
         XCTAssertFalse(appState.chatListSessions.map(\.id).contains("mei_private"))
         XCTAssertTrue(appState.chatListSessions.map(\.id).contains("plain"))
+    }
+
+    /// A project's lanes leave out Private guests' chats.
+    @MainActor
+    func testProjectLanesLeaveOutPrivateGuestChats() throws {
+        let suite = "GuestAccessTests.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        addTeardownBlock { defaults.removePersistentDomain(forName: suite) }
+        KeychainHelper.useBackendForTesting(InMemoryKeychainBackend())
+        addTeardownBlock { KeychainHelper.useBackendForTesting(KeychainHelper.SystemKeychainBackend()) }
+        let appState = AppState(defaults: defaults, loadSavedConnection: false, dashboardRegistry: SavedDashboardRegistry())
+        let id = try XCTUnwrap(appState.resolveDashboardID(forURL: "https://conduit.example.test", registerIfMissing: true))
+        appState.savedDashboardRegistry.activeDashboardID = id
+        appState.guestPrivateSessions[id] = ["mei_private"]
+        func row(_ id: String) -> SessionSummary {
+            SessionSummary(id: id, storedSessionId: nil, alternateIds: [], title: "Chat", model: "Hermes",
+                           updatedLabel: "now", lastActivityAt: nil, profile: "default", source: .chat,
+                           isActive: false, isArchived: false, lineageRootId: nil)
+        }
+        let detail = ProjectSessionDetail(id: "p1", title: "Project", lanes: [
+            ProjectSessionLane(id: "l1", title: "Lane", sessions: [row("mei_private"), row("plain")]),
+            ProjectSessionLane(id: "l2", title: "Private only", sessions: [row("mei_private")]),
+        ])
+        let kept = try XCTUnwrap(appState.withoutGuestPrivateLanes(detail))
+        XCTAssertEqual(kept.lanes.map(\.id), ["l1"])
+        XCTAssertEqual(kept.lanes.first?.sessions.map(\.id), ["plain"])
     }
 
     /// A content search hit in a Private guest's chat stays out of the owner's results.
