@@ -189,10 +189,11 @@ enum SharedChatSync {
                 guard let item = item as? [String: Any],
                       let author = item["author"] as? String,
                       let quoteText = item["text"] as? String else { return nil }
+                let rawComment = item["comment"] as? String
                 parsed.append(QuoteRecord(
                     author: author,
                     text: quoteText,
-                    comment: item["comment"] as? String
+                    comment: rawComment?.isEmpty == true ? nil : rawComment
                 ))
             }
             quotes = parsed.isEmpty ? nil : parsed
