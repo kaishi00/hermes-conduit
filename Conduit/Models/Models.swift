@@ -327,6 +327,12 @@ struct LocalChatNoteRecord: Codable, Identifiable, Equatable {
     var dashboardID: UUID? = nil
     /// Captured when the row arrived. A copied bot can share the same chat ID.
     var noticeBot: String? = nil
+
+    /// Pre-scope records were shown to the matching chat regardless of its
+    /// bot. Accept the same record for update and removal, not just display.
+    func matchesNoticeOwner(_ bot: String?) -> Bool {
+        noticeBot == bot || (dashboardID == nil && noticeBot == nil)
+    }
 }
 
 struct ClarifyChoice: Codable, Equatable, Identifiable {

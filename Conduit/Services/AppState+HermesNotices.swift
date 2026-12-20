@@ -91,15 +91,19 @@ extension AppState {
         var requestedChats: Set<String> = []
         if !sessionId.isEmpty { requestedChats.formUnion(noticeChatIDs([sessionId])) }
         if !everyChat { requestedChats.formUnion(activeChats) }
-        let records = localNotes(where: { record in
+        let session = activeApplies ? active : sessionId
+        let bot = session.flatMap { ChatResumeStore.rpcProfileName(botChatCopyOwner(openAs: $0)) }
+        let candidates = localNotes(where: { record in
             guard record.id == HermesNotice.rowID(forKey: key, chat: record.sessionId),
                   localNoteBelongsToDashboard(record, dashboardID: dashboardID) else { return false }
             guard !everyChat else { return true }
-            let session = sessionId.isEmpty ? active : sessionId
-            let bot = session.flatMap { ChatResumeStore.rpcProfileName(botChatCopyOwner(openAs: $0)) }
-            return record.profile == activeProfile && record.noticeBot == bot
-                && noticeChatMatches(record.sessionId, requested: requestedChats)
+            return record.profile == activeProfile && noticeChatMatches(record.sessionId, requested: requestedChats)
         })
+        // The wire clear has no bot field. Two copied bots can have the
+        // very same session/key. A later registry mapping alone cannot
+        // choose between them when neither chat is being viewed.
+        if !everyChat, !activeApplies, Set(candidates.filter { $0.dashboardID != nil }.map(\.noticeBot)).count > 1 { return }
+        let records = candidates.filter { everyChat || $0.matchesNoticeOwner(bot) }
         var ids = Set(records.map(\.id))
         for chat in activeChats {
             let rowID = HermesNotice.rowID(forKey: key, chat: chat)
@@ -108,7 +112,7 @@ extension AppState {
         let shownChatBelongs = activeApplies && chatOnScreenIsInScope
         for id in ids {
             removeLocalNote(id: id, dashboardID: dashboardID, mutatesShownChat: shownChatBelongs,
-                            bot: records.first(where: { $0.id == id })?.noticeBot, everyChat: everyChat)
+                            bot: bot, everyChat: everyChat)
         }
     }
 

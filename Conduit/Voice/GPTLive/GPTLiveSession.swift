@@ -58,7 +58,15 @@ final class GPTLiveSession {
     private(set) var briefingApplied = false
     /// What of the briefing the host couldn't fit, sent after the start (see
     /// `GPTLiveSessionAnswer.briefingRest`).
-    private(set) var briefingRest: String?
+    private var pendingBriefingRest: String?
+    private var postedMemoryRevision: UUID?
+    var briefingRest: String? {
+        guard let pendingBriefingRest else { return nil }
+        // A partial response may contain text from before opt-out. Never
+        // append that tail after consent changed; rebuild the safe rules.
+        if let current = currentBriefing?(), current.revision != postedMemoryRevision { return current.text }
+        return pendingBriefingRest
+    }
     /// The profile's voice instructions, sent with the briefing after the
     /// start (see `GPTLiveSessionAnswer.voiceInstructions`).
     private(set) var voiceInstructions: String?
@@ -109,6 +117,7 @@ final class GPTLiveSession {
     private let voice: String?
     /// Conduit's rules for this call, offered to the host with the offer.
     private let briefing: String?
+    private let currentBriefing: (@MainActor () -> (text: String, revision: UUID))?
     /// The greeting the user asked for when the call connects (#290).
     private let greeting: String?
     /// A call Hermes placed: the host makes the model open it (#544).
@@ -136,6 +145,7 @@ final class GPTLiveSession {
         history: [[String: Any]] = [],
         voice: String? = nil,
         briefing: String? = nil,
+        currentBriefing: (@MainActor () -> (text: String, revision: UUID))? = nil,
         greeting: String? = nil,
         callOpening: Bool = false,
         makePeer: @escaping @MainActor () -> GPTLivePeer = { WebRTCGPTLivePeer() },
@@ -151,6 +161,7 @@ final class GPTLiveSession {
         self.history = history
         self.voice = voice
         self.briefing = briefing
+        self.currentBriefing = currentBriefing
         self.greeting = greeting
         self.callOpening = callOpening
         self.makePeer = makePeer
@@ -295,6 +306,10 @@ final class GPTLiveSession {
             initialCaptureAuthorization = nil
             let offer = try await peer.makeOffer()
             guard isCurrent(peer) else { return }
+            // Both startup and reconnect can suspend while making an offer.
+            let current = currentBriefing?()
+            postedMemoryRevision = current?.revision
+            let briefing = current?.text ?? self.briefing
             onTrace?(Self.requestStep(briefing: briefing, greeting: greeting, callOpening: callOpening, historyItems: history.count))
             let answer: GPTLiveSessionAnswer
             do {
@@ -316,7 +331,7 @@ final class GPTLiveSession {
             // host says, the briefing goes as an append once the call
             // starts (issue 2236).
             briefingApplied = answer.briefingApplied && !Self.dropsRequestBriefing(answer)
-            briefingRest = briefingApplied ? answer.briefingRest : nil
+            pendingBriefingRest = briefingApplied ? answer.briefingRest : nil
             voiceInstructions = briefingApplied ? nil : answer.voiceInstructions
             greetingApplied = answer.greetingApplied
             voiceNote = Self.voiceNote(requested: voice, applied: answer.voice)

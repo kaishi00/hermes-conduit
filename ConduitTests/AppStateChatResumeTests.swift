@@ -1463,6 +1463,22 @@ final class AppStateChatResumeTests: XCTestCase {
         XCTAssertNil(records.first?.dashboardID)
         XCTAssertEqual(records.first?.detail, "Resets Thursday")
         XCTAssertEqual(HermesNotice.level(displayKind: records.first?.displayKind), .info)
+        let app = makeHarness().appState
+        app.activeSessionId = "chat-a"
+        app.noteBotChatSessionForTesting("chat-a", profile: "atlas")
+        let old = try XCTUnwrap(records.first)
+        app.persistLocalNote(old)
+        app.removeLocalNote(id: old.id)
+        XCTAssertTrue(app.localNotes(where: { $0.id == old.id }).isEmpty)
+        app.persistLocalNote(old)
+        app.clearHermesNotice(key: "credits.usage", sessionId: "chat-a")
+        XCTAssertTrue(app.localNotes(where: { $0.id == old.id }).isEmpty)
+        app.persistLocalNote(old)
+        var updated = old
+        updated.noticeBot = "atlas"
+        updated.dashboardID = UUID()
+        app.persistLocalNote(updated)
+        XCTAssertEqual(app.localNotes(where: { $0.id == old.id }), [updated])
     }
 
     /// A note removed from its long-press menu leaves the chat on screen and

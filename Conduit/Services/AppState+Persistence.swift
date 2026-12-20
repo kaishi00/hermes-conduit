@@ -189,7 +189,7 @@ extension AppState {
             .filter { record in
                 record.profile == activeProfile
                     && localNoteBelongsToDashboard(record, dashboardID: activeDashboardID)
-                    && (record.dashboardID == nil || record.noticeBot == bot)
+                    && record.matchesNoticeOwner(bot)
                     && !shownIDs.contains(record.id)
                     && !rowTexts.contains(record.content)
                     && savedRecordBelongs(sessionId: record.sessionId, toOwnIDs: ownIDs)
@@ -656,7 +656,7 @@ extension AppState {
         // (issue 4299).
         records.removeAll {
             $0.id == record.id && localNoteBelongsToDashboard($0, dashboardID: record.dashboardID)
-                && $0.profile == record.profile && $0.noticeBot == record.noticeBot
+                && $0.profile == record.profile && $0.matchesNoticeOwner(record.noticeBot)
         }
         records.append(record)
         records = Self.trimmedLocalNotes(records)
@@ -681,7 +681,7 @@ extension AppState {
             ? activeSessionId.flatMap { ChatResumeStore.rpcProfileName(botChatCopyOwner(openAs: $0)) } : bot
         let matchedRecords = localNotes(where: {
             $0.id == id && localNoteBelongsToDashboard($0, dashboardID: scope)
-                && (everyChat || ($0.profile == activeProfile && $0.noticeBot == owner))
+                && (everyChat || ($0.profile == activeProfile && $0.matchesNoticeOwner(owner)))
         })
         if mutatesShownChat, messages.contains(where: { $0.id == id }) {
             messages.removeAll { $0.id == id }
@@ -692,7 +692,9 @@ extension AppState {
             keepBotChatCopy()
         }
         for record in matchedRecords {
-            rewriteSavedChatCopy(removing: [id], for: record)
+            var resolved = record
+            if resolved.dashboardID == nil { resolved.noticeBot = resolved.noticeBot ?? owner }
+            rewriteSavedChatCopy(removing: [id], for: resolved)
         }
         removeStoredLocalNotes(ids: [id], dashboardID: scope, bot: owner, everyChat: everyChat)
     }
@@ -715,7 +717,7 @@ extension AppState {
         let count = records.count
         records.removeAll {
             ids.contains($0.id) && localNoteBelongsToDashboard($0, dashboardID: dashboardID)
-                && (everyChat || ($0.profile == activeProfile && $0.noticeBot == bot))
+                && (everyChat || ($0.profile == activeProfile && $0.matchesNoticeOwner(bot)))
         }
         guard records.count != count else { return }
         if records.isEmpty {

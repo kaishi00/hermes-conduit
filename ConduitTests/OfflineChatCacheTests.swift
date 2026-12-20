@@ -494,6 +494,7 @@ final class OfflineChatCacheTests: XCTestCase {
             read.fulfill()
         }
         XCTAssertNil(answered, "The file is read on the store's queue, not on the caller")
+        store.removeRows(ids: ["slash-notice-other"], identities: ["other"], dashboardID: UUID(), profile: "other", bot: nil)
         wait(for: [read], timeout: 5)
         XCTAssertEqual(answered??.messages.map(\.id), ["m"])
 
@@ -8226,7 +8227,12 @@ final class OfflineChatCacheTests: XCTestCase {
                 timestamp: "2", content: note.text, displayKind: note.displayKind, dashboardID: dashboard, noticeBot: bot))
             state.keepBotChatCopy(of: rows, bot: bot, dashboardID: dashboard, sessionIDs: ["shared"], openAs: "shared", title: bot)
         }
+        state.noteBotChatSessionForTesting("shared", profile: "scout")
+        state.clearHermesNotice(key: "credits.depleted", sessionId: "shared")
+        XCTAssertEqual(state.localNotes(where: { $0.id == id }).count, 2, "offscreen, a registry handoff cannot authorize a clear")
         state.noteBotChatSessionForTesting("shared", profile: "atlas")
+        state.activeSessionId = "shared"
+        state.messages = rows
         let late: [SavedBotChatCopy] = await withCheckedContinuation { continuation in
             store.readBotChatCopies(dashboardID: dashboard) { copies in continuation.resume(returning: copies) }
             // Finish disk work but hold delivery on this same main actor until

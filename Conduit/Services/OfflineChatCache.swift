@@ -684,7 +684,12 @@ final class OfflineChatCacheStore {
             // made while the file was read.
             DispatchQueue.main.async { [self] in
                 let answer: @MainActor () -> Void = { [self] in
-                    completion(removals == removalsBefore && revision == rowRevision ? transcript : nil)
+                    guard removals == removalsBefore else { return completion(nil) }
+                    if revision != rowRevision {
+                        readTranscript(sessionID, dashboardID: dashboardID, profile: profile, completion: completion)
+                    } else {
+                        completion(transcript)
+                    }
                 }
                 #if DEBUG
                 if readAnswersHeldForTesting != nil {

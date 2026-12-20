@@ -2647,13 +2647,74 @@ final class AppState: ObservableObject {
     /// The persona and memory for the next GPT-Live call, read when it
     /// starts and dropped when it closes.
     var gptLivePersonality: String?
-    var gptLiveMemoryContext: GeminiLiveMemoryContext?
+    private var gptLiveMemoryRevision = UUID()
+    var gptLiveMemoryContext: GeminiLiveMemoryContext? {
+        didSet { gptLiveMemoryRevision = UUID() }
+    }
+
+    var currentGPTLiveBriefing: (text: String, revision: UUID) {
+        (gptLiveBriefing(), gptLiveMemoryRevision)
+    }
     fileprivate var gptLiveMemorySetup = UUID()
     private var gptLiveAutomaticMemoryBinding: GPTLiveAutomaticMemoryBinding?
+    private(set) var gptLiveMemoryRefresh: Task<Void, Never>?
+
+    var gptLiveMayRecall: Bool { gptLiveAutomaticMemoryBinding?.mayRecall(self) == true }
+
+    /// Starting with memory off intentionally skips the private context GET.
+    /// On opt-in, discover recall on the call's actual speaker and bridge,
+    /// never a later call's. Do not inject startup text into an ongoing call.
+    func refreshGPTLiveMemoryAfterToggle(enabled: Bool) {
+        gptLiveMemoryRefresh?.cancel()
+        gptLiveMemoryRefresh = nil
+        gptLiveAutomaticMemoryBinding = nil
+        gptLiveMemoryContext = nil
+        guard enabled, !gptLiveController.isEnding, LiveVoiceProviderConsent.missing(.gptLive) == nil,
+              let binding = GPTLiveAutomaticMemoryBinding(self) else { return }
+        gptLiveMemoryRefresh = Task { @MainActor [weak self] in
+            guard !Task.isCancelled, let context = await binding.client.memoryContext(),
+                  !Task.isCancelled, let self, binding.matchesCall(self), context.canRecall,
+                  self.gptLiveController.isActive, !self.gptLiveController.isEnding,
+                  self.callVoicePreferences.gptLiveMemory == true,
+                  LiveVoiceProviderConsent.missing(.gptLive) == nil else { return }
+            self.gptLiveMemoryContext = GeminiLiveMemoryContext(
+                text: "", canRecall: true, automaticRecallTimeoutMilliseconds: context.automaticRecallTimeoutMilliseconds
+            )
+            self.gptLiveAutomaticMemoryBinding = binding
+        }
+    }
+
+    var gptLiveMemoryLookup: GPTLiveConversationController.AutomaticMemoryLookup {
+        { [weak self] query, maxUTF8Bytes, turn, maySend in
+            // The gate's refusal is a cancellation, not an empty answer, so
+            // the recall's outcome tells them apart (issue 3938).
+            guard let state = self, let binding = state.gptLiveAutomaticMemoryBinding,
+                  let bridge = binding.recallBridge(state) else { throw CancellationError() }
+            let allowed: GPTLiveMemoryCoordinator.Permission = { [weak self, weak bridge] in
+                guard let self, let bridge else { return false }
+                return maySend() && self.gptLiveAutomaticMemoryBinding === binding
+                    && binding.recallBridge(self) === bridge
+            }
+            let client = GeminiLiveTokenClient(profile: { binding.speakerProfile }) { path, method, body, timeout in
+                try await bridge.requestJSON(path: path, method: method, body: body,
+                                             timeoutMilliseconds: timeout, readsOnly: true,
+                                             retriesDroppedRead: false) {
+                    guard allowed() else { throw CancellationError() }
+                }
+            }
+            let text = try await client.recallMemory(
+                query: query, maxUTF8Bytes: maxUTF8Bytes,
+                turn: turn, providerTimeoutMilliseconds: state.gptLiveAutomaticMemoryTimeoutMilliseconds)
+            guard allowed() else { throw CancellationError() }
+            return text
+        }
+    }
 
     /// Retire pending host reads as well as future automatic lookups. A
     /// dashboard may stay connected after the voice call has ended.
     func invalidateGPTLiveMemorySetup() {
+        gptLiveMemoryRefresh?.cancel()
+        gptLiveMemoryRefresh = nil
         gptLiveMemorySetup = UUID()
         gptLiveAutomaticMemoryBinding = nil
     }
@@ -2664,9 +2725,12 @@ final class AppState: ObservableObject {
     func applyGPTLiveHostContext(memory: GeminiLiveMemoryContext?, personality: String?,
                                  binding: GPTLiveAutomaticMemoryBinding) -> Bool {
         guard binding.matchesCall(self) else { return false }
-        gptLiveMemoryContext = callVoicePreferences.gptLiveMemory == true ? memory : nil
+        // A toggle while availability was loading owns the newer read.
+        if gptLiveMemoryRefresh == nil {
+            gptLiveMemoryContext = callVoicePreferences.gptLiveMemory == true ? memory : nil
+            gptLiveAutomaticMemoryBinding = gptLiveMemoryContext?.canRecall == true ? binding : nil
+        }
         gptLivePersonality = callVoicePreferences.gptLivePersonality == true ? personality : nil
-        gptLiveAutomaticMemoryBinding = gptLiveMemoryContext?.canRecall == true ? binding : nil
         return true
     }
     /// Whether the next GPT-Live call does its own web lookups ("Look up:")
@@ -2710,7 +2774,9 @@ final class AppState: ObservableObject {
                     client: client,
                     history: history ?? seed?.gptLiveHistory ?? [],
                     voice: self?.gptLiveCallVoice,
-                    briefing: self?.gptLiveBriefing() ?? GPTLiveConversationController.briefing(),
+                    currentBriefing: { [weak self] in
+                        self?.currentGPTLiveBriefing ?? (GPTLiveConversationController.briefing(), UUID())
+                    },
                     // A call Hermes made opens with its brief instead (#449),
                     // spoken first rather than waiting for the user (#544).
                     // A reconnect's session opens with the rejoin note alone.
@@ -2777,33 +2843,8 @@ final class AppState: ObservableObject {
             speakLine: { await CallLineSpeaker.shared.say($0) },
             supervisor: self.voiceBackgroundJobSupervisor,
             webSearch: hostContext,
-            memoryLookup: { [weak self] query, maxUTF8Bytes, turn, maySend in
-                // The gate's refusal is a cancellation, not an empty answer, so
-                // the recall's outcome tells them apart (issue 3938).
-                guard let state = self, let binding = state.gptLiveAutomaticMemoryBinding,
-                      let bridge = binding.recallBridge(state) else { throw CancellationError() }
-                let allowed: GPTLiveMemoryCoordinator.Permission = { [weak self, weak bridge] in
-                    guard let self, let bridge else { return false }
-                    return maySend() && self.gptLiveAutomaticMemoryBinding === binding
-                        && binding.recallBridge(self) === bridge
-                }
-                let client = GeminiLiveTokenClient(profile: { binding.speakerProfile }) { path, method, body, timeout in
-                    try await bridge.requestJSON(path: path, method: method, body: body,
-                                                 timeoutMilliseconds: timeout, readsOnly: true,
-                                                 retriesDroppedRead: false) {
-                        guard allowed() else { throw CancellationError() }
-                    }
-                }
-                let text = try await client.recallMemory(
-                    query: query, maxUTF8Bytes: maxUTF8Bytes,
-                    turn: turn, providerTimeoutMilliseconds: state.gptLiveAutomaticMemoryTimeoutMilliseconds)
-                guard allowed() else { throw CancellationError() }
-                return text
-            },
-            memoryAllowed: { [weak self] in
-                guard let self, let binding = self.gptLiveAutomaticMemoryBinding else { return false }
-                return binding.mayRecall(self)
-            },
+            memoryLookup: gptLiveMemoryLookup,
+            memoryAllowed: { [weak self] in self?.gptLiveMayRecall == true },
             memoryLookupTimeoutSeconds: { [weak self] in
                 self?.gptLiveAutomaticMemoryLookupTimeoutSeconds ?? GPTLiveMemoryCoordinator.defaultTimeoutSeconds
             },
