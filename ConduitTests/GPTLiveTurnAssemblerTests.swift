@@ -2,6 +2,19 @@ import XCTest
 @testable import Conduit
 
 final class GPTLiveTurnAssemblerTests: XCTestCase {
+    func testSpentTailEndsBeforeImmediateFollowUpAndReplayCannotCloseTheNewQuestion() {
+        var turns = GPTLiveProtocol.TurnAssembler(keepsUserTurnAcrossAssistantSpeech: true)
+        let first = GPTLiveProtocol.ServerEvent.delegation(id: "one", text: "")
+        _ = turns.receive(.inputTranscript("Compare them"), now: 1)
+        _ = turns.receive(first, now: 2)
+        _ = turns.receive(.inputTranscript(" please"), now: 2.1)
+        XCTAssertEqual(turns.receive(.outputTranscript("Sure"), now: 2.3), [
+            .turnDone(role: "user", transcript: " please"), .outputTranscript("Sure")])
+        _ = turns.receive(.inputTranscript("Now the route"), now: 2.5)
+        XCTAssertEqual(turns.receive(first, now: 2.6), [])
+        XCTAssertEqual(turns.flushUserTurn(), .turnDone(role: "user", transcript: "Now the route"))
+    }
+
     func testPhoneKeepsTheWholeQuestionAcrossAssistantSpeech() {
         var turns = GPTLiveProtocol.TurnAssembler(keepsUserTurnAcrossAssistantSpeech: true)
         XCTAssertEqual(turns.receive(.inputTranscript("Am I aller")), [.inputTranscript("Am I aller")])

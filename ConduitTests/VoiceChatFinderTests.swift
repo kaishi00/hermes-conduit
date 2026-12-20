@@ -217,6 +217,33 @@ extension VoiceConversationControllerTests {
         XCTAssertFalse(GPTLiveConversationController.briefing(onWatch: true).contains("Open chat"))
     }
 
+    func testGPTLiveControllerUsesSuccessfulSearchOnceWithoutNewSpeech() async {
+        let (supervisor, log) = makeChatFinder(["GPU": [Self.chat("s-gpu", "GPU setup")]])
+        let session = FakeGPTLiveSessionControl()
+        let client = FakeGPTLiveClient()
+        let controller = GPTLiveConversationController(
+            makeSession: { _ in session }, availability: { try await client.availability() },
+            briefing: { "[rules]" }, supervisor: supervisor, requestPermission: { true },
+            endConversationPhrases: { [] }, headsetMute: HeadsetMicrophoneMute(system: FakeSystemInputMute())
+        )
+        await controller.start()
+        defer { controller.stop() }
+        session.becomeReady()
+        for verb in ["Open", "Read"] {
+            session.onEvent?(.turnDone(role: "user", transcript: "\(verb) the GPU chat"))
+            session.onEvent?(.delegation(id: "search-\(verb)", text: "Find chat: GPU"))
+            for _ in 0..<50 { await Task.yield() }
+            session.onEvent?(.delegation(id: "invalid-\(verb)", text: "\(verb) chat: 2"))
+            session.onEvent?(.delegation(id: "search-\(verb)", text: "\(verb) chat: 1"))
+            session.onEvent?(.delegation(id: "first-\(verb)", text: "\(verb) chat: 1"))
+            session.onEvent?(.delegation(id: "again-\(verb)", text: "\(verb) chat: 1"))
+            for _ in 0..<50 { await Task.yield() }
+        }
+        XCTAssertEqual(log.queries, ["GPU", "GPU"])
+        XCTAssertEqual(log.opened, ["s-gpu"])
+        XCTAssertEqual(log.read, ["s-gpu"])
+    }
+
     func testGPTLiveChatMarkers() {
         XCTAssertEqual(GPTLiveDelegationBridge.findChatMarker(in: "Find chat: GPU setup"), "GPU setup")
         XCTAssertEqual(GPTLiveDelegationBridge.findChatMarker(in: " find the chat:GPU"), "GPU")

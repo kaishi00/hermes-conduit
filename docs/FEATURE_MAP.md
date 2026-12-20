@@ -525,10 +525,10 @@ kept as a call's (see Bot workstreams) · `docs/VOICE_BACKGROUND_JOBS.md`
 | Classic | Hermes summarizes it in the call's own session; failures and questions are short spoken notices |
 | Gemini | on the job's own tool call once the model is quiet; sent again as text after 6 s of silence |
 | Grok | a text turn, sent only while quiet; sent once more if the model says nothing for 6 s |
-| GPT-Live | on the delegation, after the user has finished talking; sent once more if the model says nothing for 6 s |
+| GPT-Live | after the user finishes; one quiet reminder after 6 s without matching speech, including unrelated output |
 | Local Live agent | an update, as in Grok, checked the same way |
 | Local Live, Hermes turns | dropped: Hermes' reply is already the call's turn |
-| Watch | the relay's job news, at the next quiet moment; sent once more if the model says nothing for 6 s |
+| Watch | relay job news at the next quiet moment; one reminder after silence or, for GPT-Live, unmatched output. Dropped audio is not a playback receipt. |
 
 **Desktop app:** has it: retain unspoken GPT-Live results (desktop#2232); background jobs from live calls, told at the next quiet moment and kept in the bot's Work panel (`desktop/src/renderer/src/state/voiceJobs.ts`, desktop#52, desktop#54); a request whose turn failed is told with Hermes' reason (`turnPrompt` in `desktop/src/renderer/src/state/gptLive.ts`, desktop#1647), and a Classic call shows a side chat's failed turn on the call (`lastFailure` in `desktop/src/renderer/src/components/VoiceCall.tsx`, desktop#1655).
 

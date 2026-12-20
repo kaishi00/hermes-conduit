@@ -3148,6 +3148,33 @@ extension VoiceConversationControllerTests {
         XCTAssertNotNil(supervisor.takePendingNotice())
     }
 
+    func testMutedLongAnswerKeepsItsTurnUntilTheFinalEvenAfterGraceExpires() async {
+        var current = Date(timeIntervalSince1970: 1_000)
+        let (controller, session, supervisor, _) = makeGPTController(clock: { current })
+        await controller.start()
+        defer { controller.stop() }
+        session.becomeReady()
+        session.onEvent?(.turnDone(role: "user", transcript: "Check the server."))
+        session.onEvent?(.delegation(id: "del_1", text: ""))
+        await settle(40)
+        current += 3
+        supervisor.observe(.messageComplete(sessionId: "rt-1", messageId: nil, content: "All green.", reasoning: nil))
+        controller.deliverPendingJobUpdates()
+        controller.flushPendingContextIfIdle()
+        session.onEvent?(.outputTranscript("The server"))
+        controller.setSpeakerMuted(true)
+        controller.setSpeakerMuted(false)
+        current += GPTLiveConversationController.outcomeSpeechGrace
+        controller.confirmResultsSaidForTesting()
+        controller.flushPendingContextIfIdle()
+        XCTAssertFalse(controller.isConversationIdle)
+        XCTAssertEqual(session.speakable.count, 1)
+        session.onEvent?(.turnDone(role: "assistant", transcript: "The server is all green."))
+        current += 3
+        controller.flushPendingContextIfIdle()
+        XCTAssertEqual(session.speakable.count, 2, "Only after the interrupted output actually ended")
+    }
+
     func testGPTLiveJobResultTheModelSaysIsToldWithoutAResend() async {
         var current = Date(timeIntervalSince1970: 1_000)
         let (controller, session, supervisor, _) = makeGPTController(clock: { current })

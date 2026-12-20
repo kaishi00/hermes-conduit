@@ -20,9 +20,57 @@ import Foundation
 struct LiveDelegationAdmission {
     private var seen: Set<String> = []
     private var open = false
+    static let tailWindow: TimeInterval = 2
     private var tailUntil: TimeInterval?
+    private var gaTail = false
     private(set) var generation = 0
     private var spent: Int?
+    private(set) var speechAt: TimeInterval?
+    private var early: (id: String, expected: String?, until: TimeInterval)?
+    private var chat: (count: Int, until: TimeInterval)?
+
+    mutating func speechStarted(at time: TimeInterval) {
+        early = nil
+        chat = nil
+        speechAt = time
+    }
+
+    /// A clock alone cannot tie a textless call to a future speaker. Require
+    /// an already-started input turn, or an exact echo of the next final.
+    /// Retry as plain user words, never replay a model's command/permission.
+    mutating func waitForWords(id: String, text: String, at time: TimeInterval) -> Bool {
+        guard !open, early.map({ $0.until < time }) ?? true, !text.contains(":") else { return false }
+        let echo = Self.echo(text)
+        let started = speechAt.map { (0...5).contains(time - $0) } == true
+        guard started || !echo.isEmpty else { return false }
+        early = (id, echo.isEmpty ? nil : echo, time + 5)
+        return true
+    }
+
+    private static func echo(_ text: String) -> String {
+        text.lowercased().split(whereSeparator: \.isWhitespace).joined(separator: " ")
+            .trimmingCharacters(in: CharacterSet(charactersIn: ".!?"))
+    }
+
+    mutating func retryID(for words: String, at time: TimeInterval) -> String? {
+        defer { early = nil; speechAt = nil }
+        guard let early, time <= early.until, generation != spent, !Self.echo(words).isEmpty,
+              early.expected == nil || early.expected == Self.echo(words) else { return nil }
+        return early.id
+    }
+
+    mutating func foundChats(_ count: Int, for turn: Int, at time: TimeInterval) {
+        guard generation == turn, spent == turn, speechAt == nil, count > 0 else { return }
+        chat = (count, time + 30)
+    }
+
+    mutating func takeChat(_ text: String, at time: TimeInterval) -> Bool {
+        guard let chat, time <= chat.until,
+              let raw = VoiceChatToolText.readChatMarker(in: text) ?? VoiceChatToolText.openChatMarker(in: text),
+              let number = Int(raw), number > 0, number <= chat.count else { return false }
+        self.chat = nil
+        return true
+    }
 
     mutating func receive(_ id: String) -> Bool { seen.insert(id).inserted }
 
@@ -30,15 +78,25 @@ struct LiveDelegationAdmission {
     mutating func input(at time: TimeInterval) -> Bool {
         if !open {
             open = true
-            if tailUntil.map({ time <= $0 }) != true { generation += 1 }
+            gaTail = tailUntil.map { time <= $0 } == true
+            if !gaTail {
+                generation += 1
+                chat = nil
+            }
             tailUntil = nil
         }
         return generation == spent
     }
 
     mutating func finish() { open = false }
-    mutating func modelSpoke() { tailUntil = nil }
+    mutating func modelSpoke() {
+        if gaTail { open = false }
+        tailUntil = nil
+    }
     mutating func reconnect() {
+        early = nil
+        speechAt = nil
+        chat = nil
         open = false
         tailUntil = nil
     }
@@ -47,8 +105,11 @@ struct LiveDelegationAdmission {
     /// provider request before speech (#4096).
     mutating func take(at time: TimeInterval, ga: Bool, opening: Bool = false) -> Bool {
         guard generation != spent, generation > 0 || opening else { return false }
+        early = nil
+        speechAt = nil
+        chat = nil
         spent = generation
-        if ga { tailUntil = time + 2 }
+        if ga { tailUntil = time + Self.tailWindow }
         return true
     }
 }
@@ -72,7 +133,7 @@ enum WatchBridgeDelegation {
         }
         let pattern = addition
             ? #"^(?:also (?:ask|include|check|add|tell|find)|add (?:this|that|to)|include) .+"#
-            : #"^(?:(?:cancel|stop|pause|hold) (?:that|it|the job|that job)|(?:wait )?never mind|(?:annule|arrête|suspends) (?:ça|la tâche|cette tâche)|(?:(?:no wait|wait|actually) )?(?:make it|change (?:it|that) to|use .+ instead)\b.*)$"#
+            : #"^(?:(?:(?:no wait|wait|actually) )?(?:(?:cancel|stop|pause|hold) (?:that|it|the job|that job)(?: for a minute)?|never mind)(?: please)?|(?:annule|arrête|suspends) (?:ça|la tâche|cette tâche)|(?:(?:no wait|wait|actually) )?(?:make it|change (?:it|that) to|use .+ instead)\b.*)$"#
         return words.range(of: pattern, options: .regularExpression) != nil
     }
     static let changeNotSent = "No change sent. Ask which job the user wants to change."

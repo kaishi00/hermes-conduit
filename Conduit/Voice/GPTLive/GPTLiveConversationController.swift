@@ -1678,6 +1678,10 @@ final class GPTLiveConversationController: ObservableObject {
 
     private func handle(_ event: GPTLiveProtocol.ServerEvent) {
         switch event {
+        case .speechStarted:
+            interruptedAnswer = true
+            lastUserSpeechAt = now()
+            admission.speechStarted(at: now().timeIntervalSinceReferenceDate)
         case .inputTranscript(let text):
             backgroundInactivityWatchdog.recordActivity()
             captureCardSpeechTarget()
@@ -1795,6 +1799,10 @@ final class GPTLiveConversationController: ObservableObject {
                     }
                     return userFinished(finished)
                 } ?? false
+                if let id = admission.retryID(for: finished ?? "", at: now().timeIntervalSinceReferenceDate),
+                   !handledLocally, deferred.isEmpty, !bridge.hasDraft, endRequestedAt == nil {
+                    takeDelegation(id: id, text: "")
+                }
                 let query = recallText ?? ""
                 updateAutomaticMemory(handledLocally || staysLocal(query) ? "" : query,
                                       utteranceID: utteranceID)
@@ -1906,11 +1914,18 @@ final class GPTLiveConversationController: ObservableObject {
         // the initial pre-speech request supported by opening calls (#4096).
         let consent = (GPTLiveDelegationBridge.isSendMarker(text) && (!bridge.hasDraft || parts.userWords.isEmpty))
             || (text.isEmpty && bridge.hasDraft && parts.userWords.isEmpty)
-        let opening = admission.generation == 0 && !text.isEmpty && !Self.isConduitMarkerDelegation(text)
+        let opening = admission.generation == 0 && admission.speechAt == nil && !text.isEmpty && !Self.isConduitMarkerDelegation(text)
         let readBack = GPTLiveDelegationBridge.isReadBackMarker(text)
-        if !consent && !readBack {
+        let continuation = parts.userWords.isEmpty && admission.takeChat(text, at: now().timeIntervalSinceReferenceDate)
+        if !consent && !readBack && !continuation {
             guard (opening || !parts.userWords.isEmpty),
                   admission.take(at: now().timeIntervalSinceReferenceDate, ga: session?.dialect == .ga, opening: opening) else {
+                if parts.userWords.isEmpty, !bridge.hasDraft, !Self.isConduitMarkerDelegation(text),
+                   admission.waitForWords(id: id, text: text, at: now().timeIntervalSinceReferenceDate) {
+                    delegationWords[id] = nil
+                    delegationUserEntries[id] = nil
+                    return
+                }
                 trace("Delegation ignored: no fresh input")
                 let note = bridge.hasDraft ? GPTLiveDelegationBridge.waitingForAnswer
                     : "No new user input. Do not repeat a previous request or claim a new send."
@@ -1918,11 +1933,15 @@ final class GPTLiveConversationController: ObservableObject {
                 return
             }
         }
+        let turn = admission.generation
         trace("Delegation accepted for routing")
         let call = session
         Task { [weak self] in
             guard let self, self.session === call, self.isActive else { return }
-            let outgoing = await self.bridge.handleDelegation(id: id, request: parts.request, userWords: parts.userWords)
+            let outgoing = await self.bridge.handleDelegation(id: id, request: parts.request, userWords: parts.userWords) { count in
+                guard self.session === call else { return }
+                self.admission.foundChats(count, for: turn, at: self.now().timeIntervalSinceReferenceDate)
+            }
             // Only into the call that asked: a newer call has its own.
             guard self.session === call else { return }
             // Answered even while paused: the model asked and is
@@ -2535,7 +2554,7 @@ final class GPTLiveConversationController: ObservableObject {
     /// silent, and the user quiet (their turn finished, not just paused).
     var isConversationIdle: Bool {
         // Paused or silenced: an update the user can't hear waits for the audio.
-        guard session?.isReady == true, !audioPaused, !isSpeakerMuted, !modelTurnActive else { return false }
+        guard session?.isReady == true, !audioPaused, !isSpeakerMuted, !modelTurnActive, assistantTurnEntries.isEmpty else { return false }
         let current = now()
         // The greeting goes first (#761).
         if let openingHeldUntil, current < openingHeldUntil { return false }
@@ -2617,9 +2636,10 @@ final class GPTLiveConversationController: ObservableObject {
     }
 
     private func confirmSpokenAnswer(_ words: String) {
-        guard !audioPaused, !isSpeakerMuted, !interruptedAnswer,
-              let index = unconfirmedResults.firstIndex(where: { $0.evidence.matches(words) }) else { return }
-        let id = unconfirmedResults[index].id
+        guard !audioPaused, !isSpeakerMuted, !interruptedAnswer else { return }
+        // Never settle by insertion order when two outstanding jobs could own this speech.
+        let matches = unconfirmedResults.filter { $0.evidence.matches(words) }
+        guard matches.count == 1, let id = matches.first?.id else { return }
         if session?.dialect == .ga {
             // The assembler emits an artificial final immediately *before*
             // the barge-in delta. Let that same event finish dispatching.
@@ -2650,7 +2670,7 @@ final class GPTLiveConversationController: ObservableObject {
               unconfirmedResults[index].reminded == reminder else { return }
         if awaitingSpeech == id {
             awaitingSpeech = nil
-            if assistantTurnEntries.isEmpty || interruptedAnswer { modelTurnActive = false }
+            if assistantTurnEntries.isEmpty { modelTurnActive = false }
         }
         guard !reminder else { return }
         trace("No matching output yet; reminder waiting for quiet")

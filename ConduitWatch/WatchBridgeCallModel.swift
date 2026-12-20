@@ -269,6 +269,7 @@ final class WatchBridgeCallModel: ObservableObject {
     private var newsInterrupted = false
     private var lastModelWordsAt: TimeInterval?
     private var lastNewsPlayback: TimeInterval?
+    private var stallsAtNewsPlayback = 0
     private var lastUserWords: TimeInterval?
     /// How long a job's outcome may go unspoken after it was sent before it
     /// is sent once more (GeminiLiveConversationController.outcomeSpeechGrace).
@@ -940,6 +941,10 @@ final class WatchBridgeCallModel: ObservableObject {
         switch event {
         case .sessionStarted:
             break
+        case .speechStarted:
+            interruptNews()
+            lastUserWords = now
+            admission.speechStarted(at: now)
         case .inputTranscript(let words):
             if !words.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, admission.input(at: now) {
                 openLineDelegated = true
@@ -964,9 +969,10 @@ final class WatchBridgeCallModel: ObservableObject {
             } else if role == "assistant" {
                 if !newsInterrupted, !suppressingTurn, !microphoneStopped {
                     let spoken = text.isEmpty ? assistantLine : text
-                    matchedNews = unsaidNews.first { _, news in
+                    let matches = unsaidNews.filter { _, news in
                         news.sentAt != nil && GPTLiveAnswerEvidence(prompt: news.text).matches(spoken)
-                    }?.key ?? matchedNews
+                    }
+                    if matches.count == 1 { matchedNews = matches.first?.key }
                 }
                 assistantLine = ""
                 lastModelTurnEndedAt = now
@@ -984,6 +990,9 @@ final class WatchBridgeCallModel: ObservableObject {
             if role == "user", openLineDelegated {
                 openLineDelegated = false
                 if !text.isEmpty { handledLines = transcript.count }
+            }
+            if role == "user", let id = admission.retryID(for: text, at: now) {
+                delegated(id: id, itemText: "")
             }
         case .delegation(let id, let text):
             delegated(id: id, itemText: text)
@@ -1044,6 +1053,7 @@ final class WatchBridgeCallModel: ObservableObject {
         guard awaitingFirstAudio else { return }
         awaitingFirstAudio = false
         lastNewsPlayback = audibleAt
+        stallsAtNewsPlayback = audio.playbackStalls
         var fields: [String: Any] = ["screen": "\(scenePhase)", "connection": connection]
         if let speechEnd = speechEndAtTurnStart, audibleAt > speechEnd, audibleAt - speechEnd < 30 {
             let reply = audibleAt - speechEnd
@@ -1085,6 +1095,11 @@ final class WatchBridgeCallModel: ObservableObject {
     static let goodbyeTimeout: TimeInterval = 10
 
     private func playbackDrained() {
+        // WatchAudio also calls onDrained after dropping stalled buffers.
+        if audio.playbackStalls != stallsAtNewsPlayback {
+            interruptNews()
+            lastNewsPlayback = nil
+        }
         lastPlaybackEndedAt = now
         guard isActive, phase == .speaking, !modelSpeaking else { return }
         phase = .listening
@@ -1270,7 +1285,9 @@ final class WatchBridgeCallModel: ObservableObject {
         // Once a goodbye is heard the call is closing: no new work starts,
         // as on the phone.
         guard endRequestedAt == nil, goodbyeHeardAt == nil else { return }
-        guard admission.take(at: now, ga: started?.gptLiveDialect == .ga) else {
+        let continuation = VoiceChatToolText.readChatMarker(in: itemText) != nil && admission.takeChat(itemText, at: now)
+        guard continuation || admission.take(at: now, ga: started?.gptLiveDialect == .ga) else {
+            if admission.waitForWords(id: id, text: itemText, at: now) { return }
             note("bridgeNoFreshInput", [:])
             return
         }
@@ -1285,7 +1302,7 @@ final class WatchBridgeCallModel: ObservableObject {
         openLineDelegated = !open.isEmpty
         delegationUserLines[id] = userLinesDropped + lines.filter { $0.role == .user }.count
         let userWords = lines.filter { $0.role == .user && !$0.handled }.map(\.text).joined(separator: " ")
-        guard !userWords.isEmpty else { return }
+        guard continuation || !userWords.isEmpty else { return }
         let grounded = WatchBridgeDelegation.groundedItem(itemText, userWords: userWords)
         let request = WatchBridgeDelegation.request(itemText: grounded, lines: lines)
         let ownWords = WatchBridgeDelegation.requestWords(itemText: grounded, userWords: userWords)
@@ -1631,12 +1648,17 @@ final class WatchBridgeCallModel: ObservableObject {
         }
         let id = callID
         let sentAt = now
+        let turn = admission.generation
+        let source = connection
         Task { [weak self] in
             let outcome = await relay.run(name: name, query: query)
             guard let self, self.callID == id, self.isActive else { return }
             let text: String
             switch outcome {
             case .answered(let body):
+                if name == WatchToolAnswer.findChat, self.connection == source, body["ok"] as? Bool == true {
+                    self.admission.foundChats(WatchToolAnswer.chatMatches(body).count, for: turn, at: self.now)
+                }
                 text = WatchToolAnswer.delegatedChatReply(name: name, body: body)
             case .timedOut:
                 text = failed("that took too long.")
@@ -1748,7 +1770,7 @@ final class WatchBridgeCallModel: ObservableObject {
     private func checkNewsSpoken() {
         guard live, endRequestedAt == nil, !unsaidNews.isEmpty, !modelSpeaking, !audio.isPlaying else { return }
         if let jobID = matchedNews, let news = unsaidNews[jobID], let sent = news.sentAt,
-           let playback = lastNewsPlayback, playback >= sent {
+           let playback = lastNewsPlayback, playback >= sent, audio.playbackStalls == stallsAtNewsPlayback {
             matchedNews = nil
             note("bridgeResultMatchedAfterPlayback", [:])
             saidNews[jobID] = news.text

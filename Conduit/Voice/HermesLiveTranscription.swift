@@ -39,6 +39,7 @@ final class HermesLiveTranscription: VoiceLiveTranscription {
     private var waiter: CheckedContinuation<String?, Never>?
     private var sawPartial = false
     private var ended = false
+    private var sendingEnd = false
     // A final received while the microphone is still open isn't a whole command.
     private(set) var finalAfterEnd = false
 
@@ -79,7 +80,7 @@ final class HermesLiveTranscription: VoiceLiveTranscription {
         // One caller per session; a second waits for nothing.
         guard !ended else { return nil }
         ended = true
-        enqueue(.string("{\"eos\":true}"))
+        enqueue(.string("{\"eos\":true}"), endOfSpeech: true)
         let timeout = Task { [weak self, finishTimeout] in
             try? await Task.sleep(for: finishTimeout)
             guard !Task.isCancelled else { return }
@@ -100,12 +101,14 @@ final class HermesLiveTranscription: VoiceLiveTranscription {
         resolve(.failed)
     }
 
-    private func enqueue(_ message: URLSessionWebSocketTask.Message) {
+    private func enqueue(_ message: URLSessionWebSocketTask.Message, endOfSpeech: Bool = false) {
         let previous = sendChain
         sendChain = Task { [weak self, socket] in
             await previous?.value
             guard !Task.isCancelled else { return }
             do {
+                // A final that races finish() while earlier audio is still queued is incomplete.
+                if endOfSpeech { self?.sendingEnd = true }
                 try await socket.send(message)
             } catch {
                 self?.resolve(.failed)
@@ -131,7 +134,7 @@ final class HermesLiveTranscription: VoiceLiveTranscription {
                 sawPartial = true
                 onPartial(text)
             case "final":
-                finalAfterEnd = ended
+                finalAfterEnd = sendingEnd
                 resolve(.final(frame["transcript"] as? String ?? ""))
             case "error":
                 resolve(.refused)

@@ -168,7 +168,8 @@ final class GPTLiveDelegationBridge {
     /// Hermes is still doing hands it those (#451).
     /// `answersQuestion` false: work inside a marker ("Call me: check the
     /// server") that never answers the call's question.
-    func handleDelegation(id: String, request: String, userWords: String = "", answersQuestion: Bool = true) async -> [Outgoing] {
+    func handleDelegation(id: String, request: String, userWords: String = "", answersQuestion: Bool = true,
+                          onChatMatches: ((Int) -> Void)? = nil) async -> [Outgoing] {
         // "Approve:", "Deny:" or "Answer: …" (#449 step 4): the user's answer
         // to what a call from Hermes waits on. Never reaches Hermes as work.
         // Only in such a call: anywhere else the words are a request.
@@ -340,6 +341,7 @@ final class GPTLiveDelegationBridge {
             // GPT-Live can leave a delegation's text empty: the user's own words then.
             let outcome = await supervisor.findChats(query: query.isEmpty ? spoken : query, retryingWords: true)
             guard callGeneration == call, !isEnding else { return [] }
+            if case .found(let matches) = outcome { onChatMatches?(matches.count) }
             return [.delegationReply(delegationID: id, text: Self.chatSearchReply(outcome), channel: .commentary)]
         }
         if let reference = Self.openChatMarker(in: markedWords) {
