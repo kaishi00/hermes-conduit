@@ -86,6 +86,9 @@ final class GPTLiveAutomaticMemoryBinding {
 @MainActor
 final class AppState: ObservableObject {
 
+    /// A confirmed End terminal outlives the Code page that asked for it (CodeEndGate).
+    let codeEndGate = CodeEndGate()
+
     // MARK: - Connection
 
     /// The dashboard on screen's live state (`DashboardRuntime`): its

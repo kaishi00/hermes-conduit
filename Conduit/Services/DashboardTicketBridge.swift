@@ -1279,7 +1279,8 @@ final class DashboardTicketBridge: NSObject {
         // A read whose caller paces its own sends (GPT-Live's memory recall)
         // is never asked a second time on its behalf.
         retriesDroppedRead: Bool = true,
-        beforeSend: (@MainActor @Sendable () throws -> Void)? = nil
+        beforeSend: (@MainActor @Sendable () throws -> Void)? = nil,
+        acceptAfterSwitch: Bool = false
     ) async throws -> [String: Any] {
         try await DashboardTicketBridgeError.explainingPluginRefusal(path: path) {
             try await sendJSON(
@@ -1290,7 +1291,8 @@ final class DashboardTicketBridge: NSObject {
                 maxResponseBytes: maxResponseBytes,
                 readsOnly: readsOnly,
                 retriesDroppedRead: retriesDroppedRead,
-                beforeSend: beforeSend
+                beforeSend: beforeSend,
+                acceptAfterSwitch: acceptAfterSwitch
             )
         }
     }
@@ -1317,7 +1319,8 @@ final class DashboardTicketBridge: NSObject {
         maxResponseBytes: Int,
         readsOnly: Bool,
         retriesDroppedRead: Bool = true,
-        beforeSend: (@MainActor @Sendable () throws -> Void)?
+        beforeSend: (@MainActor @Sendable () throws -> Void)?,
+        acceptAfterSwitch: Bool = false
     ) async throws -> [String: Any] {
         let isRead = readsOnly || ["GET", "HEAD"].contains(method.uppercased())
         let once = { (raisesDroppedTransport: Bool) async throws -> [String: Any] in
@@ -1330,7 +1333,8 @@ final class DashboardTicketBridge: NSObject {
                 isRead: isRead,
                 readsOnly: readsOnly,
                 raisesDroppedTransport: raisesDroppedTransport,
-                beforeSend: beforeSend
+                beforeSend: beforeSend,
+                acceptAfterSwitch: acceptAfterSwitch
             )
         }
         guard isRead, retriesDroppedRead else { return try await once(false) }
@@ -1385,7 +1389,8 @@ final class DashboardTicketBridge: NSObject {
         isRead: Bool,
         readsOnly: Bool,
         raisesDroppedTransport: Bool,
-        beforeSend: (@MainActor @Sendable () throws -> Void)?
+        beforeSend: (@MainActor @Sendable () throws -> Void)?,
+        acceptAfterSwitch: Bool = false
     ) async throws -> [String: Any] {
         // Counted when it starts and again when it ends, so a read sent while
         // it was out is never taken for one sent after it (StartupReads).
@@ -1402,7 +1407,8 @@ final class DashboardTicketBridge: NSObject {
                 body: body,
                 timeoutMilliseconds: timeoutMilliseconds,
                 maxResponseBytes: maxResponseBytes,
-                beforeSend: beforeSend
+                beforeSend: beforeSend,
+                acceptAfterSwitch: acceptAfterSwitch
             )
         }
         // Reads go out natively with the page's cookies whenever a store
@@ -1420,7 +1426,8 @@ final class DashboardTicketBridge: NSObject {
                     timeoutMilliseconds: timeoutMilliseconds,
                     maxResponseBytes: maxResponseBytes,
                     beforeSend: beforeSend,
-                    raisesDroppedTransport: raisesDroppedTransport
+                    raisesDroppedTransport: raisesDroppedTransport,
+                    acceptAfterSwitch: acceptAfterSwitch
                 )
             } catch DashboardTicketBridgeError.notReady where webViewCanRun() && !isInvalidated {
                 // No cookie in any store yet: through the page.
@@ -1596,14 +1603,16 @@ final class DashboardTicketBridge: NSObject {
             })
         } catch where isInvalidated && !(error is CancellationError) {
             // A write's failure (or deadline) after a switch: nothing the old
-            // dashboard did reaches the dashboard now showing.
+            // dashboard did reaches the dashboard now showing. A late 404 for
+            // an acceptAfterSwitch caller (End) still says the shell is gone.
+            if acceptAfterSwitch, case DashboardTicketBridgeError.http(404, _) = error { throw error }
             throw DashboardTicketBridgeError.notReady
         }
         // An answer already on its way when the bridge was invalidated (a
         // dashboard switch) is the old dashboard's: its caller would apply
         // it to the dashboard now showing. The request only returns when
         // the dashboard accepted it.
-        guard !isInvalidated else { throw DashboardTicketBridgeError.answeredAfterSwitch }
+        if isInvalidated, !acceptAfterSwitch { throw DashboardTicketBridgeError.answeredAfterSwitch }
         return response
     }
 

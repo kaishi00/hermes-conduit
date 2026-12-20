@@ -83,7 +83,9 @@ extension DashboardTicketBridge {
         timeoutMilliseconds: Int = 12_000,
         maxResponseBytes: Int = DataURLLimits.maxJSONResponseBytes,
         beforeSend: (@MainActor @Sendable () throws -> Void)? = nil,
-        raisesDroppedTransport: Bool = false
+        raisesDroppedTransport: Bool = false,
+        // Lets the caller read an accepted 2xx answer whose body decides ok.
+        acceptAfterSwitch: Bool = false
     ) async throws -> [String: Any] {
         guard !isInvalidated else { throw DashboardTicketBridgeError.notReady }
         guard let url = Self.pageRequestURL(path: path, baseURL: baseURL) else {
@@ -144,11 +146,18 @@ extension DashboardTicketBridge {
         }
         // invalidate() doesn't cancel this request: an answer that lands
         // after a dashboard switch is the old dashboard's, as on the page.
-        guard !isInvalidated else {
-            if let http = result.response as? HTTPURLResponse, (200...299).contains(http.statusCode) {
-                throw DashboardTicketBridgeError.answeredAfterSwitch
+        if isInvalidated {
+            let status = (result.response as? HTTPURLResponse)?.statusCode
+            let accepted = status.map { (200...299).contains($0) } ?? false
+            if accepted, !acceptAfterSwitch { throw DashboardTicketBridgeError.answeredAfterSwitch }
+            if !accepted {
+                if acceptAfterSwitch, status == 404 {
+                    throw DashboardTicketBridgeError.http(
+                        status: 404,
+                        detail: AppLocalization.string("Dashboard request failed (\(String(404))).", table: .connection))
+                }
+                throw DashboardTicketBridgeError.notReady
             }
-            throw DashboardTicketBridgeError.notReady
         }
         let (data, response, oversized) = result
         guard let http = response as? HTTPURLResponse else {
@@ -206,9 +215,16 @@ extension DashboardTicketBridge {
             // the main thread, as the page's answers are (issues 2355,
             // 2357); a switch meanwhile drops it, as above.
             value = await Self.parsedOffMain(data)
-            guard !isInvalidated else {
-                if (200...299).contains(http.statusCode) { throw DashboardTicketBridgeError.answeredAfterSwitch }
-                throw DashboardTicketBridgeError.notReady
+            if isInvalidated {
+                if (200...299).contains(http.statusCode) {
+                    if !acceptAfterSwitch { throw DashboardTicketBridgeError.answeredAfterSwitch }
+                } else if acceptAfterSwitch, http.statusCode == 404 {
+                    throw DashboardTicketBridgeError.http(
+                        status: 404,
+                        detail: AppLocalization.string("Dashboard request failed (\(String(404))).", table: .connection))
+                } else {
+                    throw DashboardTicketBridgeError.notReady
+                }
             }
         } else {
             value = data.isEmpty ? nil : try? JSONSerialization.jsonObject(with: data, options: [.fragmentsAllowed])

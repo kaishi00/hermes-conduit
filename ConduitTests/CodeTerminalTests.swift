@@ -23,7 +23,15 @@ private final class ScratchSocket: CodeSocket {
         if !frames.isEmpty { return frames.removeFirst() }
         return try await withCheckedThrowingContinuation { waiting = $0 }
     }
-    func send(_ text: String) async throws { sent.append(text) }
+    var holdSend = false
+    var sendReply: CheckedContinuation<Void, Error>?
+    func send(_ text: String) async throws {
+        if holdSend {
+            holdSend = false
+            try await withCheckedThrowingContinuation { sendReply = $0 }
+        }
+        sent.append(text)
+    }
     func deliver(_ data: Data) {
         guard let waiting else { frames.append(data); return }
         self.waiting = nil
@@ -55,6 +63,7 @@ private final class ScratchHost: CodeHost {
     var renameReturned = false
     var holdEnd = false
     var endReply: CheckedContinuation<Void, Error>?
+    var endGate: CodeEndGate?
 
     func rename(_ shell: CodeShell, title: String) async throws -> CodeShell {
         if refuse { throw CodeFailure.unavailable }
@@ -201,6 +210,174 @@ final class CodeTerminalTests: XCTestCase {
             scope: CodeResumeScope(dashboard: folder.dashboard, baseURL: folder.baseURL,
                                    profile: folder.profile, account: "two"),
             workspace: folder, shell: row), showing: row.id))
+    }
+
+    @MainActor
+    func testConfirmedEndOutlivesItsPageAndPausesAnotherViewerOfTheShell() async throws {
+        let gate = CodeEndGate()
+        let host = ScratchHost()
+        host.endGate = gate
+        let key = CodeEndGate.key(row, host.workspace)
+        var first: CodeSession? = await attached(host)
+        host.holdEnd = true
+        first!.end(row.id)
+        await settle { host.endReply != nil }
+        XCTAssertTrue(gate.isPending(key))
+        XCTAssertFalse(first!.acceptsInput)
+        // The page that asked for the End goes away while the host still answers.
+        first!.activate(false)
+        first = nil
+        let second = CodeSession(host: host, resuming: row)
+        second.activate(true)
+        await settle { second.phase == .live }
+        XCTAssertFalse(second.acceptsInput, "another viewer pauses input while the shell's End is out")
+        XCTAssertNil(second.actionError)
+        XCTAssertEqual(host.creations, 0)
+        host.endReply?.resume(throwing: CodeFailure.unavailable)
+        await settle { second.actionError == .end }
+        XCTAssertFalse(gate.isPending(key))
+        XCTAssertTrue(second.acceptsInput)
+        XCTAssertEqual(second.selected?.id, row.id)
+        XCTAssertEqual(host.creations, 0)
+        second.activate(false)
+    }
+
+    @MainActor
+    func testEndWithAGateKeepsARefusedTabAndClearsAfterSuccess() async throws {
+        let gate = CodeEndGate()
+        let host = ScratchHost()
+        host.endGate = gate
+        let key = CodeEndGate.key(row, host.workspace)
+        let model = await attached(host)
+        host.holdEnd = true
+        model.end(row.id)
+        await settle { host.endReply != nil }
+        XCTAssertTrue(gate.isPending(key))
+        XCTAssertTrue(model.ending)
+        XCTAssertFalse(model.acceptsInput)
+        host.endReply?.resume(throwing: CodeFailure.unavailable)
+        await settle { model.actionError == .end }
+        XCTAssertFalse(gate.isPending(key))
+        XCTAssertFalse(model.ending)
+        XCTAssertTrue(model.acceptsInput)
+        XCTAssertEqual(model.tabs, [row])
+        XCTAssertEqual(model.selected, row)
+        host.holdEnd = false
+        model.end(row.id)
+        await settle { model.phase == .choosing }
+        XCTAssertFalse(gate.isPending(key))
+        XCTAssertNil(model.selected)
+        model.activate(false)
+    }
+
+    @MainActor
+    func testEndWithAGateRefusedWhileAwayIsShownOnReturn() async throws {
+        let gate = CodeEndGate()
+        let host = ScratchHost()
+        host.endGate = gate
+        let key = CodeEndGate.key(row, host.workspace)
+        let model = await attached(host)
+        host.holdEnd = true
+        model.end(row.id)
+        await settle { host.endReply != nil }
+        model.activate(false)
+        host.endReply?.resume(throwing: CodeFailure.unavailable)
+        await settle { !gate.isPending(key) }
+        XCTAssertNil(model.actionError)
+        model.activate(true)
+        await settle { model.actionError == .end && model.acceptsInput }
+        XCTAssertEqual(model.tabs, [row])
+        XCTAssertEqual(model.selected, row)
+        model.activate(false)
+    }
+
+    @MainActor
+    func testStoredRefusalIsShownWhenReturningToAnExitedShell() async throws {
+        let gate = CodeEndGate()
+        let host = ScratchHost()
+        host.endGate = gate
+        let key = CodeEndGate.key(row, host.workspace)
+        let model = await attached(host)
+        host.sockets.last?.deliver(frame("exit", 2))
+        await settle { model.phase == .ended }
+        model.activate(false)
+        XCTAssertTrue(gate.begin(key))
+        gate.finish(key, refused: true)
+        model.activate(true)
+        await settle { model.actionError == .end }
+        XCTAssertEqual(model.phase, .ended)
+        XCTAssertEqual(model.selected, row)
+        XCTAssertFalse(gate.takeRefusal(key))
+        model.activate(false)
+    }
+
+    @MainActor
+    func testAdoptedEndPauseDropsQueuedInputInSiblingViewer() async throws {
+        let gate = CodeEndGate()
+        let host = ScratchHost()
+        host.endGate = gate
+        let one = await attached(host)
+        let two = await attached(host)
+        let socket = try XCTUnwrap(host.sockets.last)
+        socket.holdSend = true
+        two.input("before")
+        await settle { socket.sendReply != nil }
+        two.input("queued")
+        host.holdEnd = true
+        one.end(row.id)
+        await settle { host.endReply != nil }
+        XCTAssertFalse(two.acceptsInput)
+        socket.sendReply?.resume(returning: ())
+        await settle { socket.sent.count == 1 }
+        XCTAssertEqual(socket.sent.filter { $0.contains("\"type\":\"input\"") }.count, 1)
+        XCTAssertFalse(socket.sent.contains { $0.contains("queued") })
+        host.endReply?.resume()
+        await settle { one.phase == .choosing }
+        one.activate(false)
+        two.activate(false)
+    }
+
+    @MainActor
+    func testStoredRefusalIsShownWhenSwitchingBackToAnExitedTab() async throws {
+        let gate = CodeEndGate()
+        let host = ScratchHost()
+        host.endGate = gate
+        let model = await attached(host)
+        host.sockets.last?.deliver(frame("exit", 2))
+        await settle { model.phase == .ended }
+        let other = CodeShell(id: "t2", root: folder.folder, title: "Other", exited: false)
+        host.rows.append(other)
+        model.showPicker()
+        await settle { model.phase == .choosing }
+        model.choose(other)
+        await settle { model.phase == .live }
+        let key = CodeEndGate.key(row, host.workspace)
+        XCTAssertTrue(gate.begin(key))
+        gate.finish(key, refused: true)
+        model.switchTab(row.id)
+        await settle { model.actionError == .end }
+        XCTAssertEqual(model.phase, .ended)
+        XCTAssertEqual(model.selected, row)
+        XCTAssertFalse(gate.takeRefusal(key))
+        model.activate(false)
+    }
+
+    @MainActor
+    func testGateKeyNamesTheDashboardAndATornDownSessionDropsItsWatcher() async throws {
+        let gate = CodeEndGate()
+        let host = ScratchHost()
+        host.endGate = gate
+        let other = try XCTUnwrap(CodeWorkspace(dashboard: UUID(), baseURL: folder.baseURL,
+                                                profile: folder.profile, folder: folder.folder))
+        let otherProfile = try XCTUnwrap(CodeWorkspace(dashboard: folder.dashboard, baseURL: folder.baseURL,
+                                                       profile: "other", folder: folder.folder))
+        XCTAssertNotEqual(CodeEndGate.key(row, folder), CodeEndGate.key(row, other))
+        XCTAssertNotEqual(CodeEndGate.key(row, folder), CodeEndGate.key(row, otherProfile))
+        var model: CodeSession? = await attached(host)
+        XCTAssertEqual(gate.watcherCount, 1)
+        model?.activate(false)
+        model = nil
+        XCTAssertEqual(gate.watcherCount, 0)
     }
 
     @MainActor

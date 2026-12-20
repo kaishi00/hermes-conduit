@@ -272,7 +272,7 @@ struct CodeTerminalPage: View {
                     .background(Color.black)
                     .clipped()
                 if typing && keyboardShown { navigationKeys }
-                if session.ending {
+                if session.ending || session.endPending {
                     Text(AppLocalization.string("Ending terminal…")).padding(8)
                 } else if session.phase == .ended {
                     Text(AppLocalization.string("Terminal ended")).padding(8)
