@@ -17,7 +17,7 @@ import SwiftUI
 import UIKit
 
 /// Marks a request whose send-time checks passed, for accepted-after-switch handling.
-private final class NativeOAuthSendMark: @unchecked Sendable {
+final class NativeOAuthSendMark: @unchecked Sendable {
     private let lock = NSLock()
     private var value = false
     var sent: Bool {
