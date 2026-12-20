@@ -746,4 +746,34 @@ final class SharedChatSyncTests: XCTestCase {
         XCTAssertNil(records["durable-a"]?.isCleared)
         XCTAssertEqual(records["durable-a"]?.text, "back in chat a")
     }
+
+    func testClearsForTwoChatsUnderOneReusedKeyBothSurviveAndRoundTrip() throws {
+        let dashboard = UUID()
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("draft-sync-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let file = folder.appendingPathComponent("drafts.json")
+        let key = makeKey(dashboard, "chat-1")
+        let store = ComposerDraftStore(capacity: 12, fileURL: file, now: { 100 })
+        store.removeDraft(for: key, chatID: "durable-a")
+        store.removeDraft(for: key, chatID: "durable-b")
+        var records = store.sharedChatDraftRecords(dashboardID: dashboard, profile: "default")
+        XCTAssertEqual(records["durable-a"]?.isCleared, true)
+        XCTAssertEqual(records["durable-b"]?.isCleared, true)
+        store.flush()
+        let restored = ComposerDraftStore(capacity: 12, fileURL: file, now: { 200 })
+        records = restored.sharedChatDraftRecords(dashboardID: dashboard, profile: "default")
+        XCTAssertEqual(records["durable-a"]?.isCleared, true)
+        XCTAssertEqual(records["durable-b"]?.isCleared, true)
+    }
+
+    func testSendClearPredicateMatchesSentOrLoadedWordsOnly() {
+        let loaded = ComposerDraft(text: "hi", attachments: [])
+        let sent = ComposerDraft(text: "hi there", attachments: [])
+        let newerHost = ComposerDraft(text: "newer host words", attachments: [])
+        XCTAssertTrue(ComposerBar.clearsSubmittedDraft(stored: loaded, submitted: sent, baseline: loaded))
+        XCTAssertTrue(ComposerBar.clearsSubmittedDraft(stored: sent, submitted: sent, baseline: loaded))
+        XCTAssertFalse(ComposerBar.clearsSubmittedDraft(stored: newerHost, submitted: sent, baseline: loaded))
+        XCTAssertTrue(ComposerBar.clearsSubmittedDraft(stored: sent, submitted: loaded, baseline: nil))
+    }
 }

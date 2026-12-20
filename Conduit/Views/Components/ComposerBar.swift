@@ -2366,9 +2366,8 @@ struct ComposerBar: View {
             // field loaded and edited, or the words sent): a newer host copy
             // applied here that the field never showed stays.
             let storedNow = draftStore.draft(for: submittedDraftKey)
-            let matchesSent = sameSyncedContent(storedNow, submittedDraftContent)
-            let matchesLoaded = baselineAtCollapse.map { sameSyncedContent(storedNow, $0) } ?? false
-            if !draftStore.hasDraft(for: submittedDraftKey) || matchesSent || matchesLoaded {
+            if !draftStore.hasDraft(for: submittedDraftKey)
+                || ComposerBar.clearsSubmittedDraft(stored: storedNow, submitted: submittedDraftContent, baseline: baselineAtCollapse) {
                 draftStore.removeDraft(for: submittedDraftBucket)
             }
             guard loadedDraftKey == submittedDraftKey else { return }
@@ -3309,8 +3308,25 @@ struct ComposerBar: View {
         showAttachmentMenu = true
     }
 
-    private func sameSyncedContent(_ lhs: ComposerDraft, _ rhs: ComposerDraft) -> Bool {
+    nonisolated private static func syncedContentEqual(_ lhs: ComposerDraft, _ rhs: ComposerDraft) -> Bool {
         lhs.text == rhs.text && SharedChatSync.quoteRecords(from: lhs) == SharedChatSync.quoteRecords(from: rhs)
+    }
+
+    private func sameSyncedContent(_ lhs: ComposerDraft, _ rhs: ComposerDraft) -> Bool {
+        Self.syncedContentEqual(lhs, rhs)
+    }
+
+    /// A send clears the stored draft when the store still holds the words it
+    /// sent or the saved words the field loaded and edited from; a newer host
+    /// copy the field never showed differs from both and stays.
+    nonisolated static func clearsSubmittedDraft(
+        stored: ComposerDraft,
+        submitted: ComposerDraft,
+        baseline: ComposerDraft?
+    ) -> Bool {
+        if syncedContentEqual(stored, submitted) { return true }
+        if let baseline, syncedContentEqual(stored, baseline) { return true }
+        return false
     }
 
     private func saveDraft(for key: ComposerDraftKey) {

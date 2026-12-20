@@ -78,7 +78,13 @@ final class ComposerDraftStore {
     /// When each saved draft's synced content last changed (epoch ms).
     private var updatedAt: [ComposerDraftKey: Double] = [:]
     /// Explicit clears and sends, by key, until the host holds them too.
-    private var tombstones: [ComposerDraftKey: ComposerDraftTombstone] = [:]
+    private struct TombstoneID: Hashable {
+        let key: ComposerDraftKey
+        let chatID: String
+    }
+    /// Clears are keyed by chat as well as slot: a reused runtime key can hold
+    /// one chat's pending clear beside another chat's clear until both upload.
+    private var tombstones: [TombstoneID: ComposerDraftTombstone] = [:]
     /// Called after a local edit or clear changes what is shared with other
     /// devices. Never called while restoring or applying the host's copy.
     var onChange: (@MainActor () -> Void)?
@@ -326,7 +332,7 @@ final class ComposerDraftStore {
         }
         // Clears recorded for this dashboard go too: its chats are gone from
         // here, and a later host with the same ids must not see old clears.
-        for key in tombstones.keys.filter({ $0.dashboard == dashboard }) {
+        for key in tombstones.keys.filter({ $0.key.dashboard == dashboard }) {
             tombstones.removeValue(forKey: key)
             changed = true
         }
@@ -389,20 +395,23 @@ final class ComposerDraftStore {
 
     private func recordTombstone(for key: ComposerDraftKey, chatID: String) {
         guard !key.isNewConversation, !chatID.isEmpty else { return }
-        for (existingKey, existing) in Array(tombstones) where existing.chatID == chatID
+        for (existingID, existing) in Array(tombstones) where existing.chatID == chatID
             && existing.key.dashboard == key.dashboard
-            && AppState.profilesMatch(existing.key.profile, key.profile)
-            && existingKey != key {
-            tombstones.removeValue(forKey: existingKey)
+            && AppState.profilesMatch(existing.key.profile, key.profile) {
+            tombstones.removeValue(forKey: existingID)
         }
-        tombstones[key] = ComposerDraftTombstone(key: key, chatID: chatID, at: now())
+        tombstones[TombstoneID(key: key, chatID: chatID)] = ComposerDraftTombstone(key: key, chatID: chatID, at: now())
         scheduleWrite(soon: true)
+    }
+
+    private func removeTombstone(_ tombstone: ComposerDraftTombstone) {
+        tombstones.removeValue(forKey: TombstoneID(key: tombstone.key, chatID: tombstone.chatID))
     }
 
     private func clearTombstones(for key: ComposerDraftKey) {
         let chatID = sharedChatID(for: key)
         var changed = false
-        for (tombstoneKey, tombstone) in Array(tombstones) {
+        for (tombstoneID, tombstone) in Array(tombstones) {
             // Only the same chat's clear is taken back: a tombstone under a
             // reused runtime key for another chat (its own durable chatID)
             // stays until it reaches the host.
@@ -410,7 +419,7 @@ final class ComposerDraftStore {
                 && tombstone.key.dashboard == key.dashboard
                 && AppState.profilesMatch(tombstone.key.profile, key.profile)
             if sameChat {
-                tombstones.removeValue(forKey: tombstoneKey)
+                tombstones.removeValue(forKey: tombstoneID)
                 changed = true
             }
         }
@@ -436,7 +445,7 @@ final class ComposerDraftStore {
             guard !chatID.isEmpty else { continue }
             let stamp = updatedAt[key] ?? 0
             guard let record = SharedChatSync.draftRecord(from: draft, updatedAt: stamp) else { continue }
-            if let tombstone = tombstones[key], tombstone.at > stamp { continue }
+            if tombstones.values.contains(where: { $0.key == key && $0.chatID == chatID && $0.at > stamp }) { continue }
             if let existing = records[chatID], existing.updatedAt > record.updatedAt { continue }
             records[chatID] = record
         }
@@ -507,7 +516,7 @@ final class ComposerDraftStore {
                     }
                 }
                 if !matchingTombstones.isEmpty {
-                    for tombstone in matchingTombstones { tombstones.removeValue(forKey: tombstone.key) }
+                    for tombstone in matchingTombstones { removeTombstone(tombstone) }
                     scheduleWrite(soon: true)
                 }
                 continue
@@ -542,7 +551,7 @@ final class ComposerDraftStore {
             guard capacity > 0 else {
                 discardDraft(for: existingKey)
                 if !matchingTombstones.isEmpty {
-                    for tombstone in matchingTombstones { tombstones.removeValue(forKey: tombstone.key) }
+                    for tombstone in matchingTombstones { removeTombstone(tombstone) }
                     scheduleWrite(soon: true)
                 }
                 continue
@@ -555,7 +564,7 @@ final class ComposerDraftStore {
             if let owner, !owner.isEmpty { owners[existingKey] = owner }
             updatedAt[existingKey] = remote.updatedAt
             if !matchingTombstones.isEmpty {
-                for tombstone in matchingTombstones { tombstones.removeValue(forKey: tombstone.key) }
+                for tombstone in matchingTombstones { removeTombstone(tombstone) }
                 scheduleWrite(soon: true)
             } else if oldStamp != remote.updatedAt {
                 scheduleWrite(soon: true)
@@ -596,11 +605,11 @@ final class ComposerDraftStore {
     ) {
         guard let dashboardID else { return }
         var changed = false
-        for (key, tombstone) in Array(tombstones) {
+        for (id, tombstone) in Array(tombstones) {
             guard isSharedChatKey(tombstone.key, dashboardID: dashboardID, profile: profile),
                   let host = hostRecords[tombstone.chatID],
                   host.isCleared, host.updatedAt >= tombstone.at else { continue }
-            tombstones.removeValue(forKey: key)
+            tombstones.removeValue(forKey: id)
             changed = true
         }
         if changed { scheduleWrite(soon: true) }
@@ -692,7 +701,7 @@ final class ComposerDraftStore {
             order.append(chat.key)
         }
         for tombstone in file.tombstones ?? [] {
-            tombstones[tombstone.key] = tombstone
+            tombstones[TombstoneID(key: tombstone.key, chatID: tombstone.chatID)] = tombstone
         }
         roomTexts = file.roomTexts.filter { !$0.value.isEmpty }
         roomFiles = file.roomFiles
