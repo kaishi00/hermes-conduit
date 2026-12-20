@@ -1114,6 +1114,28 @@ final class AppStateScreenQuestionTests: XCTestCase {
         XCTAssertEqual(state.newChatModelDraft, replacement)
     }
 
+    func testVoiceTurnWithoutASessionDoesNotUseTheEmptyComposersModel() async throws {
+        var sentTo: [String] = []
+        var operations = ChatResumeLifecycleOperations(sendPrompt: { _, sessionID, _ in
+            sentTo.append(sessionID)
+            return .accepted
+        })
+        operations.createSession = { _, _ in ("spoken-runtime", "spoken-stored", "default") }
+        let harness = makeHarness(lifecycleOperations: operations)
+        installComposerClient(in: harness)
+        let state = harness.appState
+        state.isConnected = true
+        XCTAssertTrue(state.stageNewChatModel("typed-only", provider: "a"))
+        let draft = try XCTUnwrap(state.newChatModelDraft)
+        let sent = await state.submitComposer(text: "Spoken question", voiceTurn: true)
+        XCTAssertTrue(sent)
+        XCTAssertEqual(sentTo, ["spoken-runtime"])
+        XCTAssertEqual(state.activeSessionId, "spoken-runtime")
+        XCTAssertEqual(state.shownChat.newChatOpenedDurableSessionID, "spoken-stored")
+        state.activeSessionId = nil
+        XCTAssertEqual(state.newChatModelDraft, draft)
+    }
+
     func testFreshClassicVoiceOwnsItsSessionButNotTheEmptyComposersModel() async throws {
         var attempts = 0
         var operations = ChatResumeLifecycleOperations(sendPrompt: { _, _, _ in .accepted })

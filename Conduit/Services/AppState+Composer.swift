@@ -562,7 +562,9 @@ extension AppState {
         // goes into it rather than nowhere.
         if composerSubmissionStartsChat(text: text, attachments: attachments, context: submissionContext) {
             guard let started = await checkingBeforeSend(submissionContext, startsChat: true, {
-                await startChatForComposerSubmission()
+                // Classic also enters here without a session. Its spoken
+                // turn isn't a submission of the empty editor's draft.
+                await startChatForComposerSubmission(useComposerModel: !voiceTurn)
             }) else { return false }
             submissionContext = started
         }
@@ -608,7 +610,7 @@ extension AppState {
     /// Starts the chat a message sent from the empty canvas goes into, and
     /// the submission context for it. Nil, with the reason shown, when no
     /// chat could start: the composer then keeps the message.
-    private func startChatForComposerSubmission() async -> ComposerSubmissionContext? {
+    private func startChatForComposerSubmission(useComposerModel: Bool) async -> ComposerSubmissionContext? {
         guard canStartNewChatNow, !isStartingNewChat else {
             // Said only when the connection is what's missing, over any
             // older message: this one is why the message didn't go. A
@@ -624,7 +626,7 @@ extension AppState {
         // created meanwhile (a voice action, a screen question, a Hermes
         // call) gets nothing, and the composer keeps the words: the shared
         // newChatOpenedSessionID would name that other creation's chat.
-        guard let created = await createNewSessionMarkingStart(useComposerModel: true),
+        guard let created = await createNewSessionMarkingStart(useComposerModel: useComposerModel),
               shownChat.newChatOpenedSessionID == created, activeSessionId == created else { return nil }
         return composerSubmissionContext()
     }
