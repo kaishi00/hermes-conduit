@@ -398,15 +398,29 @@ final class ConnectionFailureTests: XCTestCase {
         // Even a 401 at the ticket stage: the password was already accepted,
         // so credentials guidance would be wrong. 429 stays distinct too —
         // the ticket endpoint is not the rate-limited login endpoint.
-        for status in [401, 429, 500, 502] {
-            let presentation = ConnectionFailurePresentation.presenting(
-                ConnectionFailureClassifier.classify(
-                    AuthClientError.ticketFailed(status: status, detail: "HTTP \(status)")
-                )
-            )
+        let statuses: [Int?] = [nil, 200, 401, 403, 429, 499, 600]
+        for status in statuses {
+            let failure = ConnectionFailureClassifier.classify(AuthClientError.ticketFailed(status: status, detail: "HTTP 503"))
+            XCTAssertEqual(failure, .sessionTicketFailure)
+            XCTAssertFalse(AppState.failureOpensAnotherCombinedDashboard(failure))
+            let presentation = ConnectionFailurePresentation.presenting(failure)
             XCTAssertEqual(presentation.title, "Could not start the session")
             XCTAssertNotEqual(presentation.helpDestination, .credentials)
             XCTAssertFalse(presentation.message.lowercased().contains("username or password"))
+        }
+    }
+
+    @MainActor
+    func testTicketServerErrorsKeepOfflineChatAndAllowCombinedFailover() {
+        for status in [500, 502, 503, 599] {
+            let failure = ConnectionFailureClassifier.classify(AuthClientError.ticketFailed(status: status, detail: ""))
+            XCTAssertEqual(failure, .dashboardUnavailable)
+            XCTAssertTrue(AppState.failureKeepsOfflineChat(failure))
+            XCTAssertTrue(AppState.failureOpensAnotherCombinedDashboard(failure))
+            let presentation = ConnectionFailurePresentation.presenting(failure)
+            XCTAssertEqual(presentation.title, "Dashboard unavailable")
+            XCTAssertEqual(presentation.helpDestination, .dashboard)
+            XCTAssertFalse(presentation.message.lowercased().contains("password"))
         }
     }
 
