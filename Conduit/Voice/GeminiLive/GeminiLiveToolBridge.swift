@@ -474,7 +474,7 @@ final class GeminiLiveToolBridge {
         ),
         .init(
             name: Tool.listJobs.rawValue,
-            description: "List the user's background jobs and their status. Call only when the user asks about their jobs. Work the bot runs outside this call (its Bot Chat's workstreams) isn't listed: to change or stop it, pass the user's words to Hermes with start_job, which reaches it. On a call kept with one workstream's chat, start_job goes to that workstream only: say another one is changed or stopped from the bot's Bot Chat or another chat.",
+            description: "List the user's background jobs and their status. Call only when the user asks about their jobs. Work the bot runs outside this call (its Bot Chat's workstreams) isn't listed: to change or stop it, pass the user's words to Hermes with start_job, which reaches it. To start or close work, or ask or tell another bot, pass the user's words to Hermes with start_job too: on a call kept with the Bot Chat, the coordinator gets a request with a receipt (accepted, queued, rejected, or needing the user's words) and owns the work; never say it's done before the Bot Chat shows it. On a call kept with one workstream's chat, start_job goes to that workstream only: say another one is changed or stopped from the bot's Bot Chat or another chat.",
             parameters: ["type": "OBJECT", "properties": [String: Any]()],
             behavior: .blocking
         ),

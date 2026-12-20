@@ -1921,9 +1921,11 @@ final class VoiceBackgroundJobSupervisor: ObservableObject, VoiceBackgroundJobHa
         // The bot the job is made on, before the wait for its session.
         var botProfile = profile ?? backend.activeProfile()
         // The call's chat as the job starts (a hang-up during its submit
-        // doesn't make it another kind of job), and the bot it lives on.
+        // doesn't make it another kind of job), the chat the call is kept
+        // with (its home when its requests run in a side chat, else the
+        // chat it is attached to), and the bot they live on.
         let startCall = liveCallID?.uuidString
-        let startChat = liveThread.map { thread in
+        let startHomeChat = (callHome ?? liveThread).map { thread in
             (profile: thread.profile ?? backend.activeProfile(),
              id: [thread.storedSessionID, thread.runtimeSessionID].compactMap { $0 }.first { !$0.isEmpty })
         }
@@ -1932,15 +1934,21 @@ final class VoiceBackgroundJobSupervisor: ObservableObject, VoiceBackgroundJobHa
             // The call's chat, only to the bot it lives on: a job naming
             // another bot is that bot's call job. The plugin makes it the
             // coordinator's only when the chat is its Bot Chat; any other
-            // chat's call keeps its jobs as call jobs.
-            let chat = startChat.flatMap { $0.profile == botProfile ? $0.id : nil }
+            // chat's call keeps its jobs as call jobs. A long Bot Chat
+            // call's side chat is kept with the Bot Chat its call came from
+            // (#1785).
+            let chat = startHomeChat.flatMap { $0.profile == botProfile ? $0.id : nil }
             let now = self.job(job.id)
             backend.keepInRegistry(botProfile, registryID, job.title, now?.instructions ?? instructions,
                                    fromWatch, chat, now?.status == .finished ? (now?.result ?? "") : nil,
                                    chat == nil ? nil : startCall)
             if let chat {
-                // A call that already left its chat is told now; one still on, when it leaves.
-                if liveThread == nil { backend.callLeftChat(botProfile, chat, startCall) } else {
+                // A call already over (hung up during its submit, or its chat
+                // gone) is told now; one still on, when it leaves. A side-chat
+                // call has no liveThread yet, so it waits for the hang-up.
+                let over = (liveThread == nil && callHome == nil)
+                    || (startCall != nil && liveCallID?.uuidString != startCall)
+                if over { backend.callLeftChat(botProfile, chat, startCall) } else {
                     keptCallChat = (botProfile, chat, startCall)
                 }
             }
