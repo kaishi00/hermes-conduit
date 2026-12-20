@@ -5,6 +5,7 @@ import runpy
 import subprocess
 import tempfile
 import unittest
+from unittest.mock import patch
 
 
 needs_guest = runpy.run_path(str(Path(__file__).resolve().parents[1] / "guest-ci.py"))["needs_guest"]
@@ -12,6 +13,12 @@ needs_guest = runpy.run_path(str(Path(__file__).resolve().parents[1] / "guest-ci
 
 class GuestGateTests(unittest.TestCase):
     def setUp(self):
+        # A caller's Git hook may export an absolute GIT_DIR or index path.
+        # Keep both fixture writes and selector reads inside the temporary repo.
+        clean = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+        env = patch.dict(os.environ, clean, clear=True)
+        env.start()
+        self.addCleanup(env.stop)
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.addCleanup(os.chdir, os.getcwd())
