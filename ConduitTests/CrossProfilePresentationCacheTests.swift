@@ -1544,7 +1544,7 @@ extension CrossProfilePresentationCacheTests {
         timeout: TimeInterval = 5,
         file: StaticString = #filePath,
         line: UInt = #line,
-        _ condition: @escaping @MainActor () -> Bool
+        _ condition: @MainActor () -> Bool
     ) async throws {
         let deadline = Date().addingTimeInterval(timeout)
         while !condition() {
