@@ -2103,7 +2103,7 @@ struct UserMessageMoreMenu: View {
     private let hasText: Bool
     /// Only typed words come back: a message with pictures, files or a
     /// recording can't be put back as it was.
-    private let canEdit: Bool
+    let canEdit: Bool
 
     init(message: ChatMessage) {
         self.message = message

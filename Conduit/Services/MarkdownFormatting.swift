@@ -47,12 +47,28 @@ enum MarkdownFormatting {
         while lineStart > 0 && !lineBreak(source.character(at: lineStart - 1)) { lineStart -= 1 }
         var lineEnd = right
         while lineEnd < length && !lineBreak(source.character(at: lineEnd)) { lineEnd += 1 }
-        // Stars in code are code, so a line that is or may be in code is wrapped as before.
-        if inCode(source, lineStart, lineEnd) { return nil }
+        // Stars in a fenced block are code, so its line is wrapped as before. Inline code spans only
+        // matter where they cross this phrase: one elsewhere in the paragraph is skipped by the scans.
+        let context = codeContext(source, lineStart, lineEnd)
+        if context.fenced { return nil }
+        let spans = context.spans
+        func codeSpan(containing index: Int) -> NSRange? {
+            var low = 0
+            var high = spans.count - 1
+            while low <= high {
+                let mid = (low + high) / 2
+                let span = spans[mid]
+                if index < span.location { high = mid - 1 }
+                else if index >= NSMaxRange(span) { low = mid + 1 }
+                else { return span }
+            }
+            return nil
+        }
         var on = false
         var open = -1
         var index = lineStart
         while index < left {
+            if let span = codeSpan(containing: index) { index = NSMaxRange(span); continue }
             // An escaped star is a literal one.
             if source.character(at: index) == backslash { index += 2; continue }
             guard source.character(at: index) == star else { index += 1; continue }
@@ -68,7 +84,8 @@ enum MarkdownFormatting {
         }
         guard on else { return nil }
         index = right
-        while index < length && !lineBreak(source.character(at: index)) {
+        while index < lineEnd {
+            if let span = codeSpan(containing: index) { index = NSMaxRange(span); continue }
             if source.character(at: index) == backslash {
                 // An escaped line break still ends the line.
                 if index + 1 < length && lineBreak(source.character(at: index + 1)) { return nil }
@@ -79,6 +96,9 @@ enum MarkdownFormatting {
             let count = run(at: index)
             // Its mark is the run's first stars, the ones that close the phrase.
             guard toggles(count), canClose(source, index, index + count) else { index += count; continue }
+            // A phrase holding a code span (or any stray backtick) can't be split across it; wrap as before.
+            if source.range(of: "`", range: NSRange(location: open, length: index - open)).location != NSNotFound
+                || spans.contains(where: { $0.location < index && NSMaxRange($0) > open }) { return nil }
             // Only a phrase with no other marks in it: one that holds another
             // (an italic inside the bold) or ends inside the selection is
             // wrapped as before, since splitting it would cross those marks.
@@ -110,16 +130,17 @@ enum MarkdownFormatting {
         return count % 2 == 1
     }
 
-    /// Whether the line at `lineStart..<lineEnd` is code, or may be: a fence,
-    /// a line inside a fenced block, or a line in a paragraph with a backtick
-    /// in it, since a code span's backticks may be on the paragraph's other
-    /// lines. Broader than CommonMark, as a line taken for code only wraps.
-    private static func inCode(_ source: NSString, _ lineStart: Int, _ lineEnd: Int) -> Bool {
+    /// The code spans and fenced-block state for the line at `lineStart..<lineEnd`. A code span
+    /// pairs backtick runs of the same length across the paragraph's lines, so a backtick elsewhere
+    /// in the paragraph only matters where its span crosses the phrase being split. A line on or
+    /// inside a fenced block is `fenced`; broader than CommonMark, as code only ever wraps.
+    private static func codeContext(_ source: NSString, _ lineStart: Int, _ lineEnd: Int) -> (fenced: Bool, spans: [NSRange]) {
         let length = source.length
         let carriageReturn = unichar(UInt8(ascii: "\r")), lineFeed = unichar(UInt8(ascii: "\n"))
         let space = unichar(UInt8(ascii: " ")), tab = unichar(UInt8(ascii: "\t"))
         let quote = unichar(UInt8(ascii: ">"))
         let backtick = unichar(UInt8(ascii: "`")), tilde = unichar(UInt8(ascii: "~"))
+        let backslash = unichar(UInt8(ascii: "\\"))
         typealias Line = (start: Int, end: Int)
         // The lines either side of one, a CRLF one break.
         func lineBefore(_ start: Int) -> Line? {
@@ -211,7 +232,7 @@ enum MarkdownFormatting {
             return (mark, count, rest == line.end, depth, indent, column)
         }
         let current: Line = (lineStart, lineEnd)
-        if fence(current) != nil { return true }
+        if fence(current) != nil { return (true, []) }
         // Only text with a fence before the line reads its lines from the top.
         let above = NSRange(location: 0, length: lineStart)
         if source.range(of: "```", range: above).location != NSNotFound
@@ -247,10 +268,7 @@ enum MarkdownFormatting {
                 }
                 next = lineAfter(row.end)
             }
-            if let fenced = open, !ends(fenced, at: current) { return true }
-        }
-        func hasBacktick(_ line: Line) -> Bool {
-            (line.start..<line.end).contains { source.character(at: $0) == backtick }
+            if let fenced = open, !ends(fenced, at: current) { return (true, []) }
         }
         // An ATX heading is a block of its own: one to six #s, then a blank or the line's end.
         func heading(_ line: Line) -> Bool {
@@ -261,19 +279,48 @@ enum MarkdownFormatting {
                 && (at + marks == line.end || [space, tab].contains(source.character(at: at + marks)))
         }
         func paragraphLine(_ line: Line) -> Bool { !blankLine(line) && fence(line) == nil && !heading(line) }
-        if hasBacktick(current) { return true }
-        if heading(current) { return false }
-        var up = lineBefore(lineStart)
-        while let row = up, paragraphLine(row) {
-            if hasBacktick(row) { return true }
-            up = lineBefore(row.start)
+        // A heading or blank row is a paragraph of its own.
+        var paraStart = lineStart
+        var paraEnd = lineEnd
+        if !heading(current) && !blankLine(current) {
+            var up = lineBefore(lineStart)
+            while let row = up, paragraphLine(row) {
+                paraStart = row.start
+                up = lineBefore(row.start)
+            }
+            var down = lineAfter(lineEnd)
+            while let row = down, paragraphLine(row) {
+                paraEnd = row.end
+                down = lineAfter(row.end)
+            }
         }
-        var down = lineAfter(lineEnd)
-        while let row = down, paragraphLine(row) {
-            if hasBacktick(row) { return true }
-            down = lineAfter(row.end)
+        // Pair backtick runs of the same length; an escaped backtick opens nothing, and an
+        // unmatched run is literal, as in CommonMark.
+        var spans: [NSRange] = []
+        var at = paraStart
+        while at < paraEnd {
+            let unit = source.character(at: at)
+            if unit == backslash { at += 2; continue }
+            guard unit == backtick else { at += 1; continue }
+            var count = 0
+            while at + count < paraEnd && source.character(at: at + count) == backtick { count += 1 }
+            var search = at + count
+            var found = -1
+            while search < paraEnd {
+                if source.character(at: search) != backtick { search += 1; continue }
+                var match = 0
+                while search + match < paraEnd && source.character(at: search + match) == backtick { match += 1 }
+                if match == count { found = search; break }
+                search += match
+            }
+            if found >= 0 {
+                spans.append(NSRange(location: at, length: found + count - at))
+                at = found + count
+            } else {
+                at += count
+            }
         }
-        return false
+        return (false, spans)
     }
 
     /// No character (the text's edge) counts as blank.

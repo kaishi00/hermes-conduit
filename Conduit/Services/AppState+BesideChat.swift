@@ -88,8 +88,8 @@ extension AppState {
     /// sent just before the chat was left, whose row is here already
     /// without Hermes' id: the same words with no reply after them yet are
     /// that row. The same words again after a reply are a new message.
-    /// A kept copy the screen is also showing (Studio's Room, a chat's
-    /// window) mirrors the message too: the chat on screen has its own row,
+    /// Any kept copy (pane, window, Work panel or Studio Room) mirrors the
+    /// message even when the chat on screen has its own row (#5082),
     /// and the copy follows the same turn's replies (#5023).
     /// `anchor`, the chat's last row as the message's turn began, puts it
     /// right after that row, ahead of the turn's rows that came since (a

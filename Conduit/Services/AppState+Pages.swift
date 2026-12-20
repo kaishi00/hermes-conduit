@@ -65,6 +65,15 @@ extension AppState {
         return servesHere ? PageSource(profile: profile) : nil
     }
 
+    /// A kept dashboard can replace its bridge without changing the set of
+    /// profiles or the connection of the dashboard on screen.
+    func pageBridge(for source: PageSource) -> ObjectIdentifier? {
+        if let id = source.dashboardID {
+            return keptDashboardRuntimes[id].map { ObjectIdentifier($0.bridge) }
+        }
+        return isConnected ? dashboardTicketBridge.map { ObjectIdentifier($0) } : nil
+    }
+
     /// Whether any store the list reads keeps pages: the dashboard on
     /// screen's, or another combined one's.
     var offersPages: Bool {

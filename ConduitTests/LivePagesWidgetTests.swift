@@ -429,6 +429,26 @@ extension LivePagesWidgetTests {
     }
 
     @MainActor
+    func testUnavailableDiscoveryIsRetryableAndDoesNotPublishAnEmptyList() async throws {
+        let app = try widgetApp()
+        let model = PagesListModel()
+        let report = app.appState.notifierPlugin
+        app.appState.notifierPlugin = NotifierPluginStatus()
+        let pages = listing("habits")
+        app.appState.pagesClientOverride = { _ in pages }
+        // Connected without an answering status bridge. A refresh must not
+        // tell the user the host has no pages or publish an empty snapshot.
+        await model.reloadAvailablePages(in: app.appState)
+        guard case .failed = model.phase else { return XCTFail("expected retry") }
+        XCTAssertNil(app.snapshot)
+        app.appState.notifierPlugin = report
+        await model.reloadAvailablePages(in: app.appState)
+        XCTAssertEqual(model.phase, .loaded)
+        XCTAssertEqual(model.rows.map(\.page.id), ["habits"])
+        XCTAssertEqual(app.snapshot?.pages.map(\.slug), ["habits"])
+    }
+
+    @MainActor
     func testReloadPagesPublishesTheProfileInUseButNotAPendingDeleteOrAnotherProfile() async throws {
         let app = try widgetApp()
         let appState = app.appState

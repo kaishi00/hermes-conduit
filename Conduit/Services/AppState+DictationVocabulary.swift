@@ -17,7 +17,8 @@ extension AppState {
         await DictationVocabularyStore.shared.connect(
             bridge: keeps ? dashboardTicketBridge : nil,
             dashboardID: keeps ? activeDashboardID : nil,
-            profile: activeProfile
+            profile: activeProfile,
+            reportedID: activeDashboardID.flatMap { savedDashboardRegistry.dashboard(with: $0)?.hermesID }
         )
     }
 }

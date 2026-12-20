@@ -144,9 +144,41 @@ enum DictationWordChars {
     }
 }
 
+struct DictationVocabularyEdits: Equatable {
+    var addWords: [String]
+    var removeWords: [String]
+    var setCorrections: [DictationCorrection]
+    var removeCorrections: [String]
+
+    var isEmpty: Bool {
+        addWords.isEmpty && removeWords.isEmpty && setCorrections.isEmpty && removeCorrections.isEmpty
+    }
+
+    func body(hermesID: String) -> [String: Any] {
+        [
+            "hermes_id": hermesID,
+            "add_words": addWords,
+            "remove_words": removeWords,
+            "set_corrections": setCorrections.map {
+                ["heard": $0.heard, "written": $0.written] as [String: Any]
+            },
+            "remove_corrections": removeCorrections,
+        ]
+    }
+}
+
+struct DictationVocabularyHostState {
+    var words: [String]
+    var corrections: [DictationCorrection]
+    var hermesID: String?
+    var supportsEdits: Bool
+}
+
 enum DictationVocabulary {
     static let capability = "dictation-vocabulary"
+    static let editsCapability = "dictation-vocabulary-edits"
     static let path = "/api/plugins/conduit_push/dictation/vocabulary"
+    static let editsPath = "/api/plugins/conduit_push/dictation/vocabulary/edits"
     static let learnPath = "/api/plugins/conduit_push/dictation/corrections"
 
     /// What every engine is told to expect: the words, then each
@@ -180,6 +212,14 @@ enum DictationVocabulary {
 
     /// The host's lists from its answer, or nil for an answer without them.
     static func parse(_ response: [String: Any]) -> (words: [String], corrections: [DictationCorrection])? {
+        guard let host = parseHost(response) else { return nil }
+        return (host.words, host.corrections)
+    }
+
+    /// The host's lists and identity from a GET or edits answer. `supportsEdits`
+    /// requires both the top-level `edits: true` and a nonempty `hermes_id`, as
+    /// the plugin only advertises the edits capability with an identity.
+    static func parseHost(_ response: [String: Any]) -> DictationVocabularyHostState? {
         guard let vocabulary = response["vocabulary"] as? [String: Any] else { return nil }
         let words = (vocabulary["words"] as? [Any] ?? []).compactMap { $0 as? String }
         let corrections = (vocabulary["corrections"] as? [Any] ?? []).compactMap { item -> DictationCorrection? in
@@ -187,11 +227,106 @@ enum DictationVocabulary {
                   let written = pair["written"] as? String else { return nil }
             return DictationCorrection(heard: heard, written: written)
         }
-        return (DictationCustomWords.canonicalized(words), DictationCorrections.canonicalized(corrections))
+        let hermesID = (response["hermes_id"] as? String).flatMap { $0.isEmpty ? nil : $0 }
+        let edits = (response["edits"] as? Bool) == true && hermesID != nil
+        return DictationVocabularyHostState(
+            words: DictationCustomWords.canonicalized(words),
+            corrections: DictationCorrections.canonicalized(corrections),
+            hermesID: hermesID,
+            supportsEdits: edits
+        )
     }
 
     static func body(words: [String], corrections: [DictationCorrection]) -> [String: Any] {
         ["words": words, "corrections": corrections.map { ["heard": $0.heard, "written": $0.written] }]
+    }
+
+    /// The per-key operations turning `old` into `new`, ignoring case for
+    /// matching. Only keys that differ are included, so an untouched local
+    /// entry never replays over a remote delete or change. A word rewritten
+    /// with different capitalization is removed then added.
+    static func changes(
+        from old: (words: [String], corrections: [DictationCorrection]),
+        to new: (words: [String], corrections: [DictationCorrection])
+    ) -> DictationVocabularyEdits {
+        let oldWords = DictationCustomWords.canonicalized(old.words)
+        let newWords = DictationCustomWords.canonicalized(new.words)
+        let oldByKey = Dictionary(oldWords.map { ($0.lowercased(), $0) }, uniquingKeysWith: { first, _ in first })
+        let newByKey = Dictionary(newWords.map { ($0.lowercased(), $0) }, uniquingKeysWith: { first, _ in first })
+        var removeWords: [String] = []
+        for word in oldWords {
+            guard let replacement = newByKey[word.lowercased()] else {
+                removeWords.append(word)
+                continue
+            }
+            if replacement != word { removeWords.append(word) }
+        }
+        var addWords: [String] = []
+        for word in newWords {
+            guard let previous = oldByKey[word.lowercased()] else {
+                addWords.append(word)
+                continue
+            }
+            if previous != word { addWords.append(word) }
+        }
+
+        let oldPairs = DictationCorrections.canonicalized(old.corrections)
+        let newPairs = DictationCorrections.canonicalized(new.corrections)
+        let oldPairsByKey = Dictionary(oldPairs.map { ($0.id, $0) }, uniquingKeysWith: { _, last in last })
+        let newPairsByKey = Dictionary(newPairs.map { ($0.id, $0) }, uniquingKeysWith: { _, last in last })
+        var removeCorrections: [String] = []
+        var setKeys = Set<String>()
+        for pair in oldPairs {
+            guard let replacement = newPairsByKey[pair.id] else {
+                removeCorrections.append(pair.heard)
+                continue
+            }
+            if replacement != pair { setKeys.insert(pair.id) }
+        }
+        for pair in newPairs where oldPairsByKey[pair.id] == nil {
+            setKeys.insert(pair.id)
+        }
+        let setCorrections = newPairs.filter { setKeys.contains($0.id) }
+        return DictationVocabularyEdits(
+            addWords: addWords,
+            removeWords: removeWords,
+            setCorrections: setCorrections,
+            removeCorrections: removeCorrections
+        )
+    }
+
+    /// `host` with `edits` applied as the plugin applies them: removes, then
+    /// adds and sets (case-insensitive), so the newest accepted value wins.
+    static func applying(
+        _ edits: DictationVocabularyEdits,
+        to host: (words: [String], corrections: [DictationCorrection])
+    ) -> (words: [String], corrections: [DictationCorrection]) {
+        let removeWordKeys = Set(edits.removeWords.map {
+            DictationCustomWords.canonicalized($0).lowercased()
+        }.filter { !$0.isEmpty })
+        var words = DictationCustomWords.canonicalized(host.words).filter {
+            !removeWordKeys.contains($0.lowercased())
+        }
+        for raw in edits.addWords {
+            let word = DictationCustomWords.canonicalized(raw)
+            guard !word.isEmpty else { continue }
+            words.removeAll { $0.lowercased() == word.lowercased() }
+            words.append(word)
+        }
+        let removedHeard = Set(edits.removeCorrections.map { $0.lowercased() })
+        var corrections = DictationCorrections.canonicalized(host.corrections).filter {
+            !removedHeard.contains($0.id)
+        }
+        for raw in edits.setCorrections {
+            guard let pair = DictationCorrections.canonicalized(raw) else { continue }
+            corrections.removeAll { $0.id == pair.id }
+            corrections.append(pair)
+        }
+        // canonicalized keeps the first 100; trim first to keep appended offline additions.
+        return (
+            DictationCustomWords.canonicalized(Array(words.suffix(DictationCustomWords.maximumCount))),
+            DictationCorrections.canonicalized(corrections)
+        )
     }
 
     /// The device's lists with the host's: the host's first, then what
@@ -341,21 +476,69 @@ final class DictationVocabularyStore: ObservableObject {
     /// too, and Settings says it's shared.
     @Published private(set) var hostDashboardID: UUID?
 
-    /// The dashboard whose Hermes this device's list came from. Absent, the
-    /// list is this device's own (words from before Hermes kept them): it
-    /// merges into the next Hermes that keeps one. Present, the list is that
-    /// Hermes' copy and never merges into another's (one list per Hermes).
+    /// The identity of the Hermes whose list this device last took, prefixed
+    /// by how it was known (`hermes:<id>` when the plugin reports one,
+    /// `dashboard:<uuid>` for an older plugin).
     static let ownerKey = "conduit.dictation.vocabularyHost"
-    /// The list here has a change no Hermes took (made offline, or a write
-    /// that failed): its own Hermes merges it in when it's reached again.
+    /// The old whole-list unsent marker, kept only to quarantine a pending
+    /// list written by the version before per-host deltas.
     static let unsentKey = "conduit.dictation.vocabularyUnsent"
-    /// A Hermes' copy with unsent changes, by dashboard, kept when another
-    /// Hermes' list took its place here.
+    /// A Hermes' copy with unsent changes, kept aside by dashboard id. Old
+    /// entries stay quarantined rather than being sent to an unverified host.
     static let stashKey = "conduit.dictation.vocabularyStash"
+    /// Per-host baseline and desired lists, keyed by host identity. A pending
+    /// delta is derived from these, so deletes and rewrites persist and
+    /// repeated edits coalesce.
+    static let recordsKey = "conduit.dictation.vocabularyHosts"
+
+    private static let hermesPrefix = "hermes:"
+    private static let dashboardPrefix = "dashboard:"
 
     private struct Stashed: Codable {
         var words: [String]
         var corrections: [DictationCorrection]
+    }
+
+    private struct HostRecord: Codable {
+        var baselineWords: [String]
+        var baselineCorrections: [DictationCorrection]
+        var desiredWords: [String]
+        var desiredCorrections: [DictationCorrection]
+        var hermesID: String?
+        var supportsEdits: Bool
+        // A request can land even if we lose its answer. Keep the keys it
+        // touched until an authoritative read or acknowledgement, including
+        // an undo that happens to restore the original baseline.
+        var uncertainWords: Set<String>?
+        var uncertainHeard: Set<String>?
+
+        var pending: DictationVocabularyEdits {
+            var delta = DictationVocabulary.changes(
+                from: (baselineWords, baselineCorrections), to: (desiredWords, desiredCorrections))
+            let changed = Set((delta.addWords + delta.removeWords).map { $0.lowercased() })
+            for key in (uncertainWords ?? []).subtracting(changed).sorted() {
+                if let word = desiredWords.first(where: { $0.lowercased() == key }) { delta.addWords.append(word) }
+                else { delta.removeWords.append(key) }
+            }
+            let changedPairs = Set(delta.setCorrections.map(\.id) + delta.removeCorrections.map { $0.lowercased() })
+            for key in (uncertainHeard ?? []).subtracting(changedPairs).sorted() {
+                if let pair = desiredCorrections.first(where: { $0.id == key }) { delta.setCorrections.append(pair) }
+                else { delta.removeCorrections.append(key) }
+            }
+            return delta
+        }
+
+        // The device can only show 100 entries. A remote entry hidden to
+        // make room for a pending addition was not deleted by this user.
+        // Exclude it from the comparison, not from the server. A full host
+        // can refuse the addition; the local edit then remains retryable.
+        mutating func excludeHiddenEntries(removing edits: DictationVocabularyEdits) {
+            guard supportsEdits else { return }
+            let visible = Set((desiredWords + edits.removeWords).map { $0.lowercased() })
+            baselineWords.removeAll { !visible.contains($0.lowercased()) }
+            let heard = Set(desiredCorrections.map(\.id) + edits.removeCorrections.map { $0.lowercased() })
+            baselineCorrections.removeAll { !heard.contains($0.id) }
+        }
     }
 
     private let defaults: UserDefaults
@@ -368,13 +551,34 @@ final class DictationVocabularyStore: ObservableObject {
     private var edits: UInt64 = 0
     /// Writes go one at a time, in the order they were made.
     private var writes: Task<Void, Never>?
-    /// A write to the Hermes connected failed since its list was last taken.
-    private var writeFailed = false
+    /// Connects are serialized, so overlapping first connects merge the
+    /// device's own list into one Hermes only.
+    private var connects: Task<Void, Never>?
+    /// Changes only on disconnect, cancelling connects still queued behind an
+    /// earlier one without cancelling work already in flight for it.
+    private var disconnectGeneration: UInt64 = 0
+    /// The host record being built during a connect, so edits made while its
+    /// read or write is in flight land in the same host's pending delta.
+    private var editingHostKey: String?
 
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
         words = DictationCustomWords.load(defaults: defaults)
         corrections = DictationCorrections.load(defaults: defaults)
+        migrateLegacyPendingIfNeeded()
+        // Capture the last visible list before an offline edit, even on the
+        // first launch after upgrading. Never infer deletions from an empty
+        // baseline or send an unverified pre-upgrade snapshot.
+        if let owner = ownerKeyValue() {
+            var records = loadRecords()
+            if records[owner] == nil {
+                records[owner] = HostRecord(
+                    baselineWords: words, baselineCorrections: corrections,
+                    desiredWords: words, desiredCorrections: corrections,
+                    hermesID: nil, supportsEdits: false)
+                saveRecords(records)
+            }
+        }
     }
 
     var isShared: Bool { hostDashboardID != nil }
@@ -383,100 +587,256 @@ final class DictationVocabularyStore: ObservableObject {
     /// `bridge` nil): reads its list into this device's. Until it has, the
     /// list isn't shared, so an edit made meanwhile stays here and merges
     /// in, never going to the Hermes before.
-    func connect(bridge: VoiceConfigurationRequesting?, dashboardID: UUID?, profile: String) async {
-        generation &+= 1
-        let current = generation
+    func connect(bridge: VoiceConfigurationRequesting?, dashboardID: UUID?, profile: String, reportedID: String? = nil) async {
+        let lifecycle = disconnectGeneration
+        let previous = connects
+        let task = Task { @MainActor [weak self] in
+            await previous?.value
+            guard let self, lifecycle == self.disconnectGeneration else { return }
+            await self.writes?.value
+            guard lifecycle == self.disconnectGeneration else { return }
+            self.generation &+= 1
+            let current = self.generation
+            await self.performConnect(
+                bridge: bridge, dashboardID: dashboardID, profile: profile, reportedID: reportedID, generation: current)
+        }
+        connects = task
+        await task.value
+    }
+
+    private func performConnect(
+        bridge: VoiceConfigurationRequesting?,
+        dashboardID: UUID?,
+        profile: String,
+        reportedID: String?,
+        generation current: UInt64
+    ) async {
+        persistActiveDesired()
         self.bridge = nil
         hostDashboardID = nil
         guard let bridge, let dashboardID else { return }
         let path = DashboardPath.withProfile(DictationVocabulary.path, profile: profile)
+        let beforeRead = (words: words, corrections: corrections)
         let answer: [String: Any]
         do {
             answer = try await bridge.requestJSON(path: path, method: "GET", body: nil)
         } catch {
+            guard current == generation else { return }
             vocabularyLog.notice("Dictation words not read: \(LogRedaction.describing(error), privacy: .public)")
             return
         }
-        guard current == generation, var acknowledged = DictationVocabulary.parse(answer) else { return }
-        let key = dashboardID.uuidString
-        stashOutgoing(for: key)
-        // What this Hermes hasn't seen goes to it before the list counts as
-        // shared, an edit made here while that was on its way included.
+        guard current == generation, let host = DictationVocabulary.parseHost(answer) else { return }
+        let previousOwner = ownerKeyValue()
+        let hostKey: String
+        // Older vocabulary endpoints lack identity, but their current
+        // capability report can already bind edits across a plugin upgrade.
+        if let reportedID, let id = host.hermesID, id != reportedID { return }
+        if let hermesID = host.hermesID ?? reportedID, !hermesID.isEmpty {
+            hostKey = Self.hermesPrefix + dashboardID.uuidString + ":" + hermesID
+        } else {
+            hostKey = Self.dashboardPrefix + dashboardID.uuidString
+        }
+        var records = loadRecords()
+        let legacyKey = Self.dashboardPrefix + dashboardID.uuidString
+        if hostKey != legacyKey, let legacy = records.removeValue(forKey: legacyKey), !legacy.pending.isEmpty {
+            // Never resume unverified pending writes after a downgrade: an
+            // older correction could overwrite a newer acknowledged one.
+            records["quarantined:" + UUID().uuidString] = legacy
+        }
+        var record: HostRecord
+        let hostLists = (words: host.words, corrections: host.corrections)
+        if let stored = records[hostKey] {
+            // Same Hermes reached again: rebase this host's pending delta onto
+            // the list it answers with now, so remote deletes and changes of
+            // untouched keys are kept and our changed keys still win.
+            record = stored
+            let pending = stored.pending
+            record.uncertainWords = nil
+            record.uncertainHeard = nil
+            let rebased = DictationVocabulary.applying(pending, to: hostLists)
+            record.baselineWords = host.words
+            record.baselineCorrections = host.corrections
+            record.desiredWords = rebased.words
+            record.desiredCorrections = rebased.corrections
+            record.hermesID = host.hermesID
+            record.supportsEdits = host.supportsEdits
+            record.excludeHiddenEntries(removing: pending)
+        } else {
+            let merged: (words: [String], corrections: [DictationCorrection])
+            let duringRead = DictationVocabulary.changes(from: beforeRead, to: (words, corrections))
+            if previousOwner == nil {
+                // This device's own list merges into the first Hermes that
+                // keeps one; the host wins initial unedited collisions.
+                let initial = DictationVocabulary.merged(host: hostLists, device: beforeRead)
+                merged = DictationVocabulary.applying(duringRead, to: initial)
+            } else {
+                // Another Hermes' copy, or a quarantined legacy pending list:
+                // never merged into this one.
+                merged = hostLists
+            }
+            record = HostRecord(
+                baselineWords: host.words,
+                baselineCorrections: host.corrections,
+                desiredWords: merged.words,
+                desiredCorrections: merged.corrections,
+                hermesID: host.hermesID,
+                supportsEdits: host.supportsEdits
+            )
+            record.excludeHiddenEntries(removing: duringRead)
+        }
+        records[hostKey] = record
+        saveRecords(records)
+        // Claim ownership before the first write: disconnect may invalidate its
+        // answer after the host has already accepted the device list.
+        defaults.set(hostKey, forKey: Self.ownerKey)
+        editingHostKey = hostKey
+        defer {
+            if editingHostKey == hostKey { editingHostKey = nil }
+        }
+        keepLocally(record.desiredWords, record.desiredCorrections)
+
         var rounds = 0
-        var kept = acknowledged
-        var mergeFailed = false
         while true {
             let editsBefore = edits
-            // Each round merges into the list the Hermes last answered with,
-            // never a merge it refused, so a newer edit here wins over it.
-            var merged = acknowledged
-            for addition in additions(for: key) {
-                merged = DictationVocabulary.merged(host: merged, device: addition)
-            }
-            kept = merged
-            mergeFailed = false
-            if merged.words != acknowledged.words || merged.corrections != acknowledged.corrections {
+            records = loadRecords()
+            guard let currentRecord = records[hostKey] else { break }
+            let desired = (words: currentRecord.desiredWords, corrections: currentRecord.desiredCorrections)
+            let delta = currentRecord.pending
+            if !delta.isEmpty {
                 do {
-                    let saved = try await bridge.requestJSON(
-                        path: path, method: "PUT",
-                        body: DictationVocabulary.body(words: merged.words, corrections: merged.corrections))
-                    guard current == generation else { return }
-                    acknowledged = DictationVocabulary.parse(saved) ?? merged
-                    kept = acknowledged
+                    if host.supportsEdits, let hermesID = host.hermesID {
+                        let editsPath = DashboardPath.withProfile(DictationVocabulary.editsPath, profile: profile)
+                        markSent(delta, for: hostKey)
+                        let saved = try await bridge.requestJSON(
+                            path: editsPath, method: "POST", body: delta.body(hermesID: hermesID))
+                        guard current == generation else { return }
+                        guard let response = DictationVocabulary.parseHost(saved),
+                              response.hermesID == hermesID, response.supportsEdits else {
+                            throw URLError(.cannotParseResponse)
+                        }
+                        applyWriteAnswer(response, key: hostKey, sentDesired: desired, current: current)
+                    } else {
+                        let fresh: DictationVocabularyHostState
+                        if rounds == 0 {
+                            fresh = host
+                        } else {
+                            let read = try await bridge.requestJSON(path: path, method: "GET", body: nil)
+                            guard current == generation else { return }
+                            guard let latestHost = DictationVocabulary.parseHost(read),
+                                  !latestHost.supportsEdits,
+                                  latestHost.hermesID == host.hermesID else {
+                                throw URLError(.cannotParseResponse)
+                            }
+                            fresh = latestHost
+                        }
+                        guard current == generation else { return }
+                        records = loadRecords()
+                        guard let latestRecord = records[hostKey] else { break }
+                        let latestDelta = latestRecord.pending
+                        let rebased = DictationVocabulary.applying(
+                            latestDelta, to: (fresh.words, fresh.corrections))
+                        markSent(latestDelta, for: hostKey)
+                        let saved = try await bridge.requestJSON(
+                            path: path, method: "PUT",
+                            body: DictationVocabulary.body(words: rebased.words, corrections: rebased.corrections))
+                        guard current == generation else { return }
+                        guard let response = DictationVocabulary.parseHost(saved),
+                              !response.supportsEdits,
+                              response.hermesID == host.hermesID else {
+                            throw URLError(.cannotParseResponse)
+                        }
+                        applyWriteAnswer(response, key: hostKey, sentDesired: (latestRecord.desiredWords, latestRecord.desiredCorrections), current: current)
+                    }
                 } catch {
-                    // The Hermes' list is read, so it's shared, the merged list
-                    // kept here as a change it hasn't taken yet: the next save
-                    // or connect sends it. An edit made while it was on its way
-                    // merges in below, like after a write that was taken.
                     guard current == generation else { return }
                     vocabularyLog.notice("Dictation words not merged: \(LogRedaction.describing(error), privacy: .public)")
-                    mergeFailed = true
                 }
             }
             if edits == editsBefore { break }
             rounds += 1
-            guard rounds < 3 else {
+            if rounds >= 3 {
                 vocabularyLog.notice("Dictation words not merged: still being edited after 3 rounds")
-                return
+                break
             }
         }
-        // An edit to the outgoing list made while the merge was on its way.
-        stashOutgoing(for: key)
-        keepLocally(kept.words, kept.corrections)
-        defaults.set(key, forKey: Self.ownerKey)
-        if mergeFailed {
-            defaults.set(true, forKey: Self.unsentKey)
-        } else {
-            defaults.removeObject(forKey: Self.unsentKey)
+        guard current == generation else { return }
+        records = loadRecords()
+        if let final = records[hostKey] {
+            keepLocally(final.desiredWords, final.desiredCorrections)
         }
-        writeFailed = mergeFailed
-        stash(nil, nil, for: key)
+        defaults.removeObject(forKey: Self.unsentKey)
         self.bridge = bridge
         self.profile = profile
         hostDashboardID = dashboardID
     }
 
-    /// Another Hermes' copy with changes it hasn't taken waits for it, before
-    /// the list of dashboard `key` takes its place here.
-    private func stashOutgoing(for key: String) {
-        guard let owner = defaults.string(forKey: Self.ownerKey), owner != key,
-              defaults.bool(forKey: Self.unsentKey) else { return }
-        stash(words, corrections, for: owner)
+    private func ownerKeyValue() -> String? {
+        guard let raw = defaults.string(forKey: Self.ownerKey) else { return nil }
+        if raw.hasPrefix(Self.hermesPrefix) || raw.hasPrefix(Self.dashboardPrefix) { return raw }
+        return Self.dashboardPrefix + raw
+    }
+
+    /// Before per-host records, an unsent list was keyed by dashboard id with
+    /// no Hermes identity. Keep it quarantined rather than guessing which
+    /// Hermes the dashboard now points at.
+    private func migrateLegacyPendingIfNeeded() {
+        _ = stashed()
+        guard let raw = defaults.string(forKey: Self.ownerKey),
+              !raw.hasPrefix(Self.hermesPrefix), !raw.hasPrefix(Self.dashboardPrefix) else { return }
+        if defaults.bool(forKey: Self.unsentKey) {
+            var kept = stashed()
+            let quarantineKey = Self.dashboardPrefix + raw
+            if kept[quarantineKey] == nil {
+                kept[quarantineKey] = Stashed(words: words, corrections: corrections)
+                saveStash(kept)
+            }
+        }
+        defaults.set(Self.dashboardPrefix + raw, forKey: Self.ownerKey)
         defaults.removeObject(forKey: Self.unsentKey)
     }
 
-    /// What the Hermes on dashboard `key` merges in: this device's own list,
-    /// or its copy here with changes it didn't take, and its copy kept aside.
-    private func additions(for key: String) -> [(words: [String], corrections: [DictationCorrection])] {
-        var result: [(words: [String], corrections: [DictationCorrection])] = []
-        let owner = defaults.string(forKey: Self.ownerKey)
-        if owner == nil || (owner == key && defaults.bool(forKey: Self.unsentKey)) {
-            result.append((words, corrections))
-        }
-        if let kept = stashed()[key] { result.append((kept.words, kept.corrections)) }
-        return result
+    private func persistActiveDesired() {
+        guard editingHostKey == nil, let key = ownerKeyValue() else { return }
+        persistDesired(key: key, words: words, corrections: corrections)
     }
 
+    private func persistDesired(key: String, words: [String], corrections: [DictationCorrection]) {
+        var records = loadRecords()
+        guard var record = records[key] else { return }
+        guard record.desiredWords != words || record.desiredCorrections != corrections else { return }
+        record.desiredWords = words
+        record.desiredCorrections = corrections
+        records[key] = record
+        saveRecords(records)
+    }
+
+    private func markSent(_ edits: DictationVocabularyEdits, for key: String) {
+        var records = loadRecords()
+        records[key]?.uncertainWords = Set((edits.addWords + edits.removeWords).map { $0.lowercased() })
+        records[key]?.uncertainHeard = Set(edits.setCorrections.map(\.id) + edits.removeCorrections.map { $0.lowercased() })
+        saveRecords(records)
+    }
+
+    private func loadRecords() -> [String: HostRecord] {
+        guard let data = defaults.data(forKey: Self.recordsKey) else { return [:] }
+        guard let records = try? JSONDecoder().decode([String: HostRecord].self, from: data) else {
+            defaults.set(data, forKey: Self.recordsKey + ".unreadable")
+            vocabularyLog.notice("Dictation records unreadable; original copy kept aside")
+            return [:]
+        }
+        return records
+    }
+
+    private func saveRecords(_ records: [String: HostRecord]) {
+        if records.isEmpty {
+            defaults.removeObject(forKey: Self.recordsKey)
+        } else if let data = try? JSONEncoder().encode(records) {
+            defaults.set(data, forKey: Self.recordsKey)
+        }
+    }
+
+    /// Legacy stashed lists (from before per-host deltas) stay quarantined;
+    /// a corrupt stash is logged and ignored rather than blocking a connect.
     private func stashed() -> [String: Stashed] {
         guard let data = defaults.data(forKey: Self.stashKey) else { return [:] }
         guard let kept = try? JSONDecoder().decode([String: Stashed].self, from: data) else {
@@ -486,13 +846,7 @@ final class DictationVocabularyStore: ObservableObject {
         return kept
     }
 
-    private func stash(_ words: [String]?, _ corrections: [DictationCorrection]?, for key: String) {
-        var kept = stashed()
-        if let words, let corrections {
-            kept[key] = Stashed(words: words, corrections: corrections)
-        } else {
-            guard kept.removeValue(forKey: key) != nil else { return }
-        }
+    private func saveStash(_ kept: [String: Stashed]) {
         if kept.isEmpty {
             defaults.removeObject(forKey: Self.stashKey)
         } else if let data = try? JSONEncoder().encode(kept) {
@@ -508,62 +862,158 @@ final class DictationVocabularyStore: ObservableObject {
     /// Signed out, or the Hermes went away: the list here stays its copy for
     /// dictating offline, and a change made meanwhile goes to it next time.
     func disconnect() {
+        disconnectGeneration &+= 1
         generation &+= 1
+        persistActiveDesired()
         bridge = nil
         hostDashboardID = nil
+        editingHostKey = nil
     }
 
-    /// Settings' lists, here at once and on the Hermes keeping them.
+    /// Settings' lists, here at once and sent as this host's pending delta.
     func save(words: [String], corrections: [DictationCorrection]) {
         keepLocally(words, corrections)
-        let body = DictationVocabulary.body(words: self.words, corrections: self.corrections)
-        send(DictationVocabulary.path, method: "PUT", body: body, failure: "Dictation words not saved")
+        enqueueWrite(learn: nil, failure: "Dictation words not saved")
     }
 
     /// A correction the person said yes to. On the Hermes it's added to
     /// whatever its list holds by then, so another device's change stays.
     func learn(_ pair: DictationCorrection) {
         guard let pair = DictationCorrections.canonicalized(pair) else { return }
+        let hadPending: Bool
+        if let key = ownerKeyValue(), let record = loadRecords()[key] {
+            hadPending = !record.pending.isEmpty
+        } else {
+            hadPending = false
+        }
         keepLocally(words, corrections + [pair])
-        send(DictationVocabulary.learnPath, method: "POST", body: ["heard": pair.heard, "written": pair.written], failure: "Correction not saved")
+        enqueueWrite(learn: hadPending ? nil : pair, failure: "Correction not saved")
     }
 
-    /// An edit made here, sent to the Hermes keeping the list after the
-    /// writes before it. Its reply becomes this device's list unless a newer
-    /// edit was made meanwhile or another Hermes connected.
-    private func send(_ path: String, method: String, body: [String: Any], failure: String) {
+    private func enqueueWrite(learn: DictationCorrection?, failure: String) {
         edits &+= 1
-        guard let bridge, isShared else {
-            // No Hermes has this edit: the list's own Hermes merges it in.
-            defaults.set(true, forKey: Self.unsentKey)
-            return
-        }
-        // Unsent until its Hermes answers, so a switch meanwhile keeps it aside.
-        defaults.set(true, forKey: Self.unsentKey)
-        let (profile, current, edit, previous) = (self.profile, generation, edits, writes)
+        guard bridge != nil, isShared else { return }
+        let (profile, current, previous) = (self.profile, generation, writes)
         writes = Task { @MainActor [weak self] in
             await previous?.value
-            guard let self else { return }
-            // Another connect first: the change waits for its Hermes, here or
-            // kept aside.
-            guard current == self.generation else { return }
-            // A correction learned sends that pair alone: after a change that
-            // failed, it stays unsent, and the list here keeps it.
-            let partial = method != "PUT" && self.writeFailed
-            do {
-                let saved = try await bridge.requestJSON(
-                    path: DashboardPath.withProfile(path, profile: profile), method: method, body: body)
-                guard current == self.generation, edit == self.edits, !partial else { return }
-                // Taken, and no newer edit is on its way.
-                self.writeFailed = false
-                self.defaults.removeObject(forKey: Self.unsentKey)
-                if let host = DictationVocabulary.parse(saved) { self.keepLocally(host.words, host.corrections) }
-            } catch {
-                // The Hermes didn't take it: still unsent, it merges in next time.
-                if current == self.generation { self.writeFailed = true }
-                vocabularyLog.notice("\(failure, privacy: .public): \(LogRedaction.describing(error), privacy: .public)")
-            }
+            guard let self, current == self.generation else { return }
+            guard let bridge = self.bridge, self.isShared, let key = self.ownerKeyValue() else { return }
+            await self.writePending(
+                key: key, bridge: bridge, profile: profile, learn: learn, failure: failure, current: current)
         }
+    }
+
+    private func writePending(
+        key: String,
+        bridge: VoiceConfigurationRequesting,
+        profile: String,
+        learn: DictationCorrection?,
+        failure: String,
+        current: UInt64
+    ) async {
+        var records = loadRecords()
+        guard let record = records[key] else { return }
+        let desired = (words: record.desiredWords, corrections: record.desiredCorrections)
+        let delta = record.pending
+        guard !delta.isEmpty else { return }
+        do {
+            if record.supportsEdits, let hermesID = record.hermesID {
+                let path = DashboardPath.withProfile(DictationVocabulary.editsPath, profile: profile)
+                markSent(delta, for: key)
+                let saved = try await bridge.requestJSON(
+                    path: path, method: "POST", body: delta.body(hermesID: hermesID))
+                guard current == generation else { return }
+                guard let answer = DictationVocabulary.parseHost(saved),
+                      answer.hermesID == hermesID, answer.supportsEdits else {
+                    throw URLError(.cannotParseResponse)
+                }
+                applyWriteAnswer(answer, key: key, sentDesired: desired, current: current)
+                return
+            }
+            let readPath = DashboardPath.withProfile(DictationVocabulary.path, profile: profile)
+            if let learn, isOnlyLearnedCorrection(delta, pair: learn), record.hermesID == nil {
+                let path = DashboardPath.withProfile(DictationVocabulary.learnPath, profile: profile)
+                markSent(delta, for: key)
+                let saved = try await bridge.requestJSON(
+                    path: path, method: "POST",
+                    body: ["heard": learn.heard, "written": learn.written])
+                guard current == generation else { return }
+                guard let answer = DictationVocabulary.parseHost(saved), answer.hermesID == nil else {
+                    throw URLError(.cannotParseResponse)
+                }
+                applyWriteAnswer(answer, key: key, sentDesired: desired, current: current)
+                return
+            }
+            // Legacy servers replace the whole list. Read a fresh copy first
+            // and rebase only our pending delta before PUT, so another
+            // device's changes stay. Never send identified pending edits to an
+            // unverified legacy host.
+            let freshAnswer = try await bridge.requestJSON(path: readPath, method: "GET", body: nil)
+            guard current == generation else { return }
+            guard let fresh = DictationVocabulary.parseHost(freshAnswer), !fresh.supportsEdits else {
+                throw URLError(.cannotParseResponse)
+            }
+            if let expectedID = record.hermesID {
+                guard fresh.hermesID == expectedID else { throw URLError(.cannotParseResponse) }
+            } else {
+                guard fresh.hermesID == nil else { throw URLError(.cannotParseResponse) }
+            }
+            records = loadRecords()
+            guard let latest = records[key] else { return }
+            let latestDelta = latest.pending
+            guard !latestDelta.isEmpty else { return }
+            let rebased = DictationVocabulary.applying(
+                latestDelta, to: (fresh.words, fresh.corrections))
+            markSent(latestDelta, for: key)
+            let saved = try await bridge.requestJSON(
+                path: readPath, method: "PUT",
+                body: DictationVocabulary.body(words: rebased.words, corrections: rebased.corrections))
+            guard current == generation else { return }
+            guard let answer = DictationVocabulary.parseHost(saved), !answer.supportsEdits else {
+                throw URLError(.cannotParseResponse)
+            }
+            if let expectedID = latest.hermesID {
+                guard answer.hermesID == expectedID else { throw URLError(.cannotParseResponse) }
+            } else {
+                guard answer.hermesID == nil else { throw URLError(.cannotParseResponse) }
+            }
+            applyWriteAnswer(answer, key: key, sentDesired: (latest.desiredWords, latest.desiredCorrections), current: current)
+        } catch {
+            guard current == generation else { return }
+            vocabularyLog.notice("\(failure, privacy: .public): \(LogRedaction.describing(error), privacy: .public)")
+        }
+    }
+
+    private func isOnlyLearnedCorrection(_ edits: DictationVocabularyEdits, pair: DictationCorrection) -> Bool {
+        edits.addWords.isEmpty && edits.removeWords.isEmpty && edits.removeCorrections.isEmpty &&
+            edits.setCorrections == [pair]
+    }
+
+    private func applyWriteAnswer(
+        _ answer: DictationVocabularyHostState,
+        key: String,
+        sentDesired: (words: [String], corrections: [DictationCorrection]),
+        current: UInt64
+    ) {
+        var records = loadRecords()
+        guard var record = records[key] else { return }
+        let newer = DictationVocabulary.changes(
+            from: sentDesired,
+            to: (record.desiredWords, record.desiredCorrections))
+        let merged = DictationVocabulary.applying(newer, to: (answer.words, answer.corrections))
+        record.uncertainWords = nil
+        record.uncertainHeard = nil
+        record.baselineWords = answer.words
+        record.baselineCorrections = answer.corrections
+        record.desiredWords = merged.words
+        record.desiredCorrections = merged.corrections
+        if let hermesID = answer.hermesID { record.hermesID = hermesID }
+        record.supportsEdits = answer.supportsEdits
+        record.excludeHiddenEntries(removing: newer)
+        records[key] = record
+        saveRecords(records)
+        guard current == generation, key == ownerKeyValue() else { return }
+        keepLocally(merged.words, merged.corrections)
     }
 
     private func keepLocally(_ words: [String], _ corrections: [DictationCorrection]) {
@@ -573,5 +1023,8 @@ final class DictationVocabularyStore: ObservableObject {
         let corrections = DictationCorrections.load(defaults: defaults)
         if words != self.words { self.words = words }
         if corrections != self.corrections { self.corrections = corrections }
+        if let key = editingHostKey ?? ownerKeyValue() {
+            persistDesired(key: key, words: words, corrections: corrections)
+        }
     }
 }

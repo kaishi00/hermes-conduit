@@ -492,7 +492,7 @@ private struct ArtifactsList: View {
         .scrollDismissesKeyboard(.interactively)
         .refreshable {
             if pagesOnly, offersPages {
-                await pages.reloadPages(appState.pageSources, in: appState)
+                await pages.reloadAvailablePages(in: appState)
             } else if savedOnly, hostIsOnScreen {
                 await reloadSaved()
             } else {
@@ -522,7 +522,7 @@ private struct ArtifactsList: View {
                         let count = savedIDs.count
                         chip(Text("Saved") + Text(verbatim: count == 0 ? "" : " \(count)"),
                              isOn: savedOnly && !(pagesOnly && offersPages)) {
-                            savedOnly.toggle()
+                            savedOnly = (pagesOnly && offersPages) || !savedOnly
                             pagesOnly = false
                         }
                     }

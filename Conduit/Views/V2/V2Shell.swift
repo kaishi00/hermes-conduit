@@ -2436,10 +2436,10 @@ enum V2SplitLayout {
     }
 
     /// The bar sits under the list column only where there is one: Chats
-    /// and Bots, split, and Settings beside the Chats list. Tasks, and a
+    /// and Bots, split, and Settings beside the Chats list. Tasks, Pages and a
     /// list shown alone, center it under the screen.
     static func tabBarUnderList(split: Bool, tab: V2Tab) -> Bool {
-        split && tab != .tasks
+        split && tab != .tasks && tab != .pages
     }
 
     /// Split, Settings opens in the chat's column with the Chats list kept

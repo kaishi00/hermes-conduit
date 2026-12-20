@@ -56370,6 +56370,94 @@
         }
       }
     },
+    "Couldn't reload this page. Showing the previous copy." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Diese Seite konnte nicht neu geladen werden. Die vorherige Kopie wird angezeigt."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Couldn't reload this page. Showing the previous copy."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No se pudo volver a cargar la página. Se muestra la copia anterior."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Impossible de recharger cette page. La copie précédente reste affichée."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Halaman ini gagal dimuat ulang. Salinan sebelumnya ditampilkan."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Impossibile ricaricare la pagina. Viene mostrata la copia precedente."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ページを再読み込みできませんでした。前のコピーを表示しています。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "페이지를 새로고침하지 못했습니다. 이전 사본을 표시합니다."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nie udało się odświeżyć strony. Wyświetlana jest poprzednia kopia."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Não foi possível recarregar a página. A cópia anterior está sendo exibida."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Не удалось обновить страницу. Показана предыдущая копия."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sayfa yeniden yüklenemedi. Önceki kopya gösteriliyor."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法重新加载此页面。正在显示之前的副本。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "無法重新載入此頁面。正在顯示先前的副本。"
+          }
+        }
+      }
+    },
     "Live Pages couldn't load" : {
       "localizations" : {
         "de" : {
@@ -56546,90 +56634,90 @@
         }
       }
     },
-    "Ask Hermes for a tracker, a checklist or a calculator and it can publish one here. A page keeps what you enter in it." : {
+    "Ask Hermes for a tracker, a checklist or a calculator and it can publish one here." : {
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Bitte Hermes um einen Tracker, eine Checkliste oder einen Rechner, und es kann ihn hier veröffentlichen. Eine Seite behält, was du darin eingibst."
+            "value" : "Bitte Hermes um einen Tracker, eine Checkliste oder einen Rechner, und es kann ihn hier veröffentlichen."
           }
         },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ask Hermes for a tracker, a checklist or a calculator and it can publish one here. A page keeps what you enter in it."
+            "value" : "Ask Hermes for a tracker, a checklist or a calculator and it can publish one here."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Pídele a Hermes un registro, una lista de tareas o una calculadora y podrá publicarla aquí. Una página guarda lo que escribes en ella."
+            "value" : "Pídele a Hermes un registro, una lista de tareas o una calculadora y podrá publicarla aquí."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Demandez à Hermes un suivi, une liste de contrôle ou une calculatrice : il peut la publier ici. Une page garde ce que vous y saisissez."
+            "value" : "Demandez à Hermes un suivi, une liste de contrôle ou une calculatrice : il peut la publier ici."
           }
         },
         "id" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Minta Hermes membuat pelacak, daftar periksa, atau kalkulator, dan Hermes dapat menerbitkannya di sini. Halaman menyimpan apa yang Anda masukkan."
+            "value" : "Minta Hermes membuat pelacak, daftar periksa, atau kalkulator, dan Hermes dapat menerbitkannya di sini."
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Chiedi a Hermes un tracker, una checklist o una calcolatrice e potrà pubblicarli qui. Una pagina conserva ciò che ci inserisci."
+            "value" : "Chiedi a Hermes un tracker, una checklist o una calcolatrice e potrà pubblicarli qui."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "トラッカー、チェックリスト、計算機などをHermesに頼むと、ここに公開できます。ページは入力した内容を保持します。"
+            "value" : "トラッカー、チェックリスト、計算機などをHermesに頼むと、ここに公開できます。"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Hermes에게 트래커, 체크리스트, 계산기를 요청하면 여기에 게시할 수 있습니다. 페이지는 입력한 내용을 기억합니다."
+            "value" : "Hermes에게 트래커, 체크리스트, 계산기를 요청하면 여기에 게시할 수 있습니다."
           }
         },
         "pl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Poproś Hermesa o tracker, listę kontrolną lub kalkulator, a opublikuje je tutaj. Strona zapamiętuje to, co w niej wpiszesz."
+            "value" : "Poproś Hermesa o tracker, listę kontrolną lub kalkulator, a opublikuje je tutaj."
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Peça ao Hermes um controle, uma checklist ou uma calculadora e ele pode publicá-la aqui. Uma página guarda o que você digita nela."
+            "value" : "Peça ao Hermes um controle, uma checklist ou uma calculadora e ele pode publicá-la aqui."
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Попросите Hermes сделать трекер, чек-лист или калькулятор, и он опубликует его здесь. Страница запоминает то, что вы в неё вводите."
+            "value" : "Попросите Hermes сделать трекер, чек-лист или калькулятор, и он опубликует его здесь."
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Hermes’ten bir takipçi, kontrol listesi ya da hesap makinesi isteyin, burada yayımlayabilir. Bir sayfa, içine girdiklerinizi saklar."
+            "value" : "Hermes’ten bir takipçi, kontrol listesi ya da hesap makinesi isteyin, burada yayımlayabilir."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "让 Hermes 做一个追踪器、清单或计算器，它可以发布在这里。页面会记住你在其中输入的内容。"
+            "value" : "让 Hermes 做一个追踪器、清单或计算器，它可以发布在这里。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "請 Hermes 做一個追蹤器、清單或計算機，它可以發布在這裡。頁面會記住你在其中輸入的內容。"
+            "value" : "請 Hermes 做一個追蹤器、清單或計算機，它可以發布在這裡。"
           }
         }
       }
