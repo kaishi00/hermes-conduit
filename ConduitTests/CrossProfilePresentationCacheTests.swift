@@ -5063,6 +5063,9 @@ extension CrossProfilePresentationCacheTests {
                                 appearanceColor: nil, canonicalSession: nil, lastActive: nil)
         var operations = switchLifecycleOperations(workCatalog: []) { _ in [] }
         operations.persistedTranscript = { _, _, _ in .unavailable }
+        // Signing in with an empty default catalog creates a landing chat
+        // before switching to Raiden. It is not the bot's target session.
+        operations.createSession = { _, _ in ("landing", nil, nil) }
         operations.botRoster = { client in
             seen.rosterClients.append(ObjectIdentifier(client))
             return BotRosterSnapshot(bots: [raiden], supportsBotProtocol: true)
@@ -7934,6 +7937,9 @@ extension CrossProfilePresentationCacheTests {
         }
         let screen = try XCTUnwrap(kept.state.predictive.screen)
         XCTAssertEqual(screen.sessionID, "a")
+        // Keep the last event's send target stable: learning another alias
+        // should rebuild the editor, not start asking about a different route.
+        appState.noteKeptChatEvent(kept, sessionID: screen.sessionID)
         appState.keptChatPredictiveDraftChanged(kept, text: "Let us ship")
         let pause = try XCTUnwrap(kept.state.predictivePauseTask, "a paused draft ask is scheduled")
         defer { pause.cancel() }
@@ -7963,6 +7969,7 @@ extension CrossProfilePresentationCacheTests {
             KeptChatComposerIdentity(dashboardID: rebuilt.dashboardID, profile: rebuilt.profile, sessionIDs: rebuilt.sessionIDs),
             "the composer's identity changes with its session ids"
         )
+        XCTAssertEqual(appState.keptChatPredictiveSessionID(rebuilt), screen.sessionID)
         model.chat = rebuilt
         try await waitUntilOrFail("the composer rebuilds for the changed session ids") {
             host.view.setNeedsLayout()
