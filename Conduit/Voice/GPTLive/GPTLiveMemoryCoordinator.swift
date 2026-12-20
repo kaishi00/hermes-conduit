@@ -106,8 +106,8 @@ final class GPTLiveMemoryCoordinator {
     /// continuation after a short pause replaces them instead of sending half
     /// an utterance. The call's controller uses it too.
     static let defaultDebounceSeconds: TimeInterval = 0.3
-    /// Default ceiling for one lookup, past the historical 750 ms provider
-    /// budget and its 2 s transport timeout.
+    /// Default ceiling for one lookup: past the historical 750 ms provider
+    /// budget, though still shorter than the 2 s transport timeout.
     static let defaultTimeoutSeconds: TimeInterval = 1.5
 
     init(
