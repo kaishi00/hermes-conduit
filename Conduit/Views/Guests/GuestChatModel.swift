@@ -184,7 +184,10 @@ final class GuestChatModel: ObservableObject {
     /// Sends; false when the owner refused it (its words show, and the view puts the text back in the box).
     @discardableResult
     func send(_ text: String) async -> Bool {
-        await send(text: text, uploads: uploads.items.map(\.id), voice: nil)
+        // A voice message kept from a send that didn't go goes again as one, with its words.
+        let voice = uploads.items.first(where: \.voice)
+        return await send(text: text, uploads: uploads.items.filter { !$0.voice }.map(\.id),
+                          voice: voice.map { (id: $0.id, name: $0.name, words: $0.words) })
     }
 
     /// Sends words with the draft's files, or a voice message: each file is stored with the owner
@@ -239,10 +242,10 @@ final class GuestChatModel: ObservableObject {
 
     /// Picked, pasted or recorded: kept for the send, or why not.
     @discardableResult
-    func stage(_ url: URL, name: String) -> GuestUploadItem? {
+    func stage(_ url: URL, name: String, voice: Bool = false, words: String? = nil) -> GuestUploadItem? {
         do {
             notice = nil
-            return try uploads.stage(url, name: name)
+            return try uploads.stage(url, name: name, voice: voice, words: words)
         } catch let error as GuestUploadError {
             notice = Self.fileRefusal(error, bot: bot.name)
         } catch {

@@ -42,6 +42,8 @@ final class GuestApp: ObservableObject {
     @Published private(set) var downloads: [String: GuestDownloads] = [:]
     /// A tapped notification's chat, for the guest app to open.
     @Published var openRoute: GuestRoute?
+    /// Goes up for a tapped notification that opens the guest home: the home closes what's open.
+    @Published private(set) var homeGeneration = 0
     @Published var revokedNotice: GuestRevokedNotice?
     /// Guest settings' "Have your own Hermes?": the sign-in screen over the guest app.
     @Published var wantsOwnLogin = false
@@ -148,7 +150,9 @@ final class GuestApp: ObservableObject {
     /// A tapped notification: the chat it names, or the guest home for an owner this device no longer has.
     func open(_ route: GuestRoute) {
         guard store.joined.contains(where: { $0.ownerInbox == route.owner }) else {
-            openRoute = GuestRoute(owner: route.owner, bot: nil, chat: nil)
+            // An owner left or gone: the guest home, with whatever chat was open closed.
+            openRoute = nil
+            homeGeneration += 1
             return
         }
         openRoute = route

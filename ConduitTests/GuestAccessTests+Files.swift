@@ -153,6 +153,24 @@ extension GuestAccessTests {
         XCTAssertEqual(SHA256.hash(data: whole).map { String(format: "%02x", $0) }.joined(), answer.sha256)
     }
 
+    /// An owner's reply whose window can't be (from past of, of that doesn't fit size) is refused, never a crash.
+    @MainActor
+    func testAFileReplyOutOfRangeIsUnavailable() async throws {
+        let head = try Self.vectorBody("guest.reply") { $0["data"]?["sha256"] != nil }
+        for (key, value) in [("from", GuestJSON.int(2)), ("from", .int(Int.max)), ("from", .int(-1)), ("of", .int(1)), ("of", .int(Int.max))] {
+            let data = try XCTUnwrap(head["data"]).setting(key, value)
+            let (session, _, _, _) = try sessionFixture(respond: { opened in opened.kind == "guest.file" ? Self.ok(opened, data) : [] })
+            session.start()
+            defer { session.stop() }
+            do {
+                _ = try await session.fileWindow(offer: "f." + String(repeating: "a", count: 32), from: 0)
+                XCTFail("\(key) \(value) read")
+            } catch let error as GuestRequestError {
+                XCTAssertEqual(error.code, "unavailable")
+            }
+        }
+    }
+
     @MainActor
     func testSendWithAFileAndAVoiceMessageMatchesTheVector() async throws {
         let (session, mailbox, _, _) = try sessionFixture(respond: { opened in

@@ -47,6 +47,10 @@ struct GuestUploadItem: Identifiable, Equatable, Sendable {
     /// The staged copy, for its thumbnail.
     let url: URL
     var state: State
+    /// A voice message, sent as one (with its words) however often it's tried.
+    var voice = false
+    /// The phone's words for a voice message, when its recognition finished.
+    var words: String?
 }
 
 /// A guest's files on their way to the owner (guest access stage 3): each is copied to
@@ -76,6 +80,9 @@ final class GuestUploads: ObservableObject {
         /// The draft it was picked for (`draftKey(chat:bot:)`), so the chat opened again, or after a
         /// relaunch, shows it still waiting to go.
         var draft: String?
+        /// A voice message, and its words: a send tried again sends it as one.
+        var voice: Bool?
+        var words: String?
     }
 
     /// The draft these files belong to; nil keeps them only while this object lives.
@@ -109,7 +116,8 @@ final class GuestUploads: ObservableObject {
                   let state = try? decoder.decode(SavedState.self, from: raw),
                   state.draft == draft, state.at >= cutoff, FileManager.default.fileExists(atPath: file.path) else { return nil }
             return (state.at, GuestUploadItem(id: upload, name: state.name, size: state.size,
-                                              kind: GuestFilesProtocol.kind(ofName: state.name), url: file, state: .staged))
+                                              kind: GuestFilesProtocol.kind(ofName: state.name), url: file, state: .staged,
+                                              voice: state.voice == true, words: state.words))
         }
         return Array(found.sorted { $0.0 == $1.0 ? $0.1.id < $1.1.id : $0.0 < $1.0 }.map(\.1).prefix(GuestFilesProtocol.maxFilesPerSend))
     }
@@ -125,7 +133,7 @@ final class GuestUploads: ObservableObject {
 
     /// Copies a file for a send and hashes it. Throws past 16 MB, or for an eleventh file.
     @discardableResult
-    func stage(_ url: URL, name: String) throws -> GuestUploadItem {
+    func stage(_ url: URL, name: String, voice: Bool = false, words: String? = nil) throws -> GuestUploadItem {
         guard items.count < GuestFilesProtocol.maxFilesPerSend else { throw GuestUploadError.tooMany }
         let attributes = try? FileManager.default.attributesOfItem(atPath: url.path)
         if let size = attributes?[.size] as? Int, size > GuestFilesProtocol.maxFileBytes { throw GuestUploadError.tooLarge }
@@ -138,13 +146,15 @@ final class GuestUploads: ObservableObject {
             try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
             try data.write(to: dir.appendingPathComponent("data"), options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
             let digest = SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
-            try write(SavedState(name: safe, size: data.count, sha256: digest, at: now(), sent: nil, draft: draft), to: upload)
+            try write(SavedState(name: safe, size: data.count, sha256: digest, at: now(), sent: nil, draft: draft,
+                                      voice: voice ? true : nil, words: voice ? words : nil), to: upload)
         } catch {
             try? FileManager.default.removeItem(at: dir)
             throw GuestUploadError.unreadable
         }
         let item = GuestUploadItem(id: upload, name: safe, size: data.count, kind: GuestFilesProtocol.kind(ofName: safe),
-                                   url: dir.appendingPathComponent("data"), state: .staged)
+                                   url: dir.appendingPathComponent("data"), state: .staged,
+                                   voice: voice, words: voice ? words : nil)
         items.append(item)
         return item
     }

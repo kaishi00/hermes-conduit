@@ -11,7 +11,6 @@
 import PhotosUI
 import UniformTypeIdentifiers
 import SwiftUI
-import UniformTypeIdentifiers
 
 struct GuestComposer: View {
     @ObservedObject var model: GuestChatModel
@@ -65,6 +64,8 @@ struct GuestComposer: View {
             }
         }
         .tint(.conduitAccent)
+        // A recording this chat left unsent goes with it, so the shared microphone is free again.
+        .onDisappear { if recorder.phase != .idle { recorder.cancel() } }
         .padding(.horizontal, 12)
         .padding(.vertical, 8)
         .background(.bar)
@@ -188,17 +189,32 @@ struct GuestComposer: View {
     }
 
     private func finishRecording() async {
-        guard recorder.phase == .recording || recorder.phase == .starting || recorder.phase == .paused else { return }
-        guard let recording = await recorder.stop() else { return }
+        // Let go while the microphone was still coming up: wait for it (up to 3 s), so the
+        // recording it starts is stopped here and never outlasts the hold.
+        var waited = 0
+        while recorder.phase == .starting || recorder.phase == .finishing, waited < 150 {
+            try? await Task.sleep(nanoseconds: 20_000_000)
+            waited += 1
+        }
+        if recorder.phase == .starting || recorder.phase == .finishing {
+            recorder.cancel()
+            return
+        }
+        // A call, Siri or the length limit may have stopped it already (`.recorded`): it's sent as it is.
+        guard [.recording, .paused, .recorded].contains(recorder.phase) else { return }
+        guard let recording = await recorder.stop() else {
+            recorder.cancel()
+            return
+        }
         let words = recording.transcriptIsComplete && !recording.transcript.isEmpty ? recording.transcript : nil
         let name = "Voice message." + (recording.url.pathExtension.isEmpty ? "m4a" : recording.url.pathExtension)
-        guard let item = model.stage(recording.url, name: name) else {
+        guard let item = model.stage(recording.url, name: name, voice: true, words: words) else {
             recorder.cancel()
             return
         }
         // The staged copy is the message now; the recorder's own goes.
         recorder.finishSending()
-        let others = uploads.items.map(\.id).filter { $0 != item.id }
+        let others = uploads.items.filter { !$0.voice }.map(\.id)
         if !(await model.send(text: "", uploads: others, voice: (id: item.id, name: item.name, words: words))) {
             // Kept on the draft to send again by hand.
             return

@@ -376,10 +376,10 @@ final class GuestSession: ObservableObject {
         defer { chunkBuffers.removeValue(forKey: req) }
         let data = try await request("guest.file", [.init("file", .string(offer)), .init("from", .int(from))], givenReq: req)
         guard let name = data["name"]?.string, let size = data["size"]?.int, size >= 0, size <= GuestFilesProtocol.maxFileBytes,
-              let sha256 = data["sha256"]?.string, let of = data["of"]?.int, of >= 1 else { throw GuestRequestError(code: "unavailable") }
+              let sha256 = data["sha256"]?.string, let of = data["of"]?.int, of == GuestFilesProtocol.chunkCount(size: size),
+              case let start = data["from"]?.int ?? from, (0..<of).contains(start) else { throw GuestRequestError(code: "unavailable") }
         let head = GuestFileHead(offer: data["file"]?.string ?? offer, name: name, size: size,
-                                 mime: data["mime"]?.string ?? "application/octet-stream", sha256: sha256, of: of,
-                                 from: data["from"]?.int ?? from)
+                                 mime: data["mime"]?.string ?? "application/octet-stream", sha256: sha256, of: of, from: start)
         let wanted = Set(head.from..<min(head.of, head.from + GuestFilesProtocol.fileWindow))
         let deadline = Date().addingTimeInterval(requestWait)
         while !wanted.isSubset(of: Set((chunkBuffers[req] ?? [:]).keys)), Date() < deadline, !stopped {

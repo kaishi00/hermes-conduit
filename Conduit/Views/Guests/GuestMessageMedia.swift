@@ -28,8 +28,9 @@ struct GuestFilesView: View {
     @ViewBuilder
     private func content(_ downloads: GuestDownloads) -> some View {
         let pictures = files.filter { $0.kind == .image }
-        let sounds = files.filter { $0.kind == .audio || $0.kind == .video }
-        let others = files.filter { $0.kind == .file }
+        // A video is a file row: a tap opens it in Conduit's viewer, which plays it (the sound row can't).
+        let sounds = files.filter { $0.kind == .audio }
+        let others = files.filter { $0.kind == .file || $0.kind == .video }
         VStack(alignment: .leading, spacing: 8) {
             if !pictures.isEmpty || missingPictures > 0 {
                 PictureGridLayout {
@@ -161,7 +162,7 @@ struct GuestFileRow: View {
                 Task { await open() }
             } label: {
                 HStack(spacing: 8) {
-                    Image(systemName: "doc")
+                    Image(systemName: file.kind == .video ? "film" : "doc")
                     Text(verbatim: file.name).lineLimit(1)
                     Spacer(minLength: 8)
                     if case .fetching = outcome {

@@ -18,6 +18,8 @@ protocol GuestPushPairing: AnyObject {
     /// Drops the relay pairing the key `kid` was saved under, from this device: the owner's
     /// later pushes are refused at the relay.
     func dropGuestPairing(kid: String)
+    /// The same for a pairing whose key was never saved.
+    func dropGuestGateway(_ gatewayID: String)
     /// The key is still here (turning the app's notifications off, or a relay move, removes it).
     func holdsGuestKey(kid: String) -> Bool
 }
@@ -57,7 +59,13 @@ enum GuestNotifications {
             let gateway = try await session.registerPush(relayURL: pairing.relayURL, code: pairing.code,
                                                          installationID: pairing.installationID, kid: kid, secret: secret)
             guard push.saveGuestKey(kid: kid, secret: secret, installationID: pairing.installationID, gatewayID: gateway,
-                                    dashboardID: dashboardID) else { return couldNotTurnOn }
+                                    dashboardID: dashboardID) else {
+                // The owner claimed the pairing, but no key opens it here: it goes, and a push
+                // sealed for it opens the guest home.
+                retire(kid: kid)
+                push.dropGuestGateway(gateway)
+                return couldNotTurnOn
+            }
             let old = session.access.pushKid
             session.update { $0.pushKid = kid }
             if let old, old != kid {

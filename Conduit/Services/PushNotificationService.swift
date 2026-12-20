@@ -1701,7 +1701,10 @@ final class PushNotificationService: ObservableObject {
         // Unreadable now: the keys stay inert (no envelope matches them) and
         // go on the next removal.
         if let stored = Self.e2eKeyStore.readRecords() {
+            // A guest's key goes too; a push sealed for it, tapped later, still opens the guest home.
+            let guestKids = Set(GuestAccessStore().all.compactMap(\.pushKid))
             for record in stored where record.installationID == installationID {
+                if guestKids.contains(record.kid) { GuestNotifications.retire(kid: record.kid) }
                 Self.e2eKeyStore.remove(kid: record.kid)
             }
         }
@@ -2469,6 +2472,9 @@ final class PushNotificationService: ObservableObject {
     /// a guest push names its bot inside, never a profile of a dashboard here.
     @discardableResult
     func saveGuestKey(kid: String, secret: Data, installationID: String, gatewayID: String, dashboardID: UUID) -> Bool {
+        // Notifications turned off, or moved relays, while the owner claimed the code: that
+        // installation's keys are gone, so none is saved for it.
+        guard registration?.installationID == installationID else { return false }
         let record = E2EKeyRecord(kid: kid, secret: secret, installationID: installationID, gatewayID: gatewayID,
                                   dashboardID: dashboardID.uuidString, profile: nil, createdAt: Date())
         let markerWasSet = NotificationSharedSettings.keysProvisioned
@@ -2496,6 +2502,10 @@ final class PushNotificationService: ObservableObject {
         guard let gatewayID = records.first(where: { $0.kid == kid })?.gatewayID,
               registration?.installationID == records.first(where: { $0.kid == kid })?.installationID,
               !records.contains(where: { $0.kid != kid && $0.gatewayID == gatewayID }) else { return }
+        dropGuestGateway(gatewayID)
+    }
+
+    func dropGuestGateway(_ gatewayID: String) {
         Task { _ = await dropRelayPairings([gatewayID]) }
     }
 

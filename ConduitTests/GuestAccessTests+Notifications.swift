@@ -33,6 +33,8 @@ final class GuestFakePush: GuestPushPairing {
 
     func removeGuestKey(kid: String) { removed.append(kid) }
     func dropGuestPairing(kid: String) { dropped.append(kid) }
+    var droppedGateways: [String] = []
+    func dropGuestGateway(_ gatewayID: String) { droppedGateways.append(gatewayID) }
     func holdsGuestKey(kid: String) -> Bool { saved.contains { $0.kid == kid } && !removed.contains(kid) }
 }
 
@@ -112,6 +114,20 @@ extension GuestAccessTests {
         XCTAssertFalse(GuestNotifications.isOn(session.access, push: push))
     }
 
+    /// A key that couldn't be saved: the claimed pairing goes, and nothing says On.
+    @MainActor
+    func testAKeyThatCantBeSavedDropsThePairing() async throws {
+        let (session, _, _, _) = try sessionFixture(respond: Self.pushOK)
+        session.start()
+        defer { session.stop() }
+        let push = GuestFakePush()
+        push.refuseSave = true
+        let words = await GuestNotifications.turnOn(session, push: push)
+        XCTAssertEqual(words, GuestNotifications.couldNotTurnOn)
+        XCTAssertEqual(push.droppedGateways, ["gw-1"])
+        XCTAssertNil(session.access.pushKid)
+    }
+
     /// Off stops the owner's pushes at the relay: the device drops the pairing itself.
     @MainActor
     func testTurnOffDropsTheRelayPairing() async throws {
@@ -150,7 +166,11 @@ extension GuestAccessTests {
         let app = GuestApp(store: GuestAccessStore(), mailbox: { _ in GuestFakeOwnerMailbox(owner: try! Self.keys("owner"), clock: GuestTestClock()) })
         let inbox = try Self.keys("stranger").inbox
         app.open(GuestRoute(owner: inbox, bot: "furina", chat: "c1"))
-        XCTAssertEqual(app.openRoute, GuestRoute(owner: inbox, bot: nil, chat: nil))
+        XCTAssertNil(app.openRoute)
+        XCTAssertEqual(app.homeGeneration, 1)
+        // A push sealed for a removed key opens the home the same way.
+        app.open(GuestRoute(owner: "", bot: nil, chat: nil))
+        XCTAssertEqual(app.homeGeneration, 2)
     }
 
     @MainActor
@@ -291,6 +311,32 @@ extension GuestAccessTests {
         let again = GuestChatModel(session: session, bot: bot, chat: "c_1", uploadsRoot: root)
         XCTAssertEqual(again.uploads.items.map(\.id), [item.id])
         XCTAssertTrue(GuestChatModel(session: session, bot: bot, chat: nil, uploadsRoot: root).uploads.items.isEmpty)
+    }
+
+    /// A voice message kept after a send that didn't go, sent again (after the chat reopens), is still one, with its words.
+    @MainActor
+    func testAVoiceMessageSentAgainKeepsItsWords() async throws {
+        let (_, session, mailbox) = try chatFixture(features: ["files"])
+        defer { session.stop() }
+        let root = Self.tempRoot()
+        let bot = GuestBot(id: "furina", name: "Furina")
+        let first = GuestChatModel(session: session, bot: bot, chat: "c_1", uploadsRoot: root)
+        XCTAssertNotNil(first.stage(try Self.sampleFile(10, name: "v.m4a"), name: "Voice message.m4a", voice: true, words: "Hi there"))
+        var sent: GuestJSON?
+        mailbox.respond = { opened in
+            switch opened.kind {
+            case "guest.attach": return Self.ok(opened, .obj(["stored": .bool(true), "size": .int(10), "name": .string("Voice message.m4a")]))
+            case "guest.send":
+                sent = opened.body
+                return Self.ok(opened, .obj(["turn": opened.body["turn"] ?? .null, "chat": .string("c_1")]))
+            default: return []
+            }
+        }
+        let again = GuestChatModel(session: session, bot: bot, chat: "c_1", uploadsRoot: root)
+        let ok = await again.send("")
+        XCTAssertTrue(ok)
+        XCTAssertEqual(sent?["voice"]?["words"]?.string, "Hi there")
+        XCTAssertEqual(sent?["files"]?.array?.count ?? 0, 0)
     }
 
     @MainActor
