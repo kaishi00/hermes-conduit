@@ -63,6 +63,63 @@ extension GuestAccessTests {
                             clock: { clock })
     }
 
+    func testMailboxStopsAtDeclaredAndStreamedLimits() async throws {
+        let guest = try Self.keys("guest")
+        let mailbox = stubbedMailbox()
+        defer { GuestMailboxURLProtocolStub.handler = nil }
+        // register ignores the answer, so a JSON parse failure cannot mask an unbounded read.
+        let cap = GuestMailbox.maxAnswerBytes
+        GuestMailboxURLProtocolStub.handler = { _ in (201, Data(repeating: 32, count: cap), [:]) }
+        try await mailbox.register(keys: guest)
+        for (status, count, headers) in [(201, 2, ["Content-Length": String(cap + 1)]),
+                                         (201, cap + 1, [:]), (403, GuestMailbox.maxRefusalBytes + 1, [:])] {
+            GuestMailboxURLProtocolStub.handler = { _ in (status, Data(repeating: 32, count: count), headers) }
+            do {
+                try await mailbox.register(keys: guest)
+                XCTFail("Oversized answer accepted")
+            } catch let error as GuestMailboxError {
+                XCTAssertEqual(error, GuestMailboxError(code: "bad_answer", status: status))
+            }
+        }
+    }
+
+    @MainActor
+    func testRelaySweepKeepsGuestBindingBeforeTheKeyArrives() throws {
+        let dashboard = UUID(), synthetic = UUID()
+        var access = try Self.access()
+        access.pushDashboardID = synthetic
+        func gateway(_ binding: UUID) -> RelayMetaInfo.Gateway {
+            RelayMetaInfo.Gateway(id: UUID().uuidString, name: "Hermes", pluginVersion: nil, pluginCapabilities: [],
+                                  lastEventAt: nil, dashboardID: binding.uuidString.lowercased())
+        }
+        let guest = gateway(synthetic), old = gateway(synthetic), removed = gateway(UUID())
+        let listed = [guest, old, removed, gateway(dashboard)]
+        let key = E2EKeyRecord(kid: "active", secret: Data(), installationID: "install", gatewayID: guest.id,
+                               dashboardID: synthetic.uuidString, profile: nil, createdAt: Date())
+        func protected(_ access: GuestAccess, registering: Set<UUID>, keys: [E2EKeyRecord]?) throws -> Set<String>? {
+            let record = try JSONEncoder().encode([access])
+            return RemovedDashboardPairings.protectedGuestGateways(listed, guests: GuestAccessStore(read: { .data(record) }),
+                                                                    registering: registering, removed: [removed.id], readKeys: { keys })
+        }
+        XCTAssertEqual(try protected(access, registering: [synthetic], keys: []), Set([guest.id, old.id]))
+        // Off or rollback failed at the relay: the retained UUID alone no longer shields either gateway.
+        XCTAssertEqual(try protected(access, registering: [], keys: [key]), Set<String>())
+        access.pushKid = key.kid
+        let kept = try XCTUnwrap(protected(access, registering: [], keys: [key]))
+        XCTAssertEqual(RemovedDashboardPairings.toDrop(gateways: listed, savedDashboardIDs: [dashboard],
+                                                       savedGatewayIDs: kept, removedGatewayIDs: []), [old.id, removed.id])
+        XCTAssertFalse(RemovedDashboardPairings.stillDrops(guest, savedDashboardIDs: [dashboard],
+                                                           savedGatewayIDs: kept, removedGatewayIDs: [guest.id]))
+        XCTAssertEqual(try protected(access, registering: [], keys: nil), Set([guest.id, old.id]))
+        let legacy = RelayMetaInfo.Gateway(id: UUID().uuidString, name: "Hermes", pluginVersion: nil,
+                                           pluginCapabilities: [], lastEventAt: nil, dashboardID: nil)
+        let explicit = Set([removed.id, legacy.id])
+        let locked = RemovedDashboardPairings.protectedGuestGateways(listed + [legacy], guests: GuestAccessStore(read: { .unreadable }),
+                                                                     registering: [], removed: explicit, readKeys: { [] })
+        XCTAssertEqual(RemovedDashboardPairings.toDrop(gateways: listed + [legacy], savedDashboardIDs: [dashboard],
+                                                       savedGatewayIDs: locked, removedGatewayIDs: explicit), [removed.id, legacy.id])
+    }
+
     func testFetchSignsAndSendsWait() async throws {
         let guest = try Self.keys("guest")
         let mailbox = stubbedMailbox()

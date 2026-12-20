@@ -70,6 +70,8 @@ struct GuestSettingsView: View {
                             Text(verbatim: String(format: AppLocalization.string(
                                 "Leaving signs you out of %1$@'s bots on this device; your chats stay with %2$@.", table: .rooms),
                                                   access.ownerName, access.ownerName))
+                        } else if app.joinStopped(access) {
+                            Text(verbatim: GuestRootView.joinFailure(access))
                         } else {
                             Text(verbatim: String(format: AppLocalization.string(
                                 "Stops this device from finishing its join to %@.", table: .rooms), access.ownerName))
