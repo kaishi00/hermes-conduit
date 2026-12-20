@@ -53,6 +53,14 @@ struct SavedDashboard: Codable, Equatable, Identifiable {
     /// as one (issues 2741, 2761). Registries saved before it decode
     /// without one.
     var hermesID: String?
+    /// Committed with the row only on a refused migration copy. The cookie
+    /// bytes have no dashboard identity: never guess from the active row.
+    struct PendingLegacySession: Codable, Equatable {
+        let url: String
+        var ticket: Bool
+        var cookies: Bool
+    }
+    var pendingLegacySession: PendingLegacySession?
 
     var isCombined: Bool { combined == true }
     var isNamed: Bool { named == true }
@@ -715,7 +723,7 @@ enum SavedDashboardMigrator {
            !(read.dashboards.isEmpty && !legacyMayBelongElsewhere(stored)
              && KeychainHelper.loadCredentials() != nil) {
             // What an earlier build set aside and this one can read is back.
-            let existing = SavedDashboardRegistryStore.restoringSetAside(into: read)
+            var existing = SavedDashboardRegistryStore.restoringSetAside(into: read)
             // The password record is adoptLeftoverCredentials' to retire:
             // still unreadable, it waits for a load that can read it. While
             // dashboards are set aside, or still in the main record when
@@ -727,8 +735,13 @@ enum SavedDashboardMigrator {
             // The old ticket, cookies and Cloudflare token may be a set-aside
             // dashboard's too: they wait with the password (issue 4710).
             let cloudflareMayGo = adoptLeftoverCloudflare(into: existing)
-            if !keeping, !LegacyDashboardReader.read(defaults: defaults).isEmpty {
-                LegacyDashboardReader.retireLegacy(keepingCredentials: true, keepingCloudflare: !cloudflareMayGo)
+            if !keeping {
+                let pending = retryLegacySession(in: &existing)
+                if !LegacyDashboardReader.read(defaults: defaults).isEmpty {
+                    LegacyDashboardReader.retireLegacy(
+                        keepingCredentials: true, keepingCloudflare: !cloudflareMayGo, pending: pending
+                    )
+                }
             }
             return existing
         }
@@ -767,8 +780,9 @@ enum SavedDashboardMigrator {
         legacy: LegacyDashboardState,
         defaults: UserDefaults
     ) -> SavedDashboardRegistry {
+        var copiedTicket = true
         if let connection = legacy.connection, plan.writesConnection {
-            KeychainHelper.saveConnection(connection, dashboardID: plan.dashboardID)
+            copiedTicket = KeychainHelper.saveConnection(connection, dashboardID: plan.dashboardID)
         }
         // A copy the Keychain refused keeps its old record (issue 4972): the
         // password waits for adoptLeftoverCredentials, the Cloudflare token
@@ -777,8 +791,9 @@ enum SavedDashboardMigrator {
         if let credentials = legacy.credentials, plan.writesCredentials {
             copiedCredentials = KeychainHelper.saveCredentials(credentials, dashboardID: plan.dashboardID)
         }
+        var copiedCookies = true
         if let cookies = legacy.cookieMirror, plan.writesCookies {
-            KeychainHelper.saveDashboardCookies(cookies, dashboardID: plan.dashboardID)
+            copiedCookies = KeychainHelper.saveDashboardCookies(cookies, dashboardID: plan.dashboardID)
         }
         var copiedCloudflare = true
         if let cloudflare = legacy.cloudflare, plan.writesCloudflare {
@@ -797,11 +812,14 @@ enum SavedDashboardMigrator {
         if plan.relabelsServerIdentity {
             defaults.set(plan.dashboardID.uuidString, forKey: AppState.chatResumeServerIdentityKey)
         }
-        let dashboard = SavedDashboard(
+        var dashboard = SavedDashboard(
             id: plan.dashboardID,
             label: plan.label,
             normalizedURL: plan.normalizedURL
         )
+        if !copiedTicket || !copiedCookies {
+            dashboard.pendingLegacySession = .init(url: plan.normalizedURL, ticket: !copiedTicket, cookies: !copiedCookies)
+        }
         let registry = SavedDashboardRegistry(
             activeDashboardID: plan.dashboardID,
             dashboards: [dashboard]
@@ -816,10 +834,30 @@ enum SavedDashboardMigrator {
             // reads it (adoptLeftoverCredentials).
             LegacyDashboardReader.retireLegacy(
                 keepingCredentials: legacy.credentials == nil || !copiedCredentials,
-                keepingCloudflare: !copiedCloudflare
+                keepingCloudflare: !copiedCloudflare, pending: dashboard.pendingLegacySession
             )
         }
         return registry
+    }
+
+    /// The one migration owner may no longer be active. A removed or moved
+    /// dashboard never gives its former session to a replacement (#5024).
+    private static func retryLegacySession(in registry: inout SavedDashboardRegistry) -> SavedDashboard.PendingLegacySession? {
+        guard let index = registry.dashboards.firstIndex(where: { $0.pendingLegacySession != nil }),
+              var pending = registry.dashboards[index].pendingLegacySession else { return nil }
+        let dashboard = registry.dashboards[index]
+        if SavedDashboardAddress.isSameListener(pending.url, dashboard.normalizedURL) {
+            KeychainHelper.retryLegacySession(&pending, dashboardID: dashboard.id)
+        } else {
+            pending.ticket = false
+            pending.cookies = false
+        }
+        let remaining = pending.ticket || pending.cookies ? pending : nil
+        if remaining != dashboard.pendingLegacySession {
+            registry.dashboards[index].pendingLegacySession = remaining
+            SavedDashboardRegistryStore.save(registry)
+        }
+        return remaining
     }
 
     /// Whether the legacy records may belong to a dashboard this build
@@ -905,8 +943,11 @@ enum LegacyDashboardReader {
     /// Deletes the legacy global records. The installation-wide push
     /// registration is deliberately untouched: push pairing is per-device,
     /// not per-dashboard.
-    static func retireLegacy(keepingCredentials: Bool = false, keepingCloudflare: Bool = false) {
-        KeychainHelper.clearConnection()
+    static func retireLegacy(
+        keepingCredentials: Bool = false, keepingCloudflare: Bool = false,
+        pending: SavedDashboard.PendingLegacySession? = nil
+    ) {
+        KeychainHelper.retireLegacySession(keepingTicket: pending?.ticket == true, keepingCookies: pending?.cookies == true)
         if !keepingCredentials {
             KeychainHelper.clearCredentials()
         }
