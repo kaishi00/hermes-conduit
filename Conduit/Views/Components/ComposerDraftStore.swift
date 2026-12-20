@@ -160,7 +160,11 @@ final class ComposerDraftStore {
     /// The durable id of the chat the draft under `key` was saved for, nil
     /// when the list named none then.
     func owner(of key: ComposerDraftKey) -> String? {
-        drafts[key] == nil ? nil : owners[key]
+        owners[key]
+    }
+
+    func updatedAtOf(_ key: ComposerDraftKey) -> Double? {
+        updatedAt[key]
     }
 
     /// The keys with a draft, most recently used first.
