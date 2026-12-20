@@ -204,7 +204,9 @@ extension GuestAccessTests {
     func testShareAsksForTheOwnersNameWhenThereIsNone() async throws {
         let stub = GuestsRouteStub()
         stub.answer = { _, _, _ in ["url": GuestInvite.prefix + "abc", "invite": ["id": "inv_3", "name": "Mei", "expires_at": 1]] }
-        let defaults = try XCTUnwrap(UserDefaults(suiteName: "share-owner-\(UUID().uuidString)"))
+        let suite = "share-owner-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        addTeardownBlock { UserDefaults().removePersistentDomain(forName: suite) }
         let furina = GuestBot(id: "furina", name: "Furina")
         XCTAssertFalse(ShareWithGuestModel(bot: furina, allBots: [furina], client: stub.client, owner: "Eric", defaults: defaults).asksOwnerName)
         let model = ShareWithGuestModel(bot: furina, allBots: [furina], client: stub.client, owner: nil, defaults: defaults)

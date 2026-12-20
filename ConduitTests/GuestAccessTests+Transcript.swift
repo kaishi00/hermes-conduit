@@ -107,7 +107,13 @@ extension GuestAccessTests {
 
     func testLostListsToolsInThreeStates() throws {
         let failed = try XCTUnwrap(try Self.vectors()["envelopes"]?.array?.first { $0["kind"]?.string == "guest.failed" }?["body"])
-        var transcript = GuestTranscript(turn: try XCTUnwrap(failed["turn"]?.string))
+        let turn = try XCTUnwrap(failed["turn"]?.string)
+        var transcript = GuestTranscript(turn: turn)
+        // The vector's failure is n = 3: the turn closes once 0 to 2 are in.
+        for n in 0..<3 {
+            transcript.place(kind: "guest.stream", body: .obj(["turn": .string(turn), "n": .int(n),
+                                                               "items": .array([.obj(["t": .string("delta"), "text": .string("x")])])]))
+        }
         transcript.place(kind: "guest.failed", body: failed)
         XCTAssertEqual(transcript.state, .lost(tools: [.init(name: "web_search", state: "done"),
                                                        .init(name: "book_table", state: "unknown"),

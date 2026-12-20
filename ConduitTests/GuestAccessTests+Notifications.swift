@@ -740,7 +740,9 @@ extension GuestAccessTests {
     /// A record that can't keep the new key rolls the key and the pairing back.
     @MainActor
     func testAKeyTheRecordCantKeepRollsBack() async throws {
-        let access = try Self.access()
+        var access = try Self.access()
+        // A pairing already made, so the first refused save is the key's.
+        access.pushDashboardID = UUID()
         let session = GuestRefusesUpdate(access: access)
         let push = GuestFakePush()
         let words = await GuestNotifications.turnOn(session, push: push)
