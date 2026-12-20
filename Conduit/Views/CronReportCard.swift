@@ -242,3 +242,96 @@ struct CronReportCard: View {
         .accessibilityIdentifier("cron.report")
     }
 }
+
+
+/// A Conduit handoff note (notifier work_handoff.py, W13): another bot's chat
+/// handed the user's selected words or file to this Bot Chat, or this chat
+/// shows the receipt for one it handed on. Its first line names it in
+/// brackets; the rest is Markdown, with `@image:`/`@file:` reference lines
+/// drawn as `shown` (the same conversion a cron report's file uses).
+struct ConduitHandoffNote: Equatable {
+    let title: String
+    let body: String
+    let isReceipt: Bool
+    let ref: String?
+    let status: String?
+
+    private static let entryPrefix = "Conduit handoff from "
+    private static let entrySuffix = " · one-way, no reply asked for"
+    private static let receiptPrefix = "Conduit handoff receipt "
+    private static let statuses: Set<String> = ["queued", "delivered", "acknowledged", "failed"]
+
+    static func parse(_ text: String) -> ConduitHandoffNote? {
+        let text = text.replacingOccurrences(of: "\r\n", with: "\n")
+        let lines = text.components(separatedBy: "\n")
+        guard let rawFirst = lines.first else { return nil }
+        let first = rawFirst.trimmingCharacters(in: .whitespaces)
+        guard first.hasPrefix("[Conduit handoff "), first.hasSuffix("]") else { return nil }
+        let title = String(first.dropFirst().dropLast())
+        let body = lines.dropFirst().joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
+        if title.hasPrefix(Self.entryPrefix), title.hasSuffix(Self.entrySuffix),
+           title.count > Self.entryPrefix.count + Self.entrySuffix.count {
+            return ConduitHandoffNote(title: title, body: body, isReceipt: false, ref: nil, status: nil)
+        }
+        guard title.hasPrefix(Self.receiptPrefix) else { return nil }
+        let rest = String(title.dropFirst(Self.receiptPrefix.count))
+        let parts = rest.components(separatedBy: " · ")
+        guard parts.count == 2 else { return nil }
+        let ref = String(parts[0])
+        guard ref.range(of: #"^H\d{1,6}$"#, options: .regularExpression) != nil else { return nil }
+        let tail = parts[1]
+        guard let split = tail.range(of: " for "), split.lowerBound > tail.startIndex else { return nil }
+        let status = String(tail[..<split.lowerBound])
+        guard Self.statuses.contains(status) else { return nil }
+        let bot = String(tail[split.upperBound...]).trimmingCharacters(in: .whitespaces)
+        guard !bot.isEmpty else { return nil }
+        return ConduitHandoffNote(title: title, body: body, isReceipt: true, ref: ref, status: status)
+    }
+
+    /// The body as the transcript draws it: reference lines become media tags
+    /// (CronBotChatReport's conversion, which leaves fenced code and math alone).
+    var shown: String { CronBotChatReport(job: "", report: body).shown }
+}
+
+/// A handoff note in a chat, as a card under the system rows: its first line
+/// names the handoff and its state; its body is Markdown, links tappable and a
+/// selected file drawn from its reference line.
+struct ConduitHandoffCard: View {
+    let note: ConduitHandoffNote
+    let gatewayResolver: GatewayMediaDataURLResolver?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 8) {
+                Image(systemName: note.isReceipt ? "checkmark.circle" : "arrow.right.circle")
+                    .scaledFont(.caption.weight(.bold))
+                    .foregroundStyle(Color.secondary)
+                    .accessibilityHidden(true)
+                Text(note.title)
+                    .scaledFont(.caption.weight(.bold))
+                    .foregroundStyle(Color.secondary)
+                    .lineLimit(2)
+                Spacer(minLength: 4)
+            }
+            if !note.body.isEmpty {
+                MarkdownText(
+                    source: note.shown,
+                    gatewayMediaDataURL: gatewayResolver.map { resolver in
+                        { path in await resolver.dataURL(for: path) }
+                    }
+                )
+                    .scaledFont(.subheadline)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 12)
+        .background(
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .fill(Color.secondary.opacity(0.08))
+        )
+        .frame(maxWidth: 560, alignment: .leading)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityIdentifier("handoff.note")
+    }
+}
