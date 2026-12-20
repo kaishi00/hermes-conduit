@@ -1,7 +1,7 @@
 import Foundation
 
 enum GuestJoinError: Error, Equatable {
-    case expired, used, unknown, alreadyJoined, unavailable, unreachable, timedOut
+    case expired, used, unknown, alreadyJoined, unavailable, unreachable, timedOut, storeUnreadable
 
     /// The owner's refusal code (guest_handlers.on_join / finish_join).
     init(code: String) {
@@ -46,6 +46,8 @@ enum GuestJoin {
 
     static func join(_ invite: GuestInvite, deviceName: String, store: GuestAccessStore, mailbox: GuestMailboxing,
                      now: @escaping () -> Date = Date.init) async throws -> GuestAccess {
+        // The saved record exists but can't be read: joining would replace records this device can't see.
+        guard !store.unreadable else { throw GuestJoinError.storeUnreadable }
         guard !invite.isExpired(now: now()) else { throw GuestJoinError.expired }
         if let existing = store.access(ownerInbox: invite.inbox) {
             if existing.isJoined { throw GuestJoinError.alreadyJoined }
@@ -116,9 +118,18 @@ enum GuestJoin {
                 try await Task.sleep(nanoseconds: 2_000_000_000)
                 continue
             }
+            // A fetch that started with a moment left can come back past the deadline: nothing is taken after it.
+            try current()
+            guard now().timeIntervalSince(started) < totalWait else { throw GuestJoinError.timedOut }
             for delivered in page.envelopes {
-                guard let opened = access.open(delivered, now: Int(now().timeIntervalSince1970)),
-                      opened.body["req"]?.string == pending.req else { continue }
+                guard let opened = access.open(delivered, now: Int(now().timeIntervalSince1970)) else { continue }
+                // A device-level revoke carries no req: it ends this join whatever it was for.
+                if opened.kind == "guest.revoked" {
+                    try current()
+                    store.remove(ownerInbox: access.ownerInbox)
+                    throw GuestJoinError.used
+                }
+                guard opened.body["req"]?.string == pending.req else { continue }
                 if opened.kind == "guest.welcome", let guest = opened.body["guest"]?.string,
                    let token = opened.body["token"]?.string, GuestMailbox.isToken(token) {
                     access.guestID = guest
@@ -137,23 +148,21 @@ enum GuestJoin {
                     } else {
                         // Read past it, so a later try reaches the owner's next answer rather than this one again.
                         access.cursor = max(access.cursor, delivered.seq)
-                        _ = store.save(access)
+                        guard store.save(access) else { throw GuestJoinError.unavailable }
                         try? await mailbox.ack(keys: access.keys, through: delivered.seq)
                     }
                     throw GuestJoinError(code: code)
-                } else if opened.kind == "guest.revoked" {
-                    try current()
-                    store.remove(ownerInbox: access.ownerInbox)
-                    throw GuestJoinError.used
                 }
             }
             access.cursor = max(access.cursor, page.next)
-            if let last = page.envelopes.last?.seq { try? await mailbox.ack(keys: access.keys, through: last) }
             if access.isJoined {
+                // Saved before the welcome is acked: a save that fails leaves it in the inbox to be read again.
                 try current()
                 guard store.save(access) else { throw GuestJoinError.unavailable }
+                if let last = page.envelopes.last?.seq { try? await mailbox.ack(keys: access.keys, through: last) }
                 return access
             }
+            if let last = page.envelopes.last?.seq { try? await mailbox.ack(keys: access.keys, through: last) }
         }
         throw GuestJoinError.timedOut
     }

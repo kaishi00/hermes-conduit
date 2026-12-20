@@ -1140,6 +1140,7 @@ private struct SettingsHome: View {
     @ObservedObject var appLanguage = AppLanguageStore.shared
     /// Redraws when an inbox's key or waiting events change (showsShortcutInboxSettings).
     @ObservedObject private var shortcutInbox = ShortcutInboxLocalState.shared
+    @ObservedObject private var guestApp = GuestApp.shared
     let snapshot: SettingsSnapshot
     @Binding var path: [SettingsDestination]
     @Binding var landing: SettingsLanding?
@@ -1347,7 +1348,9 @@ private struct SettingsHome: View {
                 results.append(SettingsSearch.Result(id: "home:" + row.id, label: row.title, place: [group.title], page: page, homeRow: row.id, anchors: [], words: [row.detail]))
             }
         }
-        results += SettingsSearch.cardResults(pageTitles: pageTitles)
+        // A section the page doesn't draw (Guests without the guests plugin) isn't found by search.
+        let hidden: Set<SettingsSearch.Words> = appState.canShareWithGuests ? [] : [.key("Guests", .rooms)]
+        results += SettingsSearch.cardResults(pageTitles: pageTitles, excluding: hidden)
         // The config pages, built from their fields.
         // Only the fields this Hermes has: its pages leave the others out.
         let schema = keptSchema ?? ProfileConfigSchema()
@@ -1427,7 +1430,9 @@ private struct SettingsHome: View {
         sees += deviceRows
         sees.append(SettingsHomeRow(.open(.screenQuestion), icon: "camera.viewfinder", title: AppLocalization.string("Ask Hermes About Screen"), detail: AppLocalization.string("Action Button shortcut for screenshots", table: .settings), identifier: "settings.screen-question"))
         var people: [SettingsHomeRow] = []
-        if appState.settingsListsPluginPage(appState.canLinkRooms, capability: RoomLinksClient.capability) {
+        // Multiplayer also holds Guests and Shared with you, so a guest-only dashboard still reaches Join as guest.
+        if appState.settingsListsPluginPage(appState.canLinkRooms || appState.canShareWithGuests || guestApp.hasAccess,
+                                            capability: RoomLinksClient.capability) {
             people.append(SettingsHomeRow(.open(.people), icon: "person.2", title: AppLocalization.string("Multiplayer"), detail: AppLocalization.string("Rooms with other people's agents", table: .settings), identifier: "settings.people"))
         }
         // Where the plugin keeps the bot directory (BotDirectory.swift).

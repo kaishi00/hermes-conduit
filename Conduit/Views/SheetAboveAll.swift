@@ -165,9 +165,8 @@ private struct SheetAboveAll<Item: Identifiable, Sheet: View>: ViewModifier {
                 set: { shown in
                     guard shown == nil else { rootItem = shown; return }
                     // Closed: the item is done with, unless a newer one took its place.
-                    let gone = rootItem.map { AnyHashable($0.id) }
+                    item = SheetAboveAllBinding.afterRootClosed(root: rootItem, current: item)
                     rootItem = nil
-                    if item.map({ AnyHashable($0.id) }) == gone { item = nil }
                 }
             )) { shown in
                 sheet(shown)
@@ -201,7 +200,7 @@ private struct SheetAboveAll<Item: Identifiable, Sheet: View>: ViewModifier {
                 environment: currentEnvironment,
                 view: sheet(item)
             ) { tookDown in
-                guard binding.wrappedValue.map({ AnyHashable($0.id) }) == id else { return }
+                guard SheetAboveAllBinding.tookDown(current: binding.wrappedValue, closing: id) else { return }
                 // The sheet under it closed (its own Done, say) and UIKit took
                 // this one down with it: nothing answered it, so it's still the
                 // item and shows again, now over whatever is left (issue 2348).
@@ -209,7 +208,7 @@ private struct SheetAboveAll<Item: Identifiable, Sheet: View>: ViewModifier {
                 // Closed over there (swiped down, or the sheet dismissed itself):
                 // the item is done with, unless a newer one took its place. One
                 // the root sheet still shows becomes the item again.
-                binding.wrappedValue = root.wrappedValue
+                binding.wrappedValue = SheetAboveAllBinding.afterOverTopClosed(current: binding.wrappedValue, closing: id, root: root.wrappedValue)
             }
         }
     }
@@ -411,5 +410,26 @@ final class SheetAboveAllHost {
             top = presented
         }
         return top
+    }
+}
+
+/// What the item binding becomes when a sheet closes, kept pure so it can be tested.
+enum SheetAboveAllBinding {
+    /// A root sheet closed: its item is done with, unless a newer one took its place.
+    static func afterRootClosed<Item: Identifiable>(root: Item?, current: Item?) -> Item? {
+        let gone = root.map { AnyHashable($0.id) }
+        return current.map { AnyHashable($0.id) } == gone ? nil : current
+    }
+
+    /// Whether this closing sheet is still the binding's item (a newer one keeps its own).
+    static func tookDown<Item: Identifiable>(current: Item?, closing id: AnyHashable) -> Bool {
+        current.map { AnyHashable($0.id) } == id
+    }
+
+    /// An over-top sheet closed: the item is done with, unless a newer one took its
+    /// place; the one the root sheet still shows is handed back as the item again.
+    static func afterOverTopClosed<Item: Identifiable>(current: Item?, closing id: AnyHashable, root: Item?) -> Item? {
+        guard tookDown(current: current, closing: id) else { return current }
+        return root
     }
 }

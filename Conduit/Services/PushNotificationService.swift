@@ -1193,7 +1193,7 @@ final class PushNotificationService: ObservableObject {
     /// Where pairing keys live: the Keychain, shared with the Notification
     /// Service Extension. The unsigned simulator host has no keychain access
     /// group, so tests pass records to the parameterized functions instead.
-    static let e2eKeyStore: E2EKeyStoring = KeychainE2EKeyStore()
+    static var e2eKeyStore: E2EKeyStoring = KeychainE2EKeyStore()
     /// Messages already routed from a tap, shared with the extension's
     /// delivery records.
     static let e2eSeenStore: E2ESeenStore = .shared
@@ -1701,7 +1701,7 @@ final class PushNotificationService: ObservableObject {
     }
 
     /// Forgets the keys of an installation this iPhone no longer uses.
-    private func removeEncryptionKeys(installationID: String) {
+    func removeEncryptionKeys(installationID: String) {
         // Unreadable now: the keys stay inert (no envelope matches them) and
         // go on the next removal.
         if let stored = Self.e2eKeyStore.readRecords() {
@@ -2517,16 +2517,16 @@ final class PushNotificationService: ObservableObject {
         Self.e2eKeyStore.remove(kid: kid)
     }
 
-    func dropGuestPairing(kid: String) {
+    func dropGuestPairing(kid: String) async {
         let records = Self.e2eKeyStore.records()
         guard let gatewayID = records.first(where: { $0.kid == kid })?.gatewayID,
               registration?.installationID == records.first(where: { $0.kid == kid })?.installationID,
               !records.contains(where: { $0.kid != kid && $0.gatewayID == gatewayID }) else { return }
-        dropGuestGateway(gatewayID)
+        await dropGuestGateway(gatewayID)
     }
 
-    func dropGuestGateway(_ gatewayID: String) {
-        Task { _ = await dropRelayPairings([gatewayID]) }
+    func dropGuestGateway(_ gatewayID: String) async {
+        _ = await dropRelayPairings([gatewayID])
     }
 
     func holdsGuestKey(kid: String) -> Bool {
@@ -4190,7 +4190,7 @@ private struct RelayErrorBody: Decodable {
     let message: String?
 }
 
-private enum PushNotificationError: LocalizedError {
+enum PushNotificationError: LocalizedError {
     case permissionDenied
     case tokenTimeout
     case tokenRequestPending

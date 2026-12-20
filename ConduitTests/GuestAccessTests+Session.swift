@@ -48,6 +48,12 @@ final class GuestFakeOwnerMailbox: GuestMailboxing, @unchecked Sendable {
     var advancesOnEmptyPoll = false
     /// A refusal for the nth send (from 0), or nil to take it.
     var sendError: (Int) -> GuestMailboxError? = { _ in nil }
+    /// Moves the clock this much inside a fetch (a long poll that returns past the join deadline).
+    var advanceOnFetch: TimeInterval = 0
+    /// Waits this long inside a send, so two requests can overlap.
+    var sendDelay: TimeInterval = 0
+    /// Moves the clock this much inside a send (the leave POST taking a while).
+    var advanceOnSend: TimeInterval = 0
 
     init(owner: GuestKeys, clock: GuestTestClock, guest: GuestKeys? = nil) {
         self.owner = owner
@@ -67,6 +73,7 @@ final class GuestFakeOwnerMailbox: GuestMailboxing, @unchecked Sendable {
     }
 
     func fetch(keys: GuestKeys, after: Int, limit: Int, wait: Int) async throws -> (envelopes: [GuestDelivered], next: Int) {
+        if advanceOnFetch > 0 { clock.advance(advanceOnFetch) }
         let page = lock.withLock { pending.filter { $0.seq > after } }
         if page.isEmpty {
             if advancesOnEmptyPoll { clock.advance(TimeInterval(wait)) }
@@ -84,6 +91,8 @@ final class GuestFakeOwnerMailbox: GuestMailboxing, @unchecked Sendable {
     }
 
     func send(inbox: String, token: String, data: Data, idempotencyKey: String) async throws {
+        if sendDelay > 0 { try await Task.sleep(nanoseconds: UInt64(sendDelay * 1_000_000_000)) }
+        if advanceOnSend > 0 { clock.advance(advanceOnSend) }
         let index = lock.withLock { sent.count }
         if let error = sendError(index) {
             // Counted, so the next send is the next index.
@@ -628,6 +637,348 @@ extension GuestAccessTests {
         XCTAssertEqual(page.messages.map(\.author), [.owner, .guest(id: "g_mei", name: "Mei"), nil])
         XCTAssertEqual(page.messages.last?.truncated, true)
         XCTAssertEqual(page.messages.last?.at, Date(timeIntervalSince1970: 1_797_600_020.5))
+    }
+
+    // MARK: - Join deadline, acks and the saved record
+
+    /// A fetch that comes back past the 60 s deadline doesn't save the welcome it carried.
+    @MainActor
+    func testAJoinDoesNotSaveAWelcomeAfterItsDeadline() async throws {
+        let (store, mailbox, clock) = try joinFixture()
+        mailbox.respond = Self.welcome
+        mailbox.advanceOnFetch = GuestJoin.totalWait + 1
+        do {
+            _ = try await GuestJoin.join(try Self.invite(), deviceName: "iPhone", store: store, mailbox: mailbox, now: { clock.now })
+            XCTFail("joined after the deadline")
+        } catch let error as GuestJoinError {
+            XCTAssertEqual(error, .timedOut)
+        }
+        XCTAssertNotNil(store.all.first?.pendingJoin)
+        XCTAssertFalse(store.joined.contains { $0.isJoined })
+        XCTAssertTrue(mailbox.acks.isEmpty)
+    }
+
+    /// The welcome is acked only once the joined record is saved: a failed save leaves it to be read again.
+    @MainActor
+    func testAWelcomeIsAckedOnlyAfterItsRecordIsSaved() async throws {
+        let clock = GuestTestClock()
+        let mailbox = GuestFakeOwnerMailbox(owner: try Self.keys("owner"), clock: clock)
+        mailbox.respond = Self.welcome
+        var writes = 0
+        let store = GuestAccessStore(read: { .empty }, write: { _ in
+            writes += 1
+            return writes == 1  // the pending join is saved; the welcome's record isn't
+        }, clear: { true })
+        do {
+            _ = try await GuestJoin.join(try Self.invite(), deviceName: "iPhone", store: store, mailbox: mailbox, now: { clock.now })
+            XCTFail("joined without saving")
+        } catch let error as GuestJoinError {
+            XCTAssertEqual(error, .unavailable)
+        }
+        XCTAssertTrue(mailbox.acks.isEmpty)
+        XCTAssertNotNil(store.all.first?.pendingJoin)
+    }
+
+    /// A device-level revoke carries no req: the welcome page still ends the join on it.
+    @MainActor
+    func testADeviceRevokeOnTheWelcomePageEndsTheJoin() async throws {
+        let (store, mailbox, clock) = try joinFixture()
+        mailbox.respond = { _ in [("guest.revoked", .obj([:]))] }
+        do {
+            _ = try await GuestJoin.join(try Self.invite(), deviceName: "iPhone", store: store, mailbox: mailbox, now: { clock.now })
+            XCTFail("joined")
+        } catch let error as GuestJoinError {
+            XCTAssertEqual(error, .used)
+        }
+        XCTAssertTrue(store.all.isEmpty)
+    }
+
+    /// A read-past refusal is acked only once the cursor that reads past it is saved.
+    @MainActor
+    func testAReadPastRefusalIsNotAckedWhenItsSaveFails() async throws {
+        let clock = GuestTestClock()
+        let mailbox = GuestFakeOwnerMailbox(owner: try Self.keys("owner"), clock: clock)
+        mailbox.respond = { join in
+            [("guest.reply", .obj(["req": join.body["req"] ?? .null, "ok": .bool(false), "code": .string("unavailable")]))]
+        }
+        var writes = 0
+        let store = GuestAccessStore(read: { .empty }, write: { _ in
+            writes += 1
+            return writes == 1
+        }, clear: { true })
+        do {
+            _ = try await GuestJoin.join(try Self.invite(), deviceName: "iPhone", store: store, mailbox: mailbox, now: { clock.now })
+            XCTFail("joined")
+        } catch let error as GuestJoinError {
+            XCTAssertEqual(error, .unavailable)
+        }
+        XCTAssertTrue(mailbox.acks.isEmpty)
+        XCTAssertEqual(store.all.first?.cursor, 0)
+    }
+
+    /// An unreadable saved record is not an empty list, and joining says so rather than replacing it.
+    @MainActor
+    func testAnUnreadableSavedRecordIsNotTreatedAsEmpty() async throws {
+        let backend = InMemoryKeychainBackend()
+        KeychainHelper.useBackendForTesting(backend)
+        addTeardownBlock { KeychainHelper.useBackendForTesting(InMemoryKeychainBackend()) }
+        XCTAssertTrue(KeychainHelper.saveGuestAccess(Data("not a guest record".utf8)))
+        backend.unreadableAccounts = [KeychainHelper.guestAccessKey]
+        let store = GuestAccessStore()
+        XCTAssertTrue(store.unreadable)
+        XCTAssertTrue(store.all.isEmpty)
+        XCTAssertFalse(store.save(try Self.access()))
+        XCTAssertFalse(store.remove(ownerInbox: try Self.keys("owner").inbox))
+        XCTAssertFalse(store.wipeAll())
+        // The bytes are still there, not replaced.
+        backend.unreadableAccounts = []
+        XCTAssertEqual(GuestAccessStore().unreadable, true)
+        do {
+            _ = try await GuestJoin.join(try Self.invite(), deviceName: "iPhone", store: store,
+                                         mailbox: GuestFakeOwnerMailbox(owner: try Self.keys("owner"), clock: GuestTestClock()),
+                                         now: { Date(timeIntervalSince1970: 1_797_600_000) })
+            XCTFail("joined over an unreadable record")
+        } catch let error as GuestJoinError {
+            XCTAssertEqual(error, .storeUnreadable)
+        }
+    }
+
+    /// A store whose record doesn't decode is unreadable too, never silently empty.
+    @MainActor
+    func testACorruptSavedRecordIsUnreadable() throws {
+        let backend = InMemoryKeychainBackend()
+        KeychainHelper.useBackendForTesting(backend)
+        addTeardownBlock { KeychainHelper.useBackendForTesting(InMemoryKeychainBackend()) }
+        XCTAssertTrue(KeychainHelper.saveGuestAccess(Data("[] trailing".utf8)))
+        let store = GuestAccessStore()
+        XCTAssertTrue(store.unreadable)
+        XCTAssertFalse(store.save(try Self.access()))
+    }
+
+    /// A refused delete is reported, so Leave never says it removed a record that stayed.
+    @MainActor
+    func testRemoveReportsARefusedDelete() throws {
+        let backend = InMemoryKeychainBackend()
+        KeychainHelper.useBackendForTesting(backend)
+        addTeardownBlock { KeychainHelper.useBackendForTesting(InMemoryKeychainBackend()) }
+        let store = GuestAccessStore()
+        let access = try Self.access()
+        XCTAssertTrue(store.save(access))
+        backend.failingDeletes = [KeychainHelper.guestAccessKey]
+        XCTAssertFalse(store.remove(ownerInbox: access.ownerInbox))
+        XCTAssertEqual(store.all.map(\.ownerInbox), [access.ownerInbox])
+    }
+
+    // MARK: - Late refusals, stopped sessions and kept turns
+
+    /// A late not_yours refusal closes the open chat, as an immediate one does.
+    @MainActor
+    func testALateNotYoursClosesTheChat() async throws {
+        let (session, mailbox, _, clock) = try sessionFixture(requestWait: 0.05)
+        session.start()
+        defer { session.stop() }
+        let model = GuestChatModel(session: session, bot: GuestBot(id: "furina", name: "Furina"), chat: "c_1", now: { clock.now })
+        _ = await model.send("Hi")
+        let send = try XCTUnwrap(mailbox.sent.last { $0.opened.kind == "guest.send" }?.opened)
+        let turn = try XCTUnwrap(send.body["turn"]?.string)
+        try mailbox.deliver(kind: "guest.reply", body: .obj(["req": send.body["req"] ?? .null, "ok": .bool(false),
+                                                             "code": .string("not_yours")]), link: "dev_owner")
+        try await waitUntil { session.refusedTurns.contains(turn) }
+        let other = GuestChatModel(session: session, bot: GuestBot(id: "nahida", name: "Nahida"), chat: "c_2", now: { clock.now })
+        await other.tick()
+        XCTAssertFalse(other.closed)
+        await model.tick()
+        XCTAssertTrue(model.closed)
+    }
+
+    /// A turn that closed before its new-chat accept was kept with the placeholder: the accept gives it its chat.
+    @MainActor
+    func testAClosedTurnKeepsItsChatAfterALateAccept() async throws {
+        let (session, mailbox, store, clock) = try sessionFixture(requestWait: 0.05)
+        session.start()
+        defer { session.stop() }
+        let model = GuestChatModel(session: session, bot: GuestBot(id: "furina", name: "Furina"), chat: nil, now: { clock.now })
+        _ = await model.send("Hi")
+        let send = try XCTUnwrap(mailbox.sent.last { $0.opened.kind == "guest.send" }?.opened)
+        let turn = try XCTUnwrap(send.body["turn"]?.string)
+        try mailbox.deliver(kind: "guest.failed", body: .obj(["turn": .string(turn), "n": .int(0), "code": .string("unavailable")]),
+                            link: "dev_owner")
+        try await waitUntil { store.all.first?.keptTurns?.contains(where: { $0.open.turn == turn }) == true }
+        XCTAssertEqual(store.all.first?.keptTurns?.first(where: { $0.open.turn == turn })?.open.chat, "new")
+        try mailbox.deliver(kind: "guest.reply", body: .obj(["req": send.body["req"] ?? .null, "ok": .bool(true),
+                                                             "data": .obj(["turn": .string(turn), "chat": .string("c_9")])]),
+                            link: "dev_owner")
+        try await waitUntil { store.all.first?.keptTurns?.first(where: { $0.open.turn == turn })?.open.chat == "c_9" }
+        XCTAssertEqual(session.chatOfTurn[turn], "c_9")
+    }
+
+    /// A failed record update puts the session's record back as it was.
+    @MainActor
+    func testAFailedUpdateRestoresTheRecord() throws {
+        let access = try Self.access()
+        let store = GuestAccessStore(read: { .data(try! JSONEncoder().encode([access])) }, write: { _ in false }, clear: { false })
+        let clock = GuestTestClock()
+        let mailbox = GuestFakeOwnerMailbox(owner: try Self.keys("owner"), clock: clock, guest: access.keys)
+        let session = GuestSession(access: access, store: store, mailbox: mailbox, now: { clock.now })
+        XCTAssertFalse(session.update { $0.pushKid = "new-kid" })
+        XCTAssertNil(session.access.pushKid)
+    }
+
+    /// A stopped session never posts a request a second time, and a cancelled wait doesn't hang.
+    @MainActor
+    func testAStoppedSessionDoesNotPostAgain() async throws {
+        let (session, mailbox, _, _) = try sessionFixture(requestWait: 10)
+        session.start()
+        let sending = Task { try? await session.bots() }
+        try await waitUntil { mailbox.kinds.contains("guest.bots") }
+        session.stop()
+        _ = await sending.value
+        try await Task.sleep(nanoseconds: 100_000_000)
+        XCTAssertEqual(mailbox.kinds.filter { $0 == "guest.bots" }.count, 1)
+    }
+
+    @MainActor
+    func testACancelledRequestDoesNotPostAgainOrWait() async throws {
+        let (session, mailbox, _, _) = try sessionFixture(requestWait: 10)
+        session.start()
+        defer { session.stop() }
+        let asking = Task { try? await session.bots() }
+        try await waitUntil { mailbox.kinds.contains("guest.bots") }
+        let started = Date()
+        asking.cancel()
+        _ = await asking.value
+        XCTAssertLessThan(Date().timeIntervalSince(started), 2)
+        XCTAssertEqual(mailbox.kinds.filter { $0 == "guest.bots" }.count, 1)
+    }
+
+    /// A send whose open-turn save fails posts nothing.
+    @MainActor
+    func testASendWhoseSaveFailsPostsNothing() async throws {
+        let clock = GuestTestClock()
+        let access = try Self.access()
+        let mailbox = GuestFakeOwnerMailbox(owner: try Self.keys("owner"), clock: clock, guest: access.keys)
+        let store = GuestAccessStore(read: { .data(try! JSONEncoder().encode([access])) }, write: { _ in false }, clear: { true })
+        let session = GuestSession(access: access, store: store, mailbox: mailbox, now: { clock.now })
+        session.start()
+        defer { session.stop() }
+        do {
+            _ = try await session.send(chat: "c_1", bot: "furina", text: "Hi")
+            XCTFail("sent")
+        } catch let error as GuestRequestError {
+            XCTAssertEqual(error.code, "unavailable")
+        }
+        XCTAssertTrue(mailbox.kinds.isEmpty)
+        XCTAssertTrue(session.sentTurns.isEmpty)
+    }
+
+    /// A newer join for the same owner is finished while an old retry sleeps.
+    @MainActor
+    func testANewerJoinIsFinishedWhileAnOldRetrySleeps() async throws {
+        let (store, mailbox, clock) = try joinFixture()
+        mailbox.respond = { join in
+            [("guest.reply", .obj(["req": join.body["req"] ?? .null, "ok": .bool(false), "code": .string("unavailable")]))]
+        }
+        _ = try? await GuestJoin.join(try Self.invite(), deviceName: "iPhone", store: store, mailbox: mailbox, now: { clock.now })
+        let old = try XCTUnwrap(store.all.first)
+        let app = GuestApp(store: store, mailbox: { _ in mailbox }, finishRetryDelay: 60)
+        app.refresh()
+        // A newer join for the same owner, saved while the old one's retry sleeps.
+        var newer = old
+        newer.pendingJoin = GuestAccess.PendingJoin(req: "j_newer", envelopeID: "j.j_newer", invite: old.pendingJoin?.invite ?? "",
+                                                    secret: old.pendingJoin?.secret ?? "", inviteToken: old.pendingJoin?.inviteToken ?? "",
+                                                    deviceName: old.pendingJoin?.deviceName ?? "", exp: old.pendingJoin?.exp ?? 0)
+        XCTAssertTrue(store.save(newer))
+        mailbox.respond = { join in
+            join.body["req"]?.string == "j_newer" ? Self.welcome(join) : []
+        }
+        try await waitUntil { store.all.first?.isJoined == true }
+    }
+
+    /// A closed failed turn is kept across a relaunch, so Retry is still there.
+    @MainActor
+    func testAClosedFailedTurnIsKeptAcrossARelaunch() async throws {
+        let (session, mailbox, store, clock) = try sessionFixture(respond: { opened in
+            guard opened.kind == "guest.send", let turn = opened.body["turn"] else { return [] }
+            return Self.ok(opened, .obj(["turn": turn, "chat": .string("c_1")]))
+        })
+        session.start()
+        defer { session.stop() }
+        let sent = try await session.send(chat: "c_1", bot: "furina", text: "Book a table")
+        session.handle(try mailbox.sealedForGuest(kind: "guest.failed", body: .obj([
+            "turn": .string(sent.turn), "n": .int(0), "code": .string("lost"),
+            "tools": .array([.obj(["name": .string("web_search"), "state": .string("done")])]),
+        ]), link: "dev_owner", seq: 90))
+        XCTAssertEqual(store.all.first?.keptTurns?.map(\.open.turn), [sent.turn])
+        let saved = try XCTUnwrap(GuestAccessStore().all.first)
+        let relaunched = GuestSession(access: saved, store: store, mailbox: mailbox, now: { clock.now })
+        let model = GuestChatModel(session: relaunched, bot: GuestBot(id: "furina", name: "Furina"), chat: "c_1", now: { clock.now })
+        XCTAssertEqual(model.turns.map(\.text), ["Book a table"])
+        XCTAssertEqual(model.reply(sent.turn), .didntFinish(text: "", tools: ["Furina web_search."]))
+    }
+
+    /// A finished turn the page holds is no longer kept; a failed one stays.
+    @MainActor
+    func testAPageHeldFinishedTurnIsNoLongerKept() async throws {
+        let clock = GuestTestClock()
+        let newest = Int(clock.now.timeIntervalSince1970)
+        let (session, mailbox, store, _) = try sessionFixture(respond: { opened in
+            guard opened.kind == "guest.send", let turn = opened.body["turn"] else { return [] }
+            if opened.kind == "guest.page" { return [] }
+            return Self.ok(opened, .obj(["turn": turn, "chat": .string("c_1")]))
+        })
+        session.start()
+        defer { session.stop() }
+        let sent = try await session.send(chat: "c_1", bot: "furina", text: "Hi")
+        session.handle(try mailbox.sealedForGuest(kind: "guest.done", body: .obj([
+            "turn": .string(sent.turn), "n": .int(0), "part": .int(0), "parts": .int(1), "text": .string("Hello"), "usage": .obj([:]),
+        ]), link: "dev_owner", seq: 90))
+        XCTAssertEqual(store.all.first?.keptTurns?.count, 1)
+        mailbox.respond = { opened in
+            guard opened.kind == "guest.page" else { return [] }
+            return Self.ok(opened, .obj(["messages": .array([.obj([
+                "id": .int(1), "role": .string("user"), "text": .string("Hi"), "at": .int(newest),
+            ])]), "more": .bool(false)]))
+        }
+        let model = GuestChatModel(session: session, bot: GuestBot(id: "furina", name: "Furina"), chat: "c_1", now: { clock.now })
+        await model.load()
+        XCTAssertEqual(store.all.first?.keptTurns?.count ?? 0, 0)
+    }
+
+    /// A full upload request map drops its oldest entry, not all of them: a refusal still finds its upload.
+    @MainActor
+    func testALargeSendKeepsRecentUploadRefusals() async throws {
+        let (session, mailbox, _, _) = try sessionFixture()
+        for i in 0..<257 {
+            try await session.uploadChunk(upload: "u1", name: "a.png", size: 257, sha256: "x", i: i, of: 257, data: Data([1]))
+        }
+        let reqs = mailbox.sent.filter { $0.opened.kind == "guest.upload" }.compactMap { $0.opened.body["req"]?.string }
+        XCTAssertEqual(reqs.count, 257)
+        // The second chunk's request is still known (the first was dropped as the oldest).
+        let refused = try mailbox.sealedForGuest(kind: "guest.reply", body: .obj([
+            "req": .string(reqs[1]), "ok": .bool(false), "code": .string("upload_budget"),
+        ]), link: "dev_owner", seq: 900)
+        session.handle(refused)
+        do {
+            _ = try await session.attach(upload: "u1")
+            XCTFail("attached")
+        } catch let error as GuestRequestError {
+            XCTAssertEqual(error.code, "upload_budget")
+        }
+    }
+
+    /// A new chat's turn stays drawn while the accept names its chat (no blink between the two).
+    @MainActor
+    func testANewChatsTurnStaysWhileItsAcceptNamesTheChat() async throws {
+        let (session, mailbox, _, _) = try sessionFixture(respond: { opened in
+            guard opened.kind == "guest.send", let turn = opened.body["turn"] else { return [] }
+            return Self.ok(opened, .obj(["turn": turn, "chat": .string("c_9")]))
+        })
+        session.start()
+        defer { session.stop() }
+        let sent = try await session.send(chat: "new", bot: "furina", text: "Hi")
+        XCTAssertEqual(session.chatOfTurn[sent.turn], "c_9")
+        XCTAssertEqual(session.sentTurns(inChat: nil, bot: "furina", including: sent.turn).map(\.turn), [sent.turn])
+        _ = mailbox
     }
 
     // MARK: - Helpers

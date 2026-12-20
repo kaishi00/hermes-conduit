@@ -202,17 +202,35 @@ enum KeychainHelper {
     /// guest's keys stay on the device that joined.
     static let guestAccessKey = "hermes-conduit.guest-access.v1"
 
+    /// What the saved guest records read as: none, their bytes, or an item the
+    /// Keychain couldn't read right now (locked, or a failed read). The last is
+    /// never treated as no records, so a save never overwrites records it couldn't see.
+    enum GuestAccessRead: Equatable {
+        case empty
+        case data(Data)
+        case unreadable
+    }
+
     @discardableResult
     static func saveGuestAccess(_ data: Data) -> Bool {
         save(data, account: guestAccessKey, accessibility: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly)
     }
 
-    static func loadGuestAccess() -> Data? {
-        load(query: scopedQuery(account: guestAccessKey))
+    static func readGuestAccess() -> GuestAccessRead {
+        if let data = load(account: guestAccessKey) { return .data(data) }
+        for query in [scopedQuery(account: guestAccessKey), legacyQuery(account: guestAccessKey)]
+        where backend.status(for: query) != errSecItemNotFound {
+            return .unreadable
+        }
+        return .empty
     }
 
-    static func clearGuestAccess() {
+    /// Whether the saved guest record is gone.
+    @discardableResult
+    static func clearGuestAccess() -> Bool {
         delete(account: guestAccessKey)
+        return [scopedQuery(account: guestAccessKey), legacyQuery(account: guestAccessKey)]
+            .allSatisfy { backend.status(for: $0) == errSecItemNotFound }
     }
 
     static func loadCustomHeaders() -> [String: [CustomHeader]] {

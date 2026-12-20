@@ -183,8 +183,11 @@ extension AppState {
             // every 10 s; a failed read keeps what was known.
             if guestPrivateReadAt[id].map({ now.timeIntervalSince($0) >= 10 }) ?? true {
                 guestPrivateReadAt[id] = now
+                let generation = (guestPrivateReadGeneration[id] ?? 0) + 1
+                guestPrivateReadGeneration[id] = generation
                 if let response = try? await readKeptDashboardJSON(runtime.bridge, path: GuestsClient.path),
-                   keptDashboardRuntimes[id]?.bridge === runtime.bridge, let listed = response["private_sessions"] as? [String] {
+                   keptDashboardRuntimes[id]?.bridge === runtime.bridge, guestPrivateReadGeneration[id] == generation,
+                   let listed = response["private_sessions"] as? [String] {
                     guestPrivateSessions[id] = Set(listed)
                 }
                 guard keptDashboardRuntimes[id]?.bridge === runtime.bridge, activeDashboardID != id,
