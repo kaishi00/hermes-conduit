@@ -47,7 +47,10 @@ struct GuestJoinView: View {
                             }
                             .disabled(model.phase == .joining(invite) || invite.isExpired())
                             .accessibilityIdentifier("guest.join")
-                            Button(AppLocalization.string("Scan another invite", table: .rooms)) { model.scanAgain() }
+                            Button(AppLocalization.string("Scan another invite", table: .rooms)) {
+                                typedInvite = ""
+                                model.scanAgain()
+                            }
                                 .scaledFont(.footnote)
                                 .disabled(model.phase == .joining(invite))
                         case .joined:
@@ -125,9 +128,12 @@ struct GuestJoinView: View {
                 .padding(.vertical, 12)
                 .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
                 .onChange(of: typedInvite) { _, text in
-                    if model.read(text) { typedInvite = "" }
+                    if model.read(text) { typedInvite = "" } else { model.typedEdited() }
                 }
-                .onSubmit { if !typedInvite.isEmpty, !model.read(typedInvite) { model.typedRefused() } }
+                .onSubmit {
+                    let text = typedInvite.trimmingCharacters(in: .whitespacesAndNewlines)
+                    if !text.isEmpty, !model.read(text) { model.typedRefused() }
+                }
                 .accessibilityIdentifier("guest.invite-field")
         }
         .padding(.top, 24)
