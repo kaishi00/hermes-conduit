@@ -157,7 +157,11 @@ final class CodeSession: ObservableObject {
         guard let gate = host.endGate, let key = endKey, selected?.id == row.id,
               key == CodeEndGate.key(row, host.workspace) else { return }
         let pending = gate.isPending(key)
-        if endPending != pending { endPending = pending }
+        if endPending != pending {
+            // An adopted pause drops keystrokes queued before it, as the asking page does.
+            if pending { queue.removeAll() }
+            endPending = pending
+        }
         guard !pending, visible, gate.takeRefusal(key) else { return }
         actionError = .end
         if socket == nil {
@@ -378,6 +382,7 @@ final class CodeSession: ObservableObject {
         writer = Task { [weak self] in
             while let self, visit == self.generation {
                 guard !self.queue.isEmpty else { self.writer = nil; return }
+                guard !self.endPending else { self.queue.removeAll(); self.writer = nil; return }
                 do {
                     guard self.host.current else { throw CodeFailure.changed }
                     try await socket.send(self.queue.removeFirst())
