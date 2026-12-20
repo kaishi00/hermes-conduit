@@ -2884,6 +2884,20 @@ extension CrossProfilePresentationCacheTests {
                                                                       avatars: [:], at: Date())
         XCTAssertEqual(appState.farBotName("nahida", on: mac.id), "Nahida", "as its portrait in Bots Home names it")
         appState.combinedDashboardBots[mac.id] = nil
+        // A far bot's display title differs from its profile key (key
+        // "planner", title "Riri"): Sessions rows, sections and chips name it
+        // Riri from that dashboard's own roster, while this dashboard's
+        // profile of the same key stays named here.
+        let riri = BotProfile(name: "planner", botTitle: "Riri", displayName: "planner", profileDescription: "",
+                              model: nil, provider: nil, hasAvatar: false, isPinned: false,
+                              isHiddenByMeta: false, appearanceColor: nil, canonicalSession: nil,
+                              lastActive: nil)
+        kept.runtime.botRoster = [riri]
+        XCTAssertEqual(appState.sessionsBotName("planner", on: mac.id), "Riri",
+                       "the Sessions list names a far bot by its title, not its profile key")
+        XCTAssertNotEqual(appState.sessionsBotName("planner", on: vps.id), "Riri",
+                          "this dashboard's profile of the same key is not named by the far dashboard's roster")
+        XCTAssertNotEqual(appState.sessionsBotName("planner", on: nil), "Riri")
         kept.runtime.botRoster = []
         _ = appState.profileAppearanceStore.saveDefaultName("Mac main", dashboardID: mac.id)
         XCTAssertEqual(appState.farBotName("default", on: mac.id), "Mac main", "its main bot by its dashboard's saved name")

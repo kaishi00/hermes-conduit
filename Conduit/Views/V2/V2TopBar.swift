@@ -479,7 +479,7 @@ struct V2ProfileStrip: View {
                     if item.isOther, let dashboardID = item.dashboardID {
                         otherChip(item.profile, in: dashboardID, avatar: avatars[item.id], order: order)
                             .modifier(dragging(item.id, order: order, picture: ProfileAvatarView(
-                                profile: item.profile, displayName: item.profile, url: avatars[item.id],
+                                profile: item.profile, displayName: appState.sessionsBotName(item.profile, on: dashboardID), url: avatars[item.id],
                                 size: pictureSize, dashboardID: dashboardID
                             )))
                             .id(item.id)
@@ -673,11 +673,8 @@ struct V2ProfileStrip: View {
         let names = profiles.map { appState.profileDisplayName($0) } + (showsAllChip ? [Self.allTitle] : [])
         let widest = names.map(nameWidth).max() ?? 0
         let selected = allSelected ? Self.allTitle
-            : farFocus.map { focus in
-                appState.runtime(for: focus.dashboardID).map { runtime in
-                    appState.act(onRuntime: runtime) { appState.profileDisplayName(focus.profile) }
-                } ?? focus.profile
-            } ?? appState.profileDisplayName(appState.activeProfile)
+            : farFocus.map { appState.sessionsBotName($0.profile, on: $0.dashboardID) }
+                ?? appState.profileDisplayName(appState.activeProfile)
         return max(0, widest - nameWidth(selected)) + 4
     }
 
@@ -736,12 +733,8 @@ struct V2ProfileStrip: View {
         let dashboardName = appState.combinedDashboardBadge(dashboardID)?.name ?? ""
         let items = menuItems(profile, key: CombinedBotsHomeOrder.key(dashboardID, profile), in: dashboardID, order: order)
         let isSelected = farFocus == ChatsFarProfileFocus(dashboardID: dashboardID, profile: profile)
-        // Named as its own dashboard names it (its saved and Hermes names).
-        let name = isSelected
-            ? appState.runtime(for: dashboardID).map { runtime in
-                appState.act(onRuntime: runtime) { appState.profileDisplayName(profile) }
-            } ?? profile
-            : profile
+        // Named as its own dashboard names it (its saved and roster names).
+        let name = appState.sessionsBotName(profile, on: dashboardID)
         return Button {
             Haptics.selection()
             // Chats: in place, no switch. The last tap wins over a pick
@@ -779,7 +772,7 @@ struct V2ProfileStrip: View {
             }
         } label: {
             HStack(spacing: 7) {
-                ProfileAvatarView(profile: profile, displayName: profile, url: avatar, size: pictureSize, dashboardID: dashboardID)
+                ProfileAvatarView(profile: profile, displayName: name, url: avatar, size: pictureSize, dashboardID: dashboardID)
                     .opacity(isSelected ? 1 : 0.62)
                     .overlay {
                         BotFaceShape()
@@ -825,7 +818,7 @@ struct V2ProfileStrip: View {
         .modifier(DashboardSwitchMenu(enabled: false, profileItems: items))
         .accessibilityActions { menuActions(items) }
         .accessibilityIdentifier("v2.profile.\(dashboardID.uuidString).\(profile)")
-        .accessibilityLabel(AppLocalization.string("\(profile) profile", table: .chat))
+        .accessibilityLabel(AppLocalization.string("\(name) profile", table: .chat))
         .accessibilityValue(Self.spokenValue(waiting: waiting, also: dashboardName.isEmpty ? nil : dashboardName))
         // The face already shown: a tap does nothing, so no hint.
         .accessibilityHint(isSelected ? "" : farChipHint(in: dashboardID))

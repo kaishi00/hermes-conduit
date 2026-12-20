@@ -74,6 +74,17 @@ extension AppState {
         return String(profile.prefix(1)).uppercased() + String(profile.dropFirst())
     }
 
+    /// The name a Sessions list row, profile section or chip gives `profile`
+    /// on `dashboardID`: another combined dashboard's bots are named by that
+    /// dashboard's own roster (key `planner` can have title "Riri"), while this
+    /// dashboard's profiles keep `profileDisplayName`.
+    func sessionsBotName(_ profile: String, on dashboardID: UUID?) -> String {
+        if let dashboardID, dashboardID != activeDashboardID {
+            return farBotName(profile, on: dashboardID)
+        }
+        return profileDisplayName(profile)
+    }
+
     /// Whether `dashboardID`'s bots' hosts can have a Bot's Screen, as read
     /// through its own connection.
     func botScreenSupport(for dashboardID: UUID?) -> BotScreenSupport {
