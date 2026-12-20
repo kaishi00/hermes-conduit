@@ -19,6 +19,10 @@ private let gptLiveLogger = Logger(subsystem: "com.milim.relay", category: "GPTL
 
 @MainActor
 final class GPTLiveSession {
+    /// Only raised by the bridge's pre-dispatch gate, never for an HTTP
+    /// error. An offer that may have left the device must not be repeated.
+    struct UnsentBriefingChanged: Error {}
+
     enum State: Equatable {
         case idle
         case connecting
@@ -313,7 +317,17 @@ final class GPTLiveSession {
             onTrace?(Self.requestStep(briefing: briefing, greeting: greeting, callOpening: callOpening, historyItems: history.count))
             let answer: GPTLiveSessionAnswer
             do {
-                answer = try await client.createSession(offer: offer, history: history, voice: voice, briefing: briefing, greeting: greeting, callOpening: callOpening)
+                do {
+                    answer = try await client.createSession(offer: offer, history: history, voice: voice, briefing: briefing, greeting: greeting, callOpening: callOpening)
+                } catch is UnsentBriefingChanged {
+                    // Cookies, page readiness or token renewal waited across
+                    // revocation. Rebuild the unsent body, keeping the rules.
+                    guard isCurrent(peer), let fresh = currentBriefing?(), fresh.revision != postedMemoryRevision else {
+                        throw CancellationError()
+                    }
+                    postedMemoryRevision = fresh.revision
+                    answer = try await client.createSession(offer: offer, history: history, voice: voice, briefing: fresh.text, greeting: greeting, callOpening: callOpening)
+                }
             } catch {
                 requestFailed = true
                 if isCurrent(peer) { onTrace?("Session request failed") }

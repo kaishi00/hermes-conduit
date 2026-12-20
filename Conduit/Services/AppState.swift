@@ -2647,7 +2647,7 @@ final class AppState: ObservableObject {
     /// The persona and memory for the next GPT-Live call, read when it
     /// starts and dropped when it closes.
     var gptLivePersonality: String?
-    private var gptLiveMemoryRevision = UUID()
+    private(set) var gptLiveMemoryRevision = UUID()
     var gptLiveMemoryContext: GeminiLiveMemoryContext? {
         didSet { gptLiveMemoryRevision = UUID() }
     }

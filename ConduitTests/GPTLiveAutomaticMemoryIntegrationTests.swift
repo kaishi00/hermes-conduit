@@ -329,6 +329,41 @@ final class GPTLiveAutomaticMemoryIntegrationTests: XCTestCase {
         try await run(app, h, held)
     }
 
+    func testRevokeDuringCookieWaitRebuildsOnlyTheUnsentOffer() async throws {
+        try await withSettingsCall { app, _, held in
+            app.setGPTLiveMemoryEnabled(true)
+            app.beginGPTLiveMemoryCall()
+            let binding = try XCTUnwrap(GPTLiveAutomaticMemoryBinding(app))
+            let memory = GeminiLiveMemoryContext(text: "PRIVATE_QUEUED_FACT", canRecall: true)
+            XCTAssertTrue(app.applyGPTLiveHostContext(memory: memory, personality: nil, binding: binding))
+            XCTAssertTrue(app.gptLiveBriefing().contains("PRIVATE_QUEUED_FACT"))
+            held.bridge.webKitCookiesForTesting = { [weak app, weak held] _ in
+                held?.bridge.webKitCookiesForTesting = nil
+                app?.setGPTLiveMemoryEnabled(false)
+                app?.setGPTLiveMemoryEnabled(true)
+                return []
+            }
+            defer { held.bridge.webKitCookiesForTesting = nil }
+            let peer = FakeGPTLivePeer()
+            let session = GPTLiveSession(client: app.gptLiveClient, currentBriefing: { app.currentGPTLiveBriefing },
+                                         makePeer: { peer })
+            session.start()
+            defer { session.stop() }
+            try await held.waitForRequests(1)
+            let data = try XCTUnwrap(held.sent.first?.body)
+            let body = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+            let briefing = try XCTUnwrap(body["briefing"] as? String)
+            XCTAssertFalse(briefing.contains("PRIVATE_QUEUED_FACT"))
+            XCTAssertTrue(briefing.contains(GPTLiveConversationController.jobApprovalRule))
+            XCTAssertTrue(briefing.hasSuffix(LiveVoiceLanguage.rule(language: LiveVoiceLanguage.current)))
+            try await held.answer(["ok": true, "auth": GPTLiveBilling.subscription.rawValue,
+                                   "transport": ["type": "webrtc", "sdp": "v=0 answer"]],
+                                  toPathEnding: GPTLiveClient.sessionPath)
+            try await settle { !peer.acceptedAnswers.isEmpty }
+            XCTAssertEqual(held.sent.count, 1)
+        }
+    }
+
     func testManualResumeSeedsHistoryButRecallsOnlyNewCapture() async throws {
         for ga in [false, true] { try await checkManualResume(ga: ga) }
     }

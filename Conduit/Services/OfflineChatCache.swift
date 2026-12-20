@@ -979,8 +979,12 @@ final class OfflineChatCacheStore {
         var snapshot = load(dashboardID: dashboardID, profile: profile)
         var targets = identities
         if let snapshot {
-            for row in snapshot.sessions where row.matches(identities) {
-                targets.insert(row.id)
+            // An alternate id may itself own a different saved transcript.
+            // Only an otherwise unclaimed, unambiguous alias can route a clear.
+            let owned = Set(snapshot.sessions.map(\.id))
+            for alias in identities.subtracting(owned) {
+                let matches = snapshot.sessions.filter { $0.aliases.contains(alias) }
+                if matches.count == 1, let row = matches.first { targets.insert(row.id) }
             }
         }
         var indexChanged = false

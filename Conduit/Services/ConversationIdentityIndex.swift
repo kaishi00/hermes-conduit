@@ -90,6 +90,15 @@ final class ConversationIdentityIndex {
         return runtimeToDurable[normalizedProfile]?[normalizedRuntime]
     }
 
+    /// A live copy may still be filed under a runtime id after a notice
+    /// has adopted the durable one. Only confirmed routes count as owners.
+    func runtimeIDs(forDurable durableID: String, profile: String) -> Set<String> {
+        guard let scope = ChatScrollIdentityNormalization.profile(profile),
+              let id = ChatScrollIdentityNormalization.sessionID(durableID),
+              let routes = runtimeToDurable[scope] else { return [] }
+        return Set(routes.compactMap { $0.value == id ? $0.key : nil })
+    }
+
     /// Records positive evidence that `runtimeID` routes to `durableID`.
     /// Returns the existing mapping as a conflict when different positive
     /// evidence is already confirmed; the confirmed mapping stays and the

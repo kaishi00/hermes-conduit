@@ -8218,6 +8218,37 @@ final class OfflineChatCacheTests: XCTestCase {
         saved = try XCTUnwrap(store.loadTranscript("chat-a", dashboardID: dashboard, profile: state.activeProfile))
         XCTAssertEqual(saved.messages.map(\.content), ["Hi", "Paused"])
         XCTAssertEqual(saved.messages.last?.id, "slash-notice-stored-a-credits.usage")
+
+        // The list still names only the runtime id. A later offscreen
+        // clear must follow the confirmed mapping in reverse as well.
+        state.setActiveSessionState(id: "chat-b")
+        state.messages = []
+        state.clearHermesNotice(key: "credits.usage", sessionId: "stored-a")
+        saved = try XCTUnwrap(store.loadTranscript("chat-a", dashboardID: dashboard, profile: state.activeProfile))
+        XCTAssertEqual(saved.messages.map(\.id), ["row-1"])
+    }
+
+    func testClearingANoticeDoesNotFollowAnotherChatsOwnIDAsAnAlias() throws {
+        let store = makeStore()
+        let (state, _, dashboard) = makeAppState(store: store)
+        state.isConnected = true
+        for (chat, key) in [("a", "b-c"), ("a-b", "c")] {
+            state.sessions = [session("a"), session("a-b")]
+            state.setActiveSessionState(id: chat)
+            state.messages = [ChatMessage(id: "row", role: .user, content: "Hi", timestamp: "1")]
+            state.applyHermesNotice(HermesNotice(key: key, id: nil, text: chat, level: .warn, detail: nil), sessionId: chat)
+        }
+        store.waitForPendingWrites()
+        var other = session("a-b")
+        other.alternateIds = ["a"]
+        state.sessions = [session("a"), other]
+        state.setActiveSessionState(id: "third")
+        state.messages = []
+        state.clearHermesNotice(key: "c", sessionId: "a-b")
+        let first = try XCTUnwrap(store.loadTranscript("a", dashboardID: dashboard, profile: state.activeProfile))
+        let second = try XCTUnwrap(store.loadTranscript("a-b", dashboardID: dashboard, profile: state.activeProfile))
+        XCTAssertEqual(first.messages.map(\.content), ["Hi", "a"])
+        XCTAssertEqual(second.messages.map(\.content), ["Hi"])
     }
 
     /// Issue 4299: clearing a notice from another chat rewrites that chat's

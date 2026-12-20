@@ -734,20 +734,10 @@ extension AppState {
     /// offline open doesn't draw it again (issue 4299).
     private func rewriteSavedChatCopy(removing ids: Set<String>, for record: LocalChatNoteRecord) {
         guard let dashboardID = record.dashboardID ?? activeDashboardID else { return }
-        var identities: Set<String> = []
-        if let normalized = ChatScrollIdentityNormalization.sessionID(record.sessionId) {
-            identities.insert(normalized)
-        }
-        if let durable = ChatScrollIdentityNormalization.sessionID(confirmedDurableSessionID(forRuntime: record.sessionId)) {
-            identities.insert(durable)
-        }
-        for row in sessions + cronSessions {
-            let rowIDs = Set([row.id, row.storedSessionId].compactMap {
-                ChatScrollIdentityNormalization.sessionID($0)
-            } + row.alternateIds.compactMap { ChatScrollIdentityNormalization.sessionID($0) })
-            guard !rowIDs.isDisjoint(with: identities) else { continue }
-            identities.formUnion(rowIDs)
-        }
+        let profile = record.noticeBot ?? record.profile
+        let durable = confirmedDurableSessionID(forRuntime: record.sessionId, profile: profile) ?? record.sessionId
+        var identities = Self.ownSessionIDs(for: [record.sessionId, durable], in: sessions + cronSessions)
+        identities.formUnion(conversationIdentityIndex.runtimeIDs(forDurable: durable, profile: profile))
         guard !identities.isEmpty else { return }
         removeRowsFromSavedCopies(
             ids: ids,

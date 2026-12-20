@@ -232,8 +232,19 @@ extension AppState {
             self?.gptLiveCallBilling ?? .subscription
         }, request: { [weak self] path, method, body, timeout in
             // The call's own dashboard's, which may not be the one on screen.
-            guard let bridge = self?.callBridge else { throw DashboardTicketBridgeError.notReady }
-            return try await bridge.requestJSON(path: path, method: method, body: body, timeoutMilliseconds: timeout)
+            guard let self, let bridge = self.callBridge else { throw DashboardTicketBridgeError.notReady }
+            guard method == "POST", body?["briefing"] != nil else {
+                return try await bridge.requestJSON(path: path, method: method, body: body, timeoutMilliseconds: timeout)
+            }
+            let revision = self.gptLiveMemoryRevision
+            guard let binding = GPTLiveAutomaticMemoryBinding(self) else { throw CancellationError() }
+            return try await bridge.requestJSON(path: path, method: method, body: body,
+                                                timeoutMilliseconds: timeout, readsOnly: false,
+                                                beforeSend: { [weak self] in
+                try Task.checkCancellation()
+                guard let self, binding.matchesCall(self) else { throw CancellationError() }
+                guard self.gptLiveMemoryRevision == revision else { throw GPTLiveSession.UnsentBriefingChanged() }
+            })
         })
     }
 
