@@ -25,10 +25,16 @@ final class GuestFakeUploadOwner: GuestUploading {
     var refuse: String?
     /// Every chunk is lost.
     var dropAll = false
+    /// The owner holds the whole file but answers "not stored, nothing missing".
+    var emptyMissingInsteadOfStored = false
     var live = true
     var isLive: Bool { live }
     /// Upload ids of accepted turns: their saved copies are pruned on load.
     var finishedUploadIDs: Set<String> = []
+    /// Tombstone ids reported cleared after their copies were verified gone.
+    var finishedReported: [String] = []
+
+    func finishedUploadsRemoved(_ ids: [String]) { finishedReported.append(contentsOf: ids) }
 
     func uploadChunk(upload: String, name: String, size: Int, sha256: String, i: Int, of: Int, data: Data) async throws {
         if i == failAt { throw GuestRequestError(code: "unreachable") }
@@ -44,7 +50,10 @@ final class GuestFakeUploadOwner: GuestUploading {
         // As the plugin answers an upload none of whose chunks came.
         guard let have = held[upload] else { throw GuestRequestError(code: "no_upload") }
         let missing = (0..<of).filter { !have.contains($0) }
-        return missing.isEmpty ? .stored(size: 0, name: "x") : .missing(missing)
+        if missing.isEmpty {
+            return emptyMissingInsteadOfStored ? .missing([]) : .stored(size: 0, name: "x")
+        }
+        return .missing(missing)
     }
 }
 
@@ -232,6 +241,61 @@ extension GuestAccessTests {
         guard case .failure(let error) = result else { return XCTFail("stored") }
         XCTAssertEqual(error, .refused("bad_upload"))
         XCTAssertEqual(owner.chunks.count, GuestUploads.rounds)
+    }
+
+    /// "Not stored, nothing missing" is stored whole: no second round of chunks.
+    @MainActor
+    func testAMissingNothingAttachDoesNotResendChunks() async throws {
+        let owner = GuestFakeUploadOwner()
+        owner.emptyMissingInsteadOfStored = true
+        let uploads = GuestUploads(owner: Self.owner, root: Self.tempRoot(), session: owner)
+        let item = try await uploads.stage(try Self.sampleFile(10), name: "a.png")
+        let result = await uploads.storeAll([item.id])
+        XCTAssertNoThrow(try result.get())
+        XCTAssertEqual(owner.chunks.count, 1)
+        XCTAssertEqual(owner.attaches, 1)
+    }
+
+    /// A resumed upload whose owner reports "not stored, nothing missing" is already held.
+    @MainActor
+    func testAResumedUploadWithNothingMissingSendsNoChunks() async throws {
+        let root = Self.tempRoot()
+        let owner = GuestFakeUploadOwner()
+        let first = GuestUploads(owner: Self.owner, root: root, session: owner)
+        let item = try await first.stage(try Self.sampleFile(200_000), name: "menu.jpg")
+        owner.failAt = 0
+        _ = await first.storeAll([item.id])
+        owner.failAt = nil
+        owner.of = 3
+        owner.held[item.id] = [0, 1, 2]
+        owner.chunks = []
+        owner.attaches = 0
+        owner.emptyMissingInsteadOfStored = true
+        let relaunched = GuestUploads(owner: Self.owner, root: root, session: owner)
+        let stored = await relaunched.storeAll([item.id])
+        XCTAssertNoThrow(try stored.get())
+        XCTAssertTrue(owner.chunks.isEmpty)
+        XCTAssertEqual(owner.attaches, 1)
+    }
+
+    /// Once a finished copy is actually gone, the next sweep reports its tombstone cleared.
+    @MainActor
+    func testSweepReportsClearedFinishedTombstones() async throws {
+        let root = Self.tempRoot()
+        let owner = GuestFakeUploadOwner()
+        let first = GuestUploads(owner: Self.owner, root: root, session: owner, draft: "chat:c_1")
+        let item = try await first.stage(try Self.sampleFile(10), name: "a.png")
+        let ownerFolder = root.appendingPathComponent(Self.owner, isDirectory: true)
+        try FileManager.default.setAttributes([.posixPermissions: 0o555], ofItemAtPath: ownerFolder.path)
+        defer { try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: ownerFolder.path) }
+        owner.finishedUploadIDs = [item.id]
+        let blocked = GuestUploads(owner: Self.owner, root: root, session: owner, draft: "chat:c_1")
+        XCTAssertTrue(FileManager.default.fileExists(atPath: ownerFolder.appendingPathComponent(item.id).path))
+        XCTAssertTrue(owner.finishedReported.isEmpty)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: ownerFolder.path)
+        blocked.sweep()
+        XCTAssertEqual(owner.finishedReported, [item.id])
+        XCTAssertFalse(FileManager.default.fileExists(atPath: ownerFolder.appendingPathComponent(item.id).path))
     }
 
     @MainActor

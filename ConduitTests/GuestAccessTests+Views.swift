@@ -393,6 +393,129 @@ extension GuestAccessTests {
         XCTAssertEqual(model.turns.map(\.wordsOnPage), [true])
     }
 
+    /// A saved finished reply stays visible before the page loads and after an
+    /// empty page, while an undated/absent page clock isn't taken as "older".
+    @MainActor
+    func testAFinishedTurnSavedBeforeThePageStaysUntilThePageConfirmsIt() async throws {
+        let clock = GuestTestClock()
+        let open = GuestOpenTurn(turn: "t_saved", chat: "c_1", bot: "furina", text: "Saved question", lastContiguous: -1,
+                                 sentAt: clock.now, retryOf: nil)
+        let (session, mailbox, _, _) = try sessionFixture(respond: { opened in
+            opened.kind == "guest.page" ? Self.ok(opened, .obj(["messages": .array([]), "more": .bool(false)])) : []
+        }, openTurns: [open])
+        session.start()
+        defer { session.stop() }
+        session.handle(try mailbox.sealedForGuest(kind: "guest.done", body: .obj([
+            "turn": .string("t_saved"), "n": .int(0), "part": .int(0), "parts": .int(1),
+            "text": .string("Saved reply"), "usage": .obj([:]),
+        ]), link: "dev_owner", seq: 90))
+        let model = GuestChatModel(session: session, bot: GuestBot(id: "furina", name: "Furina"), chat: "c_1", now: { clock.now })
+        XCTAssertEqual(model.turns.map(\.text), ["Saved question"])
+        XCTAssertEqual(model.reply("t_saved"), .done(text: "Saved reply", files: [], cards: nil))
+        await model.load()
+        XCTAssertEqual(model.turns.map(\.text), ["Saved question"])
+        XCTAssertEqual(model.turns.map(\.wordsOnPage), [false])
+    }
+
+    /// A failed turn's established page row keeps matching after it scrolls into expanded history.
+    @MainActor
+    func testAFailedTurnKeepsItsRowWhenItScrollsIntoExpandedHistory() async throws {
+        let clock = GuestTestClock()
+        let sentAt = clock.now
+        let open = GuestOpenTurn(turn: "t_failed", chat: "c_1", bot: "furina", text: "Yes", lastContiguous: -1,
+                                 sentAt: sentAt, retryOf: nil)
+        var page = 0
+        let newest = Int(sentAt.timeIntervalSince1970)
+        let (session, mailbox, _, _) = try sessionFixture(respond: { opened in
+            guard opened.kind == "guest.page" else { return [] }
+            page += 1
+            if page == 1 {
+                return Self.ok(opened, .obj(["messages": .array([
+                    .obj(["id": .int(3), "role": .string("user"), "text": .string("Yes"), "at": .int(newest)]),
+                    .obj(["id": .int(4), "role": .string("assistant"), "text": .string("Next"), "at": .int(newest + 10)]),
+                ]), "more": .bool(true)]))
+            }
+            return Self.ok(opened, .obj(["messages": .array([
+                .obj(["id": .int(4), "role": .string("assistant"), "text": .string("Next"), "at": .int(newest + 10)]),
+                .obj(["id": .int(5), "role": .string("assistant"), "text": .string("Newest"), "at": .int(newest + 20)]),
+            ]), "more": .bool(true)]))
+        }, openTurns: [open])
+        session.start()
+        defer { session.stop() }
+        session.handle(try mailbox.sealedForGuest(kind: "guest.failed", body: .obj([
+            "turn": .string("t_failed"), "n": .int(0), "code": .string("turn_failed"),
+        ]), link: "dev_owner", seq: 90))
+        let model = GuestChatModel(session: session, bot: GuestBot(id: "furina", name: "Furina"), chat: "c_1", now: { clock.now })
+        await model.load()
+        XCTAssertEqual(model.turns.map(\.wordsOnPage), [true])
+        await model.load()
+        XCTAssertEqual(model.messages.map(\.id), [3, 4, 5])
+        XCTAssertEqual(model.turns.map(\.wordsOnPage), [true])
+    }
+
+    /// Another guest's or the owner's row with the same words doesn't hide this guest's turn.
+    @MainActor
+    func testOnlyThisGuestsRowsCanHideItsTurn() async throws {
+        let clock = GuestTestClock()
+        let sentAt = clock.now
+        let newest = Int(sentAt.timeIntervalSince1970)
+        let open = GuestOpenTurn(turn: "t_mine", chat: "c_1", bot: "furina", text: "Yes", lastContiguous: -1,
+                                 sentAt: sentAt, retryOf: nil)
+        var page = 0
+        let (session, mailbox, _, _) = try sessionFixture(respond: { opened in
+            guard opened.kind == "guest.page" else { return [] }
+            page += 1
+            var rows: [GuestJSON] = [
+                .obj(["id": .int(1), "role": .string("user"), "text": .string("Yes"), "at": .int(newest), "author": .string("owner")]),
+                .obj(["id": .int(2), "role": .string("user"), "text": .string("Yes"), "at": .int(newest),
+                      "author": .obj(["id": .string("g_ana"), "name": .string("Ana")])]),
+            ]
+            if page > 1 {
+                rows.append(.obj(["id": .int(3), "role": .string("user"), "text": .string("Yes"), "at": .int(newest),
+                                  "author": .obj(["id": .string("g_mei"), "name": .string("Mei")])]))
+            }
+            return Self.ok(opened, .obj(["messages": .array(rows), "more": .bool(true)]))
+        }, openTurns: [open])
+        session.start()
+        defer { session.stop() }
+        let model = GuestChatModel(session: session, bot: GuestBot(id: "furina", name: "Furina"), chat: "c_1", now: { clock.now })
+        await model.load()
+        XCTAssertEqual(model.turns.map(\.wordsOnPage), [false])
+        await model.load()
+        XCTAssertEqual(model.turns.map(\.wordsOnPage), [true])
+    }
+
+    /// A turn sent after the page read isn't hidden by an older page row with its words.
+    @MainActor
+    func testANewTurnIsNotHiddenByOlderPageText() async throws {
+        let clock = GuestTestClock()
+        let pageAt = Int(clock.now.timeIntervalSince1970)
+        var loaded = false
+        let (model, session, mailbox, _) = try chatFixture(respond: { opened in
+            if opened.kind == "guest.send" { return Self.acceptOnly(opened) }
+            guard opened.kind == "guest.page" else { return [] }
+            if !loaded {
+                loaded = true
+                return Self.ok(opened, .obj(["messages": .array([
+                    .obj(["id": .int(1), "role": .string("user"), "text": .string("Yes"), "at": .int(pageAt)]),
+                    .obj(["id": .int(2), "role": .string("assistant"), "text": .string("Old reply"), "at": .int(pageAt)]),
+                ]), "more": .bool(true)]))
+            }
+            return Self.ok(opened, .obj(["messages": .array([
+                .obj(["id": .int(1), "role": .string("user"), "text": .string("Yes"), "at": .int(pageAt)]),
+                .obj(["id": .int(2), "role": .string("assistant"), "text": .string("Old reply"), "at": .int(pageAt)]),
+                .obj(["id": .int(3), "role": .string("user"), "text": .string("Yes"), "at": .int(pageAt + 10)]),
+            ]), "more": .bool(true)]))
+        })
+        defer { session.stop() }
+        await model.load()
+        clock.advance(10)
+        await model.send("Yes")
+        XCTAssertEqual(model.turns.map(\.wordsOnPage), [false])
+        await model.load()
+        XCTAssertEqual(model.turns.map(\.wordsOnPage), [true])
+    }
+
     /// A reply that stays quiet turns into "taking a moment" on the next tick, without any message.
     @MainActor
     func testATickRedrawsAQuietReply() async throws {
@@ -698,8 +821,10 @@ extension GuestAccessTests {
         mailbox.respond = Self.welcome
         mailbox.sendError = { $0 == 1 ? GuestMailboxError(code: "refused", status: 400) : nil }
         let app = GuestApp(store: store, mailbox: { _ in mailbox }, finishRetryDelay: 0.01)
+        defer { app.sessions.values.forEach { $0.stop() } }
         app.refresh()
         try await waitUntil { !store.joined.isEmpty }
+        app.refresh()
     }
 
     /// A pending join the store forgets in the background (refused, or Left) redraws whatever reads the app.

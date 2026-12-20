@@ -344,16 +344,19 @@ extension GuestAccessTests {
 
     @MainActor
     func sessionFixture(respond: @escaping (RoomEnvelope.Opened) -> [(String, GuestJSON)] = { _ in [] },
-                        openTurns: [GuestOpenTurn] = [], requestWait: TimeInterval = 0.3)
+                        openTurns: [GuestOpenTurn] = [], requestWait: TimeInterval = 0.3,
+                        access: GuestAccess? = nil, removalRetryDelay: TimeInterval = 2,
+                        defaults: UserDefaults = .standard)
         throws -> (GuestSession, GuestFakeOwnerMailbox, GuestAccessStore, GuestTestClock) {
         let clock = GuestTestClock()
-        var access = try Self.access()
-        access.openTurns = openTurns
-        let store = GuestAccessStore()
-        store.save(access)
-        let mailbox = GuestFakeOwnerMailbox(owner: try Self.keys("owner"), clock: clock, guest: access.keys)
+        var record = try access ?? Self.access()
+        record.openTurns = openTurns
+        let store = GuestAccessStore(defaults: defaults)
+        store.save(record)
+        let mailbox = GuestFakeOwnerMailbox(owner: try Self.keys("owner"), clock: clock, guest: record.keys)
         mailbox.respond = respond
-        let session = GuestSession(access: access, store: store, mailbox: mailbox, now: { clock.now }, requestWait: requestWait)
+        let session = GuestSession(access: record, store: store, mailbox: mailbox, now: { clock.now },
+                                   requestWait: requestWait, removalRetryDelay: removalRetryDelay)
         return (session, mailbox, store, clock)
     }
 
@@ -852,11 +855,14 @@ extension GuestAccessTests {
     /// Leave reports failure while the store is unreadable and removes the record once it reads again.
     @MainActor
     func testLeaveReportsFailureWhileTheStoreIsUnreadableAndRemovesWhenItHeals() async throws {
+        let suite = "GuestAccessTests.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        addTeardownBlock { defaults.removePersistentDomain(forName: suite) }
         let backend = InMemoryKeychainBackend()
         KeychainHelper.useBackendForTesting(backend)
         addTeardownBlock { KeychainHelper.useBackendForTesting(InMemoryKeychainBackend()) }
         let access = try Self.access()
-        let store = GuestAccessStore()
+        let store = GuestAccessStore(defaults: defaults)
         XCTAssertTrue(store.save(access))
         let clock = GuestTestClock()
         let mailbox = GuestFakeOwnerMailbox(owner: try Self.keys("owner"), clock: clock, guest: access.keys)
@@ -874,17 +880,20 @@ extension GuestAccessTests {
         store.reload()
         XCTAssertFalse(store.unreadable)
         XCTAssertTrue(store.all.isEmpty)
-        XCTAssertTrue(GuestAccessStore().all.isEmpty)
+        XCTAssertTrue(GuestAccessStore(defaults: defaults).all.isEmpty)
     }
 
     /// A refused scoped removal is queued and applied once the store reads and writes again.
     @MainActor
     func testScopedRemoveWriteFailureQueuesAndAppliesOnReload() throws {
+        let suite = "GuestAccessTests.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        addTeardownBlock { defaults.removePersistentDomain(forName: suite) }
         let backend = InMemoryKeychainBackend()
         KeychainHelper.useBackendForTesting(backend)
         addTeardownBlock { KeychainHelper.useBackendForTesting(InMemoryKeychainBackend()) }
         let access = try Self.access()
-        let store = GuestAccessStore()
+        let store = GuestAccessStore(defaults: defaults)
         XCTAssertTrue(store.save(access))
         backend.failingDeletes = [KeychainHelper.guestAccessKey]
         XCTAssertFalse(store.remove(ownerInbox: access.ownerInbox, deviceID: access.deviceID))
@@ -892,7 +901,7 @@ extension GuestAccessTests {
         backend.failingDeletes = []
         store.reload()
         XCTAssertTrue(store.all.isEmpty)
-        XCTAssertTrue(GuestAccessStore().all.isEmpty)
+        XCTAssertTrue(GuestAccessStore(defaults: defaults).all.isEmpty)
     }
 
     /// Reset stops live sessions synchronously before reopening writes; a late old-session completion or
@@ -913,6 +922,7 @@ extension GuestAccessTests {
         let clock = GuestTestClock()
         let mailbox = GuestFakeOwnerMailbox(owner: try Self.keys("owner"), clock: clock, guest: old.keys)
         let app = GuestApp(store: store, mailbox: { _ in mailbox }, downloadsRoot: Self.tempRoot())
+        defer { app.sessions.values.forEach { $0.stop() } }
         app.refresh()
         let oldSession = try XCTUnwrap(app.session(ownerInbox: old.ownerInbox))
         XCTAssertTrue(oldSession.isLive)
@@ -932,6 +942,7 @@ extension GuestAccessTests {
         XCTAssertFalse(oldSession.update { $0.cursor = 99 })
         XCTAssertFalse(store.remove(ownerInbox: old.ownerInbox, deviceID: old.deviceID))
         XCTAssertEqual(store.access(ownerInbox: old.ownerInbox)?.deviceID, "dev_replacement")
+        app.refresh()
     }
 
     // MARK: - Late refusals, stopped sessions and kept turns
@@ -1046,6 +1057,7 @@ extension GuestAccessTests {
         _ = try? await GuestJoin.join(try Self.invite(), deviceName: "iPhone", store: store, mailbox: mailbox, now: { clock.now })
         let old = try XCTUnwrap(store.all.first)
         let app = GuestApp(store: store, mailbox: { _ in mailbox }, finishRetryDelay: 60)
+        defer { app.sessions.values.forEach { $0.stop() } }
         app.refresh()
         // A newer join for the same owner, saved while the old one's retry sleeps.
         var newer = old
@@ -1057,6 +1069,7 @@ extension GuestAccessTests {
             join.body["req"]?.string == "j_newer" ? Self.welcome(join) : []
         }
         try await waitUntil { store.all.first?.isJoined == true }
+        app.refresh()
     }
 
     /// A closed failed turn is kept across a relaunch, so Retry is still there.
@@ -1170,6 +1183,234 @@ extension GuestAccessTests {
         XCTAssertEqual(session.chatOfTurn[sent.turn], "c_9")
         XCTAssertEqual(session.sentTurns(inChat: nil, bot: "furina", including: sent.turn).map(\.turn), [sent.turn])
         _ = mailbox
+    }
+
+    // MARK: - Removal retries and notices
+
+    /// A transient refused Leave delete lands through the session's own retry.
+    @MainActor
+    func testLeaveRemovalRetriesAfterATransientDeleteFailure() async throws {
+        let suite = "GuestAccessTests.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        addTeardownBlock { defaults.removePersistentDomain(forName: suite) }
+        let backend = InMemoryKeychainBackend()
+        KeychainHelper.useBackendForTesting(backend)
+        addTeardownBlock { KeychainHelper.useBackendForTesting(InMemoryKeychainBackend()) }
+        let (session, mailbox, store, _) = try sessionFixture(requestWait: 0.3, removalRetryDelay: 0.02, defaults: defaults)
+        session.start()
+        defer { session.stop() }
+        mailbox.advancesOnEmptyPoll = true
+        mailbox.respond = { opened in opened.kind == "guest.leave" ? [("guest.revoked", .obj([:]))] : [] }
+        backend.failingDeletes = [KeychainHelper.guestAccessKey]
+        let left = await session.leave()
+        XCTAssertFalse(left)
+        XCTAssertEqual(store.all.map(\.ownerInbox), [session.access.ownerInbox])
+        backend.failingDeletes = []
+        try await waitUntil { store.all.isEmpty }
+    }
+
+    /// A revoke whose delete fails at first still shows its notice once the retry lands.
+    @MainActor
+    func testRevokeRemovalRetryShowsTheNoticeOnce() async throws {
+        let suite = "GuestAccessTests.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        addTeardownBlock { defaults.removePersistentDomain(forName: suite) }
+        let backend = InMemoryKeychainBackend()
+        KeychainHelper.useBackendForTesting(backend)
+        addTeardownBlock { KeychainHelper.useBackendForTesting(InMemoryKeychainBackend()) }
+        let (session, mailbox, store, _) = try sessionFixture(removalRetryDelay: 0.02, defaults: defaults)
+        var told: [GuestAccess] = []
+        session.onRevoked = { told.append($0) }
+        session.start()
+        defer { session.stop() }
+        backend.failingDeletes = [KeychainHelper.guestAccessKey]
+        try mailbox.deliver(kind: "guest.revoked", body: .obj([:]), link: "dev_owner")
+        try await waitUntil { session.revoked }
+        try await Task.sleep(nanoseconds: 30_000_000)
+        XCTAssertTrue(told.isEmpty)
+        backend.failingDeletes = []
+        try await waitUntil { told.count == 1 && store.all.isEmpty }
+        try await Task.sleep(nanoseconds: 100_000_000)
+        XCTAssertEqual(told.count, 1)
+    }
+
+    /// A delayed retry never removes or announces over a replacement sign-in for the same owner.
+    @MainActor
+    func testARetryDoesNotAnnounceOverAReplacementSignIn() async throws {
+        let suite = "GuestAccessTests.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        addTeardownBlock { defaults.removePersistentDomain(forName: suite) }
+        let backend = InMemoryKeychainBackend()
+        KeychainHelper.useBackendForTesting(backend)
+        addTeardownBlock { KeychainHelper.useBackendForTesting(InMemoryKeychainBackend()) }
+        let (session, mailbox, store, _) = try sessionFixture(removalRetryDelay: 0.02, defaults: defaults)
+        var told: [GuestAccess] = []
+        session.onRevoked = { told.append($0) }
+        session.start()
+        defer { session.stop() }
+        backend.failingDeletes = [KeychainHelper.guestAccessKey]
+        try mailbox.deliver(kind: "guest.revoked", body: .obj([:]), link: "dev_owner")
+        try await waitUntil { session.revoked }
+        let old = session.access
+        let replacement = GuestAccess(
+            ownerInbox: old.ownerInbox, ownerName: old.ownerName, mailbox: old.mailbox, ownerSign: old.ownerSign,
+            ownerSeal: old.ownerSeal, keys: old.keys, deviceID: "dev_replacement", laneToken: old.laneToken,
+            pendingJoin: nil, sendToken: old.sendToken, guestID: old.guestID, guestName: old.guestName,
+            bots: old.bots, cursor: 0, openTurns: [])
+        XCTAssertTrue(store.save(replacement))
+        try await Task.sleep(nanoseconds: 100_000_000)
+        XCTAssertTrue(told.isEmpty)
+        XCTAssertEqual(store.access(ownerInbox: old.ownerInbox)?.deviceID, "dev_replacement")
+        backend.failingDeletes = []
+    }
+
+    /// A confirmed reset cancels a queued revoke retry and its delayed notice.
+    @MainActor
+    func testResetCancelsADelayedRevocationNotice() async throws {
+        let suite = "GuestAccessTests.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        addTeardownBlock { defaults.removePersistentDomain(forName: suite) }
+        let backend = InMemoryKeychainBackend()
+        KeychainHelper.useBackendForTesting(backend)
+        addTeardownBlock { KeychainHelper.useBackendForTesting(InMemoryKeychainBackend()) }
+        let (session, mailbox, store, _) = try sessionFixture(removalRetryDelay: 0.2, defaults: defaults)
+        var told: [GuestAccess] = []
+        session.onRevoked = { told.append($0) }
+        session.start()
+        defer { session.stop() }
+        backend.unreadableAccounts = [KeychainHelper.guestAccessKey]
+        store.reload()
+        XCTAssertTrue(store.unreadable)
+        try mailbox.deliver(kind: "guest.revoked", body: .obj([:]), link: "dev_owner")
+        try await waitUntil { session.revoked }
+        backend.unreadableAccounts = []
+        session.stop()
+        XCTAssertTrue(store.resetUnreadable())
+        XCTAssertNil(defaults.data(forKey: GuestAccessStore.pendingRemovalsKey))
+        XCTAssertNil(defaults.data(forKey: GuestAccessStore.pendingNoticesKey))
+        store.reload()
+        try await Task.sleep(nanoseconds: 300_000_000)
+        XCTAssertTrue(told.isEmpty)
+        XCTAssertTrue(store.takeLandedRevocations().isEmpty)
+    }
+
+    /// A revocation notice queued by a failed removal survives a quit and lands on the next healthy read.
+    @MainActor
+    func testAQueuedRevocationNoticeSurvivesQuitAndLandsOnHeal() async throws {
+        let suite = "GuestAccessTests.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        addTeardownBlock { defaults.removePersistentDomain(forName: suite) }
+        let backend = InMemoryKeychainBackend()
+        KeychainHelper.useBackendForTesting(backend)
+        addTeardownBlock { KeychainHelper.useBackendForTesting(InMemoryKeychainBackend()) }
+        let (session, mailbox, store, _) = try sessionFixture(removalRetryDelay: 0.02, defaults: defaults)
+        var told: [GuestAccess] = []
+        session.onRevoked = { told.append($0) }
+        session.start()
+        backend.failingDeletes = [KeychainHelper.guestAccessKey]
+        try mailbox.deliver(kind: "guest.revoked", body: .obj([:]), link: "dev_owner")
+        try await waitUntil { session.revoked }
+        try await Task.sleep(nanoseconds: 150_000_000)
+        XCTAssertTrue(told.isEmpty)
+        XCTAssertFalse(store.all.isEmpty)
+        session.stop()
+        // Only hashed obligations are durable: no owner name, bot name or inbox in UserDefaults.
+        let persisted = [defaults.data(forKey: GuestAccessStore.pendingRemovalsKey),
+                         defaults.data(forKey: GuestAccessStore.pendingNoticesKey)]
+            .compactMap { $0 }.compactMap { String(data: $0, encoding: .utf8) }.joined()
+        XCTAssertFalse(persisted.isEmpty)
+        XCTAssertFalse(persisted.contains(session.access.ownerName))
+        XCTAssertFalse(persisted.contains(session.access.ownerInbox))
+        if let bot = session.access.bots.first { XCTAssertFalse(persisted.contains(bot.name)) }
+        backend.failingDeletes = []
+        let relaunched = GuestAccessStore(defaults: defaults)
+        XCTAssertTrue(relaunched.all.isEmpty)
+        let app = GuestApp(store: relaunched, mailbox: { _ in mailbox }, downloadsRoot: Self.tempRoot(), uploadsRoot: Self.tempRoot())
+        app.refresh()
+        XCTAssertEqual(app.revokedNotice?.title, "Eric stopped sharing Furina")
+        XCTAssertTrue(relaunched.takeLandedRevocations().isEmpty)
+        XCTAssertNil(defaults.data(forKey: GuestAccessStore.pendingRemovalsKey))
+        XCTAssertNil(defaults.data(forKey: GuestAccessStore.pendingNoticesKey))
+    }
+
+    /// A temporary/read-only store (relay sweep, key cleanup) never applies or
+    /// consumes the live store's queued removal and notice before GuestApp sees it.
+    @MainActor
+    func testATemporaryReadOnlyStoreDoesNotConsumeAQueuedNotice() async throws {
+        let suite = "GuestAccessTests.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        addTeardownBlock { defaults.removePersistentDomain(forName: suite) }
+        let backend = InMemoryKeychainBackend()
+        KeychainHelper.useBackendForTesting(backend)
+        addTeardownBlock { KeychainHelper.useBackendForTesting(InMemoryKeychainBackend()) }
+        let (session, mailbox, store, _) = try sessionFixture(removalRetryDelay: 0.02, defaults: defaults)
+        session.start()
+        backend.failingDeletes = [KeychainHelper.guestAccessKey]
+        try mailbox.deliver(kind: "guest.revoked", body: .obj([:]), link: "dev_owner")
+        try await waitUntil { session.revoked }
+        session.stop()
+        let queuedRemoval = try XCTUnwrap(defaults.data(forKey: GuestAccessStore.pendingRemovalsKey))
+        let queuedNotice = try XCTUnwrap(defaults.data(forKey: GuestAccessStore.pendingNoticesKey))
+        var wrote = false, cleared = false
+        let record = try JSONEncoder().encode(store.all)
+        let temporaryWithRecord = GuestAccessStore(
+            read: { .data(record) }, write: { _ in wrote = true; return true },
+            clear: { cleared = true; return false }, defaults: defaults, appliesPending: false)
+        XCTAssertFalse(wrote)
+        XCTAssertFalse(cleared)
+        XCTAssertEqual(temporaryWithRecord.all.map(\.ownerInbox), [session.access.ownerInbox])
+        XCTAssertTrue(temporaryWithRecord.takeLandedRevocations().isEmpty)
+        XCTAssertEqual(defaults.data(forKey: GuestAccessStore.pendingRemovalsKey), queuedRemoval)
+        XCTAssertEqual(defaults.data(forKey: GuestAccessStore.pendingNoticesKey), queuedNotice)
+        // Even an empty read must leave the obligations for the live store.
+        let temporaryEmpty = GuestAccessStore(
+            read: { .empty }, write: { _ in wrote = true; return true },
+            clear: { cleared = true; return false }, defaults: defaults, appliesPending: false)
+        XCTAssertTrue(temporaryEmpty.all.isEmpty)
+        XCTAssertFalse(wrote)
+        XCTAssertFalse(cleared)
+        XCTAssertEqual(defaults.data(forKey: GuestAccessStore.pendingRemovalsKey), queuedRemoval)
+        XCTAssertEqual(defaults.data(forKey: GuestAccessStore.pendingNoticesKey), queuedNotice)
+        backend.failingDeletes = []
+        let relaunched = GuestAccessStore(defaults: defaults)
+        XCTAssertTrue(relaunched.all.isEmpty)
+        let app = GuestApp(store: relaunched, mailbox: { _ in mailbox }, downloadsRoot: Self.tempRoot(), uploadsRoot: Self.tempRoot())
+        app.refresh()
+        XCTAssertEqual(app.revokedNotice?.title, "Eric stopped sharing Furina")
+        XCTAssertTrue(relaunched.takeLandedRevocations().isEmpty)
+    }
+
+    /// A landed notice stays in the Keychain until GuestApp drains it, surviving
+    /// a store re-creation before the drain, then clears after consumption.
+    @MainActor
+    func testALandedRevocationNoticeSurvivesUntilGuestAppConsumesIt() async throws {
+        let suite = "GuestAccessTests.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        addTeardownBlock { defaults.removePersistentDomain(forName: suite) }
+        let backend = InMemoryKeychainBackend()
+        KeychainHelper.useBackendForTesting(backend)
+        addTeardownBlock { KeychainHelper.useBackendForTesting(InMemoryKeychainBackend()) }
+        let (session, mailbox, store, _) = try sessionFixture(removalRetryDelay: 0.02, defaults: defaults)
+        session.start()
+        backend.failingDeletes = [KeychainHelper.guestAccessKey]
+        try mailbox.deliver(kind: "guest.revoked", body: .obj([:]), link: "dev_owner")
+        try await waitUntil { session.revoked }
+        try await Task.sleep(nanoseconds: 150_000_000)
+        session.stop()
+        backend.failingDeletes = []
+        // The first live store heals and lands the notice but is abandoned before draining it.
+        let healed = GuestAccessStore(defaults: defaults)
+        XCTAssertTrue(healed.all.isEmpty)
+        XCTAssertEqual(healed.landedRevocations.count, 1)
+        // The next launch still sees the landed notice.
+        let relaunched = GuestAccessStore(defaults: defaults)
+        let app = GuestApp(store: relaunched, mailbox: { _ in mailbox }, downloadsRoot: Self.tempRoot(), uploadsRoot: Self.tempRoot())
+        app.refresh()
+        XCTAssertEqual(app.revokedNotice?.title, "Eric stopped sharing Furina")
+        XCTAssertTrue(relaunched.takeLandedRevocations().isEmpty)
+        // Consumed once: a later store has no notice left.
+        let after = GuestAccessStore(defaults: defaults)
+        XCTAssertTrue(after.takeLandedRevocations().isEmpty)
     }
 
     // MARK: - Helpers

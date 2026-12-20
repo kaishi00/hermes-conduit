@@ -143,6 +143,17 @@ extension GuestAccessTests {
         XCTAssertEqual(transcript.text, "one two")
     }
 
+    /// A held gap failure doesn't linger once the turn closes another way.
+    func testAClosedTurnDropsAHeldGapFailure() {
+        var transcript = GuestTranscript(turn: Self.turn)
+        transcript.place(kind: "guest.failed", body: .obj(["turn": .string(Self.turn), "n": .int(2), "code": .string("turn_failed")]))
+        XCTAssertTrue(transcript.hasPendingFailure)
+        transcript.place(kind: "guest.done", body: Self.done(1, "Done"))
+        XCTAssertEqual(transcript.text, "Done")
+        XCTAssertTrue(transcript.state.isClosed)
+        XCTAssertFalse(transcript.hasPendingFailure)
+    }
+
     func testSilenceFor20sAsksForSync() {
         var transcript = GuestTranscript(turn: Self.turn)
         transcript.place(kind: "guest.stream", body: Self.stream(0, "Hi"))

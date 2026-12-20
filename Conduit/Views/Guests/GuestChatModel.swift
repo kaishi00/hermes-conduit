@@ -65,6 +65,20 @@ final class GuestChatModel: ObservableObject {
     @Published private(set) var messages: [GuestMessage] = []
     @Published private(set) var earlier = Set<Int>()
     private var latestIDs = Set<Int>()
+    /// Turns present when the newest page was last read: a turn sent since then
+    /// can't be hidden by older matching text already on that page.
+    private var pageTurns: Set<String> = []
+    /// Established turn-to-row matches, kept while that row remains in messages
+    /// even after it scrolls out of the newest page into expanded history.
+    private var matchedRows: [String: Int] = [:]
+
+    private struct PageCopy {
+        let id: Int
+        let key: String
+        let voiceKey: String?
+        let newest: Bool
+        let at: Date
+    }
     @Published private(set) var loadingPage = false
     @Published private(set) var notice: String?
     /// A send is waiting for the owner's accept: Send waits too.
@@ -102,41 +116,79 @@ final class GuestChatModel: ObservableObject {
     /// a running, failed or lost one stays, with its notice and Retry, and its message isn't drawn twice.
     var turns: [Turn] {
         let retried = Set(session.sentTurns.values.compactMap(\.retryOf))
-        var onPage: [String: Int] = [:]
-        var voiceOnPage: [String: Int] = [:]
-        for message in messages where message.role == "user" && latestIDs.contains(message.id) {
+        var copies = messages.compactMap { message -> PageCopy? in
+            guard isOwnUserMessage(message) else { return nil }
             let files = message.files.map(\.name)
-            onPage[Self.pageKey(message.text, files: files), default: 0] += 1
-            // A voice message's page text is the owner's "(Voice message) …" words; its turn's text is empty.
-            if message.text.hasPrefix("(Voice message") { voiceOnPage[Self.filesKey(files), default: 0] += 1 }
+            return PageCopy(id: message.id, key: Self.pageKey(message.text, files: files),
+                            voiceKey: message.text.hasPrefix("(Voice message") ? Self.filesKey(files) : nil,
+                            newest: latestIDs.contains(message.id), at: message.at)
         }
-        let newestOnPage = messages.map(\.at).max() ?? .distantPast
-        func take(_ key: String) -> Bool {
-            guard let left = onPage[key], left > 0 else { return false }
-            onPage[key] = left - 1
-            return true
+        let newestOnPage = messages.filter { latestIDs.contains($0.id) }.map(\.at).max() ?? .distantPast
+        func takeCopy(key: String, voiceFiles: [String]?, sentAt: Date, older: Bool) -> PageCopy? {
+            func consume(newest: Bool) -> PageCopy? {
+                guard let index = copies.firstIndex(where: { copy in
+                    guard copy.newest == newest else { return false }
+                    let matches = copy.key == key || (voiceFiles != nil && copy.voiceKey == voiceFiles.map { Self.filesKey($0) })
+                    guard matches else { return false }
+                    // A dated row older than this turn can't be its message.
+                    if copy.at != .distantPast, Int(copy.at.timeIntervalSince1970) < Int(sentAt.timeIntervalSince1970) {
+                        return false
+                    }
+                    return true
+                }) else { return nil }
+                return copies.remove(at: index)
+            }
+            if older {
+                if let copy = consume(newest: false) { return copy }
+                return consume(newest: true)
+            }
+            return consume(newest: true)
         }
-        func takeVoice(_ files: [String]) -> Bool {
-            let key = Self.filesKey(files)
-            guard let left = voiceOnPage[key], left > 0 else { return false }
-            voiceOnPage[key] = left - 1
-            return true
-        }
-        return session.sentTurns(inChat: chat, bot: bot.id, including: newChatTurn).compactMap { sent in
+        let rows = session.sentTurns(inChat: chat, bot: bot.id, including: newChatTurn)
+        let result: [Turn] = rows.compactMap { sent in
             let turn = Turn(id: sent.turn, text: sent.text, sentAt: sent.sentAt, files: sent.files ?? [], voice: sent.voice,
                             retried: retried.contains(sent.turn))
             let files = (sent.files ?? []).map(\.name) + [sent.voice?.name].compactMap { $0 }
             let key = Self.pageKey(sent.text, files: files)
+            let older = sent.sentAt < newestOnPage
+            var matched = false
+            if let id = matchedRows[sent.turn], let index = copies.firstIndex(where: { $0.id == id }) {
+                copies.remove(at: index)
+                matched = true
+            } else {
+                matchedRows.removeValue(forKey: sent.turn)
+                if pageTurns.contains(sent.turn),
+                   let copy = takeCopy(key: key, voiceFiles: sent.voice != nil ? files : nil, sentAt: sent.sentAt, older: older) {
+                    matchedRows[sent.turn] = copy.id
+                    matched = true
+                }
+            }
             // Only a reply that finished is left to the page: a running, failed or lost one keeps its reply,
             // notice and Retry, and draws its message only while the page doesn't hold it.
             guard case .done = session.transcripts[sent.turn]?.state else {
                 var kept = turn
-                kept.wordsOnPage = take(key) || (sent.voice != nil && takeVoice(files))
+                kept.wordsOnPage = matched
                 return kept
             }
             // Sent before the page's newest message: the page is its record (in a long chat, past the page's window).
-            if sent.sentAt < newestOnPage { return nil }
-            return (take(key) || (sent.voice != nil && takeVoice(files))) ? nil : turn
+            if older { return nil }
+            return matched ? nil : turn
+        }
+        let live = Set(rows.map(\.turn))
+        matchedRows = matchedRows.filter { live.contains($0.key) }
+        return result
+    }
+
+    /// A page row that can match this guest's own turn: the owner's and another
+    /// guest's words never hide it; older null-author rows stay eligible.
+    private func isOwnUserMessage(_ message: GuestMessage) -> Bool {
+        guard message.role == "user" else { return false }
+        switch message.author {
+        case nil: return true
+        case .owner: return false
+        case .guest(let id, _):
+            guard let mine = session.access.guestID else { return false }
+            return id == mine
         }
     }
 
@@ -174,6 +226,7 @@ final class GuestChatModel: ObservableObject {
             let page = try await session.page(chat: chat)
             guard self.chat == chat, !Task.isCancelled else { return }
             merge(page, before: nil)
+            pageTurns = Set(session.sentTurns(inChat: chat, bot: bot.id, including: newChatTurn).map(\.turn))
             // Finished turns the page now holds needn't be kept for a relaunch; failed or lost ones stay for Retry.
             let shown = Set(turns.map(\.id))
             for sent in session.sentTurns(inChat: chat, bot: bot.id)

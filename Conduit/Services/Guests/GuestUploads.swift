@@ -83,6 +83,8 @@ final class GuestUploads: ObservableObject {
     private let now: () -> Date
     /// Told when the draft moves (a new chat got its id), so the shared upload cache follows it.
     private let onDraftChange: ((String, String) -> Void)?
+    /// Finished-copy tombstones already reported to the session by this object.
+    private var finishedReported: Set<String> = []
 
     struct SavedState: Codable, Equatable, Sendable {
         let name: String
@@ -115,7 +117,10 @@ final class GuestUploads: ObservableObject {
         if !finished.isEmpty {
             Self.removeSaved(owner: owner, root: root, ids: Array(finished))
             let gone = finished.filter { !Self.exists(owner: owner, root: root, id: $0) }
-            if !gone.isEmpty { session.finishedUploadsRemoved(Array(gone)) }
+            if !gone.isEmpty {
+                finishedReported.formUnion(gone)
+                session.finishedUploadsRemoved(Array(gone))
+            }
         }
         if let draft {
             items = Self.saved(in: ownerFolder, draft: draft, since: now().addingTimeInterval(-GuestFilesProtocol.uploadTTL),
@@ -278,7 +283,14 @@ final class GuestUploads: ObservableObject {
     /// At launch: what a quit left for more than a day is gone on the owner's side too.
     func sweep(now moment: Date? = nil) {
         let finished = session?.finishedUploadIDs ?? []
-        if !finished.isEmpty { Self.removeSaved(owner: owner, root: root, ids: Array(finished)) }
+        if !finished.isEmpty {
+            Self.removeSaved(owner: owner, root: root, ids: Array(finished))
+            let gone = finished.filter { !Self.exists(owner: owner, root: root, id: $0) && !finishedReported.contains($0) }
+            if !gone.isEmpty {
+                finishedReported.formUnion(gone)
+                session?.finishedUploadsRemoved(Array(gone))
+            }
+        }
         let cutoff = (moment ?? now()).addingTimeInterval(-GuestFilesProtocol.uploadTTL)
         let folders = (try? FileManager.default.contentsOfDirectory(at: ownerFolder, includingPropertiesForKeys: nil)) ?? []
         for dir in folders {
@@ -306,7 +318,11 @@ final class GuestUploads: ObservableObject {
             // Sent before (a quit, or a send that didn't take): ask the owner what it still needs first.
             switch try await held(session, upload) {
             case .stored?: return GuestUploadRef(upload: upload, name: state.name)
-            case .missing(let missing)?: owed = missing.filter { $0 < of }
+            case .missing(let missing)?:
+                let remaining = missing.filter { $0 < of }
+                // "Not stored, nothing missing" means the owner holds it whole.
+                if remaining.isEmpty { return GuestUploadRef(upload: upload, name: state.name) }
+                owed = remaining
             case nil: owed = nil
             }
         } else {
@@ -319,7 +335,10 @@ final class GuestUploads: ObservableObject {
             try await send(chunks, of: of, upload: upload, state: state, data: data, session: session)
             switch try await held(session, upload) {
             case .stored?: return GuestUploadRef(upload: upload, name: state.name)
-            case .missing(let missing)?: owed = missing.filter { $0 < of }
+            case .missing(let missing)?:
+                let remaining = missing.filter { $0 < of }
+                if remaining.isEmpty { return GuestUploadRef(upload: upload, name: state.name) }
+                owed = remaining
             case nil: owed = nil
             }
         }

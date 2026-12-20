@@ -45,6 +45,8 @@ extension GuestsClient {
 final class GuestBotReadiness: ObservableObject {
     enum Status: Equatable { case checking, ready, setup, unavailable }
     @Published private(set) var status: [String: Status] = [:]
+    /// The first safe owner-facing blocker message for a bot Set up can't clear.
+    @Published private(set) var blockers: [String: String] = [:]
     let client: GuestsClient
     private var generations: [String: UUID] = [:]
 
@@ -54,6 +56,7 @@ final class GuestBotReadiness: ObservableObject {
         for id in ids {
             generations[id] = nil
             status[id] = .unavailable
+            blockers[id] = nil
         }
     }
 
@@ -67,17 +70,30 @@ final class GuestBotReadiness: ObservableObject {
         for id in ids {
             generations[id] = token
             status[id] = .checking
+            blockers[id] = nil
         }
         for id in ids where generations[id] == token {
             let state = try? await client.setup(for: id).state(profile: id)
             guard generations[id] == token else { continue }
             if let state, !Task.isCancelled {
+                blockers[id] = state.ready ? nil : Self.firstBlocker(state)
                 status[id] = state.ready ? .ready : .setup
             } else {
                 status[id] = .unavailable
+                blockers[id] = nil
             }
         }
         return !Task.isCancelled && ids.allSatisfy { generations[$0] == token } && ready(ids)
+    }
+
+    /// The first non-empty, bounded blocker message: owner-side wording only,
+    /// never part of a guest refusal.
+    static func firstBlocker(_ state: RoomSetupState) -> String? {
+        for blocker in state.blockers {
+            let text = blocker.message.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+            if !text.isEmpty { return String(text.prefix(500)) }
+        }
+        return nil
     }
 }
 
@@ -199,6 +215,13 @@ struct GuestBotRows: View {
         .accessibilityValue(Text(verbatim: bot.name))
         .accessibilityIdentifier("guest.status.\(bot.id)")
         if value == .setup {
+            if let blocker = checks.blockers[bot.id] {
+                Text(verbatim: blocker)
+                    .scaledFont(.caption)
+                    .foregroundStyle(.orange)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("guest.blocker.\(bot.id)")
+            }
             Button(AppLocalization.string("Set up")) { settingUp = bot }
                 .buttonStyle(.settings)
                 .accessibilityValue(Text(verbatim: bot.name))

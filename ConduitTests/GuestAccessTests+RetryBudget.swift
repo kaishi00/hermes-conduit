@@ -89,13 +89,14 @@ extension GuestAccessTests {
         mailbox.sendDelay = 0.2
         mailbox.respond = Self.welcome
         let app = GuestApp(store: store, mailbox: { _ in mailbox })
+        defer { app.sessions.values.forEach { $0.stop() } }
         app.refresh()
         try await waitUntil { store.all.first?.pendingJoin?.backgroundAttempts == 1 }
         app.beginJoin(ownerInbox: pending.ownerInbox)
         let joined = try await GuestJoin.join(Self.invite(exp: Int(clock.now.timeIntervalSince1970) + 3600),
                                              deviceName: "iPhone", store: store, mailbox: mailbox, now: { clock.now })
         app.endJoin(ownerInbox: pending.ownerInbox)
-        defer { app.session(ownerInbox: pending.ownerInbox)?.stop() }
+        app.refresh()
         XCTAssertTrue(joined.isJoined)
         XCTAssertEqual(mailbox.kinds.filter { $0 == "guest.join" }.count, 1)
     }
