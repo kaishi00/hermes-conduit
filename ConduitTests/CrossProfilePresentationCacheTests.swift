@@ -6259,7 +6259,7 @@ extension CrossProfilePresentationCacheTests {
             var looked: [(ObjectIdentifier, String)] = []
             var created = 0
             var titled = 0
-            var opened: [(String, String?)] = []
+            var opened: [(client: ObjectIdentifier, id: String, compact: Bool, profile: String?)] = []
         }
         let calls = Calls()
         var operations = switchLifecycleOperations(workCatalog: []) { _ in [] }
@@ -6268,13 +6268,19 @@ extension CrossProfilePresentationCacheTests {
             calls.looked.append((ObjectIdentifier(client), name))
             throw RpcError(code: 4001, message: "not_found", reason: "not_found")
         }
-        operations.createBotChat = { _, _ in
+        operations.createBotChat = { _, profile in
+            XCTAssertEqual(profile, "planner")
             calls.created += 1
             return ("runtime-riri", "stored-riri")
         }
-        operations.titleBotChat = { _, _, _, _ in calls.titled += 1 }
-        operations.openSessionWithProfile = { _, id, _, profile in
-            calls.opened.append((id, profile))
+        operations.titleBotChat = { _, id, title, profile in
+            XCTAssertEqual(id, "runtime-riri")
+            XCTAssertEqual(title, BotMode.canonicalChatTitle)
+            XCTAssertEqual(profile, "planner")
+            calls.titled += 1
+        }
+        operations.openSessionWithProfile = { client, id, compact, profile in
+            calls.opened.append((ObjectIdentifier(client), id, compact, profile))
             return SessionResumeResult(
                 sessionId: "runtime-riri",
                 storedSessionId: "stored-riri",
@@ -6288,7 +6294,7 @@ extension CrossProfilePresentationCacheTests {
         appState.combinedDashboardChats[mac.id] = nil
         appState.runtimeOnScreen.sessions = []
 
-        let riri = BotProfile(name: "riri", botTitle: nil, displayName: "Riri", profileDescription: "",
+        let riri = BotProfile(name: "planner", botTitle: "Riri", displayName: "Planner", profileDescription: "",
                               model: nil, provider: nil, hasAvatar: false, isPinned: false,
                               isHiddenByMeta: false, appearanceColor: nil, canonicalSession: nil,
                               lastActive: nil)
@@ -6299,15 +6305,21 @@ extension CrossProfilePresentationCacheTests {
         appState.openCombinedBot(riri, in: mac.id)
         await waitUntil { appState.activeSessionId == "runtime-riri" }
 
-        XCTAssertEqual(calls.looked.map(\.1), ["riri"], "the lookup runs on its own dashboard's runtime")
+        XCTAssertEqual(calls.looked.map(\.1), ["planner"], "the lookup runs on its own dashboard's runtime")
         XCTAssertEqual(calls.looked.first?.0, ObjectIdentifier(outgoing))
         XCTAssertEqual(calls.created, 1, "not_found creates the one Bot Chat")
         XCTAssertEqual(calls.titled, 1)
-        XCTAssertEqual(calls.opened.map(\.0), ["stored-riri"])
-        XCTAssertEqual(calls.opened.map(\.1), ["riri"])
+        // With history unavailable, the compact resume must be followed by exactly
+        // one transcript-carrying resume of the same chat on the same far client.
+        XCTAssertEqual(calls.opened.map(\.compact), [true, false])
+        for resume in calls.opened {
+            XCTAssertEqual(resume.client, ObjectIdentifier(outgoing))
+            XCTAssertEqual(resume.id, "stored-riri")
+            XCTAssertEqual(resume.profile, "planner")
+        }
         XCTAssertEqual(appState.activeDashboardID, vps.id, "no switch")
         XCTAssertEqual(appState.farChatDashboardID, mac.id)
-        XCTAssertEqual(appState.farBotChatProfile(in: mac.id), "riri")
+        XCTAssertEqual(appState.farBotChatProfile(in: mac.id), "planner")
         XCTAssertNil(appState.errorMessage)
     }
 
@@ -6394,6 +6406,12 @@ extension CrossProfilePresentationCacheTests {
         appState.combinedDashboardBots[mac.id] = nil
         appState.combinedDashboardChats[mac.id] = nil
         appState.runtimeOnScreen.sessions = []
+
+        // A read report must not consume the held bridge's scripted approvals
+        // response. NotificationClearTests exercises the real bridge routing.
+        appState.notificationClearReportSender = { path, _ in
+            XCTAssertEqual(URLComponents(string: path)?.path, NotificationClear.reportPath)
+        }
 
         // 1. Far room push opens in place on the kept room runtime even before bots/Pulse load.
         let roomPush = ConduitNotificationTarget(
