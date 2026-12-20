@@ -113,8 +113,11 @@ extension AppState {
     /// Opens a bot's canonical Bot Chat: consult the name-identity registry,
     /// open the confirmed chat (lineage tip), or — only once absence is
     /// CONFIRMED — create the one hidden "Bot Chat". Fail-closed throughout:
-    /// a failed or unconfirmable lookup NEVER mints a chat, because that is
-    /// the one remaining way to fork a bot's forever chat. Concurrent opens
+    /// any other failed lookup, or an empty answer the roster still
+    /// contradicts, NEVER mints a chat, because that is the one remaining
+    /// way to fork a bot's forever chat; a lookup the host itself answers
+    /// `not_found` ("session not found") is confirmed absence and creates
+    /// it. Concurrent opens
     /// of the same bot share one flight. `presentationMigrationSessionIDs`
     /// are the ids a notification recorded its decision card under; the
     /// open (existing, created or adopted chat) promotes that card into the
@@ -387,8 +390,11 @@ extension AppState {
     ) async -> Bool {
         let epoch = botRosterEpoch
         // THE identity lookup, on the bot's own profile. A failed RPC is not
-        // "no Bot Chat exists" — it is "unknown", and unknown means retry.
-        let rows: [BotChatLookupRow]
+        // "no Bot Chat exists" — it is "unknown", and unknown means retry —
+        // except the host's own `not_found` ("session not found"), which is
+        // confirmed absence and creates the one hidden chat below.
+        var rows: [BotChatLookupRow] = []
+        var lookupConfirmedMissing = false
         do {
             if let findBotChat = chatResumeLifecycleOperations.findBotChat {
                 rows = try await findBotChat(client, bot.name)
@@ -397,13 +403,25 @@ extension AppState {
             }
         } catch {
             guard botOpenFenceIsCurrent(epoch: epoch, client: client) else { return false }
-            return failBotChatOpen(bot, error: error, stage: .lookup, transition: viewportTransitionGeneration)
+            guard HermesClient.isSessionNotFoundError(error) else {
+                return failBotChatOpen(bot, error: error, stage: .lookup, transition: viewportTransitionGeneration)
+            }
+            // The host itself answered the exact-title lookup `not_found`
+            // ("session not found"): no Bot Chat is there to open, even for
+            // a never-spoken bot whose roster pointer is stale. That clear
+            // absence creates the one hidden chat below; timeouts, storage
+            // refusals and every other failure still refuse to mint.
+            lookupConfirmedMissing = true
         }
         // A newer navigation took over while the lookup was out (another
         // bot tapped): this open says nothing and makes nothing.
         guard botOpenFenceIsCurrent(epoch: epoch, client: client),
               chatViewportTransitionIsCurrent(viewportTransitionGeneration) else { return false }
-        switch BotChatResolver.resolve(rows: rows, rosterCanonicalID: bot.canonicalSessionID) {
+        switch BotChatResolver.resolve(
+            rows: rows,
+            rosterCanonicalID: bot.canonicalSessionID,
+            lookupConfirmedMissing: lookupConfirmedMissing
+        ) {
         case .failure(.unconfirmedAbsence):
             refuseBotChatConfirmation(bot, transition: viewportTransitionGeneration)
             return false
