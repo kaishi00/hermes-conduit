@@ -75,6 +75,10 @@ struct ConduitNotificationTarget: Equatable, Identifiable {
     var listedRow: SessionSummary?
     var id: String { "\(dashboardID?.uuidString ?? "none"):\(relayGatewayID ?? "nogw"):\(profile ?? "default"):\(sessionId):\(type ?? "")" }
 
+    /// The clarify request id a question's decision card answers, when it
+    /// carries one (nil for approvals and non-decision notifications).
+    var decisionRequestID: String? { decision?.requestID }
+
     init(
         profile: String?,
         profileName: String? = nil,

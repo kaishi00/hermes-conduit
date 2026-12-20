@@ -143,6 +143,13 @@ final class ConduitAppDelegate: NSObject, UIApplicationDelegate, UNUserNotificat
             }
             return
         }
+        if NotificationClearTarget.isClearPush(userInfo) {
+            Task { @MainActor in
+                let removed = await AppStateRuntimeRegistry.shared.appState.handleNotificationClearPush(userInfo)
+                completionHandler(removed ? .newData : .noData)
+            }
+            return
+        }
         if NotificationE2E.routingStub(userInfo)?["type"] as? String == "response.ready" {
             Task { @MainActor in
                 guard application.applicationState == .background,
