@@ -191,10 +191,13 @@ extension GuestAccessTests {
             XCTAssertTrue(model.read(linked.text))
             guard case .card(let invite) = model.phase else { return XCTFail("no card for \(prefix)") }
             XCTAssertEqual(invite.invite, "inv_abc123")
-            // Tapped again (after Scan another, say), it shows its card again.
+            // Tapped again while its card is up, that card stays (no second Join).
+            XCTAssertTrue(app.openLink(try XCTUnwrap(URL(string: prefix + payload))))
+            XCTAssertEqual(app.linkedInvite, linked)
+            // Once it's closed, a tap shows it again.
+            app.linkedInvite = nil
             XCTAssertTrue(app.openLink(try XCTUnwrap(URL(string: prefix + payload))))
             XCTAssertEqual(app.linkedInvite?.text, linked.text)
-            XCTAssertNotEqual(app.linkedInvite, linked)
         }
     }
 

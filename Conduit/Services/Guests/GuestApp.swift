@@ -63,7 +63,9 @@ final class GuestApp: ObservableObject {
         // An invite link itself, not another link that carries one somewhere in it.
         guard GuestInvite.prefixes.contains(where: { text.lowercased().hasPrefix($0.lowercased()) }),
               GuestInvite.parse(text) != nil else { return false }
-        linkedInvite = GuestLinkedInvite(text: text)
+        // Tapped again while its card is the one up: that card stays, so it
+        // isn't stacked twice with two Join buttons. Another invite shows over it.
+        if linkedInvite?.text != text { linkedInvite = GuestLinkedInvite(text: text) }
         return true
     }
 
