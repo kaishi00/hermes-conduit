@@ -726,6 +726,15 @@ during a call drops the reference at once, for the call whose bot is the one
 on screen: a call that runs as another bot, or on another dashboard, keeps
 what it queued (#4247, issue 4179).
 
+The bounded recall deadline is the host profile's `voice_recall_timeout_ms`
+setting (plugin `conduit_push`; 100–2000 ms, default 750). `/memory/context`
+reports it and the phone sends that budget on each automatic lookup; an older
+host without it keeps 750 ms. A provider result that finishes after the
+deadline is kept for the next turn of the same call (60 s, one-shot), and
+while a bounded voice recall runs the plugin's Hermes hook makes a concurrent
+agent turn's own recall wait briefly so both do not contend for a remote
+reranker (issue 5032).
+
 **Siblings:** Gemini Live · Qwen Live · Grok Live · GPT-Live (phone/iPad startup facts plus transcript-driven automatic recall,
 no function tool) · the Apple Watch's calls (the phone reads the memory when it
 prepares the call, and the model can recall during it, through the relay when
@@ -737,8 +746,8 @@ Settings captions · docs/VOICE_SETTINGS.md · notifier/README.md (Memory for vo
 **Desktop app:** partly: the switch in each live mode (`desktop/src/renderer/src/components/VoiceModeSettings.tsx`), the start memory in Gemini, Qwen, Grok and GPT-Live, and recall in Gemini and Qwen (`desktop/src/renderer/src/components/GeminiLiveCall.tsx`) and Grok (`desktop/src/renderer/src/components/GrokLiveCall.tsx`, desktop#169); GPT-Live gets the start only; gap: the phone transcript-driven automatic recall is not connected on desktop.
 
 **Code**
-- The routes: `notifier/dashboard/api/memory.py` (memory_context, _provider_voice_context, _complete_memory_lines, run_memory_recall)
-- The client: `Conduit/Voice/GeminiLive/GeminiLiveTokenClient.swift` (memoryContext, memoryContextPath, bounded recallMemory overload)
+- The routes: `notifier/dashboard/api/memory.py` (memory_context, _provider_voice_context, _complete_memory_lines, run_memory_recall, _voice_recall_default_timeout_ms, _VoiceRecallLateCache) and `notifier/voice_recall_coord.py` (voice recall priority marker and MemoryManager.prefetch_all wait)
+- The client: `Conduit/Voice/GeminiLive/GeminiLiveTokenClient.swift` (memoryContext, memoryContextPath, bounded recallMemory overload with providerTimeoutMilliseconds), `Conduit/Voice/GPTLive/GPTLiveMemoryCoordinator.swift` (timeoutSecondsForLookup), `Conduit/Voice/GPTLive/GPTLiveConversationController.swift` (memoryLookupTimeoutSeconds), `Conduit/Services/AppState.swift` (GPTLiveAutomaticMemoryBinding lookup passes the configured budget)
 - The authenticated send: `Conduit/Services/DashboardTicketBridge.swift`, `Conduit/Services/DashboardBackgroundRequests.swift` and `Conduit/Services/NativeOAuth.swift` (read-only lookup and call eligibility check after transport setup)
 - Phone automatic recall: `Conduit/Voice/GPTLive/GPTLiveMemoryCoordinator.swift` (debounce, revisions, limits and whole byte-bounded reference), `Conduit/Voice/GPTLive/GPTLiveConversationController.swift` (transcripts, session lifecycle and quiet single-append delivery), `Conduit/Services/AppState.swift` (GPTLiveAutomaticMemoryBinding: actual dashboard, initiating profile consent, called bot profile and captured bridge)
 - GA input boundaries: `Conduit/Voice/GPTLive/GPTLiveSession.swift` (user quiet timer), `Conduit/Voice/GPTLive/GPTLiveProtocol.swift` (TurnAssembler) and `ConduitTests/GPTLiveTurnAssemblerTests.swift`
@@ -749,6 +758,7 @@ Settings captions · docs/VOICE_SETTINGS.md · notifier/README.md (Memory for vo
 - Tests: `ConduitTests/GeminiLiveVoiceTests.swift` (testGeminiLiveMemoryClientReadsTheProfilesContextAndRecall, testGeminiLiveMemoryShapesTheInstructionsAndTools, testGeminiLiveMemoryPreferenceIsOffUntilTurnedOn), `ConduitTests/GPTLiveVoiceTests.swift` (testALongMemoryIsCutSoTheBriefingFitsAndTheRulesStayWhole), `notifier/tests/test_memory.py`, `ConduitTests/GPTLiveMemoryCoordinatorTests.swift`, `ConduitTests/GPTLiveAutomaticMemoryIntegrationTests.swift`
 
 **Rulings**
+- A bounded voice recall's deadline is configurable per host profile (`plugins.entries.conduit_push.settings.voice_recall_timeout_ms`, 100–2000 ms, default 750) and sent by the phone as `timeout_ms`; older clients' explicit budgets and older hosts' omitted field keep working. A late provider result serves the next turn of the same call; a concurrent turn recall waits for the running voice recall marker (bounded, stale after 5 s). The host profile decides; the phone keeps only the parsed budget for the call.
 - Each mode's switch is off until the user turns it on: the memory goes to that mode's company with the call (testGeminiLiveMemoryPreferenceIsOffUntilTurnedOn).
 - The start gets Hermes' built-in MEMORY.md and USER.md snapshot, at most 8,000 characters. An external provider (Honcho, Mem0, Holographic and the rest) is reached through recall, never through its standard prompt block (system_prompt_block(), which mostly describes tools the voice model can't call), and never through a recall Conduit runs at the start (Eric 2026-11-20: not worth the latency).
 - A provider with the optional `voice_prompt_block()` method (not Hermes' interface; Nyx 7.24.1 has it) adds its own facts at the start, ahead of whole lines of the built-in notes in the same 8,000 characters. If it fails, answers something other than text or takes over 3 seconds, the start gets the built-in snapshot alone (Eric 2026-11-20, carrying notifier #937 by sixgodgit).
@@ -756,7 +766,7 @@ Settings captions · docs/VOICE_SETTINGS.md · notifier/README.md (Memory for vo
 
 **Open gaps**
 - GPT-Live has no function recall tool. Phone automatic reads add bounded reference context but cannot pause generation or prove it was used before the first answer.
-- Watch GPT-Live and desktop do not yet schedule automatic transcript recall; their startup memory and existing other-mode recall remain as above.
+- Watch GPT-Live and desktop do not yet schedule automatic transcript recall; their startup memory and existing other-mode recall remain as above. The bounded recall route already serves desktop GPT-Live's future automatic lookups with the same configured budget, late-result reuse and priority coordination; Watch recall uses the legacy 10 s route unchanged.
 - An older provider whose complete recall block exceeds the single-append byte budget is omitted; the optional bounded provider capability can select complete source evidence instead.
 - Native Apple build/XCTest, real phone audio and model utilization for the proposed automatic path still need validation.
 - Local Live's agent mode has no memory switch: its fast model gets no Hermes memory.

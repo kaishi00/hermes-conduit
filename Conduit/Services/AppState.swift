@@ -2705,13 +2705,21 @@ final class AppState: ObservableObject {
                         guard allowed() else { throw CancellationError() }
                     }
                 }
-                let text = try await client.recallMemory(query: query, maxUTF8Bytes: maxUTF8Bytes, turn: turn)
+                let timeout = state.gptLiveMemoryContext?.automaticRecallTimeoutMilliseconds
+                    ?? GeminiLiveTokenClient.automaticMemoryProviderTimeoutMilliseconds
+                let text = try await client.recallMemory(query: query, maxUTF8Bytes: maxUTF8Bytes,
+                                                         turn: turn, providerTimeoutMilliseconds: timeout)
                 guard allowed() else { throw CancellationError() }
                 return text
             },
             memoryAllowed: { [weak self] in
                 guard let self, let binding = self.gptLiveAutomaticMemoryBinding else { return false }
                 return binding.mayRecall(self)
+            },
+            memoryLookupTimeoutSeconds: { [weak self] in
+                let budget = self?.gptLiveMemoryContext?.automaticRecallTimeoutMilliseconds
+                    ?? GeminiLiveTokenClient.automaticMemoryProviderTimeoutMilliseconds
+                return max(GPTLiveMemoryCoordinator.defaultTimeoutSeconds, Double(budget) / 1_000 + 0.5)
             },
             // The same "End conversation" phrases as the other voice modes.
             endConversationPhrases: { [weak self] in

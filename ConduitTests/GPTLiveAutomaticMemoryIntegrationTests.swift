@@ -384,6 +384,40 @@ final class GPTLiveAutomaticMemoryIntegrationTests: XCTestCase {
         XCTAssertEqual(reads[0].timeout, 2_000)
     }
 
+    func testMemoryContextCarriesTheHostBudgetAndBoundedRecallSendsIt() async throws {
+        let configured = GeminiLiveTokenClient.memoryContext(from: [
+            "ok": true, "available": true, "recall": true, "context": "notes",
+            "voice_recall_timeout_ms": 1_800,
+        ])
+        XCTAssertEqual(configured?.automaticRecallTimeoutMilliseconds, 1_800)
+        let older = GeminiLiveTokenClient.memoryContext(from: [
+            "ok": true, "available": true, "recall": true, "context": "notes",
+        ])
+        XCTAssertEqual(older?.automaticRecallTimeoutMilliseconds, 750, "an older host keeps its 750 ms budget")
+        let badValues: [Any] = [99, 2_001, "1_500"]
+        for bad in badValues {
+            let rejected = GeminiLiveTokenClient.memoryContext(from: [
+                "ok": true, "available": true, "recall": true, "context": "notes",
+                "voice_recall_timeout_ms": bad,
+            ])
+            XCTAssertEqual(rejected?.automaticRecallTimeoutMilliseconds, 750)
+        }
+
+        var reads: [(body: [String: Any], timeout: Int)] = []
+        let client = GeminiLiveTokenClient { _, _, body, timeout in
+            reads.append((body ?? [:], timeout))
+            return ["ok": true, "available": true, "results": "fact"]
+        }
+        _ = try await client.recallMemory(query: "q", maxUTF8Bytes: 400, providerTimeoutMilliseconds: 1_800)
+        XCTAssertEqual(reads[0].body["timeout_ms"] as? Int, 1_800)
+        XCTAssertEqual(reads[0].timeout, 2_050, "the transport waits past the configured provider budget")
+
+        do {
+            _ = try await client.recallMemory(query: "q", maxUTF8Bytes: 400, providerTimeoutMilliseconds: 2_001)
+            XCTFail("A budget above the supported ceiling must be refused")
+        } catch is GeminiLiveMemoryError { }
+    }
+
     func testOldHostOversizedRecallIsOmittedWholeAndNormalRecallStaysCompatible() async throws {
         let result = "I am allergic to peanuts.\n" + String(repeating: "未确认", count: 100)
         var reads: [(body: [String: Any], timeout: Int)] = []

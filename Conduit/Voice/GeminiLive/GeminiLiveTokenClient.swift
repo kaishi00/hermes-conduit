@@ -34,6 +34,15 @@ struct GeminiLiveMemoryError: LocalizedError, Equatable {
 struct GeminiLiveMemoryContext: Equatable {
     let text: String
     let canRecall: Bool
+    /// The host profile's configured deadline for a bounded automatic recall.
+    /// Older hosts don't send it, so the historical 750 ms stays the default.
+    let automaticRecallTimeoutMilliseconds: Int
+
+    init(text: String, canRecall: Bool, automaticRecallTimeoutMilliseconds: Int = 750) {
+        self.text = text
+        self.canRecall = canRecall
+        self.automaticRecallTimeoutMilliseconds = automaticRecallTimeoutMilliseconds
+    }
 }
 
 /// One web result for a quick lookup.
@@ -79,6 +88,10 @@ final class GeminiLiveTokenClient: GeminiLiveTokenProviding, GeminiLiveWebSearch
     /// body fields; their entire answer must still fit the caller's budget.
     static let automaticMemoryTimeoutMilliseconds = 2_000
     static let automaticMemoryProviderTimeoutMilliseconds = 750
+    static let automaticMemoryProviderMinimumMilliseconds = 100
+    static let automaticMemoryProviderMaximumMilliseconds = 2_000
+    /// Extra time past the provider budget before the phone aborts the read.
+    static let automaticMemoryHTTPGraceMilliseconds = 250
     /// Past the host's 15 s timeout to Google when it mints a token, so a
     /// slow mint isn't spent for nothing.
     static let tokenTimeoutMilliseconds = 20_000
@@ -220,16 +233,25 @@ final class GeminiLiveTokenClient: GeminiLiveTokenProviding, GeminiLiveWebSearch
 
     /// A complete, byte-bounded result for one quiet GPT-Live append. Never
     /// shorten this at a character or line boundary: a fact can be multiline.
-    func recallMemory(query: String, maxUTF8Bytes: Int, turn: GPTLiveMemoryTurn? = nil) async throws -> String {
+    /// `providerTimeoutMilliseconds` is the host's configured recall deadline
+    /// (100–2000 ms), read from `/memory/context`; the transport waits past it.
+    func recallMemory(query: String, maxUTF8Bytes: Int, turn: GPTLiveMemoryTurn? = nil,
+                      providerTimeoutMilliseconds: Int = 750) async throws -> String {
         guard (1...4000).contains(maxUTF8Bytes) else {
             throw GeminiLiveMemoryError(reason: "The memory byte budget is invalid")
         }
+        guard (Self.automaticMemoryProviderMinimumMilliseconds...Self.automaticMemoryProviderMaximumMilliseconds)
+            .contains(providerTimeoutMilliseconds) else {
+            throw GeminiLiveMemoryError(reason: "The memory timeout budget is invalid")
+        }
         var body: [String: Any] = ["query": query, "max_utf8_bytes": maxUTF8Bytes,
-                                   "timeout_ms": Self.automaticMemoryProviderTimeoutMilliseconds]
+                                   "timeout_ms": providerTimeoutMilliseconds]
         if let turn { body["voice_turn"] = turn.requestBody }
+        let transportTimeout = max(Self.automaticMemoryTimeoutMilliseconds,
+                                   providerTimeoutMilliseconds + Self.automaticMemoryHTTPGraceMilliseconds)
         let response = try await fetch(
             scoped(Self.memoryRecallPath), "POST", body,
-            timeoutMilliseconds: Self.automaticMemoryTimeoutMilliseconds
+            timeoutMilliseconds: transportTimeout
         )
         guard response["ok"] as? Bool == true,
               let available = response["available"] as? Bool,
@@ -261,7 +283,15 @@ final class GeminiLiveTokenClient: GeminiLiveTokenProviding, GeminiLiveWebSearch
             .prefix(memoryContextLimit))
         let canRecall = response["recall"] as? Bool == true
         guard !text.isEmpty || canRecall else { return nil }
-        return GeminiLiveMemoryContext(text: text, canRecall: canRecall)
+        let timeout: Int
+        if let value = response["voice_recall_timeout_ms"] as? Int,
+           (Self.automaticMemoryProviderMinimumMilliseconds...Self.automaticMemoryProviderMaximumMilliseconds).contains(value) {
+            timeout = value
+        } else {
+            timeout = Self.automaticMemoryProviderTimeoutMilliseconds
+        }
+        return GeminiLiveMemoryContext(text: text, canRecall: canRecall,
+                                       automaticRecallTimeoutMilliseconds: timeout)
     }
 
     /// The most persona a conversation's instructions carry.
