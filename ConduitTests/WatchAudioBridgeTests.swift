@@ -222,6 +222,29 @@ extension HermesVoiceGatewayTimeoutTests {
         XCTAssertNil(VoiceCallEngine.watchBridge("gemini"))
     }
 
+    @MainActor
+    func testWatchDelegationGroundsTheWholeRequestAndKeepsExplicitControls() {
+        let words = "Compare the formats and tell me how long the route takes."
+        let lines = [WatchBridgeDelegation.Line(role: .user, text: words, handled: false)]
+        for prefix in ["", "Quick: ", "New job: "] {
+            let item = WatchBridgeDelegation.groundedItem(prefix + "Estimate travel time", userWords: words)
+            let request = WatchBridgeDelegation.request(itemText: item, lines: lines)
+            XCTAssertEqual(request.components(separatedBy: WatchBridgeDelegation.contextMarker).first, prefix + words)
+        }
+        for marker in ["End call:", "Read chat: 2", "Job 2: make it Friday", "Add to job 2: include Sam"] {
+            XCTAssertEqual(WatchBridgeDelegation.groundedItem(marker, userWords: words), marker)
+        }
+
+        // A preserved marker is routing information, not permission to steer.
+        for spoken in ["", words, "Job 2: what's the status?", "Don't cancel job 2", "Cancel job 3"] {
+            XCTAssertFalse(WatchBridgeDelegation.directedChange(spoken, number: 2))
+            XCTAssertFalse(WatchBridgeDelegation.directedChange(spoken, number: 2, addition: true))
+        }
+        XCTAssertTrue(WatchBridgeDelegation.directedChange("For job 2, make it Friday.", number: 2))
+        XCTAssertTrue(WatchBridgeDelegation.directedChange("Add to job 2: include Sam.", number: 2, addition: true))
+        XCTAssertFalse(WatchBridgeDelegation.directedChange("Cancel job 2", number: 2, addition: true))
+    }
+
     /// The Watch asks Hermes for a delegation's work as the phone does.
     @MainActor
     func testWatchBridgeDelegationAsksForTheWorkAsThePhoneDoes() {
@@ -238,7 +261,8 @@ extension HermesVoiceGatewayTimeoutTests {
                 + WatchBridgeDelegation.contextMarker
                 + "User (handled separately): Find a ramen place.\nAssistant: I've asked Hermes.\nUser: And check the weather in Tokyo.\n"
         )
-        // Its own text wins over the user's words.
+        // The low-level formatter accepts supplied text. The live caller
+        // grounds ordinary model summaries before invoking it (tested above).
         XCTAssertTrue(WatchBridgeDelegation.request(itemText: "  Tokyo weather today ", lines: lines).hasPrefix("Tokyo weather today" + WatchBridgeDelegation.contextMarker))
         // Text that only repeats the user's words gives way to all of them:
         // Codex's ChatGPT-plan delegations carry the newest line (issue 2292).
@@ -411,6 +435,15 @@ extension HermesVoiceGatewayTimeoutTests {
 
         XCTAssertEqual(WatchJobAnswer.FollowUp(body: ["ok": true, "outcome": "interrupted", "title": "T"]), .interrupted(title: "T"))
         XCTAssertEqual(WatchJobAnswer.FollowUp(body: ["ok": true, "outcome": "unknown_job"]), .unknownJob)
+        let warning = "The change may already have reached Hermes. Do not resend unless the user asks."
+        let unconfirmed = WatchJobAnswer.FollowUp(body: ["ok": true, "outcome": "unconfirmed", "error": warning])
+        XCTAssertEqual(unconfirmed, .unconfirmed)
+        let result = WatchJobAnswer.followUpResult(unconfirmed)
+        XCTAssertEqual(result, ["status": "unknown", "delivery": "unknown", "message": warning])
+        XCTAssertTrue(VoiceRequestWords.watchRequestTaken(result))
+        let notice = WatchBridgeDelegation.followUpReply(unconfirmed)
+        XCTAssertTrue(notice.speakable)
+        XCTAssertEqual(notice.text, WatchBridgeDelegation.relay(warning))
         XCTAssertEqual(WatchJobAnswer.FollowUp(body: ["ok": true, "outcome": "failed", "error": "busy"]), .failed("busy"))
         XCTAssertEqual(WatchJobAnswer.FollowUp(body: ["ok": false, "detail": "message is required"]), .failed("message is required"))
 

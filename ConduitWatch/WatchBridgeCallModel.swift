@@ -1569,6 +1569,7 @@ final class WatchBridgeCallModel: ObservableObject {
         case .queued: return "queued"
         case .finished: return "finished"
         case .failed: return "failed"
+        case .unconfirmed: return "unconfirmed"
         case .unknownJob: return "unknownJob"
         }
     }
@@ -1749,6 +1750,7 @@ final class WatchBridgeCallModel: ObservableObject {
         if let jobID = matchedNews, let news = unsaidNews[jobID], let sent = news.sentAt,
            let playback = lastNewsPlayback, playback >= sent {
             matchedNews = nil
+            note("bridgeResultMatchedAfterPlayback", [:])
             saidNews[jobID] = news.text
             unsaidNews[jobID] = nil
             pendingSends.removeAll { $0.newsJobID == jobID }
@@ -1757,6 +1759,7 @@ final class WatchBridgeCallModel: ObservableObject {
         guard isQuiet else { return }
         for (jobID, news) in unsaidNews {
             guard !news.resent, let sent = news.sentAt, now - sent >= Self.newsSpeechGrace else { continue }
+            note("bridgeResultReminderQueued", [:])
             unsaidNews[jobID]?.resent = true
             pendingSends.append(Pending(text: news.text, channel: .speakable, delegationID: nil, newsJobID: jobID))
         }
@@ -1914,6 +1917,7 @@ final class WatchBridgeCallModel: ObservableObject {
             if settled {
                 // Newer news keeps the job's one resend spent.
                 let resent = unsaidNews[item.jobID]?.resent ?? false
+                note("bridgeResultReceived", [:])
                 unsaidNews[item.jobID] = UnsaidNews(title: Self.jobTitle(item.title), status: item.status, text: text, resent: resent)
                 statusChanged = true
             }

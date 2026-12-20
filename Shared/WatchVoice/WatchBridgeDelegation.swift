@@ -72,7 +72,7 @@ enum WatchBridgeDelegation {
         }
         let pattern = addition
             ? #"^(?:also (?:ask|include|check|add|tell|find)|add (?:this|that|to)|include) .+"#
-            : #"^(?:(?:cancel|stop|pause|hold) (?:that|it|the job|that job)|no wait .+|(?:(?:wait|actually) )?(?:make it|change (?:it|that) to|use .+ instead)\b.*)$"#
+            : #"^(?:(?:cancel|stop|pause|hold) (?:that|it|the job|that job)|(?:wait )?never mind|(?:annule|arrête|suspends) (?:ça|la tâche|cette tâche)|(?:(?:no wait|wait|actually) )?(?:make it|change (?:it|that) to|use .+ instead)\b.*)$"#
         return words.range(of: pattern, options: .regularExpression) != nil
     }
     static let changeNotSent = "No change sent. Ask which job the user wants to change."
@@ -307,6 +307,8 @@ enum WatchBridgeDelegation {
             return (relay("\(WatchJobAnswer.quoted(title)) had already finished, so this didn't reach it. Ask the user what they want instead."), true)
         case .failed(let message):
             return (relay("That didn't go through (\(message))."), true)
+        case .unconfirmed:
+            return (relay(WatchJobAnswer.unconfirmedChange), true)
         case .unknownJob:
             return (relay("That didn't go through (that job isn't one this call started)."), true)
         }
