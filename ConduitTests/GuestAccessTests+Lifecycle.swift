@@ -1,0 +1,133 @@
+import Foundation
+import XCTest
+@testable import Conduit
+
+extension GuestAccessTests {
+    private static var silentTurn: GuestOpenTurn {
+        GuestOpenTurn(turn: "t_open", chat: "c_1", bot: "furina", text: "Hi", lastContiguous: -1,
+                      sentAt: Date(timeIntervalSince1970: 1_797_599_900), retryOf: nil)
+    }
+
+    @MainActor
+    func testLeaveWithOpenTurnStopsWatchdogAndForgetsToken() async throws {
+        let (session, mailbox, _, clock) = try sessionFixture(openTurns: [Self.silentTurn])
+        session.start()
+        defer { session.stop() }
+        try await waitUntil { mailbox.kinds == ["guest.sync"] }
+        clock.advance(60)
+        mailbox.advanceOnSend = GuestSession.leaveWait + 1
+        let left = await session.leave()
+        XCTAssertTrue(left)
+        XCTAssertNil(session.access.sendToken)
+        session.checkOpenTurns()
+        session.sync(turn: Self.silentTurn.turn, after: -1)
+        try await Task.sleep(nanoseconds: 50_000_000)
+        XCTAssertEqual(mailbox.kinds, ["guest.sync", "guest.leave"])
+    }
+
+    @MainActor
+    func testRevokeStopsBeforeAckOrQueuedSync() async throws {
+        let (session, mailbox, _, _) = try sessionFixture()
+        try mailbox.deliver(kind: "guest.revoked", body: .obj([:]), link: "dev_owner")
+        session.start()
+        defer { session.stop() }
+        try await waitUntil { session.revoked }
+        XCTAssertNil(session.access.sendToken)
+        XCTAssertTrue(mailbox.acks.isEmpty)
+        session.sync(turn: Self.silentTurn.turn, after: -1)
+        try await Task.sleep(nanoseconds: 50_000_000)
+        XCTAssertTrue(mailbox.kinds.isEmpty)
+    }
+
+    @MainActor
+    func testStoppedSessionBlocksDirectPostAndCancelsQueuedSyncAcrossRestart() async throws {
+        let (session, mailbox, _, _) = try sessionFixture()
+        session.stop()
+        do {
+            try await session.uploadChunk(upload: "u", name: "a", size: 1, sha256: "x", i: 0, of: 1, data: Data([1]))
+            XCTFail("A stopped session posted a chunk")
+        } catch is CancellationError {}
+        session.start()
+        defer { session.stop() }
+        // No suspension between queuing and restarting: the old task sees a live session again.
+        session.sync(turn: "old", after: -1)
+        session.stop()
+        session.start()
+        session.sync(turn: "new", after: -1)
+        try await waitUntil { !mailbox.kinds.isEmpty }
+        try await Task.sleep(nanoseconds: 50_000_000)
+        XCTAssertEqual(mailbox.kinds, ["guest.sync"])
+        XCTAssertEqual(mailbox.sent.first?.opened.body["turn"]?.string, "new")
+    }
+
+    private static func historyPage(_ ids: [Int], more: Bool, text: String = "row") -> GuestJSON {
+        let rows: [GuestJSON] = ids.map { id in
+            .obj(["id": .int(id), "role": .string("user"), "text": .string(text)])
+        }
+        return .obj(["messages": .array(rows), "more": .bool(more)])
+    }
+
+    @MainActor
+    func testEarlierAndRefreshShareOneFlightAndKeepExpandedHistory() async throws {
+        let (session, mailbox, _, clock) = try sessionFixture(requestWait: 5)
+        session.start()
+        defer { session.stop() }
+        let model = GuestChatModel(session: session, bot: GuestBot(id: "furina", name: "Furina"), chat: "c_1",
+                                   isShared: true, now: { clock.now })
+        mailbox.respond = { Self.ok($0, Self.historyPage([3, 4], more: true)) }
+        await model.load()
+        mailbox.respond = { _ in [] }
+        clock.advance(GuestChatModel.sharedRefreshEvery + 1)
+        let earlier = Task { await model.loadEarlier() }
+        try await waitUntil { mailbox.kinds.count == 2 }
+        XCTAssertTrue(model.loadingPage)
+        await model.tick()
+        await model.loadEarlier()
+        XCTAssertEqual(mailbox.kinds.count, 2)
+        let request = try XCTUnwrap(mailbox.sent.last?.opened)
+        XCTAssertEqual(request.body["before"]?.int, 3)
+        try mailbox.deliver(kind: "guest.reply", body: .obj([
+            "req": request.body["req"] ?? .null, "ok": .bool(true),
+            "data": Self.historyPage([1, 1, 2, 3], more: false),
+        ]), link: request.link)
+        await earlier.value
+        XCTAssertFalse(model.loadingPage)
+        XCTAssertEqual(model.messages.map(\.id), [1, 2, 3, 4])
+        XCTAssertFalse(model.more)
+
+        // The skipped tick didn't move the refresh deadline. The newer copy of row 4 wins.
+        mailbox.respond = { Self.ok($0, Self.historyPage([4, 5, 5], more: true, text: "fresh")) }
+        await model.tick()
+        XCTAssertEqual(model.messages.map(\.id), [1, 2, 3, 4, 5])
+        XCTAssertEqual(model.messages.first(where: { $0.id == 4 })?.text, "fresh")
+        XCTAssertFalse(model.more)
+        await model.loadEarlier()
+        XCTAssertEqual(mailbox.kinds.count, 3)
+
+        // With no overlap a splice would silently skip history; restore the owner's cursor.
+        mailbox.respond = { Self.ok($0, Self.historyPage([10, 11], more: true)) }
+        await model.load()
+        XCTAssertEqual(model.messages.map(\.id), [10, 11])
+        XCTAssertTrue(model.more)
+    }
+
+    @MainActor
+    func testRefreshBlocksEarlierAndSecondRefreshUntilCancelled() async throws {
+        let (model, session, mailbox, _) = try chatFixture(respond: { Self.ok($0, Self.historyPage([3], more: true)) })
+        defer { session.stop() }
+        await model.load()
+        mailbox.respond = { _ in [] }
+        let refresh = Task { await model.load() }
+        try await waitUntil { mailbox.kinds.count == 2 }
+        XCTAssertTrue(model.loadingPage)
+        await model.loadEarlier()
+        await model.load()
+        refresh.cancel()
+        await refresh.value
+        XCTAssertFalse(model.loadingPage)
+        XCTAssertEqual(mailbox.kinds.count, 2)
+        mailbox.respond = { Self.ok($0, Self.historyPage([2], more: false)) }
+        await model.loadEarlier()
+        XCTAssertEqual(model.messages.map(\.id), [2, 3])
+    }
+}

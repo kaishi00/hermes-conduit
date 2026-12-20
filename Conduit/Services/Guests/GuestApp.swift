@@ -88,7 +88,7 @@ final class GuestApp: ObservableObject {
     /// Where fetched files and bot pictures are kept (a temp folder in tests).
     private let downloadsRoot: URL
     private var watching: AnyCancellable?
-    private var finishing: Set<String> = []
+    @Published private var finishing: Set<String> = []
     /// Joins the Join card is sending now: their saved record is the card's, so it neither routes to
     /// the guest app (the card would go, and its errors with it) nor gets finished a second time.
     @Published private(set) var joiningHere: Set<String> = []
@@ -147,33 +147,39 @@ final class GuestApp: ObservableObject {
             GuestUploads(owner: access.ownerInbox, session: session).sweep()
             session.start()
         }
-        for access in store.all where access.pendingJoin != nil && !joiningHere.contains(access.ownerInbox) {
-            // Keyed by (inbox, req): a newer join for the same owner gets its own finish while an old retry sleeps.
-            let inbox = access.ownerInbox, req = access.pendingJoin?.req ?? ""
-            let key = inbox + "|" + req
+        for access in store.all where !joiningHere.contains(access.ownerInbox) {
+            guard let pending = access.pendingJoin, (pending.backgroundAttempts ?? 0) < Self.finishTries else { continue }
+            // A newer request for this owner can start while an old retry sleeps.
+            let inbox = access.ownerInbox, key = inbox + "|" + pending.req
             guard !finishing.contains(key) else { continue }
             finishing.insert(key)
             Task {
-                // A few tries, each on the join as saved now, so a Leave meanwhile ends them.
-                for attempt in 0..<Self.finishTries {
-                    guard let saved = store.all.first(where: { $0.ownerInbox == inbox }),
-                          saved.pendingJoin?.req == req, !joiningHere.contains(inbox) else { break }
-                    if attempt > 0 { try? await Task.sleep(nanoseconds: UInt64(finishRetryDelay * 1_000_000_000)) }
-                    guard let saved = store.all.first(where: { $0.ownerInbox == inbox }), saved.pendingJoin?.req == req else { break }
+                defer { finishing.remove(key) }
+                while !Task.isCancelled {
+                    guard !joiningHere.contains(inbox), var saved = store.access(ownerInbox: inbox),
+                          let current = saved.pendingJoin, current.req == pending.req else { return }
+                    let spent = max(0, current.backgroundAttempts ?? 0)
+                    guard spent < Self.finishTries else { return }
+                    // Reserve durably before any mailbox work, even if the app dies mid-send.
+                    saved.pendingJoin?.backgroundAttempts = spent + 1
+                    guard store.save(saved) else { return }
                     do {
                         _ = try await GuestJoin.finish(saved, store: store, mailbox: mailbox(saved.mailbox))
-                        break
+                        return
                     } catch {
-                        continue
+                        guard spent + 1 < Self.finishTries, !joiningHere.contains(inbox),
+                              store.access(ownerInbox: inbox)?.pendingJoin?.req == pending.req else { return }
+                        try? await Task.sleep(nanoseconds: UInt64(finishRetryDelay * 1_000_000_000))
                     }
-                }
-                finishing.remove(key)
-                // A newer join left for this owner meanwhile is finished now, not at the next refresh.
-                if store.all.contains(where: { $0.ownerInbox == inbox && $0.pendingJoin != nil && $0.pendingJoin?.req != req }) {
-                    refresh()
                 }
             }
         }
+    }
+
+    /// The final reservation isn't a failure until the in-flight attempt returns.
+    func joinStopped(_ access: GuestAccess) -> Bool {
+        guard let pending = access.pendingJoin, !joiningHere.contains(access.ownerInbox) else { return false }
+        return !finishing.contains(access.ownerInbox + "|" + pending.req)
     }
 
     func session(ownerInbox: String) -> GuestSession? { sessions[ownerInbox] }

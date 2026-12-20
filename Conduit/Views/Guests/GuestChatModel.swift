@@ -64,6 +64,8 @@ final class GuestChatModel: ObservableObject {
     let isShared: Bool
     @Published private(set) var messages: [GuestMessage] = []
     @Published private(set) var more = false
+    @Published private(set) var loadingPage = false
+    private var expandedHistory = false
     @Published private(set) var notice: String?
     /// A send is waiting for the owner's accept: Send waits too.
     @Published private(set) var sending = false
@@ -163,13 +165,26 @@ final class GuestChatModel: ObservableObject {
     // MARK: - Reading
 
     func load() async {
-        guard let chat, chat != "new" else { return }
+        guard !loadingPage, let chat, chat != "new" else { return }
+        loadingPage = true
+        defer { loadingPage = false }
         lastRefresh = now()
         readCloses = closedTurns
         do {
             let page = try await session.page(chat: chat)
-            messages = page.messages
-            more = page.more
+            guard self.chat == chat, !Task.isCancelled else { return }
+            var seen = Set<Int>()
+            let latest = page.messages.filter { seen.insert($0.id).inserted }
+            // Only splice at a shared boundary. A full replacement or a gap needs a fresh
+            // cursor; otherwise the older window still owns `more` and the latest rows win.
+            if expandedHistory, page.more, let first = latest.first,
+               let boundary = messages.firstIndex(where: { $0.id == first.id }) {
+                messages = messages[..<boundary].filter { !seen.contains($0.id) } + latest
+            } else {
+                messages = latest
+                more = page.more
+                expandedHistory = false
+            }
             // Finished turns the page now holds needn't be kept for a relaunch; failed or lost ones stay for Retry.
             let shown = Set(turns.map(\.id))
             for sent in session.sentTurns(inChat: chat, bot: bot.id)
@@ -181,16 +196,18 @@ final class GuestChatModel: ObservableObject {
         } catch {}
     }
 
-    /// Earlier messages are asked for once at a time: a second tap while one is on its way changes nothing.
-    private var loadingEarlier = false
-
     func loadEarlier() async {
-        guard !loadingEarlier, let chat, let first = messages.first else { return }
-        loadingEarlier = true
-        defer { loadingEarlier = false }
-        guard let page = try? await session.page(chat: chat, before: first.id) else { return }
-        let known = Set(messages.map(\.id))
-        messages = page.messages.filter { !known.contains($0.id) } + messages
+        guard !loadingPage, more, let chat, let first = messages.first else { return }
+        loadingPage = true
+        defer { loadingPage = false }
+        guard let page = try? await session.page(chat: chat, before: first.id),
+              self.chat == chat, messages.first?.id == first.id, !Task.isCancelled else { return }
+        var known = Set(messages.map(\.id))
+        let earlier = page.messages.filter { known.insert($0.id).inserted }
+        if !earlier.isEmpty {
+            messages = earlier + messages
+            expandedHistory = true
+        }
         more = page.more
     }
 

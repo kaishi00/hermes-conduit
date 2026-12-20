@@ -30,6 +30,7 @@ struct GuestChatView: View {
                             Button(AppLocalization.string("Show earlier messages", table: .rooms)) {
                                 Task { await model.loadEarlier() }
                             }
+                            .disabled(model.loadingPage)
                             .scaledFont(.footnote)
                             .frame(maxWidth: .infinity)
                         }

@@ -69,7 +69,9 @@ final class GuestSession: ObservableObject {
     @Published private(set) var sentTurns: [String: GuestOpenTurn] = [:]
     /// The order turns were sent in, for two sent within the same clock tick.
     private var sendOrder: [String: Int] = [:]
-    @Published private(set) var revoked = false
+    @Published private(set) var revoked = false {
+        didSet { if revoked { access.sendToken = nil } }
+    }
     /// Turns refused with not_yours or revoked: their chat closes as it would for an immediate one.
     @Published private(set) var refusedTurns: Set<String> = []
     /// Turns the owner accepted (their chat is known), for a send that came back unreachable.
@@ -91,6 +93,7 @@ final class GuestSession: ObservableObject {
     private var lateSends: [String: String] = [:]
     private var early: [String: GuestJSON] = [:]
     private var syncRequests: [String: String] = [:]
+    private var syncPosts: [String: Task<Void, Never>] = [:]
     private var lastHeard: [String: Date] = [:]
     private var lastSync: [String: Date] = [:]
     private var unansweredSyncs: [String: Int] = [:]
@@ -152,7 +155,8 @@ final class GuestSession: ObservableObject {
         reader = Task { [weak self] in await self?.readLoop() }
         watchdog = Task { [weak self] in
             while !Task.isCancelled {
-                try? await Task.sleep(nanoseconds: 5_000_000_000)
+                do { try await Task.sleep(nanoseconds: 5_000_000_000) } catch { return }
+                guard !Task.isCancelled else { return }
                 self?.checkOpenTurns()
             }
         }
@@ -162,6 +166,9 @@ final class GuestSession: ObservableObject {
         stopped = true
         reader?.cancel()
         watchdog?.cancel()
+        for post in syncPosts.values { post.cancel() }
+        syncPosts.removeAll()
+        syncRequests.removeAll()
         reader = nil
         watchdog = nil
         for (_, continuation) in waiting { continuation.resume(returning: nil) }
@@ -175,8 +182,13 @@ final class GuestSession: ObservableObject {
                 let page = try await mailbox.fetch(keys: access.keys, after: access.cursor, limit: 50, wait: GuestMailbox.maxWait)
                 guard !Task.isCancelled, !stopped else { return }
                 failures = 0
-                for delivered in page.envelopes { handle(delivered) }
+                for delivered in page.envelopes {
+                    handle(delivered)
+                    // A revoke in this batch stopped the reader; don't even ack the batch.
+                    guard isLive else { return }
+                }
                 if let last = page.envelopes.last?.seq { try? await mailbox.ack(keys: access.keys, through: last) }
+                guard !Task.isCancelled, isLive else { return }
                 if page.next > access.cursor {
                     access.cursor = page.next
                     persist()
@@ -246,6 +258,7 @@ final class GuestSession: ObservableObject {
 
     /// The watchdog's tick: asks after every open turn that needs it, at most once per `syncEvery`.
     func checkOpenTurns() {
+        guard isLive else { return }
         let moment = now()
         for open in access.openTurns {
             guard var transcript = transcripts[open.turn] else { continue }
@@ -487,12 +500,14 @@ final class GuestSession: ObservableObject {
 
     /// Asks the owner where a turn stands. Its answer is the turn's envelopes; only a refusal is a reply.
     func sync(turn: String, after: Int) {
+        guard isLive else { return }
         let req = "s" + GuestJoin.randomID(15)
         syncRequests[req] = turn
         lastSync[turn] = now()
         let body: GuestJSON = .obj(["req": .string(req), "turn": .string(turn), "after": .int(after)])
-        Task { [weak self] in
+        syncPosts[req] = Task { [weak self] in
             guard let self else { return }
+            defer { self.syncPosts.removeValue(forKey: req) }
             do {
                 try await self.post("guest.sync", req: req, body: body)
             } catch {
@@ -569,7 +584,8 @@ final class GuestSession: ObservableObject {
     }
 
     private func post(_ kind: String, req: String, body: GuestJSON) async throws {
-        guard let token = access.sendToken else { throw GuestRequestError(code: "revoked") }
+        guard !revoked, let token = access.sendToken else { throw GuestRequestError(code: "revoked") }
+        guard !stopped, !Task.isCancelled else { throw CancellationError() }
         let id = "q.\(req)"
         let data = try access.sealed(kind: kind, id: id, body: body, at: Int(now().timeIntervalSince1970))
         do {

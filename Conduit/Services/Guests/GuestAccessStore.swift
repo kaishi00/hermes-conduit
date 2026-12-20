@@ -180,6 +180,8 @@ struct GuestAccess: Codable, Equatable, Identifiable, Sendable {
         let inviteToken: String
         let deviceName: String
         let exp: Int
+        /// Reserved before each automatic finish. Older records start with the full budget.
+        var backgroundAttempts: Int? = nil
     }
 
     var isJoined: Bool { sendToken != nil && guestID != nil }
@@ -232,6 +234,13 @@ final class GuestAccessStore: ObservableObject {
         var next = all
         if let index = next.firstIndex(where: { $0.ownerInbox == access.ownerInbox }) {
             next[index] = access
+            // A concurrent foreground finish can save its older snapshot with an updated
+            // cursor. Never refund automatic attempts, or carry them into a new request.
+            if let previous = all[index].pendingJoin, let spent = previous.backgroundAttempts,
+               let pending = access.pendingJoin, pending.req == previous.req,
+               (pending.backgroundAttempts ?? 0) < spent {
+                next[index].pendingJoin?.backgroundAttempts = spent
+            }
         } else {
             next.append(access)
         }
