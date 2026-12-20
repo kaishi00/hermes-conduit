@@ -332,9 +332,12 @@ final class NativeOAuthAPIClient {
     /// `session.bytes(for:)`, unless the client was invalidated.
     /// `beforeSend` runs on the main actor and the send after it doesn't, so
     /// a gate that closes in between (consent turned off mid-hop) still lets
-    /// that one request out. Its callers pass it only for reads (automatic
-    /// memory recall), whose answer the caller checks the gate on again
-    /// before using, so the window costs a read, never a write (issue 3938).
+    /// that one request out. Read callers pass it (automatic memory recall),
+    /// and their answer is checked against the gate again before use, so the
+    /// window costs a read, never a write (issue 3938). End's DELETE passes it
+    /// deliberately too: its send-time check authorizes that one write, and
+    /// the shell's End is not retried or accepted unless that check passed
+    /// (`DashboardCodeHost.end`, `NativeOAuthSendMark`).
     private func bytes(
         for request: URLRequest,
         beforeSend: (@MainActor @Sendable () throws -> Void)? = nil,

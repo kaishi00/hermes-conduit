@@ -630,10 +630,14 @@ struct SubagentToolRow: View {
         return label.subjectLine ?? ChatStepSubject.argument(from: arguments)
     }
 
+    /// Whether a tap opens the row's preview under it: a row Hermes kept no
+    /// preview for has nothing to open, so it stays inert.
+    static func opens(preview: String?) -> Bool { preview != nil }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             Button {
-                if preview != nil { toggle() }
+                if Self.opens(preview: preview) { toggle() }
             } label: {
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
                     ChatStepIcon(symbol: style.symbol, tint: style.tint, size: 22)
@@ -656,7 +660,7 @@ struct SubagentToolRow: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .disabled(preview == nil)
+            .disabled(!Self.opens(preview: preview))
             .accessibilityElement(children: .combine)
             .accessibilityValue(preview == nil ? "" : (opened ? AppLocalization.string("Expanded") : AppLocalization.string("Collapsed")))
             if opened, let preview {
@@ -695,6 +699,32 @@ struct SubagentToolRow: View {
     }
 }
 
+/// What an agent's Live output sheet shows for the transcript it has and the
+/// card's own lines: the stored transcript's rows (each tool call as a row,
+/// what the agent said as text), the live tail as text, the card's lines
+/// while no transcript arrived, or a state while it loads or has none.
+enum DelegateAgentTailContent: Equatable {
+    case transcript([SubagentTail.Entry])
+    case text(String)
+    case cardLines([DelegateAgentActivity.StreamLine])
+    case loading
+    case empty(failed: Bool)
+
+    init(tail: SubagentTail?, lines: [DelegateAgentActivity.StreamLine], loaded: Bool, failed: Bool) {
+        if let tail, tail.available, !tail.text.isEmpty, !tail.entries.isEmpty {
+            self = .transcript(tail.entries)
+        } else if let tail, tail.available, !tail.text.isEmpty {
+            self = .text(tail.text)
+        } else if !lines.isEmpty {
+            self = .cardLines(lines)
+        } else if !loaded {
+            self = .loading
+        } else {
+            self = .empty(failed: failed)
+        }
+    }
+}
+
 private struct DelegateAgentTailSheet: View {
     @ObservedObject var appLanguage = AppLanguageStore.shared
     @Environment(\.dismiss) private var dismiss
@@ -714,10 +744,15 @@ private struct DelegateAgentTailSheet: View {
     /// The tool rows opened, by their call's id (issue 4544).
     @State private var openedTools: Set<String> = []
 
-    @ViewBuilder private func truncatedCaption(_ tail: SubagentTail) -> some View {
-        if tail.truncated {
+    @ViewBuilder private func truncatedCaption(_ tail: SubagentTail?) -> some View {
+        if tail?.truncated == true {
             Text("Showing the latest output only.").scaledFont(.caption).foregroundStyle(.secondary)
         }
+    }
+
+    /// Which of the sheet's layouts the loaded transcript and the card's lines call for.
+    private var content: DelegateAgentTailContent {
+        DelegateAgentTailContent(tail: tail, lines: lines, loaded: loaded, failed: failed)
     }
 
     var body: some View {
@@ -728,10 +763,12 @@ private struct DelegateAgentTailSheet: View {
                     ScrollView {
                         VStack(alignment: .leading, spacing: 10) {
                             // The stored transcript's rows as rows, a tool Hermes kept no result for
-                            // included; the live tail is text alone (issue 4544).
-                            if let tail, tail.available, !tail.text.isEmpty, !tail.entries.isEmpty {
+                            // included; the live tail is text alone (issue 4544). Which layout is
+                            // shown is `DelegateAgentTailContent`'s call, tested apart from the view.
+                            switch content {
+                            case .transcript(let entries):
                                 truncatedCaption(tail)
-                                ForEach(tail.entries) { entry in
+                                ForEach(entries) { entry in
                                     switch entry {
                                     case .said(_, let text):
                                         Text(verbatim: text)
@@ -755,21 +792,21 @@ private struct DelegateAgentTailSheet: View {
                                         }
                                     }
                                 }
-                            } else if let tail, tail.available, !tail.text.isEmpty {
+                            case .text(let text):
                                 truncatedCaption(tail)
-                                Text(verbatim: tail.text)
+                                Text(verbatim: text)
                                     .scaledFont(.caption.monospaced())
                                     .textSelection(.enabled)
                                     .fixedSize(horizontal: false, vertical: true)
                                     .frame(maxWidth: .infinity, alignment: .leading)
-                            } else if !lines.isEmpty {
+                            case .cardLines(let cardLines):
                                 // The card's lines show at once; the caption
                                 // once Hermes' reads have come back empty.
                                 if loaded {
                                     Text(AppLocalization.string("Hermes didn't send this agent's full output, so this is its recent activity.", table: .chat))
                                         .scaledFont(.caption).foregroundStyle(.secondary)
                                 }
-                                ForEach(lines) { line in
+                                ForEach(cardLines) { line in
                                     HStack(alignment: .top, spacing: 8) {
                                         Text(line.kind == .tool ? "›" : "•").foregroundStyle(line.isError ? .red : .conduitAccent)
                                         Text(line.text).scaledFont(.footnote).foregroundStyle(line.isError ? .red : .secondary)
@@ -777,9 +814,9 @@ private struct DelegateAgentTailSheet: View {
                                             .fixedSize(horizontal: false, vertical: true)
                                     }
                                 }
-                            } else if !loaded {
+                            case .loading:
                                 ProgressView().frame(maxWidth: .infinity).padding(.top, 44)
-                            } else {
+                            case .empty(let failed):
                                 ContentUnavailableView(
                                     failed ? AppLocalization.string("Couldn't load output", table: .chat) : AppLocalization.string("No output yet", table: .chat),
                                     systemImage: "text.alignleft",

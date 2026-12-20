@@ -491,6 +491,27 @@ final class NativeOAuthTests: XCTestCase {
         XCTAssertEqual(KeychainHelper.loadNativeOAuthTokens(dashboardID: dashboardID), replacement)
     }
 
+    /// acceptAfterSwitch accepts only a post-send cancellation: a request its
+    /// own beforeSend stopped before anything went out is a plain cancellation,
+    /// never an accepted write.
+    @MainActor
+    func testAPreSendCancellationIsNotAnAcceptedWriteAfterASwitch() async {
+        let dashboardID = UUID()
+        let session = NativeOAuthSession(tokens: tokens(), dashboardID: dashboardID, client: makeClient())
+        do {
+            _ = try await session.requestJSON(
+                path: "/api/sessions/s", method: "DELETE",
+                beforeSend: { session.invalidate() },
+                acceptAfterSwitch: true
+            )
+            XCTFail("a send its own gate stopped must not read as accepted")
+        } catch is CancellationError {
+            // expected
+        } catch {
+            XCTFail("Expected CancellationError, got \(error)")
+        }
+    }
+
     /// A session invalidated while its refresh is out (a reconnect, a
     /// dashboard switch) still keeps the grant the server rotated: the
     /// Keychain's copy was spent by that refresh (#3427).

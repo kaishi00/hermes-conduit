@@ -141,7 +141,12 @@ private struct CodeResumePicker: View {
     let scope: CodeResumeScope
     let select: (CodeResumeTarget) -> Void
 
-    private var mayDiscover: Bool { appState.codeResumeScope == scope && appState.isConnected }
+    private var availability: CodeResumePickerAvailability {
+        CodeResumePickerAvailability(ownsScope: appState.codeResumeOwner == scope,
+                                      fencedOff: appState.codeResumeScope != scope,
+                                      connected: appState.isConnected)
+    }
+    private var mayDiscover: Bool { availability == .ready }
 
     var body: some View {
         NavigationStack {
@@ -150,39 +155,47 @@ private struct CodeResumePicker: View {
                     .scaledFont(.caption).foregroundStyle(.secondary)
                     .lineLimit(1).truncationMode(.middle)
                     .padding(.horizontal)
-                switch mayDiscover ? status : .disconnected {
-                case .disconnected:
+                if availability == .fenced {
                     ContentUnavailableView {
-                        Label(AppLocalization.string("Disconnected"), systemImage: "terminal")
-                    } actions: {
-                        Button(AppLocalization.string("Retry")) { attempt += 1 }
-                            .disabled(!mayDiscover)
+                        Label(AppLocalization.string("Terminal"), systemImage: "terminal")
+                    } description: {
+                        Text(AppLocalization.string("Terminal unavailable right now."))
                     }
-                case .unavailable:
-                    ContentUnavailableView(AppLocalization.string("Terminals are unavailable on this host or profile."),
-                                           systemImage: "terminal")
-                case .running(let targets):
-                    if targets.isEmpty {
-                        ContentUnavailableView(AppLocalization.string("No Running Terminals"),
-                                               systemImage: "terminal")
-                    } else {
-                        List(targets) { target in
-                            Button { select(target) } label: {
-                                VStack(alignment: .leading, spacing: 4) {
-                                    Text(verbatim: target.shell.title)
-                                    Text(verbatim: target.workspace.folder)
-                                        .scaledFont(.caption).foregroundStyle(.secondary)
-                                        .truncationMode(.middle)
-                                }
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                                .contentShape(Rectangle())
-                            }
-                            .buttonStyle(.plain)
-                            .accessibilityIdentifier("code.resume.attach")
+                } else {
+                    switch status {
+                    case .disconnected:
+                        ContentUnavailableView {
+                            Label(AppLocalization.string("Disconnected"), systemImage: "terminal")
+                        } actions: {
+                            Button(AppLocalization.string("Retry")) { attempt += 1 }
+                                .disabled(!mayDiscover)
                         }
+                    case .unavailable:
+                        ContentUnavailableView(AppLocalization.string("Terminals are unavailable on this host or profile."),
+                                               systemImage: "terminal")
+                    case .running(let targets):
+                        if targets.isEmpty {
+                            ContentUnavailableView(AppLocalization.string("No Running Terminals"),
+                                                   systemImage: "terminal")
+                        } else {
+                            List(targets) { target in
+                                Button { select(target) } label: {
+                                    VStack(alignment: .leading, spacing: 4) {
+                                        Text(verbatim: target.shell.title)
+                                        Text(verbatim: target.workspace.folder)
+                                            .scaledFont(.caption).foregroundStyle(.secondary)
+                                            .truncationMode(.middle)
+                                    }
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                                    .contentShape(Rectangle())
+                                }
+                                .buttonStyle(.plain)
+                                .accessibilityIdentifier("code.resume.attach")
+                            }
+                        }
+                    case .loading:
+                        ProgressView()
                     }
-                case .loading:
-                    ProgressView()
                 }
             }
             .navigationTitle(AppLocalization.string("Resume Terminal"))

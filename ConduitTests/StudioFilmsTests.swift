@@ -1011,6 +1011,15 @@ final class StudioFilmsTests: XCTestCase {
         }
     }
 
+    /// Studio over the app closes when another dashboard, or a sign-out behind
+    /// it, takes over; a tab of its own stays and reads the new dashboard's
+    /// films instead (#4646, #4765).
+    @MainActor
+    func testStudioOverTheAppClosesWhenTheDashboardBehindItMovesOn() {
+        XCTAssertTrue(V2StudioScreen.closesWhenBehindChanges(inTab: false))
+        XCTAssertFalse(V2StudioScreen.closesWhenBehindChanges(inTab: true))
+    }
+
     func testTheEngineServesOnlyItsOwnFolders() {
         XCTAssertTrue(StudioFilmsClient.isHostFile("shelf/a.mp4"))
         XCTAssertTrue(StudioFilmsClient.isHostFile("cuts/working-3f.mp4"))

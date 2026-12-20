@@ -305,6 +305,46 @@ extension AppStateForegroundLifecycleTests {
         XCTAssertEqual(appState.connectionTimeline?.trigger, "retry on screen, password sign-in")
     }
 
+    /// A legacy password that may belong to a dashboard a later build set
+    /// aside waits at the retry on screen too (issue 4710, #4765): the retry
+    /// keeps it while a restorable record is still aside, and clears an
+    /// unmatched one once nothing aside could hold its dashboard.
+    func testRetryOnScreenKeepsALegacyPasswordWhileARestorableRecordIsAside() {
+        let dashboard = SavedDashboard(id: UUID(), label: "Home", normalizedURL: "http://127.0.0.1:1")
+        let appState = makeSignedOutAppState(
+            registry: SavedDashboardRegistry(activeDashboardID: dashboard.id, dashboards: [dashboard])
+        )
+        let legacy = DashboardCredentials(
+            baseURL: "https://elsewhere.example.com", username: "hermes", password: "legacy", requiresFaceID: false
+        )
+        KeychainHelper.saveCredentials(legacy)
+        // JSON a later build may read: it stays aside, so the legacy password may be its dashboard's.
+        SavedDashboardRegistryStore.setAside(Data(#"{"schemaVersion":1,"dashboards":[{"label":"VPS"}]}"#.utf8))
+        XCTAssertTrue(SavedDashboardMigrator.legacyMayBelongElsewhere())
+        var away = true
+        appState.phoneScreenIsAway = { away }
+        appState.showLogin = true
+
+        away = false
+        appState.handleScenePhase(.background)
+        appState.handleScenePhase(.active)
+
+        XCTAssertEqual(KeychainHelper.loadCredentials(), legacy, "it may be the set-aside dashboard's")
+        XCTAssertNil(KeychainHelper.loadCredentials(dashboardID: dashboard.id), "and is not the saved dashboard's")
+
+        // Once what is aside holds no dashboard a build could restore, the retry clears the unmatched password.
+        KeychainHelper.clearSetAsideDashboardRegistry()
+        SavedDashboardRegistryStore.setAside(Data("damaged".utf8))
+        XCTAssertFalse(SavedDashboardMigrator.legacyMayBelongElsewhere())
+        away = true
+        appState.showLogin = true
+        away = false
+        appState.handleScenePhase(.background)
+        appState.handleScenePhase(.active)
+
+        XCTAssertNil(KeychainHelper.loadCredentials(), "no dashboard has its address and nothing is aside for it")
+    }
+
     private func installFaceIDDashboard(savedTicket: String?) -> (AppState, SavedDashboard) {
         // Loopback port 1: nothing listens, so no request leaves the host.
         let dashboard = SavedDashboard(id: UUID(), label: "Home", normalizedURL: "http://127.0.0.1:1")
