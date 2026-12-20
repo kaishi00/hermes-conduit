@@ -232,7 +232,8 @@ struct GuestComposer: View {
             try? await Task.sleep(nanoseconds: 20_000_000)
             waited += 1
         }
-        // Still settling past that: the take stays kept, and the next hold of the mic sends it.
+        // Still settling past that: the take stays kept. The next hold starts nothing (the recorder
+        // isn't idle), and letting go comes back here, which sends it once it's `.recorded`.
         if recorder.phase == .finishing { return }
         // A call, Siri or the length limit may have stopped it already (`.recorded`): it's sent as it is.
         guard [.recording, .paused, .recorded].contains(recorder.phase) else { return }
@@ -246,8 +247,9 @@ struct GuestComposer: View {
             recorder.cancel()
             return
         }
-        // The staged copy is the message now; the recorder's own goes.
+        // The staged copy is the message now; the recorder's own goes, and so does this chat's claim on it.
         recorder.finishSending()
+        takeSession = nil
         let others = uploads.items.filter { !$0.voice }.map(\.id)
         if !(await model.send(text: "", uploads: others, voice: (id: item.id, name: item.name, words: words))) {
             // Kept on the draft to send again by hand.
