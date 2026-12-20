@@ -231,8 +231,6 @@ final class GuestChatModel: ObservableObject {
     func tick() async {
         followLateAccept()
         if !closed, session.refusedTurns.contains(where: { session.isRefusedTurn($0, inChat: chat, bot: bot.id) }) { closed = true }
-        // Files kept for a send that came back pending go once the owner accepts its turn.
-        uploads.accepted(session.acceptedTurns)
         // A reply that finished is read back from the page, so the chat shows what the owner keeps.
         if shouldRefresh(at: now()) || !closedTurns.isSubset(of: readCloses) { await load() }
         // A quiet reply turns into "taking a moment" with time alone, so the view is told to look again.
@@ -271,14 +269,8 @@ final class GuestChatModel: ObservableObject {
         case .success(let refs):
             let files = Array(refs.prefix(ids.count))
             let voiceRef = voice.flatMap { voice in refs.last.map { GuestVoiceRef(upload: $0.upload, name: $0.name, words: voice.words) } }
-            let uploadIDs = ids + [voice?.id].compactMap { $0 }
-            guard let sent = await send(trimmed, files: files, voice: voiceRef, retryOf: nil) else { return false }
-            // A send that came back pending keeps its copies until the owner accepts the turn or the guest removes them.
-            if sent.accepted {
-                uploads.finished(uploadIDs)
-            } else {
-                uploads.pending(turn: sent.turn, ids: uploadIDs)
-            }
+            // Accept cleared the copies from the shared uploads; a send that stayed pending keeps them.
+            guard (await send(trimmed, files: files, voice: voiceRef, retryOf: nil)) != nil else { return false }
             return true
         }
     }
@@ -384,7 +376,10 @@ final class GuestChatModel: ObservableObject {
             if code == "already_retried" { return .refused(AppLocalization.string("This reply was already retried.", table: .rooms)) }
             // not_sent never ran: its own "didn't reach the bot" words and Retry, not "This reply didn't finish."
             if code == "not_sent" { return .notSent(text: text) }
-            if let words = Self.refusal(code, bot: bot.name), (tools ?? []).isEmpty, text.isEmpty { return .refused(words) }
+            if let words = Self.refusal(code, bot: bot.name),
+               code == "not_yours" || code == "revoked" || ((tools ?? []).isEmpty && text.isEmpty) {
+                return .refused(words)
+            }
             return .didntFinish(text: text, tools: Self.toolLines(tools ?? [], bot: bot.name))
         case .lost(let tools):
             return .didntFinish(text: text, tools: Self.toolLines(tools, bot: bot.name))
@@ -448,6 +443,10 @@ final class GuestChatModel: ObservableObject {
             AppLocalization.string("This reply was already retried.", table: .rooms)
         case "not_sent":
             AppLocalization.string("This message didn't reach the bot. Retry to send it again.", table: .rooms)
+        case "not_yours":
+            AppLocalization.string("This chat isn't yours anymore.", table: .rooms)
+        case "revoked":
+            AppLocalization.string("You no longer have access to this chat.", table: .rooms)
         case "api_server_off", "api_key_refused":
             // The owner's Hermes answered: the bot just isn't set up for rooms (its API server), not a connection.
             String(format: AppLocalization.string(

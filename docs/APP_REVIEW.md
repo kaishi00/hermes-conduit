@@ -14,8 +14,10 @@ shares one or more bots with them (docs/FEATURE_MAP.md, Guest access).
   Joining saves a key set for that one owner in the Keychain (iOS keeps it
   across reinstalling Conduit unless the device is erased); Settings > Leave
   removes it from the device and tells the owner's Hermes, and the owner's
-  Revoke does the same from their side. The owner keeps the chats a guest
-  had with their bots; revoking can delete a Private guest's chats too.
+  Revoke does the same from their side. If the saved sign-in can't be read
+  (damaged, or a failed Keychain read), Join as guest offers Reset guest
+  access, with a confirmation, to remove it and join again. The owner keeps
+  the chats a guest had with their bots; revoking can delete a Private guest's chats too.
   There is nothing else to delete, so account deletion doesn't apply.
 - **What a guest can reach.** Only the bots in their invite, through the
   owner's Hermes. The join card says the bots run on the owner's computer, so

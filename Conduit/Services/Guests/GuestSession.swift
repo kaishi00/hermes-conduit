@@ -76,6 +76,10 @@ final class GuestSession: ObservableObject {
     @Published private(set) var refusedTurns: Set<String> = []
     /// Turns the owner accepted (their chat is known), for a send that came back unreachable.
     @Published private(set) var acceptedTurns: Set<String> = []
+    /// The upload ids each sent turn named, kept until its copies are cleared (even if the turn is pruned).
+    private var turnUploads: [String: [String]] = [:]
+    /// Upload ids whose copies were already cleared at accept, so a later reload still prunes them.
+    private var acceptedUploadIDs: Set<String> = []
     /// Bumped whenever an envelope from the owner arrives (a Shared chat may have news).
     @Published private(set) var heardAt: Date?
 
@@ -122,6 +126,7 @@ final class GuestSession: ObservableObject {
             sentTurns[open.turn] = open
             sendOrder[open.turn] = sendOrder.count
             if open.chat != "new" { chatOfTurn[open.turn] = open.chat }
+            recordUploads(for: open)
         }
         // Closed turns kept from before a relaunch: a failed or lost one still shows its notice and Retry.
         for kept in access.keptTurns ?? [] where sentTurns[kept.open.turn] == nil {
@@ -130,6 +135,11 @@ final class GuestSession: ObservableObject {
             sentTurns[open.turn] = open
             sendOrder[open.turn] = sendOrder.count
             if open.chat != "new" { chatOfTurn[open.turn] = open.chat }
+            recordUploads(for: open)
+            // A refused not_yours/revoked turn stays a closed chat after a relaunch, with no Retry.
+            if case .failed(let code, _) = kept.state, code == "not_yours" || code == "revoked" {
+                refusedTurns.insert(open.turn)
+            }
         }
     }
 
@@ -235,6 +245,11 @@ final class GuestSession: ObservableObject {
             }
         case "guest.stream", "guest.prompt", "guest.done", "guest.failed":
             guard let turn = body["turn"]?.string else { return }
+            // A restored open turn the owner sends envelopes for was accepted (its accept reply may have
+            // been missed while the app was closed): record acceptance so its staged copies go.
+            if let open = access.openTurns.first(where: { $0.turn == turn }), open.accepted != true {
+                accept(turn: turn, chat: open.chat)
+            }
             var transcript = transcripts[turn] ?? GuestTranscript(turn: turn)
             if transcript.place(kind: opened.kind, body: body) {
                 transcript.heard()
@@ -352,12 +367,14 @@ final class GuestSession: ObservableObject {
         transcripts[turn] = GuestTranscript(turn: turn)
         sentTurns[turn] = sent
         sendOrder[turn] = sendOrder.count
+        recordUploads(for: sent)
         // The open turn is saved before it goes: a save that fails sends nothing.
         guard persist() else {
             access.openTurns.removeAll { $0.turn == turn }
             transcripts.removeValue(forKey: turn)
             sentTurns.removeValue(forKey: turn)
             sendOrder.removeValue(forKey: turn)
+            turnUploads.removeValue(forKey: turn)
             throw GuestRequestError(code: "unavailable")
         }
         onTurn?(turn)
@@ -525,14 +542,49 @@ final class GuestSession: ObservableObject {
         // The 5 s window counts from before the POST, which itself can take a while.
         let until = now().addingTimeInterval(Self.leaveWait)
         try? await post("guest.leave", req: req, body: .obj(["req": .string(req)]))
-        while !revoked, now() < until { try? await Task.sleep(nanoseconds: 250_000_000) }
-        guard store.remove(ownerInbox: access.ownerInbox) else {
+        while !revoked, !stopped, now() < until { try? await Task.sleep(nanoseconds: 250_000_000) }
+        if revoked {
             leaving = false
+            // Success only if the old sign-in is gone or a replacement sign-in took its place.
+            if store.access(ownerInbox: access.ownerInbox)?.deviceID == access.deviceID {
+                if !store.remove(ownerInbox: access.ownerInbox, deviceID: access.deviceID) {
+                    retryRemoval(announceRevoke: false)
+                }
+            }
+            return store.access(ownerInbox: access.ownerInbox)?.deviceID != access.deviceID
+        }
+        guard !stopped else {
+            leaving = false
+            return false
+        }
+        guard store.remove(ownerInbox: access.ownerInbox, deviceID: access.deviceID) else {
+            leaving = false
+            if store.access(ownerInbox: access.ownerInbox)?.deviceID == access.deviceID {
+                retryRemoval(announceRevoke: false)
+            }
             return false
         }
         stop()
         revoked = true
         return true
+    }
+
+    /// Retries a removal that didn't land (unreadable, or a failed write) for a short window so it
+    /// lands in-session once the store reads and writes again.
+    private func retryRemoval(announceRevoke: Bool) {
+        Task { [weak self] in
+            for _ in 0..<5 {
+                try? await Task.sleep(nanoseconds: 2_000_000_000)
+                guard let self else { return }
+                if self.store.unreadable { self.store.reload() }
+                let removed = self.store.remove(ownerInbox: self.access.ownerInbox, deviceID: self.access.deviceID)
+                let current = self.store.access(ownerInbox: self.access.ownerInbox)
+                if removed || current?.deviceID != self.access.deviceID {
+                    if announceRevoke, !self.leaving { self.onRevoked?(self.access) }
+                    return
+                }
+            }
+        }
     }
 
     // MARK: - Helpers
@@ -636,29 +688,98 @@ final class GuestSession: ObservableObject {
         chatOfTurn[turn] = chat
         acceptedTurns.insert(turn)
         var changed = false
-        if let index = access.openTurns.firstIndex(where: { $0.turn == turn }), access.openTurns[index].chat != chat {
-            access.openTurns[index] = Self.recatted(access.openTurns[index], chat: chat)
-            changed = true
+        if let index = access.openTurns.firstIndex(where: { $0.turn == turn }) {
+            let old = access.openTurns[index]
+            let next = Self.recatted(old, chat: chat, accepted: true)
+            if next != old {
+                access.openTurns[index] = next
+                changed = true
+            }
         }
         // A turn that closed before its accept was kept with the new-chat placeholder: give it its chat.
-        if var keptTurns = access.keptTurns, let index = keptTurns.firstIndex(where: { $0.open.turn == turn }),
-           keptTurns[index].open.chat != chat {
+        if var keptTurns = access.keptTurns, let index = keptTurns.firstIndex(where: { $0.open.turn == turn }) {
             let old = keptTurns[index]
-            keptTurns[index] = GuestKeptTurn(open: Self.recatted(old.open, chat: chat), reply: old.reply,
-                                             state: old.state, files: old.files, cards: old.cards)
-            access.keptTurns = keptTurns
-            changed = true
+            let next = GuestKeptTurn(open: Self.recatted(old.open, chat: chat, accepted: true), reply: old.reply,
+                                     state: old.state, files: old.files, cards: old.cards)
+            if next != old {
+                keptTurns[index] = next
+                access.keptTurns = keptTurns
+                changed = true
+            }
         }
-        if let sent = sentTurns[turn], sent.chat != chat {
-            sentTurns[turn] = Self.recatted(sent, chat: chat)
+        if let sent = sentTurns[turn] {
+            let next = Self.recatted(sent, chat: chat, accepted: true)
+            if next != sent { sentTurns[turn] = next }
         }
         if changed { persist() }
+        // The owner took the turn: its staged copies go now, with no ticking model needed.
+        finishUploads(for: turn)
     }
 
-    private static func recatted(_ open: GuestOpenTurn, chat: String) -> GuestOpenTurn {
+    private static func recatted(_ open: GuestOpenTurn, chat: String, accepted: Bool? = nil) -> GuestOpenTurn {
         GuestOpenTurn(turn: open.turn, chat: chat, bot: open.bot, text: open.text,
                       lastContiguous: open.lastContiguous, sentAt: open.sentAt,
-                      retryOf: open.retryOf, files: open.files, voice: open.voice)
+                      retryOf: open.retryOf, files: open.files, voice: open.voice,
+                      accepted: accepted ?? open.accepted)
+    }
+
+    /// Removes the staged copies a turn sent from its draft, in every open chat's shared uploads and on disk.
+    private func finishUploads(for turn: String) {
+        var ids = turnUploads[turn] ?? []
+        if ids.isEmpty, let sent = sentTurns[turn] ?? access.openTurns.first(where: { $0.turn == turn }) {
+            ids = Self.uploadIDs(of: sent)
+        }
+        guard !ids.isEmpty else { return }
+        for uploads in uploadCache.values { uploads.finished(ids) }
+        let roots = Set(uploadCache.values.map(\.root) + [GuestUploads.defaultRoot])
+        for root in roots { GuestUploads.removeSaved(owner: access.ownerInbox, root: root, ids: ids) }
+        acceptedUploadIDs.formUnion(ids)
+        turnUploads.removeValue(forKey: turn)
+        // Remember any copy that couldn't be deleted yet so a relaunch still refuses to stage it.
+        let remaining = ids.filter { id in roots.contains { GuestUploads.exists(owner: access.ownerInbox, root: $0, id: id) } }
+        var tombstones = Set(access.finishedUploads ?? [])
+        tombstones.subtract(ids)
+        tombstones.formUnion(remaining)
+        let before = access.finishedUploads
+        let next = tombstones.sorted()
+        access.finishedUploads = next.isEmpty ? nil : next
+        if access.finishedUploads != before { persist() }
+    }
+
+    private static func uploadIDs(of open: GuestOpenTurn) -> [String] {
+        (open.files ?? []).map(\.upload) + [open.voice?.upload].compactMap { $0 }
+    }
+
+    private func recordUploads(for open: GuestOpenTurn) {
+        let ids = Self.uploadIDs(of: open)
+        if !ids.isEmpty { turnUploads[open.turn] = ids }
+    }
+
+    /// Copies verified deleted from disk: drop their persisted tombstones.
+    func finishedUploadsRemoved(_ ids: [String]) {
+        guard let list = access.finishedUploads, !list.isEmpty else { return }
+        let gone = Set(ids)
+        let kept = list.filter { !gone.contains($0) }
+        guard kept != list else { return }
+        access.finishedUploads = kept.isEmpty ? nil : kept
+        persist()
+    }
+
+    /// The upload ids of accepted turns, so a relaunch never reloads their staged copies as staged.
+    var finishedUploadIDs: Set<String> {
+        var ids = acceptedUploadIDs
+        ids.formUnion(access.finishedUploads ?? [])
+        func add(_ open: GuestOpenTurn) {
+            for file in open.files ?? [] { ids.insert(file.upload) }
+            if let voice = open.voice { ids.insert(voice.upload) }
+        }
+        for kept in access.keptTurns ?? [] where kept.open.accepted == true { add(kept.open) }
+        for open in access.openTurns where open.accepted == true { add(open) }
+        for turn in acceptedTurns {
+            if let sent = sentTurns[turn] { add(sent) }
+            for id in turnUploads[turn] ?? [] { ids.insert(id) }
+        }
+        return ids
     }
 
     private func closed(turn: String) {
@@ -691,6 +812,7 @@ final class GuestSession: ObservableObject {
     private func forget(turn: String) {
         transcripts.removeValue(forKey: turn)
         sentTurns.removeValue(forKey: turn)
+        turnUploads.removeValue(forKey: turn)
         if let kept = access.keptTurns { access.keptTurns = kept.filter { $0.open.turn != turn } }
         closed(turn: turn)
     }
@@ -725,8 +847,14 @@ final class GuestSession: ObservableObject {
         guard !revoked else { return }
         revoked = true
         stop()
-        store.remove(ownerInbox: access.ownerInbox)
-        if !leaving { onRevoked?(access) }
+        let removed = store.remove(ownerInbox: access.ownerInbox, deviceID: access.deviceID)
+        let current = store.access(ownerInbox: access.ownerInbox)
+        if removed || current?.deviceID != access.deviceID {
+            if !leaving { onRevoked?(access) }
+            return
+        }
+        // The record still can't be removed: retry so the revocation lands and its notice shows.
+        retryRemoval(announceRevoke: true)
     }
 
     @discardableResult
