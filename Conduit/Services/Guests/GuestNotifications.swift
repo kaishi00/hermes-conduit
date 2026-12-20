@@ -30,6 +30,8 @@ extension PushNotificationService: GuestPushPairing {}
 @MainActor
 protocol GuestPushRegistering: AnyObject {
     var access: GuestAccess { get }
+    /// Still this owner's guest: not left, revoked or stopped.
+    var isLive: Bool { get }
     func registerPush(relayURL: URL, code: String, installationID: String, kid: String, secret: Data) async throws -> String
     func update(_ change: (inout GuestAccess) -> Void)
 }
@@ -58,6 +60,12 @@ enum GuestNotifications {
             let secret = SymmetricKey(size: .bits256).withUnsafeBytes { Data($0) }
             let gateway = try await session.registerPush(relayURL: pairing.relayURL, code: pairing.code,
                                                          installationID: pairing.installationID, kid: kid, secret: secret)
+            // Left or revoked while the owner claimed it: no key is kept, and the pairing goes.
+            guard session.isLive else {
+                retire(kid: kid)
+                push.dropGuestGateway(gateway)
+                return couldNotTurnOn
+            }
             guard push.saveGuestKey(kid: kid, secret: secret, installationID: pairing.installationID, gatewayID: gateway,
                                     dashboardID: dashboardID) else {
                 // The owner claimed the pairing, but no key opens it here: it goes, and a push

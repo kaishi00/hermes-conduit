@@ -186,7 +186,11 @@ struct GuestBotAvatar: View {
 
     var body: some View {
         BotAvatarView(name: bot.name, label: bot.name, colorString: nil, image: picture, size: size, face: StarterFaces.face(index))
-            .task(id: bot.avatar) { picture = await Self.picture(for: bot, downloads: downloads) }
+            .task(id: bot.avatar) {
+                // A newer picture's task may finish first: a replaced one doesn't draw over it.
+                let fetched = await Self.picture(for: bot, downloads: downloads)
+                if !Task.isCancelled { picture = fetched }
+            }
     }
 
     /// The bot's picture, fetched once per revision; nil for none (the starter face).

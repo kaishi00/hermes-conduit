@@ -31,6 +31,13 @@ class GuestComposerRecorderOwnership(unittest.TestCase):
         before_stop = body.split("recorder.", 1)[0]
         self.assertIn("guard ownsTake else { return }", before_stop)
 
+    def test_ownership_is_checked_again_after_each_wait(self):
+        body = self.source.split("private func finishRecording() async {", 1)[1].split("\n    }\n", 1)[0]
+        for mutation in ("recorder.cancel()", "await recorder.stop()"):
+            before = body.split(mutation, 1)[0]
+            last_wait = max(before.rfind("await "), 0)
+            self.assertIn("ownsTake", before[last_wait:], mutation)
+
     def test_failed_start_still_shows_why(self):
         # A failed start resets the recorder's session before it sets the error.
         self.assertRegex(self.source, r"takeSession != nil && \(ownsTake \|\| recorder\.sessionID == nil\)")

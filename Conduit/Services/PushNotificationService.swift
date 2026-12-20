@@ -2460,10 +2460,18 @@ final class PushNotificationService: ObservableObject {
     func guestPairing(dashboardID: UUID) async throws -> (code: String, relayURL: URL, installationID: String) {
         if registration == nil { await enable() }
         guard let registration else { throw PushNotificationError.permissionDenied }
+        let relayAtStart = relayURL
         // The first key freezes the keyless pairings plaintext may still come from (#431): read
         // the relay's list first, so a dashboard here that sends plaintext keeps its words.
         if relayMeta == nil { await refreshMeta() }
+        // A relay change during that read: this registration's credential is never sent to another relay.
+        guard relayURL == relayAtStart, self.registration?.installationID == registration.installationID, !isPairing else {
+            throw PushNotificationError.permissionDenied
+        }
         let relay = relayURL
+        // Held as the dashboard pairing holds it, so a relay change waits for this request.
+        isPairing = true
+        defer { isPairing = false }
         let pairing = try await requestPairingCode(registration: registration, dashboardID: dashboardID)
         return (pairing.pairingCode, relay, registration.installationID)
     }
@@ -2478,7 +2486,8 @@ final class PushNotificationService: ObservableObject {
         let record = E2EKeyRecord(kid: kid, secret: secret, installationID: installationID, gatewayID: gatewayID,
                                   dashboardID: dashboardID.uuidString, profile: nil, createdAt: Date())
         let markerWasSet = NotificationSharedSettings.keysProvisioned
-        if Self.e2eKeyStore.readRecords()?.isEmpty == true {
+        let firstKey = Self.e2eKeyStore.readRecords()?.isEmpty == true
+        if firstKey {
             // The first key on this iPhone, as a dashboard's would: it freezes the keyless pairings
             // plaintext may still come from, from the relay's list.
             guard let relayMeta else { return false }
@@ -2490,7 +2499,12 @@ final class PushNotificationService: ObservableObject {
         }
         // The marker first: with it unwritten, no key may be stored.
         guard NotificationSharedSettings.markKeysProvisioned() else { return false }
-        return Self.e2eKeyStore.save(record)
+        guard Self.e2eKeyStore.save(record) else {
+            // No key stored after all: a marker this save set would refuse every plaintext push.
+            if firstKey && !markerWasSet { NotificationSharedSettings.clearKeysProvisioned() }
+            return false
+        }
+        return true
     }
 
     func removeGuestKey(kid: String) {

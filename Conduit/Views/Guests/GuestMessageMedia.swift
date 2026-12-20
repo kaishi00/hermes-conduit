@@ -32,13 +32,15 @@ struct GuestFilesView: View {
         let sounds = files.filter { $0.kind == .audio }
         let others = files.filter { $0.kind == .file || $0.kind == .video }
         VStack(alignment: .leading, spacing: 8) {
-            if !pictures.isEmpty || missingPictures > 0 {
+            // The grid draws four tiles at most, so the pictures go four to a grid: every one shows.
+            ForEach(Self.pictureGroups(pictures, missing: missingPictures), id: \.self) { group in
                 PictureGridLayout {
-                    ForEach(pictures) { file in
-                        GuestPictureTile(file: file, downloads: downloads)
-                    }
-                    ForEach(0..<min(missingPictures, 16), id: \.self) { _ in
-                        GuestMissingPicturesTile()
+                    ForEach(group, id: \.self) { tile in
+                        if let file = pictures.first(where: { $0.offer == tile }) {
+                            GuestPictureTile(file: file, downloads: downloads)
+                        } else {
+                            GuestMissingPicturesTile()
+                        }
                     }
                 }
                 .frame(maxWidth: 320)
@@ -50,6 +52,15 @@ struct GuestFilesView: View {
                 GuestFileRow(file: file, downloads: downloads)
             }
         }
+    }
+}
+
+extension GuestFilesView {
+    /// The picture tiles, four to a grid: each picture by its offer, then a placeholder for each
+    /// one the owner couldn't offer (`missing:<n>`, at most 16).
+    static func pictureGroups(_ pictures: [GuestFile], missing: Int) -> [[String]] {
+        let tiles = pictures.map(\.offer) + (0..<min(max(missing, 0), 16)).map { "missing:\($0)" }
+        return stride(from: 0, to: tiles.count, by: 4).map { Array(tiles[$0..<min($0 + 4, tiles.count)]) }
     }
 }
 
@@ -154,12 +165,15 @@ struct GuestSoundRow: View {
 struct GuestFileRow: View {
     let file: GuestFile
     @ObservedObject var downloads: GuestDownloads
+    /// The tap's wait to open the file: dropped when the row goes, so it never opens over another screen.
+    @State private var opening: Task<Void, Never>?
 
     var body: some View {
         let outcome = downloads.outcome(file)
         VStack(alignment: .leading, spacing: 2) {
             Button {
-                Task { await open() }
+                opening?.cancel()
+                opening = Task { await open() }
             } label: {
                 HStack(spacing: 8) {
                     Image(systemName: file.kind == .video ? "film" : "doc")
@@ -186,11 +200,13 @@ struct GuestFileRow: View {
                 EmptyView()
             }
         }
+        .onDisappear { opening?.cancel() }
     }
 
     private func open() async {
         if case .fetching = downloads.outcome(file) { return }
         await downloads.fetch(file)
+        guard !Task.isCancelled else { return }
         if case .ready(let url) = downloads.outcome(file) { _ = MediaPreviewPresenter.shared.present(fileURL: url, title: file.name) }
     }
 }
