@@ -11270,6 +11270,60 @@ final class AppStateChatResumeTests: XCTestCase {
         }
     }
 
+    func testUnsupportedInterruptFallbackCommitsPendingStreamingCompletionWhenIdle() async {
+        let interruptGate = ControlledSuspension()
+        var sentTexts: [String] = []
+        let harness = makeHarness(
+            lifecycleOperations: ChatResumeLifecycleOperations(
+                sendPrompt: { _, _, text in
+                    sentTexts.append(text)
+                    return .accepted
+                },
+                redirect: { _, _, _ in
+                    throw RpcError(code: 4001, message: "unsupported_control", reason: "unsupported_control")
+                },
+                interrupt: { _, _ in
+                    await interruptGate.suspend()
+                    throw RpcError(code: 4001, message: "unsupported_control", reason: "unsupported_control")
+                },
+                setBusyInputMode: { _, _ in }
+            )
+        )
+        installComposerClient(in: harness)
+        let changedMode = await harness.appState.setBusyInputMode(.interrupt)
+        XCTAssertTrue(changedMode)
+        let active = session("stored-a")
+        harness.appState.sessions = [active]
+        harness.appState.activeSessionId = active.id
+        harness.appState.handleStreamEvent(.messageDelta(sessionId: active.id, text: "Done during interrupt."))
+        XCTAssertEqual(harness.appState.turnState, .running)
+
+        let submission = Task { @MainActor in
+            await harness.appState.submitComposer(text: "Next question")
+        }
+        await interruptGate.waitUntilSuspended()
+
+        harness.appState.handleStreamEvent(.messageComplete(
+            sessionId: active.id,
+            messageId: "m-done-2",
+            content: "Done during interrupt.",
+            reasoning: nil
+        ))
+        XCTAssertEqual(harness.appState.turnState, .idle)
+
+        interruptGate.resume()
+        let submitted = await submission.value
+        XCTAssertTrue(submitted)
+        XCTAssertEqual(sentTexts, ["Next question"])
+        let assistantIdx = harness.appState.messages.firstIndex { $0.role == .assistant && $0.content == "Done during interrupt." }
+        let userIdx = harness.appState.messages.firstIndex { $0.role == .user && $0.content == "Next question" }
+        XCTAssertNotNil(assistantIdx, "completed answer arriving during interrupt must be committed")
+        XCTAssertNotNil(userIdx)
+        if let assistantIdx, let userIdx {
+            XCTAssertLessThan(assistantIdx, userIdx)
+        }
+    }
+
     func testAmbiguousFallbackSubmissionDoesNotTreatEarlierRunningTurnAsAcceptance() async {
         XCTAssertEqual(
             AppState.classifyAmbiguousSubmission(registryLiveness: .committedBusy, transcript: .indeterminate, joinsRunningTurn: false),

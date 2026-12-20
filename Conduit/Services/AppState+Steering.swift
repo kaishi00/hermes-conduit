@@ -222,6 +222,11 @@ extension AppState {
         guard let currentContext = currentComposerSubmissionContextIfOwnedAndAliased(context) else {
             return false
         }
+        // A `message.complete` arriving while `interrupt` awaited marks the
+        // turn idle while its visual tail drains in
+        // `pendingStreamingCompletion`; commit it before `sendMessage` clears
+        // streaming state.
+        if turnState == .idle { finalizePendingStreamingCompletion() }
         return await sendMessage(
             text, attachments: [], context: currentContext,
             preservesRunningTurn: outcome == .unsupportedStillRunning,
@@ -838,7 +843,7 @@ extension AppState {
             guard isCurrentOrAliasedComposerSubmission(currentContext) else { return .failed }
             if fallsThroughOnUnsupported, let rpcError = error as? RpcError, isUnsupportedInterrupt(rpcError) {
                 if turnState == .synchronizing { turnState = wasRunning ? .running : .idle }
-                return wasRunning ? .unsupportedStillRunning : .interrupted
+                return turnState.isRunning ? .unsupportedStillRunning : .interrupted
             }
             errorMessage = AppLocalization.string("Could not interrupt the active response: \(UserFacingError.message(for: error))")
             await recoverComposerSubmission(using: currentContext)
