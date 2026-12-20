@@ -24,7 +24,7 @@ import UIKit
 
 /// One preference this device shares with the host.
 struct SyncedPreferenceSlot {
-    enum Merge {
+    enum Merge: Equatable {
         /// The host's value replaces this device's.
         case replace
         /// A list of strings that only grows here: items another device
@@ -33,6 +33,12 @@ struct SyncedPreferenceSlot {
         /// item removed here comes back if another device that still has
         /// it uploads its list.
         case addOnly
+        /// This device's order stays, and names only the host's copy has are
+        /// appended at the end (deduplicated). With no local value the
+        /// host's value applies as before (issue 4370). `projects.order`'s
+        /// `{sort, order}` object keeps this device's sort and merges `order`
+        /// the same way.
+        case appendHostNames
     }
 
     let key: String
@@ -127,8 +133,18 @@ enum SyncedPreferencesEngine {
             if let ledger {
                 guard local != ledger.lastLocal[slot.key] else { continue }
             } else if start == .useHost {
-                // A first sync: only what the host doesn't have yet.
-                guard local != nil, host?[slot.key] == nil else { continue }
+                // A first sync: only what the host doesn't have yet. An
+                // order slot with a local order merges the host's extra
+                // names and uploads that (issue 4370), so the host copy
+                // settles on the merged order rather than the old one.
+                if let hostValue = host?[slot.key] {
+                    guard slot.merge == .appendHostNames, let value,
+                          let merged = Self.appendingHostNames(local: value, host: hostValue),
+                          Self.canonical(merged) != Self.canonical(hostValue) else { continue }
+                    changes[slot.key] = merged
+                    continue
+                }
+                guard local != nil else { continue }
             }
             changes[slot.key] = value ?? NSNull()
         }
@@ -163,15 +179,39 @@ enum SyncedPreferencesEngine {
         for slot in slots {
             let current = canonical(slot.read())
             if let before, before[slot.key] != current {
+                // Changed while the request was out. On a first sync, carry
+                // the host-only names into that newer local value (keeping
+                // its sort and relative order); the ledger keeps the value
+                // from before the edit, so the next sync uploads it.
+                if ledger == nil, slot.merge == .appendHostNames, slot.canApply(),
+                   let localNow = slot.read() {
+                    // A reset to the default (nil) during the first PUT is a
+                    // newer local edit, not an absent order: leave it nil and
+                    // owed so the next sync uploads the reset.
+                    let merged = Self.appendingHostNames(local: localNow, host: host[slot.key])
+                    if canonical(merged) != current { slot.write(merged) }
+                }
                 // Missing from the ledger when it had the default before.
                 entry.lastLocal[slot.key] = before[slot.key]
                 continue
             }
-            if !uploaded.contains(slot.key), !slot.canApply() {
+            var owesUpload = false
+            if uploaded.contains(slot.key) {
+                // An order slot's first upload merged the host's extra names:
+                // take that merged order here too, since the key is skipped
+                // below as uploaded (issue 4370). Never overwrite an edit
+                // made while the request was out.
+                if ledger == nil, slot.merge == .appendHostNames {
+                    let merged = appendingHostNames(local: slot.read(), host: host[slot.key])
+                    if canonical(merged) != current {
+                        slot.write(merged)
+                    }
+                }
+            } else if !slot.canApply() {
                 if canonical(host[slot.key]) != current {
                     entry.held = (entry.held ?? []).union([slot.key])
                 }
-            } else if !uploaded.contains(slot.key) {
+            } else {
                 let value = host[slot.key]
                 switch slot.merge {
                 case .replace:
@@ -185,8 +225,27 @@ enum SyncedPreferencesEngine {
                     if !added.isEmpty {
                         slot.write(local + added)
                     }
+                case .appendHostNames:
+                    if ledger == nil {
+                        // First sync: this device's order, then names only the
+                        // host's copy has (issue 4370).
+                        let merged = appendingHostNames(local: slot.read(), host: value)
+                        if canonical(merged) != current {
+                            slot.write(merged)
+                            // The host's PUT answer didn't carry the merge
+                            // (another device changed it): keep the key out
+                            // of the ledger so the next sync uploads it.
+                            if canonical(merged) != canonical(value) { owesUpload = true }
+                        }
+                    } else if canonical(value) != current {
+                        // Later syncs take the host's value when this device
+                        // hasn't changed its copy: reorders, sort changes and
+                        // removed names all reach it.
+                        slot.write(value)
+                    }
                 }
             }
+            if owesUpload { continue }
             if let local = canonical(slot.read()) {
                 entry.lastLocal[slot.key] = local
             }
@@ -219,6 +278,40 @@ enum SyncedPreferencesEngine {
 
     private static func decoded(_ canonical: String) -> Any? {
         try? JSONSerialization.jsonObject(with: Data(canonical.utf8), options: [.fragmentsAllowed])
+    }
+
+    /// The value for an order slot whose names only grow by what the host
+    /// has, while this device's order (and, for `projects.order`, its sort)
+    /// stays. Nil or empty local applies the host's value as before.
+    private static func appendingHostNames(local: Any?, host: Any?) -> Any? {
+        let host = host is NSNull ? nil : host
+        guard let local, !(local is NSNull) else { return host }
+        if let names = local as? [String] {
+            guard !names.isEmpty else { return host }
+            guard let hostNames = host as? [String] else { return local }
+            var seen = Set(names)
+            var merged = names
+            for name in hostNames where seen.insert(name).inserted {
+                merged.append(name)
+            }
+            return merged
+        }
+        if let object = local as? [String: Any] {
+            guard !object.isEmpty else { return host }
+            guard let hostObject = host as? [String: Any] else { return local }
+            let names = object["order"] as? [String] ?? []
+            let hostNames = hostObject["order"] as? [String] ?? []
+            var seen = Set(names)
+            var appended: [String] = []
+            for name in hostNames where seen.insert(name).inserted {
+                appended.append(name)
+            }
+            guard !appended.isEmpty else { return local }
+            var merged = object
+            merged["order"] = names + appended
+            return merged
+        }
+        return local
     }
 }
 

@@ -12,6 +12,7 @@
 //
 
 import AVKit
+import Combine
 import PhotosUI
 import SwiftUI
 import UniformTypeIdentifiers
@@ -587,11 +588,17 @@ struct V2StudioScreen: View {
                 }
                 .navigationDestination(for: StudioFilmSummary.self) { film in
                     V2StudioFilmPage(client: client, summary: film) { session, profile in
-                        // the chat opens in Conduit's chats, on the bot's profile, once Studio is out of the way
-                        if !inTab { dismiss() }
-                        appState.openAppLink(.session(id: session, profile: profile, dashboard: dashboardID?.uuidString))
+                        // the chat opens in Conduit's chats, on the bot's profile, and Studio gets out of the way (below)
+                        appState.openStudioFilmChatInChats(session: session, profile: profile, dashboardID: dashboardID)
                     }
                 }
+        }
+        // the Room's film chat draws with the app's own views, which read it from here
+        .environmentObject(appState)
+        // the Room's chat went to Conduit's chats (Open Chat, or a call from its composer): Studio over the app
+        // closes so it shows; a tab stays where it is
+        .onReceive(appState.$studioOpensChatGeneration.dropFirst()) { _ in
+            if !inTab { dismiss() }
         }
         .task {
             // what a download still finishing after the last close wrote goes too, off the main thread; a film's
@@ -1361,67 +1368,162 @@ private struct StudioPageSheet: View {
 
 // MARK: - Room
 
+/// Whose conversation the Room shows: the one picked, else the first agent
+/// with one to show (a bot's film chat, or one Studio runs), else the first.
+enum StudioRoomPick {
+    static func shown(_ agents: [StudioAgent], picked: String?) -> StudioAgent? {
+        if let picked, let agent = agents.first(where: { $0.id == picked }) { return agent }
+        return agents.first { $0.talk != .toolsOnly } ?? agents.first
+    }
+}
+
+/// Each agent's state, and the chosen one's conversation in the Room itself:
+/// a bot's film chat live with its composer, or a conversation Studio runs
+/// (Eric 2026-12-19: going out to the chat and back "sucks").
 private struct StudioRoom: View {
     let film: StudioFilm
     @ObservedObject var model: StudioFilmModel
     let client: StudioFilmsClient
     /// Opens a bot's film chat in Conduit's chats (Studio closes for it).
     let openChat: (_ session: String, _ profile: String?) -> Void
-    @State private var talking: StudioAgent?
+    @State private var picked: String?
 
     var body: some View {
-        List {
-            if film.agents.isEmpty {
+        if film.agents.isEmpty {
+            List {
                 Text(verbatim: AppLocalization.string("No agent has joined this film yet."))
                     .foregroundStyle(.secondary)
             }
-            ForEach(film.agents) { agent in
-                VStack(alignment: .leading, spacing: 4) {
-                    HStack {
-                        Text(verbatim: agent.name)
-                            .scaledFont(.body.weight(.semibold))
-                        Spacer(minLength: 0)
-                        Text(verbatim: StudioWords.agentState(agent.state))
-                            .scaledFont(.caption)
-                            .foregroundStyle(agent.state == "working" ? Color.accentColor : Color.secondary)
-                    }
-                    if !agent.status.isEmpty {
-                        Text(verbatim: agent.status)
-                            .scaledFont(.caption)
-                            .foregroundStyle(.secondary)
-                            .lineLimit(2)
-                    }
-                    switch agent.talk {
-                    case .stream:
-                        Button(AppLocalization.string("Talk")) {
-                            Haptics.light()
-                            talking = agent
-                        }
-                            .buttonStyle(.bordered)
-                            .scaledFont(.subheadline)
-                    case .docked(let chatName, let session, let profile):
-                        Button {
-                            Haptics.light()
-                            openChat(session, profile)
-                        } label: {
-                            Label(String(format: AppLocalization.string("Open %@"), chatName),
-                                  systemImage: "bubble.left.and.bubble.right")
-                        }
-                        .buttonStyle(.bordered)
-                        .scaledFont(.subheadline)
-                        .accessibilityHint(String(format: AppLocalization.string("Talk with %1$@ in the chat “%2$@” in your chats."),
-                                                  agent.name, chatName))
-                    case .toolsOnly:
-                        EmptyView()
-                    }
+            .refreshable { await model.reload(client) }
+        } else {
+            let shown = StudioRoomPick.shown(film.agents, picked: picked)
+            VStack(spacing: 0) {
+                agentsBar(shown: shown)
+                if let shown, !shown.status.isEmpty {
+                    Text(verbatim: shown.status)
+                        .scaledFont(.caption)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(2)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.horizontal, 16)
+                        .padding(.bottom, 6)
                 }
-                .padding(.vertical, 4)
+                Divider()
+                conversation(shown)
             }
         }
-        .refreshable { await model.reload(client) }
-        .sheet(item: $talking) { agent in
-            StudioAgentChat(agentID: agent.id, model: model, client: client)
+    }
+
+    @ViewBuilder
+    private func conversation(_ shown: StudioAgent?) -> some View {
+        if let shown {
+            switch shown.talk {
+            case .docked(let chatName, let session, let profile):
+                StudioRoomFilmChat(agent: shown.name, chatName: chatName, session: session,
+                                   profile: profile, openChat: openChat)
+                    .id(session)
+            case .stream:
+                StudioAgentChat(agentID: shown.id, model: model, client: client)
+                    .id(shown.id)
+            case .toolsOnly:
+                Spacer(minLength: 0)
+            }
+        } else {
+            Spacer(minLength: 0)
         }
+    }
+
+    /// The agents by name and state; tapping one shows its conversation.
+    private func agentsBar(shown: StudioAgent?) -> some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                ForEach(film.agents) { agent in
+                    let chosen = agent.id == shown?.id
+                    Button {
+                        Haptics.selection()
+                        picked = agent.id
+                    } label: {
+                        HStack(spacing: 6) {
+                            Text(verbatim: agent.name)
+                                .scaledFont(.subheadline.weight(chosen ? .semibold : .regular))
+                            Text(verbatim: StudioWords.agentState(agent.state))
+                                .scaledFont(.caption)
+                                .foregroundStyle(agent.state == "working" ? Color.accentColor : Color.secondary)
+                        }
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 6)
+                        .background(chosen ? Color.accentColor.opacity(0.18) : Color.secondary.opacity(0.1),
+                                    in: Capsule())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityAddTraits(chosen ? .isSelected : [])
+                }
+            }
+            .padding(.horizontal, 16)
+        }
+        .padding(.vertical, 8)
+    }
+}
+
+/// A Hermes bot's film chat in the Room: followed live and drawn by the
+/// pane beside a chat, with the chat's own composer
+/// (AppState+StudioRoomChat.swift). Where it can't open, it says why, with
+/// Try Again and the way it opened before, in Conduit's chats.
+private struct StudioRoomFilmChat: View {
+    @EnvironmentObject private var appState: AppState
+    let agent: String
+    let chatName: String
+    let session: String
+    let profile: String?
+    let openChat: (_ session: String, _ profile: String?) -> Void
+    @State private var opening = true
+    /// Why it couldn't open; nil when it showed and was closed since (a
+    /// switch elsewhere took it), which offers the same ways back.
+    @State private var failure: String?
+
+    var body: some View {
+        Group {
+            if let chat = appState.studioRoomChat, chat.answers(to: session) {
+                V2BesideChatPane(chat: chat, inStudioRoom: true)
+            } else if opening {
+                ProgressView()
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else {
+                VStack(spacing: 12) {
+                    if let failure {
+                        Text(verbatim: failure)
+                            .foregroundStyle(.secondary)
+                            .multilineTextAlignment(.center)
+                    }
+                    Button(AppLocalization.string("Try Again")) {
+                        Task { await open() }
+                    }
+                    .buttonStyle(.bordered)
+                    Button {
+                        Haptics.light()
+                        openChat(session, profile)
+                    } label: {
+                        Label(String(format: AppLocalization.string("Open %@"), chatName),
+                              systemImage: "bubble.left.and.bubble.right")
+                    }
+                    .buttonStyle(.bordered)
+                    .accessibilityHint(String(format: AppLocalization.string("Talk with %1$@ in the chat “%2$@” in your chats."),
+                                              agent, chatName))
+                }
+                .padding(32)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+        }
+        .task { await open() }
+        .onDisappear { appState.closeStudioRoomChat() }
+    }
+
+    private func open() async {
+        failure = nil
+        opening = true
+        failure = await appState.openStudioRoomChat(session: session, profile: profile, title: chatName,
+                                                    dashboardID: appState.activeDashboardID)
+        opening = false
     }
 }
 
@@ -1430,7 +1532,6 @@ private struct StudioAgentChat: View {
     let agentID: String
     @ObservedObject var model: StudioFilmModel
     let client: StudioFilmsClient
-    @Environment(\.dismiss) private var dismiss
     @State private var text = ""
 
     private var agent: StudioAgent? {
@@ -1442,69 +1543,48 @@ private struct StudioAgentChat: View {
     }
 
     var body: some View {
-        NavigationStack {
-            ScrollViewReader { reader in
-                ScrollView {
-                    LazyVStack(alignment: .leading, spacing: 10) {
-                        if lines.isEmpty {
-                            Text(verbatim: AppLocalization.string("Nothing said yet."))
-                                .foregroundStyle(.secondary)
-                        }
-                        ForEach(Array(lines.enumerated()), id: \.offset) { index, line in
-                            StudioChatBubble(line: line, agent: agent?.name ?? "")
-                                .id(index)
-                        }
-                    }
-                    .padding(16)
-                }
-                .onAppear { reader.scrollTo(lines.count - 1, anchor: .bottom) }
-                .onChange(of: lines.count) { _, count in
-                    withAnimation { reader.scrollTo(count - 1, anchor: .bottom) }
-                }
-            }
-            .safeAreaInset(edge: .bottom) {
-                VStack(spacing: 6) {
-                    if let failure = model.actionFailure {
-                        Text(verbatim: failure)
-                            .scaledFont(.caption)
-                            .foregroundStyle(.red)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                    } else if model.sentUnread {
-                        // the line went in; the conversation shows it once a read answers
-                        Text(verbatim: model.sentUnreadNote)
-                            .scaledFont(.caption)
+        ScrollViewReader { reader in
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 10) {
+                    if lines.isEmpty {
+                        Text(verbatim: AppLocalization.string("Nothing said yet."))
                             .foregroundStyle(.secondary)
-                            .frame(maxWidth: .infinity, alignment: .leading)
                     }
-                    HStack(alignment: .bottom) {
-                        TextField(AppLocalization.string("Message"), text: $text, axis: .vertical)
-                            .lineLimit(1...5)
-                            .textFieldStyle(.roundedBorder)
-                        Button(AppLocalization.string("Send")) {
-                            guard let agent else { return }
-                            let said = text
-                            Task {
-                                if await model.send(StudioFilmsClient.say(agent, text: said), client),
-                                   text == said {
-                                    text = ""
-                                }
-                            }
+                    ForEach(Array(lines.enumerated()), id: \.offset) { index, line in
+                        StudioChatBubble(line: line, agent: agent?.name ?? "")
+                            .id(index)
+                    }
+                }
+                .padding(16)
+            }
+            .refreshable { await model.reload(client) }
+            .onAppear { reader.scrollTo(lines.count - 1, anchor: .bottom) }
+            .onChange(of: lines.count) { _, count in
+                withAnimation { reader.scrollTo(count - 1, anchor: .bottom) }
+            }
+        }
+        // a failed send, or one in that a read hasn't shown yet, is said above the places (V2StudioFilmPage)
+        .safeAreaInset(edge: .bottom) {
+            HStack(alignment: .bottom) {
+                TextField(AppLocalization.string("Message"), text: $text, axis: .vertical)
+                    .lineLimit(1...5)
+                    .textFieldStyle(.roundedBorder)
+                Button(AppLocalization.string("Send")) {
+                    guard let agent else { return }
+                    let said = text
+                    Task {
+                        if await model.send(StudioFilmsClient.say(agent, text: said), client),
+                           text == said {
+                            text = ""
                         }
-                        .buttonStyle(.borderedProminent)
-                        .disabled(model.sending || agent == nil
-                                  || text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                     }
                 }
-                .padding(12)
-                .background(.bar)
+                .buttonStyle(.borderedProminent)
+                .disabled(model.sending || agent == nil
+                          || text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             }
-            .navigationTitle(agent?.name ?? "")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button(AppLocalization.string("Done")) { dismiss() }
-                }
-            }
+            .padding(12)
+            .background(.bar)
         }
     }
 }

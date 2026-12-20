@@ -1,0 +1,215 @@
+import Combine
+import Foundation
+
+/// A bot an owner shares, as the guest sees it (`id` is its profile name).
+struct GuestBot: Codable, Equatable, Hashable, Identifiable, Sendable {
+    let id: String
+    let name: String
+    /// The bot's own picture, offered by the owner (stage 3); nil draws the starter face.
+    var avatar: Avatar? = nil
+
+    struct Avatar: Codable, Equatable, Hashable, Sendable {
+        let file: String
+        /// Changes when the owner changes the picture, so a new one is fetched once.
+        let revision: String
+    }
+
+    /// A row of the welcome's, an invite's or `guest.bots`' `bots`.
+    init?(json row: GuestJSON) {
+        guard let id = row["id"]?.string, let name = row["name"]?.string else { return nil }
+        var avatar: Avatar?
+        if let file = row["avatar"]?["file"]?.string, GuestFilesProtocol.isOfferID(file),
+           let revision = row["avatar"]?["revision"]?.string, !revision.isEmpty, revision.count <= 128 {
+            avatar = Avatar(file: file, revision: revision)
+        }
+        self.init(id: id, name: name, avatar: avatar)
+    }
+
+    init(id: String, name: String, avatar: Avatar? = nil) {
+        self.id = id
+        self.name = name
+        self.avatar = avatar
+    }
+}
+
+/// An invite an owner's Share with a guest made: `https://hermesconduit.app/join#`
+/// (or the older `conduit://guest#`) and base64url JSON (hermes-conduit-notifier
+/// guest_handlers.invite_link). The invite rides after `#`, which a browser never
+/// sends to the site. Good for one join within 24 hours.
+struct GuestInvite: Equatable, Sendable {
+    static let prefix = "conduit://guest#"
+    static let webPrefix = "https://hermesconduit.app/join#"
+    static let prefixes = [webPrefix, prefix]
+    static let maxLength = 4096
+
+    let owner: String
+    let mailbox: URL
+    let inbox: String
+    let sign: Data
+    let seal: Data
+    let invite: String
+    let token: String
+    let secret: String
+    let exp: Int
+    let bots: [GuestBot]
+
+    /// The invite inside pasted or scanned text, if there is one.
+    static func parse(_ text: String) -> GuestInvite? {
+        // The first good invite in the text, whichever spelling it uses: a
+        // bare mention of the join page before it doesn't hide it.
+        var starts: [Range<String.Index>] = []
+        for prefix in prefixes {
+            var from = text.startIndex
+            while let found = text.range(of: prefix, options: .caseInsensitive, range: from..<text.endIndex) {
+                starts.append(found)
+                from = found.upperBound
+            }
+        }
+        return starts.sorted { $0.lowerBound < $1.lowerBound }.lazy.compactMap { read(text[$0.upperBound...]) }.first
+    }
+
+    private static func read(_ rest: Substring) -> GuestInvite? {
+        let payload = rest.prefix { $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "-" || $0 == "_") }
+        guard !payload.isEmpty, payload.count <= maxLength, let data = Data(base64URL: String(payload)),
+              let json = try? GuestJSON.parse(data), json["v"]?.int == 1 else { return nil }
+        guard let owner = json["owner"]?.string, let mailboxText = json["mailbox"]?.string,
+              let mailbox = URL(string: mailboxText), mailbox.scheme == "https", mailbox.host != nil,
+              let inbox = json["inbox"]?.string, RoomEnvelope.matches(inbox, "^[A-Za-z0-9_-]{43}$"),
+              let signText = json["sign"]?.string, let sign = Data(base64URL: signText), sign.count == 32,
+              RoomEnvelope.inboxID(sign) == inbox,
+              let sealText = json["seal"]?.string, let seal = Data(base64URL: sealText), seal.count == 32,
+              let invite = json["invite"]?.string, RoomEnvelope.matches(invite, "^[A-Za-z0-9_-]{1,45}$"),
+              let token = json["token"]?.string, GuestMailbox.isToken(token),
+              let secret = json["secret"]?.string, RoomEnvelope.matches(secret, "^[A-Za-z0-9_-]{16,128}$"),
+              let exp = json["exp"]?.int, let rows = json["bots"]?.array else { return nil }
+        let bots = rows.compactMap(GuestBot.init(json:))
+        let ownerName = owner.trimmingCharacters(in: .whitespacesAndNewlines)
+        return GuestInvite(owner: ownerName.isEmpty ? AppLocalization.string("Your host", table: .rooms) : ownerName, mailbox: mailbox, inbox: inbox, sign: sign,
+                           seal: seal, invite: invite, token: token, secret: secret, exp: exp, bots: bots)
+    }
+
+    func isExpired(now: Date = Date()) -> Bool {
+        TimeInterval(exp) <= now.timeIntervalSince1970
+    }
+}
+
+/// A turn this device sent that hasn't closed yet, kept so a relaunch can
+/// ask after it (sync) instead of sending it again.
+struct GuestOpenTurn: Codable, Equatable, Sendable {
+    let turn: String
+    let chat: String
+    let bot: String
+    let text: String
+    var lastContiguous: Int
+    let sentAt: Date
+    let retryOf: String?
+    /// The uploads the send named, the same on a resend (stage 3).
+    var files: [GuestUploadRef]? = nil
+    var voice: GuestVoiceRef? = nil
+}
+
+/// Everything this device keeps for one owner who shares bots with it.
+struct GuestAccess: Codable, Equatable, Identifiable, Sendable {
+    /// The owner's guest inbox: one record per owner.
+    var id: String { ownerInbox }
+    let ownerInbox: String
+    var ownerName: String
+    let mailbox: URL
+    let ownerSign: Data
+    let ownerSeal: Data
+    let keys: GuestKeys
+    let deviceID: String
+    let laneToken: String
+    /// The join this record was made for, until its welcome arrives.
+    var pendingJoin: PendingJoin?
+    /// The token the owner gave this device to send with (from the welcome).
+    var sendToken: String?
+    var guestID: String?
+    var guestName: String?
+    var bots: [GuestBot]
+    /// The inbox seq read through.
+    var cursor: Int
+    var openTurns: [GuestOpenTurn]
+    /// What the owner's plugin takes beyond text ("files", "push"), from the welcome and each bots reply.
+    /// Nil on an owner whose plugin sends none (0.309 or older), or a record from before stage 3.
+    var featureList: [String]? = nil
+    /// The id this device's notifications pairing for this owner is minted under, made once.
+    var pushDashboardID: UUID? = nil
+    /// The kid of this owner's notification key, while notifications are on.
+    var pushKid: String? = nil
+
+    var features: Set<String> { Set(featureList ?? []) }
+    var takesFiles: Bool { features.contains("files") }
+    var takesPush: Bool { features.contains("push") }
+
+    struct PendingJoin: Codable, Equatable, Sendable {
+        let req: String
+        let envelopeID: String
+        let invite: String
+        let secret: String
+        let inviteToken: String
+        let deviceName: String
+        let exp: Int
+    }
+
+    var isJoined: Bool { sendToken != nil && guestID != nil }
+}
+
+/// The Keychain record of every owner sharing with this device. One item,
+/// readable after first unlock and never synced (KeychainHelper.guestAccessKey).
+@MainActor
+final class GuestAccessStore: ObservableObject {
+    @Published private(set) var all: [GuestAccess]
+
+    private let read: () -> Data?
+    private let write: (Data) -> Bool
+    private let clear: () -> Void
+
+    init(read: @escaping () -> Data? = KeychainHelper.loadGuestAccess,
+         write: @escaping (Data) -> Bool = { KeychainHelper.saveGuestAccess($0) },
+         clear: @escaping () -> Void = KeychainHelper.clearGuestAccess) {
+        self.read = read
+        self.write = write
+        self.clear = clear
+        all = read().flatMap { try? JSONDecoder().decode([GuestAccess].self, from: $0) } ?? []
+    }
+
+    /// Joined owners, the ones the guest app shows.
+    var joined: [GuestAccess] { all.filter(\.isJoined) }
+
+    func access(ownerInbox: String) -> GuestAccess? {
+        all.first { $0.ownerInbox == ownerInbox }
+    }
+
+    @discardableResult
+    func save(_ access: GuestAccess) -> Bool {
+        var next = all
+        if let index = next.firstIndex(where: { $0.ownerInbox == access.ownerInbox }) {
+            next[index] = access
+        } else {
+            next.append(access)
+        }
+        return persist(next)
+    }
+
+    func remove(ownerInbox: String) {
+        persist(all.filter { $0.ownerInbox != ownerInbox })
+    }
+
+    func wipeAll() {
+        clear()
+        all = []
+    }
+
+    @discardableResult
+    private func persist(_ next: [GuestAccess]) -> Bool {
+        if next.isEmpty {
+            clear()
+            all = []
+            return true
+        }
+        guard let data = try? JSONEncoder().encode(next), write(data) else { return false }
+        all = next
+        return true
+    }
+}

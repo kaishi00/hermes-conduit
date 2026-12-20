@@ -86,6 +86,9 @@ final class GPTLiveAutomaticMemoryBinding {
 @MainActor
 final class AppState: ObservableObject {
 
+    /// A confirmed End terminal outlives the Code page that asked for it (CodeEndGate).
+    let codeEndGate = CodeEndGate()
+
     // MARK: - Connection
 
     /// The dashboard on screen's live state (`DashboardRuntime`): its
@@ -534,6 +537,11 @@ final class AppState: ObservableObject {
     /// Each other combined dashboard's group chats (the rooms its Hermes
     /// hosts and its copies), read through its kept connection.
     @Published var combinedDashboardRooms: [UUID: CombinedDashboardRooms] = [:]
+    /// Whether each other combined dashboard's Hermes hosts group chats: its
+    /// kept room read answered `groups.list` (true), said it has no such
+    /// method (false, an older Hermes), or hasn't answered yet (absent). Its
+    /// bot's menu offers New Group Chat with… only where it's true.
+    var combinedDashboardGroupsAvailable: [UUID: Bool] = [:]
     /// Another combined dashboard's bots' work, as their pills show it on
     /// Bots Home: read through its kept connection, by bot (Eric,
     /// 2026-11-16: the far bots showed no "Needs you" or work status).
@@ -660,6 +668,12 @@ final class AppState: ObservableObject {
     @Published var livePagesWidgetLink: LivePagesWidgetLink?
     var livePagesWidgetInstalled = false
     var livePagesReads = LivePagesWidgetReads()
+    /// The Live Pages widget's file, whether it's installed and the stores'
+    /// reads, for tests (AppState+LivePagesWidget). `.some(nil)` is a phone
+    /// with no App Group container.
+    var livePagesWidgetURLOverride: URL??
+    var livePagesWidgetInstalledOverride: Bool?
+    var pagesClientOverride: ((PageSource) -> PagesClient)?
     /// The Pulse widget's file and reload, for tests (AppState+PulseWidget).
     var pulseWidgetStoreOverride: PulseWidgetStore?
     var pulseWidgetReloadOverride: (() -> Void)?
@@ -840,7 +854,7 @@ final class AppState: ObservableObject {
     }
     @Published var archivedSessions: [SessionSummary] = []
     @Published var pinnedSessionIDs: [String] = []
-    /// Starred chats, per profile, on this phone only (#757).
+    /// Starred chats, per profile, kept per dashboard and shared through the host's chat-sync route (#757, #5046).
     @Published var sessionStars = SessionStars()
     /// Done chats, per profile, as the plugin keeps them (ChatDoneMarks).
     @Published var chatDoneMarks = ChatDoneMarks()
@@ -1227,6 +1241,15 @@ final class AppState: ObservableObject {
     /// the panel sits beside the chat (issue 3771, mockup A;
     /// AppState+WorkBeside.swift). Followed like the pane's chat.
     @Published var workBeside: WorkBesideChat?
+    /// A bot's film chat shown in Studio's Room itself (Eric 2026-12-19;
+    /// AppState+StudioRoomChat.swift). Followed like the pane's chat.
+    @Published var studioRoom: StudioRoomChat?
+    /// The Room's open under way (AppState+StudioRoomChat.swift): a newer
+    /// one, or the Room leaving, clears it, and the older open shows nothing.
+    var studioRoomRequest: UUID?
+    /// Counts the times Studio's Room sent its film chat to Conduit's chats:
+    /// Studio over the app closes for it.
+    @Published var studioOpensChatGeneration: UInt64 = 0
     /// A workstream's Back beside the list asked for its Bot Chat's Work
     /// list (AppState+WorkBeside.swift); not published, read as it lands.
     var botChatOpensWithWork: BotChatOpensWithWork?
@@ -1555,6 +1578,18 @@ final class AppState: ObservableObject {
 
     /// Bumped on every write to `sessions`.
     var sessionsRevision = 0
+    /// Private guest chats each dashboard's plugin lists (GET /guests'
+    /// private_sessions): the owner's Chats list leaves them out.
+    var guestPrivateSessions: [UUID: Set<String>] = [:] {
+        didSet {
+            guard guestPrivateSessions != oldValue else { return }
+            activeProfileSessionsCache = nil
+            listedSessionsCache = nil
+            objectWillChange.send()
+        }
+    }
+    /// When each dashboard's Private guest chats were last asked for, so a chat list read asks again at most every 10 s.
+    var guestPrivateReadAt: [UUID: Date] = [:]
     /// Each profile's archived calls as last read, which a catalog read
     /// within their lifetime takes again (issue 2357).
     var archivedCallsReads: [String: ArchivedCallsRead] = [:]
@@ -2512,6 +2547,12 @@ final class AppState: ObservableObject {
     var chatOnScreenRenewal: Task<Void, Never>?
     /// The last on-screen report, which the next one goes after.
     var chatOnScreenLastSend: Task<Void, Never>?
+    /// The last chat-open read reported to the host's clear route
+    /// (AppState+ChatOnScreen), so each chat-open reports at most once.
+    var notificationClearReportKey: String?
+    /// Seam for tests: sends a read report (path, body) to the host's clear
+    /// route instead of the dashboard bridge.
+    var notificationClearReportSender: ((String, [String: Any]) async throws -> Void)?
     /// When the last hold sent runs out on the host; nil once let go.
     var chatOnScreenHoldEnds: Date?
     /// Seam for tests: takes the on-screen reports (path, body).
@@ -2569,6 +2610,19 @@ final class AppState: ObservableObject {
     /// Whether the next GPT-Live call does its own web lookups ("Look up:")
     /// on the host's search backend, read when it starts.
     var gptLiveWebLookUps = false
+
+    /// The active GPT-Live call's configured automatic recall budget (ms).
+    var gptLiveAutomaticMemoryTimeoutMilliseconds: Int {
+        gptLiveMemoryContext?.automaticRecallTimeoutMilliseconds
+            ?? GeminiLiveTokenClient.automaticMemoryProviderTimeoutMilliseconds
+    }
+
+    /// The coordinator ceiling for one automatic recall: past the historical
+    /// 1.5 s floor and the configured budget plus the transport's 250 ms grace.
+    var gptLiveAutomaticMemoryLookupTimeoutSeconds: TimeInterval {
+        max(GPTLiveMemoryCoordinator.defaultTimeoutSeconds,
+            Double(gptLiveAutomaticMemoryTimeoutMilliseconds) / 1_000 + 0.5)
+    }
 
     /// GPT-Live calls start on the Hermes host (the conduit_push plugin),
     /// through whichever dashboard bridge is current at call time.
@@ -2678,13 +2732,18 @@ final class AppState: ObservableObject {
                         guard allowed() else { throw CancellationError() }
                     }
                 }
-                let text = try await client.recallMemory(query: query, maxUTF8Bytes: maxUTF8Bytes, turn: turn)
+                let text = try await client.recallMemory(
+                    query: query, maxUTF8Bytes: maxUTF8Bytes,
+                    turn: turn, providerTimeoutMilliseconds: state.gptLiveAutomaticMemoryTimeoutMilliseconds)
                 guard allowed() else { throw CancellationError() }
                 return text
             },
             memoryAllowed: { [weak self] in
                 guard let self, let binding = self.gptLiveAutomaticMemoryBinding else { return false }
                 return binding.mayRecall(self)
+            },
+            memoryLookupTimeoutSeconds: { [weak self] in
+                self?.gptLiveAutomaticMemoryLookupTimeoutSeconds ?? GPTLiveMemoryCoordinator.defaultTimeoutSeconds
             },
             // The same "End conversation" phrases as the other voice modes.
             endConversationPhrases: { [weak self] in
@@ -3798,6 +3857,14 @@ final class AppState: ObservableObject {
     /// per-view store would be destroyed by the very navigation the save
     /// is meant to survive. It keeps them between runs too (issue 4311).
     let composerDraftStore = AppState.makeDefaultComposerDraftStore()
+    /// Composer drafts and stars shared with this profile's other devices
+    /// (`SharedChatSync`): a debounced upload and the merge's task.
+    var sharedChatSyncTask: Task<Void, Never>?
+    var sharedChatSyncDebounce: Duration = .seconds(2)
+    /// One chat-sync request at a time; a trigger that comes meanwhile gets
+    /// one more round after it, so an old answer can't land after a newer clear.
+    var sharedChatSyncRunning = false
+    var sharedChatSyncAgain = false
     /// Coalesces presentation-cache flushes during streaming so we
     /// don't serialize and write UserDefaults on every WebSocket frame.
     var presentationCacheFlushTask: Task<Void, Never>?
@@ -4361,6 +4428,10 @@ final class AppState: ObservableObject {
         sessionPresentationCache.prewarm()
         installRichDiffReader()
         installRichReviewReader()
+        // Draft edits/clears schedule the shared chat sync, debounced.
+        composerDraftStore.onChange = { [weak self] in
+            self?.scheduleSharedChatSync()
+        }
     }
 
     /// A call that failed in the car for a reason the car couldn't name

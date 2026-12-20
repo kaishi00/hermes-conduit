@@ -23,15 +23,19 @@ final class CodeSession: ObservableObject {
     @Published private(set) var tabs: [CodeShell] = []
     @Published private(set) var renaming = false
     @Published private(set) var ending = false
+    /// The shown shell's End is out from this or another Code page (CodeEndGate).
+    @Published private(set) var endPending = false
     @Published var actionError: ActionError?
     /// A rename or End is in flight, or a new shell is being created.
     var updating: Bool { renaming || ending || (phase == .connecting && selected == nil) }
-    var acceptsInput: Bool { phase == .live && !ending }
+    var acceptsInput: Bool { phase == .live && !ending && !endPending }
     // Move the renderer together with its cursor, before opening the new socket.
     var showBuffer: ((String?) -> Void)?
     var discardBuffer: ((String) -> Void)?
     private var parked: [String: CodeCursor] = [:]
     private var endRefusedAway = false
+    private var endKey: String?
+    private var endToken: UUID?
     private var generation = 0
     private var visible = false
     private var socket: CodeSocket?
@@ -43,7 +47,20 @@ final class CodeSession: ObservableObject {
     private var size: (columns: Int, rows: Int)?
     var draw: ((Data) -> Void)?
 
-    init(host: CodeHost) { self.host = host }
+    private var initialResume: CodeShell?
+
+    init(host: CodeHost, resuming shell: CodeShell? = nil) {
+        self.host = host
+        if let shell, shell.matches(host.workspace), !shell.exited { initialResume = shell }
+    }
+
+    // A page torn down after activate(false) must still drop its End watcher;
+    // the gate outlives sessions on AppState.
+    isolated deinit {
+        if let key = endKey, let token = endToken, let gate = host.endGate {
+            gate.unwatch(key, token)
+        }
+    }
 
     func activate(_ active: Bool) {
         guard active != visible else { return }
@@ -53,7 +70,12 @@ final class CodeSession: ObservableObject {
                 endRefusedAway = false
                 actionError = .end
             }
-            if !cursor.exited { resume() }
+            if !cursor.exited {
+                resume()
+            } else if let row = selected {
+                // A stored refusal is shown even when the shell's cursor already exited.
+                adoptEnd(for: row)
+            }
         } else {
             stop()
             if !cursor.exited { phase = .idle }
@@ -76,6 +98,7 @@ final class CodeSession: ObservableObject {
 
     private func park() {
         stop()
+        stopWatchingEnd()
         if let selected { parked[selected.id] = cursor }
         cursor = CodeCursor()
         selected = nil
@@ -94,15 +117,60 @@ final class CodeSession: ObservableObject {
               let row = tabs.first(where: { $0.id == id }) else { return }
         park()
         select(row)
-        if cursor.exited { phase = .ended } else { resume() }
+        if cursor.exited {
+            phase = .ended
+            adoptEnd(for: row)
+        } else {
+            resume()
+        }
     }
 
     private func select(_ row: CodeShell) {
+        stopWatchingEnd()
         if let index = tabs.firstIndex(where: { $0.id == row.id }) { tabs[index] = row }
         else { tabs.append(row) }
         selected = row
         cursor = parked.removeValue(forKey: row.id) ?? CodeCursor()
         showBuffer?(row.id)
+        watchEnd(for: row)
+    }
+
+    private func stopWatchingEnd() {
+        if let key = endKey, let token = endToken, let gate = host.endGate { gate.unwatch(key, token) }
+        endKey = nil
+        endToken = nil
+        if endPending { endPending = false }
+    }
+
+    private func watchEnd(for row: CodeShell) {
+        guard let gate = host.endGate else { return }
+        let key = CodeEndGate.key(row, host.workspace)
+        endKey = key
+        endToken = gate.watch(key) { [weak self] in self?.adoptEnd(for: row) }
+        let pending = gate.isPending(key)
+        if endPending != pending { endPending = pending }
+    }
+
+    /// Pauses input while the shown shell's End is out (this page's or another's),
+    /// and shows a refusal once on the visible page that shows the shell.
+    private func adoptEnd(for row: CodeShell) {
+        guard let gate = host.endGate, let key = endKey, selected?.id == row.id,
+              key == CodeEndGate.key(row, host.workspace) else { return }
+        let pending = gate.isPending(key)
+        if endPending != pending {
+            // An adopted pause drops keystrokes queued before it, as the asking page does.
+            if pending { queue.removeAll() }
+            endPending = pending
+        }
+        guard !pending, visible, gate.takeRefusal(key) else { return }
+        actionError = .end
+        if socket == nil {
+            // Leaving Code while ending closed the viewer: reattach (never resend the DELETE).
+            if phase != .connecting && phase != .live { resume() }
+        } else if let size = size {
+            // A rotation while ending sent no frame.
+            resize(columns: size.columns, rows: size.rows)
+        }
     }
 
     /// Order is this device's only.
@@ -140,17 +208,26 @@ final class CodeSession: ObservableObject {
     func end(_ id: String) {
         guard visible, host.current, !updating, acceptsInput,
               let row = selected, row.id == id, row.matches(host.workspace) else { return }
+        let gate = host.endGate
+        let key = gate.map { _ in CodeEndGate.key(row, host.workspace) }
+        if let gate, let key, !gate.begin(key) { return }
         ending = true
         queue.removeAll()
-        Task { [weak self, host] in
+        Task { [weak self, host, gate, key] in
             do {
                 try await host.end(row)
-                guard let self else { return }
-                self.ending = false
-                self.drop(id)
+                if let self {
+                    self.ending = false
+                    self.drop(id)
+                }
+                if let gate, let key { gate.finish(key, refused: false) }
             } catch {
+                if let self { self.ending = false }
+                if let gate, let key {
+                    gate.finish(key, refused: true)
+                    return
+                }
                 guard let self else { return }
-                self.ending = false
                 // A hidden Code tab never alerts over another tab: say it on return.
                 guard self.visible else { self.endRefusedAway = true; return }
                 self.actionError = .end
@@ -169,7 +246,12 @@ final class CodeSession: ObservableObject {
         guard visible, host.current, phase == .choosing, shells.contains(shell),
               shell.matches(host.workspace), !shell.exited else { return }
         select(shell)
-        if cursor.exited { phase = .ended } else { resume() }
+        if cursor.exited {
+            phase = .ended
+            adoptEnd(for: shell)
+        } else {
+            resume()
+        }
     }
 
     func newTerminal() {
@@ -179,7 +261,13 @@ final class CodeSession: ObservableObject {
 
     func resume() {
         guard visible, !cursor.exited, !ending else { return }
+        if let shell = initialResume {
+            guard host.current else { phase = .disconnected; return }
+            initialResume = nil
+            select(shell)
+        }
         run(create: false)
+        if let row = selected { adoptEnd(for: row) }
     }
 
     private func run(create: Bool) {
@@ -294,6 +382,7 @@ final class CodeSession: ObservableObject {
         writer = Task { [weak self] in
             while let self, visit == self.generation {
                 guard !self.queue.isEmpty else { self.writer = nil; return }
+                guard !self.endPending else { self.queue.removeAll(); self.writer = nil; return }
                 do {
                     guard self.host.current else { throw CodeFailure.changed }
                     try await socket.send(self.queue.removeFirst())

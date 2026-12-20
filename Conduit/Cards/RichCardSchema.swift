@@ -518,6 +518,13 @@ struct RichCardSchema {
         // Buttons and fields are checked over the whole card (ids, the one
         // primary), sections first, then the foot's actions.
         var controls = Controls()
+        // State first, so a field's value bind can name only a value the card has.
+        if let state = card["state"] as? [[String: Any]] {
+            let kept = stateRules(state)
+            card["state"] = kept.isEmpty ? nil : kept
+        }
+        controls.states = Set((card["state"] as? [[String: Any]] ?? []).compactMap { $0["name"] as? String })
+        controls.hasCode = card["code"] != nil
         if type == "composed" {
             let sections = composedRules(card["sections"] as? [[String: Any]] ?? [], controls: &controls)
             guard !sections.isEmpty else { return nil }
@@ -526,10 +533,6 @@ struct RichCardSchema {
         if let given = card["actions"] as? [[String: Any]] {
             let actions = given.compactMap { buttonRules($0, controls: &controls) }
             card["actions"] = actions.isEmpty ? nil : actions
-        }
-        if let state = card["state"] as? [[String: Any]] {
-            let kept = stateRules(state)
-            card["state"] = kept.isEmpty ? nil : kept
         }
         if controls.code, card["code"] == nil {
             // With no code, no function runs: an on and a run button go, and
@@ -652,9 +655,8 @@ struct RichCardSchema {
     private static let bindTargets: [String: Set<String>] = [
         "text": ["text", "tone"], "metric": ["value", "label", "change", "tone"], "badge": ["text", "tone"],
         "icon": ["tone"], "image": ["label"], "progress": ["progress", "label", "tone"],
-        "field": ["value", "label"], "button": ["label", "target"],
+        "field": ["value"], "button": ["label", "target"],
     ]
-    static let maxSectionsFlat = 8
     static let maxSectionDepth = 3
     private static let jsNamePattern = try! NSRegularExpression(pattern: #"^[A-Za-z_$][A-Za-z0-9_$]*$"#)
     /// JavaScript's reserved words and the names the card runtime gives the
@@ -709,6 +711,10 @@ struct RichCardSchema {
         var primary = false
         /// Whether a bind, an on or a run button is there, for the code check.
         var code = false
+        /// Whether the card has code a run button can call, and the names of
+        /// its state values a field's value can bind to.
+        var hasCode = false
+        var states: Set<String> = []
     }
 
     /// Whether a field's id, label or placeholder asks for a secret (the
@@ -841,7 +847,9 @@ struct RichCardSchema {
         for bind in element["bind"] as? [[String: Any]] ?? [] {
             guard let to = bind["to"] as? String, targets.contains(to),
                   !binds.contains(where: { $0["to"] as? String == to }) else { continue }
-            if element["kind"] as? String == "field", to == "value", !isJSName(bind["expr"]) { continue }
+            if element["kind"] as? String == "field", to == "value" {
+                guard let name = bind["expr"] as? String, controls.states.contains(name) else { continue }
+            }
             binds.append(bind)
         }
         element["bind"] = binds.isEmpty ? nil : binds
@@ -978,7 +986,8 @@ struct RichCardSchema {
         var button = button
         if action != "run" { button["on"] = nil }
         if action == "run" {
-            guard isJSName(button["on"]) else { return nil }
+            // A run button with no code goes before the primary is counted.
+            guard isJSName(button["on"]), controls.hasCode else { return nil }
             for key in ["target", "id", "confirm"] { button[key] = nil }
             controls.code = true
         } else if action == "tap" {

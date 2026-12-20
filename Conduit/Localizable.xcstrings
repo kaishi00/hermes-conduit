@@ -6703,6 +6703,88 @@
         }
       }
     },
+    "Back to Chat Terminal" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zurück zum Chat-Terminal"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Volver a la terminal del chat"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Retour au terminal du chat"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kembali ke terminal obrolan"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Torna al terminale della chat"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "チャットのターミナルに戻る"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "채팅 터미널로 돌아가기"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wróć do terminala czatu"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Voltar ao terminal do chat"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Вернуться к терминалу чата"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sohbet terminaline dön"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "返回聊天终端"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "返回聊天終端"
+          }
+        }
+      }
+    },
     "Jump to live frame" : {
       "localizations" : {
         "de" : {
@@ -6945,6 +7027,88 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "下一幀"
+          }
+        }
+      }
+    },
+    "No Running Terminals" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Keine laufenden Terminals"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No hay terminales en ejecución"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aucun terminal en cours"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tidak ada terminal yang berjalan"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nessun terminale in esecuzione"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "実行中のターミナルはありません"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "실행 중인 터미널 없음"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Brak uruchomionych terminali"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nenhum terminal em execução"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Нет запущенных терминалов"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Çalışan terminal yok"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "没有正在运行的终端"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "沒有正在執行的終端機"
           }
         }
       }
@@ -22581,6 +22745,88 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "上一幀"
+          }
+        }
+      }
+    },
+    "Resume Terminal" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Terminal fortsetzen"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Reanudar terminal"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Reprendre le terminal"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lanjutkan terminal"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Riprendi terminale"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ターミナルを再開"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "터미널 재개"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wznów terminal"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Retomar terminal"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Продолжить работу в терминале"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Terminale devam et"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "继续终端会话"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "繼續終端機工作階段"
           }
         }
       }
@@ -152824,6 +153070,88 @@
         }
       }
     },
+    "Terminal unavailable right now." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Terminal gerade nicht verfügbar."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "El terminal no está disponible ahora mismo."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Terminal indisponible pour le moment."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Terminal tidak tersedia untuk saat ini."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Terminale non disponibile al momento."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ターミナルは現在利用できません。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "지금은 터미널을 사용할 수 없습니다."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Terminal jest teraz niedostępny."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Terminal indisponível no momento."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Терминал сейчас недоступен."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Terminal şu anda kullanılamıyor."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "终端目前不可用。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "終端機目前無法使用。"
+          }
+        }
+      }
+    },
     "Terminals are unavailable on this host or profile." : {
       "localizations" : {
         "de" : {
@@ -187786,84 +188114,84 @@
         }
       }
     },
-    "Your iPhone and iPad share Conduit's preferences through the Conduit plugin on your Hermes host: appearance, chat and voice settings, the order of your pinned chats, bots and group chats, CarPlay, and your other saved dashboards (their addresses only)." : {
+    "Your iPhone and iPad share Conduit's preferences through the Conduit plugin on your Hermes host: appearance, chat and voice settings, the order of your pinned chats, bots and group chats, CarPlay, and your other saved dashboards (their addresses only). Composer drafts and starred chats sync too; files attached to a draft stay on the device that added them, and a draft on a New Chat stays on the device that typed it until the chat starts." : {
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Dein iPhone und iPad teilen die Einstellungen von Conduit über das Conduit-Plugin auf deinem Hermes-Host: Darstellung, Chat- und Spracheinstellungen, die Reihenfolge deiner angehefteten Chats, Bots und Gruppenchats, CarPlay und deine anderen gespeicherten Dashboards (nur ihre Adressen)."
+            "value" : "Dein iPhone und iPad teilen die Einstellungen von Conduit über das Conduit-Plugin auf deinem Hermes-Host: Darstellung, Chat- und Spracheinstellungen, die Reihenfolge deiner angehefteten Chats, Bots und Gruppenchats, CarPlay und deine anderen gespeicherten Dashboards (nur ihre Adressen). Auch Entwürfe im Eingabefeld und markierte Chats werden synchronisiert; an einen Entwurf angehängte Dateien bleiben auf dem Gerät, auf dem sie hinzugefügt wurden. Ein Entwurf in einem neuen Chat bleibt auf dem Gerät, auf dem er geschrieben wurde, bis der Chat beginnt."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Tu iPhone y tu iPad comparten las preferencias de Conduit a través del plugin de Conduit en tu host de Hermes: apariencia, ajustes de chat y voz, el orden de tus chats fijados, tus bots y tus chats de grupo, CarPlay y tus otros paneles guardados (solo sus direcciones)."
+            "value" : "Tu iPhone y tu iPad comparten las preferencias de Conduit a través del plugin de Conduit en tu host de Hermes: apariencia, ajustes de chat y voz, el orden de tus chats fijados, tus bots y tus chats de grupo, CarPlay y tus otros paneles guardados (solo sus direcciones). Los borradores del compositor y los chats destacados también se sincronizan; los archivos adjuntos a un borrador permanecen en el dispositivo donde se añadieron. Un borrador en un chat nuevo permanece en el dispositivo donde se escribió hasta que empiece el chat."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Votre iPhone et votre iPad partagent les préférences de Conduit via le plugin Conduit sur votre hôte Hermes : apparence, réglages de chat et de voix, l’ordre de vos chats épinglés, de vos bots et de vos discussions de groupe, CarPlay et vos autres tableaux de bord enregistrés (leurs adresses uniquement)."
+            "value" : "Votre iPhone et votre iPad partagent les préférences de Conduit via le plugin Conduit sur votre hôte Hermes : apparence, réglages de chat et de voix, l’ordre de vos chats épinglés, de vos bots et de vos discussions de groupe, CarPlay et vos autres tableaux de bord enregistrés (leurs adresses uniquement). Les brouillons du composeur et les discussions favorites sont aussi synchronisés ; les fichiers joints à un brouillon restent sur l’appareil qui les a ajoutés. Un brouillon dans une nouvelle discussion reste sur l’appareil où il a été saisi jusqu’au démarrage de la discussion."
           }
         },
         "id" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "iPhone dan iPad-mu berbagi preferensi Conduit melalui plugin Conduit di host Hermes-mu: tampilan, pengaturan chat dan suara, urutan chat yang disematkan, bot, dan obrolan grup-mu, CarPlay, dan dasbor tersimpan lainnya (hanya alamatnya)."
+            "value" : "iPhone dan iPad-mu berbagi preferensi Conduit melalui plugin Conduit di host Hermes-mu: tampilan, pengaturan chat dan suara, urutan chat yang disematkan, bot, dan obrolan grup-mu, CarPlay, dan dasbor tersimpan lainnya (hanya alamatnya). Draf komposer dan chat berbintang juga disinkronkan; file yang dilampirkan ke draf tetap di perangkat yang menambahkannya. Draf di chat baru tetap di perangkat tempat draf itu diketik sampai chat dimulai."
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "iPhone e iPad condividono le preferenze di Conduit tramite il plugin Conduit sul tuo host Hermes: aspetto, impostazioni di chat e voce, l’ordine delle chat fissate, dei bot e delle chat di gruppo, CarPlay e le altre dashboard salvate (solo gli indirizzi)."
+            "value" : "iPhone e iPad condividono le preferenze di Conduit tramite il plugin Conduit sul tuo host Hermes: aspetto, impostazioni di chat e voce, l’ordine delle chat fissate, dei bot e delle chat di gruppo, CarPlay e le altre dashboard salvate (solo gli indirizzi). Anche le bozze del compositore e le chat speciali vengono sincronizzate; i file allegati a una bozza restano sul dispositivo che li ha aggiunti. Una bozza in una nuova chat resta sul dispositivo su cui è stata digitata finché la chat non inizia."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "iPhone と iPad は、Hermes ホストの Conduit プラグインを通じて Conduit の設定を共有します：外観、チャットと音声の設定、ピンで固定したチャット、ボット、グループチャットの順番、CarPlay、保存済みの他のダッシュボード（アドレスのみ）。"
+            "value" : "iPhone と iPad は、Hermes ホストの Conduit プラグインを通じて Conduit の設定を共有します：外観、チャットと音声の設定、ピンで固定したチャット、ボット、グループチャットの順番、CarPlay、保存済みの他のダッシュボード（アドレスのみ）。 入力中の下書きとスター付きチャットも同期されます。下書きに添付されたファイルは、追加したデバイスに残ります。 新しいチャットの下書きは、チャットが始まるまで入力したデバイスに残ります。"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "iPhone과 iPad는 Hermes 호스트의 Conduit 플러그인을 통해 Conduit 환경설정을 공유합니다: 화면 모양, 채팅 및 음성 설정, 고정한 채팅, 봇, 그룹 채팅의 순서, CarPlay, 저장된 다른 대시보드(주소만)."
+            "value" : "iPhone과 iPad는 Hermes 호스트의 Conduit 플러그인을 통해 Conduit 환경설정을 공유합니다: 화면 모양, 채팅 및 음성 설정, 고정한 채팅, 봇, 그룹 채팅의 순서, CarPlay, 저장된 다른 대시보드(주소만). 작성 중인 초안과 별표 표시한 채팅도 동기화됩니다. 초안에 첨부한 파일은 추가한 기기에 남습니다. 새 채팅의 초안은 채팅이 시작될 때까지 입력한 기기에 남아 있습니다."
           }
         },
         "pl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Twój iPhone i iPad dzielą preferencje Conduit przez wtyczkę Conduit na hoście Hermes: wygląd, ustawienia czatu i głosu, kolejność przypiętych czatów, botów i czatów grupowych, CarPlay oraz inne zapisane panele (tylko ich adresy)."
+            "value" : "Twój iPhone i iPad dzielą preferencje Conduit przez wtyczkę Conduit na hoście Hermes: wygląd, ustawienia czatu i głosu, kolejność przypiętych czatów, botów i czatów grupowych, CarPlay oraz inne zapisane panele (tylko ich adresy). Szkice w polu wiadomości i oznaczone gwiazdką czaty są też synchronizowane; pliki dołączone do szkicu pozostają na urządzeniu, które je dodało. Szkic w nowym czacie pozostaje na urządzeniu, na którym go wpisano, dopóki czat nie zostanie rozpoczęty."
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Seu iPhone e iPad compartilham as preferências do Conduit pelo plugin do Conduit no seu host Hermes: aparência, ajustes de chat e voz, a ordem das suas conversas fixadas, dos seus bots e dos seus chats em grupo, CarPlay e seus outros painéis salvos (só os endereços)."
+            "value" : "Seu iPhone e iPad compartilham as preferências do Conduit pelo plugin do Conduit no seu host Hermes: aparência, ajustes de chat e voz, a ordem das suas conversas fixadas, dos seus bots e dos seus chats em grupo, CarPlay e seus outros painéis salvos (só os endereços). Rascunhos do compositor e conversas favoritas também são sincronizados; os arquivos anexados a um rascunho ficam no dispositivo que os adicionou. Um rascunho em um novo chat fica no dispositivo em que foi digitado até o chat começar."
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ваши iPhone и iPad делят настройки Conduit через плагин Conduit на хосте Hermes: оформление, настройки чата и голоса, порядок закреплённых чатов, ботов и групповых чатов, CarPlay и другие сохранённые панели (только их адреса)."
+            "value" : "Ваши iPhone и iPad делят настройки Conduit через плагин Conduit на хосте Hermes: оформление, настройки чата и голоса, порядок закреплённых чатов, ботов и групповых чатов, CarPlay и другие сохранённые панели (только их адреса). Черновики в поле ввода и чаты со звёздочкой тоже синхронизируются; файлы, прикреплённые к черновику, остаются на устройстве, где их добавили. Черновик в новом чате остаётся на устройстве, где его набрали, пока чат не начнётся."
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "iPhone ve iPad’in, Hermes ana makinendeki Conduit eklentisi üzerinden Conduit tercihlerini paylaşır: görünüm, sohbet ve ses ayarları, sabitlenen sohbetlerinin, botlarının ve grup sohbetlerinin sırası, CarPlay ve kayıtlı diğer panoların (yalnızca adresleri)."
+            "value" : "iPhone ve iPad’in, Hermes ana makinendeki Conduit eklentisi üzerinden Conduit tercihlerini paylaşır: görünüm, sohbet ve ses ayarları, sabitlenen sohbetlerinin, botlarının ve grup sohbetlerinin sırası, CarPlay ve kayıtlı diğer panoların (yalnızca adresleri). Bestecideki taslaklar ve yıldızlı sohbetler de eşitlenir; bir taslağa eklenen dosyalar, eklendikleri cihazda kalır. Yeni bir sohbetteki taslak, sohbet başlayana kadar yazıldığı cihazda kalır."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "你的 iPhone 和 iPad 通过 Hermes 主机上的 Conduit 插件共享 Conduit 偏好设置：外观、聊天和语音设置、置顶聊天、机器人和群聊的顺序、CarPlay，以及你保存的其他仪表板（仅地址）。"
+            "value" : "你的 iPhone 和 iPad 通过 Hermes 主机上的 Conduit 插件共享 Conduit 偏好设置：外观、聊天和语音设置、置顶聊天、机器人和群聊的顺序、CarPlay，以及你保存的其他仪表板（仅地址）。 输入框草稿和星标聊天也会同步；草稿中附加的文件会保留在添加该文件的设备上。 新对话中的草稿会保留在输入它的设备上，直到该对话开始。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "你的 iPhone 和 iPad 透過 Hermes 主機上的 Conduit 外掛共享 Conduit 偏好設定：外觀、聊天和語音設定、釘選聊天、機器人和群組聊天的順序、CarPlay，以及你儲存的其他儀表板（僅位址）。"
+            "value" : "你的 iPhone 和 iPad 透過 Hermes 主機上的 Conduit 外掛共享 Conduit 偏好設定：外觀、聊天和語音設定、釘選聊天、機器人和群組聊天的順序、CarPlay，以及你儲存的其他儀表板（僅位址）。 輸入框草稿和星標聊天也會同步；草稿中附加的檔案會保留在新增該檔案的裝置上。 新對話中的草稿會保留在輸入它的裝置上，直到該對話開始。"
           }
         }
       }
@@ -230912,6 +231240,586 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "釘選連結的網址最多 2,048 個字元。"
+          }
+        }
+      }
+    },
+    "Always allowed" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Immer erlaubt"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Siempre permitido"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Toujours autorisée"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Selalu diizinkan"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sempre consentito"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "常に許可済み"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "항상 허용됨"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zawsze dozwolone"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sempre permitido"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Всегда разрешено"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Her zaman izinli"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "始终允许"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已一律允許"
+          }
+        }
+      }
+    },
+    "Deny" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ablehnen"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Deny"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Denegar"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Refuser"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tolak"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nega"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "拒否"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "거부"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Odmów"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Negar"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Отклонить"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Reddet"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "拒绝"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "拒絕"
+          }
+        }
+      }
+    },
+    "Join as guest" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Als Gast beitreten"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Unirse como invitado"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Rejoindre en tant qu'invité"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gabung sebagai tamu"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Unisciti come ospite"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ゲストとして参加"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "게스트로 참여"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dołącz jako gość"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Entrar como convidado"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Войти как гость"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Misafir olarak katıl"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "以访客身份加入"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "以訪客身分加入"
+          }
+        }
+      }
+    },
+    "Scan the invite code" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Einladungscode scannen"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Escanear el código de invitación"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Scanner le code d'invitation"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pindai kode undangan"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Scansiona il codice di invito"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "招待コードをスキャン"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "초대 코드 스캔"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zeskanuj kod zaproszenia"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Escanear o código de convite"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Сканировать код приглашения"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Davet kodunu tara"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "扫描邀请码"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "掃描邀請碼"
+          }
+        }
+      }
+    },
+    "Share with a guest" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mit einem Gast teilen"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Compartir con un invitado"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Partager avec un invité"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bagikan ke tamu"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Condividi con un ospite"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ゲストと共有"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "게스트와 공유"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Udostępnij gościowi"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Compartilhar com um convidado"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Поделиться с гостем"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bir misafirle paylaş"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "与访客共享"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "與訪客共享"
+          }
+        }
+      }
+    },
+    "Someone shared a bot with you? Scan the code on their screen. You don't need a Hermes of your own." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Jemand hat einen Bot mit dir geteilt? Scanne den Code auf dem Bildschirm. Du brauchst keinen eigenen Hermes."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "¿Alguien compartió un bot contigo? Escanea el código en su pantalla. No necesitas un Hermes propio."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Quelqu'un a partagé un bot avec vous ? Scannez le code sur son écran. Vous n'avez pas besoin de votre propre Hermes."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Seseorang membagikan bot dengan Anda? Pindai kode di layarnya. Anda tidak perlu Hermes sendiri."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Qualcuno ha condiviso un bot con te? Scansiona il codice sul suo schermo. Non ti serve un Hermes tuo."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ボットを共有してもらいましたか？相手の画面のコードをスキャンしてください。自分のHermesは必要ありません。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "누군가 봇을 공유했나요? 상대 화면의 코드를 스캔하세요. 내 Hermes가 없어도 돼요."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ktoś udostępnił Ci bota? Zeskanuj kod na jego ekranie. Nie potrzebujesz własnego Hermesa."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Alguém compartilhou um bot com você? Escaneie o código na tela da pessoa. Você não precisa de um Hermes próprio."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "С вами поделились ботом? Отсканируйте код на экране. Собственный Hermes не нужен."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Biri sizinle bir bot mu paylaştı? Ekranındaki kodu tarayın. Kendi Hermes'inize ihtiyacınız yok."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "有人和你共享了机器人？扫描对方屏幕上的二维码。你不需要自己的 Hermes。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "有人和你共享了機器人？掃描對方螢幕上的條碼。你不需要自己的 Hermes。"
+          }
+        }
+      }
+    },
+    "This file couldn't be opened." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Diese Datei konnte nicht geöffnet werden."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No se pudo abrir este archivo."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Impossible d’ouvrir ce fichier."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "File ini tidak dapat dibuka."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Impossibile aprire questo file."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このファイルを開けませんでした。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 파일을 열 수 없습니다."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nie udało się otworzyć tego pliku."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Não foi possível abrir este arquivo."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Не удалось открыть этот файл."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu dosya açılamadı."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法打开此文件。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "無法打開此檔案。"
           }
         }
       }

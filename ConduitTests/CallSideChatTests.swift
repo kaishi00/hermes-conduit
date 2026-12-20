@@ -106,6 +106,209 @@ final class CallSideChatTests: XCTestCase {
         XCTAssertFalse(supervisor.pendingSideChatTakesNoTurns)
     }
 
+    /// Notifier issue 1785: a long Bot Chat call's side chat is kept with
+    /// the Bot Chat it came from and the call's id, and the call's end is
+    /// said only when it hangs up, not when the job is kept.
+    func testASideChatJobIsKeptWithTheBotChatAndItsCallUntilHangUp() async {
+        let (supervisor, fake) = makeSupervisor()
+        let home = VoiceThreadTarget(runtimeSessionID: "rt-bot", storedSessionID: "st-bot",
+                                      title: "Bot Chat", profile: "furina")
+        supervisor.pendingSideChat = home
+        supervisor.attachLiveThread(nil)
+        supervisor.beginLiveCall()
+        let call = supervisor.liveCallID?.uuidString
+        XCTAssertNotNil(call)
+        _ = await supervisor.startJob(instructions: "start the report", joinsCall: true)
+        XCTAssertEqual(fake.createdProfiles, ["furina"])
+        XCTAssertEqual(fake.keptChats, ["st-bot"], "the home Bot Chat, not the side chat")
+        XCTAssertEqual(fake.keptCalls, [call], "the call's own id")
+        XCTAssertTrue(fake.leftChats.isEmpty, "the call is still on: its end waits for the hang-up")
+        supervisor.detachLiveThread()
+        XCTAssertEqual(fake.leftChats.map(\.1), ["st-bot"])
+        XCTAssertEqual(fake.leftChats.first?.0, "furina")
+        XCTAssertEqual(fake.leftCalls, [call])
+        supervisor.detachLiveThread()
+        XCTAssertEqual(fake.leftChats.count, 1, "said once")
+    }
+
+    func testAContinuingSideChatsJobStillNamesTheHomeBotChat() async {
+        let (supervisor, fake) = makeSupervisor()
+        fake.botChat = true
+        let home = VoiceThreadTarget(runtimeSessionID: "rt-bot", storedSessionID: "st-bot",
+                                      title: "Bot Chat", profile: "furina")
+        let side = VoiceThreadTarget(runtimeSessionID: "rt-side", storedSessionID: "st-side", title: "", profile: "furina")
+        supervisor.pendingSideChat = home
+        supervisor.pendingSideChatContinuing = side
+        supervisor.attachLiveThread(nil)
+        supervisor.beginLiveCall()
+        XCTAssertEqual(supervisor.liveThread, side)
+        XCTAssertEqual(supervisor.callHome, home)
+        let call = supervisor.liveCallID?.uuidString
+        XCTAssertEqual(fake.keptChats, ["st-bot"], "the home Bot Chat, not the side chat")
+        XCTAssertEqual(fake.keptCalls, [call])
+        XCTAssertTrue(fake.leftChats.isEmpty)
+
+        // The bridge sends ordinary requests through the thread-turn path.
+        let turn = supervisor.startThreadTurn(request: "check the report")
+        XCTAssertNotNil(turn.jobID)
+        XCTAssertTrue(fake.workstreamSends.isEmpty)
+        XCTAssertTrue(fake.leftChats.isEmpty)
+
+        supervisor.detachLiveThread()
+        XCTAssertEqual(fake.leftChats.map(\.1), ["st-bot"])
+        XCTAssertEqual(fake.leftCalls, [call])
+    }
+
+    /// A Local Live call makes its side chat without a job: it is adopted
+    /// with the home Bot Chat and call id, once, and leaves at hang-up. A
+    /// job-backed call chat already kept by `keep()` is not adopted again.
+    func testALocalLivesSideChatAdoptsWithTheHomeBotChatAndCall() async {
+        let (supervisor, fake) = makeSupervisor()
+        fake.botChat = true
+        let home = VoiceThreadTarget(runtimeSessionID: "rt-bot", storedSessionID: "st-bot",
+                                      title: "Bot Chat", profile: "furina")
+        supervisor.pendingSideChat = home
+        supervisor.beginLiveCall()
+        supervisor.attachLiveThread(nil)
+        let call = supervisor.liveCallID?.uuidString
+        let side = VoiceThreadTarget(runtimeSessionID: "rt-side", storedSessionID: "st-side",
+                                     title: "Call watch", profile: "furina")
+        supervisor.noteAdoptedSideChat(side)
+        supervisor.noteAdoptedSideChat(side)
+        XCTAssertEqual(fake.keptChats, ["st-bot"], "adopted once")
+        XCTAssertEqual(fake.keptCalls, [call])
+        // A replacement side chat made after this one is deleted adopts with
+        // the same home and call; the home's hold is sent once, at hang-up.
+        let replacement = VoiceThreadTarget(runtimeSessionID: "rt-side2", storedSessionID: "st-side2",
+                                             title: "Call watch", profile: "furina")
+        supervisor.noteAdoptedSideChat(replacement)
+        XCTAssertEqual(fake.keptChats, ["st-bot", "st-bot"])
+        XCTAssertEqual(fake.keptCalls, [call, call])
+        XCTAssertTrue(fake.leftChats.isEmpty)
+        supervisor.detachLiveThread()
+        XCTAssertEqual(fake.leftChats.map(\.1), ["st-bot"])
+        XCTAssertEqual(fake.leftCalls, [call])
+
+        let (jobbed, jobbedFake) = makeSupervisor()
+        jobbedFake.botChat = true
+        jobbed.pendingSideChat = home
+        jobbed.attachLiveThread(nil)
+        jobbed.beginLiveCall()
+        _ = await jobbed.startJob(instructions: "start the report", joinsCall: true)
+        XCTAssertEqual(jobbedFake.keptChats, ["st-bot"])
+        jobbed.noteAdoptedSideChat(side)
+        XCTAssertEqual(jobbedFake.keptChats, ["st-bot"], "its call chat job already kept it")
+    }
+
+    func testAScheduledRunsCallKeepsItsJobWithNoChat() async {
+        let (supervisor, fake) = makeSupervisor()
+        let run = VoiceThreadTarget(runtimeSessionID: "rt-run", storedSessionID: "cron_1",
+                                    title: "Call watch", profile: "furina")
+        supervisor.pendingSideChat = run
+        supervisor.pendingSideChatTakesNoTurns = true
+        supervisor.attachLiveThread(nil)
+        supervisor.beginLiveCall()
+        XCTAssertNil(supervisor.callHome)
+        _ = await supervisor.startJob(instructions: "check the bridge", joinsCall: true)
+        XCTAssertEqual(fake.createdProfiles, ["furina"])
+        XCTAssertEqual(fake.keptChats, [nil])
+        XCTAssertEqual(fake.keptCalls, [nil])
+        XCTAssertTrue(fake.leftChats.isEmpty, "no chat to leave")
+        // Its later requests run in its own chat but keep no chat either.
+        _ = await supervisor.startJob(instructions: "check it again", joinsCall: true)
+        XCTAssertEqual(fake.keptChats, [nil, nil])
+        XCTAssertEqual(fake.keptCalls, [nil, nil])
+        XCTAssertTrue(fake.leftChats.isEmpty, "no chat to leave")
+    }
+
+    func testACallKeptWithANonBotChatLongChatNamesThatChat() async {
+        let (supervisor, fake) = makeSupervisor()
+        let home = VoiceThreadTarget(runtimeSessionID: "rt-trip", storedSessionID: "st-trip",
+                                      title: "Trip", profile: "default")
+        supervisor.pendingSideChat = home
+        supervisor.attachLiveThread(nil)
+        supervisor.beginLiveCall()
+        let call = supervisor.liveCallID?.uuidString
+        _ = await supervisor.startJob(instructions: "check the hotel", joinsCall: true)
+        XCTAssertEqual(fake.createdProfiles, ["default"])
+        XCTAssertEqual(fake.keptChats, ["st-trip"])
+        XCTAssertEqual(fake.keptCalls, [call])
+        XCTAssertTrue(fake.leftChats.isEmpty)
+        supervisor.detachLiveThread()
+        XCTAssertEqual(fake.leftChats.map(\.1), ["st-trip"])
+        XCTAssertEqual(fake.leftCalls, [call])
+    }
+
+    func testASideChatCallThatHangsUpDuringTheSubmitLeavesItsBotChatAtOnce() async {
+        let (supervisor, fake) = makeSupervisor()
+        let home = VoiceThreadTarget(runtimeSessionID: "rt-bot", storedSessionID: "st-bot",
+                                      title: "Bot Chat", profile: "furina")
+        supervisor.pendingSideChat = home
+        supervisor.attachLiveThread(nil)
+        supervisor.beginLiveCall()
+        let call = supervisor.liveCallID?.uuidString
+        fake.onSubmit = { [weak supervisor] _ in supervisor?.detachLiveThread() }
+        _ = await supervisor.startJob(instructions: "start the report", joinsCall: true)
+        XCTAssertEqual(fake.keptChats, ["st-bot"])
+        XCTAssertEqual(fake.keptCalls, [call])
+        XCTAssertEqual(fake.leftChats.map(\.1), ["st-bot"])
+        XCTAssertEqual(fake.leftCalls, [call])
+    }
+
+    /// The call's own side chat is listed as the Bot Chat's workstream once
+    /// adopted; its requests must still run as the call's own turns (whose
+    /// replies it speaks), never through the Work panel's workstream send.
+    func testACallsOwnSideChatIsNotSentThroughTheWorkstreamRoute() async {
+        let (supervisor, fake) = makeSupervisor()
+        let home = VoiceThreadTarget(runtimeSessionID: "rt-bot", storedSessionID: "st-bot",
+                                      title: "Bot Chat", profile: "furina")
+        supervisor.pendingSideChat = home
+        supervisor.attachLiveThread(nil)
+        supervisor.beginLiveCall()
+        _ = await supervisor.startJob(instructions: "start the report", joinsCall: true)
+        guard let side = supervisor.liveThread else { return XCTFail("no side chat adopted") }
+        fake.workstreamChats = Set([side.runtimeSessionID, side.storedSessionID].compactMap { $0 })
+
+        let sent = await supervisor.sendToWorkstream("check the report")
+        XCTAssertNil(sent, "the call's own chat, not a workstream's")
+        _ = await supervisor.startJob(instructions: "check the report", joinsCall: true)
+        XCTAssertTrue(fake.workstreamSends.isEmpty)
+        XCTAssertEqual(fake.created, 2, "the request still becomes the call's own job")
+
+        // A call that goes on in the last call's side chat is its own chat too.
+        let (continued, continuedFake) = makeSupervisor()
+        let sideChat = VoiceThreadTarget(runtimeSessionID: "rt-side", storedSessionID: "st-side", title: "", profile: "furina")
+        continued.pendingSideChat = home
+        continued.pendingSideChatContinuing = sideChat
+        continued.attachLiveThread(nil)
+        continued.beginLiveCall()
+        continuedFake.workstreamChats = ["rt-side", "st-side"]
+        let continuedSent = await continued.sendToWorkstream("check the report")
+        XCTAssertNil(continuedSent)
+        _ = await continued.startJob(instructions: "check the report", joinsCall: true)
+        XCTAssertTrue(continuedFake.workstreamSends.isEmpty)
+    }
+
+    /// Deleting the call's own side chat mid-call leaves the home Bot Chat's
+    /// hold armed until the call hangs up: the next request makes a new side
+    /// chat on the same call (#1785, DeepSeek's review).
+    func testDeletingTheSideChatMidCallKeepsTheBotChatsHoldUntilHangUp() async {
+        let (supervisor, fake) = makeSupervisor()
+        let home = VoiceThreadTarget(runtimeSessionID: "rt-bot", storedSessionID: "st-bot",
+                                      title: "Bot Chat", profile: "furina")
+        supervisor.pendingSideChat = home
+        supervisor.attachLiveThread(nil)
+        supervisor.beginLiveCall()
+        _ = await supervisor.startJob(instructions: "start the report", joinsCall: true)
+        guard let side = supervisor.liveThread else { return XCTFail("no side chat adopted") }
+
+        supervisor.noteChatDeleted(Set([side.runtimeSessionID, side.storedSessionID].compactMap { $0 }))
+        XCTAssertNil(supervisor.liveThread)
+        XCTAssertTrue(fake.leftChats.isEmpty, "the call is still on: its Bot Chat stays held")
+        supervisor.detachLiveThread()
+        XCTAssertEqual(fake.leftChats.map(\.1), ["st-bot"])
+    }
+
     func testACallWithNoHomeSendsNoContext() async {
         let (supervisor, fake) = makeSupervisor()
         supervisor.attachLiveThread(nil)
@@ -548,6 +751,38 @@ final class CallSideChatTests: XCTestCase {
         XCTAssertEqual(appState.voiceCallRecorder?.chatID, "st-home", "kept with its home")
         XCTAssertEqual(appState.voiceCallRecorder?.sideChatID, "st-side", "and recapped there from the side chat")
         appState.finishVoiceCallRecording()
+    }
+
+    /// A call from a long chat keeps its side chat as its home's: the
+    /// adopted chat is noted for the home, not taken as the call's own. A
+    /// scheduled run's call takes its own chat (issue 4376).
+    func testKeepVoiceCallWithAdoptedChatDispatchesASideChatAndAScheduledRun() {
+        let appState = makeAppState(contextUsed: 60_000)
+        appState.chatUsageForTesting = { _ in nil }
+        let supervisor = appState.voiceBackgroundJobSupervisor
+        supervisor.pendingSideChat = home
+        supervisor.attachLiveThread(nil)
+        appState.beginVoiceCallRecordingForTesting(engine: .localLive, turns: [])
+        appState.keepVoiceCallWithAdoptedChat(side)
+        XCTAssertEqual(appState.callSideChatInUse?.side, side, "kept for its home's next call")
+        XCTAssertEqual(appState.voiceCallRecorder?.sideChatID, "st-side")
+        XCTAssertEqual(appState.voiceCallRecorder?.chatID, "st-home")
+        XCTAssertNil(appState.voiceCallAttachment, "the adopted chat isn't the call's own")
+        appState.finishVoiceCallRecording()
+        supervisor.detachLiveThread()
+
+        let scheduled = makeAppState(contextUsed: 60_000)
+        scheduled.chatUsageForTesting = { _ in nil }
+        let run = scheduled.voiceBackgroundJobSupervisor
+        run.pendingSideChat = home
+        run.pendingSideChatTakesNoTurns = true
+        run.attachLiveThread(nil)
+        scheduled.beginVoiceCallRecordingForTesting(engine: .localLive, turns: [])
+        scheduled.keepVoiceCallWithAdoptedChat(side)
+        XCTAssertNil(scheduled.callSideChatInUse, "a scheduled run's own chat isn't a side chat")
+        XCTAssertNil(scheduled.voiceCallRecorder?.sideChatID)
+        XCTAssertEqual(scheduled.voiceCallAttachment?.thread, side, "the run's call takes the chat as its own")
+        scheduled.finishVoiceCallRecording()
     }
 
     func testACallSavingNothingStillKeepsItsSideChatAtHangUp() async {

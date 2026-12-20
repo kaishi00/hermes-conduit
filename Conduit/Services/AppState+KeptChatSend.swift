@@ -352,8 +352,9 @@ extension AppState {
         // A send that may start a turn: where it was sent from goes first
         // (#888), and a turn Hermes starts gets its Live Activity (#605),
         // as the composer's do. A queued one joins the running turn.
-        func startTurn(queued: Bool) async throws {
-            if !queued {
+        func startTurn(queued: Bool, settlesRunningReply: Bool? = nil) async throws {
+            let settlesReply = settlesRunningReply ?? !queued
+            if settlesReply {
                 // The reply still streaming belongs to the turn that just
                 // ended: settle it into its rows before this one starts, as
                 // `sendMessage` does, so the streaming evidence below is
@@ -368,7 +369,7 @@ extension AppState {
             }
             surfaceReportedOn = .some(activeDashboardID)
             await reportTurnSurface(messageTurnSurface(spoken: false), runtimeSessionID: target, text: prompt)?.value
-            if !queued {
+            if settlesReply {
                 LiveTurnActivities.shared?.turnSubmitting(sessionIDs: chat.sessionIDs.union([target]))
                 // The running turn is over: a reply streaming from here on
                 // is this message's, as the between-turns send reads it.
@@ -400,6 +401,18 @@ extension AppState {
                     try await sender.steer(target, text: outbound, profile: chat.profile)
                 }
             case .interrupt:
+                func interruptRunningTurn() async throws -> Bool {
+                    do {
+                        if let interrupt = chatResumeLifecycleOperations.interrupt {
+                            try await interrupt(sender, target)
+                        } else {
+                            try await sender.cancel(target, profile: chat.profile)
+                        }
+                        return true
+                    } catch let error as RpcError where isUnsupportedInterrupt(error) {
+                        return false
+                    }
+                }
                 do {
                     let outcome: SessionRedirectOutcome
                     if let redirect = chatResumeLifecycleOperations.redirect {
@@ -407,17 +420,23 @@ extension AppState {
                     } else {
                         outcome = try await sender.redirect(target, text: outbound, profile: chat.profile)
                     }
-                    // Turned down: the turn won the race to its end, so the
-                    // words go as the next turn, which Hermes starts or queues.
-                    if outcome == .rejected { try await startTurn(queued: false) }
-                } catch let error as RpcError where isUnsupportedRedirect(error) {
-                    // A Hermes without redirect: stop the turn, then send.
-                    if let interrupt = chatResumeLifecycleOperations.interrupt {
-                        try await interrupt(sender, target)
-                    } else {
-                        try await sender.cancel(target, profile: chat.profile)
+                    // Turned down: Hermes rejects in-place redirect both when
+                    // the turn already ended and while it is still running in
+                    // its startup/agent-build window or between LLM requests.
+                    // Interrupt first if the kept chat is still running so
+                    // `prompt.submit` replaces the running turn instead of
+                    // queueing behind it (`sender.cancel` is a no-op if the
+                    // turn already finished on Hermes).
+                    if outcome == .rejected {
+                        let settlesRunningReply = chat.isRunning ? try await interruptRunningTurn() : true
+                        try await startTurn(queued: false, settlesRunningReply: settlesRunningReply)
                     }
-                    try await startTurn(queued: false)
+                } catch let error as RpcError where isUnsupportedRedirect(error) {
+                    // A Hermes without redirect, or a turn whose startup window
+                    // / worker refused redirect: stop the turn if still running,
+                    // then send.
+                    let settlesRunningReply = chat.isRunning ? try await interruptRunningTurn() : true
+                    try await startTurn(queued: false, settlesRunningReply: settlesRunningReply)
                 }
             case .queue:
                 try await startTurn(queued: true)

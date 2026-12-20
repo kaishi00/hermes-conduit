@@ -47,6 +47,68 @@ extension AppStateVoiceCapabilityTests {
         XCTAssertFalse(card.normalizedJSON.isEmpty, "a tap sends the card back as the chat holds it")
     }
 
+    /// An interactive card (schema 8, notifier #1763) as the views read it:
+    /// its new inputs, run buttons and sections nested in earlier ones, each
+    /// element and section keeping its place for the card's code.
+    func testAnInteractiveCardReadsItsInputsRunButtonsAndNestedSections() throws {
+        let card = try XCTUnwrap(RichCard(normalized: [
+            "type": "composed", "title": "Recipe",
+            "state": [["name": "servings", "number": 2]],
+            "code": "function more(s) { return { servings: s.servings + 1 } }",
+            "sections": [
+                ["id": "top", "layout": "tabs", "items": []],
+                ["in": "top", "label": "Amounts", "layout": "grid", "columns": 3, "items": [
+                    ["kind": "nothing-drawn"],
+                    ["kind": "field", "id": "servings", "input": "stepper", "min": 0.05, "step": 0.1],
+                    ["kind": "field", "id": "scale", "input": "slider"],
+                    ["kind": "field", "id": "unit", "input": "segmented", "options": ["g", "oz"]],
+                ]],
+                ["in": "nowhere", "items": [["kind": "button", "label": "More", "action": "run", "on": "more"]]],
+            ],
+            "actions": [["label": "Again", "action": "run", "on": "more"], ["label": "Broken", "action": "run"]],
+        ], id: 0))
+        XCTAssertTrue(card.runsCode)
+        XCTAssertEqual(card.actions.map(\.label), ["Again"], "a run button names the function it calls")
+        XCTAssertEqual(card.actions.first?.on, "more")
+        XCTAssertEqual(card.sections.map(\.place), [0, 1, 2])
+        let amounts = card.sections[1]
+        XCTAssertEqual(amounts.layout, .grid)
+        XCTAssertEqual(amounts.columns, 3)
+        XCTAssertEqual(amounts.label, "Amounts")
+        XCTAssertEqual(amounts.elements.map(\.place), [1, 2, 3], "an element keeps its place past one not drawn")
+        let tree = RichSection.tree(card.sections)
+        XCTAssertEqual(tree.map(\.section.place), [0, 2], "an in naming no earlier section sits at the top")
+        XCTAssertEqual(tree.first?.inside.map(\.section.place), [1])
+
+        let stepper = try XCTUnwrap(amounts.elements[0].field)
+        XCTAssertEqual(stepper.input, .stepper)
+        XCTAssertEqual(stepper.startingValue, "0.05")
+        XCTAssertEqual(RichField.written(stepper.stepped(0.05, up: true)), "0.15", "rounded to the step's and min's decimals")
+        XCTAssertEqual(RichField.written(stepper.stepped(0.25, up: false)), "0.15")
+        let slider = try XCTUnwrap(amounts.elements[1].field)
+        XCTAssertEqual(slider.startingValue, "0")
+        XCTAssertEqual(slider.sliderRange(40), 0...100, "to 100 with no max, as on desktop")
+        XCTAssertEqual(slider.sliderRange(140), 0...140, "or to its value past that")
+        XCTAssertEqual(slider.number("not a number"), 0, "a value that isn't a number starts again")
+        XCTAssertEqual(amounts.elements[2].field?.options, ["g", "oz"])
+        XCTAssertEqual(RichField.decimals(1e-7), 7)
+        XCTAssertEqual(RichField.decimals(2), 0)
+        XCTAssertEqual(RichField.written(1e-7), "0.0000001", "plain digits, as the host's number shape takes them")
+        XCTAssertEqual(RichField.written(-2.5), "-2.5")
+        XCTAssertEqual(card.actions.first?.place, 0)
+        let dropped = try XCTUnwrap(RichCard(normalized: [
+            "type": "composed", "code": "function more() {}",
+            "sections": [["items": [
+                ["kind": "field", "id": "low", "input": "slider", "value": "-20"],
+                ["kind": "field", "id": "high", "input": "stepper", "max": 5, "value": "9"],
+            ]]],
+            "actions": [["label": "Broken", "action": "run"], ["label": "More", "action": "run", "on": "more"]],
+        ], id: 0))
+        XCTAssertEqual(dropped.actions.map(\.place), [1], "a run button keeps its place past one dropped")
+        XCTAssertEqual(dropped.sections[0].elements.compactMap(\.field).map(\.startingValue), ["0", "5"],
+                       "a slider or stepper starts within its ends")
+    }
+
     func testAnyCardCarriesButtons() throws {
         let schema = try XCTUnwrap(RichCardSchema.bundled)
         let card = try XCTUnwrap(RichCard.cards(raw: [[
@@ -229,6 +291,14 @@ extension AppStateVoiceCapabilityTests {
             as? [String: Any])
         XCTAssertFalse(((element["kind"] as? [String: Any])?["enum"] as? [String] ?? []).contains("field"))
         XCTAssertEqual((element["action"] as? [String: Any])?["enum"] as? [String], ["open", "copy"])
+        // Interactive cards' parts never reach a live model (#4990).
+        XCTAssertNil(properties["state"])
+        XCTAssertNil(properties["code"])
+        for key in ["id", "in", "columns", "label"] { XCTAssertNil(section[key], key) }
+        XCTAssertEqual((section["layout"] as? [String: Any])?["enum"] as? [String], ["column", "row"])
+        for key in ["step", "on", "bind"] { XCTAssertNil(element[key], key) }
+        XCTAssertNil(button["on"])
+        XCTAssertNil(button["bind"])
     }
 
     @MainActor
@@ -326,5 +396,169 @@ extension AppStateVoiceCapabilityTests {
         XCTAssertEqual(RichFieldDates.text(date, timed: true), "2026-11-08T09:30")
         XCTAssertEqual(RichFieldDates.text(date, timed: false), "2026-11-08")
         XCTAssertNil(RichFieldDates.date("Friday"))
+    }
+
+    // MARK: Card code (CardProgram.swift), as desktop's cardRuntime.ts checks it
+
+    private var codeCard: [String: Any] {
+        [
+            "type": "composed", "title": "Tip Split ", "state": [["name": "people", "number": 2], ["name": "round", "on": false]],
+            "code": "derive.each = 1",
+            "sections": [["items": [
+                ["kind": "metric", "label": "Each", "value": "0", "bind": [["to": "value", "expr": "each"]]],
+                ["kind": "progress", "value": 0, "bind": [["to": "progress", "expr": "people"]]],
+                ["kind": "field", "id": "people", "input": "stepper", "value": "2"],
+                ["kind": "text", "text": "Unbound"],
+            ]]],
+            "actions": [["label": "Send", "action": "send", "target": "Split it", "bind": [["to": "target", "expr": "msg"]]]],
+        ]
+    }
+
+    func testACardsCodeChangesOnlyWhatItsBindsMaySet() throws {
+        let drawn: [String: Any] = [
+            "sections": [["items": [
+                ["kind": "metric", "value": "12.50\u{202E}", "label": "Hacked"],
+                ["kind": "progress", "progress": 7],
+                ["kind": "field", "value": "3", "label": "Hacked"],
+                ["kind": "text", "text": "Changed"],
+            ]]],
+            "actions": [["label": "Send", "action": "send", "target": "/reset"]],
+        ]
+        let checked = CardCode.checkedCard(codeCard, drawn: drawn)
+        let items = try XCTUnwrap((checked["sections"] as? [[String: Any]])?.first?["items"] as? [[String: Any]])
+        XCTAssertEqual(items[0]["value"] as? String, "12.50")
+        XCTAssertEqual(items[0]["label"] as? String, "Each", "a label no bind sets stays")
+        XCTAssertEqual(items[1]["progress"] as? Double, 1)
+        XCTAssertEqual(items[2]["value"] as? String, "3", "a field's value is the code's")
+        XCTAssertNil(items[2]["label"])
+        XCTAssertEqual(items[3]["text"] as? String, "Unbound")
+        let actions = try XCTUnwrap(checked["actions"] as? [[String: Any]])
+        XCTAssertEqual(actions[0]["target"] as? String, "Split it", "a send never says a command")
+        XCTAssertNotNil(RichCard(normalized: checked, id: 0))
+        XCTAssertEqual(CardCode.checkedCard(codeCard, drawn: nil)["title"] as? String, "Tip Split ")
+    }
+
+    func testACardsStateIsKeptInItsOwnShape() {
+        let state: [String: Any] = ["people": 4, "round": true, "other": "x"]
+        let entries = CardCode.stateEntries(codeCard, state: state)
+        XCTAssertEqual(entries.count, 2)
+        XCTAssertEqual(entries[0]["name"] as? String, "people")
+        XCTAssertEqual(entries[0]["number"] as? Double, 4)
+        XCTAssertEqual(entries[1]["on"] as? Bool, true)
+        // A true is never a number, nor a number an on (as JSON reads them).
+        let parsed = try? JSONSerialization.jsonObject(with: Data(#"{"people":true,"round":1}"#.utf8))
+        XCTAssertTrue(CardCode.stateEntries(codeCard, state: parsed).isEmpty)
+        let saved = CardCode.savedState(entries)
+        XCTAssertEqual(saved["people"] as? Double, 4)
+        XCTAssertEqual(saved["round"] as? Bool, true)
+        XCTAssertEqual(CardCode.stateKey(codeCard), "tip split")
+        XCTAssertEqual(CardCode.stateKey(["live": " Tips\u{0007}Now ", "title": "x"]), "tips now")
+        XCTAssertEqual(CardCode.stateKey([:]), "card")
+        XCTAssertTrue(CardCode.drawnBy(["card": [String: Any](), "state": [String: Any]()]))
+        XCTAssertFalse(CardCode.drawnBy(["errors": ["nothing loaded"]]))
+        XCTAssertEqual(RichCardStateAccess.readPath(profile: "default", sessionIDs: ["a", "b"]),
+                       "/api/plugins/conduit_push/boards/card-state?profile=default&session=a&session=b")
+    }
+
+    func testASliderBelowZeroWithNoValueStartsAtWhatItShows() throws {
+        let field = try XCTUnwrap(RichField(json: ["id": "t", "input": "slider", "max": -5]))
+        XCTAssertEqual(field.startingValue, "0")
+    }
+
+    func testTheCardRuntimePageRunsOnlyItsOwnScript() throws {
+        let runtime = try XCTUnwrap(CardRuntime.runtimeSource, "card-runtime.js ships in the app")
+        XCTAssertTrue(runtime.contains("ConduitCardRuntime"))
+        let script = CardRuntime.pageScript(runtime: runtime)
+        XCTAssertFalse(script.contains("</script"))
+        let policy = CardRuntime.pagePolicy(script: script)
+        XCTAssertTrue(policy.hasPrefix("default-src 'none'; script-src 'sha256-"))
+        XCTAssertTrue(policy.contains("'unsafe-eval'"))
+        XCTAssertTrue(policy.contains("worker-src blob:"))
+        XCTAssertTrue(CardRuntime.pageHTML(script: script).contains(policy))
+    }
+
+    // MARK: Saving a card's state (CardStateSaver)
+
+    /// A host that records each save and answers as told; a save can be
+    /// held open until the test lets it go.
+    @MainActor
+    private final class SavingHost {
+        var saved: [String] = []
+        var answers: [Bool] = []
+        var holds = false
+        private var held: [CheckedContinuation<Void, Never>] = []
+
+        var access: RichCardStateAccess {
+            RichCardStateAccess(read: { [:] }, save: { [weak self] body in
+                guard let self else { return false }
+                self.saved.append(body["key"] as? String ?? "")
+                if self.holds { await withCheckedContinuation { self.held.append($0) } }
+                return self.answers.isEmpty ? true : self.answers.removeFirst()
+            })
+        }
+
+        func release() {
+            holds = false
+            held.forEach { $0.resume() }
+            held = []
+        }
+
+        func waitFor(_ count: Int, file: StaticString = #filePath, line: UInt = #line) async {
+            for _ in 0..<200 where saved.count < count {
+                try? await Task.sleep(for: .milliseconds(10))
+            }
+            XCTAssertEqual(saved.count, count, file: file, line: line)
+        }
+    }
+
+    @MainActor
+    func testACardsStateSavesOnlyWhatDiffersFromWhatsKept() async {
+        let host = SavingHost()
+        let saver = CardStateSaver(access: host.access, kept: "a")
+        saver.want(["key": "a"], written: "a")
+        saver.flush()
+        try? await Task.sleep(for: .milliseconds(50))
+        XCTAssertEqual(host.saved, [], "the kept values aren't saved again")
+        saver.want(["key": "b"], written: "b")
+        saver.flush()
+        await host.waitFor(1)
+        XCTAssertEqual(host.saved, ["b"])
+        // Back to the first values: now that differs from what's kept.
+        saver.want(["key": "a"], written: "a")
+        saver.flush()
+        await host.waitFor(2)
+        XCTAssertEqual(host.saved, ["b", "a"])
+    }
+
+    @MainActor
+    func testACardsStateSavesOneAtATimeAndTheNewestLast() async {
+        let host = SavingHost()
+        host.holds = true
+        let saver = CardStateSaver(access: host.access, kept: "a")
+        saver.want(["key": "b"], written: "b")
+        saver.flush()
+        await host.waitFor(1)
+        saver.want(["key": "c"], written: "c")
+        saver.flush()
+        try? await Task.sleep(for: .milliseconds(50))
+        XCTAssertEqual(host.saved, ["b"], "a second save waits for the first")
+        host.release()
+        await host.waitFor(2)
+        XCTAssertEqual(host.saved, ["b", "c"])
+    }
+
+    @MainActor
+    func testAFailedSaveGoesAgainOnTheNextFlushNotInALoop() async {
+        let host = SavingHost()
+        host.answers = [false]
+        let saver = CardStateSaver(access: host.access, kept: "a")
+        saver.want(["key": "b"], written: "b")
+        saver.flush()
+        await host.waitFor(1)
+        try? await Task.sleep(for: .milliseconds(50))
+        XCTAssertEqual(host.saved, ["b"], "a failed save isn't retried on its own")
+        saver.flush()
+        await host.waitFor(2)
+        XCTAssertEqual(host.saved, ["b", "b"])
     }
 }

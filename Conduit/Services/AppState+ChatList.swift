@@ -915,12 +915,14 @@ extension AppState {
         setSessionStarred(session, starred: !isSessionStarred(session), profile: profile)
     }
 
-    func setSessionStarred(_ session: SessionSummary, starred: Bool, profile: String) {
+    func setSessionStarred(_ session: SessionSummary, starred: Bool, profile: String,
+                           now: Double = Date().timeIntervalSince1970 * 1000) {
         var stars = sessionStars
-        stars.set(session, starred: starred, profile: profile)
-        guard stars != sessionStars else { return }
+        stars.set(session, starred: starred, profile: profile, now: now)
+        guard !stars.hasSameRecords(as: sessionStars) else { return }
         sessionStars = stars
         stars.save(to: defaults, scope: dashboardListsScope)
+        scheduleSharedChatSync()
     }
 
     // MARK: - Read state (#454)

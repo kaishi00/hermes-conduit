@@ -23,7 +23,15 @@ private final class ScratchSocket: CodeSocket {
         if !frames.isEmpty { return frames.removeFirst() }
         return try await withCheckedThrowingContinuation { waiting = $0 }
     }
-    func send(_ text: String) async throws { sent.append(text) }
+    var holdSend = false
+    var sendReply: CheckedContinuation<Void, Error>?
+    func send(_ text: String) async throws {
+        if holdSend {
+            holdSend = false
+            try await withCheckedThrowingContinuation { sendReply = $0 }
+        }
+        sent.append(text)
+    }
     func deliver(_ data: Data) {
         guard let waiting else { frames.append(data); return }
         self.waiting = nil
@@ -55,6 +63,7 @@ private final class ScratchHost: CodeHost {
     var renameReturned = false
     var holdEnd = false
     var endReply: CheckedContinuation<Void, Error>?
+    var endGate: CodeEndGate?
 
     func rename(_ shell: CodeShell, title: String) async throws -> CodeShell {
         if refuse { throw CodeFailure.unavailable }
@@ -92,6 +101,317 @@ private final class ScratchHost: CodeHost {
 }
 
 final class CodeTerminalTests: XCTestCase {
+    func testWorkspaceIdentityUsesExactFolderBytes() throws {
+        let composed = "/a/café"
+        let decomposed = "/a/cafe\u{301}"
+        XCTAssertEqual(composed, decomposed)
+        let one = try XCTUnwrap(CodeWorkspace(dashboard: folder.dashboard, baseURL: folder.baseURL,
+                                              profile: folder.profile, folder: composed))
+        let two = try XCTUnwrap(CodeWorkspace(dashboard: folder.dashboard, baseURL: folder.baseURL,
+                                              profile: folder.profile, folder: decomposed))
+        XCTAssertNotEqual(one, two)
+        XCTAssertEqual(Set([one, two]).count, 2)
+        XCTAssertTrue(two.folder.utf8.elementsEqual(decomposed.utf8))
+        XCTAssertNotEqual(try one.listPath(), try two.listPath())
+    }
+
+    func testDiscoveryDistinguishesUnavailableFromConnectionFailure() {
+        guard case .unavailable = CodeResumeDiscoveryStatus(failure: CodeFailure.unavailable) else {
+            return XCTFail("A connected host can decline terminals")
+        }
+        guard case .disconnected = CodeResumeDiscoveryStatus(failure: URLError(.notConnectedToInternet)) else {
+            return XCTFail("A transport failure should remain retryable")
+        }
+    }
+
+    @MainActor
+    func testBotChatOpeningParksTheViewerButPreservesOwnershipAndReplayOffset() async throws {
+        let name = "CodeHostScope-" + UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: name))
+        defer { defaults.removePersistentDomain(forName: name) }
+        let app = AppState(defaults: defaults, loadSavedConnection: false)
+        let saved = SavedDashboard(id: folder.dashboard, label: "Home", normalizedURL: folder.baseURL,
+                                   username: "one")
+        app.savedDashboardRegistry = SavedDashboardRegistry(activeDashboardID: saved.id, dashboards: [saved])
+        app.activeProfile = folder.profile
+        app.showLogin = false
+
+        let scope = try XCTUnwrap(app.codeResumeScope)
+        let host = ScratchHost()
+        let viewer = CodeSession(host: host, resuming: row)
+        var bytes = Data()
+        viewer.draw = { bytes.append($0) }
+        viewer.activate(true)
+        await settle { viewer.phase == .live && bytes == Data("ok".utf8) }
+
+        let generation = app.beginExplicitChatViewportTransition()
+        app.noteChatScreenOpening(.botChat("Another bot"), generation: generation)
+        XCTAssertTrue(app.chatScreenAwaitsAnotherChat)
+        XCTAssertNil(app.codeResumeScope)
+        XCTAssertEqual(app.codeResumeOwner, scope)
+        viewer.activate(false)
+        XCTAssertEqual(viewer.selected?.id, row.id)
+        XCTAssertTrue(host.sockets.first?.cancelled == true)
+
+        app.finishChatViewportTransition(generation: generation)
+        XCTAssertEqual(app.codeResumeScope, scope)
+        viewer.activate(true)
+        await settle { viewer.phase == .live && host.offsets.count == 2 }
+        XCTAssertEqual(host.offsets, [0, 2])
+        XCTAssertEqual(bytes, Data("ok".utf8))
+        XCTAssertEqual(host.creations, 0)
+        viewer.activate(false)
+
+        app.activeProfile = "different"
+        XCTAssertNotEqual(app.codeResumeOwner, scope)
+        app.activeProfile = folder.profile
+        app.savedDashboardRegistry.dashboards[0].username = "two"
+        XCTAssertNotEqual(app.codeResumeOwner, scope)
+        app.showLogin = true
+        XCTAssertNil(app.codeResumeOwner)
+    }
+
+    func testDiscoveryTargetsOnlyExactRunningHostRowsWithoutChatFolder() throws {
+        let scope = CodeResumeScope(dashboard: folder.dashboard, baseURL: folder.baseURL, profile: folder.profile)
+        let query = try XCTUnwrap(URLComponents(string: scope.listPath)?.queryItems)
+        XCTAssertEqual(query.map(\.name), [DashboardPath.conduitProfileParameter])
+        XCTAssertEqual(query.first?.value, folder.profile)
+        let remote = CodeShell(id: "t2", root: "/another/project", title: "Claude Code", exited: false)
+        let rows = [row, remote,
+                    CodeShell(id: "", root: "/other", title: "Empty", exited: false),
+                    CodeShell(id: "t3", root: "/closed", title: "Closed", exited: true),
+                    CodeShell(id: "t4", root: "../other", title: "Relative", exited: false),
+                    CodeShell(id: "t5", root: "/one", title: "Ambiguous", exited: false),
+                    CodeShell(id: "t5", root: "/two", title: "Ambiguous", exited: false)]
+        let targets = scope.targets(rows)
+        XCTAssertEqual(targets.map(\.id), ["t1", "t2"])
+        XCTAssertEqual(targets.last?.workspace.folder, "/another/project")
+        XCTAssertEqual(targets.last?.workspace.profile, scope.profile)
+        XCTAssertEqual(targets.last?.shell.title, "Claude Code")
+        let twoEncodings = scope.targets([CodeShell(id: "z", root: "/a/café", title: "A", exited: false)])
+        let another = scope.targets([CodeShell(id: "z", root: "/a/cafe\u{301}", title: "A", exited: false)])
+        XCTAssertEqual(twoEncodings.count, 1)
+        XCTAssertEqual(another.count, 1)
+        XCTAssertNotEqual(twoEncodings.first?.workspace, another.first?.workspace)
+    }
+
+    func testPickingTheShownResumeShellAgainKeepsItsViewer() throws {
+        let scope = CodeResumeScope(dashboard: folder.dashboard, baseURL: folder.baseURL, profile: folder.profile)
+        let picked = CodeResumeTarget(scope: scope, workspace: folder, shell: row)
+        let sameFolder = scope.targets([row, CodeShell(id: "t2", root: row.root, title: "Other", exited: false)])
+        let otherFolder = scope.targets([row, CodeShell(id: "t3", root: "/other", title: "Other", exited: false)])
+        XCTAssertTrue(picked.canReuseViewer(for: picked, showing: row.id))
+        // An in-page switch to another shell in the same folder keeps the viewer and takes that target.
+        XCTAssertTrue(picked.canReuseViewer(for: sameFolder.last!, showing: "t2"))
+        XCTAssertFalse(picked.canReuseViewer(for: picked, showing: "t2"))
+        XCTAssertFalse(picked.canReuseViewer(for: picked, showing: nil))
+        XCTAssertFalse(picked.canReuseViewer(for: otherFolder.last!, showing: "t3"))
+        XCTAssertFalse(picked.canReuseViewer(for: CodeResumeTarget(
+            scope: CodeResumeScope(dashboard: folder.dashboard, baseURL: folder.baseURL,
+                                   profile: folder.profile, account: "two"),
+            workspace: folder, shell: row), showing: row.id))
+    }
+
+    @MainActor
+    func testConfirmedEndOutlivesItsPageAndPausesAnotherViewerOfTheShell() async throws {
+        let gate = CodeEndGate()
+        let host = ScratchHost()
+        host.endGate = gate
+        let key = CodeEndGate.key(row, host.workspace)
+        var first: CodeSession? = await attached(host)
+        host.holdEnd = true
+        first!.end(row.id)
+        await settle { host.endReply != nil }
+        XCTAssertTrue(gate.isPending(key))
+        XCTAssertFalse(first!.acceptsInput)
+        // The page that asked for the End goes away while the host still answers.
+        first!.activate(false)
+        first = nil
+        let second = CodeSession(host: host, resuming: row)
+        second.activate(true)
+        await settle { second.phase == .live }
+        XCTAssertFalse(second.acceptsInput, "another viewer pauses input while the shell's End is out")
+        XCTAssertNil(second.actionError)
+        XCTAssertEqual(host.creations, 0)
+        host.endReply?.resume(throwing: CodeFailure.unavailable)
+        await settle { second.actionError == .end }
+        XCTAssertFalse(gate.isPending(key))
+        XCTAssertTrue(second.acceptsInput)
+        XCTAssertEqual(second.selected?.id, row.id)
+        XCTAssertEqual(host.creations, 0)
+        second.activate(false)
+    }
+
+    @MainActor
+    func testEndWithAGateKeepsARefusedTabAndClearsAfterSuccess() async throws {
+        let gate = CodeEndGate()
+        let host = ScratchHost()
+        host.endGate = gate
+        let key = CodeEndGate.key(row, host.workspace)
+        let model = await attached(host)
+        host.holdEnd = true
+        model.end(row.id)
+        await settle { host.endReply != nil }
+        XCTAssertTrue(gate.isPending(key))
+        XCTAssertTrue(model.ending)
+        XCTAssertFalse(model.acceptsInput)
+        host.endReply?.resume(throwing: CodeFailure.unavailable)
+        await settle { model.actionError == .end }
+        XCTAssertFalse(gate.isPending(key))
+        XCTAssertFalse(model.ending)
+        XCTAssertTrue(model.acceptsInput)
+        XCTAssertEqual(model.tabs, [row])
+        XCTAssertEqual(model.selected, row)
+        host.holdEnd = false
+        model.end(row.id)
+        await settle { model.phase == .choosing }
+        XCTAssertFalse(gate.isPending(key))
+        XCTAssertNil(model.selected)
+        model.activate(false)
+    }
+
+    @MainActor
+    func testEndWithAGateRefusedWhileAwayIsShownOnReturn() async throws {
+        let gate = CodeEndGate()
+        let host = ScratchHost()
+        host.endGate = gate
+        let key = CodeEndGate.key(row, host.workspace)
+        let model = await attached(host)
+        host.holdEnd = true
+        model.end(row.id)
+        await settle { host.endReply != nil }
+        model.activate(false)
+        host.endReply?.resume(throwing: CodeFailure.unavailable)
+        await settle { !gate.isPending(key) }
+        XCTAssertNil(model.actionError)
+        model.activate(true)
+        await settle { model.actionError == .end && model.acceptsInput }
+        XCTAssertEqual(model.tabs, [row])
+        XCTAssertEqual(model.selected, row)
+        model.activate(false)
+    }
+
+    @MainActor
+    func testStoredRefusalIsShownWhenReturningToAnExitedShell() async throws {
+        let gate = CodeEndGate()
+        let host = ScratchHost()
+        host.endGate = gate
+        let key = CodeEndGate.key(row, host.workspace)
+        let model = await attached(host)
+        host.sockets.last?.deliver(frame("exit", 2))
+        await settle { model.phase == .ended }
+        model.activate(false)
+        XCTAssertTrue(gate.begin(key))
+        gate.finish(key, refused: true)
+        model.activate(true)
+        await settle { model.actionError == .end }
+        XCTAssertEqual(model.phase, .ended)
+        XCTAssertEqual(model.selected, row)
+        XCTAssertFalse(gate.takeRefusal(key))
+        model.activate(false)
+    }
+
+    @MainActor
+    func testAdoptedEndPauseDropsQueuedInputInSiblingViewer() async throws {
+        let gate = CodeEndGate()
+        let host = ScratchHost()
+        host.endGate = gate
+        let one = await attached(host)
+        let two = await attached(host)
+        let socket = try XCTUnwrap(host.sockets.last)
+        socket.holdSend = true
+        two.input("before")
+        await settle { socket.sendReply != nil }
+        two.input("queued")
+        host.holdEnd = true
+        one.end(row.id)
+        await settle { host.endReply != nil }
+        XCTAssertFalse(two.acceptsInput)
+        socket.sendReply?.resume(returning: ())
+        await settle { socket.sent.count == 1 }
+        XCTAssertEqual(socket.sent.filter { $0.contains("\"type\":\"input\"") }.count, 1)
+        XCTAssertFalse(socket.sent.contains { $0.contains("queued") })
+        host.endReply?.resume()
+        await settle { one.phase == .choosing }
+        one.activate(false)
+        two.activate(false)
+    }
+
+    @MainActor
+    func testStoredRefusalIsShownWhenSwitchingBackToAnExitedTab() async throws {
+        let gate = CodeEndGate()
+        let host = ScratchHost()
+        host.endGate = gate
+        let model = await attached(host)
+        host.sockets.last?.deliver(frame("exit", 2))
+        await settle { model.phase == .ended }
+        let other = CodeShell(id: "t2", root: folder.folder, title: "Other", exited: false)
+        host.rows.append(other)
+        model.showPicker()
+        await settle { model.phase == .choosing }
+        model.choose(other)
+        await settle { model.phase == .live }
+        let key = CodeEndGate.key(row, host.workspace)
+        XCTAssertTrue(gate.begin(key))
+        gate.finish(key, refused: true)
+        model.switchTab(row.id)
+        await settle { model.actionError == .end }
+        XCTAssertEqual(model.phase, .ended)
+        XCTAssertEqual(model.selected, row)
+        XCTAssertFalse(gate.takeRefusal(key))
+        model.activate(false)
+    }
+
+    @MainActor
+    func testGateKeyNamesTheDashboardAndATornDownSessionDropsItsWatcher() async throws {
+        let gate = CodeEndGate()
+        let host = ScratchHost()
+        host.endGate = gate
+        let other = try XCTUnwrap(CodeWorkspace(dashboard: UUID(), baseURL: folder.baseURL,
+                                                profile: folder.profile, folder: folder.folder))
+        let otherProfile = try XCTUnwrap(CodeWorkspace(dashboard: folder.dashboard, baseURL: folder.baseURL,
+                                                       profile: "other", folder: folder.folder))
+        XCTAssertNotEqual(CodeEndGate.key(row, folder), CodeEndGate.key(row, other))
+        XCTAssertNotEqual(CodeEndGate.key(row, folder), CodeEndGate.key(row, otherProfile))
+        var model: CodeSession? = await attached(host)
+        XCTAssertEqual(gate.watcherCount, 1)
+        model?.activate(false)
+        model = nil
+        XCTAssertEqual(gate.watcherCount, 0)
+    }
+
+    @MainActor
+    func testResumeFromSecondClientOpensSameShellAndReplaysWithoutCreating() async throws {
+        let host = ScratchHost()
+        let first = await attached(host)
+        let handset = CodeSession(host: host, resuming: row)
+        var output = Data()
+        handset.draw = { output.append($0) }
+        handset.activate(true)
+        await settle { handset.phase == .live && output == Data("ok".utf8) }
+        XCTAssertEqual(handset.selected?.id, first.selected?.id)
+        XCTAssertEqual(handset.selected?.root, first.selected?.root)
+        XCTAssertEqual(host.offsets, [0, 0])
+        XCTAssertEqual(host.creations, 0)
+        XCTAssertTrue(host.ended.isEmpty)
+        handset.activate(false)
+        first.activate(false)
+    }
+
+    @MainActor
+    func testStaleResumeDoesNotCreateOrSwitchToAnotherShell() async {
+        let host = ScratchHost()
+        host.rows = []
+        host.failOpen = true
+        let handset = CodeSession(host: host, resuming: row)
+        handset.activate(true)
+        await settle { handset.phase == .disconnected }
+        XCTAssertEqual(handset.selected?.id, row.id)
+        XCTAssertTrue(host.sockets.isEmpty)
+        XCTAssertEqual(host.creations, 0)
+        handset.activate(false)
+    }
+
     @MainActor
     func testCreatingKeepsOwnershipUntilReplyEvenIfParkedTabTapped() async {
         let host = ScratchHost()
@@ -318,6 +638,95 @@ final class CodeTerminalTests: XCTestCase {
     }
 
     @MainActor
+    func testTerminalHistoryStaysPutWhileOutputArrives() throws {
+        let session = CodeSession(host: ScratchHost())
+        let display = CodeDisplay()
+        display.bind(session)
+        let view = display.view
+        func append(_ lines: Range<Int>) throws {
+            let output = lines.map { "tool output \($0)\r\n" }.joined()
+            let draw = try XCTUnwrap(session.draw)
+            draw(Data(output.utf8))
+        }
+
+        try append(0..<120)
+        let initialTail = view.contentOffset.y
+        XCTAssertGreaterThan(initialTail, view.bounds.height)
+
+        // UIKit touch scrolling changes the view's pixel offset independently
+        // of SwiftTerm's logical terminal buffer position.
+        let reading = initialTail - view.bounds.height
+        view.setContentOffset(CGPoint(x: 0, y: reading), animated: false)
+        XCTAssertEqual(view.contentOffset.y, reading, accuracy: 1)
+        try append(120..<129)
+        XCTAssertEqual(view.contentOffset.y, reading, accuracy: 1)
+
+        let latest = max(0, view.contentSize.height - view.bounds.height)
+        view.setContentOffset(CGPoint(x: 0, y: latest), animated: false)
+        try append(129..<140)
+        XCTAssertGreaterThan(view.contentOffset.y, latest)
+        XCTAssertGreaterThanOrEqual(view.contentOffset.y + 1, view.contentSize.height - view.bounds.height)
+        view.setContentOffset(CGPoint(x: 0, y: 90), animated: false)
+        view.jumpToLatestOutput()
+        XCTAssertEqual(view.contentOffset.y, view.contentSize.height - view.bounds.height, accuracy: 1)
+    }
+
+    @MainActor
+    func testAlternateScreenDoesNotInheritScrolledNormalViewport() throws {
+        let session = CodeSession(host: ScratchHost())
+        let display = CodeDisplay()
+        display.bind(session)
+        let view = display.view
+        let draw = try XCTUnwrap(session.draw)
+        draw(Data(String(repeating: "tool output\r\n", count: 100).utf8))
+        view.setContentOffset(CGPoint(x: 0, y: 80), animated: false)
+        XCTAssertEqual(view.contentOffset.y, 80, accuracy: 1)
+        draw(Data("\u{1b}[?1049h\u{1b}[Hfull-screen tool".utf8))
+        XCTAssertTrue(view.getTerminal().isCurrentBufferAlternate)
+        XCTAssertEqual(view.contentOffset.y, 0, accuracy: 1)
+        draw(Data("\u{1b}[?1049l".utf8))
+        XCTAssertFalse(view.getTerminal().isCurrentBufferAlternate)
+        XCTAssertGreaterThan(view.contentOffset.y, view.bounds.height)
+    }
+
+    @MainActor
+    func testAlternateScreenRoundTripInOneChunkRestoresLatestNormalOutput() {
+        let view = CodeTerminalView.fresh(frame: CGRect(x: 0, y: 0, width: 360, height: 440))
+        defer { view.retire() }
+        view.feedOutput(Data(String(repeating: "history\r\n", count: 120).utf8))
+        let originalTail = view.contentOffset.y
+        XCTAssertGreaterThan(originalTail, view.bounds.height)
+        view.setContentOffset(CGPoint(x: 0, y: 80), animated: false)
+        view.feedOutput(Data("\u{1b}[?1049h\u{1b}[Hfull-screen\u{1b}[?1049l".utf8))
+        XCTAssertFalse(view.getTerminal().isCurrentBufferAlternate)
+        XCTAssertEqual(view.contentOffset.y, originalTail, accuracy: 1)
+    }
+
+    @MainActor
+    func testFullScrollbackKeepsVisibleRetainedRows() throws {
+        let view = CodeTerminalView.fresh(frame: CGRect(x: 0, y: 0, width: 360, height: 440))
+        defer { view.retire() }
+        let terminal = view.getTerminal()
+        terminal.changeHistorySize(40)
+        let pitch = view.getOptimalFrameSize().height / CGFloat(terminal.rows)
+        func append(_ lines: Range<Int>) {
+            view.feedOutput(Data(lines.map { "line \($0)\r\n" }.joined().utf8))
+        }
+        append(0..<(40 + terminal.rows - 1))
+        XCTAssertNotNil(terminal.getScrollInvariantLine(row: 0))
+        let readingRow = 25
+        let fraction = pitch / 3
+        let visible = try XCTUnwrap(terminal.getScrollInvariantLine(row: readingRow)).translateToString(trimRight: true)
+        XCTAssertEqual(visible, "line 25")
+        view.setContentOffset(CGPoint(x: 0, y: CGFloat(readingRow) * pitch + fraction), animated: false)
+        append((40 + terminal.rows - 1)..<(40 + terminal.rows + 3))
+        XCTAssertNil(terminal.getScrollInvariantLine(row: 3))
+        XCTAssertNotNil(terminal.getScrollInvariantLine(row: 4))
+        XCTAssertEqual(terminal.getScrollInvariantLine(row: readingRow)?.translateToString(trimRight: true), visible)
+        XCTAssertEqual(view.contentOffset.y, CGFloat(readingRow - 4) * pitch + fraction, accuracy: 1)
+    }
+
+    @MainActor
     func testOnlyRetiredRenderersAreReleased() async throws {
         let model = CodeSession(host: ScratchHost())
         weak var first: CodeTerminalView?
@@ -337,6 +746,91 @@ final class CodeTerminalTests: XCTestCase {
         }
         XCTAssertNil(first)
         XCTAssertNil(last)
+    }
+
+    @MainActor
+    func testPagingScrollsLocalScrollbackWithoutSendingInput() async throws {
+        let host = ScratchHost()
+        let model = await attached(host)
+        let display = CodeDisplay()
+        display.bind(model)
+        let draw = try XCTUnwrap(model.draw)
+        draw(Data(String(repeating: "line\r\n", count: 120).utf8))
+        let view = display.view
+        let latest = max(0, view.contentSize.height - view.bounds.height)
+        XCTAssertGreaterThan(latest, view.bounds.height)
+        let page = view.bounds.height
+
+        view.setContentOffset(CGPoint(x: 0, y: latest), animated: false)
+        display.page(up: true)
+        XCTAssertEqual(view.contentOffset.y, latest - page, accuracy: 1)
+        display.page(up: false)
+        XCTAssertEqual(view.contentOffset.y, latest, accuracy: 1)
+
+        // Paging stops at the first and last screenful of scrollback.
+        view.setContentOffset(CGPoint(x: 0, y: 0), animated: false)
+        display.page(up: true)
+        XCTAssertEqual(view.contentOffset.y, 0, accuracy: 1)
+        view.setContentOffset(CGPoint(x: 0, y: latest), animated: false)
+        display.page(up: false)
+        XCTAssertEqual(view.contentOffset.y, latest, accuracy: 1)
+
+        await Task.yield()
+        XCTAssertFalse(host.sockets.flatMap(\.sent).contains { $0.contains("\"type\":\"input\"") })
+        model.activate(false)
+    }
+
+    @MainActor
+    func testPagingSendsKeysOnlyToALiveAlternateScreen() async throws {
+        let host = ScratchHost()
+        let model = await attached(host)
+        let display = CodeDisplay()
+        display.bind(model)
+        let view = display.view
+        let socket = try XCTUnwrap(host.sockets.first)
+        view.acceptsInput = true
+        let draw = try XCTUnwrap(model.draw)
+        draw(Data(String(repeating: "output\r\n", count: 120).utf8))
+        draw(Data("\u{1b}[?1049h\u{1b}[Hfull-screen".utf8))
+        XCTAssertTrue(view.getTerminal().isCurrentBufferAlternate)
+
+        display.page(up: true)
+        display.page(up: false)
+        await settle { socket.sent.filter { $0.contains("\"type\":\"input\"") }.count == 2 }
+        let keys = try socket.sent
+            .map { try JSONSerialization.jsonObject(with: Data($0.utf8)) as! [String: Any] }
+            .filter { $0["type"] as? String == "input" }
+            .compactMap { $0["data"] as? String }
+        XCTAssertEqual(keys, ["\u{1b}[5~", "\u{1b}[6~"])
+
+        // A dropped connection gets no Page Up or Page Down either.
+        socket.cancel()
+        await settle { model.phase == .disconnected }
+        display.page(up: true)
+        display.page(up: false)
+        await Task.yield()
+        XCTAssertEqual(socket.sent.filter { $0.contains("\"type\":\"input\"") }.count, 2)
+
+        // Reconnecting and then ending the shell stops the keys too, while
+        // its normal scrollback still pages locally.
+        model.resume()
+        await settle { model.phase == .live && host.sockets.count == 2 }
+        let resumed = try XCTUnwrap(host.sockets.last)
+        resumed.deliver(frame("exit", 2))
+        await settle { model.phase == .ended }
+        display.page(up: true)
+        await Task.yield()
+        XCTAssertEqual(resumed.sent.filter { $0.contains("\"type\":\"input\"") }.count, 0)
+
+        draw(Data("\u{1b}[?1049l".utf8))
+        XCTAssertFalse(view.getTerminal().isCurrentBufferAlternate)
+        let latest = max(0, view.contentSize.height - view.bounds.height)
+        XCTAssertGreaterThan(latest, view.bounds.height)
+        view.setContentOffset(CGPoint(x: 0, y: latest), animated: false)
+        display.page(up: true)
+        XCTAssertEqual(view.contentOffset.y, latest - view.bounds.height, accuracy: 1)
+        XCTAssertEqual(resumed.sent.filter { $0.contains("\"type\":\"input\"") }.count, 0)
+        model.activate(false)
     }
     #endif
 
@@ -399,6 +893,14 @@ final class CodeTerminalTests: XCTestCase {
         first.feed(byteArray: Array("\u{1b}[?1h".utf8)[...])
         first.updatePointSize(17)
         XCTAssertTrue(first.getTerminal().applicationCursor)
+        // SwiftTerm posts a UIKit scroller resize for the font change.
+        // Complete that before simulating a user dragging the settled view.
+        await withCheckedContinuation { (done: CheckedContinuation<Void, Never>) in
+            DispatchQueue.main.async { done.resume() }
+        }
+        first.feed(text: String(repeating: "first terminal\r\n", count: 100))
+        first.setContentOffset(CGPoint(x: 0, y: 100), animated: false)
+        XCTAssertEqual(first.contentOffset.y, 100, accuracy: 1)
         display.requestPaste("blocked\nsecond")
         XCTAssertTrue(display.confirmPaste)
         model.showPicker()
@@ -409,6 +911,7 @@ final class CodeTerminalTests: XCTestCase {
         model.choose(other)
         await settle { model.phase == .live }
         XCTAssertFalse(display.view === first)
+        XCTAssertEqual(display.view.contentOffset.y, 0, accuracy: 1)
         display.sendPaste()
         display.send(source: first, data: Array("late-key".utf8)[...])
         model.input("current-key")
@@ -424,6 +927,7 @@ final class CodeTerminalTests: XCTestCase {
         XCTAssertFalse(host.sockets.flatMap { $0.sent }.contains { $0.contains("queued-key") })
         XCTAssertTrue(display.view === first)
         XCTAssertEqual(first.font.pointSize, 17)
+        XCTAssertEqual(first.contentOffset.y, 100, accuracy: 1)
         XCTAssertEqual(display.lineKey(home: true), "\u{1b}OH")
         XCTAssertEqual(display.lineKey(home: false), "\u{1b}OF")
         XCTAssertEqual(host.offsets, [0, 0, 2])

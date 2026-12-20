@@ -143,6 +143,13 @@ final class ConduitAppDelegate: NSObject, UIApplicationDelegate, UNUserNotificat
             }
             return
         }
+        if NotificationClearTarget.isClearPush(userInfo) {
+            Task { @MainActor in
+                let removed = await AppStateRuntimeRegistry.shared.appState.handleNotificationClearPush(userInfo)
+                completionHandler(removed ? .newData : .noData)
+            }
+            return
+        }
         if NotificationE2E.routingStub(userInfo)?["type"] as? String == "response.ready" {
             Task { @MainActor in
                 guard application.applicationState == .background,
@@ -181,6 +188,20 @@ final class ConduitAppDelegate: NSObject, UIApplicationDelegate, UNUserNotificat
         withCompletionHandler completionHandler: @escaping () -> Void
     ) {
         let request = response.notification.request
+        // A guest's notification (guest access stage 3) opens the guest chat it's for, never a
+        // dashboard: no launch dashboard pick, and no dashboard routing.
+        if request.trigger is UNPushNotificationTrigger, response.actionIdentifier != UNNotificationDismissActionIdentifier {
+            // One sealed for a guest key since removed (Leave, revoke, off) opens the guest home.
+            let route = GuestNotifications.route(userInfo: request.content.userInfo)
+                ?? (GuestNotifications.isRetiredGuestPush(request.content.userInfo) ? GuestRoute(owner: "", bot: nil, chat: nil) : nil)
+            if let route {
+                Task { @MainActor in
+                    GuestApp.shared.open(route)
+                    completionHandler()
+                }
+                return
+            }
+        }
         // Ask Which Dashboard at Launch (#1908): whatever a tapped
         // notification or its button does next needs Hermes, so a launch
         // waiting for a dashboard pick signs in for it. Not for a dismissal,
@@ -566,6 +587,8 @@ struct ConduitApp: App {
                 if appState.routeComputerPairingLink(url) { return .handled }
                 // And a computer's code to sign this phone in.
                 if appState.routeComputerSignInLink(url) { return .handled }
+                // And a guest invite, on Join as guest's card.
+                if GuestApp.shared.openLink(url) { return .handled }
                 guard let link = ConduitAppLink(url: url) else {
                     // The scheme is registered, so the system would hand a
                     // conduit link Conduit can't read straight back to it.
@@ -593,6 +616,9 @@ struct ConduitApp: App {
                 // A Link invite someone sent, or its QR code read by the
                 // Camera: Conduit asks before linking.
                 if appState.routeRoomLink(url) { return }
+                // A guest invite someone sent, or its QR code read by the
+                // Camera: Join as guest opens on its card, with or without a dashboard.
+                if GuestApp.shared.openLink(url) { return }
                 // A computer's pairing code read by the Camera.
                 if appState.routeComputerPairingLink(url) { return }
                 // Conduit for desktop's code to sign this phone in, read by the Camera.

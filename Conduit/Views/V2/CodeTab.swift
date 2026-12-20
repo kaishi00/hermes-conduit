@@ -4,25 +4,212 @@ import SwiftTerm
 struct CodeTab: View {
     @ObservedObject var appState: AppState
     @Environment(\.v2Shell) private var shell
+    @State private var showingResume = false
+    @State private var resumed: CodeResumeTarget?
+    @State private var resumeVisit = UUID()
+    /// Each mounted page's session reports whether it holds an End, rename or
+    /// create in flight. Neither the resume nor the back button swaps the page
+    /// out until it settles: replacing the session would drop the outcome of a
+    /// confirmed End and its input pause.
+    @State private var chatBusy = false
+    @State private var resumeBusy = false
+    /// The shell the resumed page's session currently shows (nil when detached
+    /// or not attached yet), so re-picking a shell it no longer shows attaches it.
+    @State private var resumeSelected: String?
+
+    private var scope: CodeResumeScope? { appState.codeResumeScope }
+    private var owner: CodeResumeScope? { appState.codeResumeOwner }
+    private var supported: Bool { appState.notifierPlugin.reports("terminals") }
+    private var shownResumed: CodeResumeTarget? { resumed.flatMap { $0.scope == owner ? $0 : nil } }
+    private var busy: Bool { chatBusy || resumeBusy }
 
     var body: some View {
-        Group {
-            if let workspace = appState.codeWorkspace {
-                CodeTerminalPage(host: DashboardCodeHost(app: appState, workspace: workspace),
-                                 active: shell.isTabActive, connected: appState.isConnected,
-                                 supported: appState.notifierPlugin.reports("terminals"),
-                                 pending: appState.notifierPlugin.mayServe("terminals")
-                                     && !appState.notifierPlugin.reports("terminals"))
-                    .id(workspace)
-            } else {
-                ContentUnavailableView {
-                    Label(AppLocalization.string("Code", table: .chat), systemImage: "terminal")
-                } description: {
-                    Text(AppLocalization.string("Open a chat with a working folder on this dashboard."))
+        VStack(spacing: 0) {
+            // Back is local and only needs the shown viewer (owner); the Resume
+            // button and discovery need the stricter connection fence.
+            if shownResumed != nil || (scope != nil && appState.isConnected && supported) {
+                HStack {
+                    if let resumed = shownResumed {
+                        Button(AppLocalization.string("Back to Chat Terminal")) {
+                            guard !busy else { return }
+                            self.resumed = nil
+                        }
+                        .disabled(busy)
+                    }
+                    Spacer()
+                    if scope != nil, appState.isConnected, supported {
+                        Button { showingResume = true } label: {
+                            Label(AppLocalization.string("Resume Terminal"), systemImage: "arrow.uturn.forward")
+                        }
+                        .disabled(busy)
+                        .accessibilityIdentifier("code.resume")
+                    }
+                }
+                .scaledFont(.subheadline)
+                .padding(.horizontal)
+                .padding(.vertical, 8)
+            }
+            ZStack {
+                // The chat's terminal page stays mounted while a resumed
+                // terminal is on screen, so its tabs, order and local
+                // scrollback are there when Back returns to it.
+                if let workspace = appState.codeWorkspace {
+                    let visible = shownResumed == nil
+                    terminal(host: DashboardCodeHost(app: appState, workspace: workspace),
+                             eligible: visible, onBusy: { chatBusy = $0 })
+                        .id(workspace)
+                        .opacity(visible ? 1 : 0)
+                        .allowsHitTesting(visible)
+                        .accessibilityHidden(!visible)
+                } else if shownResumed == nil {
+                    noChatTerminal
+                }
+                if let resumed = shownResumed {
+                    let eligible = resumed.scope == scope
+                    ZStack {
+                        terminal(host: DashboardCodeHost(app: appState, resume: resumed),
+                                 resuming: resumed.shell, eligible: eligible, onBusy: { resumeBusy = $0 },
+                                 onSelected: { resumeSelected = $0 })
+                            .id(resumeVisit)
+                            .opacity(eligible ? 1 : 0)
+                            .allowsHitTesting(eligible)
+                            .accessibilityHidden(!eligible)
+                        if !eligible { resumeFenced }
+                    }
                 }
             }
         }
         .accessibilityIdentifier("code.tab")
+        .onChange(of: scope) { showingResume = false }
+        .onChange(of: owner) { resumed = nil }
+        .sheet(isPresented: $showingResume) {
+            if let scope {
+                CodeResumePicker(appState: appState, scope: scope) { target in
+                    guard !busy, appState.codeResumeScope == target.scope,
+                          appState.isConnected, supported else { return }
+                    if let current = resumed, current.canReuseViewer(for: target, showing: resumeSelected) {
+                        resumed = target
+                        showingResume = false
+                        return
+                    }
+                    resumed = target
+                    resumeVisit = UUID()
+                    showingResume = false
+                }
+                .id(scope)
+            }
+        }
+    }
+
+    private var noChatTerminal: some View {
+        ContentUnavailableView {
+            Label(AppLocalization.string("Code", table: .chat), systemImage: "terminal")
+        } description: {
+            Text(AppLocalization.string("Open a chat with a working folder on this dashboard."))
+        }
+    }
+
+    /// A resumed viewer the connection fence has parked: its scrollback is
+    /// kept, and it resumes once the fence lifts.
+    private var resumeFenced: some View {
+        ContentUnavailableView {
+            Label(AppLocalization.string("Terminal"), systemImage: "terminal")
+        } description: {
+            Text(AppLocalization.string("Terminal unavailable right now."))
+        }
+    }
+
+    private func terminal(host: CodeHost, resuming shellToResume: CodeShell? = nil,
+                          eligible: Bool = true, onBusy: @escaping (Bool) -> Void = { _ in },
+                          onSelected: @escaping (String?) -> Void = { _ in }) -> some View {
+        CodeTerminalPage(host: host, active: eligible && shell.isTabActive,
+                         connected: appState.isConnected, supported: supported,
+                         pending: appState.notifierPlugin.mayServe("terminals") && !supported,
+                         resuming: shellToResume, onBusy: onBusy, onSelected: onSelected)
+    }
+}
+
+private struct CodeResumePicker: View {
+    @ObservedObject var appState: AppState
+    @Environment(\.dismiss) private var dismiss
+    @State private var status = CodeResumeDiscoveryStatus.loading
+    @State private var attempt = 0
+    private struct Fetch: Equatable {
+        let attempt: Int
+        let connected: Bool
+    }
+    let scope: CodeResumeScope
+    let select: (CodeResumeTarget) -> Void
+
+    private var mayDiscover: Bool { appState.codeResumeScope == scope && appState.isConnected }
+
+    var body: some View {
+        NavigationStack {
+            VStack(spacing: 0) {
+                Text(verbatim: "\(scope.baseURL) · \(scope.profile)")
+                    .scaledFont(.caption).foregroundStyle(.secondary)
+                    .lineLimit(1).truncationMode(.middle)
+                    .padding(.horizontal)
+                switch mayDiscover ? status : .disconnected {
+                case .disconnected:
+                    ContentUnavailableView {
+                        Label(AppLocalization.string("Disconnected"), systemImage: "terminal")
+                    } actions: {
+                        Button(AppLocalization.string("Retry")) { attempt += 1 }
+                            .disabled(!mayDiscover)
+                    }
+                case .unavailable:
+                    ContentUnavailableView(AppLocalization.string("Terminals are unavailable on this host or profile."),
+                                           systemImage: "terminal")
+                case .running(let targets):
+                    if targets.isEmpty {
+                        ContentUnavailableView(AppLocalization.string("No Running Terminals"),
+                                               systemImage: "terminal")
+                    } else {
+                        List(targets) { target in
+                            Button { select(target) } label: {
+                                VStack(alignment: .leading, spacing: 4) {
+                                    Text(verbatim: target.shell.title)
+                                    Text(verbatim: target.workspace.folder)
+                                        .scaledFont(.caption).foregroundStyle(.secondary)
+                                        .truncationMode(.middle)
+                                }
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityIdentifier("code.resume.attach")
+                        }
+                    }
+                case .loading:
+                    ProgressView()
+                }
+            }
+            .navigationTitle(AppLocalization.string("Resume Terminal"))
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button(AppLocalization.string("Cancel")) { dismiss() }
+                }
+                ToolbarItem(placement: .primaryAction) {
+                    Button(AppLocalization.string("Refresh"), systemImage: "arrow.clockwise") { attempt += 1 }
+                        .disabled(!mayDiscover)
+                }
+            }
+        }
+        .task(id: Fetch(attempt: attempt, connected: appState.isConnected)) { await load() }
+    }
+
+    private func load() async {
+        status = .loading
+        guard mayDiscover else { return }
+        do {
+            let result = try await discoverCodeTerminals(app: appState, scope: scope)
+            guard !Task.isCancelled, mayDiscover else { return }
+            status = .running(result)
+        } catch {
+            if !Task.isCancelled, mayDiscover { status = CodeResumeDiscoveryStatus(failure: error) }
+        }
     }
 }
 
@@ -44,13 +231,23 @@ struct CodeTerminalPage: View {
     let supported: Bool
     /// The plugin hasn't said yet whether it serves terminals.
     let pending: Bool
+    private let mayCreate: Bool
+    /// Tells the tab whether this session holds an End, rename or create in flight.
+    private let onBusy: (Bool) -> Void
+    /// Tells the tab which shell this page's session currently shows.
+    private let onSelected: (String?) -> Void
 
-    init(host: CodeHost, active: Bool, connected: Bool, supported: Bool, pending: Bool = false) {
-        _session = StateObject(wrappedValue: CodeSession(host: host))
+    init(host: CodeHost, active: Bool, connected: Bool, supported: Bool, pending: Bool = false,
+         resuming shell: CodeShell? = nil, onBusy: @escaping (Bool) -> Void = { _ in },
+         onSelected: @escaping (String?) -> Void = { _ in }) {
+        _session = StateObject(wrappedValue: CodeSession(host: host, resuming: shell))
         self.active = active
         self.connected = connected
         self.supported = supported
         self.pending = pending
+        mayCreate = shell == nil
+        self.onBusy = onBusy
+        self.onSelected = onSelected
     }
 
     private var watching: Bool { active && connected && supported && scene == .active }
@@ -75,7 +272,7 @@ struct CodeTerminalPage: View {
                     .background(Color.black)
                     .clipped()
                 if typing && keyboardShown { navigationKeys }
-                if session.ending {
+                if session.ending || session.endPending {
                     Text(AppLocalization.string("Ending terminal…")).padding(8)
                 } else if session.phase == .ended {
                     Text(AppLocalization.string("Terminal ended")).padding(8)
@@ -93,11 +290,15 @@ struct CodeTerminalPage: View {
             }
         }
         .onAppear {
+            onBusy(session.updating)
+            onSelected(session.selected?.id)
             if watching {
                 display.bind(session)
                 session.activate(true)
             }
         }
+        .onChange(of: session.updating) { _, value in onBusy(value) }
+        .onChange(of: session.selected?.id) { _, id in onSelected(id) }
         .onChange(of: watching) { _, value in
             if value {
                 display.bind(session)
@@ -153,6 +354,8 @@ struct CodeTerminalPage: View {
         }
         .alert(AppLocalization.string("Paste exceeds 16 KiB."), isPresented: $display.tooLarge) {}
         .onDisappear {
+            onBusy(false)
+            onSelected(nil)
             resign()
             session.activate(false)
         }
@@ -198,6 +401,16 @@ struct CodeTerminalPage: View {
                 } else if session.phase == .connecting {
                     ProgressView()
                 }
+                Button { display.page(up: true) } label: {
+                    Image(systemName: "chevron.up").frame(width: 44, height: 44)
+                }
+                .accessibilityLabel(Text(AppLocalization.string("Page up")))
+                .accessibilityIdentifier("code.pageUp")
+                Button { display.page(up: false) } label: {
+                    Image(systemName: "chevron.down").frame(width: 44, height: 44)
+                }
+                .accessibilityLabel(Text(AppLocalization.string("Page down")))
+                .accessibilityIdentifier("code.pageDown")
                 if let row = session.selected { actions(row) }
             } else if session.phase == .choosing {
                 Button { session.resume() } label: {
@@ -281,7 +494,7 @@ struct CodeTerminalPage: View {
                     search = CodeSearch(terminal: display.view.getTerminal())
                 } label: { Label(AppLocalization.string("Find in scrollback"), systemImage: "magnifyingglass") }
                 .accessibilityIdentifier("code.find")
-                Button { display.view.scrollDown(lines: 1_000_000) } label: {
+                Button { display.view.jumpToLatestOutput() } label: {
                     Label(AppLocalization.string("Jump to bottom"), systemImage: "arrow.down.to.line")
                 }
                 Button {
@@ -326,8 +539,6 @@ struct CodeTerminalPage: View {
         HStack(spacing: 0) {
             navigationKey(AppLocalization.string("Line start"), display.lineKey(home: true))
             navigationKey(AppLocalization.string("Line end"), display.lineKey(home: false))
-            navigationKey(AppLocalization.string("Page up"), "\u{1b}[5~")
-            navigationKey(AppLocalization.string("Page down"), "\u{1b}[6~")
             Button { _ = display.view.resignFirstResponder() } label: {
                 Image(systemName: "keyboard.chevron.compact.down").frame(width: 44, height: 44)
             }.accessibilityLabel(Text(AppLocalization.string("Keyboard")))
@@ -346,12 +557,14 @@ struct CodeTerminalPage: View {
     private var picker: some View {
         ScrollView {
             VStack(spacing: 12) {
-                Button { session.newTerminal() } label: {
-                    Label(AppLocalization.string("New Terminal"), systemImage: "plus")
-                        .frame(maxWidth: .infinity, minHeight: 32)
+                if mayCreate {
+                    Button { session.newTerminal() } label: {
+                        Label(AppLocalization.string("New Terminal"), systemImage: "plus")
+                            .frame(maxWidth: .infinity, minHeight: 32)
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .accessibilityIdentifier("code.new")
                 }
-                .buttonStyle(.borderedProminent)
-                .accessibilityIdentifier("code.new")
                 ForEach(session.shells) { row in
                     Button { session.choose(row) } label: {
                         HStack {
@@ -430,6 +643,19 @@ final class CodeDisplay: ObservableObject, @preconcurrency TerminalViewDelegate 
         return String(decoding: bytes, as: UTF8.self)
     }
 
+    /// Page the terminal as desktop's buttons do: local scrollback in the
+    /// normal buffer, without terminal input, or Page Up/Down to a live
+    /// full-screen program that owns its own viewport.
+    func page(up: Bool) {
+        let terminal = view.getTerminal()
+        if terminal.isCurrentBufferAlternate {
+            guard view.acceptsInput, session?.acceptsInput == true else { return }
+            session?.input(up ? "\u{1b}[5~" : "\u{1b}[6~")
+        } else {
+            view.pageScrollback(up: up)
+        }
+    }
+
     private func show(_ id: String?, session: CodeSession) {
         guard displayedID != id else { return }
         cancelPaste()
@@ -473,7 +699,7 @@ final class CodeDisplay: ObservableObject, @preconcurrency TerminalViewDelegate 
         view.nativeForegroundColor = .white
         view.keyboardAppearance = .dark
         view.accessibilityIdentifier = "code.terminal"
-        session.draw = { [weak self] bytes in self?.view.feed(byteArray: Array(bytes)[...]) }
+        session.draw = { [weak self] bytes in self?.view.feedOutput(bytes) }
         let terminal = view.getTerminal()
         session.resize(columns: terminal.cols, rows: terminal.rows)
     }
@@ -522,6 +748,90 @@ final class CodeTerminalView: TerminalView {
         let applicationCursor = terminal.applicationCursor
         font = .monospacedSystemFont(ofSize: size, weight: .regular)
         terminal.applicationCursor = applicationCursor
+    }
+
+    private var holdingScrollbackDuringOutput = false
+    private weak var trackedNormalBuffer: Buffer?
+    private var oldestNormalRow = 0
+
+    private var latestOutputOffset: CGFloat {
+        max(0, contentSize.height - bounds.height)
+    }
+
+    /// Move the visible scrollback one page, as a drag would, keeping the
+    /// terminal's logical position untouched so no input or mouse report goes out.
+    func pageScrollback(up: Bool) {
+        guard !getTerminal().isCurrentBufferAlternate else { return }
+        let page = max(bounds.height, 1)
+        let limit = latestOutputOffset
+        let target = up ? max(0, contentOffset.y - page) : min(limit, contentOffset.y + page)
+        setContentOffset(CGPoint(x: 0, y: target), animated: false)
+    }
+
+    // SwiftTerm uses UIKit's contentOffset to render the scrollback. Its
+    // terminal updates also assign a bottom offset on each output line, even
+    // after the user has dragged elsewhere. Ignore just those synchronous
+    // output writes so UIKit can keep the user's offset and momentum.
+    override var contentOffset: CGPoint {
+        get { super.contentOffset }
+        set {
+            if holdingScrollbackDuringOutput, !getTerminal().isCurrentBufferAlternate,
+               super.contentOffset.y <= latestOutputOffset { return }
+            super.contentOffset = newValue
+        }
+    }
+
+    override func bufferActivated(source terminal: Terminal) {
+        // SwiftTerm resizes and restores the active buffer's scroll view.
+        // A single feed can enter and leave the alternate screen.
+        holdingScrollbackDuringOutput = false
+        super.bufferActivated(source: terminal)
+    }
+
+    override func scrolled(source terminal: Terminal, yDisp: Int) {
+        if !terminal.isCurrentBufferAlternate {
+            if trackedNormalBuffer !== terminal.buffer
+                || (oldestNormalRow > 0 && terminal.getScrollInvariantLine(row: 0) != nil) {
+                // A hard reset replaces the buffer; clearing scrollback
+                // restarts its absolute row numbering in the same buffer.
+                trackedNormalBuffer = terminal.buffer
+                oldestNormalRow = 0
+                holdingScrollbackDuringOutput = false
+            }
+            // Each normal scroll callback can evict at most one oldest row.
+            if terminal.getScrollInvariantLine(row: oldestNormalRow) == nil,
+               terminal.getScrollInvariantLine(row: oldestNormalRow + 1) != nil {
+                oldestNormalRow += 1
+            }
+        }
+        super.scrolled(source: terminal, yDisp: yDisp)
+    }
+
+    func feedOutput(_ bytes: Data) {
+        let terminal = getTerminal()
+        let oldFirstRow = oldestNormalRow
+        holdingScrollbackDuringOutput = !terminal.isCurrentBufferAlternate
+            && latestOutputOffset > 0
+            && contentOffset.y < latestOutputOffset - 1
+        feed(byteArray: Array(bytes)[...])
+        let evictedRows = holdingScrollbackDuringOutput ? oldestNormalRow - oldFirstRow : 0
+        holdingScrollbackDuringOutput = false
+
+        if evictedRows > 0 {
+            // The viewport's pixel extent is unchanged at history capacity,
+            // but the same text now sits closer to its first retained row.
+            let rowHeight = getOptimalFrameSize().height / CGFloat(terminal.rows)
+            var offset = contentOffset
+            offset.y = max(0, offset.y - CGFloat(evictedRows) * rowHeight)
+            setContentOffset(offset, animated: false)
+        }
+    }
+
+    func jumpToLatestOutput() {
+        // UIKit gestures don't update SwiftTerm's logical yDisp. Drive the
+        // visible scroll view even when SwiftTerm thinks it is at the bottom.
+        guard !getTerminal().isCurrentBufferAlternate else { return }
+        setContentOffset(CGPoint(x: 0, y: latestOutputOffset), animated: false)
     }
 
     var onPaste: ((String, Bool) -> Void)?

@@ -228,6 +228,31 @@ final class WidgetSnapshotPublisherTests: XCTestCase {
         XCTAssertEqual(left?.choices.map(\.reference.sessionID), ["plain"])
     }
 
+    /// Guest access stage 2 (#5002 review): a Private guest's chat is neither
+    /// another dashboard's last chat nor a choice kept from before, even while
+    /// that profile's chats can't be read.
+    func testAnotherDashboardsPrivateGuestChatLeavesItsWidgetWorkspace() {
+        let dashboard = UUID()
+        func reference(_ id: String) -> WidgetConversationReference {
+            WidgetConversationReference(kind: .dashboard, scopeProfile: "default", botName: nil, botLabel: nil,
+                                        sessionID: id, isUnverified: true)
+        }
+        let stored = WidgetWorkspaceSnapshot(
+            id: WidgetWorkspaceID(dashboardID: dashboard, profile: "default"), dashboardLabel: "Studio", profileLabel: "Eric",
+            lastConversation: reference("mei-private"),
+            choices: [WidgetConversationChoice(reference: reference("mei-private"), title: "Mei's", isPinned: false, recency: 4),
+                      WidgetConversationChoice(reference: reference("plain"), title: "Plain", isPinned: false, recency: 2)],
+            recency: 4
+        )
+        let kept = AppState.combinedWidgetWorkspaces(
+            dashboardID: dashboard, dashboardLabel: "Studio", profiles: ["default"], sessions: [],
+            bots: [], botsProfile: "default", privateSessions: ["mei-private"],
+            unreadProfiles: ["default"], previous: [stored.id: stored]
+        ).first
+        XCTAssertNil(kept?.lastConversation)
+        XCTAssertEqual(kept?.choices.map(\.reference.sessionID), ["plain"])
+    }
+
     func testBotReferenceRoundTripPreservesOwnerAndEvidence() throws {
         let original = SessionReference(kind: .bot, scopeProfile: "Atlas", botName: "Atlas", botLabel: "Research", sessionID: "canonical", isUnverified: true)
 

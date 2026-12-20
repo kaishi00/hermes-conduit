@@ -378,9 +378,11 @@ struct BotWorkCoordination: Equatable {
         let goingAhead: Bool
         /// The chat that asked when it isn't the Bot Chat (plugin 0.189.0+).
         let chat: String
-        /// A clarify question with no choices kept after it ran out: the
-        /// user answers it in their own words, on its card when the plugin
-        /// lists "words" (canAnswerInOwnWords, 0.306.0+), else in its chat.
+        /// A question with no choices that isn't a yes or no: a clarify kept
+        /// after it ran out, or one whose only answer is "words" (nothing to
+        /// approve or decline). The user answers it in their own words, on
+        /// its card when the plugin lists "words" (canAnswerInOwnWords,
+        /// 0.306.0+), else in its chat.
         let answersInWords: Bool
 
         init?(row: [String: Any]) {

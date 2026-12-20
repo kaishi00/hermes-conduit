@@ -291,4 +291,58 @@ extension GatewayRestartTests {
         XCTAssertFalse(deleted)
         XCTAssertNil(appState.errorMessage, "stale deleteCronJob failure must not write errorMessage after profile switch")
     }
+
+    /// W13: a handoff note another bot's chat passed into this Bot Chat, and
+    /// its receipt in the source chat, parse to the card's markdown body and
+    /// draw their file references as `MEDIA:` tags (not raw `@file:` lines).
+    func testAHandoffNoteParsesItsEntryAndReceiptAndDrawsItsFile() {
+        let entry = [
+            "[Conduit handoff from Nahida · one-way, no reply asked for]",
+            "From Nahida's chat: [Open chat](conduit://session/20261220_studio?profile=nahida)",
+            "",
+            "The report is ready.",
+            "",
+            "@file:`/tmp/Special Delivery findings.md`",
+            "",
+            "One-way handoff for the user: no reply is asked for."
+        ].joined(separator: "\n")
+        let parsed = ConduitHandoffNote.parse(entry)
+        XCTAssertEqual(parsed?.title, "Conduit handoff from Nahida · one-way, no reply asked for")
+        XCTAssertEqual(parsed?.isReceipt, false)
+        XCTAssertNil(parsed?.ref)
+        XCTAssertEqual(parsed?.shown, [
+            "From Nahida's chat: [Open chat](conduit://session/20261220_studio?profile=nahida)",
+            "",
+            "The report is ready.",
+            "",
+            "MEDIA:`/tmp/Special Delivery findings.md`",
+            "",
+            "One-way handoff for the user: no reply is asked for."
+        ].joined(separator: "\n"))
+
+        for status in ["queued", "delivered", "acknowledged", "failed"] {
+            let receipt = "[Conduit handoff receipt H1 · \(status) for Herta]\nHandoff H1 from Nahida reached Herta's Bot Chat: [Open Herta's Bot Chat](conduit://session/20261220_herta?profile=herta)"
+            let note = ConduitHandoffNote.parse(receipt)
+            XCTAssertEqual(note?.isReceipt, true)
+            XCTAssertEqual(note?.ref, "H1")
+            XCTAssertEqual(note?.status, status)
+            XCTAssertEqual(note?.title, "Conduit handoff receipt H1 · \(status) for Herta")
+            XCTAssertEqual(note?.body, "Handoff H1 from Nahida reached Herta's Bot Chat: [Open Herta's Bot Chat](conduit://session/20261220_herta?profile=herta)")
+        }
+        XCTAssertNil(ConduitHandoffNote.parse("[Cron job \"News\" report: shown in the chat, no reply asked for]\nx"))
+        XCTAssertNil(ConduitHandoffNote.parse("[Conduit handoff receipt H1 · unknown for Herta]\nx"))
+        XCTAssertNil(ConduitHandoffNote.parse("[Conduit handoff from Nahida · some other note]\nx"))
+        XCTAssertNil(ConduitHandoffNote.parse("plain words"))
+
+        // A compaction may hand the row back without its display kind: it
+        // still reads as a handoff note and receipt, never as the user's words.
+        let untyped = MessageNormalizer.normalizeMessages([
+            .object(["id": .number(1), "role": .string("user"), "content": .string(entry)]),
+            .object(["id": .number(2), "role": .string("user"), "content": .string("[Conduit handoff receipt H1 · delivered for Herta]\nHandoff H1 from Nahida reached Herta's Bot Chat.")])
+        ])
+        XCTAssertEqual(untyped.map(\.role), [.system, .system])
+        XCTAssertEqual(untyped.map(\.displayKind), ["internal_notification", "internal_notification"])
+        XCTAssertEqual(ConduitHandoffNote.parse(untyped[0].content)?.title, "Conduit handoff from Nahida · one-way, no reply asked for")
+        XCTAssertEqual(ConduitHandoffNote.parse(untyped[1].content)?.status, "delivered")
+    }
 }

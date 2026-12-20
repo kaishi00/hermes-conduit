@@ -87,7 +87,7 @@ struct V2ProjectPins: View {
             photo = nil
             Task {
                 guard let data = try? await item.loadTransferable(type: Data.self) else {
-                    failure = AppLocalization.string("This file couldn't be opened.", table: .chat)
+                    failure = AppLocalization.string("This file couldn't be opened.")
                     return
                 }
                 let ext = item.supportedContentTypes.first?.preferredFilenameExtension ?? "jpg"
@@ -232,7 +232,7 @@ struct V2ProjectPins: View {
                 return
             }
             guard let data = read.data else {
-                failure = AppLocalization.string("This file couldn't be opened.", table: .chat)
+                failure = AppLocalization.string("This file couldn't be opened.")
                 return
             }
             guard await pinData(data, name: url.lastPathComponent) else { return }
@@ -269,7 +269,7 @@ struct V2ProjectPins: View {
                 }
                 guard let dataURL = await resolver.dataURL(for: path),
                       await MediaPreviewPresenter.shared.present(dataURL: dataURL, filename: pin.title) else {
-                    failure = AppLocalization.string("This file couldn't be opened.", table: .chat)
+                    failure = AppLocalization.string("This file couldn't be opened.")
                     return
                 }
             }

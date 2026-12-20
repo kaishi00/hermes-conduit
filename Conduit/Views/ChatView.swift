@@ -1809,6 +1809,10 @@ struct MessageBubble: View, Equatable {
                 // A cron job's report the bot wasn't asked to act on: the
                 // report itself, not a system line (cron_bot_chat).
                 CronReportCard(report: report, timestamp: message.timestamp, gatewayResolver: gatewayResolver, disclosureID: message.id)
+            } else if let handoff = ConduitHandoffNote.parse(message.content) {
+                // A one-way handoff another bot's chat passed here, or this
+                // chat's receipt for one (notifier work_handoff.py, W13).
+                ConduitHandoffCard(note: handoff, gatewayResolver: gatewayResolver)
             } else if let event = ConnectorEvent.parse(message.content) {
                 // An email or chat message one of the bot's event rules
                 // brought here (Edit Bot > Events), notice or turn.
@@ -3212,7 +3216,10 @@ struct ChatBoardView: View {
         .environment(\.richChecklistContext, appState.richChecklistContext)
         .environment(\.richChecklistInChat, true)
         // The row state carries cardTaps, so a card-taps report redraws this row.
-        .environment(\.richCardActions, appState.richCardActionContext(canSend: rowState.cardsCanSend))
+        // A chat kept beside (or offline) is read from no host: its cards'
+        // code keeps no state there, never the open chat's.
+        .environment(\.richCardActions, appState.richCardActionContext(canSend: rowState.cardsCanSend,
+                                                                        keepsCardState: !rowState.isOffline))
         // A far chat's diffs and review rounds are its own dashboard's.
         .environment(\.richCardHostDashboard, appState.richCardHostDashboard)
         .frame(maxWidth: 560, alignment: .leading)
@@ -3501,6 +3508,36 @@ struct BotChatWorkReply: View {
     }
 }
 
+/// A reply's speed and provider (ReplySpeeds), redrawn in a new App
+/// Language on its own, as MessageTimestampLabel is: the bubble around it
+/// redraws only when its row does.
+private struct ReplyDetailsLabel: View {
+    let rate: Double?
+    let providers: [String]?
+    @ObservedObject private var appLanguage = AppLanguageStore.shared
+
+    var body: some View {
+        if let rate {
+            Text(verbatim: ReplySpeeds.label(rate))
+                .scaledFont(.caption)
+                .monospacedDigit()
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+                .padding(.leading, 4)
+                .accessibilityLabel(Text(verbatim: ReplySpeeds.spokenLabel(rate)))
+        }
+        if let providers {
+            Text(verbatim: ReplySpeeds.providerLabel(providers))
+                .scaledFont(.caption)
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+                .truncationMode(.tail)
+                .padding(.leading, 4)
+                .accessibilityLabel(Text(verbatim: ReplySpeeds.spokenProviderLabel(providers)))
+        }
+    }
+}
+
 struct AssistantBubble: View {
     let message: ChatMessage
     /// Held as a plain reference (not @ObservedObject): forwarding a
@@ -3567,14 +3604,11 @@ struct AssistantBubble: View {
                     PulseMessageMark { appState.openPulse(card: card) }
                 }
                 // Show reply speed: how fast Hermes wrote it (ReplySpeeds).
-                if message.role == .assistant, let rate = rowState.replySpeed(for: message) {
-                    Text(verbatim: ReplySpeeds.label(rate))
-                        .scaledFont(.caption)
-                        .monospacedDigit()
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                        .padding(.leading, 4)
-                        .accessibilityLabel(Text(verbatim: ReplySpeeds.spokenLabel(rate)))
+                // Show reply speed and Show provider: how fast Hermes wrote it,
+                // and who an aggregator such as OpenRouter sent it to.
+                if message.role == .assistant {
+                    ReplyDetailsLabel(rate: rowState.replySpeed(for: message),
+                                      providers: rowState.replyProviders(for: message))
                 }
                 // When it was sent, at the end of the reply where the reading
                 // ends rather than above it, as under your own message
@@ -5767,7 +5801,7 @@ struct ApprovalCard: View {
         switch choice {
         case "once": return AppLocalization.string("Approved once", table: .chat)
         case "session": return AppLocalization.string("Approved for this session", table: .chat)
-        case "always": return AppLocalization.string("Always allowed", table: .chat)
+        case "always": return AppLocalization.string("Always allowed")
         case "deny": return AppLocalization.string("Rejected", table: .chat)
         default: return choice
         }

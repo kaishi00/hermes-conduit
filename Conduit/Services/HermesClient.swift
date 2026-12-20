@@ -2862,9 +2862,13 @@ final class HermesClient: ObservableObject {
         // The client's profile is the DEFAULT scope; a caller-supplied
         // `profile` is explicit intent (Bot Mode addresses another profile's
         // registry) and always wins. A request about a chat opened under
-        // another profile (a Bot Chat) names that one.
+        // another profile (a Bot Chat, another profile's chat) names that
+        // one, whether it names the chat as `session_id` or, as a connect
+        // card's answer does, as its `owner` (a session owner).
+        let chatSessionId = params["session_id"] as? String
+            ?? (params["owner"] as? [String: Any])?["session_id"] as? String
         if params["profile"] == nil,
-           let sessionId = params["session_id"] as? String,
+           let sessionId = chatSessionId,
            let owner = sessionProfiles[sessionId] {
             params["profile"] = owner
         } else if params["profile"] == nil, let profile, profile != "default" {
@@ -7483,8 +7487,10 @@ enum MessageNormalizer {
         }
         guard let text else { return false }
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        // Or an event a bot's rule brought (the plugin's event_routes headers).
+        // Or an event a bot's rule brought (the plugin's event_routes headers),
+        // or a one-way handoff note or its receipt (work_handoff.py).
         return CronBotChatReport.parse(trimmed) != nil || ConnectorEvent.parse(trimmed) != nil
+            || ConduitHandoffNote.parse(trimmed) != nil
     }
 
     /// The one-line title Hermes stamps on a background completion's

@@ -11,6 +11,76 @@ extension AppState {
         else { return nil }
         return CodeWorkspace(dashboard: id, baseURL: saved.normalizedURL, profile: workspaceProfile, folder: folder)
     }
+    /// UI ownership survives a temporary chat-opening fence or disconnect.
+    /// A new dashboard, address, selected profile, account, or the sign-in
+    /// screen invalidates the retained viewer and its local scrollback.
+    var codeResumeOwner: CodeResumeScope? {
+        let profile = runtimeOnScreen.activeProfile
+        guard !showLogin, let id = dashboardIDOnScreen,
+              let saved = savedDashboardRegistry.dashboard(with: id), !profile.isEmpty else { return nil }
+        return CodeResumeScope(dashboard: id, baseURL: saved.normalizedURL,
+                               profile: profile, account: saved.username)
+    }
+
+    /// The connection fence is stricter than UI ownership: pending
+    /// transitions may neither discover, attach nor send terminal input.
+    var codeResumeScope: CodeResumeScope? {
+        guard actingOnRuntimeOnScreen, farChat == nil, activeRoomSurface == nil,
+              !isProfileSwitching, !chatScreenAwaitsAnotherChat,
+              let owner = codeResumeOwner, activeDashboardID == owner.dashboard,
+              activeProfile == owner.profile else { return nil }
+        return owner
+    }
+}
+
+private struct DashboardCodeListing: Decodable {
+    let available, enabled: Bool
+    let terminals: [CodeShell]
+
+    var running: [CodeShell] {
+        get throws {
+            guard available, enabled else { throw CodeFailure.unavailable }
+            return terminals.filter { !$0.exited }
+        }
+    }
+}
+
+@MainActor
+private func codeBridge(_ app: AppState?, dashboard: UUID, baseURL: String) -> DashboardTicketBridge? {
+    guard let app, app.isConnected, app.notifierPlugin.reports("terminals"),
+          let bridge = app.dashboardTicketBridge,
+          bridge.requestAuthorizer.dashboardID == dashboard,
+          bridge.requestAuthorizer.baseURL == baseURL,
+          !bridge.requestAuthorizer.isInvalidated
+    else { return nil }
+    return bridge
+}
+
+@MainActor
+private func codeRequest<T: Decodable>(_ path: String, method: String = "GET",
+                                       body: [String: Any]? = nil,
+                                       bridge: @escaping @MainActor @Sendable () -> DashboardTicketBridge?) async throws -> T {
+    guard let owner = bridge() else { throw CodeFailure.changed }
+    let result = try await owner.requestJSON(path: path, method: method,
+                                             body: body, timeoutMilliseconds: 20_000,
+                                             readsOnly: method == "GET", beforeSend: { [weak owner] in
+        guard let owner, bridge() === owner, !Task.isCancelled else { throw CodeFailure.changed }
+    })
+    guard bridge() === owner, !Task.isCancelled, result["ok"] as? Bool == true else {
+        throw CodeFailure.changed
+    }
+    return try JSONDecoder().decode(T.self, from: JSONSerialization.data(withJSONObject: result))
+}
+
+@MainActor
+func discoverCodeTerminals(app: AppState, scope: CodeResumeScope) async throws -> [CodeResumeTarget] {
+    let listing: DashboardCodeListing = try await codeRequest(scope.listPath) { [weak app] in
+        guard app?.codeResumeScope == scope else { return nil }
+        return codeBridge(app, dashboard: scope.dashboard, baseURL: scope.baseURL)
+    }
+    // Preserve duplicate IDs until validation; never guess between two rows.
+    _ = try listing.running
+    return scope.targets(listing.terminals)
 }
 
 @MainActor
@@ -18,43 +88,43 @@ final class DashboardCodeHost: CodeHost {
     private weak var app: AppState?
     let workspace: CodeWorkspace
 
+    private let resumeScope: CodeResumeScope?
+
     init(app: AppState, workspace: CodeWorkspace) {
         self.app = app
         self.workspace = workspace
+        resumeScope = nil
+    }
+
+    init(app: AppState, resume: CodeResumeTarget) {
+        self.app = app
+        workspace = resume.workspace
+        resumeScope = resume.scope
     }
 
     private var bridge: DashboardTicketBridge? {
-        guard let app, app.isConnected, app.codeWorkspace == workspace,
-              app.notifierPlugin.reports("terminals"), let bridge = app.dashboardTicketBridge,
-              bridge.requestAuthorizer.dashboardID == workspace.dashboard,
-              bridge.requestAuthorizer.baseURL == workspace.baseURL,
-              !bridge.requestAuthorizer.isInvalidated else { return nil }
-        return bridge
+        guard let app else { return nil }
+        if let resumeScope {
+            guard app.codeResumeScope == resumeScope else { return nil }
+        } else {
+            guard app.codeWorkspace == workspace else { return nil }
+        }
+        return codeBridge(app, dashboard: workspace.dashboard, baseURL: workspace.baseURL)
     }
     var current: Bool { bridge != nil }
+    var endGate: CodeEndGate? { app?.codeEndGate }
 
     private func request<T: Decodable>(_ path: String, method: String = "GET", body: [String: Any]? = nil) async throws -> T {
-        guard let owner = bridge else { throw CodeFailure.changed }
-        let result = try await owner.requestJSON(path: path, method: method,
-                                                 body: body, timeoutMilliseconds: 20_000,
-                                                 readsOnly: method == "GET", beforeSend: { [weak self, weak owner] in
-            guard let owner, self?.bridge === owner, !Task.isCancelled else { throw CodeFailure.changed }
-        })
-        guard bridge === owner, !Task.isCancelled, result["ok"] as? Bool == true else { throw CodeFailure.changed }
-        return try JSONDecoder().decode(T.self, from: JSONSerialization.data(withJSONObject: result))
+        try await codeRequest(path, method: method, body: body) { [weak self] in self?.bridge }
     }
 
     func list() async throws -> [CodeShell] {
-        struct Listing: Decodable {
-            let available, enabled: Bool
-            let terminals: [CodeShell]
-        }
-        let listing: Listing = try await request(workspace.listPath())
-        guard listing.available, listing.enabled else { throw CodeFailure.unavailable }
-        return listing.terminals.filter { $0.matches(workspace) && !$0.exited }
+        let listing: DashboardCodeListing = try await request(workspace.listPath())
+        return try listing.running.filter { $0.matches(workspace) }
     }
 
     func create() async throws -> CodeShell {
+        guard resumeScope == nil else { throw CodeFailure.invalid }
         struct Created: Decodable { let terminal: CodeShell }
         let created: Created = try await request(workspace.createPath, method: "POST", body: ["root": workspace.folder])
         guard created.terminal.matches(workspace) else { throw CodeFailure.invalid }
@@ -71,10 +141,22 @@ final class DashboardCodeHost: CodeHost {
     }
 
     func end(_ shell: CodeShell) async throws {
-        struct Ended: Decodable {}
         guard shell.matches(workspace) else { throw CodeFailure.invalid }
+        guard let owner = bridge else { throw CodeFailure.changed }
         do {
-            let _: Ended = try await request(workspace.endPath(id: shell.id), method: "DELETE")
+            // An accepted DELETE is not retried. If the dashboard accepted it
+            // and then the bridge changed under a switch, that is still an
+            // ended shell, not a refusal (the gate must not keep it).
+            let answer = try await owner.requestJSON(
+                path: workspace.endPath(id: shell.id),
+                method: "DELETE",
+                timeoutMilliseconds: 20_000,
+                readsOnly: false,
+                beforeSend: { [weak self, weak owner] in
+                    guard let owner, self?.bridge === owner, !Task.isCancelled else { throw CodeFailure.changed }
+                },
+                acceptAfterSwitch: true)
+            guard answer["ok"] as? Bool == true else { throw CodeFailure.changed }
         } catch DashboardTicketBridgeError.http(404, _) {
             // Already gone: its shell ended, or the dashboard restarted.
         }

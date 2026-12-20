@@ -178,6 +178,11 @@ enum NotificationE2E {
         }
     }
 
+    /// The key id a sealed push names, read without opening it; nil for plaintext.
+    static func envelopeKid(_ userInfo: [AnyHashable: Any]) -> String? {
+        Envelope(userInfo[userInfoKey])?.kid
+    }
+
     /// The relay's routing stub (top-level `conduit`, else `body.conduit`).
     static func routingStub(_ userInfo: [AnyHashable: Any]) -> [String: Any]? {
         (userInfo["conduit"] as? [String: Any]) ?? ((userInfo["body"] as? [String: Any])?["conduit"] as? [String: Any])
@@ -716,15 +721,26 @@ enum ReadChatHint {
     /// and the kind of push (one that waits on the user isn't cleared).
     /// `plaintext` marks a keyless pairing's push, trusted unverified, so
     /// it replaces only another such push of its room, never a verified one.
-    static func note(_ routing: [String: Any], plaintext: Bool = false) -> [String: String] {
+    /// `decisionRequestID` is the clarify request a question push answers,
+    /// kept so a `waiting` clear naming that request can clear only this
+    /// question and never a newer one in the same chat. The push's profile
+    /// is kept too so a multi-profile dashboard reconciles each profile's
+    /// waits from its own read rather than needing every profile to succeed.
+    static func note(
+        _ routing: [String: Any],
+        plaintext: Bool = false,
+        decisionRequestID: String? = nil
+    ) -> [String: String] {
         var note: [String: String] = [:]
-        for field in ["session_id", "stored_session_id", "session_key", "dashboard_id", "gateway_id", "type"] {
+        for field in ["session_id", "stored_session_id", "session_key", "profile", "dashboard_id", "gateway_id", "type"] {
             if let value = routing[field] as? String, !value.isEmpty { note[field] = value }
         }
         // The group room a turn's push opens (issue 2064), so reading that
         // room clears it and the room's next reply replaces it.
         if let room = ((routing["room"] as? [String: Any])?["id"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines),
            !room.isEmpty { note["room_id"] = room }
+        if let requestID = decisionRequestID?.trimmingCharacters(in: .whitespacesAndNewlines),
+           !requestID.isEmpty { note["decision_request"] = requestID }
         if plaintext { note["plaintext"] = "1" }
         return note
     }
