@@ -87,7 +87,8 @@ private final class MemoryCoordinatorHarness {
     let permission: MemoryPermissionProbe
     let coordinator: GPTLiveMemoryCoordinator
 
-    init(minimumInterval: TimeInterval = 3, limit: Int = 20) {
+    init(minimumInterval: TimeInterval = 3, limit: Int = 20,
+         timeoutSeconds: (@MainActor () -> TimeInterval)? = nil) {
         let clock = MemoryTestClock()
         let backend = MemoryLookupProbe()
         let permission = MemoryPermissionProbe()
@@ -104,7 +105,8 @@ private final class MemoryCoordinatorHarness {
             now: { clock.time },
             sleep: { try await clock.sleep($0) },
             minimumIntervalSeconds: minimumInterval,
-            maximumRequestsPerMinute: limit
+            maximumRequestsPerMinute: limit,
+            timeoutSecondsForLookup: timeoutSeconds
         )
     }
 
@@ -404,6 +406,19 @@ final class GPTLiveMemoryCoordinatorTests: XCTestCase {
         await h.drain()
         XCTAssertEqual(h.backend.requests.count, 2, "Sharing turned off is not the provider failing")
         XCTAssertEqual(h.backend.maximumActive, 1)
+    }
+
+    func testAConfiguredLongerBudgetExtendsTheLookupCeiling() async {
+        let h = MemoryCoordinatorHarness(minimumInterval: 0, timeoutSeconds: { 2.5 })
+        defer { h.close() }
+        h.coordinator.begin()
+        await h.ask("A question with a longer host budget")
+        await h.advance(1.6)
+        XCTAssertNil(h.coordinator.lastOutcome, "A 1.5 s ceiling must not cut off a configured 2 s budget")
+        h.backend.answer(0, "Fact inside the configured budget")
+        await h.drain()
+        XCTAssertEqual(h.coordinator.lastOutcome, .queued)
+        XCTAssertEqual(h.permission.attempted, [GPTLiveMemoryCoordinator.referencePrefix + "Fact inside the configured budget"])
     }
 
     func testTimeoutNeverFreesAnIgnoredCancellationSlotOrSendsItsLateResult() async {
