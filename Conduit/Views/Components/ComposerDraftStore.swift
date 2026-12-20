@@ -520,7 +520,11 @@ final class ComposerDraftStore {
                 existingDraft = drafts[key]
             } else {
                 existingKey = ComposerDraftKey(dashboard: dashboardID, profile: profile, sessionID: chatID)
-                existingDraft = nil
+                // A draft that already uses this runtime id for another chat
+                // (its learned owner differs) must not be overwritten by a
+                // host record for the chat that owns the id now.
+                if let occupant = owners[existingKey], !occupant.isEmpty, occupant != chatID { continue }
+                existingDraft = drafts[existingKey]
             }
             let remoteText = remote.text ?? ""
             let remoteQuotes = remote.quotes ?? []

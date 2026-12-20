@@ -5888,7 +5888,10 @@ lost, replaced by a fresh one
   attachments; a remote clear drops the words and quotes on every device too,
   but files staged here stay here as a files-only draft (never uploaded, so
   another device's clear never deletes them); a files-only draft has nothing
-  to send and stays on its device.
+  to send and stays on its device. Bringing a host snapshot in at a
+  dashboard's draft cap evicts only drafts the host can give back (words it
+  has a record for in this profile); attachment-only, New Chat, other-profile
+  and not-yet-uploaded drafts are not evicted by a host import.
   A draft for a New Chat that isn't a chat yet is not synced. A local change
   saves here at once and uploads on connect, debounced after a local change
   (the phone saves a draft when its composer is left or the app backgrounds,

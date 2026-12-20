@@ -680,7 +680,7 @@ final class SharedChatSyncTests: XCTestCase {
         let second = Attachment(id: "a2", name: "two.txt", uri: "file:///tmp/two.txt", mimeType: "text/plain", kind: .document)
         store.save(ComposerDraft(text: "host words", attachments: [first]), for: key, owner: "durable")
         store.applySharedChatDraftRecords(
-            ["chat-1": SharedChatSync.DraftRecord(text: "newer host words", updatedAt: 500)],
+            ["durable": SharedChatSync.DraftRecord(text: "newer host words", updatedAt: 500)],
             dashboardID: dashboard, profile: "default"
         )
         clock = 900
