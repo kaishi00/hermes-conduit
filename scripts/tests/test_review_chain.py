@@ -370,13 +370,13 @@ class ReviewChainTests(unittest.TestCase):
         self.assertEqual(labels, ["Review by DeepSeek V4.1 Flash."] * 2 + ["Review by Beam."])
 
     def test_the_last_model_isnt_cut_short(self):
-        # Step 5 Preview is the gate chain's last model, so nothing would
+        # Step 5 is the gate chain's last model, so nothing would
         # replace it: a slow review gets the rest of the chain's budget, not
         # REVIEW_MINUTES (1.8 s here).
-        runs = [("zai-custom/glm-5.3-flash", "zai", "fail"), ("stepfun/step-5-preview", "step", "slow")]
+        runs = [("zai-custom/glm-5.3-flash", "zai", "fail"), ("stepfun/step-5", "step", "slow")]
         run, log, out = self.run_chain(reviewer="GLM-5.3-Flash", runs=runs, chain_minutes="0.2")
         self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
-        self.assertEqual(out["model"], "stepfun/step-5-preview")
+        self.assertEqual(out["model"], "stepfun/step-5")
 
     def test_only_the_attempts_key_reaches_opencode(self):
         run, log, out = self.run_chain(codes=[("go1", 429)])
@@ -400,11 +400,11 @@ class ReviewChainTests(unittest.TestCase):
             with self.subTest(case=case):
                 run, log, out = self.run_chain(reviewer="GLM-5.3-Flash", **case)
                 self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
-                self.assertEqual(self.reviews(log)[-1], ["stepfun/step-5-preview", "step"])
-                self.assertEqual(out["model"], "stepfun/step-5-preview")
-                self.assertEqual(out["name"], "Step 5 Preview")
+                self.assertEqual(self.reviews(log)[-1], ["stepfun/step-5", "step"])
+                self.assertEqual(out["model"], "stepfun/step-5")
+                self.assertEqual(out["name"], "Step 5")
                 labels = [line.split("label: ", 1)[1] for line in log if line.startswith("review ")]
-                self.assertEqual(labels[-1], "Review by Step 5 Preview.")
+                self.assertEqual(labels[-1], "Review by Step 5.")
 
     def test_every_chain_model_is_in_opencode_json(self):
         with open(os.path.join(REPO_ROOT, "opencode.json"), encoding="utf-8") as fh:
