@@ -331,6 +331,38 @@ extension MarkdownLargeDocumentTests {
             "<div><svg><g></div><script>var s = \"<head></body>\";</script>",
             // An end tag that closes nothing is ignored: the SVG stays open and its CDATA is text.
             "<svg></span><![CDATA[x > <head></body>]]></svg>",
+            // Issue 4953: `</` before a non-letter starts a bogus comment up to its `>`.
+            "</3 <head></body>",
+            // Issue 4953: <template/> in HTML still opens a template; <template> in SVG/MathML is not one.
+            "<template/><head></head></template>",
+            "<svg><template></svg>",
+            "<math><template/></math>",
+            "<svg><foreignObject><![CDATA[x > </foreignObject></svg><head>]]></foreignObject></svg>",
+            "<math><mtext><![CDATA[x > </mtext></math><head>]]></mtext></math>",
+            "<template><span></template><svg></span><![CDATA[x > </svg><head>]]></svg>",
+            "<div data-sample='<!--'></div>",
+            // Issue 4953: mglyph and malignmark in a MathML text integration point stay MathML, so CDATA is text.
+            "<math><mi><mglyph><![CDATA[x > </math><head></body>]]></mglyph></mi></math>",
+            "<math><mtext><malignmark><![CDATA[x > </math><head></body>]]></malignmark></mtext></math>",
+            // Issue 4953: font with color, face or size breaks out of foreign content.
+            "<svg><font color=red><script>var s = \"<head></body>\";</script></svg>",
+            "<svg><font face=Arial><script>var s = \"<head></body>\";</script></svg>",
+            "<svg><font size=4><script>var s = \"<head></body>\";</script></svg>",
+            // Issue 4953: a self-closing non-void HTML tag still opens; its end tag leaves SVG.
+            "<div/><svg><g></div><script>var s = \"<head></body>\";</script>",
+            // Issue 4953: an ancestor close implicitly closes descendants, so the later </span> matches nothing.
+            "<div><span></div><svg><g></span><![CDATA[x > <head></body>]]></g></svg>",
+            // Issue 4953: end tags of HTML ancestors outside the breakout list leave SVG too.
+            "<a><svg><g></a><script>var s = \"<head></body>\";</script>",
+            "<button><svg><g></button><script>var s = \"<head></body>\";</script>",
+            "<section><svg><g></section><script>var s = \"<head></body>\";</script>",
+            "<form><svg><g></form><script>var s = \"<head></body>\";</script>",
+            "<figure><svg><g></figure><script>var s = \"<head></body>\";</script>",
+            // Issue 4953: closing a foreignObject drops HTML elements opened inside it.
+            "<svg><foreignObject><div></foreignObject><g></div><![CDATA[x > <head></body>]]></g></svg>",
+            // Issue 4953: annotation-xml is an integration point only with an HTML encoding.
+            "<math><annotation-xml encoding=\"text/html\"><script>var s = \"<head></body>\";</script></annotation-xml></math>",
+            "<math><annotation-xml encoding=\"application/xhtml+xml\"><script>var s = \"<head></body>\";</script></annotation-xml></math>",
         ]
         for sample in samples {
             let document = "<!doctype html>" + sample + "<html><head></head><body>x</body></html>"
@@ -356,10 +388,57 @@ extension MarkdownLargeDocumentTests {
     // declaration, still let a doctype lead.
     func testHTMLPreview_ADoctypeAfterAnAbruptOrBogusCommentStillLeads() {
         let policyTag = "<meta http-equiv=\"Content-Security-Policy\""
-        for lead in ["<!-->", "<!--->", "<!---->", "<?xml version=\"1.0\"?>\n", "<!x>"] {
+        for lead in ["<!-->", "<!--->", "<!---->", "<?xml version=\"1.0\"?>\n", "<!x>", "</3 x> ", "</> "] {
             let document = lead + "<!doctype html><html><head></head><body>x</body></html>"
             let page = HTMLPreviewPage.framed(document, theme: HTMLPreviewTheme(light: true), presentation: .inline)
             XCTAssertTrue(page.hasPrefix(lead + "<!doctype html>" + policyTag), page)
         }
+    }
+
+    // Issue 4953: scanner edges beyond the shared samples.
+    func testHTMLPreview_ScannerKeepsBodyCloseOutOfForeignContentAndPlacesScriptsBeforeATemplatePlaintext() throws {
+        let foreignBody = HTMLTagScan("<!doctype html><svg><text></body></text></svg>")
+        XCTAssertNil(foreignBody.bodyClose)
+        let plainSVG = HTMLPreviewPage.framed("<!doctype html><svg><text></body></text></svg>",
+                                              theme: HTMLPreviewTheme(light: true), presentation: .inline)
+        let svgEnd = try XCTUnwrap(plainSVG.range(of: "</svg>", options: .backwards))
+        let bridge = try XCTUnwrap(plainSVG.range(of: HTMLPreviewPage.messageHandlerName))
+        XCTAssertLessThan(svgEnd.upperBound, bridge.lowerBound)
+
+        let integratedBody = HTMLTagScan("<!doctype html><svg><foreignObject></body></foreignObject></svg>")
+        XCTAssertNotNil(integratedBody.bodyClose)
+
+        let templatePlain = "<!doctype html><template><plaintext>x"
+        let scan = HTMLTagScan(templatePlain)
+        let insertion = try XCTUnwrap(scan.plaintext)
+        XCTAssertTrue(templatePlain[insertion...].hasPrefix("<template>"),
+                      "scripts go before the template, not inside its plaintext")
+        let page = HTMLPreviewPage.framed(templatePlain, theme: HTMLPreviewTheme(light: true),
+                                           presentation: .inline, storage: true)
+        let script = try XCTUnwrap(page.range(of: PageStorageBridge.messageHandlerName))
+        let template = try XCTUnwrap(page.range(of: "<template>"))
+        XCTAssertLessThan(script.lowerBound, template.lowerBound)
+    }
+
+    // Issue 4953: annotation-xml is HTML integration content only with an
+    // HTML encoding; a head is popped once body content starts.
+    func testHTMLPreview_ScannerHandlesAnnotationEncodingAndPoppedHead() {
+        for encoding in ["text/html", "application/xhtml+xml", "TEXT/HTML", "text&#x2f;html", "text&#47html", "text&sol;html", "application/xhtml&plus;xml"] {
+            let document = "<!doctype html><math><annotation-xml encoding=\"\(encoding)\"><plaintext></annotation-xml></math><html><head></head><body>x</body></html>"
+            let scan = HTMLTagScan(document)
+            XCTAssertNil(scan.head, encoding)
+            XCTAssertNotNil(scan.plaintext, encoding)
+        }
+        for attributes in ["encoding=\"image/svg+xml\"", "encoding=\"application/xml\"", ""] {
+            let document = "<!doctype html><math><annotation-xml \(attributes)><plaintext></annotation-xml></math><html><head></head><body>x</body></html>"
+            let scan = HTMLTagScan(document)
+            XCTAssertNotNil(scan.head, attributes)
+            XCTAssertNil(scan.plaintext, attributes)
+            let page = HTMLPreviewPage.framed(document, theme: HTMLPreviewTheme(light: true), presentation: .inline)
+            XCTAssertTrue(page.contains("<html><head><meta name=\"viewport\""), page)
+        }
+        let headPopped = HTMLTagScan("<!doctype html><html><head><svg><g></head><![CDATA[x > <head></body>]]></g></svg>")
+        XCTAssertNotNil(headPopped.head)
+        XCTAssertNil(headPopped.bodyClose)
     }
 }

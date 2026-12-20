@@ -206,8 +206,9 @@ extension SidebarLayoutTests {
         // Settings opens beside the Chats list.
         XCTAssertTrue(V2SplitLayout.settingsBesideList(split: true))
         XCTAssertTrue(V2SplitLayout.tabBarUnderList(split: true, tab: .settings))
-        // No list column: Tasks, or the list hidden (one column).
+        // No list column: Tasks, Live Pages, or the list hidden (one column).
         XCTAssertFalse(V2SplitLayout.tabBarUnderList(split: true, tab: .tasks))
+        XCTAssertFalse(V2SplitLayout.tabBarUnderList(split: true, tab: .pages))
         XCTAssertFalse(V2SplitLayout.settingsBesideList(split: false))
         XCTAssertFalse(V2SplitLayout.tabBarUnderList(split: false, tab: .settings))
         XCTAssertFalse(V2SplitLayout.tabBarUnderList(split: false, tab: .chats))

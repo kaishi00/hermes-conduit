@@ -1682,14 +1682,14 @@ struct V2ChatsView: View {
         let sources: [PageSource]
         /// A connection that came back reads again: the search may have
         /// started while a store couldn't be reached.
-        let connected: Bool
+        let bridges: [ObjectIdentifier?]
     }
 
     private var pageSearchReading: PageSearchReading {
         let searching = isSearching && !showingProjects
+        let sources = searching ? appState.pageSources : []
         return PageSearchReading(searching: searching, dashboard: appState.activeDashboardID,
-                                 sources: searching ? appState.pageSources : [],
-                                 connected: appState.isConnected)
+                                 sources: sources, bridges: sources.map(appState.pageBridge(for:)))
     }
 
     /// The Live Pages whose title matches, under the chats.

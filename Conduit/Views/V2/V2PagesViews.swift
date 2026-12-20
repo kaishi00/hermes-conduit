@@ -45,7 +45,7 @@ struct V2PagesPage: View {
                 .padding(.bottom, 24)
             }
             .scrollDismissesKeyboard(.interactively)
-            .refreshable { await model.reloadPages(appState.pageSources, in: appState) }
+            .refreshable { await model.reloadAvailablePages(in: appState) }
         }
         .navigationTitle(Text(AppLocalization.string("Live Pages")))
         .navigationBarTitleDisplayMode(.large)
@@ -84,6 +84,7 @@ struct PagesListContent: View {
     @State private var open: PageRow?
     @State private var deleting: PageRow?
     @State private var deleteFailed = false
+    @State private var retries = 0
 
     /// What the list is read for: a profile or dashboard switch, All
     /// turned on or off, a bot added, or a plugin saying it keeps pages,
@@ -91,19 +92,24 @@ struct PagesListContent: View {
     private struct Reading: Equatable {
         let dashboard: UUID?
         let sources: [PageSource]
+        let connected: Bool
+        let retries: Int
     }
 
     private var listed: [PageSource] { sources ?? appState.pageSources }
 
     private var reading: Reading {
-        Reading(dashboard: appState.activeDashboardID, sources: listed)
+        Reading(dashboard: appState.activeDashboardID, sources: listed, connected: appState.isConnected, retries: retries)
     }
 
     var body: some View {
         content
             .task(id: reading) {
-                guard !reading.sources.isEmpty else { return }
-                await model.reloadPages(reading.sources, in: appState)
+                if let sources {
+                    await model.reloadPages(sources, in: appState)
+                } else {
+                    await model.reloadAvailablePages(in: appState)
+                }
             }
             // From the registry itself, not a read of `appState` in this body: pushed in a bot's
             // overview or a card's All Live Pages, nothing above this list need draw again on a
@@ -158,9 +164,7 @@ struct PagesListContent: View {
             } description: {
                 Text(verbatim: message)
             } actions: {
-                Button("Try Again") {
-                    Task { await model.reloadPages(listed, in: appState) }
-                }
+                Button("Try Again") { retries += 1 }
             }
             .frame(maxWidth: .infinity, minHeight: 280)
         } else if shown.isEmpty, model.phase != .loaded {
@@ -171,7 +175,7 @@ struct PagesListContent: View {
         } else if shown.isEmpty {
             unavailable(
                 title: Text(AppLocalization.string("No Live Pages Yet", table: .chat)),
-                detail: Text(AppLocalization.string("Ask Hermes for a tracker, a checklist or a calculator and it can publish one here. A page keeps what you enter in it.", table: .chat)),
+                detail: Text(AppLocalization.string("Ask Hermes for a tracker, a checklist or a calculator and it can publish one here.", table: .chat)),
                 symbol: "macwindow.badge.plus"
             )
         } else {
@@ -384,6 +388,17 @@ struct PageViewerSheet: View {
                 }
             }
             .safeAreaInset(edge: .top, spacing: 0) {
+                if html != nil, let failure {
+                    VStack(spacing: 4) {
+                        Text(AppLocalization.string("Couldn't reload this page. Showing the previous copy.", table: .chat))
+                            .scaledFont(.subheadline.weight(.semibold))
+                        Text(verbatim: failure).scaledFont(.caption)
+                        Button("Try Again") { Task { await load(reloading: true) } }
+                    }
+                    .frame(maxWidth: .infinity)
+                    .padding(8)
+                    .background(.bar)
+                }
                 if isOlder, let version {
                     Text(AppLocalization.string("Version \(String(version)), read-only", table: .chat))
                         .scaledFont(.caption.weight(.semibold))
@@ -457,8 +472,6 @@ struct PageViewerSheet: View {
             // A later load reads the page itself: this one's answer, the
             // versions and title included, may be the older of the two.
             guard load == loads else { return }
-            meta = read
-            title = read.summary.title
             let page = try await client.html(id, version: wanted)
             guard load == loads else { return }
             // Past what a card draws, the viewer doesn't draw it either: it's framed again on
@@ -470,6 +483,8 @@ struct PageViewerSheet: View {
             }
             // A new storage for what's drawn now: it reads the host's data
             // again, which another device may have changed.
+            meta = read
+            title = read.summary.title
             storages.reset()
             html = page
             if reloading { reloads += 1 }
@@ -479,7 +494,7 @@ struct PageViewerSheet: View {
             failure = AppLocalization.string("Page no longer on the host", table: .chat)
         } catch is CancellationError {
         } catch {
-            guard load == loads, html == nil else { return }
+            guard load == loads, !Task.isCancelled else { return }
             failure = PagesListModel.describe(error)
         }
     }
@@ -561,7 +576,7 @@ struct PagesBrowser: View {
             .padding(.bottom, 24)
         }
         .scrollDismissesKeyboard(.interactively)
-        .refreshable { await model.reloadPages(appState.pageSources, in: appState) }
+        .refreshable { await model.reloadAvailablePages(in: appState) }
         .navigationTitle(Text(AppLocalization.string("Live Pages")))
         .navigationBarTitleDisplayMode(.inline)
         .pageSearchable(text: $query, prompt: Text(AppLocalization.string("Search Live Pages", table: .chat)))
@@ -577,7 +592,8 @@ struct BotPagesRow: View {
     let botName: String
     /// Passed as a value by the overview, which follows AppState: the row
     /// doesn't, so it reads again only when this flips.
-    let isConnected: Bool
+    let bridge: ObjectIdentifier?
+    @Environment(\.scenePhase) private var scenePhase
     @StateObject private var model = PagesListModel()
     /// Once shown the row stays, so deleting the last page in its list
     /// doesn't pop that list from under the user.
@@ -619,7 +635,8 @@ struct BotPagesRow: View {
             }
         }
         // Again once the connection is back: a read that failed shows no row.
-        .task(id: Reading(source: source, connected: isConnected)) {
+        .task(id: Reading(source: source, bridge: bridge, active: scenePhase == .active)) {
+            guard scenePhase == .active, bridge != nil else { return }
             await model.reload([source], client: appState.pagesClient(for:))
         }
         .onChange(of: model.rows.isEmpty) { _, empty in
@@ -629,7 +646,8 @@ struct BotPagesRow: View {
 
     private struct Reading: Equatable {
         let source: PageSource
-        let connected: Bool
+        let bridge: ObjectIdentifier?
+        let active: Bool
     }
 }
 

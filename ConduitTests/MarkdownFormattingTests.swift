@@ -99,7 +99,7 @@ final class MarkdownFormattingTests: XCTestCase {
         XCTAssertEqual(at("`code`\n\n**hello world**", "world", .bold), "`code`\n\n**hello** world")
         // A fence opened in a quote ends with the quote (#5010's review).
         XCTAssertEqual(at("> ~~~\n> code\n\n**hello world**", "world", .bold), "> ~~~\n> code\n\n**hello** world")
-        XCTAssertEqual(at("**hello world**\r\n`code`", "world", .bold), "**hello **world****\r\n`code`")
+        XCTAssertEqual(at("**hello world**\r\n`code`", "world", .bold), "**hello** world\r\n`code`")
         // A fence ends with its own quote depth and closes only at it, under
         // four columns past its indent; a heading ends the paragraph.
         XCTAssertEqual(at("> > ~~~\n> > code\n> **hello world**", "world", .bold), "> > ~~~\n> > code\n> **hello** world")
@@ -131,6 +131,22 @@ final class MarkdownFormattingTests: XCTestCase {
         XCTAssertEqual(at(#"**hello\\\ world**"#, "world", .bold), #"**hello\\\ **world****"#)
         // UTF-16 offsets, as the text view counts.
         XCTAssertEqual(at("**🙂 hi there**", "there", .bold), "**🙂 hi** there")
+        // A code span beside the phrase doesn't cover it, so the phrase still splits; a code span
+        // inside or around it wraps as before, and stars in a code span beside it don't pair in the
+        // star scans (#4967's comment, the desktop's cases).
+        XCTAssertEqual(at("**hello world** and `code`", "world", .bold), "**hello** world and `code`")
+        XCTAssertEqual(at("`code` and **hello world**", "world", .bold), "`code` and **hello** world")
+        XCTAssertEqual(at("**hello `code` world**", "world", .bold), "**hello `code` **world****")
+        XCTAssertEqual(at("`**` and **hello world**", "world", .bold), "`**` and **hello** world")
+        XCTAssertEqual(at("*code*\n**hello world**", "world", .bold), "*code*\n**hello** world")
+        XCTAssertEqual(at("**hello world**\n`code`", "world", .bold), "**hello** world\n`code`")
+        XCTAssertEqual(at("`**` and *hello world*", "world", .italic), "`**` and *hello* world")
+        // Code span pairs across an empty list item, covering the phrase on either side; a
+        // separate code span after the phrase doesn't block its split.
+        XCTAssertEqual(at("`a\n*\n**hello world**\n`", "world", .bold), "`a\n*\n**hello **world****\n`")
+        XCTAssertEqual(at("`a **hello world**\n*\n`", "world", .bold), "`a **hello **world****\n*\n`")
+        XCTAssertEqual(at("**hello world**\n*\n`code`", "world", .bold), "**hello** world\n*\n`code`")
+        XCTAssertEqual(at("- `a\n**hello world**`", "world", .bold), "- `a\n**hello **world****`")
     }
 
     func testNothingSelectedInsertsAPlaceholderToTypeOver() {
