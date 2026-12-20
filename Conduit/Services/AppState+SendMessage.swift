@@ -509,7 +509,8 @@ extension AppState {
                     // the persisted user row is shown.
                     submittedText: promptText,
                     submissionContext: submissionContext,
-                    optimisticRowID: userMessage.id
+                    optimisticRowID: userMessage.id,
+                    joinsRunningTurn: joinsRunningTurn
                 )
                 // Ordering guard for the recovery STATE stamps: the recovery
                 // captured the lifecycle revision at its registry
@@ -893,10 +894,20 @@ extension AppState {
     ///   `.unresolved`.
     static func classifyAmbiguousSubmission(
         registryLiveness: AmbiguousRegistryLiveness,
-        transcript: SubmittedTurnEvidence
+        transcript: SubmittedTurnEvidence,
+        joinsRunningTurn: Bool = false
     ) -> AmbiguousPromptResolution {
         switch registryLiveness {
         case .committedBusy:
+            if joinsRunningTurn {
+                // An earlier turn was already running when this prompt went
+                // out, so a `working`/`waiting` registry row alone cannot
+                // prove THIS submission was accepted.
+                switch transcript {
+                case .present: return .acceptedRunning
+                case .absent, .indeterminate: return .unresolved
+                }
+            }
             // Ignoring `transcript` here is the contract: a working/waiting
             // row settles the acceptance question on the registry alone.
             return .acceptedRunning
@@ -920,7 +931,8 @@ extension AppState {
         baseline: PromptTranscriptBaseline,
         submittedText: String,
         submissionContext: ComposerSubmissionContext,
-        optimisticRowID: String? = nil
+        optimisticRowID: String? = nil,
+        joinsRunningTurn: Bool = false
     ) async -> (resolution: AmbiguousPromptResolution, reconnected: Bool, lifecycleEvidence: TurnLifecycleEvidence) {
         var reconnected = false
         var probeClient = client
@@ -1001,21 +1013,24 @@ extension AppState {
             // turn may have completed and been reaped. Verify durably below.
             registryLiveness = .absent
         }
-        // A committed-busy row classifies on the registry alone; the bounded
-        // durable verifier is only consulted when liveness alone cannot
-        // classify.
-        let transcript: SubmittedTurnEvidence = registryLiveness == .committedBusy
-            ? .indeterminate
-            : await verifySubmittedTurnInTranscript(
+        // A committed-busy row classifies on the registry alone unless an
+        // earlier turn was already running when this submission went out
+        // (`joinsRunningTurn`), in which case the live row may still be that
+        // earlier turn and requires submission-specific evidence.
+        let needsTranscriptVerification = registryLiveness != .committedBusy || joinsRunningTurn
+        let transcript: SubmittedTurnEvidence = needsTranscriptVerification
+            ? await verifySubmittedTurnInTranscript(
                 requestedSessionID: requestedSessionID,
                 profile: submissionContext.profile,
                 baseline: baseline,
                 submittedText: submittedText
             )
+            : .indeterminate
         return (
             Self.classifyAmbiguousSubmission(
                 registryLiveness: registryLiveness,
-                transcript: transcript
+                transcript: transcript,
+                joinsRunningTurn: joinsRunningTurn
             ),
             reconnected,
             lifecycleEvidence

@@ -150,6 +150,11 @@ extension AppState {
                     return false
                 }
                 if turnState == .idle {
+                    // A `message.complete` arriving while `redirect` awaited
+                    // marks the turn idle while its visual tail drains in
+                    // `pendingStreamingCompletion`; commit it before
+                    // `sendMessage` clears streaming state.
+                    finalizePendingStreamingCompletion()
                     return await sendMessage(
                         text,
                         attachments: [],

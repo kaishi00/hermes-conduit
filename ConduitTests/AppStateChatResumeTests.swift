@@ -11217,6 +11217,135 @@ final class AppStateChatResumeTests: XCTestCase {
         XCTAssertTrue(sentTexts.isEmpty)
     }
 
+    func testUnsupportedRedirectIdleBranchCommitsPendingStreamingCompletionBeforeSending() async {
+        let redirectGate = ControlledSuspension()
+        var sentTexts: [String] = []
+        let harness = makeHarness(
+            lifecycleOperations: ChatResumeLifecycleOperations(
+                sendPrompt: { _, _, text in
+                    sentTexts.append(text)
+                    return .accepted
+                },
+                redirect: { _, _, _ in
+                    await redirectGate.suspend()
+                    throw RpcError(code: 4001, message: "execution_not_ready", reason: "execution_not_ready")
+                },
+                setBusyInputMode: { _, _ in }
+            )
+        )
+        installComposerClient(in: harness)
+        let changedMode = await harness.appState.setBusyInputMode(.interrupt)
+        XCTAssertTrue(changedMode)
+        let active = session("stored-a")
+        harness.appState.sessions = [active]
+        harness.appState.activeSessionId = active.id
+        harness.appState.handleStreamEvent(.messageDelta(sessionId: active.id, text: "Finished answer."))
+        XCTAssertEqual(harness.appState.turnState, .running)
+
+        let submission = Task { @MainActor in
+            await harness.appState.submitComposer(text: "Follow-up")
+        }
+        await redirectGate.waitUntilSuspended()
+
+        // The running reply finishes while `redirect` is suspended, leaving its
+        // final tail in `pendingStreamingCompletion` while `turnState` becomes `.idle`.
+        harness.appState.handleStreamEvent(.messageComplete(
+            sessionId: active.id,
+            messageId: "m-done",
+            content: "Finished answer.",
+            reasoning: nil
+        ))
+        XCTAssertEqual(harness.appState.turnState, .idle)
+
+        redirectGate.resume()
+        let submitted = await submission.value
+        XCTAssertTrue(submitted)
+        XCTAssertEqual(sentTexts, ["Follow-up"])
+        let assistantIdx = harness.appState.messages.firstIndex { $0.role == .assistant && $0.content == "Finished answer." }
+        let userIdx = harness.appState.messages.firstIndex { $0.role == .user && $0.content == "Follow-up" }
+        XCTAssertNotNil(assistantIdx, "completed answer must be committed instead of discarded")
+        XCTAssertNotNil(userIdx)
+        if let assistantIdx, let userIdx {
+            XCTAssertLessThan(assistantIdx, userIdx)
+        }
+    }
+
+    func testAmbiguousFallbackSubmissionDoesNotTreatEarlierRunningTurnAsAcceptance() async {
+        XCTAssertEqual(
+            AppState.classifyAmbiguousSubmission(registryLiveness: .committedBusy, transcript: .indeterminate, joinsRunningTurn: false),
+            .acceptedRunning
+        )
+        XCTAssertEqual(
+            AppState.classifyAmbiguousSubmission(registryLiveness: .committedBusy, transcript: .absent, joinsRunningTurn: true),
+            .unresolved
+        )
+        XCTAssertEqual(
+            AppState.classifyAmbiguousSubmission(registryLiveness: .committedBusy, transcript: .indeterminate, joinsRunningTurn: true),
+            .unresolved
+        )
+        XCTAssertEqual(
+            AppState.classifyAmbiguousSubmission(registryLiveness: .committedBusy, transcript: .present, joinsRunningTurn: true),
+            .acceptedRunning
+        )
+
+        let active = session("stored-a")
+        let harness = makeHarness(
+            lifecycleOperations: ChatResumeLifecycleOperations(
+                openSession: { _, _, _ in
+                    SessionResumeResult(
+                        sessionId: active.id,
+                        messages: [ChatMessage(id: "u-old", role: .user, content: "Earlier prompt", timestamp: "1")],
+                        snapshot: SessionRuntimeSnapshot(object: ["running": .bool(true)])
+                    )
+                },
+                persistedTranscript: { _, _, _ in
+                    .payload([
+                        "messages": [
+                            [
+                                "id": "u-old",
+                                "role": "user",
+                                "content": "Earlier prompt",
+                                "timestamp": "1"
+                            ]
+                        ],
+                        "pagination": [
+                            "limit": 120,
+                            "offset": 0,
+                            "order": "latest",
+                            "returned": 1
+                        ]
+                    ])
+                },
+                sendPrompt: { _, _, _ in
+                    throw HermesError.timeout("prompt.submit")
+                },
+                probeActiveSessions: { _ in
+                    [LiveSessionStatus(runtimeSessionId: active.id, storedSessionId: active.id, status: "working")]
+                },
+                redirect: { _, _, _ in
+                    throw RpcError(code: 4001, message: "unsupported_control", reason: "unsupported_control")
+                },
+                interrupt: { _, _ in
+                    throw RpcError(code: 4001, message: "unsupported_control", reason: "unsupported_control")
+                },
+                setBusyInputMode: { _, _ in }
+            )
+        )
+        installComposerClient(in: harness)
+        let changedMode = await harness.appState.setBusyInputMode(.interrupt)
+        XCTAssertTrue(changedMode)
+        harness.appState.sessions = [active]
+        harness.appState.activeSessionId = active.id
+        harness.appState.messages = [ChatMessage(id: "u-old", role: .user, content: "Earlier prompt", timestamp: "1")]
+        harness.appState.shownChat.durablePersistedRowIDs = ["u-old"]
+        harness.appState.handleStreamEvent(.sessionBusy(sessionId: active.id, busy: true))
+
+        let submitted = await harness.appState.submitComposer(text: "Replacement prompt")
+
+        XCTAssertFalse(submitted, "original running turn alone must not confirm an ambiguous replacement")
+        XCTAssertNotNil(harness.appState.errorMessage)
+    }
+
     /// Since #1154 a busy attachment goes as Queue; the one the app still
     /// refuses before sending anything is on a Hermes already known to
     /// refuse Queue. Nothing went, so the pending restoration stays.
