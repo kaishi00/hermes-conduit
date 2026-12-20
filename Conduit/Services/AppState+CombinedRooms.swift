@@ -407,9 +407,9 @@ extension AppState {
         // rather than after the switch's sync. The mark is made once the
         // switch has connected there or settled, since a switch clears Bot
         // Mode's state, an open on its way included.
-        await switchToCombinedDashboardUntilSettled(tile.dashboardID) { [weak self] in
+        await switchToCombinedDashboardUntilSettled(tile.dashboardID, readyEarly: { [weak self] in
             self?.listsCombinedRoomTile(tile) == true
-        }
+        })
         guard !Task.isCancelled, activeDashboardID == tile.dashboardID else { return }
         let mark = inBots ? BotZoomArm.roomKey(tile.roomID) : nil
         if let mark { beginOpeningBotChat(mark) }
