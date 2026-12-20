@@ -1497,7 +1497,7 @@ extension AppState {
     /// it will when Hermes' rows are in.
     nonisolated static func savedRowsEndMidTurn(_ rows: [ChatMessage]) -> Bool {
         guard let user = rows.lastIndex(where: { $0.role == .user }) else { return false }
-        return !rows[(user + 1)...].contains { $0.role == .assistant }
+        return !rows[(user + 1)...].contains { $0.isAssistantReply }
     }
 
     /// How a notification open ended, for the route that retries it (#789):

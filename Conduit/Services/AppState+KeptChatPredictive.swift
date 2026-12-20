@@ -36,7 +36,7 @@ extension AppState {
               keptChatPredictiveIsServed(chat),
               let sessionID = keptChatPredictiveSessionID(chat),
               !state.turnState.isRunning,
-              let last = state.messages.last, last.role == .assistant,
+              let last = state.messages.last, last.isAssistantReply,
               last.content.contains(where: { !$0.isWhitespace }),
               MessageNormalizer.systemNoticeText(fromText: last.rawContent ?? last.content) == nil else { return nil }
         return PredictiveStore.Anchor(sessionID: sessionID, messageID: last.id)

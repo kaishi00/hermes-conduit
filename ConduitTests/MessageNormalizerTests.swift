@@ -3,6 +3,44 @@ import XCTest
 
 @MainActor
 final class MessageNormalizerTests: XCTestCase {
+    func testHistoryCommentaryIsReadableButDoesNotSettleOrConsumeAnAnswer() throws {
+        let prompt = ChatMessage(id: "u", role: .user, content: "Look", timestamp: "1", rowId: 41)
+        let note = try XCTUnwrap(MessageNormalizer.normalizeMessages([
+            .object(["role": .string("assistant"), "content": .string(""),
+                     "display_commentary": .array([.string("Checking")])])
+        ]).first)
+        let shown = [prompt, note]
+        XCTAssertEqual(AppState.latestReplyMessage(in: shown), note)
+        let read = VoiceThreadReplyRead.commentary(note.content, partial: false)
+        XCTAssertEqual(read.text, "Checking")
+        XCTAssertEqual(read.settled, .noReply)
+        XCTAssertEqual(VoiceThreadReplyRead.commentary(note.content, partial: true).settled, .failed)
+        XCTAssertEqual(AppState.liveVoiceUnansweredPrompt(in: shown), prompt)
+        XCTAssertTrue(AppState.savedRowsEndMidTurn(shown))
+        XCTAssertEqual(AppState.storedMessageStartingTurn(shown), prompt)
+        var local = prompt
+        local.rowId = nil
+        XCTAssertEqual(AppState.placeMessageOfTurnElsewhere(prompt, in: [local.withID("local-u"), note], after: nil), .adopt(0))
+        XCTAssertNil(AppState.retryableReplyID(in: shown))
+        XCTAssertEqual(AppState.unpersistedInflightAssistantText("Checking now", after: shown), "Checking now")
+        let answer = ChatMessage(id: "a", role: .assistant, content: "Checking", timestamp: "2")
+        XCTAssertEqual(AppState.unpersistedInflightAssistantText("Checking now", after: shown + [answer]), "now")
+        let pin = PinnedReply(sessionID: "chat", message: answer, chatTitle: "Test")
+        XCTAssertTrue(PinnedReplies.resolved([pin], in: shown).isEmpty)
+        XCTAssertEqual(PinnedReplies.resolved([pin], in: shown + [answer])[pin.id], answer.id)
+    }
+
+    func testHistoryCommentaryDoesNotCollectPicturesOrFoldAsATeammateReply() {
+        let delivery = ChatMessage(id: "u", role: .user, content: "Message from 🤖 Atlas (@atlas): hi", timestamp: "1")
+        let answer = ChatMessage(id: "a", role: .assistant, content: "![img](https://example.com/a.png)", timestamp: "2")
+        var note = answer.withID("note")
+        note.historyCommentary = .init(sourceRowId: 42)
+        XCTAssertNil(BotTeammateMessages.runningReplyID(in: [delivery, note]))
+        XCTAssertEqual(BotTeammateMessages.teammateReplies(in: [delivery, note, answer]), [answer.id: "Atlas"])
+        XCTAssertTrue(ChatImageGallery.items(in: [note], resolver: nil).isEmpty)
+        XCTAssertEqual(ChatImageGallery.items(in: [answer], resolver: nil).count, 1)
+    }
+
     func testHistoryCommentaryProjectionPreservesOrderToolsAndFinal() {
         let messages = MessageNormalizer.normalizeMessages([
             .object([

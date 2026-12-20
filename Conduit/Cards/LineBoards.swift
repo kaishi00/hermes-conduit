@@ -102,9 +102,11 @@ enum LineBoards {
                     queuedBeforeReply = false
                 }
             case .assistant:
+                // A projected history note neither takes a board nor ends a turn.
+                guard row.isAssistantReply else { continue }
                 let found = Self.ids(in: row.content)
                 // The first assistant row with words after a queued prompt
-                // is taken as the reply. A progress note written before a
+                // is taken as the reply. An unmarked note written before a
                 // tool call reads the same here (a stored row doesn't say
                 // which it is), so a note between the queued prompt and the
                 // reply ends the turn there, and the reply's line can't take

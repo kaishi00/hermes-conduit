@@ -3324,13 +3324,15 @@ struct AssistantMessageMoreMenu: View {
             }
             .disabled(!rowState.canQuoteIntoComposer || !hasText)
 
-            Button {
-                Haptics.medium()
-                Task { await appState.branchFromAssistantMessage(message.id) }
-            } label: {
-                Label(AppLocalization.string("Branch", table: .chat), systemImage: "arrow.triangle.branch")
+            if message.isAssistantReply {
+                Button {
+                    Haptics.medium()
+                    Task { await appState.branchFromAssistantMessage(message.id) }
+                } label: {
+                    Label(AppLocalization.string("Branch", table: .chat), systemImage: "arrow.triangle.branch")
+                }
+                .disabled(rowState.isBusy || rowState.isBranchingChat || rowState.isOffline)
             }
-            .disabled(rowState.isBusy || rowState.isBranchingChat || rowState.isOffline)
 
             // The newest reply only, while it answers the last message sent:
             // /retry sends that message again (issue 1420), except on a failed
@@ -3349,7 +3351,7 @@ struct AssistantMessageMoreMenu: View {
             }
 
             // The whole reply; a selection's menu pins a passage.
-            if rowState.canPinReplies {
+            if message.isAssistantReply && rowState.canPinReplies {
                 let isPinned = rowState.pinnedMessageIDs.contains(message.id)
                 Button {
                     Haptics.light()
@@ -3606,7 +3608,7 @@ struct AssistantBubble: View {
                 // Show reply speed: how fast Hermes wrote it (ReplySpeeds).
                 // Show reply speed and Show provider: how fast Hermes wrote it,
                 // and who an aggregator such as OpenRouter sent it to.
-                if message.role == .assistant {
+                if message.isAssistantReply {
                     ReplyDetailsLabel(rate: rowState.replySpeed(for: message),
                                       providers: rowState.replyProviders(for: message))
                 }
@@ -3618,7 +3620,7 @@ struct AssistantBubble: View {
                     .padding(.leading, 4)
                     .layoutPriority(1)
                 Spacer(minLength: 0)
-                if message.role == .assistant {
+                if message.isAssistantReply {
                     MessageReactButton(message: message, isPresented: $showsTapback)
                 }
 

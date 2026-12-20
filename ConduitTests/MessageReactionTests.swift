@@ -183,6 +183,98 @@ extension MessageNormalizerTests {
         XCTAssertEqual(appState.messages[0].reactions, [agent])
     }
 
+    func testHistoryCommentaryIsVisibleButCannotBeReactedToOrStealALiveReaction() async throws {
+        let app = makeReactionAppState()
+        let note = try XCTUnwrap(MessageNormalizer.normalizeMessages(rows(#"""
+        [{"row_id": 42, "role": "assistant", "text": "[SILENT]", "display_commentary": ["Checking"]}]
+        """#)).first)
+        XCTAssertEqual(note.role, .assistant)
+        XCTAssertEqual(note.content, "Checking")
+        let live = ChatMessage(id: "local-a", role: .assistant, content: "Earlier", timestamp: "1")
+        app.messages = [live, note]
+        app.messageReactionSender = { _, _, _ in
+            XCTFail("The note has no address")
+            return MessageReactionResult(rowId: 42, reactions: [])
+        }
+        var state = ChatRowState()
+        state.latestAssistantMessageID = note.id
+        state.reactionsAvailable = true
+        XCTAssertFalse(state.canReact(to: note))
+        XCTAssertNil(app.reactionTarget(for: live), "Don't redirect newest to an older answer")
+        await app.react(to: note.id, with: "👍")
+        let thumbs = [MessageReaction(emoji: "👍", author: "agent", at: nil)]
+        app.applyAgentReaction(rowId: 42, reactions: thumbs, role: "assistant")
+        XCTAssertEqual(app.messages, [live, note], "The source has no visible answer")
+        app.applyAgentReaction(rowId: 43, reactions: thumbs, role: "assistant")
+        XCTAssertEqual(app.messages.first?.rowId, 43)
+        XCTAssertEqual(app.messages.first?.reactions, thumbs)
+        XCTAssertEqual(app.messages.last, note)
+
+        app.messages = [note, live]
+        app.messageReactionSender = { _, _, _ in MessageReactionResult(rowId: 42, reactions: thumbs) }
+        await app.react(to: live.id, with: "👍")
+        XCTAssertEqual(app.messages, [note, live], "A newest save resolved to the hidden source, not the live row")
+    }
+
+    func testHistoryCommentaryLeavesReactionsOnTheAnswerAndPreservesLegacyFallback() throws {
+        let app = makeReactionAppState()
+        app.messages = MessageNormalizer.normalizeMessages(rows(#"""
+        [{"id": 41, "role": "assistant", "content": "Done", "display_commentary": ["Checking"]},
+         {"id": "opaque-commentary-0", "role": "assistant", "content": "More", "display_commentary": ["Looking"]}]
+        """#))
+        XCTAssertEqual(app.messages.map(\.content), ["Checking", "Done", "Looking", "More"])
+        let thumbs = [MessageReaction(emoji: "👍", author: "agent", at: nil)]
+        app.applyAgentReaction(rowId: 41, reactions: thumbs, role: "assistant")
+        let answer = try XCTUnwrap(app.messages.first { $0.content == "Done" })
+        XCTAssertEqual(app.reactionTarget(for: answer), .row(41))
+        let latest = try XCTUnwrap(app.messages.last)
+        XCTAssertEqual(app.reactionTarget(for: latest), .newest(role: "assistant"))
+        app.applyAgentReaction(rowId: 44, reactions: thumbs, role: "assistant")
+        XCTAssertEqual(app.messages.map(\.rowId), [nil, 41, nil, 44])
+        XCTAssertEqual(app.messages.map(\.reactions), [[], thumbs, [], thumbs])
+    }
+
+    func testHistoryCommentaryKeepsSourceAcrossCacheAndResumeWithoutBorrowingAnswerID() throws {
+        let stored = MessageNormalizer.normalizeMessages(rows(#"""
+        [{"id": 42, "role": "assistant", "content": "", "display_commentary": ["Checking"]}]
+        """#))
+        let resumed = MessageNormalizer.normalizeMessages(rows(#"""
+        [{"id": "opaque", "role": "assistant", "content": "", "display_commentary": ["Checking"]}]
+        """#))
+        let app = makeReactionAppState()
+        app.messages = resumed
+        let note = try XCTUnwrap(resumed.first)
+        XCTAssertNil(app.reactionTarget(for: note))
+        let answer = ChatMessage(id: "answer", role: .assistant, content: note.content, timestamp: note.timestamp, rowId: 77)
+        XCTAssertEqual(AppState.keepingRowIDs(from: [answer], in: resumed, durableIDs: []), resumed)
+        var other = note
+        other.historyCommentary = .init(sourceRowId: 43)
+        XCTAssertEqual(AppState.keepingRowIDs(from: stored, in: [other], durableIDs: []), [other])
+        let kept = AppState.keepingRowIDs(from: stored, in: resumed, durableIDs: [])
+        let first = try XCTUnwrap(kept.first)
+        let cached = try XCTUnwrap(OfflineCachedMessage(first))
+        let restored = try JSONDecoder().decode(OfflineCachedMessage.self, from: JSONEncoder().encode(cached)).chatMessage
+        XCTAssertEqual(restored.historyCommentary?.sourceRowId, 42)
+        XCTAssertNil(restored.rowId)
+
+        // A later legacy resume can retain the same display ID while the
+        // accompanying stored read is unavailable. The source still matters.
+        let shown = restored.withID(note.id)
+        let again = AppState.keepingRowIDs(from: [shown], in: resumed, durableIDs: [])
+        let live = ChatMessage(id: "local-a", role: .assistant, content: "Later", timestamp: "1")
+        app.messages = again + [live]
+        app.applyAgentReaction(rowId: 42, reactions: [], role: "assistant")
+        XCTAssertEqual(app.messages, [shown, live])
+        let knownAnswer = ChatMessage(id: "opaque", role: .assistant, content: "Done", timestamp: "2", rowId: 42)
+        var legacyAnswer = knownAnswer
+        legacyAnswer.rowId = nil
+        app.messages = AppState.keepingRowIDs(from: [shown, knownAnswer], in: [note, legacyAnswer], durableIDs: [])
+        XCTAssertEqual(app.messages, [shown, knownAnswer])
+        var different = note
+        different.content = "Different step"
+        XCTAssertEqual(AppState.keepingRowIDs(from: [shown], in: [different], durableIDs: []), [different])
+    }
+
     // MARK: - Reacting
 
     func testReactingPaintsThenAdoptsTheServerList() async {

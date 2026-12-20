@@ -358,13 +358,13 @@ extension AppState {
                 return
             }
             guard !isBranchingChat, !isProfileSwitching else { return }
-            guard let assistantMessage = messages.last(where: { $0.role == .assistant }) else {
+            guard let assistantMessage = messages.last(where: { $0.isAssistantReply }) else {
                 errorMessage = AppLocalization.string("There is no assistant response to branch from yet.")
                 return
             }
             guard let messageIndex = messages.firstIndex(where: { $0.id == assistantMessage.id }),
                   messages[...messageIndex].contains(where: { message in
-                      guard message.role == .user || message.role == .assistant else {
+                      guard message.role == .user || message.isAssistantReply else {
                           return false
                       }
                       let content = (message.role == .user ? message.rawContent : nil)

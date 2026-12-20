@@ -238,7 +238,7 @@ extension AppState {
         // The running turn's own rows: back to its user message.
         for message in messages.reversed() {
             if message.role == .tool, message.tool?.status == .running { hasRunningTool = true }
-            if message.role == .assistant { ownTexts.append(message.content) }
+            if message.isAssistantReply { ownTexts.append(message.content) }
             if message.role == .user {
                 ownTexts.append(message.content)
                 if !message.isSteer { break }
@@ -724,7 +724,7 @@ extension AppState {
     /// its start; either way its rows are read once it ends.
     nonisolated static func storedMessageStartingTurn(_ stored: [ChatMessage]) -> ChatMessage? {
         let newest = stored.last { row in
-            (row.role == .user && !row.isQueuedPrompt || row.role == .assistant)
+            (row.role == .user && !row.isQueuedPrompt || row.isAssistantReply)
                 && row.content.contains(where: { !$0.isWhitespace })
         }
         guard let newest, newest.role == .user, newest.rowId != nil, !newest.isSteer else { return nil }
@@ -786,7 +786,7 @@ extension AppState {
         // A row of the chat's own numbered after this one: it isn't new.
         if shown.contains(where: { ($0.rowId ?? Int.min) > rowId }) { return .notYet }
         if let latest = shown.lastIndex(where: { $0.role == .user }), shown[latest].rowId == nil,
-           !shown[(latest + 1)...].contains(where: { $0.role == .assistant }),
+           !shown[(latest + 1)...].contains(where: { $0.isAssistantReply }),
            // Whole words: two messages that agree for 160 characters aren't
            // the same one (issue 3621; `squashed` is for the registry's preview).
            OpenChatSync.wordsOnly(shown[latest].content) == OpenChatSync.wordsOnly(row.content) {

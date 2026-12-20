@@ -9609,8 +9609,9 @@ final class AppStateChatResumeTests: XCTestCase {
                         snapshot: SessionRuntimeSnapshot(object: [:])
                     )
                 },
-                branchSession: { _, _, _, _, _ in
-                    (sessionId: "branch-runtime", storedSessionId: "branch-stored", profile: "default")
+                branchSession: { _, _, prefix, _, _ in
+                    XCTAssertEqual(prefix.map(\.content), ["Question", "Answer"])
+                    return (sessionId: "branch-runtime", storedSessionId: "branch-stored", profile: "default")
                 },
                 setSessionTitle: { _, _, _ in },
                 refreshContext: { _, _ in }
@@ -9623,11 +9624,16 @@ final class AppStateChatResumeTests: XCTestCase {
         )
         harness.appState.sessions = [parent]
         harness.appState.activeSessionId = parent.id
+        var note = ChatMessage(id: "note", role: .assistant, content: "Checking", timestamp: "1")
+        note.historyCommentary = .init(sourceRowId: 42)
         harness.appState.messages = [
             ChatMessage(id: "user", role: .user, content: "Question", timestamp: "1"),
+            note,
             ChatMessage(id: "assistant", role: .assistant, content: "Answer", timestamp: "2")
         ]
 
+        await harness.appState.branchFromAssistantMessage(note.id)
+        XCTAssertTrue(resumed.isEmpty)
         await harness.appState.branchFromAssistantMessage("assistant")
 
         XCTAssertEqual(resumed, ["branch-stored"])

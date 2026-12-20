@@ -149,7 +149,7 @@ extension AppState {
               activeRoomSurface == nil, !showsPendingNewChat, shownChat === chat,
               chat.rowsRevision == revision, activeBotChatProfile == bot,
               profile == (bot ?? activeProfile), offlineChatCache.removals == removals,
-              let last = tail.last, last.role == .assistant, !last.content.isEmpty,
+              let last = tail.last, last.isAssistantReply, !last.content.isEmpty,
               !chatRowsOnScreen.contains(where: { $0.id == last.id && $0.content == last.content }) else { return .noData }
         let previous = chatRowsOnScreen
         // A delayed push for the preceding turn can arrive after a new send.

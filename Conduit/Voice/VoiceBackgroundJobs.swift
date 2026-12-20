@@ -278,12 +278,23 @@ enum VoiceFollowUpState: Equatable {
 /// so a reply that turns out not to be the job's proves nothing either.
 enum VoiceThreadReplyRead: Equatable {
     case reply(String, prompt: String?, partial: Bool = false)
+    case commentary(String, partial: Bool)
     case noReply
     case failed
 
-    /// The reply's text, trimmed; nil for no reply or a failed read.
+    /// A requested read-last can include a note. An automatic job result
+    /// or incoming call must never announce that note as a finished reply.
+    var settled: Self {
+        guard case .commentary(_, let partial) = self else { return self }
+        return partial ? .failed : .noReply
+    }
+
     var text: String? {
-        guard case .reply(let text, _, _) = self else { return nil }
+        let text: String
+        switch self {
+        case .reply(let value, _, _), .commentary(let value, _): text = value
+        case .noReply, .failed: return nil
+        }
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         return trimmed.isEmpty ? nil : trimmed
     }
@@ -4336,7 +4347,7 @@ final class VoiceBackgroundJobSupervisor: ObservableObject, VoiceBackgroundJobHa
            let index = prompts.filter({ words(messages[$0]) == taken.words }).dropFirst(taken.occurrence - 1).first {
             firstNew = index + 1
         } else {
-            firstNew = messages.lastIndex(where: { $0.role == .assistant }).map { $0 + 1 } ?? messages.startIndex
+            firstNew = messages.lastIndex(where: { $0.isAssistantReply }).map { $0 + 1 } ?? messages.startIndex
         }
         // Everything above it is taken, whoever this turn answers.
         if let taken = prompts.last(where: { $0 < firstNew }) { lastTakenPrompt[sessionID] = taking(taken) }
@@ -4706,7 +4717,7 @@ final class VoiceBackgroundJobSupervisor: ObservableObject, VoiceBackgroundJobHa
                 title: job.title,
                 profile: job.profile
             )
-            let read = ownReply(await backend.latestThreadReply(chat), for: job)
+            let read = ownReply(await backend.latestThreadReply(chat).settled, for: job)
             guard generation == self.generation else { return }
             // Events may have settled it meanwhile; they carry the real reply.
             guard let current = self.job(id), current.status.isActive else { continue }
@@ -4751,7 +4762,7 @@ final class VoiceBackgroundJobSupervisor: ObservableObject, VoiceBackgroundJobHa
             // new one. The target itself keeps the chat's identity.
             if let runtimeID = job(id)?.runtimeSessionID, !runtimeID.isEmpty { thread.runtimeSessionID = runtimeID }
             guard let asked = job(id) else { continue }
-            let read = ownReply(await backend.latestThreadReply(thread), for: asked)
+            let read = ownReply(await backend.latestThreadReply(thread).settled, for: asked)
             guard generation == self.generation else { return }
             // Events may have settled it meanwhile; they carry the real reply.
             guard let current = job(id), current.status.isActive else { continue }

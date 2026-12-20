@@ -110,7 +110,7 @@ extension AppState {
     /// Pins the whole of `message` to the top of the open chat, or unpins
     /// it.
     func togglePinnedReply(_ message: ChatMessage) {
-        guard canPinReplies, message.role == .assistant,
+        guard canPinReplies, message.isAssistantReply,
               message.content.contains(where: { !$0.isWhitespace }) else { return }
         let pins = openChatPinnedReplies
         if let existing = PinnedReplies.pin(for: message, in: pins, messages: messages) {
@@ -130,7 +130,7 @@ extension AppState {
     /// Pins the selected `passage` of `message` (#1147), or unpins it when
     /// that passage is pinned already.
     func togglePinnedPassage(_ passage: String, of message: ChatMessage) {
-        guard canPinReplies, message.role == .assistant,
+        guard canPinReplies, message.isAssistantReply,
               PinnedReply.normalizedPassage(passage) != nil else { return }
         if let existing = PinnedReplies.pin(
             forPassage: passage, of: message, in: openChatPinnedReplies, messages: messages
@@ -143,7 +143,7 @@ extension AppState {
 
     /// Pins the selected `passage` of `message` unless it is pinned already.
     func pinPassage(_ passage: String, of message: ChatMessage) {
-        guard canPinReplies, message.role == .assistant,
+        guard canPinReplies, message.isAssistantReply,
               PinnedReply.normalizedPassage(passage) != nil,
               PinnedReplies.pin(
                   forPassage: passage, of: message, in: openChatPinnedReplies, messages: messages
