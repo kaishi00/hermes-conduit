@@ -418,6 +418,12 @@ final class ModelPickerTests: XCTestCase {
 
     private let sonnetRow = ModelPickerSelection(model: "sonnet", provider: "anthropic")
 
+    func testPreSessionPickIsRecognizedAgainstAnEmptyRuntime() {
+        let selection = ModelPickerSelection(model: "qwen4-test", provider: "coder")
+        XCTAssertTrue(modelPickerShouldSwitch(
+            selection, lastSwitched: nil, runtimeModel: "", runtimeProvider: ""))
+    }
+
     func testAliasRowAlreadySwitchedIsNotSentAgain() {
         let last = ModelPickerSwitchedRow(selection: sonnetRow, resolvedModel: "anthropic/claude-sonnet")
 

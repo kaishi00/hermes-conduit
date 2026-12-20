@@ -2010,6 +2010,10 @@ final class AppState: ObservableObject {
     /// since a newer tap takes the screen from an earlier one still out.
     var botChatLatestMark: String?
     @Published var showModelPicker = false
+    /// A model selected on the empty New Conversation composer. It is sent in
+    /// session.create rather than switched after creation, which avoids the
+    /// old profile default winning the first turn.
+    @Published var newChatModelDraft: (model: String, provider: String, profile: String)?
     @Published var showContextSheet = false
     /// The provider quota the context ring and the Context sheet's Plan
     /// limits draw (issue 3847), by the dashboard and profile each was read

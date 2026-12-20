@@ -1108,6 +1108,7 @@ extension AppState {
         reconciliation?.reboundSessionIDs = [:]
         reconciliation?.movedOnSessionIDs = []
         turnState = .synchronizing
+        let newChatDraft = newChatModelDraft?.profile == profile ? newChatModelDraft : nil
         let created = await createAndReconcileSession(
             using: client,
             profile: profile,
@@ -1115,7 +1116,9 @@ extension AppState {
             cwd: cwd,
             widgetLease: widgetLease,
             listsBeforeHermes: true,
-            survivesReconnect: true
+            survivesReconnect: true,
+            newChatModel: newChatDraft?.model,
+            newChatProvider: newChatDraft?.provider
         )
         // No chat started: the one still open is on screen, not left. A
         // New Chat tapped again meanwhile still leaves it, so it stays until
@@ -1144,6 +1147,7 @@ extension AppState {
             activeSessionTitle = previousTitle
         }
         guard widgetLease?.isCurrent != false else { return nil }
+        if created != nil, newChatModelDraft?.profile == profile { newChatModelDraft = nil }
         return created
     }
 

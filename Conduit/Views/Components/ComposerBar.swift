@@ -2118,7 +2118,13 @@ struct ComposerBar: View {
                             .contentTransition(.symbolEffect(.replace))
                             .accessibilityHidden(true)
                     }
-                    Text(chat.chatRuntimeState.model.isEmpty ? AppLocalization.string("Model") : chat.chatRuntimeState.model)
+                    Text(chat.chatRuntimeState.model.isEmpty
+                         ? (appState.activeSessionId == nil
+                            ? (appState.activeProfile == appState.newChatModelDraft?.profile
+                               ? appState.newChatModelDraft?.model ?? AppLocalization.string("Model")
+                               : AppLocalization.string("Model"))
+                            : AppLocalization.string("Model"))
+                         : chat.chatRuntimeState.model)
                         .lineLimit(1)
                         .truncationMode(.tail)
                 }

@@ -511,9 +511,11 @@ struct ModelPickerView: View {
                 model: appState.chatRuntimeState.model,
                 provider: appState.chatRuntimeState.provider
             ))
+            let initial = appState.newChatModelDraft?.profile == appState.activeProfile
+                ? appState.newChatModelDraft : nil
             if switchingRow == nil {
-                selectedModel = appState.chatRuntimeState.model
-                selectedProvider = appState.chatRuntimeState.provider
+                selectedModel = initial?.model ?? appState.chatRuntimeState.model
+                selectedProvider = initial?.provider ?? appState.chatRuntimeState.provider
             }
         }
         .task {
@@ -1391,8 +1393,10 @@ struct ModelPickerView: View {
             selectedProvider = switchedRow.selection.provider
             return
         }
-        selectedModel = appState.chatRuntimeState.model
-        selectedProvider = appState.chatRuntimeState.provider
+        let draft = appState.activeSessionId == nil && appState.newChatModelDraft?.profile == appState.activeProfile
+            ? appState.newChatModelDraft : nil
+        selectedModel = draft?.model ?? appState.chatRuntimeState.model
+        selectedProvider = draft?.provider ?? appState.chatRuntimeState.provider
     }
 
     /// An error row appears silently; tell VoiceOver what failed.
@@ -1452,6 +1456,16 @@ struct ModelPickerView: View {
         // Ultrafast fallback reads the speed the switch lands on.
         guard switchingRow == nil, !isApplyingReasoning, writingSpeed == nil, writingYolo == nil,
               writingApprovalMode == nil else { return }
+        // A new chat has no session to switch yet. Always keep the tapped
+        // row as a draft, even when it matches the previous chat's runtime;
+        // the previous model is not this profile's new-chat default.
+        if appState.activeSessionId == nil {
+            appState.newChatModelDraft = (model: selection.model, provider: selection.provider, profile: appState.activeProfile)
+            selectedModel = selection.model
+            selectedProvider = selection.provider
+            dismiss()
+            return
+        }
         // A confirmed retry always re-sends: the runtime may have moved while
         // the alert was up, and the confirmation must reach Hermes.
         guard confirmed || modelPickerShouldSwitch(
