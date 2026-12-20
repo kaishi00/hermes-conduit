@@ -62,13 +62,7 @@ extension AppState {
             let localDrafts = composerDraftStore.sharedChatDraftRecords(
                 dashboardID: dashboardID, profile: profile
             )
-            var starAliases: [String: String] = [:]
-            for session in sessions where AppState.profilesMatch(session.profile ?? "default", profile) {
-                let root = SessionPinSync.pinID(for: session)
-                for id in SessionPinSync.pinIDs(for: session) where id != root {
-                    starAliases[id] = root
-                }
-            }
+            let starAliases = Self.sharedChatStarAliases(rows: sharedChatAliasRows(), profile: profile)
             let localStars = sessionStars.resolvedStarAliases(starAliases, profile: profile)
                 .sharedChatStarRecords(for: profile)
             let upload = SharedChatSync.uploads(
@@ -111,5 +105,29 @@ extension AppState {
             // Offline, a timeout or a host refusal: keep local edits; the
             // next star/draft change, connect or foreground retries.
         }
+    }
+
+    /// Every row on hand for the dashboard on screen, shown or not: the live
+    /// chats, cron runs, archived chats and the All-profiles catalog (cleared
+    /// on a dashboard switch and only read for the dashboard on screen, see
+    /// AppState+AllProfilesChats). A chat past the loaded page has no row
+    /// until its list loads.
+    func sharedChatAliasRows() -> [SessionSummary] {
+        sessions + cronSessions + archivedSessions + allProfilesCatalog.sessions
+    }
+
+    /// Every id a chat known for `profile` goes by, mapped to its lineage
+    /// root: the alias map star sync resolves old-id stars through, so a star
+    /// kept under a compacted chat's old id reaches the root and a host unstar
+    /// of the root replaces an older local alias star.
+    static func sharedChatStarAliases(rows: [SessionSummary], profile: String) -> [String: String] {
+        var aliases: [String: String] = [:]
+        for session in rows where profilesMatch(session.profile ?? "default", profile) {
+            let root = SessionPinSync.pinID(for: session)
+            for id in SessionPinSync.pinIDs(for: session) where id != root {
+                aliases[id] = root
+            }
+        }
+        return aliases
     }
 }

@@ -77,7 +77,8 @@ final class ComposerDraftStore {
     private var generations: [ComposerDraftKey: UUID] = [:]
     /// When each saved draft's synced content last changed (epoch ms).
     private var updatedAt: [ComposerDraftKey: Double] = [:]
-    /// Explicit clears and sends, by key, until the host holds them too.
+    /// Clears and sends other devices should see, kept under the draft's slot
+    /// and the chat's durable id until the host holds them too.
     private struct TombstoneID: Hashable {
         let key: ComposerDraftKey
         let chatID: String
@@ -134,6 +135,14 @@ final class ComposerDraftStore {
         guard let draft = drafts[key] else { return .empty }
         touch(key)
         return draft
+    }
+
+    /// The draft under `key` without counting the read as a use: for
+    /// comparisons and lookups (a send checking what was stored, a handoff
+    /// comparing attachments), so reading a draft doesn't reorder the kept
+    /// drafts' recency.
+    func peek(_ key: ComposerDraftKey) -> ComposerDraft {
+        drafts[key] ?? .empty
     }
 
     /// Saves `draft` under `key`. `owner`, the durable id of the chat it's
@@ -225,19 +234,20 @@ final class ComposerDraftStore {
     }
 
     /// Keeps a local attachment change without restamping shared words or
-    /// replacing a newer host copy the field didn't show.
+    /// replacing a newer host copy the field didn't show. Attachments stay on
+    /// the device and `sharedChatDraftRecords` leaves them out, so nothing
+    /// shared changed here: no `onChange` (a sync round would find nothing
+    /// newer to upload), only the file write follows the change.
     func updateAttachments(_ attachments: [Attachment], for key: ComposerDraftKey) {
         guard var kept = drafts[key], kept.attachments != attachments else { return }
         if attachments.isEmpty, !hasSyncedContent(kept) {
             removeDraftInternally(for: key)
             scheduleWrite(soon: true)
-            onChange?()
             return
         }
         kept.attachments = attachments
         drafts[key] = kept
         scheduleWrite(soon: true)
-        onChange?()
     }
 
     /// Records a newly learned durable chat id on a kept draft without

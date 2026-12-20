@@ -796,4 +796,196 @@ final class SharedChatSyncTests: XCTestCase {
         XCTAssertEqual(records["R"]?.starred, false)
         XCTAssertNil(records["S"])
     }
+
+    // MARK: - Leftovers from #5046's reviews (issue #5067)
+
+    func testStarAliasesCoverArchivedCronAndCatalogRowsForTheProfile() {
+        let defaults = makeDefaults()
+        let appState = AppState(defaults: defaults, loadSavedConnection: false)
+        let live = makeChat("live")
+        let archived = makeChat("old-archived", lineageRootId: "root-a")
+        let cron = makeChat("cron-old", lineageRootId: "root-c")
+        let catalogDefault = makeChat("catalog-old", lineageRootId: "root-d")
+        var catalogOther = makeChat("other-profile-old", lineageRootId: "root-o")
+        catalogOther.profile = "work"
+        appState.sessions = [live]
+        appState.cronSessions = [cron]
+        appState.archivedSessions = [archived]
+        appState.allProfilesCatalog = AllProfilesCatalog(
+            dashboardID: appState.activeDashboardID,
+            sessions: [catalogDefault, catalogOther],
+            isLoaded: true
+        )
+        let rows = appState.sharedChatAliasRows()
+        XCTAssertEqual(rows.count, 5)
+        let aliases = AppState.sharedChatStarAliases(rows: rows, profile: "default")
+        XCTAssertEqual(aliases["old-archived"], "root-a")
+        XCTAssertEqual(aliases["cron-old"], "root-c")
+        XCTAssertEqual(aliases["catalog-old"], "root-d")
+        XCTAssertNil(aliases["other-profile-old"])
+        XCTAssertNil(aliases["live"])
+        // An archived chat's old-id star now reaches its root and the upload.
+        var stars = SessionStars()
+        let archivedChat = makeChat("old-archived", lineageRootId: "root-a")
+        stars.set(archivedChat, starred: true, profile: "default", now: 100)
+        let resolved = stars.resolvedStarAliases(aliases, profile: "default")
+        XCTAssertEqual(resolved.sharedChatStarRecords(for: "default")["root-a"]?.starred, true)
+        XCTAssertNil(resolved.sharedChatStarRecords(for: "default")["old-archived"])
+    }
+
+    func testPeekReadsADraftWithoutReorderingRecency() {
+        let dashboard = UUID()
+        let store = ComposerDraftStore(capacity: 12, now: { 100 })
+        let first = makeKey(dashboard, "a")
+        let second = makeKey(dashboard, "b")
+        store.save(ComposerDraft(text: "one", attachments: []), for: first)
+        store.save(ComposerDraft(text: "two", attachments: []), for: second)
+        XCTAssertEqual(store.keys, [second, first])
+        XCTAssertEqual(store.peek(first).text, "one")
+        XCTAssertEqual(store.keys, [second, first], "a peek must not count as a use")
+        XCTAssertEqual(store.peek(makeKey(dashboard, "missing")), .empty)
+        XCTAssertEqual(store.draft(for: first).text, "one")
+        XCTAssertEqual(store.keys, [first, second])
+    }
+
+    func testSendClearWaitsForTheDraftItsDashboardStillKeeps() {
+        let loaded = ComposerDraft(text: "hi", attachments: [])
+        let sent = ComposerDraft(text: "hi there", attachments: [])
+        XCTAssertTrue(ComposerBar.shouldClearSubmittedDraft(
+            hasDraft: true, stored: loaded, submitted: sent, baseline: loaded,
+            clearCountAtSend: 0, clearCountNow: 0))
+        XCTAssertTrue(ComposerBar.shouldClearSubmittedDraft(
+            hasDraft: false, stored: .empty, submitted: sent, baseline: loaded,
+            clearCountAtSend: 0, clearCountNow: 0))
+        XCTAssertFalse(ComposerBar.shouldClearSubmittedDraft(
+            hasDraft: true, stored: loaded, submitted: sent, baseline: loaded,
+            clearCountAtSend: 0, clearCountNow: 1))
+        XCTAssertFalse(ComposerBar.shouldClearSubmittedDraft(
+            hasDraft: true, stored: ComposerDraft(text: "newer host words", attachments: []),
+            submitted: sent, baseline: loaded, clearCountAtSend: 3, clearCountNow: 3))
+
+        // A fresh send with no dashboard clear during the await records the clear.
+        let dashboard = UUID()
+        let store = ComposerDraftStore(capacity: 12, now: { 1000 })
+        let key = makeKey(dashboard)
+        store.save(sent, for: key)
+        let bucket = store.submissionBucket(for: key)
+        let countAtSend = store.clearCount(for: dashboard)
+        XCTAssertTrue(ComposerBar.shouldClearSubmittedDraft(
+            hasDraft: store.hasDraft(for: key), stored: store.peek(key), submitted: sent, baseline: loaded,
+            clearCountAtSend: countAtSend, clearCountNow: store.clearCount(for: dashboard)))
+        store.removeDraft(for: bucket)
+        XCTAssertEqual(store.sharedChatDraftRecords(dashboardID: dashboard, profile: "default")["chat-1"]?.cleared, true)
+
+        // A dashboard clear during the await (a sign-out) keeps the guard off: no clear recorded.
+        let signedOut = UUID()
+        let kept = makeKey(signedOut, "chat-2")
+        store.save(sent, for: kept)
+        let keptBucket = store.submissionBucket(for: kept)
+        let keptCountAtSend = store.clearCount(for: signedOut)
+        store.removeDrafts(forDashboard: signedOut)
+        XCTAssertFalse(ComposerBar.shouldClearSubmittedDraft(
+            hasDraft: store.hasDraft(for: kept), stored: store.peek(kept), submitted: sent, baseline: loaded,
+            clearCountAtSend: keptCountAtSend, clearCountNow: store.clearCount(for: signedOut)))
+        store.removeDraft(for: keptBucket)
+        XCTAssertNil(store.sharedChatDraftRecords(dashboardID: signedOut, profile: "default")["chat-2"])
+    }
+
+    func testAnEmptySaveWaitsOnlyForTheCollapsedSubmission() {
+        let words = ComposerDraft(text: "sent", attachments: [])
+        let next = ComposerDraft(text: "typed after", attachments: [])
+        // The field a send collapsed: still empty, baseline unchanged since.
+        XCTAssertTrue(ComposerBar.defersEmptySave(awaitingSubmission: true, draftIsEmpty: true,
+                                                  loaded: words, collapsedBaseline: words))
+        XCTAssertTrue(ComposerBar.defersEmptySave(awaitingSubmission: true, draftIsEmpty: true,
+                                                  loaded: nil, collapsedBaseline: nil))
+        // Words saved here since (the baseline moved on) and then deleted: that delete saves.
+        XCTAssertFalse(ComposerBar.defersEmptySave(awaitingSubmission: true, draftIsEmpty: true,
+                                                   loaded: next, collapsedBaseline: words))
+        XCTAssertFalse(ComposerBar.defersEmptySave(awaitingSubmission: true, draftIsEmpty: false,
+                                                   loaded: words, collapsedBaseline: words))
+        XCTAssertFalse(ComposerBar.defersEmptySave(awaitingSubmission: false, draftIsEmpty: true,
+                                                   loaded: words, collapsedBaseline: words))
+        // What that delete saves: the stored words go and the clear is recorded.
+        let dashboard = UUID()
+        let store = ComposerDraftStore(capacity: 12, now: { 100 })
+        let key = makeKey(dashboard, "chat-1")
+        store.save(next, for: key)
+        store.save(.empty, for: key)
+        XCTAssertFalse(store.hasDraft(for: key))
+        XCTAssertEqual(store.sharedChatDraftRecords(dashboardID: dashboard, profile: "default")["chat-1"]?.cleared, true)
+    }
+
+    func testSameChatHandoffKeepsTimestampOwnerAndStagedFiles() {
+        let dashboard = UUID()
+        var clock = 1000.0
+        let store = ComposerDraftStore(capacity: 12, now: { clock })
+        let old = makeKey(dashboard, "runtime-id")
+        let new = makeKey(dashboard, "durable-id")
+        let first = Attachment(id: "a1", name: "one.txt", uri: "file:///tmp/one.txt", mimeType: "text/plain", kind: .document)
+        let staged = Attachment(id: "a2", name: "two.txt", uri: "file:///tmp/two.txt", mimeType: "text/plain", kind: .document)
+        store.save(ComposerDraft(text: "words", attachments: [first]), for: old, owner: "durable-id")
+        let loaded = ComposerDraft(text: "words", attachments: [first])
+        let field = ComposerDraft(text: "words", attachments: [first, staged])
+        clock = 2000
+        let handoff = ComposerBar.handOffSameChatDraft(
+            store: store, loadedKey: old, destinationKey: new, owner: "durable-id",
+            field: field, loaded: loaded
+        )
+        XCTAssertEqual(handoff, .kept(field))
+        XCTAssertFalse(store.hasDraft(for: old))
+        XCTAssertEqual(store.peek(new).text, "words")
+        XCTAssertEqual(store.peek(new).attachments, [first, staged], "locally staged files move with the draft")
+        XCTAssertEqual(store.updatedAtOf(new), 1000, "an unchanged handoff stamps no edit")
+        XCTAssertEqual(store.owner(of: new), "durable-id")
+
+        // An emptied field (it already took a remote clear) with nothing kept: nothing is put back.
+        let cleared = makeKey(dashboard, "cleared-runtime")
+        let clearedNext = makeKey(dashboard, "cleared-durable")
+        XCTAssertEqual(ComposerBar.handOffSameChatDraft(
+            store: store, loadedKey: cleared, destinationKey: clearedNext, owner: nil,
+            field: .empty, loaded: .empty
+        ), .staysCleared(.empty))
+        XCTAssertFalse(store.hasDraft(for: clearedNext))
+
+        // Words held only by the field (the store kept none, and the field is untouched): it saves them.
+        let stagedWords = ComposerDraft(text: "only in the field", attachments: [])
+        XCTAssertEqual(ComposerBar.handOffSameChatDraft(
+            store: store, loadedKey: cleared, destinationKey: clearedNext, owner: nil,
+            field: stagedWords, loaded: stagedWords
+        ), .saveField)
+
+        // Shared words edited since loading, or a field with no baseline: saved afresh.
+        let edited = ComposerDraft(text: "edited here", attachments: [])
+        XCTAssertEqual(ComposerBar.handOffSameChatDraft(
+            store: store, loadedKey: old, destinationKey: new, owner: nil, field: edited, loaded: loaded
+        ), .resaveAndDiscard)
+        XCTAssertEqual(ComposerBar.handOffSameChatDraft(
+            store: store, loadedKey: old, destinationKey: new, owner: nil, field: edited, loaded: nil
+        ), .resaveAndDiscard)
+    }
+
+    func testALocalAttachmentChangeSchedulesNoSyncRound() {
+        let dashboard = UUID()
+        let store = ComposerDraftStore(capacity: 12, now: { 100 })
+        var changes = 0
+        store.onChange = { changes += 1 }
+        let key = makeKey(dashboard, "chat-1")
+        let file = Attachment(id: "a1", name: "one.txt", uri: "file:///tmp/one.txt", mimeType: "text/plain", kind: .document)
+        store.save(ComposerDraft(text: "words", attachments: []), for: key)
+        XCTAssertEqual(changes, 1)
+        store.updateAttachments([file], for: key)
+        XCTAssertEqual(changes, 1, "attachments stay on the device: nothing shared changed")
+        store.updateAttachments([], for: key)
+        XCTAssertEqual(changes, 1)
+        let filesOnly = makeKey(dashboard, "files-only")
+        store.save(ComposerDraft(text: "", attachments: [file]), for: filesOnly)
+        let before = changes
+        store.updateAttachments([], for: filesOnly)
+        XCTAssertFalse(store.hasDraft(for: filesOnly))
+        XCTAssertEqual(changes, before)
+        // Words still change what's shared and do ask for a sync.
+        store.save(ComposerDraft(text: "more", attachments: []), for: key)
+        XCTAssertEqual(changes, before + 1)
+    }
 }
