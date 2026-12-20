@@ -13,6 +13,9 @@ struct CodeTab: View {
     /// confirmed End and its input pause.
     @State private var chatBusy = false
     @State private var resumeBusy = false
+    /// The shell the resumed page's session currently shows (nil when detached
+    /// or not attached yet), so re-picking a shell it no longer shows attaches it.
+    @State private var resumeSelected: String?
 
     private var scope: CodeResumeScope? { appState.codeResumeScope }
     private var owner: CodeResumeScope? { appState.codeResumeOwner }
@@ -65,7 +68,8 @@ struct CodeTab: View {
                     let eligible = resumed.scope == scope
                     ZStack {
                         terminal(host: DashboardCodeHost(app: appState, resume: resumed),
-                                 resuming: resumed.shell, eligible: eligible, onBusy: { resumeBusy = $0 })
+                                 resuming: resumed.shell, eligible: eligible, onBusy: { resumeBusy = $0 },
+                                 onSelected: { resumeSelected = $0 })
                             .id(resumeVisit)
                             .opacity(eligible ? 1 : 0)
                             .allowsHitTesting(eligible)
@@ -83,7 +87,7 @@ struct CodeTab: View {
                 CodeResumePicker(appState: appState, scope: scope) { target in
                     guard !busy, appState.codeResumeScope == target.scope,
                           appState.isConnected, supported else { return }
-                    if let current = resumed, current.sharesViewer(with: target) {
+                    if let current = resumed, current.sharesViewer(with: target), resumeSelected == target.shell.id {
                         showingResume = false
                         return
                     }
@@ -115,11 +119,12 @@ struct CodeTab: View {
     }
 
     private func terminal(host: CodeHost, resuming shellToResume: CodeShell? = nil,
-                          eligible: Bool = true, onBusy: @escaping (Bool) -> Void = { _ in }) -> some View {
+                          eligible: Bool = true, onBusy: @escaping (Bool) -> Void = { _ in },
+                          onSelected: @escaping (String?) -> Void = { _ in }) -> some View {
         CodeTerminalPage(host: host, active: eligible && shell.isTabActive,
                          connected: appState.isConnected, supported: supported,
                          pending: appState.notifierPlugin.mayServe("terminals") && !supported,
-                         resuming: shellToResume, onBusy: onBusy)
+                         resuming: shellToResume, onBusy: onBusy, onSelected: onSelected)
     }
 }
 
@@ -228,9 +233,12 @@ struct CodeTerminalPage: View {
     private let mayCreate: Bool
     /// Tells the tab whether this session holds an End, rename or create in flight.
     private let onBusy: (Bool) -> Void
+    /// Tells the tab which shell this page's session currently shows.
+    private let onSelected: (String?) -> Void
 
     init(host: CodeHost, active: Bool, connected: Bool, supported: Bool, pending: Bool = false,
-         resuming shell: CodeShell? = nil, onBusy: @escaping (Bool) -> Void = { _ in }) {
+         resuming shell: CodeShell? = nil, onBusy: @escaping (Bool) -> Void = { _ in },
+         onSelected: @escaping (String?) -> Void = { _ in }) {
         _session = StateObject(wrappedValue: CodeSession(host: host, resuming: shell))
         self.active = active
         self.connected = connected
@@ -238,6 +246,7 @@ struct CodeTerminalPage: View {
         self.pending = pending
         mayCreate = shell == nil
         self.onBusy = onBusy
+        self.onSelected = onSelected
     }
 
     private var watching: Bool { active && connected && supported && scene == .active }
@@ -281,12 +290,14 @@ struct CodeTerminalPage: View {
         }
         .onAppear {
             onBusy(session.updating)
+            onSelected(session.selected?.id)
             if watching {
                 display.bind(session)
                 session.activate(true)
             }
         }
         .onChange(of: session.updating) { _, value in onBusy(value) }
+        .onChange(of: session.selected?.id) { _, id in onSelected(id) }
         .onChange(of: watching) { _, value in
             if value {
                 display.bind(session)
@@ -343,6 +354,7 @@ struct CodeTerminalPage: View {
         .alert(AppLocalization.string("Paste exceeds 16 KiB."), isPresented: $display.tooLarge) {}
         .onDisappear {
             onBusy(false)
+            onSelected(nil)
             resign()
             session.activate(false)
         }
