@@ -1206,9 +1206,18 @@ struct BotRosterView: View {
         }
     }
 
-    /// A bot's Category submenu, when bots can be managed here.
+    /// A bot's Category submenu, when bots can be managed on its own dashboard: this one's when it's this
+    /// dashboard's bot, else its own dashboard's kept connection and read roster (`canManageCombinedBot`), not
+    /// the dashboard on screen's.
     private func categoryMenu(_ item: CombinedBotsHomeItem) -> BotCategoryMenu? {
-        guard canManageBots, !item.bot.isKeptCopy else { return nil }
+        let manageable: Bool
+        switch item.kind {
+        case .own:
+            manageable = canManageBots
+        case .other(let bot, let section):
+            manageable = appState.canManageCombinedBot(bot, in: section.dashboardID)
+        }
+        guard manageable, !item.bot.isKeptCopy else { return nil }
         return BotCategoryMenu(
             current: item.bot.category?.name,
             names: appState.shownBotCategoryNames(),

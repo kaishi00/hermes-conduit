@@ -844,13 +844,16 @@ extension AppState {
     /// which dashboard is on screen.
     /// `readyEarly`: what lets the open go before the sync settles, once
     /// the dashboard is connected (a bot's chat needs only its roster read).
-    func switchToCombinedDashboardUntilSettled(_ dashboardID: UUID, readyEarly: (() -> Bool)? = nil) async {
+    /// `stillWanted`: asked before the switch and while waiting for its
+    /// sync, so a newer navigation there stops it taking the screen.
+    func switchToCombinedDashboardUntilSettled(_ dashboardID: UUID, readyEarly: (() -> Bool)? = nil,
+                                               stillWanted: @escaping () -> Bool = { true }) async {
         let switching = CombinedSwitchUnderWay()
         Task { @MainActor in
-            await self.switchDashboard(to: dashboardID)
+            await self.switchDashboard(to: dashboardID, stillWanted: stillWanted)
             switching.finished = true
         }
-        while !switching.finished, !Task.isCancelled, activeDashboardID != dashboardID
+        while !switching.finished, !Task.isCancelled, stillWanted(), activeDashboardID != dashboardID
                 || (chatSyncSettledDashboardID != dashboardID && !(isConnected && readyEarly?() == true)) {
             try? await Task.sleep(nanoseconds: 40_000_000)
         }

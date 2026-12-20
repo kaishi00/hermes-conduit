@@ -124,11 +124,12 @@ extension AppState {
     /// waits for its sync, as opening its bot does. Refused during a call the switch would end, saying so.
     /// True when that dashboard is the one on screen afterward.
     @discardableResult
-    func switchToCombinedDashboardForBot(in dashboardID: UUID) async -> Bool {
+    func switchToCombinedDashboardForBot(in dashboardID: UUID,
+                                         stillWanted: @escaping () -> Bool = { true }) async -> Bool {
         guard dashboardID != activeDashboardID else { return true }
-        guard !refusesCombinedSwitchDuringCall(to: dashboardID) else { return false }
-        await switchToCombinedDashboardUntilSettled(dashboardID)
-        return !Task.isCancelled && activeDashboardID == dashboardID
+        guard stillWanted(), !refusesCombinedSwitchDuringCall(to: dashboardID) else { return false }
+        await switchToCombinedDashboardUntilSettled(dashboardID, stillWanted: stillWanted)
+        return !Task.isCancelled && stillWanted() && activeDashboardID == dashboardID
     }
 
     /// Switches to the bot's own dashboard and hands it back as that dashboard's roster names it, for its editor
@@ -162,7 +163,15 @@ extension AppState {
             case .failed(let said):
                 if let said, self.chatNavigationGeneration == navigation { self.showChatOpenFailure(said) }
             case .notInPlace:
-                guard stillWanted(), await self.switchToCombinedDashboardForBot(in: dashboardID),
+                // A chat the person opened meanwhile is the newer choice: no switch, nor a chat, for this then.
+                let stillWatching = { [weak self] in
+                    guard let self else { return false }
+                    return self.chatNavigationGeneration == navigation && self.activeDashboardID != dashboardID
+                }
+                guard stillWatching(),
+                      await self.switchToCombinedDashboardForBot(in: dashboardID, stillWanted: { [weak self] in
+                          self?.chatNavigationGeneration == navigation
+                      }),
                       self.chatNavigationGeneration == navigation else { return }
                 self.startNewChat(inProfile: bot.name)
             }
