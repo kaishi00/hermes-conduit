@@ -10432,7 +10432,10 @@ Rulings)
   Starred filter and CarPlay read the synced stars like local ones. The
   desktop uses the same record shape, keying stars by lineage root and
   migrating own-id stars, with a 30 s poll, focus sync and 1.5 s debounce
-  (desktop#2182).
+  (desktop#2182). Accepted downgrade risk: this PR writes timestamped star
+  records under the old stars key; a build before #5046 reads them as empty,
+  so downgrading can lose this device's visible stars from its local copy (the
+  host keeps its copy and they return on re-upgrade or a later sync).
 
 **Open gaps**
 - None known.

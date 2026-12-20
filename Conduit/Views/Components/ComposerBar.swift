@@ -109,6 +109,9 @@ struct ComposerBar: View {
     /// The draft as the field loaded it: an untouched field never overwrites
     /// a newer copy the host applied (or puts back a cleared one).
     @State private var loadedDraftContent: ComposerDraft?
+    /// Direct sends from this composer waiting on `submitComposer`; a lifecycle
+    /// save of the emptied field waits for the result instead of clearing early.
+    @State private var submissionsAwaitingResult = 0
     /// The stored id of the chat the field's words were loaded for: saved
     /// with them, though Hermes hands their key's runtime id on while the
     /// field stays mounted (#2794 review).
@@ -2314,10 +2317,12 @@ struct ComposerBar: View {
         // Clear the chat's durable record, not a runtime id it moved past.
         let submittedDraftBucket = draftStore.submissionBucket(for: submittedDraftKey, chatID: submittedRestoreKey.sessionID)
         let submissionContext = chat.composerSubmissionContext()
+        let submittedDraftContent = ComposerDraft(text: text, attachments: attachments, replyReference: replyReference)
         rotateAttachmentGeneration()
         collapseSubmittedDraft(clearingReply: submittedReply != nil, keepingFocus: wasTyping, fromFullEditor: fromFullEditor)
         let submittedBaseline = ComposerDraft(text: text, attachments: attachments, replyReference: replyReference)
         let baselineAtCollapse = loadedDraftContent
+        submissionsAwaitingResult &+= 1
 
         switch submittedAction {
         case .send: Haptics.medium()
@@ -2327,6 +2332,7 @@ struct ComposerBar: View {
         }
 
         Task {
+            defer { if submissionsAwaitingResult > 0 { submissionsAwaitingResult -= 1 } }
             let didSubmit = await SendTrace.$sending.withValue(tap) {
                 let didSubmit = await chat.submitComposer(
                     text: outboundText,
@@ -2356,7 +2362,12 @@ struct ComposerBar: View {
                 Haptics.error()
                 return
             }
-            draftStore.removeDraft(for: submittedDraftBucket)
+            // Only clear the draft these words came from: a newer host copy
+            // applied here that the field never showed stays.
+            let storedNow = draftStore.draft(for: submittedDraftKey)
+            if !draftStore.hasDraft(for: submittedDraftKey) || sameSyncedContent(storedNow, submittedDraftContent) {
+                draftStore.removeDraft(for: submittedDraftBucket)
+            }
             guard loadedDraftKey == submittedDraftKey else { return }
             // The field is now the emptied baseline: a lifecycle save after
             // this must not record a clear that would wipe a newer host draft
@@ -3301,6 +3312,9 @@ struct ComposerBar: View {
 
     private func saveDraft(for key: ComposerDraftKey) {
         let draft = ComposerDraft(text: text, attachments: attachments, replyReference: replyReference)
+        // A direct send collapsed the field and is waiting on its result: a
+        // lifecycle save meanwhile must not publish a clear before it lands.
+        if submissionsAwaitingResult > 0, draft.isEmpty { return }
         let owner = loadedDraftOwner ?? chat.composerDraftOwner(for: key)
         if key == loadedDraftKey, let loaded = loadedDraftContent, sameSyncedContent(loaded, draft) {
             // The shared words haven't changed since loading: leave a newer
@@ -3313,6 +3327,11 @@ struct ComposerBar: View {
                 // removes it here too.
                 if draft.attachments != draftStore.draft(for: key).attachments {
                     draftStore.updateAttachments(draft.attachments, for: key)
+                    // The baseline's local files are what the store now keeps;
+                    // shared words and timestamp stay those it already had.
+                    if let loaded = loadedDraftContent {
+                        loadedDraftContent = ComposerDraft(text: loaded.text, attachments: draft.attachments, replyReference: loaded.replyReference)
+                    }
                 }
                 if !draft.isEmpty, draftStore.owner(of: key) != owner {
                     draftStore.updateOwner(owner, for: key)
@@ -3354,6 +3373,11 @@ struct ComposerBar: View {
               let profile = notification.userInfo?["profile"] as? String,
               AppState.profilesMatch(profile, key.profile),
               draftStore.clearCount(for: key.dashboard) == loadedDraftClearCount else { return }
+        // A host record under a reused runtime id can belong to another chat;
+        // don't adopt it when this row's durable owner names a different chat.
+        let rowOwner = loadedDraftOwner ?? chat.composerDraftOwner(for: key)
+        if let rowOwner, !rowOwner.isEmpty, let storedOwner = draftStore.owner(of: key),
+           !storedOwner.isEmpty, rowOwner != storedOwner { return }
         let field = ComposerDraft(text: text, attachments: attachments, replyReference: replyReference)
         // Local attachment changes don't block adopting the store's shared
         // words/clear; only edited words or quotes keep the field.
@@ -3391,7 +3415,11 @@ struct ComposerBar: View {
            }) {
             draftStore.migrateDraft(from: stranded, to: key)
         }
-        let draft = draftStore.draft(for: key)
+        let rowOwner = chat.composerDraftOwner(for: key)
+        let storedOwner = draftStore.owner(of: key)
+        let slotBelongsToOtherChat = rowOwner.map { !$0.isEmpty } == true
+            && storedOwner.map { !$0.isEmpty } == true && rowOwner != storedOwner
+        let draft = slotBelongsToOtherChat ? ComposerDraft.empty : draftStore.draft(for: key)
         if text != draft.text {
             suppressNextTextChangeSuggestions = true
         }
@@ -3400,7 +3428,7 @@ struct ComposerBar: View {
         replyReference = draft.replyReference
         loadedDraftKey = key
         loadedDraftContent = draft
-        loadedDraftOwner = draftStore.owner(of: key) ?? chat.composerDraftOwner(for: key)
+        loadedDraftOwner = slotBelongsToOtherChat ? rowOwner : (storedOwner ?? rowOwner)
         loadedDraftClearCount = draftStore.clearCount(for: key.dashboard)
         composerTextHeight = restingTextHeight
         isFocused = false

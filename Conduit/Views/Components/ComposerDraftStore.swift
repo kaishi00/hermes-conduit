@@ -403,11 +403,13 @@ final class ComposerDraftStore {
         let chatID = sharedChatID(for: key)
         var changed = false
         for (tombstoneKey, tombstone) in Array(tombstones) {
-            let sameKey = tombstoneKey == key
+            // Only the same chat's clear is taken back: a tombstone under a
+            // reused runtime key for another chat (its own durable chatID)
+            // stays until it reaches the host.
             let sameChat = tombstone.chatID == chatID
                 && tombstone.key.dashboard == key.dashboard
                 && AppState.profilesMatch(tombstone.key.profile, key.profile)
-            if sameKey || sameChat {
+            if sameChat {
                 tombstones.removeValue(forKey: tombstoneKey)
                 changed = true
             }
