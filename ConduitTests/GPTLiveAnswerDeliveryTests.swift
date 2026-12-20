@@ -21,6 +21,7 @@ extension VoiceConversationControllerTests {
             XCTAssertFalse(answer.matches("I can't confirm 43 minutes."))
             XCTAssertFalse(answer.matches("The route won’t take 43 minutes."))
             XCTAssertFalse(answer.matches("43 hours and 6 minutes."))
+            XCTAssertFalse(answer.matches("The meeting starts in 43 minutes."))
             XCTAssertFalse(answer.matches("The route takes 43"))
         }
     }

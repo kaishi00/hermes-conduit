@@ -75,10 +75,15 @@ struct GPTLiveAnswerEvidence {
     func matches(_ transcript: String) -> Bool {
         guard !anchors.isEmpty else { return false }
         let words = Self.tokens(transcript)
-        let negation: Set<String> = ["not", "never", "cannot", "pas", "nicht"]
+        let negation: Set<String> = ["not", "never", "no", "cannot", "pas", "nicht"]
         guard anchors.isDisjoint(with: negation) == words.isDisjoint(with: negation) else { return false }
         guard numbers.isEmpty || !numbers.isDisjoint(with: words) else { return false }
-        if !quantities.isEmpty { return quantities.isSubset(of: Self.quantities(in: transcript)) }
+        if !quantities.isEmpty {
+            guard quantities.isSubset(of: Self.quantities(in: transcript)) else { return false }
+            let generic: Set<String> = ["a", "an", "i", "it", "its", "the", "this", "that", "is", "are", "of", "in", "at", "to", "and", "for", "on", "you", "your", "with", "from", "as", "was", "will", "be", "take", "takes", "about", "around", "minute", "minutes", "hour", "hours", "second", "seconds", "heure", "heures", "seconde", "secondes", "min", "km", "mile", "miles"]
+            let topic = anchors.subtracting(generic).subtracting(numbers)
+            return topic.isEmpty || words.subtracting(generic).subtracting(numbers).isEmpty || !topic.isDisjoint(with: words)
+        }
         return anchors.intersection(words).count >= min(3, anchors.count)
     }
 }
