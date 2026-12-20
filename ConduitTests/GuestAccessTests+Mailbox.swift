@@ -88,22 +88,31 @@ extension GuestAccessTests {
         let dashboard = UUID(), synthetic = UUID()
         var access = try Self.access()
         access.pushDashboardID = synthetic
-        let record = try JSONEncoder().encode([access])
-        let store = GuestAccessStore(read: { .data(record) })
-        let protected = try XCTUnwrap(RemovedDashboardPairings.protectedIDs([dashboard], guests: store))
         func gateway(_ binding: UUID) -> RelayMetaInfo.Gateway {
             RelayMetaInfo.Gateway(id: UUID().uuidString, name: "Hermes", pluginVersion: nil, pluginCapabilities: [],
                                   lastEventAt: nil, dashboardID: binding.uuidString.lowercased())
         }
-        let guest = gateway(synthetic), removed = gateway(UUID())
-        XCTAssertEqual(RemovedDashboardPairings.toDrop(gateways: [guest, removed, gateway(dashboard)],
-                                                       savedDashboardIDs: protected, savedGatewayIDs: [],
-                                                       removedGatewayIDs: []), [removed.id])
-        XCTAssertFalse(RemovedDashboardPairings.stillDrops(guest, savedDashboardIDs: protected,
-                                                           savedGatewayIDs: [], removedGatewayIDs: [guest.id]))
-        XCTAssertNil(RemovedDashboardPairings.protectedIDs([dashboard], guests: GuestAccessStore(read: { .unreadable })))
-        XCTAssertEqual(RemovedDashboardPairings.protectedIDs([dashboard], guests: GuestAccessStore(read: { .empty })),
-                       Set([dashboard]))
+        let guest = gateway(synthetic), old = gateway(synthetic), removed = gateway(UUID())
+        let listed = [guest, old, removed, gateway(dashboard)]
+        let key = E2EKeyRecord(kid: "active", secret: Data(), installationID: "install", gatewayID: guest.id,
+                               dashboardID: synthetic.uuidString, profile: nil, createdAt: Date())
+        func protected(_ access: GuestAccess, registering: Set<UUID>, keys: [E2EKeyRecord]?) throws -> Set<String>? {
+            let record = try JSONEncoder().encode([access])
+            return RemovedDashboardPairings.protectedGuestGateways(listed, guests: GuestAccessStore(read: { .data(record) }),
+                                                                    registering: registering, readKeys: { keys })
+        }
+        XCTAssertEqual(try protected(access, registering: [synthetic], keys: []), Set([guest.id, old.id]))
+        // Off or rollback failed at the relay: the retained UUID alone no longer shields either gateway.
+        XCTAssertEqual(try protected(access, registering: [], keys: [key]), Set<String>())
+        access.pushKid = key.kid
+        let kept = try XCTUnwrap(protected(access, registering: [], keys: [key]))
+        XCTAssertEqual(RemovedDashboardPairings.toDrop(gateways: listed, savedDashboardIDs: [dashboard],
+                                                       savedGatewayIDs: kept, removedGatewayIDs: []), [old.id, removed.id])
+        XCTAssertFalse(RemovedDashboardPairings.stillDrops(guest, savedDashboardIDs: [dashboard],
+                                                           savedGatewayIDs: kept, removedGatewayIDs: [guest.id]))
+        XCTAssertNil(try protected(access, registering: [], keys: nil))
+        XCTAssertNil(RemovedDashboardPairings.protectedGuestGateways(listed, guests: GuestAccessStore(read: { .unreadable }),
+                                                                     registering: [], readKeys: { [] }))
     }
 
     func testFetchSignsAndSendsWait() async throws {

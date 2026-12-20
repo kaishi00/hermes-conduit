@@ -258,7 +258,7 @@ final class GuestSession: ObservableObject {
 
     /// The watchdog's tick: asks after every open turn that needs it, at most once per `syncEvery`.
     func checkOpenTurns() {
-        guard isLive else { return }
+        guard isLive, !leaving else { return }
         let moment = now()
         for open in access.openTurns {
             guard var transcript = transcripts[open.turn] else { continue }
@@ -500,7 +500,7 @@ final class GuestSession: ObservableObject {
 
     /// Asks the owner where a turn stands. Its answer is the turn's envelopes; only a refusal is a reply.
     func sync(turn: String, after: Int) {
-        guard isLive else { return }
+        guard isLive, !leaving else { return }
         let req = "s" + GuestJoin.randomID(15)
         syncRequests[req] = turn
         lastSync[turn] = now()
@@ -591,6 +591,7 @@ final class GuestSession: ObservableObject {
         do {
             try await mailbox.send(inbox: access.ownerInbox, token: token, data: data, idempotencyKey: id)
         } catch let error as GuestMailboxError where error.status == 401 || error.status == 403 {
+            guard isLive, !Task.isCancelled else { throw CancellationError() }
             revokedNow()
             throw GuestRequestError(code: "revoked")
         } catch let error as GuestMailboxError {
