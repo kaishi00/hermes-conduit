@@ -183,8 +183,12 @@ enum SyncedPreferencesEngine {
                 // the host-only names into that newer local value (keeping
                 // its sort and relative order); the ledger keeps the value
                 // from before the edit, so the next sync uploads it.
-                if ledger == nil, slot.merge == .appendHostNames, slot.canApply() {
-                    let merged = Self.appendingHostNames(local: slot.read(), host: host[slot.key])
+                if ledger == nil, slot.merge == .appendHostNames, slot.canApply(),
+                   let localNow = slot.read() {
+                    // A reset to the default (nil) during the first PUT is a
+                    // newer local edit, not an absent order: leave it nil and
+                    // owed so the next sync uploads the reset.
+                    let merged = Self.appendingHostNames(local: localNow, host: host[slot.key])
                     if canonical(merged) != current { slot.write(merged) }
                 }
                 // Missing from the ledger when it had the default before.

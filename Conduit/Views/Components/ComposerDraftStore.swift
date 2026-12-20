@@ -462,7 +462,6 @@ final class ComposerDraftStore {
             if lhs.value.updatedAt != rhs.value.updatedAt { return lhs.value.updatedAt < rhs.value.updatedAt }
             return lhs.key < rhs.key
         }
-        let hostChatIDs = Set(host.keys)
         for (chatID, remote) in sorted {
             guard !chatID.isEmpty else { continue }
             let matchingKeys = drafts.keys.filter { key in
@@ -572,8 +571,12 @@ final class ComposerDraftStore {
             guard key.dashboard == dashboardID else { return false }
             if key.profile.caseInsensitiveCompare(profile) != .orderedSame { return true }
             if key.isNewConversation { return true }
-            if let local = drafts[key], !hasSyncedContent(local) { return true }
-            return !hostChatIDs.contains(sharedChatID(for: key))
+            guard let local = drafts[key] else { return false }
+            // Files the host can't restore, and files-only drafts, stay put;
+            // so does any draft newer than the host record returned here.
+            if !local.attachments.isEmpty || !hasSyncedContent(local) { return true }
+            guard let record = host[sharedChatID(for: key)] else { return true }
+            return (updatedAt[key] ?? 0) > record.updatedAt
         }
         NotificationCenter.default.post(
             name: .composerDraftStoreRemoteChange,

@@ -5895,9 +5895,11 @@ lost, replaced by a fresh one
   Tapping Send on a chat still connecting (the message waits as "Sends when
   connected") clears the shared draft at that tap; if the message comes back,
   its words return with a newer edit.
-  Attachments and workspace references stay on the device that added them:
-  their bytes are staged locally and are never uploaded, so the wire carries
-  the words and quoted passages (author, words, comment) only. A newer remote
+  Attachments stay on the device that added them: their bytes are staged
+  locally and are never uploaded, so the wire carries the words and quoted
+  passages (author, words, comment) only (the desktop's workspace references
+  stay in its own draft record; on the phone a workspace entry dropped into
+  the composer is a path in the words, so it travels with the words). A newer remote
   draft replaces this device's words and quotes and keeps its own staged
   attachments; a remote clear drops the words and quotes on every device too,
   but files staged here stay here as a files-only draft (never uploaded, so

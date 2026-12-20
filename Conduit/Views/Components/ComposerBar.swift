@@ -2316,6 +2316,7 @@ struct ComposerBar: View {
         let submissionContext = chat.composerSubmissionContext()
         rotateAttachmentGeneration()
         collapseSubmittedDraft(clearingReply: submittedReply != nil, keepingFocus: wasTyping, fromFullEditor: fromFullEditor)
+        let submittedBaseline = ComposerDraft(text: text, attachments: attachments, replyReference: replyReference)
 
         switch submittedAction {
         case .send: Haptics.medium()
@@ -2358,8 +2359,9 @@ struct ComposerBar: View {
             guard loadedDraftKey == submittedDraftKey else { return }
             // The field is now the emptied baseline: a lifecycle save after
             // this must not record a clear that would wipe a newer host draft
-            // this send didn't clear.
-            loadedDraftContent = ComposerDraft(text: text, attachments: attachments, replyReference: replyReference)
+            // this send didn't clear. Capture the collapse's state (not any
+            // next message typed during the await) so that new message saves.
+            loadedDraftContent = submittedBaseline
             // A prefill the reply asked for (a slash command's) goes in
             // here if its update hasn't put it in yet.
             applyPendingPrefill()
@@ -3316,9 +3318,17 @@ struct ComposerBar: View {
                 return
             }
             // Loaded words the store no longer has were cleared elsewhere:
-            // don't put them back. An empty field gaining a first file still
-            // saves that files-only draft below.
-            if !loaded.isEmpty || draft.isEmpty { return }
+            // don't put them back. Newly staged files with those cleared words
+            // still save as a files-only draft; an empty field gaining a first
+            // file saves below.
+            if !loaded.isEmpty || draft.isEmpty {
+                if draft.attachments != loaded.attachments, !draft.attachments.isEmpty {
+                    let filesOnly = ComposerDraft(text: "", attachments: draft.attachments, replyReference: nil)
+                    draftStore.save(filesOnly, for: key, owner: owner)
+                    loadedDraftContent = filesOnly
+                }
+                return
+            }
         }
         // Kept with the durable id of its chat, while the list names one: a
         // runtime id Hermes later hands to another chat doesn't take the
@@ -3351,13 +3361,17 @@ struct ComposerBar: View {
               AppState.profilesMatch(profile, key.profile),
               draftStore.clearCount(for: key.dashboard) == loadedDraftClearCount else { return }
         let field = ComposerDraft(text: text, attachments: attachments, replyReference: replyReference)
-        guard field == loadedDraftContent else { return }
+        // Local attachment changes don't block adopting the store's shared
+        // words/clear; only edited words or quotes keep the field.
+        guard let loaded = loadedDraftContent, sameSyncedContent(loaded, field) else { return }
         let draft = draftStore.draft(for: key)
-        guard draft != loadedDraftContent else { return }
+        guard !sameSyncedContent(draft, loaded) else { return }
         if text != draft.text { suppressNextTextChangeSuggestions = true }
         replaceComposerText(draft.text)
-        attachments = draft.attachments
         replyReference = draft.replyReference
+        // Take the store's attachments only if the field hasn't staged its
+        // own change since loading; the baseline becomes what the store keeps.
+        if attachments == loaded.attachments { attachments = draft.attachments }
         loadedDraftContent = draft
         loadedDraftOwner = draftStore.owner(of: key) ?? chat.composerDraftOwner(for: key)
     }
@@ -3417,21 +3431,38 @@ struct ComposerBar: View {
             // Unknown until its row is listed: each save resolves it then.
             loadedDraftOwner = destinationKey.isNewConversation ? nil : chat.composerDraftOwner(for: destinationKey)
             let field = ComposerDraft(text: text, attachments: attachments, replyReference: replyReference)
-            if field == loadedDraftContent {
-                // Untouched field: same words under the chat's other id keep
-                // the draft's time instead of stamping an edit that didn't
-                // happen. If the store no longer has them (the host cleared
-                // the draft), don't recreate them under the new key.
+            if let loaded = loadedDraftContent, sameSyncedContent(loaded, field) {
+                // Unchanged shared words under the chat's other id keep the
+                // draft's time instead of stamping an edit that didn't happen;
+                // only locally staged attachment changes move with them. If
+                // the store no longer has the words (a remote clear), don't
+                // recreate them.
                 if draftStore.hasDraft(for: loadedDraftKey) {
                     draftStore.migrateDraft(from: loadedDraftKey, to: destinationKey)
+                    if draftStore.draft(for: destinationKey).attachments != field.attachments {
+                        draftStore.updateAttachments(field.attachments, for: destinationKey)
+                    }
                     draftStore.updateOwner(loadedDraftOwner, for: destinationKey)
+                    let kept = draftStore.draft(for: destinationKey)
+                    if !sameSyncedContent(kept, field) {
+                        if text != kept.text { suppressNextTextChangeSuggestions = true }
+                        replaceComposerText(kept.text)
+                        replyReference = kept.replyReference
+                    }
+                    self.loadedDraftContent = kept
+                } else if field.attachments != loaded.attachments, !field.attachments.isEmpty {
+                    let filesOnly = ComposerDraft(text: "", attachments: field.attachments, replyReference: nil)
+                    draftStore.save(filesOnly, for: destinationKey, owner: loadedDraftOwner)
+                    self.loadedDraftContent = filesOnly
+                } else {
+                    self.loadedDraftContent = loaded
                 }
             } else {
                 saveDraft(for: destinationKey)
                 draftStore.discardDraft(for: loadedDraftKey)
+                self.loadedDraftContent = field
             }
             self.loadedDraftKey = destinationKey
-            self.loadedDraftContent = field
             applyPendingPrefill()
             return
         }

@@ -713,4 +713,20 @@ final class SharedChatSyncTests: XCTestCase {
         XCTAssertTrue(store.hasDraft(for: localOnly))
         XCTAssertFalse(store.hasDraft(for: hostDraft))
     }
+
+    func testHostRecordDoesNotOverwriteSlotOwnedByAnotherChat() {
+        let dashboard = UUID()
+        let store = ComposerDraftStore(capacity: 12, now: { 100 })
+        let key = makeKey(dashboard, "chat-1")
+        let attachment = Attachment(id: "a1", name: "plan.txt", uri: "file:///tmp/plan.txt", mimeType: "text/plain", kind: .document)
+        store.save(ComposerDraft(text: "my chat words", attachments: [attachment]), for: key, owner: "durable")
+        store.applySharedChatDraftRecords(
+            ["chat-1": SharedChatSync.DraftRecord(text: "other chat words", updatedAt: 500)],
+            dashboardID: dashboard, profile: "default"
+        )
+        XCTAssertEqual(store.draft(for: key).text, "my chat words")
+        XCTAssertEqual(store.draft(for: key).attachments, [attachment])
+        XCTAssertEqual(store.updatedAtOf(key), 100)
+        XCTAssertEqual(store.owner(of: key), "durable")
+    }
 }
