@@ -255,7 +255,10 @@ extension MessageNormalizerTests {
         let cached = try XCTUnwrap(OfflineCachedMessage(first))
         let restored = try JSONDecoder().decode(OfflineCachedMessage.self, from: JSONEncoder().encode(cached)).chatMessage
         XCTAssertEqual(restored.historyCommentary?.sourceRowId, 42)
-        XCTAssertEqual(restored.historyCommentary?.sourceTranscriptID, "42")
+        let source = try XCTUnwrap(MessageNormalizer.normalizeMessages(rows(#"""
+        [{"id": 42, "role": "assistant", "content": "Finished"}]
+        """#)).first)
+        XCTAssertEqual(restored.historyCommentary?.sourceTranscriptID, source.id)
         let old = try JSONDecoder().decode(ChatMessage.HistoryCommentary.self, from: Data(#"{"sourceRowId":42}"#.utf8))
         XCTAssertNil(old.sourceTranscriptID)
         XCTAssertNil(restored.rowId)

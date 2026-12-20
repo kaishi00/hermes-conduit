@@ -1820,21 +1820,30 @@ struct WorkspaceFileSheet: View {
             guard WorkspaceDocumentPolicy.matchesEditableTarget(resolvedPath, expected: edited.resolvedPath) else {
                 throw DashboardTicketBridgeError.requestFailed(AppLocalization.string("This file couldn't be opened for editing.", table: .chat))
             }
-            guard drafts[file.path]?.id == startedDraftID, !force || drafts[file.path] == edited else { return }
+            guard drafts[file.path]?.id == startedDraftID, !force || drafts[file.path] == edited else {
+                throw CancellationError()
+            }
             saved = try await client.save(root: root, path: file.path, content: text, readAt: force ? nil : edited.readAt)
             took = true
         }
         if let error {
+            guard !(error is CancellationError), drafts[file.path]?.id == startedDraftID else { return }
             if case DashboardTicketBridgeError.http(status: 409, _) = error {
-                guard explorer.scope == startedScope, explorer.far == startedFar,
-                      drafts[file.path] == edited else { return }
-                conflicted = (file, edited)
+                guard explorer.scope == startedScope, explorer.far == startedFar else { return }
+                if drafts[file.path] == edited {
+                    conflicted = (file, edited)
+                } else {
+                    // New words need a fresh Save, not the old Replace question.
+                    changedOnHost.insert(file.path)
+                    failure = AppLocalization.string("Couldn't save the file. Try again.")
+                }
             } else {
                 failure = UserFacingError.message(for: error)
             }
             return
         }
         guard took else {
+            guard drafts[file.path]?.id == startedDraftID else { return }
             failure = AppLocalization.string("Couldn't save the file. Try again.")
             return
         }
@@ -1887,8 +1896,8 @@ struct WorkspaceFileSheet: View {
             // its own.
             guard let still = drafts[file.path],
                   let finalDraft = still.acceptingSavedText(text, startedBy: startedDraftID, readAt: readAt) else { return }
-            drafts[file.path] = finalDraft
-            if recovered { changedOnHost.remove(file.path) }
+            drafts[file.path] = finalDraft.changed ? finalDraft : nil
+            if recovered || !finalDraft.changed { changedOnHost.remove(file.path) }
         } else {
             drafts[file.path] = nil
         }

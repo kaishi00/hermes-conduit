@@ -2748,7 +2748,7 @@ final class GPTLiveConversationController: ObservableObject {
         recallAfterToggle = false
     }
 
-    /// Memory was turned off in Settings during the call (issue 4179): what
+    /// Memory was toggled in Settings during the call (issues 4179, 4255): what
     /// the call queued so far is no longer a reference a follow-up may
     /// send, even when it is turned back on before the user's next words.
     /// The call keeps its memory session, so recall goes on if it is. The

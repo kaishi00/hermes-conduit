@@ -8199,28 +8199,49 @@ final class OfflineChatCacheTests: XCTestCase {
         XCTAssertNotNil(store.loadTranscript("chat-a", dashboardID: dashboard, profile: state.activeProfile)?
             .messages.first { $0.id == "slash-notice-chat-a-credits.depleted" })
 
-        // A bot copy may still be queued when the account recovers. Remove
-        // the same row there without depending on a live bot registry.
-        let transcript = try XCTUnwrap(store.loadTranscript("chat-a", dashboardID: dashboard, profile: state.activeProfile))
-        store.recordBotChatCopy(SavedBotChatCopy(bot: "atlas", sessionIDs: ["chat-a"], transcript: transcript), dashboardID: dashboard)
+        let followed = ChatState()
+        followed.messages = state.messages
         state.setActiveSessionState(id: "chat-b")
         state.messages = [ChatMessage(id: "row-2", role: .user, content: "Other", timestamp: "2")]
-        let late: [SavedBotChatCopy] = await withCheckedContinuation { continuation in
-            store.readBotChatCopies(dashboardID: dashboard) { copies in continuation.resume(returning: copies) }
-            // Finish disk work but hold delivery on this same main actor until
-            // after the clear. The startup callback must not restore the note.
-            store.waitForPendingWrites()
-            XCTAssertEqual(store.loadBotChatCopy(dashboardID: dashboard, bot: "atlas")?.transcript.messages.count, 2)
-            state.handleStreamEvent(.noticeClear(sessionId: "chat-a", key: "credits.depleted", everyChat: false))
-        }
-        XCTAssertTrue(late.isEmpty, "the pre-clear copy must not reach Bot Chat startup")
-
+        state.backgroundChats = [BackgroundChat(sessionIDs: ["chat-a"], durableSessionID: "chat-a", title: "A",
+                                                dashboardID: dashboard, profile: state.activeProfile,
+                                                isBotChat: false, state: followed)]
+        state.handleStreamEvent(.noticeClear(sessionId: "chat-a", key: "credits.depleted", everyChat: false))
+        XCTAssertEqual(followed.messages.map(\.id), ["row-1"], "a later completion must not save the cleared note again")
         let saved = try XCTUnwrap(store.loadTranscript("chat-a", dashboardID: dashboard, profile: state.activeProfile))
         XCTAssertEqual(saved.messages.map(\.id), ["row-1"])
         XCTAssertTrue(state.cachedLocalNoteRowsForTesting("chat-a").isEmpty)
-        let bot = try XCTUnwrap(store.loadBotChatCopy(dashboardID: dashboard, bot: "atlas"))
-        XCTAssertEqual(bot.transcript.messages.map(\.id), ["row-1"])
         XCTAssertEqual(state.messages.map(\.id), ["row-2"], "the chat on screen is untouched")
+    }
+
+    func testClearingABotNoticeRetiresAQueuedReadButPreservesACopiedBot() async throws {
+        let store = makeStore(writesAsynchronously: true)
+        let (state, _, dashboard) = makeAppState(store: store)
+        let note = HermesNotice(key: "credits.depleted", id: nil, text: "Paused", level: .error, detail: nil)
+        let id = AppState.noticeRowID(note, chat: "shared")
+        let rows = [ChatMessage(id: "row-1", role: .user, content: "Hi", timestamp: "1"),
+                    ChatMessage(id: id, role: .system, content: note.text, timestamp: "2", displayKind: note.displayKind)]
+        for bot in ["atlas", "scout"] {
+            state.persistLocalNote(LocalChatNoteRecord(id: id, profile: state.activeProfile, sessionId: "shared",
+                timestamp: "2", content: note.text, displayKind: note.displayKind, dashboardID: dashboard, noticeBot: bot))
+            state.keepBotChatCopy(of: rows, bot: bot, dashboardID: dashboard, sessionIDs: ["shared"], openAs: "shared", title: bot)
+        }
+        state.noteBotChatSessionForTesting("shared", profile: "atlas")
+        let late: [SavedBotChatCopy] = await withCheckedContinuation { continuation in
+            store.readBotChatCopies(dashboardID: dashboard) { copies in continuation.resume(returning: copies) }
+            // Finish disk work but hold delivery on this same main actor until
+            // after the clear. Startup must retry rather than losing Scout.
+            store.waitForPendingWrites()
+            XCTAssertEqual(store.loadBotChatCopy(dashboardID: dashboard, bot: "atlas")?.transcript.messages.count, 2)
+            state.clearHermesNotice(key: "credits.depleted", sessionId: "shared")
+        }
+        XCTAssertEqual(late.first { $0.bot == "atlas" }?.transcript.messages.map(\.id), ["row-1"])
+        XCTAssertEqual(late.first { $0.bot == "scout" }?.transcript.messages.map(\.id), ["row-1", id])
+        XCTAssertEqual(state.localNotes(where: { $0.id == id }).compactMap(\.noticeBot), ["scout"])
+        for bot in ["atlas", "scout"] {
+            let key = AppState.keptBotChatCopyKey(dashboardID: dashboard, bot: bot)
+            XCTAssertEqual(state.keptBotChatCopies[key]?.transcript.messages.count, bot == "atlas" ? 1 : 2)
+        }
     }
 
     private func seedCopy(_ store: OfflineChatCacheStore, dashboard: UUID) {

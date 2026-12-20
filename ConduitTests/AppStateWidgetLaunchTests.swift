@@ -424,12 +424,15 @@ final class AppStateWidgetLaunchTests: XCTestCase {
         )
         appState.noteBotChatOpen(["tip", "root"], bot: bot)
         XCTAssertFalse(appState.opensAtPushedReply("tip", row: nil), "only while a push's open runs")
+        appState.farNotificationReplyLandingIDs = ["root"]
         let attempt = appState.beginNotificationOpenAttempt(for: reply)
         appState.noteBotChatOpen(["tip", "root"], bot: bot)
         XCTAssertTrue(appState.opensAtPushedReply("tip", row: nil))
         XCTAssertTrue(appState.opensAtPushedReply("root", row: nil))
         appState.endNotificationOpenAttempt(id: attempt.id, transitionGeneration: attempt.transition)
         XCTAssertFalse(appState.opensAtPushedReply("tip", row: nil))
+        XCTAssertEqual(appState.farNotificationReplyLandingIDs, ["root"])
+        appState.farNotificationReplyLandingIDs = []
 
         let other = ConduitNotificationTarget(profile: "atlas", sessionId: "other-runtime", type: "response.ready")
         let otherAttempt = appState.beginNotificationOpenAttempt(for: other)

@@ -290,6 +290,42 @@ final class GPTLiveAutomaticMemoryIntegrationTests: XCTestCase {
         XCTAssertEqual(h.controller.transcript.filter { $0.speaker == .user }.map(\.text), ["Before I forget, what is my email?"])
     }
 
+    func testEnablingMemoryThroughSettingsMidTurnExcludesEarlierWords() async throws {
+        let app = AppState(defaults: makeScratchDefaults("GPTMemoryProfileToggle"), loadSavedConnection: false)
+        app.connection = HermesConnection(baseUrl: "https://example.com", ticket: "test-ticket")
+        app.isConnected = true
+        app.installVoiceCapabilityStateForTesting(
+            bridge: DashboardTicketBridge(baseURL: "https://example.com"),
+            snapshot: VoiceCapabilitySnapshot(isGatewayConnected: true, supportsTranscription: false,
+                                              supportsSpeech: false, unavailableReason: "No STT"),
+            isVoiceEnabled: false, transcriptionMode: .hermes,
+            appleSpeechAvailability: .ready(localeIdentifier: "en-US")
+        )
+        app.activeProfile = "work"
+        app.setGPTLiveMemoryEnabled(false)
+        var queries: [String] = []
+        let h = Harness(allowed: { [weak app] in app?.gptLiveMemoryEnabled == true }) { query, _, _, _ in
+            queries.append(query)
+            return "owner@example.com"
+        }
+        _ = app.gptLiveController
+        app.gptLiveController = h.controller
+        app.liveCallProfile = app.activeProfile
+        app.showGPTLiveSheet = true
+        await h.controller.start()
+        defer { h.controller.stop() }
+        h.session.becomeReady()
+        XCTAssertFalse(app.gptLiveMemoryEnabled)
+        XCTAssertNil(app.callProfileOffScreen)
+        h.session.onEvent?(.inputTranscript("Before I forget,"))
+        app.setGPTLiveMemoryEnabled(true)
+        XCTAssertTrue(app.gptLiveMemoryEnabled)
+        h.session.onEvent?(.inputTranscript(" what is my email?"))
+        h.session.onEvent?(.turnDone(role: "user", transcript: "Before I forget, what is my email?"))
+        try await settle { queries.count == 1 }
+        XCTAssertEqual(queries.map { $0.trimmingCharacters(in: .whitespaces) }, ["what is my email?"])
+    }
+
     /// The same toggle mid-turn with a non-empty final transcript (issue
     /// 4255): recall searches only the words after it, not the whole final.
     func testAToggleMidTurnWithANonEmptyFinalRecallsOnlyTheWordsAfterIt() async throws {

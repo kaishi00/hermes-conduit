@@ -15,6 +15,7 @@ extension AppState {
         let chat = reviewRecordSessionID(eventSessionId: active)
         let id = Self.noticeRowID(notice, chat: chat)
         let dashboardID = activeDashboardID
+        let bot = ChatResumeStore.rpcProfileName(botChatCopyOwner(openAs: active))
         // A keyed notice may already be stored under an earlier runtime ID.
         // Prefer its durable row when both are present, preserving placement.
         let chats = noticeChatIDs([chat, active])
@@ -39,7 +40,7 @@ extension AppState {
         }
         if migrates {
             messages.removeAll { aliases.contains($0.id) }
-            removeStoredLocalNotes(ids: aliases, dashboardID: dashboardID)
+            removeStoredLocalNotes(ids: aliases, dashboardID: dashboardID, bot: bot)
         }
         cacheMessagePresentation()
         persistLocalNote(LocalChatNoteRecord(
@@ -50,7 +51,7 @@ extension AppState {
             content: notice.text,
             displayKind: notice.displayKind,
             detail: notice.detail,
-            dashboardID: dashboardID
+            dashboardID: dashboardID, noticeBot: bot
         ))
         // Keep the chat's saved offline copy current, as removing a note
         // does: a drop after this notice doesn't leave the older copy behind
@@ -64,7 +65,7 @@ extension AppState {
                 ids: aliases,
                 identities: chats,
                 dashboardID: dashboardID,
-                profile: activeProfile
+                profile: activeProfile, bot: bot
             )
         }
     }
@@ -94,7 +95,10 @@ extension AppState {
             guard record.id == HermesNotice.rowID(forKey: key, chat: record.sessionId),
                   localNoteBelongsToDashboard(record, dashboardID: dashboardID) else { return false }
             guard !everyChat else { return true }
-            return noticeChatMatches(record.sessionId, requested: requestedChats)
+            let session = sessionId.isEmpty ? active : sessionId
+            let bot = session.flatMap { ChatResumeStore.rpcProfileName(botChatCopyOwner(openAs: $0)) }
+            return record.profile == activeProfile && record.noticeBot == bot
+                && noticeChatMatches(record.sessionId, requested: requestedChats)
         })
         var ids = Set(records.map(\.id))
         for chat in activeChats {
@@ -103,7 +107,8 @@ extension AppState {
         }
         let shownChatBelongs = activeApplies && chatOnScreenIsInScope
         for id in ids {
-            removeLocalNote(id: id, dashboardID: dashboardID, mutatesShownChat: shownChatBelongs)
+            removeLocalNote(id: id, dashboardID: dashboardID, mutatesShownChat: shownChatBelongs,
+                            bot: records.first(where: { $0.id == id })?.noticeBot, everyChat: everyChat)
         }
     }
 

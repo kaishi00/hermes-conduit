@@ -177,7 +177,9 @@ extension AppState {
         saveVoiceProfilePreferences(preferences, profile: activeProfile)
         // Only the call this preference is for: one that runs as another bot,
         // or on another dashboard, keeps what it queued.
-        if !enabled, gptLiveControllerCreated, gptLiveController.isActive, callProfileOffScreen == nil {
+        // Enabling is a boundary too: a full final transcript can repeat
+        // speech from before the user opted in.
+        if gptLiveControllerCreated, gptLiveController.isActive, callProfileOffScreen == nil {
             gptLiveController.invalidateAutomaticMemory()
         }
     }

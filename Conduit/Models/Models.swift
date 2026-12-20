@@ -325,6 +325,8 @@ struct LocalChatNoteRecord: Codable, Identifiable, Equatable {
     /// The dashboard whose chat saved a notice: its clear only takes its
     /// own records (issue 4299). Nil on older records and command notes.
     var dashboardID: UUID? = nil
+    /// Captured when the row arrived. A copied bot can share the same chat ID.
+    var noticeBot: String? = nil
 }
 
 struct ClarifyChoice: Codable, Equatable, Identifiable {

@@ -617,10 +617,8 @@ extension AppState {
            !Set(normalized).isDisjoint(with: notificationReplyLandingIDs) {
             notificationReplyLandingIDs.formUnion(normalized)
         }
-        if !farNotificationReplyLandingIDs.isEmpty,
-           !Set(normalized).isDisjoint(with: farNotificationReplyLandingIDs) {
-            farNotificationReplyLandingIDs.formUnion(normalized)
-        }
+        // Far Bot Chat opens also use beginNotificationOpenAttempt. Leave
+        // the enclosing far route’s seed intact for its defer to clear.
         for sessionID in sessionIDs {
             noteBotChatSession(sessionID, profile: bot.name, label: bot.displayLabel)
         }
