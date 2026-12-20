@@ -219,6 +219,23 @@ extension GuestAccessTests {
         XCTAssertTrue(push.dropped.isEmpty)
     }
 
+    /// A retried registration re-arms the bounded shield window from the new attempt.
+    @MainActor
+    func testARetriedTurnOnRefreshesTheInterruptedShieldWindow() async throws {
+        let synthetic = UUID()
+        let stale = Date(timeIntervalSince1970: 1_000_000)
+        var access = try Self.access()
+        access.pushDashboardID = synthetic
+        access.pushStartedAt = stale
+        let session = GuestRevokedMidPush(access: access)
+        let push = GuestFakePush()
+        let error = await GuestNotifications.turnOn(session, push: push)
+        XCTAssertEqual(error, GuestNotifications.couldNotTurnOn)
+        let started = try XCTUnwrap(session.access.pushStartedAt)
+        XCTAssertGreaterThan(started, stale)
+        XCTAssertLessThan(abs(started.timeIntervalSinceNow), 5)
+    }
+
     /// A crash during registration can be recovered by turning On again under the same dashboard.
     @MainActor
     func testTurnOnRecoversAnInterruptedRegistration() async throws {

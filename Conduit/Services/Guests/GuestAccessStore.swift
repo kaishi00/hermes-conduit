@@ -269,6 +269,7 @@ final class GuestAccessStore: ObservableObject {
                 unreadable = true
             }
         }
+        if appliesPending { mergeLandedNotices() }
     }
 
     /// One reader per pending join. A card reopened during an automatic attempt
@@ -324,15 +325,18 @@ final class GuestAccessStore: ObservableObject {
         pendingRemovals.removeAll { done.contains($0) }
         let owed = pendingNoticeTokens.filter { done.contains($0) }
         pendingNoticeTokens.removeAll { done.contains($0) }
+        var landedNew = false
         for token in owed {
             guard let record = removed.first(where: { Self.token($0) == token }) else { continue }
             if let current = all.first(where: { $0.ownerInbox == record.ownerInbox }), current.deviceID != record.deviceID { continue }
             landedRevocations.append(GuestPendingRevocationNotice(ownerInbox: record.ownerInbox, deviceID: record.deviceID,
                                                                   ownerName: record.ownerName, bots: record.bots, pushKid: record.pushKid))
+            landedNew = true
         }
         // With no record left there is nothing to show; don't keep a stale token forever.
         if !pendingNoticeTokens.isEmpty, all.isEmpty { pendingNoticeTokens.removeAll() }
         persistPendingState()
+        if landedNew { persistLandedNotices() }
     }
 
     private static func token(_ access: GuestAccess) -> String {
@@ -355,15 +359,34 @@ final class GuestAccessStore: ObservableObject {
         persistPendingState()
     }
 
-    func expectRevocationNotice(ownerInbox: String, deviceID: String, ownerName: String, bots: [GuestBot], pushKid: String?) {
-        expectRevocationNotice(ownerInbox: ownerInbox, deviceID: deviceID)
-    }
-
     /// Notices whose record removal has landed since the last call.
     func takeLandedRevocations() -> [GuestPendingRevocationNotice] {
         let landed = landedRevocations
         landedRevocations = []
+        if !landed.isEmpty { persistLandedNotices() }
         return landed
+    }
+
+    private func loadLandedNotices() -> [GuestPendingRevocationNotice] {
+        guard appliesPending else { return [] }
+        guard case .data(let data) = KeychainHelper.readGuestPendingNotices(),
+              let rows = try? JSONDecoder().decode([GuestPendingRevocationNotice].self, from: data) else { return [] }
+        return rows
+    }
+
+    private func mergeLandedNotices() {
+        for notice in loadLandedNotices() where !landedRevocations.contains(notice) {
+            landedRevocations.append(notice)
+        }
+    }
+
+    private func persistLandedNotices() {
+        guard appliesPending else { return }
+        if landedRevocations.isEmpty {
+            KeychainHelper.clearGuestPendingNotices()
+        } else if let data = try? JSONEncoder().encode(landedRevocations) {
+            KeychainHelper.saveGuestPendingNotices(data)
+        }
     }
 
     private func clearPending(ownerInbox: String, deviceID: String) {
@@ -378,6 +401,7 @@ final class GuestAccessStore: ObservableObject {
         pendingNoticeTokens.removeAll()
         landedRevocations.removeAll()
         persistPendingState()
+        persistLandedNotices()
     }
 
     private static func decodeTokens(_ data: Data?) -> [String]? {

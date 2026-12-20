@@ -468,12 +468,6 @@ enum RemovedDashboardPairings {
         return protected
     }
 
-    @MainActor
-    static func protectedGuestGateways(_ gateways: [RelayMetaInfo.Gateway], removed: Set<String>) -> Set<String> {
-        protectedGuestGateways(gateways, guests: GuestAccessStore(appliesPending: false), registering: GuestNotifications.registering,
-                               removed: removed, readKeys: { PushNotificationService.e2eKeyStore.readRecords() })
-    }
-
     /// A pairing bound to a dashboard no longer saved, or one a removed
     /// dashboard's host reported (`removedGatewayIDs`: a pairing from before
     /// dashboard binding has only that). Never one bound to a saved

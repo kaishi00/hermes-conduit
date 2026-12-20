@@ -59,11 +59,16 @@ enum GuestNotifications {
         let dashboardID = session.access.pushDashboardID ?? UUID()
         guard registering.insert(dashboardID).inserted else { return couldNotTurnOn }
         defer { registering.remove(dashboardID) }
-        if session.access.pushDashboardID == nil || session.access.pushStartedAt == nil {
+        if session.access.pushDashboardID == nil {
             guard session.update({
                 $0.pushDashboardID = dashboardID
                 $0.pushStartedAt = Date()
             }) else { return couldNotTurnOn }
+        } else if session.access.pushKid == nil {
+            // A retry re-arms the bounded shield from this attempt; best effort so a
+            // record that refuses the timestamp still gets its claim (the live
+            // registering set covers it while the attempt runs).
+            _ = session.update { $0.pushStartedAt = Date() }
         }
         do {
             let pairing = try await push.guestPairing(dashboardID: dashboardID)

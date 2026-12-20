@@ -433,7 +433,8 @@ final class GuestSession: ObservableObject {
         if data["stored"]?.bool == true {
             return .stored(size: data["size"]?.int ?? 0, name: data["name"]?.string ?? "")
         }
-        return .missing((data["missing"]?.array ?? []).compactMap(\.int).filter { $0 >= 0 })
+        guard let missing = data["missing"]?.array else { throw GuestRequestError(code: "unavailable") }
+        return .missing(missing.compactMap(\.int).filter { $0 >= 0 })
     }
 
     /// A window of an offer: its head, and the chunks that came within the wait (the caller asks

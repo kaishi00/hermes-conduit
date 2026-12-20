@@ -112,6 +112,22 @@ extension GuestAccessTests {
         assertSameBody(mailbox.sent.first?.opened.body, vector)
     }
 
+    /// A malformed attach reply with no `missing` array isn't taken as fully stored.
+    @MainActor
+    func testAMalformedAttachReplyWithoutMissingIsRefused() async throws {
+        let (session, _, _, _) = try sessionFixture(respond: { opened in
+            opened.kind == "guest.attach" ? Self.ok(opened, .obj(["stored": .bool(false)])) : []
+        })
+        session.start()
+        defer { session.stop() }
+        do {
+            _ = try await session.attach(upload: "u_malformed")
+            XCTFail("attached")
+        } catch let error as GuestRequestError {
+            XCTAssertEqual(error.code, "unavailable")
+        }
+    }
+
     @MainActor
     func testARefusedChunkIsSaidByItsAttach() async throws {
         let (session, _, _, _) = try sessionFixture(respond: { opened in

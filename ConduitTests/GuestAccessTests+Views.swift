@@ -821,8 +821,10 @@ extension GuestAccessTests {
         mailbox.respond = Self.welcome
         mailbox.sendError = { $0 == 1 ? GuestMailboxError(code: "refused", status: 400) : nil }
         let app = GuestApp(store: store, mailbox: { _ in mailbox }, finishRetryDelay: 0.01)
+        defer { app.sessions.values.forEach { $0.stop() } }
         app.refresh()
         try await waitUntil { !store.joined.isEmpty }
+        app.refresh()
     }
 
     /// A pending join the store forgets in the background (refused, or Left) redraws whatever reads the app.
