@@ -854,7 +854,7 @@ final class AppState: ObservableObject {
     }
     @Published var archivedSessions: [SessionSummary] = []
     @Published var pinnedSessionIDs: [String] = []
-    /// Starred chats, per profile, on this phone only (#757).
+    /// Starred chats, per profile, kept per dashboard and shared through the host's chat-sync route (#757, #5046).
     @Published var sessionStars = SessionStars()
     /// Done chats, per profile, as the plugin keeps them (ChatDoneMarks).
     @Published var chatDoneMarks = ChatDoneMarks()
@@ -3857,6 +3857,14 @@ final class AppState: ObservableObject {
     /// per-view store would be destroyed by the very navigation the save
     /// is meant to survive. It keeps them between runs too (issue 4311).
     let composerDraftStore = AppState.makeDefaultComposerDraftStore()
+    /// Composer drafts and stars shared with this profile's other devices
+    /// (`SharedChatSync`): a debounced upload and the merge's task.
+    var sharedChatSyncTask: Task<Void, Never>?
+    var sharedChatSyncDebounce: Duration = .seconds(2)
+    /// One chat-sync request at a time; a trigger that comes meanwhile gets
+    /// one more round after it, so an old answer can't land after a newer clear.
+    var sharedChatSyncRunning = false
+    var sharedChatSyncAgain = false
     /// Coalesces presentation-cache flushes during streaming so we
     /// don't serialize and write UserDefaults on every WebSocket frame.
     var presentationCacheFlushTask: Task<Void, Never>?
@@ -4420,6 +4428,10 @@ final class AppState: ObservableObject {
         sessionPresentationCache.prewarm()
         installRichDiffReader()
         installRichReviewReader()
+        // Draft edits/clears schedule the shared chat sync, debounced.
+        composerDraftStore.onChange = { [weak self] in
+            self?.scheduleSharedChatSync()
+        }
     }
 
     /// A call that failed in the car for a reason the car couldn't name

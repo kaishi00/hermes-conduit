@@ -49,7 +49,8 @@ extension AppState {
             write: { [weak self] value in
                 guard let self else { return }
                 self.setBotOrder(BotOrder(names: value as? [String] ?? []))
-            }
+            },
+            merge: .appendHostNames
         )
     }
 
@@ -84,7 +85,8 @@ extension AppState {
             write: { [weak self] value in
                 guard let self else { return }
                 self.setGroupRoomOrder(BotOrder(names: value as? [String] ?? [], kind: .rooms))
-            }
+            },
+            merge: .appendHostNames
         )
     }
 }

@@ -17,7 +17,8 @@ extension AppState {
             read: { [weak self] in self?.projectOrder.value },
             write: { [weak self] value in
                 self?.setProjectOrder(ProjectOrder(value: value))
-            }
+            },
+            merge: .appendHostNames
         )
     }
 

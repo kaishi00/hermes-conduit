@@ -22,7 +22,7 @@ struct SyncedPreferencesSettingsDetail: View {
     var body: some View {
         SettingsDetailContainer {
             ConduitSettingsSection(title: AppLocalization.string("Sync across devices", table: .settings), symbol: "arrow.triangle.2.circlepath", tint: .conduitAccent) {
-                Text("Your iPhone and iPad share Conduit's preferences through the Conduit plugin on your Hermes host: appearance, chat and voice settings, the order of your pinned chats, bots and group chats, CarPlay, and your other saved dashboards (their addresses only).")
+                Text("Your iPhone and iPad share Conduit's preferences through the Conduit plugin on your Hermes host: appearance, chat and voice settings, the order of your pinned chats, bots and group chats, CarPlay, and your other saved dashboards (their addresses only). Composer drafts and starred chats sync too; files attached to a draft stay on the device that added them, and a draft on a New Chat stays on the device that typed it until the chat starts.")
                     .scaledFont(.footnote)
                     .foregroundStyle(.secondary)
                 Toggle(AppLocalization.string("Sync with this Hermes", table: .settings), isOn: Binding(

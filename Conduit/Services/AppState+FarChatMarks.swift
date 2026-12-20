@@ -186,6 +186,9 @@ extension AppState {
         objectWillChange.send()
         farSessionStarsByDashboard[far] = stars
         stars.save(to: defaults, scope: Self.dashboardPreferenceBucket(far))
+        // Far rows stay local until their dashboard is on screen; scheduling
+        // still keeps the active dashboard's shared sync fresh.
+        scheduleSharedChatSync()
     }
 
     /// A chat deleted on another combined dashboard takes its star with

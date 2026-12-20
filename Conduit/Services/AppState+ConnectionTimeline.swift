@@ -313,6 +313,8 @@ extension AppState {
             LocationSharingController.shared.appBecameActive()
             Task { await runPhoneSync(reason: .foreground) }
             Task { await syncPresentedScreens(everyProfile: true) }
+            // Composer drafts and stars edited while away, or on another device.
+            scheduleSharedChatSync()
             // An invite that came while Conduit was away, its push missed,
             // and a room that started meanwhile.
             Task { await refreshLinkedRoomsOnForeground() }

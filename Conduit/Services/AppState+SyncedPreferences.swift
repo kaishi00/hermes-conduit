@@ -134,7 +134,10 @@ extension AppState {
             }
             // A value held back during a call isn't owed here: syncWhenReleased
             // brings it once the call ends.
-            if onlyIfChanged, ledger != nil, changes.isEmpty { return }
+            if onlyIfChanged, ledger != nil, changes.isEmpty {
+                if isCurrent() { await syncSharedChats() }
+                return
+            }
             controller.status = .syncing
             // Sent even with nothing to upload: the answer is the host's
             // current set, which is what gets applied.
@@ -161,6 +164,8 @@ extension AppState {
                 }
             }
             controller.status = .synced(entry.syncedAt ?? Date())
+            // Drafts and stars share the plugin connection after preferences.
+            if isCurrent() { await syncSharedChats() }
         } catch {
             guard isCurrent() else { return }
             controller.status = .failed(UserFacingError.message(for: error))
