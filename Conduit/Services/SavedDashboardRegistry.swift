@@ -736,7 +736,7 @@ enum SavedDashboardMigrator {
             // dashboard's too: they wait with the password (issue 4710).
             let cloudflareMayGo = adoptLeftoverCloudflare(into: existing)
             if !keeping {
-                let pending = retryLegacySession(in: &existing)
+                let pending = retryLegacySession(in: &existing, defaults: defaults)
                 if !LegacyDashboardReader.read(defaults: defaults).isEmpty {
                     LegacyDashboardReader.retireLegacy(
                         keepingCredentials: true, keepingCloudflare: !cloudflareMayGo, pending: pending
@@ -840,13 +840,23 @@ enum SavedDashboardMigrator {
         return registry
     }
 
+    // A sign-out can meet both a refused registry save and a refused
+    // delete. A nonsecret veto survives that launch; it can only prevent a
+    // retry, never authorize one. There is only one legacy session.
+    static let cancelledSessionKey = "conduit.cancelledLegacySessionDashboard"
+    static let cancelledCookiesKey = "conduit.cancelledLegacyCookieDashboard"
+
     /// The one migration owner may no longer be active. A removed or moved
     /// dashboard never gives its former session to a replacement (#5024).
-    private static func retryLegacySession(in registry: inout SavedDashboardRegistry) -> SavedDashboard.PendingLegacySession? {
+    private static func retryLegacySession(
+        in registry: inout SavedDashboardRegistry, defaults: UserDefaults
+    ) -> SavedDashboard.PendingLegacySession? {
         guard let index = registry.dashboards.firstIndex(where: { $0.pendingLegacySession != nil }),
               var pending = registry.dashboards[index].pendingLegacySession else { return nil }
         let dashboard = registry.dashboards[index]
-        if SavedDashboardAddress.isSameListener(pending.url, dashboard.normalizedURL) {
+        if defaults.string(forKey: cancelledSessionKey) != dashboard.id.uuidString,
+           SavedDashboardAddress.isSameListener(pending.url, dashboard.normalizedURL) {
+            if defaults.string(forKey: cancelledCookiesKey) == dashboard.id.uuidString { pending.cookies = false }
             KeychainHelper.retryLegacySession(&pending, dashboardID: dashboard.id)
         } else {
             pending.ticket = false

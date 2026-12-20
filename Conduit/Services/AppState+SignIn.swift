@@ -737,6 +737,7 @@ extension AppState {
                 // dashboard's saved ticket (and cookie mirror) is retired. A
                 // refused socket keeps the native grant: a refusal is never
                 // a sign-out.
+                cancelLegacySessionRetry(for: dashboardID)
                 if keepingNativeGrant {
                     KeychainHelper.clearSavedSession(dashboardID: dashboardID)
                 } else {

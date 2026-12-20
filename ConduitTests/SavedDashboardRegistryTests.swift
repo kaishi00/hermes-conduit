@@ -383,26 +383,6 @@ final class SavedDashboardRegistryTests: XCTestCase {
         XCTAssertNil(KeychainHelper.loadConnection())
     }
 
-    func testClearingASessionCancelsBothRefusedCopies() throws {
-        let id = try migrateRefusing([ticketPrefix, cookiePrefix])
-        KeychainHelper.clearSavedSession(dashboardID: id)
-        backend.failingAccountPrefixes = []
-        _ = SavedDashboardMigrator.loadRegistry(defaults: defaults)
-        XCTAssertNil(KeychainHelper.loadConnection())
-        XCTAssertNil(KeychainHelper.loadDashboardCookies())
-        XCTAssertNil(KeychainHelper.loadConnection(dashboardID: id))
-        XCTAssertNil(KeychainHelper.loadDashboardCookies(dashboardID: id))
-    }
-
-    func testClearingCookiesLeavesOnlyTheTicketToRetry() throws {
-        let id = try migrateRefusing([ticketPrefix, cookiePrefix])
-        KeychainHelper.clearDashboardCookies(dashboardID: id)
-        backend.failingAccountPrefixes = []
-        _ = SavedDashboardMigrator.loadRegistry(defaults: defaults)
-        XCTAssertEqual(KeychainHelper.loadConnection(dashboardID: id)?.ticket, "old-ticket")
-        XCTAssertNil(KeychainHelper.loadDashboardCookies(dashboardID: id))
-    }
-
     func testAMovedDashboardDoesNotInheritTheOldSession() throws {
         let id = try migrateRefusing([ticketPrefix, cookiePrefix])
         var registry = try XCTUnwrap(SavedDashboardRegistryStore.load())

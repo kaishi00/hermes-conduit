@@ -443,9 +443,6 @@ enum KeychainHelper {
     /// Clears the scoped connection ticket and cookie mirror, keeping the
     /// dashboard's native grant.
     static func clearSavedSession(dashboardID: UUID) {
-        if SavedDashboardRegistryStore.load()?.dashboard(with: dashboardID)?.pendingLegacySession != nil {
-            clearConnection()
-        }
         delete(account: scopedAccount(key, dashboardID: dashboardID))
         delete(account: scopedAccount(dashboardCookieKey, dashboardID: dashboardID))
     }
@@ -480,9 +477,6 @@ enum KeychainHelper {
     }
 
     static func clearDashboardCookies(dashboardID: UUID) {
-        if SavedDashboardRegistryStore.load()?.dashboard(with: dashboardID)?.pendingLegacySession?.cookies == true {
-            delete(account: dashboardCookieKey)
-        }
         delete(account: scopedAccount(dashboardCookieKey, dashboardID: dashboardID))
     }
 
