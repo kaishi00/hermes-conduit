@@ -1603,7 +1603,9 @@ final class DashboardTicketBridge: NSObject {
             })
         } catch where isInvalidated && !(error is CancellationError) {
             // A write's failure (or deadline) after a switch: nothing the old
-            // dashboard did reaches the dashboard now showing.
+            // dashboard did reaches the dashboard now showing. A late 404 for
+            // an acceptAfterSwitch caller (End) still says the shell is gone.
+            if acceptAfterSwitch, case DashboardTicketBridgeError.http(404, _) = error { throw error }
             throw DashboardTicketBridgeError.notReady
         }
         // An answer already on its way when the bridge was invalidated (a

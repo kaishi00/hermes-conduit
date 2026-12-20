@@ -147,9 +147,17 @@ extension DashboardTicketBridge {
         // invalidate() doesn't cancel this request: an answer that lands
         // after a dashboard switch is the old dashboard's, as on the page.
         if isInvalidated {
-            let accepted = (result.response as? HTTPURLResponse).map { (200...299).contains($0.statusCode) } ?? false
+            let status = (result.response as? HTTPURLResponse)?.statusCode
+            let accepted = status.map { (200...299).contains($0) } ?? false
             if accepted, !acceptAfterSwitch { throw DashboardTicketBridgeError.answeredAfterSwitch }
-            if !accepted { throw DashboardTicketBridgeError.notReady }
+            if !accepted {
+                if acceptAfterSwitch, status == 404 {
+                    throw DashboardTicketBridgeError.http(
+                        status: 404,
+                        detail: AppLocalization.string("Dashboard request failed (\(String(404))).", table: .connection))
+                }
+                throw DashboardTicketBridgeError.notReady
+            }
         }
         let (data, response, oversized) = result
         guard let http = response as? HTTPURLResponse else {
@@ -210,6 +218,10 @@ extension DashboardTicketBridge {
             if isInvalidated {
                 if (200...299).contains(http.statusCode) {
                     if !acceptAfterSwitch { throw DashboardTicketBridgeError.answeredAfterSwitch }
+                } else if acceptAfterSwitch, http.statusCode == 404 {
+                    throw DashboardTicketBridgeError.http(
+                        status: 404,
+                        detail: AppLocalization.string("Dashboard request failed (\(String(404))).", table: .connection))
                 } else {
                     throw DashboardTicketBridgeError.notReady
                 }
