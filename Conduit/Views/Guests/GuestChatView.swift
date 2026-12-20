@@ -4,7 +4,8 @@
 //
 //  A guest's chat (Chat mockup): the page from the owner, this device's own
 //  turns as they stream, approvals and questions, and a text composer whose
-//  Send becomes Stop while a reply runs. Stage 2 is text only.
+//  Send becomes Stop while a reply runs. Stage 3 adds pictures, files, voice
+//  messages and cards (GuestMessageMedia, GuestComposer).
 //
 
 import SwiftUI
@@ -33,7 +34,9 @@ struct GuestChatView: View {
                             .frame(maxWidth: .infinity)
                         }
                         ForEach(model.messages) { message in
-                            GuestMessageRow(message: message, author: model.authorName(message), owner: model.ownerName)
+                            GuestMessageRow(message: message, author: model.authorName(message), owner: model.ownerName,
+                                            downloads: model.downloads, chat: model.chat ?? "new", canSend: canSendCards,
+                                            send: sendFollowUp)
                         }
                         ForEach(model.turns) { turn in
                             GuestTurnRow(model: model, turn: turn, questionAnswer: $questionAnswer)
@@ -53,13 +56,14 @@ struct GuestChatView: View {
                     if let last { withAnimation { proxy.scrollTo(last, anchor: .bottom) } }
                 }
             }
-            composer
+            GuestComposer(model: model, draft: $draft)
         }
         .background(ConduitBackdrop())
         .toolbar {
             ToolbarItem(placement: .principal) {
                 HStack(spacing: 8) {
-                    GuestBotAvatar(bot: model.bot, index: model.session.access.bots.firstIndex(of: model.bot) ?? 0, size: 28)
+                    GuestBotAvatar(bot: model.bot, index: model.session.access.bots.firstIndex(where: { $0.id == model.bot.id }) ?? 0,
+                                   size: 28, downloads: model.downloads)
                     VStack(alignment: .leading, spacing: 0) {
                         Text(verbatim: model.bot.name).scaledFont(.subheadline.weight(.semibold))
                         if model.isShared {
@@ -96,44 +100,12 @@ struct GuestChatView: View {
         }
     }
 
-    private var composer: some View {
-        HStack(alignment: .bottom, spacing: 10) {
-            TextField(text: $draft, axis: .vertical) {
-                Text(verbatim: String(format: AppLocalization.string("Message %@", table: .rooms), model.bot.name))
-            }
-            .lineLimit(1...6)
-            .padding(.horizontal, 12)
-            .padding(.vertical, 9)
-            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-            .accessibilityIdentifier("guest.composer")
-            if model.runningTurn != nil {
-                Button {
-                    Task { await model.stop() }
-                } label: {
-                    Image(systemName: "stop.circle.fill").scaledFont(.title)
-                }
-                .accessibilityLabel(Text(AppLocalization.string("Stop")))
-                .accessibilityIdentifier("guest.stop")
-            } else {
-                Button {
-                    let text = draft
-                    draft = ""
-                    Task {
-                        // Refused (busy, too long, unreachable): the words go back in the box to send again.
-                        if !(await model.send(text)), draft.isEmpty { draft = text }
-                    }
-                } label: {
-                    Image(systemName: "arrow.up.circle.fill").scaledFont(.title)
-                }
-                .disabled(draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || model.sending)
-                .accessibilityLabel(Text(AppLocalization.string("Send")))
-                .accessibilityIdentifier("guest.send")
-            }
-        }
-        .tint(.conduitAccent)
-        .padding(.horizontal, 12)
-        .padding(.vertical, 8)
-        .background(.bar)
+    /// A card's follow-up or button can go: no reply running and no send waiting.
+    private var canSendCards: Bool { model.runningTurn == nil && !model.sending }
+
+    /// A card's follow-up or button: sent as the guest's own message.
+    private func sendFollowUp(_ text: String) {
+        Task { await model.send(text: text, uploads: [], voice: nil) }
     }
 }
 
@@ -142,6 +114,10 @@ struct GuestMessageRow: View {
     let message: GuestMessage
     let author: String?
     let owner: String
+    var downloads: GuestDownloads? = nil
+    var chat: String = "new"
+    var canSend: Bool = false
+    var send: @MainActor (String) -> Void = { _ in }
 
     var body: some View {
         VStack(alignment: message.role == "user" ? .trailing : .leading, spacing: 4) {
@@ -154,10 +130,18 @@ struct GuestMessageRow: View {
                 .scaledFont(.caption)
                 .foregroundStyle(.secondary)
             }
-            MarkdownText(source: message.text)
-                .padding(message.role == "user" ? 10 : 0)
-                .background(message.role == "user" ? AnyShapeStyle(Color.conduitAccent.opacity(0.18)) : AnyShapeStyle(.clear),
-                            in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+            if !message.text.isEmpty {
+                MarkdownText(source: message.text)
+                    .padding(message.role == "user" ? 10 : 0)
+                    .background(message.role == "user" ? AnyShapeStyle(Color.conduitAccent.opacity(0.18)) : AnyShapeStyle(.clear),
+                                in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+            }
+            if !message.files.isEmpty || message.missingPictures > 0 {
+                GuestFilesView(files: message.files, missingPictures: message.missingPictures, downloads: downloads)
+            }
+            if let cards = message.cards {
+                GuestCardsView(cards: cards, chat: chat, canSend: canSend, send: send)
+            }
             if message.truncated {
                 Text(verbatim: String(format: AppLocalization.string("(shortened: open on %@'s computer for the rest)", table: .rooms), owner))
                     .scaledFont(.caption)
@@ -180,9 +164,24 @@ struct GuestTurnRow: View {
             if !turn.wordsOnPage {
                 VStack(alignment: .trailing, spacing: 4) {
                     Text(AppLocalization.string("You")).scaledFont(.caption).foregroundStyle(.secondary)
-                    MarkdownText(source: turn.text)
-                        .padding(10)
-                        .background(Color.conduitAccent.opacity(0.18), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                    if !turn.text.isEmpty {
+                        MarkdownText(source: turn.text)
+                            .padding(10)
+                            .background(Color.conduitAccent.opacity(0.18), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                    }
+                    // Keyed by upload: two pictures are both "Photo.jpg".
+                    ForEach(turn.files.map { ($0.upload, $0.name, false) } + [turn.voice].compactMap { $0 }.map { ($0.upload, $0.name, true) },
+                            id: \.0) { item in
+                        Label {
+                            Text(verbatim: item.1).lineLimit(1)
+                        } icon: {
+                            Image(systemName: item.2 ? "waveform" : "paperclip")
+                        }
+                        .scaledFont(.caption)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 6)
+                        .background(Color.conduitAccent.opacity(0.12), in: Capsule())
+                    }
                 }
                 .frame(maxWidth: .infinity, alignment: .trailing)
             }
@@ -209,8 +208,14 @@ struct GuestTurnRow: View {
                     Button(AppLocalization.string("Check again")) { model.checkAgain(turn.id) }.scaledFont(.footnote)
                 }
             }
-        case .done(let text):
-            MarkdownText(source: text)
+        case .done(let text, let files, let cards):
+            if !text.isEmpty { MarkdownText(source: text) }
+            if !files.isEmpty { GuestFilesView(files: files, downloads: model.downloads) }
+            if let cards {
+                GuestCardsView(cards: cards, chat: model.chat ?? "new", canSend: model.runningTurn == nil && !model.sending) { text in
+                    Task { await model.send(text: text, uploads: [], voice: nil) }
+                }
+            }
         case .didntFinish(let text, let tools):
             if !text.isEmpty { MarkdownText(source: text) }
             VStack(alignment: .leading, spacing: 4) {

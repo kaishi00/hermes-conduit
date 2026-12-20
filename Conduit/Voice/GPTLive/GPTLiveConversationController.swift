@@ -418,6 +418,7 @@ final class GPTLiveConversationController: ObservableObject {
     private let memoryLookup: AutomaticMemoryLookup?
     private let memoryAllowed: @MainActor () -> Bool
     private let memoryDebounceSeconds: TimeInterval
+    private let memoryLookupTimeoutSeconds: @MainActor () -> TimeInterval
     private weak var memorySession: GPTLiveSessionControlling?
     private var memoryUtteranceID: UUID?
     // Display rows can close when the model interrupts. Recall follows the
@@ -445,7 +446,8 @@ final class GPTLiveConversationController: ObservableObject {
             if queued { self.trace("Automatic memory reference queued") }
             return queued
         },
-        debounceSeconds: memoryDebounceSeconds
+        debounceSeconds: memoryDebounceSeconds,
+        timeoutSecondsForLookup: { [weak self] in self?.memoryLookupTimeoutSeconds() ?? GPTLiveMemoryCoordinator.defaultTimeoutSeconds }
     )
     private var mayRecallMemory: Bool {
         memoryLookup != nil && memoryAllowed() && isActive && endRequestedAt == nil
@@ -641,6 +643,7 @@ final class GPTLiveConversationController: ObservableObject {
         memoryLookup: AutomaticMemoryLookup? = nil,
         memoryAllowed: @escaping @MainActor () -> Bool = { false },
         memoryDebounceSeconds: TimeInterval = GPTLiveMemoryCoordinator.defaultDebounceSeconds,
+        memoryLookupTimeoutSeconds: @escaping @MainActor () -> TimeInterval = { 1.5 },
         requestPermission: @escaping @MainActor () async -> Bool = { await AVAudioApplication.requestRecordPermission() },
         now: @escaping () -> Date = Date.init,
         endConversationPhrases: @escaping @MainActor () -> [String] = { [] },
@@ -657,6 +660,7 @@ final class GPTLiveConversationController: ObservableObject {
         self.memoryLookup = memoryLookup
         self.memoryAllowed = memoryAllowed
         self.memoryDebounceSeconds = memoryDebounceSeconds
+        self.memoryLookupTimeoutSeconds = memoryLookupTimeoutSeconds
         self.missingConsent = missingConsent
         self.briefing = briefing
         self.briefingForDialect = briefingForDialect

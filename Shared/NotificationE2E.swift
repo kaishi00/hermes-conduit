@@ -178,6 +178,11 @@ enum NotificationE2E {
         }
     }
 
+    /// The key id a sealed push names, read without opening it; nil for plaintext.
+    static func envelopeKid(_ userInfo: [AnyHashable: Any]) -> String? {
+        Envelope(userInfo[userInfoKey])?.kid
+    }
+
     /// The relay's routing stub (top-level `conduit`, else `body.conduit`).
     static func routingStub(_ userInfo: [AnyHashable: Any]) -> [String: Any]? {
         (userInfo["conduit"] as? [String: Any]) ?? ((userInfo["body"] as? [String: Any])?["conduit"] as? [String: Any])

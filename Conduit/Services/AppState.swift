@@ -534,6 +534,11 @@ final class AppState: ObservableObject {
     /// Each other combined dashboard's group chats (the rooms its Hermes
     /// hosts and its copies), read through its kept connection.
     @Published var combinedDashboardRooms: [UUID: CombinedDashboardRooms] = [:]
+    /// Whether each other combined dashboard's Hermes hosts group chats: its
+    /// kept room read answered `groups.list` (true), said it has no such
+    /// method (false, an older Hermes), or hasn't answered yet (absent). Its
+    /// bot's menu offers New Group Chat with… only where it's true.
+    var combinedDashboardGroupsAvailable: [UUID: Bool] = [:]
     /// Another combined dashboard's bots' work, as their pills show it on
     /// Bots Home: read through its kept connection, by bot (Eric,
     /// 2026-11-16: the far bots showed no "Needs you" or work status).
@@ -2597,6 +2602,19 @@ final class AppState: ObservableObject {
     /// on the host's search backend, read when it starts.
     var gptLiveWebLookUps = false
 
+    /// The active GPT-Live call's configured automatic recall budget (ms).
+    var gptLiveAutomaticMemoryTimeoutMilliseconds: Int {
+        gptLiveMemoryContext?.automaticRecallTimeoutMilliseconds
+            ?? GeminiLiveTokenClient.automaticMemoryProviderTimeoutMilliseconds
+    }
+
+    /// The coordinator ceiling for one automatic recall: past the historical
+    /// 1.5 s floor and the configured budget plus the transport's 250 ms grace.
+    var gptLiveAutomaticMemoryLookupTimeoutSeconds: TimeInterval {
+        max(GPTLiveMemoryCoordinator.defaultTimeoutSeconds,
+            Double(gptLiveAutomaticMemoryTimeoutMilliseconds) / 1_000 + 0.5)
+    }
+
     /// GPT-Live calls start on the Hermes host (the conduit_push plugin),
     /// through whichever dashboard bridge is current at call time.
     lazy var gptLiveClient = makeGPTLiveClient { [weak self] in
@@ -2705,13 +2723,18 @@ final class AppState: ObservableObject {
                         guard allowed() else { throw CancellationError() }
                     }
                 }
-                let text = try await client.recallMemory(query: query, maxUTF8Bytes: maxUTF8Bytes, turn: turn)
+                let text = try await client.recallMemory(
+                    query: query, maxUTF8Bytes: maxUTF8Bytes,
+                    turn: turn, providerTimeoutMilliseconds: state.gptLiveAutomaticMemoryTimeoutMilliseconds)
                 guard allowed() else { throw CancellationError() }
                 return text
             },
             memoryAllowed: { [weak self] in
                 guard let self, let binding = self.gptLiveAutomaticMemoryBinding else { return false }
                 return binding.mayRecall(self)
+            },
+            memoryLookupTimeoutSeconds: { [weak self] in
+                self?.gptLiveAutomaticMemoryLookupTimeoutSeconds ?? GPTLiveMemoryCoordinator.defaultTimeoutSeconds
             },
             // The same "End conversation" phrases as the other voice modes.
             endConversationPhrases: { [weak self] in

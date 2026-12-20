@@ -103,6 +103,9 @@ extension AppState {
         if combinedDashboardRooms.keys.contains(where: { !isInCombinedGroup($0) }) {
             combinedDashboardRooms = combinedDashboardRooms.filter { isInCombinedGroup($0.key) }
         }
+        if combinedDashboardGroupsAvailable.keys.contains(where: { !isInCombinedGroup($0) }) {
+            combinedDashboardGroupsAvailable = combinedDashboardGroupsAvailable.filter { isInCombinedGroup($0.key) }
+        }
         // The one on screen's rooms as it shows them, for when it's left,
         // as its chats and bots are: read anew there on the next pass.
         if let active = activeDashboardID, isInCombinedGroup(active), groupRoomsListed {
@@ -135,12 +138,14 @@ extension AppState {
                 }
                 rooms = listed.filter { !$0.isDisbanded }
                 answered = true
+                combinedDashboardGroupsAvailable[id] = true
             } catch {
                 // A Hermes that hosts no rooms has none; anything else keeps
                 // what it showed.
                 if HermesClient.isMissingRPCMethod(error) {
                     rooms = []
                     answered = true
+                    combinedDashboardGroupsAvailable[id] = false
                 }
             }
             guard stillKept else { continue }

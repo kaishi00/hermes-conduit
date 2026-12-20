@@ -250,7 +250,8 @@ extension AppState {
         }
         // Lists that stood through a drop go with the group too.
         for id in Set(combinedDashboardChats.keys).union(combinedDashboardBots.keys).union(combinedDashboardPulse.keys)
-            .union(combinedDashboardRooms.keys).union(combinedDashboardNameReads.keys)
+            .union(combinedDashboardRooms.keys).union(combinedDashboardGroupsAvailable.keys)
+            .union(combinedDashboardNameReads.keys)
             .union(combinedDashboardPluginCapabilities.keys)
         where !group.contains(id) {
             forgetCombinedDashboardLists(id)
@@ -700,6 +701,7 @@ extension AppState {
         if combinedDashboardChats[id] != nil { combinedDashboardChats.removeValue(forKey: id) }
         if combinedDashboardBots[id] != nil { combinedDashboardBots.removeValue(forKey: id) }
         if combinedDashboardRooms[id] != nil { combinedDashboardRooms.removeValue(forKey: id) }
+        if combinedDashboardGroupsAvailable[id] != nil { combinedDashboardGroupsAvailable.removeValue(forKey: id) }
         if combinedDashboardBotWork[id] != nil { combinedDashboardBotWork.removeValue(forKey: id) }
         combinedDashboardPluginCapabilities.removeValue(forKey: id)
         combinedDashboardNameReads.removeValue(forKey: id)
