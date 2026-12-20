@@ -406,6 +406,8 @@ final class SavedDashboardRegistryTests: XCTestCase {
         if let id = registry.activeDashboardID { track(id) }
 
         XCTAssertNil(KeychainHelper.loadDashboardRegistryData())
+        XCTAssertEqual(registry.dashboards.first?.pendingLegacySession?.ticket, true,
+                       "An uncommitted row must still be able to cancel its global source on sign-out")
         XCTAssertEqual(KeychainHelper.loadCredentials(), legacyCredentials, "Kept for the next launch to migrate again")
         XCTAssertEqual(KeychainHelper.loadConnection()?.ticket, "legacy")
     }

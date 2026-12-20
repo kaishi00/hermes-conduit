@@ -621,11 +621,18 @@ enum KeychainHelper {
         if !keepingCookies { delete(account: dashboardCookieKey) }
     }
 
+    static func legacySessionIsAbsent(cookiesOnly: Bool) -> Bool {
+        (cookiesOnly || backend.status(for: legacyQuery(account: key)) == errSecItemNotFound)
+            && backend.status(for: legacyQuery(account: dashboardCookieKey)) == errSecItemNotFound
+    }
+
     /// Only fill a missing slot. A read error isn't absence and a newer
     /// scoped session wins even if it arrived between the check and insert.
     static func retryLegacySession(_ pending: inout SavedDashboard.PendingLegacySession, dashboardID: UUID) {
         func stillPending(_ base: String) -> Bool {
             let target = scopedAccount(base, dashboardID: dashboardID)
+            // Omitting service matches both the current service and the
+            // historical account-only item that load(account:) also reads.
             switch backend.status(for: legacyQuery(account: target)) {
             case errSecSuccess: return false
             case errSecItemNotFound: break

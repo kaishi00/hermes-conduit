@@ -1458,7 +1458,7 @@ extension AppState {
         registry.dashboards[index].pendingLegacySession = cookiesOnly && pending.ticket ? pending : nil
         if !commitDashboardRegistry(registry) {
             let key = cookiesOnly ? SavedDashboardMigrator.cancelledCookiesKey : SavedDashboardMigrator.cancelledSessionKey
-            defaults.set(id.uuidString, forKey: key)
+            defaults.set(true, forKey: key)
         }
         KeychainHelper.retireLegacySession(keepingTicket: cookiesOnly, keepingCookies: false)
     }

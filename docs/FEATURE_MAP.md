@@ -11970,6 +11970,28 @@ code, and the phone receives its sign-ins sealed to its own key.
 
 **Checked:** 2026-12-15, #4676 (#4675's review: Pair a Computer's scanner named among the ways in; it hands the code on once the scanner has closed); 2026-12-15, #4675 (Eric's report: the desktop sends a browser or single sign-on host's address, desktop#1906, so They match, send no longer stays disabled; Pair a Computer's scanner hands this code on); 2026-12-02, #3732 (the Settings page is named Help & privacy now, stage 2b of the Settings map); 2026-12-02, #3730 (the desktop's Conduit on iPhone sits in Settings home's Server & help, desktop#1062; no behavior change); 2026-11-28, #3456 (a session token the desktop sends fills the phone's form only for its own dashboard; the code sheet says it carries one); 2026-11-28, #3454 (stage 2: the desktop signs a new phone in, desktop#748; the gap closed); 2026-11-28, #3453 (added: the phone's page and card, notifier#1151, desktop#747, website#19)
 
+## Upgrading a saved dashboard session
+
+An upgrade from one global sign-in to saved dashboards moves the old ticket and cookie mirror independently, before sign-in starts.
+
+**Siblings:** launch and retry · sign-out (active and background) · changing address · native sign-in clearing web cookies · Remove Dashboard · password and Cloudflare adoption (unchanged) · notifier and server (not needed: local records only)
+
+**Desktop app:** not applicable: Electron has its own saved host store, not these historical Keychain accounts.
+
+**Code**
+- `Conduit/Services/SavedDashboardRegistry.swift` (SavedDashboard.PendingLegacySession, SavedDashboardMigrator and LegacyDashboardReader), `Conduit/Services/KeychainHelper.swift` (retryLegacySession, retireLegacySession)
+- `Conduit/Services/AppState+Dashboards.swift` (cancelLegacySessionRetry, signOutDashboard, settlePendingDashboardMove, removeDashboard), `Conduit/Services/AppState+Connection.swift` (disconnect, native cookie clears), `Conduit/Services/AppState+SignIn.swift` (forced sign-out)
+- `ConduitTests/SavedDashboardRegistryTests.swift`, `ConduitTests/AppStateMultiDashboardTests.swift` (refused writes, retry, sign-out and removal with refused deletes or registry writes)
+
+**Rulings**
+- A refused copy stays in the Keychain. Only its intended row, still at the original listener, can retry into an empty slot. A different selection, a newer session or a temporarily unreadable record is not permission to replace anything. Wait while dashboards may still be set aside.
+- Sign-out or a move cancels both retries; clearing web cookies alone cancels just theirs. If the registry cannot save the cancellation, a nonsecret veto on the single legacy source also covers a new migration after a failed registry commit. Remove Dashboard retires the old session only after the list without the dashboard is saved.
+
+**Open gaps**
+- None known. A session already deleted by an earlier upgrade cannot be recovered from the missing records.
+
+**Checked:** 2026-12-20, #5116 (issue 5024: preserve refused session copies alongside #4978 and #4987's password and Cloudflare protection).
+
 ## Another saved dashboard's address
 
 Two cases. The address typed while editing or repairing one dashboard is

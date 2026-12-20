@@ -713,6 +713,15 @@ enum SavedDashboardMigrator {
         case .absent, .registry:
             break
         }
+        defer {
+            // A refused delete or an uncertain read keeps the veto for the
+            // next launch. Only confirmed absence retires it.
+            for key in [cancelledSessionKey, cancelledCookiesKey] where defaults.bool(forKey: key) {
+                if KeychainHelper.legacySessionIsAbsent(cookiesOnly: key == cancelledCookiesKey) {
+                    defaults.removeObject(forKey: key)
+                }
+            }
+        }
         // An empty registry beside an old password is an upgrade that ran on
         // a locked phone with only that password saved, which it couldn't
         // read: migrate again now that it can.
@@ -745,7 +754,16 @@ enum SavedDashboardMigrator {
             }
             return existing
         }
-        let legacy = LegacyDashboardReader.read(defaults: defaults)
+        var legacy = LegacyDashboardReader.read(defaults: defaults)
+        // An initial registry write may itself have failed. The next
+        // migration would allocate a new UUID, but the veto belongs to the
+        // single legacy source, not to its intended destination.
+        let sessionCancelled = defaults.bool(forKey: cancelledSessionKey)
+        if sessionCancelled || defaults.bool(forKey: cancelledCookiesKey) {
+            if sessionCancelled { legacy.connection = nil }
+            legacy.cookieMirror = nil
+            KeychainHelper.retireLegacySession(keepingTicket: !sessionCancelled, keepingCookies: false)
+        }
         let outcome = SavedDashboardMigration.outcome(
             legacy: legacy,
             existingRegistry: nil,
@@ -826,7 +844,17 @@ enum SavedDashboardMigrator {
         )
         // Not saved (a record there it can't set aside): the legacy records
         // stay for the next launch to migrate again.
-        guard SavedDashboardRegistryStore.save(registry) else { return registry }
+        guard SavedDashboardRegistryStore.save(registry) else {
+            // Until commit even copies that landed have live global sources.
+            // An explicit sign-out must be able to cancel those as well.
+            var unsaved = registry
+            if plan.writesConnection || plan.writesCookies {
+                unsaved.dashboards[0].pendingLegacySession = .init(
+                    url: plan.normalizedURL, ticket: plan.writesConnection, cookies: plan.writesCookies
+                )
+            }
+            return unsaved
+        }
         if plan.retiresLegacy {
             // A password not read here may only be unreadable: earlier
             // builds saved it readable only while unlocked, and a call can
@@ -843,8 +871,8 @@ enum SavedDashboardMigrator {
     // A sign-out can meet both a refused registry save and a refused
     // delete. A nonsecret veto survives that launch; it can only prevent a
     // retry, never authorize one. There is only one legacy session.
-    static let cancelledSessionKey = "conduit.cancelledLegacySessionDashboard"
-    static let cancelledCookiesKey = "conduit.cancelledLegacyCookieDashboard"
+    static let cancelledSessionKey = "conduit.cancelledLegacySession"
+    static let cancelledCookiesKey = "conduit.cancelledLegacyCookies"
 
     /// The one migration owner may no longer be active. A removed or moved
     /// dashboard never gives its former session to a replacement (#5024).
@@ -854,9 +882,9 @@ enum SavedDashboardMigrator {
         guard let index = registry.dashboards.firstIndex(where: { $0.pendingLegacySession != nil }),
               var pending = registry.dashboards[index].pendingLegacySession else { return nil }
         let dashboard = registry.dashboards[index]
-        if defaults.string(forKey: cancelledSessionKey) != dashboard.id.uuidString,
+        if !defaults.bool(forKey: cancelledSessionKey),
            SavedDashboardAddress.isSameListener(pending.url, dashboard.normalizedURL) {
-            if defaults.string(forKey: cancelledCookiesKey) == dashboard.id.uuidString { pending.cookies = false }
+            if defaults.bool(forKey: cancelledCookiesKey) { pending.cookies = false }
             KeychainHelper.retryLegacySession(&pending, dashboardID: dashboard.id)
         } else {
             pending.ticket = false
