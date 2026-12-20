@@ -25,6 +25,25 @@ final class HTMLPreviewDocumentsTests: XCTestCase {
         HTMLPreviewDocuments(now: { [unowned self] in self.clock })
     }
 
+    func testLivePageRetryBypassesFailureCacheWithoutForgettingWhyItFailed() async {
+        let store = documents()
+        let first = await store.read("page", page: { .failure(.failed("offline")) })
+        XCTAssertEqual(first, .failure(.failed("offline")))
+        let cached = await store.read("page", page: { XCTFail("automatic read must wait"); return .failure(.gone) })
+        XCTAssertEqual(cached, first)
+        store.retry("page")
+        let retried = await store.read("page", page: { .success("new") })
+        XCTAssertEqual(retried, .success("new"))
+        clock = clock.addingTimeInterval(HTMLPreviewDocuments.freshFor + 1)
+        _ = await store.read("page", page: { .failure(.unreachable) })
+        XCTAssertEqual(store.kept("page")?.html, "new")
+        store.retry("page")
+        _ = await store.read("page", page: { .failure(.gone) })
+        XCTAssertNil(store.kept("page"))
+        let gone = await store.read("page", page: { .success("stale") })
+        XCTAssertEqual(gone, .failure(.gone))
+    }
+
     func testAPageReadIsKeptAndFreshForAWhile() async {
         let store = documents()
         var reads = 0

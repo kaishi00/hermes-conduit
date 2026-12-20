@@ -154,9 +154,11 @@ enum ConnectionFailureClassifier {
             return .invalidAddress
         case .loginFailed(let status, _):
             return classifyHTTPStatus(status, stage: .passwordLogin)
-        case .ticketFailed:
-            // The password was accepted; whatever failed now is not a
-            // credentials problem. Never present this as "wrong password".
+        case .ticketFailed(let status, _):
+            // The password was accepted. Only a server error makes the
+            // dashboard unavailable; 401/403 and 429 here are neither a
+            // rejected password nor a login cooldown.
+            if let status, (500...599).contains(status) { return .dashboardUnavailable }
             return .sessionTicketFailure
         case .providerDiscoveryFailed(let status, _):
             return classifyHTTPStatus(status, stage: .providerDiscovery)
