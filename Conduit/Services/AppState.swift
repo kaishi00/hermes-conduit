@@ -846,7 +846,7 @@ final class AppState: ObservableObject {
     }
     @Published var archivedSessions: [SessionSummary] = []
     @Published var pinnedSessionIDs: [String] = []
-    /// Starred chats, per profile, on this phone only (#757).
+    /// Starred chats, per profile, kept per dashboard and shared through the host's chat-sync route (#757, #5046).
     @Published var sessionStars = SessionStars()
     /// Done chats, per profile, as the plugin keeps them (ChatDoneMarks).
     @Published var chatDoneMarks = ChatDoneMarks()

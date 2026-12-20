@@ -99,13 +99,6 @@ struct SessionStars: Equatable {
         if let stored = try? decoder.decode([String: [StoredRecord]].self, from: data) {
             return stored
         }
-        if let keyed = try? decoder.decode([String: [String: SharedChatSync.StarRecord]].self, from: data) {
-            return keyed.mapValues { records in
-                records.map { id, record in
-                    StoredRecord(id: id, starred: record.starred, updatedAt: record.updatedAt)
-                }.sorted { $0.id < $1.id }
-            }
-        }
         if let legacy = try? decoder.decode([String: [String]].self, from: data) {
             return legacy.mapValues { ids in
                 ids.map { StoredRecord(id: $0, starred: true, updatedAt: 0) }
@@ -200,10 +193,6 @@ struct SessionStars: Equatable {
             }
         }
         return result
-    }
-
-    func records(for profile: String) -> [String: SharedChatSync.StarRecord] {
-        sharedChatStarRecords(for: profile)
     }
 
     /// Takes the host's star records for `profile`; a newer record wins, a

@@ -5875,6 +5875,9 @@ lost, replaced by a fresh one
   server breaks simultaneous uploads by installation id); a clear (emptying
   the field, or a send) is a tombstone newer than the draft it removes, so the
   other devices drop it, and a newer edit after that starts the draft again.
+  Tapping Send on a chat still connecting (the message waits as "Sends when
+  connected") clears the shared draft at that tap; if the message comes back,
+  its words return with a newer edit.
   Attachments and workspace references stay on the device that added them:
   their bytes are staged locally and are never uploaded, so the wire carries
   the words and quoted passages (author, words, comment) only. A newer remote

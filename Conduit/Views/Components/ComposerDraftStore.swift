@@ -37,7 +37,7 @@ struct ComposerDraftKey: Hashable, Codable {
 
 struct ComposerDraftSubmissionBucket: Equatable {
     let key: ComposerDraftKey
-    fileprivate let generation: UUID?
+    let generation: UUID?
 }
 
 /// A clear/send that other devices should see, kept until the host holds

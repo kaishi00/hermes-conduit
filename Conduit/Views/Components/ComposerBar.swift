@@ -3286,7 +3286,7 @@ struct ComposerBar: View {
         if key == loadedDraftKey, draft == loadedDraftContent {
             // The field hasn't changed since it loaded: leave a newer host
             // copy (or clear) alone. Only a newly learned owner still saves.
-            if draftStore.hasDraft(for: key), draftStore.owner(of: key) != owner {
+            if !draft.isEmpty, draftStore.hasDraft(for: key), draftStore.owner(of: key) != owner {
                 draftStore.save(draft, for: key, owner: owner)
             }
             return
