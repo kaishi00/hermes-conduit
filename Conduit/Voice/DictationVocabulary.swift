@@ -322,6 +322,7 @@ enum DictationVocabulary {
             corrections.removeAll { $0.id == pair.id }
             corrections.append(pair)
         }
+        // canonicalized keeps the first 100; trim first to keep appended offline additions.
         return (
             DictationCustomWords.canonicalized(Array(words.suffix(DictationCustomWords.maximumCount))),
             DictationCorrections.canonicalized(corrections)
@@ -543,6 +544,20 @@ final class DictationVocabularyStore: ObservableObject {
         self.defaults = defaults
         words = DictationCustomWords.load(defaults: defaults)
         corrections = DictationCorrections.load(defaults: defaults)
+        migrateLegacyPendingIfNeeded()
+        // Capture the last visible list before an offline edit, even on the
+        // first launch after upgrading. Never infer deletions from an empty
+        // baseline or send an unverified pre-upgrade snapshot.
+        if let owner = ownerKeyValue() {
+            var records = loadRecords()
+            if records[owner] == nil {
+                records[owner] = HostRecord(
+                    baselineWords: words, baselineCorrections: corrections,
+                    desiredWords: words, desiredCorrections: corrections,
+                    hermesID: nil, supportsEdits: false)
+                saveRecords(records)
+            }
+        }
     }
 
     var isShared: Bool { hostDashboardID != nil }
@@ -559,7 +574,6 @@ final class DictationVocabularyStore: ObservableObject {
             guard let self, lifecycle == self.disconnectGeneration else { return }
             await self.writes?.value
             guard lifecycle == self.disconnectGeneration else { return }
-            self.migrateLegacyPendingIfNeeded()
             self.generation &+= 1
             let current = self.generation
             await self.performConnect(
@@ -769,7 +783,8 @@ final class DictationVocabularyStore: ObservableObject {
     private func loadRecords() -> [String: HostRecord] {
         guard let data = defaults.data(forKey: Self.recordsKey) else { return [:] }
         guard let records = try? JSONDecoder().decode([String: HostRecord].self, from: data) else {
-            vocabularyLog.notice("Dictation words kept for other Hermes unreadable; dropped")
+            defaults.set(data, forKey: Self.recordsKey + ".unreadable")
+            vocabularyLog.notice("Dictation records unreadable; original copy kept aside")
             return [:]
         }
         return records

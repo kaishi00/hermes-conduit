@@ -655,6 +655,54 @@ extension ComposerFullEditorTests {
     }
 
     @MainActor
+    func testFirstOfflineEditWithOwnerButNoUsableRecord() async throws {
+        for corrupt in [false, true] {
+            let suite = "VocabularyMigration.\(UUID().uuidString)"
+            let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+            defer { defaults.removePersistentDomain(forName: suite) }
+            let key = DictationVocabularyStore.recordsKey
+            defaults.set("hermes:same", forKey: DictationVocabularyStore.ownerKey)
+            if corrupt { defaults.set(Data([0xff]), forKey: key) }
+            DictationCustomWords.save(["Removed", "Untouched"], defaults: defaults)
+            let store = DictationVocabularyStore(defaults: defaults)
+            store.save(words: ["Untouched", "Mine"], corrections: [])
+            let host = FakeVocabularyHermes(words: ["Removed", "Remote"])
+            host.hermesID = "same"
+            host.supportsEdits = true
+            await store.connect(bridge: host, dashboardID: UUID(), profile: "default")
+            XCTAssertEqual(host.words, ["Remote", "Mine"])
+            if corrupt { XCTAssertEqual(defaults.data(forKey: key + ".unreadable"), Data([0xff])) }
+        }
+    }
+
+    @MainActor
+    func testFullHostDoesNotSendPhantomCorrectionRemoval() async throws {
+        let suite = "VocabularyFullPairs.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let host = FakeVocabularyHermes(words: [], corrections: (0..<99).map {
+            DictationCorrection(heard: "term-\($0)", written: "name-\($0)")
+        })
+        host.hermesID = "full"
+        host.supportsEdits = true
+        let store = DictationVocabularyStore(defaults: defaults)
+        let id = UUID()
+        await store.connect(bridge: host, dashboardID: id, profile: "default")
+        store.disconnect()
+        let mine = DictationCorrection(heard: "mine", written: "local")
+        store.learn(mine)
+        host.corrections.append(.init(heard: "theirs", written: "remote"))
+        host.editFailuresRemaining = 1
+        await store.connect(bridge: host, dashboardID: id, profile: "default")
+        let body = try XCTUnwrap(host.editBodies.first)
+        XCTAssertEqual(body["remove_corrections"] as? [String], [])
+        XCTAssertTrue(store.corrections.contains(mine))
+        host.corrections.removeFirst()
+        await store.connect(bridge: host, dashboardID: id, profile: "default")
+        XCTAssertTrue(host.corrections.contains(mine))
+    }
+
+    @MainActor
     func testFullHostDoesNotEraseOfflineWordOrSendPhantomDelete() async throws {
         let suite = "VocabularyFull.\(UUID().uuidString)"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
