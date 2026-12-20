@@ -63,7 +63,9 @@ final class GuestChatModel: ObservableObject {
     /// Others can post here (the owner or another guest started it).
     let isShared: Bool
     @Published private(set) var messages: [GuestMessage] = []
-    @Published private(set) var more = false
+    @Published private(set) var earlier = Set<Int>()
+    private var latestIDs = Set<Int>()
+    @Published private(set) var loadingPage = false
     @Published private(set) var notice: String?
     /// A send is waiting for the owner's accept: Send waits too.
     @Published private(set) var sending = false
@@ -102,7 +104,7 @@ final class GuestChatModel: ObservableObject {
         let retried = Set(session.sentTurns.values.compactMap(\.retryOf))
         var onPage: [String: Int] = [:]
         var voiceOnPage: [String: Int] = [:]
-        for message in messages where message.role == "user" {
+        for message in messages where message.role == "user" && latestIDs.contains(message.id) {
             let files = message.files.map(\.name)
             onPage[Self.pageKey(message.text, files: files), default: 0] += 1
             // A voice message's page text is the owner's "(Voice message) …" words; its turn's text is empty.
@@ -163,13 +165,15 @@ final class GuestChatModel: ObservableObject {
     // MARK: - Reading
 
     func load() async {
-        guard let chat, chat != "new" else { return }
+        guard !loadingPage, let chat, chat != "new" else { return }
+        loadingPage = true
+        defer { loadingPage = false }
         lastRefresh = now()
         readCloses = closedTurns
         do {
             let page = try await session.page(chat: chat)
-            messages = page.messages
-            more = page.more
+            guard self.chat == chat, !Task.isCancelled else { return }
+            merge(page, before: nil)
             // Finished turns the page now holds needn't be kept for a relaunch; failed or lost ones stay for Retry.
             let shown = Set(turns.map(\.id))
             for sent in session.sentTurns(inChat: chat, bot: bot.id)
@@ -181,17 +185,40 @@ final class GuestChatModel: ObservableObject {
         } catch {}
     }
 
-    /// Earlier messages are asked for once at a time: a second tap while one is on its way changes nothing.
-    private var loadingEarlier = false
+    func loadEarlier(before cursor: Int? = nil) async {
+        guard !loadingPage, let chat, let before = cursor ?? messages.first?.id, earlier.contains(before) else { return }
+        loadingPage = true
+        defer { loadingPage = false }
+        do {
+            let page = try await session.page(chat: chat, before: before)
+            guard self.chat == chat, earlier.contains(before), !Task.isCancelled else { return }
+            merge(page, before: before)
+        } catch let error as GuestRequestError {
+            if self.chat == chat, !Task.isCancelled { take(error) }
+        } catch {}
+    }
 
-    func loadEarlier() async {
-        guard !loadingEarlier, let chat, let first = messages.first else { return }
-        loadingEarlier = true
-        defer { loadingEarlier = false }
-        guard let page = try? await session.page(chat: chat, before: first.id) else { return }
-        let known = Set(messages.map(\.id))
-        messages = page.messages.filter { !known.contains($0.id) } + messages
-        more = page.more
+    /// Replace only the answered range. A disjoint refresh leaves a load button at
+    /// the gap, not a jump in history or a discarded older page (desktop#2230).
+    private func merge(_ page: GuestPage, before: Int?) {
+        var seen = Set<Int>()
+        let incoming = page.messages.filter { row in
+            if let before, row.id >= before { return false }
+            return seen.insert(row.id).inserted
+        }.sorted { $0.id < $1.id }
+        let first = incoming.first?.id
+        guard !page.more || first != nil else { return }
+        if before == nil { latestIDs = seen }
+        let older = page.more ? messages.filter { $0.id < (first ?? Int.min) } : []
+        let newer = before.map { cursor in messages.filter { $0.id >= cursor } } ?? []
+        var gaps = earlier.intersection((older + newer).map(\.id))
+        if let before { gaps.remove(before) }
+        if page.more, let first, earlier.contains(first) || !messages.contains(where: { $0.id == first }) {
+            // Adjacent integer IDs cannot hide an intervening message.
+            if first == Int.min || older.last?.id != first - 1 { gaps.insert(first) }
+        }
+        messages = older + incoming + newer
+        earlier = gaps
     }
 
     /// The open chat's clock: a Shared chat is read again every 30 s.

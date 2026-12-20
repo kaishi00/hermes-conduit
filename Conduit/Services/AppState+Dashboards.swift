@@ -387,13 +387,15 @@ extension AppState {
             await notifications.refreshMeta()
         }
         guard let meta = notifications.relayMeta, !notifications.relayMetaFetchFailed else { return }
+        let savedIDs = saved.union(savedDashboardRegistry.dashboards.map(\.id))
         let removed = removedRelayGatewayIDs
+        let guestIDs = RemovedDashboardPairings.protectedGuestGateways(meta.gateways, removed: removed)
         let toDrop = RemovedDashboardPairings.toDrop(
             gateways: meta.gateways,
             // A dashboard added while the list was read is saved too: its
             // fresh pairing may be in that list.
-            savedDashboardIDs: saved.union(savedDashboardRegistry.dashboards.map(\.id)),
-            savedGatewayIDs: knownRelayGatewayIDs,
+            savedDashboardIDs: savedIDs,
+            savedGatewayIDs: knownRelayGatewayIDs.union(guestIDs),
             removedGatewayIDs: removed
         )
         // The rest of the waiting ones are gone already, or a saved
@@ -410,10 +412,12 @@ extension AppState {
         let dropped = await notifications.dropRelayPairings(toDrop) { [weak self] gatewayID in
             // A dashboard saved again while the sweep ran keeps its pairing.
             guard let self, let gateway = listed[gatewayID] else { return false }
+            let current = self.relayPairingSweepSaved.union(self.savedDashboardRegistry.dashboards.map(\.id))
+            let guests = RemovedDashboardPairings.protectedGuestGateways([gateway], removed: self.removedRelayGatewayIDs)
             return RemovedDashboardPairings.stillDrops(
                 gateway,
-                savedDashboardIDs: self.relayPairingSweepSaved.union(self.savedDashboardRegistry.dashboards.map(\.id)),
-                savedGatewayIDs: self.knownRelayGatewayIDs,
+                savedDashboardIDs: current,
+                savedGatewayIDs: self.knownRelayGatewayIDs.union(guests),
                 removedGatewayIDs: self.removedRelayGatewayIDs
             )
         }
