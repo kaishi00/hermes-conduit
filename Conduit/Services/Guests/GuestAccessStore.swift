@@ -169,6 +169,8 @@ struct GuestAccess: Codable, Equatable, Identifiable, Sendable {
     var pushDashboardID: UUID? = nil
     /// The kid of this owner's notification key, while notifications are on.
     var pushKid: String? = nil
+    /// Upload ids of accepted turns whose copies couldn't be deleted yet: never restore them as staged.
+    var finishedUploads: [String]? = nil
 
     var features: Set<String> { Set(featureList ?? []) }
     var takesFiles: Bool { features.contains("files") }
@@ -300,17 +302,15 @@ final class GuestAccessStore: ObservableObject {
     @discardableResult
     func remove(ownerInbox: String, deviceID: String) -> Bool {
         guard access(ownerInbox: ownerInbox)?.deviceID == deviceID else { return false }
-        if unreadable {
-            if !pendingRemovals.contains(where: { $0.ownerInbox == ownerInbox && $0.deviceID == deviceID }) {
-                pendingRemovals.append((ownerInbox, deviceID))
-            }
-            return false
-        }
-        let removed = remove(ownerInbox: ownerInbox)
+        let removed = unreadable ? false : remove(ownerInbox: ownerInbox)
         if removed {
             pendingRemovals.removeAll { $0.ownerInbox == ownerInbox && $0.deviceID == deviceID }
+            return true
         }
-        return removed
+        if !pendingRemovals.contains(where: { $0.ownerInbox == ownerInbox && $0.deviceID == deviceID }) {
+            pendingRemovals.append((ownerInbox, deviceID))
+        }
+        return false
     }
 
     @discardableResult

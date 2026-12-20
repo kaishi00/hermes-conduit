@@ -87,6 +87,8 @@ final class GuestApp: ObservableObject {
     private let mailbox: (URL) -> GuestMailboxing
     /// Where fetched files and bot pictures are kept (a temp folder in tests).
     private let downloadsRoot: URL
+    /// Where staged upload copies are kept (a temp folder in tests).
+    private let uploadsRoot: URL
     private var watching: AnyCancellable?
     private var finishing: Set<String> = []
     /// Joins the Join card is sending now: their saved record is the card's, so it neither routes to
@@ -98,11 +100,13 @@ final class GuestApp: ObservableObject {
     static let finishTries = 5
 
     init(store: GuestAccessStore? = nil, mailbox: @escaping (URL) -> GuestMailboxing = { GuestMailbox(url: $0) },
-         finishRetryDelay: TimeInterval = 15, downloadsRoot: URL = GuestDownloads.defaultRoot) {
+         finishRetryDelay: TimeInterval = 15, downloadsRoot: URL = GuestDownloads.defaultRoot,
+         uploadsRoot: URL = GuestUploads.defaultRoot) {
         self.store = store ?? GuestAccessStore()
         self.mailbox = mailbox
         self.finishRetryDelay = finishRetryDelay
         self.downloadsRoot = downloadsRoot
+        self.uploadsRoot = uploadsRoot
         // Whatever reads the app (its route, Shared with you) reads the store through it,
         // so a record forgotten in the background redraws them too.
         watching = self.store.$all.sink { [weak self] _ in
@@ -147,7 +151,7 @@ final class GuestApp: ObservableObject {
             }
             sessions[access.ownerInbox] = session
             downloads[access.ownerInbox] = GuestDownloads(owner: access.ownerInbox, root: downloadsRoot, session: session)
-            GuestUploads(owner: access.ownerInbox, session: session).sweep()
+            GuestUploads(owner: access.ownerInbox, root: uploadsRoot, session: session).sweep()
             session.start()
         }
         for access in store.all where access.pendingJoin != nil && !joiningHere.contains(access.ownerInbox) {
@@ -232,6 +236,11 @@ final class GuestApp: ObservableObject {
         }
         for access in previous { forgetFiles(of: access) }
         for session in running { forgetFiles(of: session.access) }
+        // Reset forgets every saved guest sign-in, so wipe all guest files too (a cold unreadable
+        // store has no records in memory, and a replacement for the same owner must start clean).
+        try? FileManager.default.removeItem(at: uploadsRoot)
+        try? FileManager.default.removeItem(at: downloadsRoot)
+        downloads.removeAll()
         sessions.removeAll()
         return true
     }
@@ -256,7 +265,7 @@ final class GuestApp: ObservableObject {
         } else {
             try? FileManager.default.removeItem(at: downloadsRoot.appendingPathComponent(inbox, isDirectory: true))
         }
-        try? FileManager.default.removeItem(at: GuestUploads.defaultRoot.appendingPathComponent(inbox, isDirectory: true))
+        try? FileManager.default.removeItem(at: uploadsRoot.appendingPathComponent(inbox, isDirectory: true))
     }
 }
 

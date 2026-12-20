@@ -8,6 +8,8 @@ protocol GuestUploading: AnyObject {
     var isLive: Bool { get }
     /// Upload ids of accepted turns: their staged copies must never reload.
     var finishedUploadIDs: Set<String> { get }
+    /// Accepted copies verified deleted from disk: their persisted tombstones can go.
+    func finishedUploadsRemoved(_ ids: [String])
     func uploadChunk(upload: String, name: String, size: Int, sha256: String, i: Int, of: Int, data: Data) async throws
     func attach(upload: String) async throws -> GuestAttachState
 }
@@ -15,6 +17,7 @@ protocol GuestUploading: AnyObject {
 extension GuestUploading {
     var isLive: Bool { true }
     var finishedUploadIDs: Set<String> { [] }
+    func finishedUploadsRemoved(_ ids: [String]) {}
 }
 
 extension GuestSession: GuestUploading {}
@@ -75,7 +78,7 @@ final class GuestUploads: ObservableObject {
     @Published private(set) var items: [GuestUploadItem] = []
 
     private let owner: String
-    private let root: URL
+    let root: URL
     private weak var session: GuestUploading?
     private let now: () -> Date
     /// Told when the draft moves (a new chat got its id), so the shared upload cache follows it.
@@ -109,10 +112,14 @@ final class GuestUploads: ObservableObject {
         self.onDraftChange = onDraftChange
         // An accepted or closed turn's copies are gone: never reload them as staged.
         let finished = session.finishedUploadIDs
-        if !finished.isEmpty { Self.removeSaved(owner: owner, root: root, ids: Array(finished)) }
+        if !finished.isEmpty {
+            Self.removeSaved(owner: owner, root: root, ids: Array(finished))
+            let gone = finished.filter { !Self.exists(owner: owner, root: root, id: $0) }
+            if !gone.isEmpty { session.finishedUploadsRemoved(Array(gone)) }
+        }
         if let draft {
-            items = Self.saved(in: ownerFolder, draft: draft, since: now().addingTimeInterval(-GuestFilesProtocol.uploadTTL))
-                .filter { !finished.contains($0.id) }
+            items = Self.saved(in: ownerFolder, draft: draft, since: now().addingTimeInterval(-GuestFilesProtocol.uploadTTL),
+                               excluding: finished)
         }
     }
 
@@ -122,14 +129,14 @@ final class GuestUploads: ObservableObject {
     }
 
     /// The files a quit or a closed chat left in this draft, oldest first.
-    private static func saved(in ownerFolder: URL, draft: String, since cutoff: Date) -> [GuestUploadItem] {
+    private static func saved(in ownerFolder: URL, draft: String, since cutoff: Date, excluding: Set<String> = []) -> [GuestUploadItem] {
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .secondsSince1970
         let folders = (try? FileManager.default.contentsOfDirectory(at: ownerFolder, includingPropertiesForKeys: nil)) ?? []
         let found: [(Date, GuestUploadItem)] = folders.compactMap { dir in
             let upload = dir.lastPathComponent
             let file = dir.appendingPathComponent("data")
-            guard GuestFilesProtocol.isUploadID(upload),
+            guard GuestFilesProtocol.isUploadID(upload), !excluding.contains(upload),
                   let raw = try? Data(contentsOf: dir.appendingPathComponent("state.json")),
                   let state = try? decoder.decode(SavedState.self, from: raw),
                   state.draft == draft, state.at >= cutoff, FileManager.default.fileExists(atPath: file.path) else { return nil }
@@ -260,6 +267,12 @@ final class GuestUploads: ObservableObject {
         for id in ids where GuestFilesProtocol.isUploadID(id) {
             try? FileManager.default.removeItem(at: folder.appendingPathComponent(id, isDirectory: true))
         }
+    }
+
+    /// Whether a staged copy for `id` is still on disk under the owner's folder.
+    nonisolated static func exists(owner: String, root: URL = GuestUploads.defaultRoot, id: String) -> Bool {
+        FileManager.default.fileExists(atPath: root.appendingPathComponent(owner, isDirectory: true)
+            .appendingPathComponent(id, isDirectory: true).path)
     }
 
     /// At launch: what a quit left for more than a day is gone on the owner's side too.

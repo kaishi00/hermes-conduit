@@ -815,6 +815,48 @@ extension GuestAccessTests {
         current.stop()
     }
 
+    /// Cold reset: the store is unreadable at launch (no records in memory) but old staged copies and
+    /// downloads remain on disk; Reset wipes them so a replacement join for the same owner starts clean.
+    @MainActor
+    func testColdResetWipesOldStagedCopiesBeforeAReplacementJoin() async throws {
+        let uploadsRoot = Self.tempRoot()
+        let downloadsRoot = Self.tempRoot()
+        let old = try Self.access()
+        let oldUploads = GuestUploads(owner: old.ownerInbox, root: uploadsRoot, session: GuestFakeUploadOwner(), draft: "chat:c_1")
+        _ = try await oldUploads.stage(try Self.sampleFile(10), name: "a.png")
+        let markerDir = downloadsRoot.appendingPathComponent(old.ownerInbox, isDirectory: true)
+        try FileManager.default.createDirectory(at: markerDir, withIntermediateDirectories: true)
+        let marker = markerDir.appendingPathComponent("keep.bin")
+        try Data([1]).write(to: marker)
+        XCTAssertTrue(KeychainHelper.saveGuestAccess(try JSONEncoder().encode([old])))
+        let backend = InMemoryKeychainBackend()
+        KeychainHelper.useBackendForTesting(backend)
+        addTeardownBlock { KeychainHelper.useBackendForTesting(InMemoryKeychainBackend()) }
+        backend.unreadableAccounts = [KeychainHelper.guestAccessKey]
+        let store = GuestAccessStore()
+        XCTAssertTrue(store.unreadable)
+        XCTAssertTrue(store.all.isEmpty)
+        let clock = GuestTestClock()
+        let mailbox = GuestFakeOwnerMailbox(owner: try Self.keys("owner"), clock: clock)
+        let app = GuestApp(store: store, mailbox: { _ in mailbox }, downloadsRoot: downloadsRoot, uploadsRoot: uploadsRoot)
+        let model = GuestJoinModel(app: app, deviceName: "iPhone", now: { clock.now })
+        model.read(try Self.inviteURL())
+        await model.join()
+        XCTAssertTrue(model.storeUnreadable)
+        backend.unreadableAccounts = []
+        XCTAssertTrue(model.resetGuestAccess())
+        XCTAssertFalse(FileManager.default.fileExists(atPath: uploadsRoot.appendingPathComponent(old.ownerInbox).path))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: marker.path))
+        mailbox.respond = Self.welcome
+        await model.join()
+        guard case .joined(let access) = model.phase else { return XCTFail("\(model.phase)") }
+        let session = try XCTUnwrap(app.session(ownerInbox: access.ownerInbox))
+        defer { session.stop() }
+        let replacement = GuestChatModel(session: session, bot: GuestBot(id: "furina", name: "Furina"), chat: "c_1",
+                                         uploadsRoot: uploadsRoot, now: { clock.now })
+        XCTAssertTrue(replacement.uploads.items.isEmpty)
+    }
+
     /// A revoked old session's notice and cleanup are skipped when a replacement sign-in exists.
     @MainActor
     func testAReplacementSignInKeepsItsFilesOutOfAnOldRevoke() async throws {

@@ -877,6 +877,24 @@ extension GuestAccessTests {
         XCTAssertTrue(GuestAccessStore().all.isEmpty)
     }
 
+    /// A refused scoped removal is queued and applied once the store reads and writes again.
+    @MainActor
+    func testScopedRemoveWriteFailureQueuesAndAppliesOnReload() throws {
+        let backend = InMemoryKeychainBackend()
+        KeychainHelper.useBackendForTesting(backend)
+        addTeardownBlock { KeychainHelper.useBackendForTesting(InMemoryKeychainBackend()) }
+        let access = try Self.access()
+        let store = GuestAccessStore()
+        XCTAssertTrue(store.save(access))
+        backend.failingDeletes = [KeychainHelper.guestAccessKey]
+        XCTAssertFalse(store.remove(ownerInbox: access.ownerInbox, deviceID: access.deviceID))
+        XCTAssertEqual(store.access(ownerInbox: access.ownerInbox)?.deviceID, access.deviceID)
+        backend.failingDeletes = []
+        store.reload()
+        XCTAssertTrue(store.all.isEmpty)
+        XCTAssertTrue(GuestAccessStore().all.isEmpty)
+    }
+
     /// Reset stops live sessions synchronously before reopening writes; a late old-session completion or
     /// Leave can't restore the old record or delete a replacement join for the same owner.
     @MainActor

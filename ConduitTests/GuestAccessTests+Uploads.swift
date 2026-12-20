@@ -264,6 +264,32 @@ extension GuestAccessTests {
             .appendingPathComponent(item.id).path))
     }
 
+    /// A surviving finished copy is excluded before the ten-file limit, so it doesn't push an unsent file out.
+    @MainActor
+    func testAFinishedCopyDoesNotCountAgainstThePerDraftLimit() async throws {
+        let root = Self.tempRoot()
+        let owner = GuestFakeUploadOwner()
+        let t0 = Date(timeIntervalSince1970: 1_797_600_000)
+        let first = GuestUploads(owner: Self.owner, root: root, session: owner, draft: "chat:c_1", now: { t0 })
+        let finished = try await first.stage(try Self.sampleFile(10), name: "a.png")
+        let later = t0.addingTimeInterval(10)
+        let other = GuestUploads(owner: Self.owner, root: root, session: owner, draft: "chat:c_2", now: { later })
+        var unsent: [String] = []
+        for _ in 0..<GuestFilesProtocol.maxFilesPerSend {
+            unsent.append(try await other.stage(try Self.sampleFile(10), name: "b.png").id)
+        }
+        other.move(to: "chat:c_1")
+        let ownerFolder = root.appendingPathComponent(Self.owner, isDirectory: true)
+        try FileManager.default.setAttributes([.posixPermissions: 0o555], ofItemAtPath: ownerFolder.path)
+        defer { try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: ownerFolder.path) }
+        owner.finishedUploadIDs = [finished.id]
+        let relaunched = GuestUploads(owner: Self.owner, root: root, session: owner, draft: "chat:c_1", now: { later })
+        XCTAssertEqual(relaunched.items.count, GuestFilesProtocol.maxFilesPerSend)
+        XCTAssertFalse(relaunched.items.map(\.id).contains(finished.id))
+        XCTAssertEqual(Set(relaunched.items.map(\.id)), Set(unsent))
+        withExtendedLifetime((first, other)) {}
+    }
+
     // MARK: - Downloads
 
     static func offer(_ size: Int = 10) -> GuestFile {

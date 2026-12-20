@@ -531,6 +531,11 @@ final class GuestSession: ObservableObject {
         if revoked {
             leaving = false
             // Success only if the old sign-in is gone or a replacement sign-in took its place.
+            if store.access(ownerInbox: access.ownerInbox)?.deviceID == access.deviceID {
+                if !store.remove(ownerInbox: access.ownerInbox, deviceID: access.deviceID) {
+                    retryRemoval(announceRevoke: false)
+                }
+            }
             return store.access(ownerInbox: access.ownerInbox)?.deviceID != access.deviceID
         }
         guard !stopped else {
@@ -539,11 +544,32 @@ final class GuestSession: ObservableObject {
         }
         guard store.remove(ownerInbox: access.ownerInbox, deviceID: access.deviceID) else {
             leaving = false
+            if store.access(ownerInbox: access.ownerInbox)?.deviceID == access.deviceID {
+                retryRemoval(announceRevoke: false)
+            }
             return false
         }
         stop()
         revoked = true
         return true
+    }
+
+    /// Retries a removal that didn't land (unreadable, or a failed write) for a short window so it
+    /// lands in-session once the store reads and writes again.
+    private func retryRemoval(announceRevoke: Bool) {
+        Task { [weak self] in
+            for _ in 0..<5 {
+                try? await Task.sleep(nanoseconds: 2_000_000_000)
+                guard let self else { return }
+                if self.store.unreadable { self.store.reload() }
+                let removed = self.store.remove(ownerInbox: self.access.ownerInbox, deviceID: self.access.deviceID)
+                let current = self.store.access(ownerInbox: self.access.ownerInbox)
+                if removed || current?.deviceID != self.access.deviceID {
+                    if announceRevoke, !self.leaving { self.onRevoked?(self.access) }
+                    return
+                }
+            }
+        }
     }
 
     // MARK: - Helpers
@@ -676,9 +702,19 @@ final class GuestSession: ObservableObject {
         }
         guard !ids.isEmpty else { return }
         for uploads in uploadCache.values { uploads.finished(ids) }
-        GuestUploads.removeSaved(owner: access.ownerInbox, ids: ids)
+        let roots = Set(uploadCache.values.map(\.root) + [GuestUploads.defaultRoot])
+        for root in roots { GuestUploads.removeSaved(owner: access.ownerInbox, root: root, ids: ids) }
         acceptedUploadIDs.formUnion(ids)
         turnUploads.removeValue(forKey: turn)
+        // Remember any copy that couldn't be deleted yet so a relaunch still refuses to stage it.
+        let remaining = ids.filter { id in roots.contains { GuestUploads.exists(owner: access.ownerInbox, root: $0, id: id) } }
+        var tombstones = Set(access.finishedUploads ?? [])
+        tombstones.subtract(ids)
+        tombstones.formUnion(remaining)
+        let before = access.finishedUploads
+        let next = tombstones.sorted()
+        access.finishedUploads = next.isEmpty ? nil : next
+        if access.finishedUploads != before { persist() }
     }
 
     private static func uploadIDs(of open: GuestOpenTurn) -> [String] {
@@ -690,9 +726,20 @@ final class GuestSession: ObservableObject {
         if !ids.isEmpty { turnUploads[open.turn] = ids }
     }
 
+    /// Copies verified deleted from disk: drop their persisted tombstones.
+    func finishedUploadsRemoved(_ ids: [String]) {
+        guard let list = access.finishedUploads, !list.isEmpty else { return }
+        let gone = Set(ids)
+        let kept = list.filter { !gone.contains($0) }
+        guard kept != list else { return }
+        access.finishedUploads = kept.isEmpty ? nil : kept
+        persist()
+    }
+
     /// The upload ids of accepted turns, so a relaunch never reloads their staged copies as staged.
     var finishedUploadIDs: Set<String> {
         var ids = acceptedUploadIDs
+        ids.formUnion(access.finishedUploads ?? [])
         func add(_ open: GuestOpenTurn) {
             for file in open.files ?? [] { ids.insert(file.upload) }
             if let voice = open.voice { ids.insert(voice.upload) }
@@ -777,18 +824,8 @@ final class GuestSession: ObservableObject {
             if !leaving { onRevoked?(access) }
             return
         }
-        // The record still can't be read: the removal is queued; retry reading it so the revocation lands.
-        Task { [weak self] in
-            for _ in 0..<5 {
-                try? await Task.sleep(nanoseconds: 2_000_000_000)
-                guard let self else { return }
-                self.store.reload()
-                if self.store.access(ownerInbox: self.access.ownerInbox)?.deviceID != self.access.deviceID {
-                    if !self.leaving { self.onRevoked?(self.access) }
-                    return
-                }
-            }
-        }
+        // The record still can't be removed: retry so the revocation lands and its notice shows.
+        retryRemoval(announceRevoke: true)
     }
 
     @discardableResult
