@@ -594,6 +594,25 @@ extension GuestAccessTests {
         XCTAssertTrue(model.storeUnreadable)
     }
 
+    /// A healed store clears a stale unreadable flag instead of reporting a reset failure.
+    @MainActor
+    func testResetGuestAccessOnAHealedStoreClearsTheStaleFlag() async throws {
+        var readable = false
+        let store = GuestAccessStore(read: { readable ? .empty : .unreadable }, write: { _ in true }, clear: { true })
+        let clock = GuestTestClock()
+        let app = GuestApp(store: store, mailbox: { _ in GuestFakeOwnerMailbox(owner: try! Self.keys("owner"), clock: clock) })
+        let model = GuestJoinModel(app: app, deviceName: "iPhone", now: { clock.now })
+        model.read(try Self.inviteURL())
+        await model.join()
+        XCTAssertTrue(model.storeUnreadable)
+        readable = true
+        store.reload()
+        XCTAssertFalse(store.unreadable)
+        XCTAssertTrue(model.resetGuestAccess())
+        XCTAssertFalse(model.storeUnreadable)
+        XCTAssertNil(model.error)
+    }
+
     /// A confirmed reset clears the error and unreadable flag, and the screen can join with the invite.
     @MainActor
     func testResettingGuestAccessClearsTheErrorAndLetsTheScreenJoinAgain() async throws {

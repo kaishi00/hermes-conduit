@@ -529,11 +529,19 @@ extension GuestAccessTests {
     @MainActor
     func testARestoredOpenTurnsCopiesGoWhenTheOwnerConfirmsItAfterRelaunch() async throws {
         let root = Self.tempRoot()
-        let (model, session, mailbox) = try chatFixture(features: ["files"], uploadsRoot: root)
-        defer { session.stop() }
+        let clock = GuestTestClock()
+        var access = try Self.access()
+        access.featureList = ["files"]
+        let store = GuestAccessStore()
+        store.save(access)
+        let mailbox = GuestFakeOwnerMailbox(owner: try Self.keys("owner"), clock: clock, guest: access.keys)
         mailbox.respond = { opened in
             opened.kind == "guest.attach" ? Self.ok(opened, .obj(["stored": .bool(true), "size": .int(10), "name": .string("a.png")])) : []
         }
+        let session = GuestSession(access: access, store: store, mailbox: mailbox, now: { clock.now }, requestWait: 0.3)
+        session.start()
+        defer { session.stop() }
+        let model = GuestChatModel(session: session, bot: GuestBot(id: "furina", name: "Furina"), chat: "c_1", uploadsRoot: root, now: { clock.now })
         let staged = await model.stage(try Self.sampleFile(10), name: "a.png")
         let item = try XCTUnwrap(staged)
         let sent = await model.send(text: "Look", uploads: [item.id], voice: nil)
@@ -544,8 +552,8 @@ extension GuestAccessTests {
         session.stop()
         let saved = try XCTUnwrap(GuestAccessStore().all.first)
         XCTAssertNil(saved.openTurns.first(where: { $0.turn == turn })?.accepted)
-        let relaunched = GuestSession(access: saved, store: GuestAccessStore(), mailbox: mailbox)
-        let uploads = relaunched.uploads(root: root, draft: "chat:c_1")
+        let relaunched = GuestSession(access: saved, store: GuestAccessStore(), mailbox: mailbox, now: { clock.now })
+        let uploads = relaunched.uploads(root: root, draft: "chat:c_1", now: { clock.now })
         XCTAssertEqual(uploads.items.map(\.id), [item.id])
         // The owner confirms the restored turn: acceptance is recorded and the copy goes.
         relaunched.handle(try mailbox.sealedForGuest(kind: "guest.done", body: .obj([
@@ -555,7 +563,7 @@ extension GuestAccessTests {
         XCTAssertFalse(FileManager.default.fileExists(atPath: root.appendingPathComponent(saved.ownerInbox)
             .appendingPathComponent(item.id).path))
         XCTAssertTrue(relaunched.finishedUploadIDs.contains(item.id))
-        XCTAssertTrue(GuestUploads(owner: saved.ownerInbox, root: root, session: relaunched, draft: "chat:c_1").items.isEmpty)
+        XCTAssertTrue(GuestUploads(owner: saved.ownerInbox, root: root, session: relaunched, draft: "chat:c_1", now: { clock.now }).items.isEmpty)
     }
 
     /// A voice message's page text is the owner's "(Voice message) …" words, not its file name alone.

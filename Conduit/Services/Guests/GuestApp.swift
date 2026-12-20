@@ -253,6 +253,7 @@ final class GuestJoinModel: ObservableObject {
     func read(_ text: String) -> Bool {
         guard let invite = GuestInvite.parse(text) else { return false }
         error = invite.isExpired(now: now()) ? Self.message(.expired, owner: invite.owner) : nil
+        storeUnreadable = false
         phase = .card(invite)
         app.cardShows(text)
         return true
@@ -269,6 +270,7 @@ final class GuestJoinModel: ObservableObject {
 
     func scanAgain() {
         error = nil
+        storeUnreadable = false
         phase = .scanning
         release()
     }
@@ -286,6 +288,12 @@ final class GuestJoinModel: ObservableObject {
     @discardableResult
     func resetGuestAccess() -> Bool {
         confirmingReset = false
+        guard app.store.unreadable else {
+            // The store healed meanwhile: nothing to reset, and no failure to report.
+            storeUnreadable = false
+            error = nil
+            return true
+        }
         guard app.store.resetUnreadable() else {
             error = Self.resetFailed
             return false
