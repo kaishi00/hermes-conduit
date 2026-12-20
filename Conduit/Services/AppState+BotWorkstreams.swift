@@ -7,6 +7,10 @@ private let botWorkLogger = Logger(subsystem: "com.milim.relay", category: "BotW
 /// that dashboard connects again (#5060's leftovers).
 struct PendingVoiceCallLeft: Equatable {
     let dashboard: UUID
+    /// The dashboard's normalized host when the release was queued: a saved
+    /// dashboard moved to another server doesn't get this server's call
+    /// metadata (#5060's leftovers).
+    let origin: String
     let profile: String
     let chat: String
     let call: String?
@@ -311,32 +315,79 @@ extension AppState {
     func voiceCallLeftChat(profile: String?, chat: String, call: String? = nil) {
         guard onCallRuntime({ notifierPlugin.reports(BotWorkstreamsClient.callEndedCapability) }), !chat.isEmpty else { return }
         let target = profile ?? voiceCallProfile
-        if let dashboard = voiceCallDashboardID {
-            let pending = PendingVoiceCallLeft(dashboard: dashboard, profile: target, chat: chat, call: call, at: Date())
+        if let dashboard = voiceCallDashboardID, let origin = voiceCallLeftOrigin(for: dashboard) {
+            let pending = PendingVoiceCallLeft(dashboard: dashboard, origin: origin, profile: target,
+                                               chat: chat, call: call, at: Date())
             if !pendingVoiceCallLefts.contains(where: {
-                $0.dashboard == pending.dashboard && $0.profile == pending.profile
+                $0.dashboard == pending.dashboard && $0.origin == pending.origin && $0.profile == pending.profile
                     && $0.chat == pending.chat && $0.call == pending.call
             }) {
                 pendingVoiceCallLefts.append(pending)
             }
+            flushPendingVoiceCallLefts(for: dashboard)
         }
-        flushPendingVoiceCallLefts()
     }
 
-    /// Sends the call-ended releases waiting for the call's dashboard, once
-    /// each: an entry is taken off the queue before its send, and put back
-    /// for the next connect if the send doesn't land. Entries older than
-    /// the plugin's two-hour hold are dropped.
-    func flushPendingVoiceCallLefts() {
-        guard let dashboard = voiceCallDashboardID,
-              onCallRuntime({ notifierPlugin.reports(BotWorkstreamsClient.callEndedCapability) }) else { return }
+    /// The bridge a release for `dashboard` goes over: the dashboard on
+    /// screen's, a kept combined dashboard's, or the call's off-screen one.
+    private func voiceCallLeftBridge(for dashboard: UUID) -> DashboardTicketBridge? {
+        if dashboard == activeDashboardID { return dashboardTicketBridge }
+        if let kept = keptDashboardRuntimes[dashboard] { return kept.bridge }
+        if dashboard == callDashboardOffScreen { return callRuntimeOffScreen?.dashboardTicketBridge }
+        return nil
+    }
+
+    /// The plugin status that knows `dashboard`'s capabilities.
+    private func voiceCallLeftPlugin(for dashboard: UUID) -> NotifierPluginStatus? {
+        if dashboard == activeDashboardID { return notifierPlugin }
+        if let kept = keptDashboardRuntimes[dashboard] { return kept.runtime.notifierPlugin }
+        if dashboard == callDashboardOffScreen { return callRuntimeOffScreen?.notifierPlugin }
+        return nil
+    }
+
+    /// `dashboard`'s normalized host now, or nil when it isn't connected.
+    private func voiceCallLeftOrigin(for dashboard: UUID) -> String? {
+        let baseURL: String?
+        if dashboard == activeDashboardID {
+            baseURL = connection?.baseUrl
+        } else if let kept = keptDashboardRuntimes[dashboard] {
+            baseURL = kept.connection.baseUrl
+        } else if dashboard == callDashboardOffScreen {
+            baseURL = callRuntimeOffScreen?.connection?.baseUrl
+        } else {
+            baseURL = nil
+        }
+        if let baseURL, let normalized = try? ConnectionURLPolicy.normalizedBaseURL(baseURL) {
+            return normalized
+        }
+        return savedDashboardRegistry.dashboard(with: dashboard)?.normalizedURL
+    }
+
+    /// Sends the call-ended releases waiting for `dashboard` (the call's
+    /// then, else the one on screen), once each: an entry is taken off the
+    /// queue before its send, and put back for the next try if it doesn't
+    /// land. Entries whose dashboard moved to another host or outlived the
+    /// plugin's two-hour hold are dropped.
+    func flushPendingVoiceCallLefts(for requested: UUID? = nil) {
+        guard let dashboard = requested ?? voiceCallDashboardID,
+              let origin = voiceCallLeftOrigin(for: dashboard),
+              let bridge = voiceCallLeftBridge(for: dashboard),
+              let plugin = voiceCallLeftPlugin(for: dashboard),
+              plugin.reports(BotWorkstreamsClient.callEndedCapability) else { return }
         let now = Date()
-        pendingVoiceCallLefts.removeAll { now.timeIntervalSince($0.at) > 2 * 60 * 60 }
+        pendingVoiceCallLefts.removeAll { now.timeIntervalSince($0.at) > 2 * 60 * 60 || $0.origin != origin }
         let waiting = pendingVoiceCallLefts.filter { $0.dashboard == dashboard }
         guard !waiting.isEmpty else { return }
         pendingVoiceCallLefts.removeAll { $0.dashboard == dashboard }
+        let parameter = plugin.dashboardProfileParameter
         for item in waiting {
-            let client = callBotWorkClient(profile: item.profile)
+            let client = BotWorkstreamsClient(
+                profile: item.profile,
+                parameter: parameter,
+                request: { path, method, body in
+                    try await bridge.requestJSON(path: path, method: method, body: body, timeoutMilliseconds: 30_000)
+                }
+            )
             Task { @MainActor [weak self] in
                 var landed = false
                 _ = await AppState.adoptOnce(
@@ -349,10 +400,17 @@ extension AppState {
                 )
                 guard let self, !landed else { return }
                 if !self.pendingVoiceCallLefts.contains(where: {
-                    $0.dashboard == item.dashboard && $0.profile == item.profile
+                    $0.dashboard == item.dashboard && $0.origin == item.origin && $0.profile == item.profile
                         && $0.chat == item.chat && $0.call == item.call
                 }) {
                     self.pendingVoiceCallLefts.append(item)
+                }
+                // The dashboard reconnected while this send was failing: try
+                // it once on the replacement bridge, never in a loop on the
+                // same one.
+                if self.voiceCallLeftBridge(for: item.dashboard) !== bridge,
+                   self.liveDashboard(item.dashboard) == item.dashboard {
+                    self.flushPendingVoiceCallLefts(for: item.dashboard)
                 }
             }
         }
