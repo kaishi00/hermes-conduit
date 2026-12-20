@@ -938,7 +938,10 @@ final class OfflineChatCacheStore {
     ) {
         let wanted = Set(identities.filter { !$0.isEmpty })
         guard !ids.isEmpty, !wanted.isEmpty else { return }
-        perform { [self] in
+        // Like removing a whole transcript, retire reads already queued for
+        // main-actor delivery and finish before synchronous opens can read it.
+        performAndWait {
+            noteRemoval()
             removeRowsNow(ids: ids, identities: wanted, dashboardID: dashboardID, profile: profile)
         }
     }

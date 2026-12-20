@@ -8186,7 +8186,7 @@ final class OfflineChatCacheTests: XCTestCase {
 
     /// Issue 4299: clearing a notice from another chat rewrites that chat's
     /// saved offline copy too, so an offline reopen doesn't draw it again.
-    func testClearingANoticeFromAnotherChatRewritesItsOfflineCopy() throws {
+    func testClearingANoticeFromAnotherChatRewritesItsOfflineCopy() async throws {
         let store = makeStore(writesAsynchronously: true)
         let (state, _, dashboard) = makeAppState(store: store)
         state.sessions = [session("chat-a"), session("chat-b")]
@@ -8205,8 +8205,15 @@ final class OfflineChatCacheTests: XCTestCase {
         store.recordBotChatCopy(SavedBotChatCopy(bot: "atlas", sessionIDs: ["chat-a"], transcript: transcript), dashboardID: dashboard)
         state.setActiveSessionState(id: "chat-b")
         state.messages = [ChatMessage(id: "row-2", role: .user, content: "Other", timestamp: "2")]
-        state.handleStreamEvent(.noticeClear(sessionId: "chat-a", key: "credits.depleted", everyChat: false))
-        store.waitForPendingWrites()
+        let late: [SavedBotChatCopy] = await withCheckedContinuation { continuation in
+            store.readBotChatCopies(dashboardID: dashboard) { copies in continuation.resume(returning: copies) }
+            // Finish disk work but hold delivery on this same main actor until
+            // after the clear. The startup callback must not restore the note.
+            store.waitForPendingWrites()
+            XCTAssertEqual(store.loadBotChatCopy(dashboardID: dashboard, bot: "atlas")?.transcript.messages.count, 2)
+            state.handleStreamEvent(.noticeClear(sessionId: "chat-a", key: "credits.depleted", everyChat: false))
+        }
+        XCTAssertTrue(late.isEmpty, "the pre-clear copy must not reach Bot Chat startup")
 
         let saved = try XCTUnwrap(store.loadTranscript("chat-a", dashboardID: dashboard, profile: state.activeProfile))
         XCTAssertEqual(saved.messages.map(\.id), ["row-1"])
