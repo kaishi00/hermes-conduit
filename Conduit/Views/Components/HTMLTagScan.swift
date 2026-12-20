@@ -38,8 +38,39 @@ struct HTMLTagScan {
         guard space == "math" else { return false }
         if mathTextIntegration.contains(name) { return true }
         guard name == "annotation-xml" else { return false }
-        let encoding = attributes["encoding"]?.lowercased()
-        return encoding == "text/html" || encoding == "application/xhtml+xml"
+        guard let value = attributes["encoding"] else { return false }
+        return htmlEncoding(value)
+    }
+
+    /// Decode only references that can spell either ASCII integration MIME
+    /// type. HTML numeric references can omit the trailing semicolon.
+    private static func htmlEncoding(_ value: String) -> Bool {
+        var rest = value.utf8[...]
+        var decoded: [UInt8] = []
+        while let byte = rest.first {
+            guard decoded.count < "application/xhtml+xml".utf8.count else { return false }
+            rest = rest.dropFirst()
+            if byte != 0x26 {
+                decoded.append(Bytes.lower(byte))
+            } else if rest.starts(with: "sol;".utf8) {
+                decoded.append(0x2F)
+                rest = rest.dropFirst(4)
+            } else if rest.starts(with: "plus;".utf8) {
+                decoded.append(0x2B)
+                rest = rest.dropFirst(5)
+            } else {
+                guard rest.first == 0x23 else { return false }
+                rest = rest.dropFirst()
+                let hex = rest.first == 0x78 || rest.first == 0x58
+                if hex { rest = rest.dropFirst() }
+                let digits = rest.prefix { (48...57).contains($0) || (hex && (97...102).contains(Bytes.lower($0))) }
+                guard let code = UInt8(String(decoding: digits, as: UTF8.self), radix: hex ? 16 : 10) else { return false }
+                decoded.append(Bytes.lower(code))
+                rest = rest[digits.endIndex...]
+                if rest.first == 0x3B { rest = rest.dropFirst() }
+            }
+        }
+        return decoded.elementsEqual("text/html".utf8) || decoded.elementsEqual("application/xhtml+xml".utf8)
     }
     /// HTML tags that end SVG or MathML content where they stand (the
     /// parser's breakout tags). A start tag always does. Of end tags, `</p>`,

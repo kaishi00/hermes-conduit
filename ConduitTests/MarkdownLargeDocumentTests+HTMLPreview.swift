@@ -423,7 +423,7 @@ extension MarkdownLargeDocumentTests {
     // Issue 4953: annotation-xml is HTML integration content only with an
     // HTML encoding; a head is popped once body content starts.
     func testHTMLPreview_ScannerHandlesAnnotationEncodingAndPoppedHead() {
-        for encoding in ["text/html", "application/xhtml+xml", "TEXT/HTML"] {
+        for encoding in ["text/html", "application/xhtml+xml", "TEXT/HTML", "text&#x2f;html", "text&#47html", "text&sol;html", "application/xhtml&plus;xml"] {
             let document = "<!doctype html><math><annotation-xml encoding=\"\(encoding)\"><plaintext></annotation-xml></math><html><head></head><body>x</body></html>"
             let scan = HTMLTagScan(document)
             XCTAssertNil(scan.head, encoding)
