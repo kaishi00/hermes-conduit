@@ -71,7 +71,6 @@ final class CodeSession: ObservableObject {
                 actionError = .end
             }
             if !cursor.exited { resume() }
-            if let row = selected { adoptEnd(for: row) }
         } else {
             stop()
             if !cursor.exited { phase = .idle }
@@ -138,7 +137,8 @@ final class CodeSession: ObservableObject {
         let key = CodeEndGate.key(row, host.workspace)
         endKey = key
         endToken = gate.watch(key) { [weak self] in self?.adoptEnd(for: row) }
-        adoptEnd(for: row)
+        let pending = gate.isPending(key)
+        if endPending != pending { endPending = pending }
     }
 
     /// Pauses input while the shown shell's End is out (this page's or another's),
@@ -248,6 +248,7 @@ final class CodeSession: ObservableObject {
             select(shell)
         }
         run(create: false)
+        if let row = selected { adoptEnd(for: row) }
     }
 
     private func run(create: Bool) {

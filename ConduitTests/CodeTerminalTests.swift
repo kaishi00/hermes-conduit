@@ -284,6 +284,20 @@ final class CodeTerminalTests: XCTestCase {
     }
 
     @MainActor
+    func testGateKeyNamesTheDashboardAndATornDownSessionDropsItsWatcher() async throws {
+        let gate = CodeEndGate()
+        let host = ScratchHost()
+        host.endGate = gate
+        let other = try XCTUnwrap(CodeWorkspace(dashboard: UUID(), baseURL: folder.baseURL, profile: "dev", folder: folder.folder))
+        XCTAssertNotEqual(CodeEndGate.key(row, folder), CodeEndGate.key(row, other))
+        var model: CodeSession? = await attached(host)
+        XCTAssertEqual(gate.watcherCount, 1)
+        model?.activate(false)
+        model = nil
+        XCTAssertEqual(gate.watcherCount, 0)
+    }
+
+    @MainActor
     func testResumeFromSecondClientOpensSameShellAndReplaysWithoutCreating() async throws {
         let host = ScratchHost()
         let first = await attached(host)

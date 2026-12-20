@@ -18,6 +18,9 @@ final class CodeEndGate {
 
     func isPending(_ key: String) -> Bool { pending.contains(key) }
 
+    /// Tests only: how many watchers are registered across all shells.
+    var watcherCount: Int { watchers.values.reduce(0) { $0 + $1.count } }
+
     /// Claims the shell for End; false when its End is already out.
     func begin(_ key: String) -> Bool {
         guard !pending.contains(key) else { return false }
