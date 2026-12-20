@@ -670,4 +670,47 @@ final class SharedChatSyncTests: XCTestCase {
         XCTAssertEqual(store.updatedAtOf(destination), 1000)
         XCTAssertEqual(store.owner(of: destination), "durable-owner")
     }
+
+    func testDraftUpdateAttachmentsKeepsHostWordsStampAndOwner() {
+        let dashboard = UUID()
+        var clock = 100.0
+        let store = ComposerDraftStore(capacity: 12, now: { clock })
+        let key = makeKey(dashboard)
+        let first = Attachment(id: "a1", name: "one.txt", uri: "file:///tmp/one.txt", mimeType: "text/plain", kind: .document)
+        let second = Attachment(id: "a2", name: "two.txt", uri: "file:///tmp/two.txt", mimeType: "text/plain", kind: .document)
+        store.save(ComposerDraft(text: "host words", attachments: [first]), for: key, owner: "durable")
+        store.applySharedChatDraftRecords(
+            ["chat-1": SharedChatSync.DraftRecord(text: "newer host words", updatedAt: 500)],
+            dashboardID: dashboard, profile: "default"
+        )
+        clock = 900
+        store.updateAttachments([first, second], for: key)
+        XCTAssertEqual(store.draft(for: key).text, "newer host words")
+        XCTAssertEqual(store.draft(for: key).attachments, [first, second])
+        XCTAssertEqual(store.updatedAtOf(key), 500)
+        XCTAssertEqual(store.owner(of: key), "durable")
+
+        let filesOnly = makeKey(dashboard, "files-only")
+        store.save(ComposerDraft(text: "", attachments: [first]), for: filesOnly)
+        store.updateAttachments([], for: filesOnly)
+        XCTAssertFalse(store.hasDraft(for: filesOnly))
+    }
+
+    func testHostImportEvictionKeepsDraftsTheHostCannotRestore() {
+        let dashboard = UUID()
+        let store = ComposerDraftStore(capacity: 2, now: { 100 })
+        let filesOnly = makeKey(dashboard, "files-only")
+        let localOnly = makeKey(dashboard, "local-only")
+        let hostDraft = makeKey(dashboard, "host-chat")
+        let attachment = Attachment(id: "a1", name: "plan.txt", uri: "file:///tmp/plan.txt", mimeType: "text/plain", kind: .document)
+        store.save(ComposerDraft(text: "", attachments: [attachment]), for: filesOnly)
+        store.save(ComposerDraft(text: "not uploaded yet", attachments: []), for: localOnly)
+        store.applySharedChatDraftRecords(
+            ["host-chat": SharedChatSync.DraftRecord(text: "from host", updatedAt: 500)],
+            dashboardID: dashboard, profile: "default"
+        )
+        XCTAssertTrue(store.hasDraft(for: filesOnly))
+        XCTAssertTrue(store.hasDraft(for: localOnly))
+        XCTAssertFalse(store.hasDraft(for: hostDraft))
+    }
 }

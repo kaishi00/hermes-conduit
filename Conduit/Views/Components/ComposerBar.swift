@@ -2401,8 +2401,10 @@ struct ComposerBar: View {
         let wasTyping = isFocused || fromFullEditor
         isShowingFullEditor = false
         collapseSubmittedDraft(clearingReply: submittedReply != nil, keepingFocus: wasTyping, fromFullEditor: fromFullEditor)
-        let queuedDurable = submittedDraftKey == activeDraftKey ? chat.durableComposerDraftKeyOnScreen : submittedDraftKey
-        draftStore.removeDraft(for: submittedDraftKey, chatID: queuedDurable.sessionID)
+        let queuedChatID = submittedDraftKey == activeDraftKey
+            ? chat.durableComposerDraftKeyOnScreen.sessionID
+            : (draftStore.owner(of: submittedDraftKey) ?? submittedDraftKey.sessionID)
+        draftStore.removeDraft(for: submittedDraftKey, chatID: queuedChatID)
         Haptics.medium()
     }
 
@@ -3302,7 +3304,10 @@ struct ComposerBar: View {
             // only the kept attachments without restamping stale words, and
             // only a newly learned owner is recorded.
             if draftStore.hasDraft(for: key) {
-                if draft.attachments != loaded.attachments {
+                // Compare with what the store keeps (which may already include
+                // an earlier attachment-only save) so reverting a staged file
+                // removes it here too.
+                if draft.attachments != draftStore.draft(for: key).attachments {
                     draftStore.updateAttachments(draft.attachments, for: key)
                 }
                 if !draft.isEmpty, draftStore.owner(of: key) != owner {
