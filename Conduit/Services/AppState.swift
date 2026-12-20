@@ -2021,11 +2021,19 @@ final class AppState: ObservableObject {
         let model: String
         let provider: String
     }
-    @Published private var newChatModelDrafts: [ComposerDraftKey: NewChatModelDraft] = [:]
 
     var newChatModelDraft: NewChatModelDraft? {
         guard activeSessionId == nil, composerChatOnScreen == .none, farChat == nil else { return nil }
-        return newChatModelDrafts[composerDraftKeyOnScreen]
+        return composerDraftStore.newChatModels[composerDraftKeyOnScreen]
+    }
+
+    // The pending New Chat already covers its empty composer. Look up the
+    // exact edit captured by the launch, not a later pick after sign-in.
+    func currentModelDraft(id: UUID) -> NewChatModelDraft? {
+        let owner = ComposerDraftKey(dashboard: activeDashboardID, profile: activeProfile,
+                                     sessionID: ComposerDraftKey.newConversationSessionID)
+        guard let draft = composerDraftStore.newChatModels[owner], draft.id == id else { return nil }
+        return draft
     }
 
     // Queued New Chat and saved copies are already on their way to sessions.
@@ -2039,13 +2047,15 @@ final class AppState: ObservableObject {
     func stageNewChatModel(_ model: String, provider: String) -> Bool {
         guard activeSessionId == nil, !modelPickLocked else { return false }
         let owner = composerDraftKeyOnScreen
-        newChatModelDrafts[owner] = NewChatModelDraft(owner: owner, model: model, provider: provider)
+        objectWillChange.send()
+        composerDraftStore.newChatModels[owner] = NewChatModelDraft(owner: owner, model: model, provider: provider)
         return true
     }
 
     func consumeNewChatModel(_ draft: NewChatModelDraft) {
-        guard newChatModelDrafts[draft.owner]?.id == draft.id else { return }
-        newChatModelDrafts[draft.owner] = nil
+        guard composerDraftStore.newChatModels[draft.owner]?.id == draft.id else { return }
+        objectWillChange.send()
+        composerDraftStore.newChatModels[draft.owner] = nil
     }
     @Published var showContextSheet = false
     /// The provider quota the context ring and the Context sheet's Plan

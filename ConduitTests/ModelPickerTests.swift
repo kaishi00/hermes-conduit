@@ -459,6 +459,15 @@ final class ModelPickerTests: XCTestCase {
         XCTAssertEqual(current.provider, "a")
         state.consumeNewChatModel(current)
         XCTAssertNil(state.newChatModelDraft)
+        XCTAssertTrue(state.stageNewChatModel("private", provider: "c"))
+        let beforeSignOut = try XCTUnwrap(state.newChatModelDraft)
+        state.composerDraftStore.removeDrafts(forDashboard: dashboard)
+        XCTAssertNil(state.newChatModelDraft)
+        XCTAssertNil(state.currentModelDraft(id: beforeSignOut.id))
+        XCTAssertTrue(state.stageNewChatModel("new-account", provider: "d"))
+        XCTAssertNil(state.currentModelDraft(id: beforeSignOut.id))
+        state.composerDraftStore.removeAll()
+        XCTAssertNil(state.newChatModelDraft)
     }
 
     func testPreSessionPickIsRecognizedAgainstAnEmptyRuntime() {

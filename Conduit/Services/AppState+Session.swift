@@ -908,9 +908,10 @@ extension AppState {
         if canStartNewChatNow {
             isStartingNewChat = true
             let hold = chatListHoldID
+            let draftID = newChatModelDraft?.id
             Task {
                 // Only the chat this New Chat created, while it's open.
-                guard let created = await createNewSessionMarkingStart(useComposerModel: true) else {
+                guard let created = await createNewSessionMarkingStart(modelDraftID: draftID) else {
                     // Nothing opens: the chat the list closed over shows again.
                     releaseChatListHold(hold: hold)
                     return
@@ -1053,7 +1054,7 @@ extension AppState {
     /// none (refused, failed, or replaced by a newer navigation).
     @discardableResult
     func createNewSession(
-        cwd: String? = nil, widgetLease: WidgetLaunchLease? = nil, useComposerModel: Bool = false
+        cwd: String? = nil, widgetLease: WidgetLaunchLease? = nil, modelDraftID: UUID? = nil
     ) async -> String? {
         guard !isProfileSwitching, isConnected, !isConnecting, let client else {
             if isProfileSwitching || isConnecting {
@@ -1063,7 +1064,10 @@ extension AppState {
         }
         // Only the empty editor's own send or explicit New Chat opts in.
         // Voice, Screen Question, Pulse and other starts keep their defaults.
-        let newChatDraft = useComposerModel ? newChatModelDraft : nil
+        let newChatDraft = modelDraftID.flatMap { currentModelDraft(id: $0) }
+        if modelDraftID != nil {
+            guard newChatDraft != nil, widgetLease != nil || newChatDraft == newChatModelDraft else { return nil }
+        }
         // A new conversation takes the viewport back from an open room, the
         // same as a session open: otherwise the room stays on screen while
         // the new session is adopted invisibly behind it.

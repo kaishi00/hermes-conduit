@@ -62,6 +62,9 @@ struct ComposerDraftTombstone: Codable, Equatable {
 
 @MainActor
 final class ComposerDraftStore {
+    // Memory only. A model choice follows the same sign-out, server move
+    // and unsaved-server boundaries as the words in its empty composer.
+    var newChatModels: [ComposerDraftKey: AppState.NewChatModelDraft] = [:]
     private let capacity: Int
     /// Where the drafts are kept between runs, so a quit or iOS stopping
     /// Conduit doesn't lose them (issue 4311). Nil keeps them in memory
@@ -335,6 +338,7 @@ final class ComposerDraftStore {
     }
 
     private func removeDraftsKept(under dashboard: UUID?) {
+        newChatModels = newChatModels.filter { $0.key.dashboard != dashboard }
         var changed = false
         for key in drafts.keys.filter({ $0.dashboard == dashboard }) {
             removeDraftInternally(for: key)
@@ -359,6 +363,7 @@ final class ComposerDraftStore {
 
     func removeAll() {
         clearCount &+= 1
+        newChatModels.removeAll()
         drafts.removeAll()
         generations.removeAll()
         owners.removeAll()

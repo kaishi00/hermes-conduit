@@ -2980,7 +2980,7 @@ extension AppState {
                     // the new chat opens as if nothing happened.
                     let next = await waitForReconnectedClient(replacing: client)
                     guard let next, activeDashboardID == dashboardID,
-                          modelDraft == nil || modelDraft == newChatModelDraft,
+                          modelDraft == modelDraft.flatMap({ currentModelDraft(id: $0.id) }),
                           Self.newChatGoesAgain(
                         leftChat: leftSessionID,
                         chatNow: activeSessionId.map(durableComposerSessionID),

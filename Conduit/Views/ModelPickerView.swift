@@ -537,7 +537,8 @@ struct ModelPickerView: View {
             searchFocused = true
         }
         .onChange(of: appState.composerDraftKeyOnScreen) { _, owner in
-            if pickerOwner != owner { dismiss() }
+            guard pickerStillOwnsChat else { dismiss(); return }
+            pickerOwner = owner
         }
         .onChange(of: searchQuery) { _, _ in highlightedMatch = 0 }
         // Edit can hide the highlighted match.
@@ -1171,10 +1172,20 @@ struct ModelPickerView: View {
         }
     }
 
+    // As for the sheet's presentation in AppState, a confirmed runtime
+    // rotation is not navigation. An empty composer becoming live is.
+    private var pickerStillOwnsChat: Bool {
+        let current = appState.composerDraftKeyOnScreen
+        guard let pickerOwner, pickerOwner.dashboard == current.dashboard,
+              pickerOwner.profile == current.profile else { return false }
+        return pickerOwner == current || (!pickerOwner.isNewConversation && !current.isNewConversation
+            && appState.leftChatIsChatOnScreen(pickerOwner.sessionID))
+    }
+
     /// Rows switch once Hermes answered, one at a time, and not under
     /// another write.
     private var modelRowsLocked: Bool {
-        appState.modelPickLocked || pickerOwner != appState.composerDraftKeyOnScreen
+        appState.modelPickLocked || !pickerStillOwnsChat
             || !catalog.answered || switchingRow != nil || isApplyingReasoning || writingSpeed != nil || writingYolo != nil
             || writingApprovalMode != nil
     }
@@ -1468,7 +1479,7 @@ struct ModelPickerView: View {
         // Ultrafast fallback reads the speed the switch lands on.
         guard switchingRow == nil, !isApplyingReasoning, writingSpeed == nil, writingYolo == nil,
               writingApprovalMode == nil else { return }
-        guard appState.activeSessionId != nil, pickerOwner == appState.composerDraftKeyOnScreen,
+        guard appState.activeSessionId != nil, pickerStillOwnsChat,
               !appState.modelPickLocked else { return }
         // A confirmed retry always re-sends: the runtime may have moved while
         // the alert was up, and the confirmation must reach Hermes.
