@@ -2643,6 +2643,38 @@ final class VoiceBackgroundJobSupervisor: ObservableObject, VoiceBackgroundJobHa
         sideChatHome = side
         sideChatHomeTakesNoTurns = takesNoTurns
         sideChatContext = continuing == nil ? carried : nil
+        if let continuing, side != nil {
+            keepSideChatForCall(continuing)
+        }
+    }
+
+    /// A chat a call adopts without a job (Local Live's side chat) or goes on
+    /// in (a continuing side chat) is kept in its bot's work registry with
+    /// the home chat and the call id when the home is a Bot Chat (#1785).
+    /// A chat a job makes adopts in `keep()` once Hermes takes its request.
+    func noteAdoptedSideChat(_ thread: VoiceThreadTarget) {
+        keepSideChatForCall(thread)
+    }
+
+    /// Keeps `thread` (the call's own side chat) with `callHome` when that
+    /// is the bot's Bot Chat, naming the call so the plugin's hold and end
+    /// follow the call it runs in. A non-Bot-Chat home keeps nothing new.
+    private func keepSideChatForCall(_ thread: VoiceThreadTarget) {
+        guard let homeChat = callHome,
+              backend.isBotChat(homeChat),
+              let sessionID = [thread.storedSessionID, thread.runtimeSessionID].compactMap({ $0 }).first(where: { !$0.isEmpty })
+        else { return }
+        let botProfile = thread.profile ?? homeChat.profile ?? backend.activeProfile()
+        let homeProfile = homeChat.profile ?? backend.activeProfile()
+        let homeID = [homeChat.storedSessionID, homeChat.runtimeSessionID].compactMap { $0 }.first { !$0.isEmpty }
+        let chat = homeID.flatMap { homeProfile == botProfile ? $0 : nil }
+        let call = liveCallID?.uuidString
+        let title = thread.title.isEmpty ? homeChat.title : thread.title
+        backend.keepInRegistry(botProfile, sessionID, title, "", false, chat, nil,
+                               chat == nil ? nil : call)
+        if let chat {
+            keptCallChat = (botProfile, chat, call)
+        }
     }
 
     /// A call that says nothing but its own replies (Local Live) drops what
