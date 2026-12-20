@@ -474,6 +474,7 @@ extension AppState {
         liveCallSpeaker = callSpeaker(for: voiceBackgroundJobSupervisor.liveThread ?? voiceBackgroundJobSupervisor.sideChatHome)
         liveCallBot = liveCallSpeaker
         liveCallSpeakerStart = UUID()
+        if engine == .gptLive { beginGPTLiveMemoryCall() }
         // The call screen shows the jobs this call starts, saved or not.
         voiceBackgroundJobSupervisor.beginLiveCall(asksBeforeSending: liveCallStyle.asksBeforeSending)
         let resume = pendingVoiceResume

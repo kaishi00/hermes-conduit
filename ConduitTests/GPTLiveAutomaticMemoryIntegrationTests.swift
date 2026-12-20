@@ -10,16 +10,26 @@ final class GPTLiveAutomaticMemoryIntegrationTests: XCTestCase {
         let supervisor: VoiceBackgroundJobSupervisor
         let controller: GPTLiveConversationController
 
-        init(allowed: @escaping @MainActor () -> Bool = { true },
+        init(now: @escaping () -> Date = Date.init, app: AppState? = nil,
+             makeSession: (@MainActor ([VoiceResumeTurn]?) -> GPTLiveSessionControlling)? = nil,
+             allowed: @escaping @MainActor () -> Bool = { true },
              lookup: @escaping GPTLiveConversationController.AutomaticMemoryLookup) {
             supervisor = VoiceBackgroundJobSupervisor(backend: backend.backend, pollInterval: .seconds(3_600))
             let session = self.session
             controller = GPTLiveConversationController(
-                makeSession: { _ in session },
-                availability: { .available(model: "gpt-live-1-codex", voice: "cove") },
+                makeSession: makeSession ?? { _ in session },
+                availability: { [weak app] in
+                    if let app {
+                        app.beginGPTLiveMemorySetup()
+                        let binding = try XCTUnwrap(GPTLiveAutomaticMemoryBinding(app))
+                        let memory = await app.readGPTLiveMemory(binding)
+                        XCTAssertTrue(app.applyGPTLiveHostContext(memory: memory, personality: nil, binding: binding))
+                    }
+                    return .available(model: "gpt-live-1-codex", voice: "cove")
+                },
                 briefing: { "[rules]" }, supervisor: supervisor,
                 memoryLookup: lookup, memoryAllowed: allowed, memoryDebounceSeconds: 0,
-                requestPermission: { true },
+                requestPermission: { true }, now: now,
                 headsetMute: HeadsetMicrophoneMute(system: FakeSystemInputMute())
             )
         }
@@ -272,10 +282,9 @@ final class GPTLiveAutomaticMemoryIntegrationTests: XCTestCase {
         XCTAssertNotEqual(turns[1].callID, turns[0].callID)
     }
 
-    /// Memory turned off and on between two pieces of one frameless turn
-    /// (issue 4255): the turn is still read whole, and recall searches only
-    /// the words said after the toggle.
-    func testAToggleMidTurnKeepsTheTurnsWordsAndRecallsOnlyTheLaterOnes() async throws {
+    /// Controller-only reference reset with the test permission held open.
+    /// A real Settings revocation additionally closes the call binding.
+    func testReferenceResetKeepsLocalWordsButDiscardsEarlierRecallFragments() async throws {
         var queries: [String] = []
         let h = Harness { query, _, _, _ in queries.append(query); return "owner@example.com" }
         await h.controller.start()
@@ -290,7 +299,8 @@ final class GPTLiveAutomaticMemoryIntegrationTests: XCTestCase {
         XCTAssertEqual(h.controller.transcript.filter { $0.speaker == .user }.map(\.text), ["Before I forget, what is my email?"])
     }
 
-    func testEnablingMemoryThroughSettingsMidTurnExcludesEarlierWords() async throws {
+    private func withSettingsCall(now: @escaping () -> Date = Date.init,
+                                  run: (AppState, Harness, HeldDashboardRequests) async throws -> Void) async throws {
         let oldConsent = LiveVoiceProviderConsent.isGranted(.gptLive)
         LiveVoiceProviderConsent.setGranted(true, for: .gptLive)
         defer { LiveVoiceProviderConsent.setGranted(oldConsent, for: .gptLive) }
@@ -310,167 +320,218 @@ final class GPTLiveAutomaticMemoryIntegrationTests: XCTestCase {
         app.setGPTLiveMemoryEnabled(false)
         // Fake only the audio session. Use the production call binding, gate,
         // host context client and outbound recall transport.
-        let h = Harness(allowed: { [weak app] in app?.gptLiveMayRecall == true }, lookup: app.gptLiveMemoryLookup)
+        let h = Harness(now: now, app: app, allowed: { [weak app] in app?.gptLiveMayRecall == true }, lookup: app.gptLiveMemoryLookup)
         _ = app.gptLiveController
         app.gptLiveController = h.controller
         app.liveCallProfile = app.activeProfile
         app.showGPTLiveSheet = true
-        let start = try XCTUnwrap(GPTLiveAutomaticMemoryBinding(app))
-        XCTAssertTrue(app.applyGPTLiveHostContext(memory: nil, personality: nil, binding: start))
-        await h.controller.start()
-        defer { h.controller.stop() }
-        h.session.becomeReady()
-        XCTAssertFalse(app.gptLiveMayRecall)
-        XCTAssertNil(app.callProfileOffScreen)
-        XCTAssertFalse(held.sent.contains { $0.path == GeminiLiveTokenClient.memoryContextPath })
-        h.session.onEvent?(.inputTranscript("Before I forget,"))
-        app.setGPTLiveMemoryEnabled(true)
-        let context: [String: Any] = ["ok": true, "available": true, "recall": true,
-                                      "context": "startup only", "voice_recall_timeout_ms": 1500]
-        h.session.onEvent?(.inputTranscript(" what is my email?"))
-        try await held.answer(context, toPathEnding: GeminiLiveTokenClient.memoryContextPath)
-        await app.gptLiveMemoryRefresh?.value
-        XCTAssertTrue(app.gptLiveMayRecall)
-        XCTAssertEqual(app.gptLiveMemoryContext?.text, "")
-        h.session.onEvent?(.turnDone(role: "user", transcript: "Before I forget, what is my email?"))
-        try await held.answer(["ok": true, "available": true, "results": "owner@example.com"],
-                              toPathEnding: GeminiLiveTokenClient.memoryRecallPath)
-        let requests = held.sent.filter { $0.path == GeminiLiveTokenClient.memoryRecallPath }
-        XCTAssertEqual(requests.count, 1)
-        let sent = try XCTUnwrap(requests.first)
-        XCTAssertEqual(sent.method, "POST")
-        XCTAssertTrue(sent.query?.contains("profile=work") == true)
-        let body = try XCTUnwrap(JSONSerialization.jsonObject(with: XCTUnwrap(sent.body)) as? [String: Any])
-        XCTAssertEqual((body["query"] as? String)?.trimmingCharacters(in: .whitespaces), "what is my email?")
-        XCTAssertEqual(body["timeout_ms"] as? Int, 1500)
-
-        // An off → on → off while the GET is outstanding must not install
-        // the late context or permit another POST.
-        app.setGPTLiveMemoryEnabled(false)
-        app.setGPTLiveMemoryEnabled(true)
-        let pending = try XCTUnwrap(app.gptLiveMemoryRefresh)
-        try await settle { held.sent.filter { $0.path == GeminiLiveTokenClient.memoryContextPath }.count == 2 }
-        app.setGPTLiveMemoryEnabled(false)
-        try await held.answer(context, toPathEnding: GeminiLiveTokenClient.memoryContextPath)
-        await pending.value
-        XCTAssertFalse(app.gptLiveMayRecall)
-        XCTAssertNil(app.gptLiveMemoryContext)
-        h.session.onEvent?(.turnDone(role: "user", transcript: "What is my phone number?"))
-        await drain()
-        XCTAssertEqual(held.sent.filter { $0.path == GeminiLiveTokenClient.memoryRecallPath }.count, 1)
-
-        // GA speech started while off, but even the first transcript arrived
-        // after opt-in. It cannot prove which words are safe to send.
-        h.session.onEvent?(.speechStarted)
-        app.setGPTLiveMemoryEnabled(true)
-        try await held.answer(context, toPathEnding: GeminiLiveTokenClient.memoryContextPath)
-        await app.gptLiveMemoryRefresh?.value
-        XCTAssertTrue(app.gptLiveMayRecall)
-        h.session.onEvent?(.inputTranscript("What was my previous address?"))
-        h.session.onEvent?(.turnDone(role: "user", transcript: "What was my previous address?"))
-        await drain()
-        XCTAssertFalse(h.controller.automaticMemoryLookupInProgressForTesting)
-        XCTAssertEqual(held.sent.filter { $0.path == GeminiLiveTokenClient.memoryRecallPath }.count, requests.count,
-                       "no new POST for an ambiguous turn")
-        h.session.onEvent?(.speechStarted)
-        h.session.onEvent?(.inputTranscript("What is my favorite color?"))
-        h.session.onEvent?(.turnDone(role: "user", transcript: "What is my favorite color?"))
-        try await held.answer(["ok": true, "available": true, "results": "Green"],
-                              toPathEnding: GeminiLiveTokenClient.memoryRecallPath)
-        let all = held.sent.filter { $0.path == GeminiLiveTokenClient.memoryRecallPath }
-        XCTAssertEqual(all.count, requests.count + 1)
-        let next = try XCTUnwrap(JSONSerialization.jsonObject(with: XCTUnwrap(all.last?.body)) as? [String: Any])
-        XCTAssertEqual(next["query"] as? String, "What is my favorite color?")
-
-        // Opt-in between turns. The bot's discovery is still pending when
-        // availability falls back to the workspace. Only its binding wins.
-        app.setGPTLiveMemoryEnabled(false)
-        app.liveCallSpeaker = "atlas"
-        app.setGPTLiveMemoryEnabled(true)
-        let stale = try XCTUnwrap(app.gptLiveMemoryRefresh)
-        try await settle { held.sent.contains { $0.path == GeminiLiveTokenClient.memoryContextPath && $0.query == "profile=atlas" } }
-        h.session.onEvent?(.inputTranscript("What is my office address?"))
-        app.liveCallSpeaker = nil
-        let workspace = try XCTUnwrap(GPTLiveAutomaticMemoryBinding(app))
-        XCTAssertTrue(app.applyGPTLiveHostContext(memory: GeminiLiveMemoryContext(text: "", canRecall: true),
-                                                  personality: nil, binding: workspace))
-        try await held.answer(context, toPathEnding: GeminiLiveTokenClient.memoryContextPath)
-        await stale.value
-        XCTAssertTrue(app.gptLiveMayRecall)
-        h.session.onEvent?(.turnDone(role: "user", transcript: ""))
-        try await held.answer(["ok": true, "available": true, "results": "Oak Street"],
-                              toPathEnding: GeminiLiveTokenClient.memoryRecallPath)
-        let fallback = try XCTUnwrap(held.sent.last { $0.path == GeminiLiveTokenClient.memoryRecallPath })
-        XCTAssertTrue(fallback.query?.contains("profile=work") == true)
-        let fallbackBody = try XCTUnwrap(JSONSerialization.jsonObject(with: XCTUnwrap(fallback.body)) as? [String: Any])
-        XCTAssertEqual(fallbackBody["query"] as? String, "What is my office address?")
+        app.beginGPTLiveMemoryCall()
+        try await run(app, h, held)
     }
 
-    func testSpeechBeforeOptInWithoutAnyTranscriptSkipsAmbiguousTurn() async throws {
-        var queries: [String] = []
-        let h = Harness { query, _, _, _ in queries.append(query); return "" }
-        await h.controller.start()
-        defer { h.controller.stop() }
-        h.session.becomeReady()
-        h.session.onEvent?(.speechStarted)
-        h.controller.invalidateAutomaticMemory()
-        h.session.onEvent?(.inputTranscript("What was my previous address?"))
-        h.session.onEvent?(.turnDone(role: "user", transcript: "What was my previous address?"))
-        await drain()
-        XCTAssertTrue(queries.isEmpty)
+    func testManualResumeSeedsHistoryButRecallsOnlyNewCapture() async throws {
+        for ga in [false, true] { try await checkManualResume(ga: ga) }
     }
 
-    /// The same toggle mid-turn with a non-empty final transcript (issue
-    /// 4255): recall searches only the words after it, not the whole final.
-    func testAToggleMidTurnWithANonEmptyFinalRecallsOnlyTheWordsAfterIt() async throws {
-        var queries: [String] = []
-        let h = Harness { query, _, _, _ in queries.append(query); return "owner@example.com" }
-        await h.controller.start()
-        defer { h.controller.stop() }
-        h.session.becomeReady()
-        h.session.onEvent?(.inputTranscript("Before I forget,"))
-        h.controller.invalidateAutomaticMemory()
-        h.session.onEvent?(.inputTranscript(" what is my email?"))
-        h.session.onEvent?(.turnDone(role: "user", transcript: "Before I forget, what is my email?"))
-        try await settle { queries.count == 1 }
-        XCTAssertEqual(queries.map { $0.trimmingCharacters(in: .whitespaces) }, ["what is my email?"])
-        XCTAssertEqual(h.controller.transcript.filter { $0.speaker == .user }.map(\.text), ["Before I forget, what is my email?"])
+    private func checkManualResume(ga: Bool) async throws {
+        try await withSettingsCall { app, _, held in
+            let client = FakeGPTLiveClient()
+            client.answerResult = .success(GPTLiveSessionAnswer(sessionID: "resume", sdp: "v=0 answer", gaEvents: ga))
+            let old = FakeGPTLivePeer()
+            let peer = FakeGPTLivePeer()
+            var peers = [old, peer]
+            let h = Harness(app: app, makeSession: { [weak app] _ in
+                GPTLiveSession(client: client, history: app?.liveVoiceResumeContext?.gptLiveHistory ?? [],
+                               makePeer: { peers.removeFirst() })
+            }, allowed: { [weak app] in app?.gptLiveMayRecall == true }, lookup: app.gptLiveMemoryLookup)
+            app.gptLiveController = h.controller
+            await h.controller.start()
+            try await settle { !old.acceptedAnswers.isEmpty }
+            old.deliver(["type": "session.started"])
+            let stale = try XCTUnwrap(old.onMessage)
+            h.controller.stop()
+            app.setGPTLiveMemoryEnabled(true)
+            app.pendingVoiceResume = ("saved", VoiceResumeContext(summary: nil, recent: [
+                VoiceResumeTurn(speaker: .user, text: "What was my old address?")
+            ]))
+            app.beginVoiceCallRecording(engine: .gptLive)
+            defer { h.controller.stop() }
+            let start = Task { @MainActor in await h.controller.start() }
+            try await held.answer(["ok": true, "available": true, "recall": true],
+                                  toPathEnding: GeminiLiveTokenClient.memoryContextPath)
+            await start.value
+            try await settle { !peer.acceptedAnswers.isEmpty }
+            peer.deliver(["type": "session.started"])
+            XCTAssertEqual(client.histories.last?.count, 1)
+            stale(#"{"type":"turn.done","turn":{"role":"user","transcript":"What is my old phone number?"}}"#)
+            await drain()
+            XCTAssertTrue(h.controller.transcript.isEmpty)
+            XCTAssertFalse(held.sent.contains { $0.path == GeminiLiveTokenClient.memoryRecallPath })
+            if ga {
+                peer.deliver(["type": "session.input_transcript.delta", "delta": "What is my favorite color?"])
+            } else {
+                peer.deliver(["type": "input_transcript.added", "item": ["text": "What is my favorite color?"]])
+            }
+            peer.deliver(["type": "turn.done", "turn": ["role": "user", "transcript": "What is my favorite color?"]])
+            try await held.answer(["ok": true, "available": true, "results": "Green"],
+                                  toPathEnding: GeminiLiveTokenClient.memoryRecallPath)
+            let post = try XCTUnwrap(held.sent.last { $0.path == GeminiLiveTokenClient.memoryRecallPath }?.body)
+            let body = try XCTUnwrap(JSONSerialization.jsonObject(with: post) as? [String: Any])
+            XCTAssertEqual(body["query"] as? String, "What is my favorite color?")
+            XCTAssertEqual(held.sent.filter { $0.path == GeminiLiveTokenClient.memoryRecallPath }.count, 1)
+        }
     }
 
-    /// Issue 4255: an over-cap turn keeps no whole turn words, so a toggle
-    /// during it is treated conservatively: a non-empty final transcript
-    /// must not recall pre-toggle words, and with no words after the toggle
-    /// nothing is recalled at all.
-    func testAnOverCapToggleNeverRecallsPreToggleWordsFromANonEmptyFinal() async throws {
-        let piece = String(repeating: "peanut ", count: 50)
-        let pieces = Array(repeating: piece, count: (GPTLiveMemoryCoordinator.maximumRawQueryScalars / piece.unicodeScalars.count) + 2)
-        var queries: [String] = []
-        let h = Harness { query, _, _, _ in queries.append(query); return "owner@example.com" }
-        await h.controller.start()
-        defer { h.controller.stop() }
-        h.session.becomeReady()
-        h.session.onEvent?(.inputTranscript("Before I forget,"))
-        pieces.forEach { h.session.onEvent?(.inputTranscript($0)) }
-        h.controller.invalidateAutomaticMemory()
-        h.session.onEvent?(.inputTranscript(" what is my email?"))
-        h.session.onEvent?(.turnDone(role: "user", transcript: "Before I forget, what is my email?"))
-        try await settle { queries.count == 1 }
-        XCTAssertEqual(queries.map { $0.trimmingCharacters(in: .whitespaces) }, ["what is my email?"])
-        XCTAssertFalse(queries.contains { $0.contains("peanut") || $0.contains("Before") },
-                       "pre-toggle words never leak into recall")
+    func testSettingsOptInDoesNotRecallMultipleBufferedTurnsOrCorrections() async throws {
+        try await withSettingsCall { app, h, held in
+            await h.controller.start()
+            defer { h.controller.stop() }
+            h.session.becomeReady()
+            app.setGPTLiveMemoryEnabled(true)
+            XCTAssertFalse(app.gptLiveMayRecall)
+            // No timestamp ties any of these events to capture after the tap.
+            h.session.onEvent?(.turnDone(role: "user", transcript: "  "))
+            h.session.onEvent?(.speechStarted)
+            h.session.onEvent?(.inputTranscript("What is my old address?"))
+            h.session.onEvent?(.turnDone(role: "user", transcript: "What is my old address?"))
+            await drain()
+            XCTAssertFalse(held.sent.contains { $0.path == GeminiLiveTokenClient.memoryRecallPath })
+            h.session.onEvent?(.turnDone(role: "user", transcript: "What is my previous home address?"))
+            await drain()
+            XCTAssertFalse(held.sent.contains { $0.path == GeminiLiveTokenClient.memoryRecallPath })
+            h.session.onEvent?(.inputTranscript("What is my email address?"))
+            h.session.onEvent?(.turnDone(role: "user", transcript: ""))
+            await drain()
+            XCTAssertFalse(held.sent.contains { $0.path == GeminiLiveTokenClient.memoryRecallPath })
+        }
+    }
 
-        var secondQueries: [String] = []
-        let second = Harness { query, _, _, _ in secondQueries.append(query); return "owner@example.com" }
-        await second.controller.start()
-        defer { second.controller.stop() }
-        second.session.becomeReady()
-        second.session.onEvent?(.inputTranscript("Before I forget,"))
-        pieces.forEach { second.session.onEvent?(.inputTranscript($0)) }
-        second.controller.invalidateAutomaticMemory()
-        second.session.onEvent?(.turnDone(role: "user", transcript: "Before I forget, what is my email?"))
-        await drain()
-        XCTAssertTrue(secondQueries.isEmpty, "a final with only pre-toggle words asks no recall")
-        XCTAssertTrue(second.memory.isEmpty)
+    private func completeStartup(_ app: AppState, _ h: Harness, _ held: HeldDashboardRequests) async throws {
+        app.beginGPTLiveMemoryCall()
+        let start = Task { @MainActor in await h.controller.start() }
+        try await held.answer(["ok": true, "available": true, "recall": true, "context": "startup only",
+                               "voice_recall_timeout_ms": 1500], toPathEnding: GeminiLiveTokenClient.memoryContextPath)
+        await start.value
+        h.session.becomeReady()
+    }
+
+    func testReenableCannotRestoreSuspendedStartupFactsOrRecall() async throws {
+        try await withSettingsCall { app, h, held in
+            app.setGPTLiveMemoryEnabled(true)
+            app.beginGPTLiveMemoryCall()
+            let start = Task { @MainActor in await h.controller.start() }
+            defer { h.controller.stop() }
+            try await held.waitForRequests(1)
+            app.setGPTLiveMemoryEnabled(false)
+            app.setGPTLiveMemoryEnabled(true)
+            try await held.answer(["ok": true, "available": true, "recall": true, "context": "private startup"],
+                                  toPathEnding: GeminiLiveTokenClient.memoryContextPath)
+            await start.value
+            h.session.becomeReady()
+            XCTAssertFalse(app.gptLiveMayRecall)
+            XCTAssertNil(app.gptLiveMemoryContext)
+            XCTAssertFalse(app.gptLiveBriefing().contains("private startup"))
+            h.session.onEvent?(.turnDone(role: "user", transcript: "What is my email address?"))
+            await drain()
+            XCTAssertEqual(held.sent.count, 1)
+        }
+    }
+
+    func testAmbiguousFinalReleasesEarlierJobOnceWithoutRecall() async throws {
+        var current = Date(timeIntervalSince1970: 1_000)
+        try await withSettingsCall(now: { current }) { app, h, held in
+            h.session.briefingApplied = true
+            _ = await h.supervisor.startJob(instructions: "check the server")
+            h.supervisor.observe(.messageComplete(sessionId: "rt-1", messageId: nil, content: "All green.", reasoning: nil))
+            await h.controller.start()
+            defer { h.controller.stop() }
+            h.session.becomeReady()
+            let notices = { h.session.speakable.filter { $0.text.contains("All green.") }.count }
+            for final in ["", "   ", "What was my previous address?"] {
+                app.setGPTLiveMemoryEnabled(false)
+                h.session.onEvent?(.speechStarted)
+                app.setGPTLiveMemoryEnabled(true)
+                XCTAssertFalse(app.gptLiveMayRecall)
+                h.session.onEvent?(.turnDone(role: "user", transcript: final))
+                current += 10
+                h.controller.flushPendingContextIfIdle()
+                await drain()
+                XCTAssertEqual(notices(), final.trimmingCharacters(in: .whitespaces).isEmpty ? 0 : 1)
+                XCTAssertFalse(held.sent.contains { $0.path == GeminiLiveTokenClient.memoryRecallPath })
+            }
+            current += 10
+            h.controller.flushPendingContextIfIdle()
+            XCTAssertEqual(notices(), 1)
+        }
+    }
+
+    func testEnablingMemoryThroughSettingsMidTurnExcludesEarlierWords() async throws {
+        try await withSettingsCall { app, h, held in
+            await h.controller.start()
+            defer { h.controller.stop() }
+            h.session.becomeReady()
+            h.session.onEvent?(.inputTranscript("Before I forget,"))
+            app.setGPTLiveMemoryEnabled(true)
+            h.session.onEvent?(.inputTranscript(" what is my email?"))
+            h.session.onEvent?(.turnDone(role: "user", transcript: "Before I forget, what is my email?"))
+            XCTAssertEqual(h.controller.transcript.filter { $0.speaker == .user }.map(\.text),
+                           ["Before I forget, what is my email?"])
+            let overflow = String(repeating: "a", count: GPTLiveMemoryCoordinator.maximumRawQueryScalars + 1)
+            h.session.onEvent?(.inputTranscript(overflow))
+            h.session.onEvent?(.turnDone(role: "user", transcript: "What is my phone number?"))
+            h.session.onStateChange?(.dropped)
+            try await settle { h.session.started == 2 }
+            h.session.becomeReady()
+            h.session.onEvent?(.turnDone(role: "user", transcript: "What is my old address?"))
+            await drain()
+            XCTAssertFalse(app.gptLiveMayRecall)
+            XCTAssertTrue(held.sent.isEmpty, "Neither discovery nor recall starts on rejoin")
+
+            // Retry re-enters availability without opening a new recording.
+            h.controller.stop()
+            await h.controller.start()
+            h.session.becomeReady()
+            XCTAssertFalse(app.gptLiveMayRecall)
+            XCTAssertTrue(held.sent.isEmpty)
+            h.controller.stop()
+            try await completeStartup(app, h, held)
+            XCTAssertTrue(app.gptLiveMayRecall)
+            h.session.onEvent?(.turnDone(role: "user", transcript: "What is my favorite color?"))
+            try await held.waitForRequests(2)
+            let request = try XCTUnwrap(held.sent.last)
+            XCTAssertEqual(request.method, "POST")
+            XCTAssertTrue(request.query?.contains("profile=work") == true)
+            let body = try XCTUnwrap(JSONSerialization.jsonObject(with: XCTUnwrap(request.body)) as? [String: Any])
+            XCTAssertEqual(body["query"] as? String, "What is my favorite color?")
+            XCTAssertEqual(body["timeout_ms"] as? Int, 1500)
+            app.setGPTLiveMemoryEnabled(false)
+            XCTAssertFalse(app.gptLiveMayRecall)
+            XCTAssertNil(app.gptLiveMemoryContext)
+            app.setGPTLiveMemoryEnabled(true)
+            try await held.answer(["ok": true, "available": true, "results": "PRIVATE_LATE_RESULT"],
+                                  toPathEnding: GeminiLiveTokenClient.memoryRecallPath)
+            try await settle { !h.controller.automaticMemoryLookupInProgressForTesting }
+            XCTAssertFalse(h.memory.contains { $0.contains("PRIVATE_LATE_RESULT") })
+            h.session.onEvent?(.turnDone(role: "user", transcript: "What is my email address?"))
+            h.session.onStateChange?(.dropped)
+            try await settle { h.session.started == 5 }
+            h.session.becomeReady()
+            h.session.onEvent?(.turnDone(role: "user", transcript: "What is my home address?"))
+            await drain()
+            XCTAssertFalse(app.gptLiveMayRecall)
+            XCTAssertNil(app.gptLiveMemoryContext)
+            XCTAssertFalse(h.memory.contains { $0.contains("PRIVATE_LATE_RESULT") })
+            XCTAssertEqual(held.sent.count, 2)
+
+            h.controller.stop()
+            try await completeStartup(app, h, held)
+            XCTAssertTrue(app.gptLiveMayRecall)
+            h.session.onEvent?(.turnDone(role: "user", transcript: "What is my office address?"))
+            try await held.answer(["ok": true, "available": true, "results": "Oak Street"],
+                                  toPathEnding: GeminiLiveTokenClient.memoryRecallPath)
+            try await settle { h.memory.contains { $0.contains("Oak Street") } }
+            XCTAssertEqual(held.sent.filter { $0.path == GeminiLiveTokenClient.memoryRecallPath }.count, 2)
+        }
     }
 
     /// The control: without the toggle the follow-up carries the turn before it.

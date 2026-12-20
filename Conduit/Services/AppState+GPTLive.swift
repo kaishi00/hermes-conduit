@@ -165,9 +165,8 @@ extension AppState {
         loadVoiceProfilePreferences(profile: activeProfile).gptLiveMemory ?? false
     }
 
-    /// Startup facts apply next call; automatic recall can begin in this one. Turning it off during
-    /// one also drops what that call queued, at once, so a follow-up after
-    /// it is turned back on names no turn from before (issue 4179).
+    /// Enabling takes effect on a new call. Revocation also fences reads
+    /// already in flight, even if the setting is turned back on immediately.
     func setGPTLiveMemoryEnabled(_ enabled: Bool) {
         var preferences = loadVoiceProfilePreferences(profile: activeProfile)
         let stored: Bool? = enabled ? true : nil
@@ -177,11 +176,7 @@ extension AppState {
         saveVoiceProfilePreferences(preferences, profile: activeProfile)
         // Only the call this preference is for: one that runs as another bot,
         // or on another dashboard, keeps what it queued.
-        // Enabling is a boundary too: a full final transcript can repeat
-        // speech from before the user opted in.
-        guard callProfileOffScreen == nil else { return }
-        if isGPTLiveActive { gptLiveController.invalidateAutomaticMemory(enabling: enabled) }
-        if !enabled || isGPTLiveActive { refreshGPTLiveMemoryAfterToggle(enabled: enabled) }
+        if !enabled, callProfileOffScreen == nil { revokeGPTLiveMemory() }
     }
 
     /// Whether GPT-Live speaks as the profile's SOUL.md persona. Off until
@@ -371,7 +366,6 @@ extension AppState {
     /// between conversations, nor once nothing presents one.
     private func dropGPTLiveHostContext() {
         invalidateGPTLiveMemorySetup()
-        gptLiveMemoryContext = nil
         gptLiveWebLookUps = false
         gptLivePersonality = nil
     }

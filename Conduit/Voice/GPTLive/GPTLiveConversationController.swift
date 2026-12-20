@@ -429,11 +429,6 @@ final class GPTLiveConversationController: ObservableObject {
     // reference: turning memory off or on mid-turn empties that one, and
     // the turn is still read whole (issue 4255). Nil past the cap, as above.
     private var turnWords: String? = ""
-    // A toggle between pieces of this turn means recall searches only what
-    // was said after it, even when a non-empty final repeats the whole turn.
-    private var recallAfterToggle = false
-    private var speechAwaitingTranscript = false
-    private var collectingAfterOptIn = false
     private lazy var memoryCoordinator = GPTLiveMemoryCoordinator(
         lookup: { [weak self] query, maxUTF8Bytes, turn, maySend in
             guard let lookup = self?.memoryLookup else {
@@ -1309,9 +1304,6 @@ final class GPTLiveConversationController: ObservableObject {
                 memoryUtteranceID = nil
                 memoryTranscript = ""
                 turnWords = ""
-                recallAfterToggle = false
-                speechAwaitingTranscript = false
-                collectingAfterOptIn = false
                 memoryCoordinator.begin()
             }
             if endRequestedAt == nil { deliverPendingJobUpdates() }
@@ -1687,7 +1679,6 @@ final class GPTLiveConversationController: ObservableObject {
     private func handle(_ event: GPTLiveProtocol.ServerEvent) {
         switch event {
         case .speechStarted:
-            speechAwaitingTranscript = true
             interruptedAnswer = true
             lastUserSpeechAt = now()
             admission.speechStarted(at: now().timeIntervalSinceReferenceDate)
@@ -1704,7 +1695,6 @@ final class GPTLiveConversationController: ObservableObject {
             // Someone is talking: the opening is under way or not wanted.
             clearOpeningHold()
             appendTranscript(text, speaker: .user)
-            if !text.isEmpty { speechAwaitingTranscript = false }
             appendMemoryTranscript(text)
         case .outputTranscript(let text):
             if !text.isEmpty { admission.modelSpoke() }
@@ -1733,10 +1723,7 @@ final class GPTLiveConversationController: ObservableObject {
             case "user":
                 // An identical final without new speech can be a replay;
                 // don't let it pick the next card's identically named choice.
-                if !sawUserTranscript, cardSpeechConsumed, lastConsumedCardSpeech == text {
-                    recallAfterToggle = false
-                    return
-                }
+                if !sawUserTranscript, cardSpeechConsumed, lastConsumedCardSpeech == text { return }
                 captureCardSpeechTarget()
                 let target = cardSpeechTarget
                 cardSpeechTarget = nil
@@ -1753,13 +1740,11 @@ final class GPTLiveConversationController: ObservableObject {
                 clearOpeningHold()
                 let utteranceID = memoryUtteranceID ?? UUID()
                 let isEmptyFinal = text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-                let recallText = (isEmptyFinal || recallAfterToggle) ? memoryTranscript : text
+                let recallText = isEmptyFinal ? memoryTranscript : text
                 let wholeTurn = isEmptyFinal ? turnWords : text
                 memoryUtteranceID = nil
                 memoryTranscript = ""
                 turnWords = ""
-                recallAfterToggle = false
-                speechAwaitingTranscript = false
                 // Frameless can finish with an empty transcript. Classify
                 // the whole collected turn; recall searches the part of it
                 // memory was on for.
@@ -1824,7 +1809,8 @@ final class GPTLiveConversationController: ObservableObject {
                 // Frameless can finish with an empty transcript. That is no
                 // speech, so it neither counts as the user speaking (and so
                 // releases an earlier call's job notices) nor asks for them.
-                if !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                // Local speech and notices do not depend on permission to recall.
+                if !(wholeTurn ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                     hasUserSpoken = true
                     if endRequestedAt == nil, deferredJobNoticeCheck {
                         deferredJobNoticeCheck = false
@@ -2752,28 +2738,18 @@ final class GPTLiveConversationController: ObservableObject {
         memoryUtteranceID = nil
         memoryTranscript = ""
         turnWords = ""
-        recallAfterToggle = false
-        speechAwaitingTranscript = false
-        collectingAfterOptIn = false
     }
 
-    /// Memory was toggled in Settings during the call (issues 4179, 4255): what
+    /// Memory was turned off in Settings during the call (issue 4179): what
     /// the call queued so far is no longer a reference a follow-up may
     /// send, even when it is turned back on before the user's next words.
-    /// The call keeps its memory session, so recall goes on if it is. The
-    /// words of a turn under way stay for Conduit's own reading of it
+    /// AppState keeps the gate closed until a fresh call. The words
+    /// of a turn under way stay for Conduit's own reading of it
     /// (`turnWords`); only the recall reference is emptied.
-    func invalidateAutomaticMemory(enabling: Bool = false) {
+    func invalidateAutomaticMemory() {
         guard memoryLookup != nil else { return }
-        // An over-cap turn keeps no full words (turnWords nil), but its final
-        // transcript can repeat pre-toggle words: treat the toggle as
-        // mid-turn and recall only the kept words after it, never the final.
-        collectingAfterOptIn = enabling
-        recallAfterToggle = speechAwaitingTranscript || (turnWords.map { !$0.isEmpty } ?? true)
         memoryUtteranceID = nil
-        // If speech began but no delta reached us before the toggle, even
-        // the next delta could include older words. Omit this ambiguous turn.
-        memoryTranscript = speechAwaitingTranscript ? nil : ""
+        memoryTranscript = ""
         memoryCoordinator.invalidate()
     }
 
@@ -2783,9 +2759,7 @@ final class GPTLiveConversationController: ObservableObject {
             let room = GPTLiveMemoryCoordinator.maximumRawQueryScalars - words.unicodeScalars.count
             turnWords = fragment.unicodeScalars.prefix(room + 1).count <= room ? words + fragment : nil
         }
-        // Keep the bounded suffix locally during opt-in discovery. Sending
-        // still requires the live binding at turn end; every toggle clears it.
-        guard mayRecallMemory || collectingAfterOptIn else {
+        guard mayRecallMemory else {
             memoryTranscript = nil
             memoryCoordinator.invalidate()
             return

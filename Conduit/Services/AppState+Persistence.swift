@@ -761,6 +761,7 @@ extension AppState {
     /// chat has one, without `ids` (issue 4299).
     func removeRowsFromSavedCopies(
         ids: Set<String>,
+        replacement: ChatMessage? = nil,
         identities: Set<String>,
         dashboardID: UUID,
         profile: String,
@@ -770,12 +771,18 @@ extension AppState {
         // An in-flight reply can publish another copy after this clear.
         for chat in backgroundChats where chat.dashboardID == dashboardID && chat.profile == profile
             && chat.botChatCopyOwner?.bot == bot && !chat.sessionIDs.isDisjoint(with: identities) {
+            if let replacement, let index = chat.state.messages.firstIndex(where: { ids.contains($0.id) }),
+               !chat.state.messages.contains(where: { $0.id == replacement.id }) {
+                chat.state.messages[index] = replacement
+            }
             chat.state.messages.removeAll { ids.contains($0.id) }
         }
-        offlineChatCache.removeRows(ids: ids, identities: identities, dashboardID: dashboardID, profile: profile, bot: bot)
+        let cached = replacement.flatMap(OfflineCachedMessage.init)
+        offlineChatCache.removeRows(ids: ids, replacement: cached, identities: identities,
+                                    dashboardID: dashboardID, profile: profile, bot: bot)
         guard let bot else { return }
         let key = Self.keptBotChatCopyKey(dashboardID: dashboardID, bot: bot)
-        if let kept = keptBotChatCopies[key], let transcript = kept.transcript.removingRows(ids) {
+        if let kept = keptBotChatCopies[key], let transcript = kept.transcript.removingRows(ids, replacement: cached) {
             keptBotChatCopies[key] = KeptBotChatCopy(sessionIDs: kept.sessionIDs, transcript: transcript)
         }
     }

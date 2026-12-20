@@ -8205,6 +8205,19 @@ final class OfflineChatCacheTests: XCTestCase {
         XCTAssertEqual(saved.messages.map(\.content), ["Hi", "⚠ used $18"])
         XCTAssertEqual(saved.messages.last?.rawContent, "Resets Thursday")
         XCTAssertEqual(HermesNotice.level(displayKind: saved.messages.last?.displayKind), .warn)
+
+        // A partial reconnect transcript cannot replace the saved chat.
+        // The old row must migrate, not disappear with its runtime alias.
+        state.turnState = .synchronizing
+        state.conversationIdentityIndex.recordAuthoritative(
+            runtimeID: "chat-a", durableID: "stored-a", profile: state.activeProfile, source: .activeList
+        )
+        state.applyHermesNotice(HermesNotice(key: "credits.usage", id: nil, text: "Paused", level: .error, detail: nil),
+                                sessionId: "chat-a")
+        store.waitForPendingWrites()
+        saved = try XCTUnwrap(store.loadTranscript("chat-a", dashboardID: dashboard, profile: state.activeProfile))
+        XCTAssertEqual(saved.messages.map(\.content), ["Hi", "Paused"])
+        XCTAssertEqual(saved.messages.last?.id, "slash-notice-stored-a-credits.usage")
     }
 
     /// Issue 4299: clearing a notice from another chat rewrites that chat's

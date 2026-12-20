@@ -66,6 +66,7 @@ extension AppState {
         if let dashboardID, migrates {
             removeRowsFromSavedCopies(
                 ids: aliases,
+                replacement: messages.first { $0.id == id },
                 identities: chats,
                 dashboardID: dashboardID,
                 profile: activeProfile, bot: bot

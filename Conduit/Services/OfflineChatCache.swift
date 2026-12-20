@@ -161,9 +161,14 @@ struct OfflineCachedTranscript: Codable, Equatable {
     let savedAt: Date
     let messages: [OfflineCachedMessage]
 
-    func removingRows(_ ids: Set<String>) -> Self? {
-        let remaining = messages.filter { !ids.contains($0.id) }
-        guard remaining.count != messages.count else { return nil }
+    func removingRows(_ ids: Set<String>, replacement: OfflineCachedMessage?) -> Self? {
+        guard let first = messages.firstIndex(where: { ids.contains($0.id) }) else { return nil }
+        var remaining = messages.filter { !ids.contains($0.id) }
+        // During synchronization we cannot save the whole live transcript.
+        // Migrate the saved notice in place rather than deleting the warning.
+        if let replacement, !remaining.contains(where: { $0.id == replacement.id }) {
+            remaining.insert(replacement, at: first)
+        }
         return Self(sessionID: sessionID, title: title, savedAt: savedAt, messages: remaining)
     }
 }
@@ -940,6 +945,7 @@ final class OfflineChatCacheStore {
     @MainActor
     func removeRows(
         ids: Set<String>,
+        replacement: OfflineCachedMessage? = nil,
         identities: Set<String>,
         dashboardID: UUID,
         profile: String,
@@ -952,19 +958,20 @@ final class OfflineChatCacheStore {
         performAndWait {
             if let bot {
                 guard let copy = loadBotChatCopy(dashboardID: dashboardID, bot: bot),
-                      let transcript = copy.transcript.removingRows(ids) else { return }
+                      let transcript = copy.transcript.removingRows(ids, replacement: replacement) else { return }
                 let updated = SavedBotChatCopy(bot: bot, sessionIDs: copy.sessionIDs, transcript: transcript)
                 let url = botChatCopyFileURL(dashboardID: dashboardID, bot: bot)
                 guard let data = try? JSONEncoder().encode(updated), write(data, to: url) else { return }
                 memoryLock.withLock { keptBotChatCopyFiles[url] = updated }
             } else {
-                removeRowsNow(ids: ids, identities: identities, dashboardID: dashboardID, profile: profile)
+                removeRowsNow(ids: ids, replacement: replacement, identities: identities, dashboardID: dashboardID, profile: profile)
             }
         }
     }
 
     private func removeRowsNow(
         ids: Set<String>,
+        replacement: OfflineCachedMessage?,
         identities: Set<String>,
         dashboardID: UUID,
         profile: String
@@ -978,7 +985,7 @@ final class OfflineChatCacheStore {
         }
         var indexChanged = false
         for sessionID in targets {
-            guard let updated = loadTranscript(sessionID, dashboardID: dashboardID, profile: profile)?.removingRows(ids) else { continue }
+            guard let updated = loadTranscript(sessionID, dashboardID: dashboardID, profile: profile)?.removingRows(ids, replacement: replacement) else { continue }
             guard let bytes = write(updated, dashboardID: dashboardID, profile: profile) else { continue }
             if var current = snapshot, let index = current.transcripts.firstIndex(where: { $0.sessionID == sessionID }) {
                 current.transcripts[index] = OfflineCachedTranscriptEntry(updated, bytes: bytes)

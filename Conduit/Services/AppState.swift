@@ -2657,43 +2657,32 @@ final class AppState: ObservableObject {
     }
     fileprivate var gptLiveMemorySetup = UUID()
     private var gptLiveAutomaticMemoryBinding: GPTLiveAutomaticMemoryBinding?
-    private(set) var gptLiveMemoryRefresh: Task<Void, Never>?
-
+    private var gptLiveMemoryForThisCall = false
     var gptLiveMayRecall: Bool { gptLiveAutomaticMemoryBinding?.mayRecall(self) == true }
 
-    /// Starting with memory off intentionally skips the private context GET.
-    /// On opt-in, discover recall on the call's actual speaker and bridge,
-    /// never a later call's. Do not inject startup text into an ongoing call.
-    func refreshGPTLiveMemoryAfterToggle(enabled: Bool) {
-        gptLiveMemoryRefresh?.cancel()
-        gptLiveMemoryRefresh = nil
+    // Pin consent when the new capture is opened, before any waiting UI.
+    // Neither Retry on the same sheet nor a WebRTC rejoin comes through here.
+    func beginGPTLiveMemoryCall() {
+        beginGPTLiveMemorySetup()
+        gptLiveMemoryForThisCall = callVoicePreferences.gptLiveMemory == true
+    }
+
+    func beginGPTLiveMemorySetup() {
+        gptLiveMemorySetup = UUID()
         gptLiveAutomaticMemoryBinding = nil
         gptLiveMemoryContext = nil
-        guard enabled, isGPTLiveActive, !gptLiveController.isEnding, LiveVoiceProviderConsent.missing(.gptLive) == nil,
-              let binding = GPTLiveAutomaticMemoryBinding(self) else { return }
-        // The binding records which speaker owns discovery. The gate stays
-        // closed until the context read explicitly confirms recall support.
-        gptLiveAutomaticMemoryBinding = binding
-        gptLiveMemoryRefresh = Task { @MainActor [weak self] in
-            defer {
-                if let self, self.gptLiveAutomaticMemoryBinding === binding {
-                    self.gptLiveMemoryRefresh = nil
-                    // A failed discovery must not fence a later successful
-                    // availability read for this same speaker.
-                    if self.gptLiveMemoryContext == nil { self.gptLiveAutomaticMemoryBinding = nil }
-                }
-            }
-            guard !Task.isCancelled, let context = await binding.client.memoryContext(),
-                  !Task.isCancelled, let self, self.gptLiveAutomaticMemoryBinding === binding,
-                  binding.matchesCall(self), context.canRecall,
-                  self.gptLiveController.isActive, !self.gptLiveController.isEnding,
-                  self.callVoicePreferences.gptLiveMemory == true,
-                  LiveVoiceProviderConsent.missing(.gptLive) == nil else { return }
-            self.gptLiveMemoryContext = GeminiLiveMemoryContext(
-                text: "", canRecall: true, automaticRecallTimeoutMilliseconds: context.automaticRecallTimeoutMilliseconds
-            )
-            self.gptLiveAutomaticMemoryBinding = binding
-        }
+    }
+
+    func readGPTLiveMemory(_ binding: GPTLiveAutomaticMemoryBinding) async -> GeminiLiveMemoryContext? {
+        guard gptLiveMemoryForThisCall, binding.matchesCall(self) else { return nil }
+        return await binding.client.memoryContext()
+    }
+
+    func revokeGPTLiveMemory() {
+        gptLiveMemoryForThisCall = false
+        gptLiveAutomaticMemoryBinding = nil
+        gptLiveMemoryContext = nil
+        if isGPTLiveActive { gptLiveController.invalidateAutomaticMemory() }
     }
 
     var gptLiveMemoryLookup: GPTLiveConversationController.AutomaticMemoryLookup {
@@ -2725,10 +2714,8 @@ final class AppState: ObservableObject {
     /// Retire pending host reads as well as future automatic lookups. A
     /// dashboard may stay connected after the voice call has ended.
     func invalidateGPTLiveMemorySetup() {
-        gptLiveMemoryRefresh?.cancel()
-        gptLiveMemoryRefresh = nil
-        gptLiveMemorySetup = UUID()
-        gptLiveAutomaticMemoryBinding = nil
+        gptLiveMemoryForThisCall = false
+        beginGPTLiveMemorySetup()
     }
 
     /// Commit the private host text only while the call that asked for it
@@ -2737,15 +2724,8 @@ final class AppState: ObservableObject {
     func applyGPTLiveHostContext(memory: GeminiLiveMemoryContext?, personality: String?,
                                  binding: GPTLiveAutomaticMemoryBinding) -> Bool {
         guard binding.matchesCall(self) else { return false }
-        // A toggle during availability owns the newer read only for the
-        // same speaker. On bot → workspace fallback, take the resolved
-        // speaker's actual context instead of waiting on the old bot.
-        if gptLiveAutomaticMemoryBinding?.matchesCall(self) != true {
-            gptLiveMemoryRefresh?.cancel()
-            gptLiveMemoryRefresh = nil
-            gptLiveMemoryContext = callVoicePreferences.gptLiveMemory == true ? memory : nil
-            gptLiveAutomaticMemoryBinding = gptLiveMemoryContext?.canRecall == true ? binding : nil
-        }
+        gptLiveMemoryContext = gptLiveMemoryForThisCall && callVoicePreferences.gptLiveMemory == true ? memory : nil
+        gptLiveAutomaticMemoryBinding = gptLiveMemoryContext?.canRecall == true ? binding : nil
         gptLivePersonality = callVoicePreferences.gptLivePersonality == true ? personality : nil
         return true
     }
@@ -2810,9 +2790,8 @@ final class AppState: ObservableObject {
                 // A Bot Chat's call speaks as its bot; one the bot can't start
                 // (no key for this mode on its profile) runs as the workspace.
                 guard let self else { return try await client.availability() }
-                self.invalidateGPTLiveMemorySetup()
+                self.beginGPTLiveMemorySetup()
                 let setup = self.gptLiveMemorySetup
-                self.gptLiveMemoryContext = nil
                 self.gptLivePersonality = nil
                 self.gptLiveWebLookUps = false
                 let status = try await self.availabilityAsCallSpeaker({ $0.isAvailable }) {
@@ -2825,10 +2804,9 @@ final class AppState: ObservableObject {
                 }
                 // Capture after the bot/workspace availability fallback. Both
                 // reads overlap, but neither can change its source mid-flight.
-                let wantsMemory = self.callVoicePreferences.gptLiveMemory == true
                 let wantsPersona = self.callVoicePreferences.gptLivePersonality == true
                 let wantsLookUps = (self.callVoicePreferences.geminiLiveSearch ?? .automatic) != .off
-                async let memory = wantsMemory ? binding.client.memoryContext() : nil
+                async let memory = self.readGPTLiveMemory(binding)
                 async let persona = wantsPersona ? binding.client.personality() : nil
                 async let lookUps = wantsLookUps ? binding.client.webSearchAvailable() : false
                 let (readMemory, readPersona, readsLookUps) = await (memory, persona, lookUps)
