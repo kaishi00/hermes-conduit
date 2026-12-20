@@ -655,13 +655,20 @@ extension GroupChatModelsTests {
             list: { _ in (room.map { [$0] } ?? [], nil) },
             state: { _, _ in
                 guard let room else { throw URLError(.fileDoesNotExist) }
-                return (room, nil)
+                let snapshot = routes.ownState ?? room
+                routes.duringStateRead?()
+                return (snapshot, nil)
             },
-            log: { _, _, _, _ in
-                let events = routes.ownEvents
+            log: { _, _, _, limit in
+                if limit != nil, routes.failTail { throw URLError(.timedOut) }
+                let events = limit == nil ? routes.ownEvents : (routes.tail ?? routes.ownEvents)
                 let latest = events.last?.seq ?? 0
                 return GroupLogPage(events: events, cursor: latest, latestSeq: latest, hasMore: false,
                                     authorityGatewayID: "gw-a", authorityEpoch: 1)
+            },
+            send: { _, _, _, _, _ in
+                guard let event = routes.sent else { throw URLError(.badServerResponse) }
+                return GroupSendResult(event: event, accepted: true, driverStarted: false)
             },
             roomRoute: { path, method, body, timeout in try await routes.answer(path, method, body, timeout) }
         )
@@ -718,6 +725,11 @@ final class CopiesRoutes {
     var events: [[String: Any]] = []
     /// Your own room's log (`groups.log`).
     var ownEvents: [GroupEvent] = []
+    var ownState: GroupRoom?
+    var duringStateRead: (() -> Void)?
+    var tail: [GroupEvent]?
+    var failTail = false
+    var sent: GroupEvent?
     var invites: [[String: Any]] = []
     var approvals: [[String: Any]] = []
     var people: [String: Any] = ["ok": false]
@@ -751,6 +763,7 @@ final class CopiesRoutes {
     /// The next people reads each wait this long, answering what the people
     /// were when they were asked.
     var peopleDelays: [Duration] = []
+    var holdPeople: (() async -> Void)?
     /// What `GET /rooms/copies/messages` lists, oldest first.
     var posts: [[String: Any]] = []
     /// What a post is answered: its status and error (sending until set).
@@ -859,6 +872,7 @@ final class CopiesRoutes {
         if path.hasPrefix(RoomPeople.path) {
             peopleReads.append(path)
             let answer = people
+            await holdPeople?()
             if !peopleDelays.isEmpty {
                 try await Task.sleep(for: peopleDelays.removeFirst())
             }

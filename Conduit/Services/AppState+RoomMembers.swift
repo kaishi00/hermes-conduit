@@ -24,9 +24,11 @@ extension AppState {
         let seated = Self.seatedNames(room.members)
         let seatable = groupCapabilities?.seatableProfiles.map { Set($0.map { $0.lowercased() }) }
         let handles = room.members.compactMap(\.handle)
-        let current = Set(shownBotRoster.map { $0.name.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() })
-        return shownBotRoster.filter { bot in
-            !Self.isSeated(bot, in: seated, current: current)
+        // Hidden bots still own their names, but aren't picker choices.
+        let roster = shownBotRoster
+        let current = Set(roster.map { $0.name.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() })
+        return roster.filter { bot in
+            !bot.isHiddenByMeta && !Self.isSeated(bot, in: seated, current: current)
                 && (seatable?.contains(bot.name.lowercased()) ?? true)
                 && BotMentions.roomHandle(for: bot, besides: handles) != nil
         }
