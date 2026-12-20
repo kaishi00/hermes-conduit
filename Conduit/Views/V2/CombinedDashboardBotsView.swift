@@ -333,6 +333,7 @@ struct CombinedDashboardBotPortrait<MenuContent: View>: View {
 /// What a far bot's tap does, for VoiceOver, on its portrait and its list row: in place through its kept
 /// connection, else through a switch.
 enum CombinedBotOpenHint {
+    @MainActor
     static func of(_ appState: AppState, dashboardID: UUID) -> String {
         appState.farBotChatRuntime(in: dashboardID) != nil
             ? AppLocalization.string("Opens the chat, without switching", table: .chat)
