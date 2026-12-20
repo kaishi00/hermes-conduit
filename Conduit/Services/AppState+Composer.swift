@@ -624,7 +624,7 @@ extension AppState {
         // created meanwhile (a voice action, a screen question, a Hermes
         // call) gets nothing, and the composer keeps the words: the shared
         // newChatOpenedSessionID would name that other creation's chat.
-        guard let created = await createNewSessionMarkingStart(),
+        guard let created = await createNewSessionMarkingStart(useComposerModel: true),
               shownChat.newChatOpenedSessionID == created, activeSessionId == created else { return nil }
         return composerSubmissionContext()
     }
@@ -633,10 +633,10 @@ extension AppState {
     /// done, so neither New Chat nor a send starts a second one meanwhile.
     /// Returns the chat it created and opened, as createNewSession does.
     @discardableResult
-    func createNewSessionMarkingStart() async -> String? {
+    func createNewSessionMarkingStart(useComposerModel: Bool = false) async -> String? {
         isStartingNewChat = true
         defer { isStartingNewChat = false }
-        return await createNewSession()
+        return await createNewSession(useComposerModel: useComposerModel)
     }
 
     func performComposerSubmission(

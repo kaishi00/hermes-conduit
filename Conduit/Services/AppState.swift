@@ -2015,7 +2015,38 @@ final class AppState: ObservableObject {
     /// A model selected on the empty New Conversation composer. It is sent in
     /// session.create rather than switched after creation, which avoids the
     /// old profile default winning the first turn.
-    @Published var newChatModelDraft: (model: String, provider: String, profile: String)?
+    struct NewChatModelDraft: Equatable {
+        let id = UUID()
+        let owner: ComposerDraftKey
+        let model: String
+        let provider: String
+    }
+    @Published private var newChatModelDrafts: [ComposerDraftKey: NewChatModelDraft] = [:]
+
+    var newChatModelDraft: NewChatModelDraft? {
+        guard activeSessionId == nil, composerChatOnScreen == .none, farChat == nil else { return nil }
+        return newChatModelDrafts[composerDraftKeyOnScreen]
+    }
+
+    // Queued New Chat and saved copies are already on their way to sessions.
+    // Don't acknowledge a pick after creation took its snapshot.
+    var modelPickLocked: Bool {
+        isStartingNewChat || newSessionCreationsInFlight > 0 || isProfileSwitching
+            || (activeSessionId == nil && (composerChatOnScreen != .none || farChat != nil || turnState == .synchronizing))
+    }
+
+    @discardableResult
+    func stageNewChatModel(_ model: String, provider: String) -> Bool {
+        guard activeSessionId == nil, !modelPickLocked else { return false }
+        let owner = composerDraftKeyOnScreen
+        newChatModelDrafts[owner] = NewChatModelDraft(owner: owner, model: model, provider: provider)
+        return true
+    }
+
+    func consumeNewChatModel(_ draft: NewChatModelDraft) {
+        guard newChatModelDrafts[draft.owner]?.id == draft.id else { return }
+        newChatModelDrafts[draft.owner] = nil
+    }
     @Published var showContextSheet = false
     /// The provider quota the context ring and the Context sheet's Plan
     /// limits draw (issue 3847), by the dashboard and profile each was read
@@ -2361,7 +2392,7 @@ final class AppState: ObservableObject {
     static let composerReturnNoticeSystemImage = "arrow.uturn.backward.circle"
     /// New Chats creating their chat right now: the transcript on screen
     /// until then is the one being left, so the composer doesn't wait on it.
-    var newSessionCreationsInFlight = 0
+    @Published var newSessionCreationsInFlight = 0
     /// The chat a New Chat of the overlapping run under way followed as it
     /// left it, until the run's last New Chat finishes: only then can a run
     /// that started nothing let go of it. Nil when none of them followed

@@ -910,7 +910,7 @@ extension AppState {
             let hold = chatListHoldID
             Task {
                 // Only the chat this New Chat created, while it's open.
-                guard let created = await createNewSessionMarkingStart() else {
+                guard let created = await createNewSessionMarkingStart(useComposerModel: true) else {
                     // Nothing opens: the chat the list closed over shows again.
                     releaseChatListHold(hold: hold)
                     return
@@ -1052,13 +1052,18 @@ extension AppState {
     /// Returns the chat this call created and opened, nil when it opened
     /// none (refused, failed, or replaced by a newer navigation).
     @discardableResult
-    func createNewSession(cwd: String? = nil, widgetLease: WidgetLaunchLease? = nil) async -> String? {
+    func createNewSession(
+        cwd: String? = nil, widgetLease: WidgetLaunchLease? = nil, useComposerModel: Bool = false
+    ) async -> String? {
         guard !isProfileSwitching, isConnected, !isConnecting, let client else {
             if isProfileSwitching || isConnecting {
                 errorMessage = AppLocalization.string("Wait for the workspace switch to finish before starting a conversation.")
             }
             return nil
         }
+        // Only the empty editor's own send or explicit New Chat opts in.
+        // Voice, Screen Question, Pulse and other starts keep their defaults.
+        let newChatDraft = useComposerModel ? newChatModelDraft : nil
         // A new conversation takes the viewport back from an open room, the
         // same as a session open: otherwise the room stays on screen while
         // the new session is adopted invisibly behind it.
@@ -1108,7 +1113,6 @@ extension AppState {
         reconciliation?.reboundSessionIDs = [:]
         reconciliation?.movedOnSessionIDs = []
         turnState = .synchronizing
-        let newChatDraft = newChatModelDraft?.profile == profile ? newChatModelDraft : nil
         let created = await createAndReconcileSession(
             using: client,
             profile: profile,
@@ -1117,8 +1121,7 @@ extension AppState {
             widgetLease: widgetLease,
             listsBeforeHermes: true,
             survivesReconnect: true,
-            newChatModel: newChatDraft?.model,
-            newChatProvider: newChatDraft?.provider
+            modelDraft: newChatDraft
         )
         // No chat started: the one still open is on screen, not left. A
         // New Chat tapped again meanwhile still leaves it, so it stays until
@@ -1147,7 +1150,7 @@ extension AppState {
             activeSessionTitle = previousTitle
         }
         guard widgetLease?.isCurrent != false else { return nil }
-        if created != nil, newChatModelDraft?.profile == profile { newChatModelDraft = nil }
+        if created != nil, let newChatDraft { consumeNewChatModel(newChatDraft) }
         return created
     }
 

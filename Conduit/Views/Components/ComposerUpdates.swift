@@ -39,6 +39,7 @@ struct ComposerInputs: Equatable {
     /// A Bot Chat on its way covers the chat: Return doesn't send from it.
     let botChatComing: Bool
     let runtime: RuntimeState
+    let composerModel: String
     let isWritingReasoningEffort: Bool
     let activeAgents: Int
     let showModelPicker: Bool
@@ -100,6 +101,8 @@ struct ComposerInputs: Equatable {
         hasRoomSurface = appState.activeRoomSurface != nil
         botChatComing = appState.botChatComingOverAnother != nil
         runtime = chat.chatRuntimeState
+        composerModel = chat === appState
+            ? appState.newChatModelDraft?.model ?? chat.chatRuntimeState.model : chat.chatRuntimeState.model
         isWritingReasoningEffort = appState.isWritingReasoningEffort
         activeAgents = appState.activeAgents
         showModelPicker = appState.showModelPicker

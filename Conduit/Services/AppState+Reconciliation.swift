@@ -2941,14 +2941,14 @@ extension AppState {
         widgetLease: WidgetLaunchLease? = nil,
         listsBeforeHermes: Bool = false,
         survivesReconnect: Bool = false,
-        newChatModel: String? = nil,
-        newChatProvider: String? = nil
+        modelDraft: NewChatModelDraft? = nil
     ) async -> String? {
         guard automaticChatResumeWorkIsCurrent(
             automaticWorkToken,
             syncOperationID: automaticSyncOperationID
         ), chatViewportTransitionIsCurrent(requiredViewportTransitionGeneration),
               widgetLease?.isCurrent != false else { return nil }
+        let dashboardID = activeDashboardID
         // A New Chat whose connection drops before Hermes answers goes again
         // on the next one (`survivesReconnect`), which takes over from here.
         var client = client
@@ -2957,7 +2957,7 @@ extension AppState {
             let created: (sessionId: String, storedSessionId: String?, profile: String?)
             if let widgetSessionCreatorOverride {
                 created = try await widgetSessionCreatorOverride(client, cwd)
-            } else if newChatModel == nil, let createSession = chatResumeLifecycleOperations.createSession {
+            } else if modelDraft == nil, let createSession = chatResumeLifecycleOperations.createSession {
                 created = try await createSession(client, cwd)
             } else {
                 // With no draft, a new chat runs on the profile's default
@@ -2969,7 +2969,9 @@ extension AppState {
                 // while the create was out is the user going elsewhere.
                 let leftSessionID = activeSessionId.map(durableComposerSessionID)
                 do {
-                    created = try await client.createSession(model: newChatModel, provider: newChatProvider, cwd: cwd, requestID: requestID)
+                    created = try await client.createSession(
+                        model: modelDraft?.model, provider: modelDraft?.provider, cwd: cwd, requestID: requestID
+                    )
                 } catch let dropped where survivesReconnect && Self.connectionDropped(dropped) {
                     // The socket dropped with the create out (a host restart,
                     // issue 4264): the reconnect reads the chat still open
@@ -2977,7 +2979,9 @@ extension AppState {
                     // unless the user went somewhere else in the meantime, and
                     // the new chat opens as if nothing happened.
                     let next = await waitForReconnectedClient(replacing: client)
-                    guard let next, Self.newChatGoesAgain(
+                    guard let next, activeDashboardID == dashboardID,
+                          modelDraft == nil || modelDraft == newChatModelDraft,
+                          Self.newChatGoesAgain(
                         leftChat: leftSessionID,
                         chatNow: activeSessionId.map(durableComposerSessionID),
                         creationsInFlight: newSessionCreationsInFlight,
@@ -2989,7 +2993,9 @@ extension AppState {
                     client = next
                     token = beginReconciliation()
                     turnState = .synchronizing
-                    created = try await next.createSession(model: newChatModel, provider: newChatProvider, cwd: cwd, requestID: requestID)
+                    created = try await next.createSession(
+                        model: modelDraft?.model, provider: modelDraft?.provider, cwd: cwd, requestID: requestID
+                    )
                 }
             }
             guard automaticChatResumeWorkIsCurrent(
