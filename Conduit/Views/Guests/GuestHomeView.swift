@@ -81,12 +81,21 @@ struct GuestOwnerSection: View {
                 }
                 .accessibilityIdentifier("guest.new-chat")
                 ForEach(chats) { row in
-                    NavigationLink {
-                        GuestChatView(model: GuestChatModel(session: session, bot: chosen, chat: row.id, isShared: !row.mine,
-                                                            downloads: downloads))
+                    // Through the home's one destination, so a revoked owner's chat closes too.
+                    Button {
+                        opened.wrappedValue = GuestChatOpen(ownerInbox: session.access.ownerInbox, bot: chosen, chat: row.id,
+                                                            isShared: !row.mine)
                     } label: {
-                        GuestChatRowView(row: row, session: session)
+                        HStack {
+                            GuestChatRowView(row: row, session: session)
+                            Image(systemName: "chevron.right")
+                                .scaledFont(.footnote.weight(.semibold))
+                                .foregroundStyle(.tertiary)
+                                .accessibilityHidden(true)
+                        }
+                        .contentShape(Rectangle())
                     }
+                    .buttonStyle(.plain)
                 }
                 if let failed {
                     Text(verbatim: failed).scaledFont(.footnote).foregroundStyle(.secondary)

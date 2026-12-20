@@ -149,7 +149,8 @@ struct GuestJoinView: View {
                 }
                 .onSubmit {
                     let text = typedInvite.trimmingCharacters(in: .whitespacesAndNewlines)
-                    if !text.isEmpty, !model.read(text) { model.typedRefused() }
+                    guard !text.isEmpty else { return }
+                    if model.read(text) { typedInvite = "" } else { model.typedRefused() }
                 }
                 .accessibilityIdentifier("guest.invite-field")
         }
