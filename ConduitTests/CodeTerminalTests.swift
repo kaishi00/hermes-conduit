@@ -461,6 +461,95 @@ final class CodeTerminalTests: XCTestCase {
     }
 
     @MainActor
+    func testTerminalHistoryStaysPutWhileOutputArrives() throws {
+        let session = CodeSession(host: ScratchHost())
+        let display = CodeDisplay()
+        display.bind(session)
+        let view = display.view
+        func append(_ lines: Range<Int>) throws {
+            let output = lines.map { "tool output \($0)\r\n" }.joined()
+            let draw = try XCTUnwrap(session.draw)
+            draw(Data(output.utf8))
+        }
+
+        try append(0..<120)
+        let initialTail = view.contentOffset.y
+        XCTAssertGreaterThan(initialTail, view.bounds.height)
+
+        // UIKit touch scrolling changes the view's pixel offset independently
+        // of SwiftTerm's logical terminal buffer position.
+        let reading = initialTail - view.bounds.height
+        view.setContentOffset(CGPoint(x: 0, y: reading), animated: false)
+        XCTAssertEqual(view.contentOffset.y, reading, accuracy: 1)
+        try append(120..<129)
+        XCTAssertEqual(view.contentOffset.y, reading, accuracy: 1)
+
+        let latest = max(0, view.contentSize.height - view.bounds.height)
+        view.setContentOffset(CGPoint(x: 0, y: latest), animated: false)
+        try append(129..<140)
+        XCTAssertGreaterThan(view.contentOffset.y, latest)
+        XCTAssertGreaterThanOrEqual(view.contentOffset.y + 1, view.contentSize.height - view.bounds.height)
+        view.setContentOffset(CGPoint(x: 0, y: 90), animated: false)
+        view.jumpToLatestOutput()
+        XCTAssertEqual(view.contentOffset.y, view.contentSize.height - view.bounds.height, accuracy: 1)
+    }
+
+    @MainActor
+    func testAlternateScreenDoesNotInheritScrolledNormalViewport() throws {
+        let session = CodeSession(host: ScratchHost())
+        let display = CodeDisplay()
+        display.bind(session)
+        let view = display.view
+        let draw = try XCTUnwrap(session.draw)
+        draw(Data(String(repeating: "tool output\r\n", count: 100).utf8))
+        view.setContentOffset(CGPoint(x: 0, y: 80), animated: false)
+        XCTAssertEqual(view.contentOffset.y, 80, accuracy: 1)
+        draw(Data("\u{1b}[?1049h\u{1b}[Hfull-screen tool".utf8))
+        XCTAssertTrue(view.getTerminal().isCurrentBufferAlternate)
+        XCTAssertEqual(view.contentOffset.y, 0, accuracy: 1)
+        draw(Data("\u{1b}[?1049l".utf8))
+        XCTAssertFalse(view.getTerminal().isCurrentBufferAlternate)
+        XCTAssertGreaterThan(view.contentOffset.y, view.bounds.height)
+    }
+
+    @MainActor
+    func testAlternateScreenRoundTripInOneChunkRestoresLatestNormalOutput() {
+        let view = CodeTerminalView.fresh(frame: CGRect(x: 0, y: 0, width: 360, height: 440))
+        defer { view.retire() }
+        view.feedOutput(Data(String(repeating: "history\r\n", count: 120).utf8))
+        let originalTail = view.contentOffset.y
+        XCTAssertGreaterThan(originalTail, view.bounds.height)
+        view.setContentOffset(CGPoint(x: 0, y: 80), animated: false)
+        view.feedOutput(Data("\u{1b}[?1049h\u{1b}[Hfull-screen\u{1b}[?1049l".utf8))
+        XCTAssertFalse(view.getTerminal().isCurrentBufferAlternate)
+        XCTAssertEqual(view.contentOffset.y, originalTail, accuracy: 1)
+    }
+
+    @MainActor
+    func testFullScrollbackKeepsVisibleRetainedRows() throws {
+        let view = CodeTerminalView.fresh(frame: CGRect(x: 0, y: 0, width: 360, height: 440))
+        defer { view.retire() }
+        let terminal = view.getTerminal()
+        terminal.changeHistorySize(40)
+        let pitch = view.getOptimalFrameSize().height / CGFloat(terminal.rows)
+        func append(_ lines: Range<Int>) {
+            view.feedOutput(Data(lines.map { "line \($0)\r\n" }.joined().utf8))
+        }
+        append(0..<(40 + terminal.rows - 1))
+        XCTAssertNotNil(terminal.getScrollInvariantLine(row: 0))
+        let readingRow = 25
+        let fraction = pitch / 3
+        let visible = try XCTUnwrap(terminal.getScrollInvariantLine(row: readingRow)).translateToString(trimRight: true)
+        XCTAssertEqual(visible, "line 25")
+        view.setContentOffset(CGPoint(x: 0, y: CGFloat(readingRow) * pitch + fraction), animated: false)
+        append((40 + terminal.rows - 1)..<(40 + terminal.rows + 3))
+        XCTAssertNil(terminal.getScrollInvariantLine(row: 3))
+        XCTAssertNotNil(terminal.getScrollInvariantLine(row: 4))
+        XCTAssertEqual(terminal.getScrollInvariantLine(row: readingRow)?.translateToString(trimRight: true), visible)
+        XCTAssertEqual(view.contentOffset.y, CGFloat(readingRow - 4) * pitch + fraction, accuracy: 1)
+    }
+
+    @MainActor
     func testOnlyRetiredRenderersAreReleased() async throws {
         let model = CodeSession(host: ScratchHost())
         weak var first: CodeTerminalView?
@@ -480,6 +569,91 @@ final class CodeTerminalTests: XCTestCase {
         }
         XCTAssertNil(first)
         XCTAssertNil(last)
+    }
+
+    @MainActor
+    func testPagingScrollsLocalScrollbackWithoutSendingInput() async throws {
+        let host = ScratchHost()
+        let model = await attached(host)
+        let display = CodeDisplay()
+        display.bind(model)
+        let draw = try XCTUnwrap(model.draw)
+        draw(Data(String(repeating: "line\r\n", count: 120).utf8))
+        let view = display.view
+        let latest = max(0, view.contentSize.height - view.bounds.height)
+        XCTAssertGreaterThan(latest, view.bounds.height)
+        let page = view.bounds.height
+
+        view.setContentOffset(CGPoint(x: 0, y: latest), animated: false)
+        display.page(up: true)
+        XCTAssertEqual(view.contentOffset.y, latest - page, accuracy: 1)
+        display.page(up: false)
+        XCTAssertEqual(view.contentOffset.y, latest, accuracy: 1)
+
+        // Paging stops at the first and last screenful of scrollback.
+        view.setContentOffset(CGPoint(x: 0, y: 0), animated: false)
+        display.page(up: true)
+        XCTAssertEqual(view.contentOffset.y, 0, accuracy: 1)
+        view.setContentOffset(CGPoint(x: 0, y: latest), animated: false)
+        display.page(up: false)
+        XCTAssertEqual(view.contentOffset.y, latest, accuracy: 1)
+
+        await Task.yield()
+        XCTAssertFalse(host.sockets.flatMap(\.sent).contains { $0.contains("\"type\":\"input\"") })
+        model.activate(false)
+    }
+
+    @MainActor
+    func testPagingSendsKeysOnlyToALiveAlternateScreen() async throws {
+        let host = ScratchHost()
+        let model = await attached(host)
+        let display = CodeDisplay()
+        display.bind(model)
+        let view = display.view
+        let socket = try XCTUnwrap(host.sockets.first)
+        view.acceptsInput = true
+        let draw = try XCTUnwrap(model.draw)
+        draw(Data(String(repeating: "output\r\n", count: 120).utf8))
+        draw(Data("\u{1b}[?1049h\u{1b}[Hfull-screen".utf8))
+        XCTAssertTrue(view.getTerminal().isCurrentBufferAlternate)
+
+        display.page(up: true)
+        display.page(up: false)
+        await settle { socket.sent.filter { $0.contains("\"type\":\"input\"") }.count == 2 }
+        let keys = try socket.sent
+            .map { try JSONSerialization.jsonObject(with: Data($0.utf8)) as! [String: Any] }
+            .filter { $0["type"] as? String == "input" }
+            .compactMap { $0["data"] as? String }
+        XCTAssertEqual(keys, ["\u{1b}[5~", "\u{1b}[6~"])
+
+        // A dropped connection gets no Page Up or Page Down either.
+        socket.cancel()
+        await settle { model.phase == .disconnected }
+        display.page(up: true)
+        display.page(up: false)
+        await Task.yield()
+        XCTAssertEqual(socket.sent.filter { $0.contains("\"type\":\"input\"") }.count, 2)
+
+        // Reconnecting and then ending the shell stops the keys too, while
+        // its normal scrollback still pages locally.
+        model.resume()
+        await settle { model.phase == .live && host.sockets.count == 2 }
+        let resumed = try XCTUnwrap(host.sockets.last)
+        resumed.deliver(frame("exit", 2))
+        await settle { model.phase == .ended }
+        display.page(up: true)
+        await Task.yield()
+        XCTAssertEqual(resumed.sent.filter { $0.contains("\"type\":\"input\"") }.count, 0)
+
+        draw(Data("\u{1b}[?1049l".utf8))
+        XCTAssertFalse(view.getTerminal().isCurrentBufferAlternate)
+        let latest = max(0, view.contentSize.height - view.bounds.height)
+        XCTAssertGreaterThan(latest, view.bounds.height)
+        view.setContentOffset(CGPoint(x: 0, y: latest), animated: false)
+        display.page(up: true)
+        XCTAssertEqual(view.contentOffset.y, latest - view.bounds.height, accuracy: 1)
+        XCTAssertEqual(resumed.sent.filter { $0.contains("\"type\":\"input\"") }.count, 0)
+        model.activate(false)
     }
     #endif
 
@@ -542,6 +716,14 @@ final class CodeTerminalTests: XCTestCase {
         first.feed(byteArray: Array("\u{1b}[?1h".utf8)[...])
         first.updatePointSize(17)
         XCTAssertTrue(first.getTerminal().applicationCursor)
+        // SwiftTerm posts a UIKit scroller resize for the font change.
+        // Complete that before simulating a user dragging the settled view.
+        await withCheckedContinuation { (done: CheckedContinuation<Void, Never>) in
+            DispatchQueue.main.async { done.resume() }
+        }
+        first.feed(text: String(repeating: "first terminal\r\n", count: 100))
+        first.setContentOffset(CGPoint(x: 0, y: 100), animated: false)
+        XCTAssertEqual(first.contentOffset.y, 100, accuracy: 1)
         display.requestPaste("blocked\nsecond")
         XCTAssertTrue(display.confirmPaste)
         model.showPicker()
@@ -552,6 +734,7 @@ final class CodeTerminalTests: XCTestCase {
         model.choose(other)
         await settle { model.phase == .live }
         XCTAssertFalse(display.view === first)
+        XCTAssertEqual(display.view.contentOffset.y, 0, accuracy: 1)
         display.sendPaste()
         display.send(source: first, data: Array("late-key".utf8)[...])
         model.input("current-key")
@@ -567,6 +750,7 @@ final class CodeTerminalTests: XCTestCase {
         XCTAssertFalse(host.sockets.flatMap { $0.sent }.contains { $0.contains("queued-key") })
         XCTAssertTrue(display.view === first)
         XCTAssertEqual(first.font.pointSize, 17)
+        XCTAssertEqual(first.contentOffset.y, 100, accuracy: 1)
         XCTAssertEqual(display.lineKey(home: true), "\u{1b}OH")
         XCTAssertEqual(display.lineKey(home: false), "\u{1b}OF")
         XCTAssertEqual(host.offsets, [0, 0, 2])
