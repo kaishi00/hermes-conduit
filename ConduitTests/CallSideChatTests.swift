@@ -177,6 +177,14 @@ final class CallSideChatTests: XCTestCase {
         supervisor.noteAdoptedSideChat(side)
         XCTAssertEqual(fake.keptChats, ["st-bot"], "adopted once")
         XCTAssertEqual(fake.keptCalls, [call])
+        // A replacement side chat made after this one is deleted adopts with
+        // the same home and call; the home's hold is sent once, at hang-up.
+        let replacement = VoiceThreadTarget(runtimeSessionID: "rt-side2", storedSessionID: "st-side2",
+                                             title: "Call watch", profile: "furina")
+        supervisor.noteAdoptedSideChat(replacement)
+        XCTAssertEqual(fake.keptChats, ["st-bot", "st-bot"])
+        XCTAssertEqual(fake.keptCalls, [call, call])
+        XCTAssertTrue(fake.leftChats.isEmpty)
         supervisor.detachLiveThread()
         XCTAssertEqual(fake.leftChats.map(\.1), ["st-bot"])
         XCTAssertEqual(fake.leftCalls, [call])
@@ -759,6 +767,7 @@ final class CallSideChatTests: XCTestCase {
         XCTAssertEqual(appState.callSideChatInUse?.side, side, "kept for its home's next call")
         XCTAssertEqual(appState.voiceCallRecorder?.sideChatID, "st-side")
         XCTAssertEqual(appState.voiceCallRecorder?.chatID, "st-home")
+        XCTAssertNil(appState.voiceCallAttachment, "the adopted chat isn't the call's own")
         appState.finishVoiceCallRecording()
         supervisor.detachLiveThread()
 

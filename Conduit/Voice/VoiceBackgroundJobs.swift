@@ -602,6 +602,9 @@ final class VoiceBackgroundJobSupervisor: ObservableObject, VoiceBackgroundJobHa
     @Published var liveThread: VoiceThreadTarget?
     /// The chat this call kept a job with, and its bot: told when the call leaves it.
     private var keptCallChat: (profile: String?, chat: String, call: String?)?
+    /// The side chat last adopted for that hold, so a replacement made after
+    /// it is deleted adopts with the same home and call (#1785).
+    private var keptCallSideChat: String?
     /// The job whose chat an unattached call took as its own (#1250): the
     /// call's first ordinary request. Its chat is `liveThread`.
     private(set) var callChatJobID: UUID?
@@ -1956,6 +1959,7 @@ final class VoiceBackgroundJobSupervisor: ObservableObject, VoiceBackgroundJobHa
                     || (startCall != nil && liveCallID?.uuidString != startCall)
                 if over { backend.callLeftChat(botProfile, chat, startCall) } else {
                     keptCallChat = (botProfile, chat, startCall)
+                    keptCallSideChat = registryID
                 }
             }
         }
@@ -2656,7 +2660,7 @@ final class VoiceBackgroundJobSupervisor: ObservableObject, VoiceBackgroundJobHa
     /// once Hermes takes its request; a continuing side chat in
     /// `beginLiveCall()` once its call id exists.
     func noteAdoptedSideChat(_ thread: VoiceThreadTarget) {
-        guard callChatJobID == nil, keptCallChat == nil else { return }
+        guard callChatJobID == nil else { return }
         keepSideChatForCall(thread)
     }
 
@@ -2673,9 +2677,11 @@ final class VoiceBackgroundJobSupervisor: ObservableObject, VoiceBackgroundJobHa
         let homeID = [homeChat.storedSessionID, homeChat.runtimeSessionID].compactMap { $0 }.first { !$0.isEmpty }
         let chat = homeID.flatMap { homeProfile == botProfile ? $0 : nil }
         let call = liveCallID?.uuidString
+        if let kept = keptCallChat, keptCallSideChat == sessionID, kept.call == call { return }
         let title = thread.title.isEmpty ? homeChat.title : thread.title
         backend.keepInRegistry(botProfile, sessionID, title, "", false, chat, nil,
                                chat == nil ? nil : call)
+        keptCallSideChat = sessionID
         if let chat {
             keptCallChat = (botProfile, chat, call)
         }
@@ -2879,6 +2885,7 @@ final class VoiceBackgroundJobSupervisor: ObservableObject, VoiceBackgroundJobHa
         if let kept = keptCallChat,
            [thread.runtimeSessionID, thread.storedSessionID].compactMap({ $0 }).contains(kept.chat) {
             keptCallChat = nil
+            keptCallSideChat = nil
             backend.callLeftChat(kept.profile, kept.chat, kept.call)
         }
         // The request whose chat it was is let go of, as at a hang-up: a
@@ -2935,6 +2942,7 @@ final class VoiceBackgroundJobSupervisor: ObservableObject, VoiceBackgroundJobHa
         sideChatContext = nil
         if let kept = keptCallChat {
             keptCallChat = nil
+            keptCallSideChat = nil
             backend.callLeftChat(kept.profile, kept.chat, kept.call)
         }
         let callChatJob = callChatJobID
@@ -3649,6 +3657,7 @@ final class VoiceBackgroundJobSupervisor: ObservableObject, VoiceBackgroundJobHa
         threadSubmitInFlight = nil
         lastJobNumber = 0
         keptCallChat = nil  // another dashboard's chat: never told to the next
+        keptCallSideChat = nil
         chatMatches = []
         asksBeforeSending = false
         lastCallResult = nil
