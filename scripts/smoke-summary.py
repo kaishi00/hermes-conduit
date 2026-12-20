@@ -27,15 +27,15 @@ def render(selection: dict) -> str:
     lines = [
         "### Hosted CI selection",
         "",
-        "A PR or push run builds only; the scheduled run on main (every 3 hours)",
-        "and a dispatched one run the pinned unit and UI tests below",
+        "Guest PRs run GuestAccessTests; other PRs and pushes only build. Scheduled runs",
+        "and dispatched runs execute the pinned unit and UI tests below",
         "(`scripts/smoke-suite.json`, capped at "
         f"{_count(selection.get('max_unit_tests'))} unit and "
         f"{_count(selection.get('max_ui_tests'))} UI tests). Every unit class (in balanced shards,",
         "`scripts/hosted-suite.json`), the timing families and the complete UI",
         "suite run in the nightly workflow.",
         "",
-        f"- pinned unit tests run: **{len(pinned_run)}**"
+        f"- pinned unit tests selected: **{len(pinned_run)}**"
         + (f" ({len(replaced)} more run in their whole changed class)" if replaced else "")
         + "; unit classes"
         f" this run reaches, whole or in part: {len({t.split('/')[0] for t in unit})}"
