@@ -82,6 +82,10 @@ struct GuestsError: Error, Equatable {
             return AppLocalization.string("This device isn't this guest's anymore.", table: .rooms)
         case "unknown_bot":
             return AppLocalization.string("One of those bots isn't on this Hermes anymore.", table: .rooms)
+        case "bot_not_ready":
+            return AppLocalization.string(
+                "A bot here isn't set up for sharing yet. Open Settings > Multiplayer, pick it and tap Set up, then share again.",
+                table: .rooms)
         default:
             return AppLocalization.string("Hermes couldn't change this guest. Try again.", table: .rooms)
         }

@@ -10,18 +10,42 @@ import SwiftUI
 
 struct GuestHomeView: View {
     @ObservedObject var app: GuestApp
+    /// The chat a section asked to open (New chat, or a notification's chat).
+    @State private var opened: GuestChatOpen?
 
     var body: some View {
         List {
             ForEach(app.joined) { access in
                 if let session = app.session(ownerInbox: access.ownerInbox) {
-                    GuestOwnerSection(session: session, downloads: app.downloads(for: access.ownerInbox), route: $app.openRoute)
+                    GuestOwnerSection(session: session, downloads: app.downloads(for: access.ownerInbox), route: $app.openRoute,
+                                      opened: $opened)
                 }
             }
         }
         .scrollContentBackground(.hidden)
         .navigationTitle(Text(AppLocalization.string("Shared bots", table: .rooms)))
+        // Here, outside the List: a destination inside its lazy rows breaks the section's layout
+        // (SwiftUI's "navigation destination inside a lazy container").
+        .onChange(of: app.joined.map(\.ownerInbox)) { _, owners in
+            // Its owner revoked or left: back home rather than a blank page.
+            if let open = opened, !owners.contains(open.ownerInbox) { opened = nil }
+        }
+        .navigationDestination(item: $opened) { open in
+            if let session = app.session(ownerInbox: open.ownerInbox) {
+                GuestChatView(model: GuestChatModel(session: session, bot: open.bot, chat: open.chat, isShared: open.isShared,
+                                                    downloads: app.downloads(for: open.ownerInbox)))
+            }
+        }
     }
+}
+
+/// A chat a guest section opens: a new one (no `chat`) or one by id.
+struct GuestChatOpen: Hashable, Identifiable {
+    let id = UUID()
+    let ownerInbox: String
+    let bot: GuestBot
+    let chat: String?
+    var isShared = false
 }
 
 /// One owner's bots and the chosen bot's chats.
@@ -30,11 +54,12 @@ struct GuestOwnerSection: View {
     var downloads: GuestDownloads? = nil
     /// A tapped notification's chat: this section opens it when it's this owner's.
     var route: Binding<GuestRoute?> = .constant(nil)
+    /// The home's open chat: set here, shown by the home.
+    var opened: Binding<GuestChatOpen?> = .constant(nil)
     @State private var bot: GuestBot?
-    @State private var routedChat: GuestChatRow?
     @State private var chats: [GuestChatRow] = []
     @State private var failed: String?
-    @State private var newChat = false
+    @State private var openedNew = false
 
     /// The picked bot while the owner still shares it, else their first.
     private var chosen: GuestBot? {
@@ -49,7 +74,8 @@ struct GuestOwnerSection: View {
             .listRowBackground(Color.clear)
             if let chosen {
                 Button {
-                    newChat = true
+                    opened.wrappedValue = GuestChatOpen(ownerInbox: session.access.ownerInbox, bot: chosen, chat: nil)
+                    openedNew = true
                 } label: {
                     Label(AppLocalization.string("New chat"), systemImage: "square.and.pencil")
                 }
@@ -77,16 +103,6 @@ struct GuestOwnerSection: View {
             }
             .textCase(nil)
         }
-        .navigationDestination(isPresented: $newChat) {
-            if let chosen {
-                GuestChatView(model: GuestChatModel(session: session, bot: chosen, chat: nil, downloads: downloads))
-            }
-        }
-        .navigationDestination(item: $routedChat) { row in
-            if let chosen {
-                GuestChatView(model: GuestChatModel(session: session, bot: chosen, chat: row.id, isShared: !row.mine, downloads: downloads))
-            }
-        }
         .onChange(of: route.wrappedValue, initial: true) { _, wanted in openRoute(wanted) }
         .task { await session.refreshBots() }
         .task(id: chosen?.id) { await load() }
@@ -95,8 +111,12 @@ struct GuestOwnerSection: View {
             chats = []
             failed = nil
         }
-        .onChange(of: newChat) { _, open in
-            if !open { Task { await load() } }
+        .onChange(of: opened.wrappedValue == nil) { _, closed in
+            // Back from this section's new chat: it's on the list now.
+            if closed, openedNew {
+                openedNew = false
+                Task { await load() }
+            }
         }
     }
 
@@ -107,8 +127,9 @@ struct GuestOwnerSection: View {
         route.wrappedValue = nil
         if let id = wanted.bot, let picked = session.access.bots.first(where: { $0.id == id }) { bot = picked }
         guard let chat = wanted.chat else { return }
+        guard let picked = chosen else { return }
         let mine = session.sentTurns.values.contains { (session.chatOfTurn[$0.turn] ?? $0.chat) == chat }
-        routedChat = GuestChatRow(id: chat, title: "", updatedAt: Date(), startedBy: .owner, mine: mine)
+        opened.wrappedValue = GuestChatOpen(ownerInbox: session.access.ownerInbox, bot: picked, chat: chat, isShared: !mine)
     }
 
     private func load() async {

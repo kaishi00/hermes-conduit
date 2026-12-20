@@ -260,8 +260,15 @@ final class GuestJoinModel: ObservableObject {
 
     /// Go on the invite box with text that holds no invite.
     func typedRefused() {
-        error = AppLocalization.string("That isn't a guest invite link.", table: .rooms)
+        error = Self.typedRefusal
     }
+
+    /// The box changed: its refusal was for the text that was there.
+    func typedEdited() {
+        if error == Self.typedRefusal { error = nil }
+    }
+
+    private static var typedRefusal: String { AppLocalization.string("That isn't a guest invite link.", table: .rooms) }
 
     func scanAgain() {
         error = nil

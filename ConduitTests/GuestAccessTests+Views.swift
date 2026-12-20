@@ -90,6 +90,11 @@ extension GuestAccessTests {
         model.typedRefused()
         XCTAssertEqual(model.error, AppLocalization.string("That isn't a guest invite link.", table: .rooms))
         XCTAssertEqual(model.phase, .scanning)
+        model.typedEdited()
+        XCTAssertNil(model.error, "editing the box takes back its refusal")
+        model.pasteRefused()
+        model.typedEdited()
+        XCTAssertNotNil(model.error, "editing the box leaves the clipboard's line")
         XCTAssertTrue(model.read(try Self.inviteURL()))
         XCTAssertEqual(model.phase, .card(try Self.invite()))
         XCTAssertNil(model.error)
@@ -240,6 +245,11 @@ extension GuestAccessTests {
         XCTAssertEqual(GuestChatModel.refusal("slash_refused", bot: "Furina"), "Commands aren't available to guests.")
         XCTAssertEqual(GuestChatModel.refusal("already_retried", bot: "Furina"), "This reply was already retried.")
         XCTAssertNil(GuestChatModel.refusal("unavailable", bot: "Furina"))
+        // The owner's Hermes answered: a bot without its API server isn't a connection problem.
+        for code in ["api_server_off", "api_key_refused"] {
+            XCTAssertEqual(GuestChatModel.refusal(code, bot: "Furina"),
+                           "Furina isn't set up for sharing yet. Ask whoever shared it to open Settings > Multiplayer, pick Furina and tap Set up.")
+        }
         let (model, session, _, _) = try chatFixture(respond: { opened in
             [("guest.reply", .obj(["req": opened.body["req"] ?? .null, "ok": .bool(false), "code": .string("busy")]))]
         })
