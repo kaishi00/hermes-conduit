@@ -655,6 +655,31 @@ extension ComposerFullEditorTests {
     }
 
     @MainActor
+    func testLegacyUpgradeUsesReportedIdentityAndRollbackNeverReplaysUnverifiedEdits() async throws {
+        for reportedID in [nil, "same"] as [String?] {
+            let suite = "VocabularyUpgrade.\(UUID().uuidString)"
+            let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+            defer { defaults.removePersistentDomain(forName: suite) }
+            let host = FakeVocabularyHermes(words: [])
+            let store = DictationVocabularyStore(defaults: defaults)
+            let id = UUID()
+            await store.connect(bridge: host, dashboardID: id, profile: "default", reportedID: reportedID)
+            store.disconnect()
+            store.learn(pair("term", "Old"))
+            host.hermesID = "same"
+            host.supportsEdits = true
+            await store.connect(bridge: host, dashboardID: id, profile: "default")
+            XCTAssertEqual(host.editBodies.count, reportedID == nil ? 0 : 1)
+            store.learn(pair("term", "New"))
+            await store.settled()
+            host.hermesID = nil
+            host.supportsEdits = false
+            await store.connect(bridge: host, dashboardID: id, profile: "default", reportedID: reportedID)
+            XCTAssertEqual(host.corrections, [pair("term", "New")])
+        }
+    }
+
+    @MainActor
     func testRestoredWordSurvivesLostDeleteReplyAndASecondDashboardClaimingSameID() async throws {
         let suite = "VocabularyUndo.\(UUID().uuidString)"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))

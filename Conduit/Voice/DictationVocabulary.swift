@@ -587,7 +587,7 @@ final class DictationVocabularyStore: ObservableObject {
     /// `bridge` nil): reads its list into this device's. Until it has, the
     /// list isn't shared, so an edit made meanwhile stays here and merges
     /// in, never going to the Hermes before.
-    func connect(bridge: VoiceConfigurationRequesting?, dashboardID: UUID?, profile: String) async {
+    func connect(bridge: VoiceConfigurationRequesting?, dashboardID: UUID?, profile: String, reportedID: String? = nil) async {
         let lifecycle = disconnectGeneration
         let previous = connects
         let task = Task { @MainActor [weak self] in
@@ -598,7 +598,7 @@ final class DictationVocabularyStore: ObservableObject {
             self.generation &+= 1
             let current = self.generation
             await self.performConnect(
-                bridge: bridge, dashboardID: dashboardID, profile: profile, generation: current)
+                bridge: bridge, dashboardID: dashboardID, profile: profile, reportedID: reportedID, generation: current)
         }
         connects = task
         await task.value
@@ -608,6 +608,7 @@ final class DictationVocabularyStore: ObservableObject {
         bridge: VoiceConfigurationRequesting?,
         dashboardID: UUID?,
         profile: String,
+        reportedID: String?,
         generation current: UInt64
     ) async {
         persistActiveDesired()
@@ -627,12 +628,21 @@ final class DictationVocabularyStore: ObservableObject {
         guard current == generation, let host = DictationVocabulary.parseHost(answer) else { return }
         let previousOwner = ownerKeyValue()
         let hostKey: String
-        if let hermesID = host.hermesID, !hermesID.isEmpty {
+        // Older vocabulary endpoints lack identity, but their current
+        // capability report can already bind edits across a plugin upgrade.
+        if let reportedID, let id = host.hermesID, id != reportedID { return }
+        if let hermesID = host.hermesID ?? reportedID, !hermesID.isEmpty {
             hostKey = Self.hermesPrefix + dashboardID.uuidString + ":" + hermesID
         } else {
             hostKey = Self.dashboardPrefix + dashboardID.uuidString
         }
         var records = loadRecords()
+        let legacyKey = Self.dashboardPrefix + dashboardID.uuidString
+        if hostKey != legacyKey, let legacy = records.removeValue(forKey: legacyKey), !legacy.pending.isEmpty {
+            // Never resume unverified pending writes after a downgrade: an
+            // older correction could overwrite a newer acknowledged one.
+            records["quarantined:" + UUID().uuidString] = legacy
+        }
         var record: HostRecord
         let hostLists = (words: host.words, corrections: host.corrections)
         if let stored = records[hostKey] {
