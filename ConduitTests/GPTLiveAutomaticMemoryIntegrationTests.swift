@@ -418,6 +418,21 @@ final class GPTLiveAutomaticMemoryIntegrationTests: XCTestCase {
         } catch is GeminiLiveMemoryError { }
     }
 
+    func testAppStateWiresTheConfiguredBudgetIntoTheLookupAndCeiling() {
+        let app = AppState(defaults: makeScratchDefaults("GPTMemoryBudgetWiring"), loadSavedConnection: false)
+        XCTAssertEqual(app.gptLiveAutomaticMemoryTimeoutMilliseconds, 750)
+        XCTAssertEqual(app.gptLiveAutomaticMemoryLookupTimeoutSeconds, 1.5, accuracy: 0.0001)
+        app.gptLiveMemoryContext = GeminiLiveMemoryContext(
+            text: "", canRecall: true, automaticRecallTimeoutMilliseconds: 1_800)
+        XCTAssertEqual(app.gptLiveAutomaticMemoryTimeoutMilliseconds, 1_800)
+        XCTAssertEqual(app.gptLiveAutomaticMemoryLookupTimeoutSeconds, 2.3, accuracy: 0.0001,
+                       "the ceiling must outlast the 1800 ms budget plus its 250 ms transport grace")
+        app.gptLiveMemoryContext = GeminiLiveMemoryContext(
+            text: "", canRecall: true, automaticRecallTimeoutMilliseconds: 2_000)
+        XCTAssertEqual(app.gptLiveAutomaticMemoryTimeoutMilliseconds, 2_000)
+        XCTAssertEqual(app.gptLiveAutomaticMemoryLookupTimeoutSeconds, 2.5, accuracy: 0.0001)
+    }
+
     func testOldHostOversizedRecallIsOmittedWholeAndNormalRecallStaysCompatible() async throws {
         let result = "I am allergic to peanuts.\n" + String(repeating: "未确认", count: 100)
         var reads: [(body: [String: Any], timeout: Int)] = []
