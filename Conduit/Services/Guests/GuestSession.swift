@@ -70,8 +70,8 @@ final class GuestSession: ObservableObject {
     /// The order turns were sent in, for two sent within the same clock tick.
     private var sendOrder: [String: Int] = [:]
     @Published private(set) var revoked = false
-    /// A late not_yours or revoked refusal arrived: the open guest chat closes as it would for an immediate one.
-    @Published private(set) var chatClosed = false
+    /// Turns refused with not_yours or revoked: their chat closes as it would for an immediate one.
+    @Published private(set) var refusedTurns: Set<String> = []
     /// Turns the owner accepted (their chat is known), for a send that came back unreachable.
     @Published private(set) var acceptedTurns: Set<String> = []
     /// Bumped whenever an envelope from the owner arrives (a Shared chat may have news).
@@ -211,8 +211,8 @@ final class GuestSession: ObservableObject {
                     let code = body["code"]?.string ?? "unavailable"
                     transcripts[turn]?.fail(code: code)
                     closed(turn: turn)
-                    // A late not_yours or revoked closes the chat, as an immediate one does.
-                    if code == "not_yours" || code == "revoked" { chatClosed = true }
+                    // A late not_yours or revoked closes that turn's chat, as an immediate one does.
+                    if code == "not_yours" || code == "revoked" { refusedTurns.insert(turn) }
                 }
             } else if let upload = uploadRequests.removeValue(forKey: req) {
                 uploadRequestOrder.removeAll { $0 == req }
@@ -458,11 +458,22 @@ final class GuestSession: ObservableObject {
     }
 
     /// Keeps the session's record in step with a change made beside it (notifications on or off).
-    /// False when the record couldn't be saved (then nothing was changed in the store).
+    /// False when the record couldn't be saved (then the record is put back as it was).
     @discardableResult
     func update(_ change: (inout GuestAccess) -> Void) -> Bool {
+        let before = access
         change(&access)
-        return persist()
+        if persist() { return true }
+        access = before
+        return false
+    }
+
+    /// Whether this turn was refused with not_yours or revoked, for the chat it belongs to.
+    func isRefusedTurn(_ turn: String, inChat chat: String?, bot: String) -> Bool {
+        guard refusedTurns.contains(turn) else { return false }
+        let runsIn = chatOfTurn[turn] ?? sentTurns[turn]?.chat ?? "new"
+        if let chat, chat != "new" { return runsIn == chat }
+        return runsIn == "new" && sentTurns[turn]?.bot == bot
     }
 
     func stopTurn(_ turn: String) async throws {
@@ -595,13 +606,30 @@ final class GuestSession: ObservableObject {
     private func accept(turn: String, chat: String) {
         chatOfTurn[turn] = chat
         acceptedTurns.insert(turn)
+        var changed = false
         if let index = access.openTurns.firstIndex(where: { $0.turn == turn }), access.openTurns[index].chat != chat {
-            let open = access.openTurns[index]
-            access.openTurns[index] = GuestOpenTurn(turn: open.turn, chat: chat, bot: open.bot, text: open.text,
-                                                    lastContiguous: open.lastContiguous, sentAt: open.sentAt, retryOf: open.retryOf,
-                                                    files: open.files, voice: open.voice)
-            persist()
+            access.openTurns[index] = Self.recatted(access.openTurns[index], chat: chat)
+            changed = true
         }
+        // A turn that closed before its accept was kept with the new-chat placeholder: give it its chat.
+        if var keptTurns = access.keptTurns, let index = keptTurns.firstIndex(where: { $0.open.turn == turn }),
+           keptTurns[index].open.chat != chat {
+            let old = keptTurns[index]
+            keptTurns[index] = GuestKeptTurn(open: Self.recatted(old.open, chat: chat), reply: old.reply,
+                                             state: old.state, files: old.files, cards: old.cards)
+            access.keptTurns = keptTurns
+            changed = true
+        }
+        if let sent = sentTurns[turn], sent.chat != chat {
+            sentTurns[turn] = Self.recatted(sent, chat: chat)
+        }
+        if changed { persist() }
+    }
+
+    private static func recatted(_ open: GuestOpenTurn, chat: String) -> GuestOpenTurn {
+        GuestOpenTurn(turn: open.turn, chat: chat, bot: open.bot, text: open.text,
+                      lastContiguous: open.lastContiguous, sentAt: open.sentAt,
+                      retryOf: open.retryOf, files: open.files, voice: open.voice)
     }
 
     private func closed(turn: String) {
@@ -658,7 +686,7 @@ final class GuestSession: ObservableObject {
         case "not_yours", "revoked":
             transcripts[turn]?.fail(code: code)
             closed(turn: turn)
-            chatClosed = true
+            refusedTurns.insert(turn)
         default:
             break  // unavailable: asked again on the next tick
         }

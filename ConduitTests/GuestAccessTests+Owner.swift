@@ -235,6 +235,43 @@ extension GuestAccessTests {
         XCTAssertEqual(model.guest("g_mei")?.commands, true)
     }
 
+    /// A local change still on its way isn't a confirmed value: its failure goes back to the server's row.
+    @MainActor
+    func testAFailedChangeGoesBackToTheServersRow() async throws {
+        let firstGet = GuestToggle(true)
+        let getStarted = GuestToggle(false)
+        let getGate = GuestToggle(false)
+        let patchStarted = GuestToggle(false)
+        let patchGate = GuestToggle(false)
+        let client = GuestsClient { _, method, _, _ in
+            if method == "GET" {
+                if firstGet.value {
+                    firstGet.value = false
+                    return ["guests": [Self.guestRow], "private_sessions": []]
+                }
+                getStarted.value = true
+                while !getGate.value { try await Task.sleep(nanoseconds: 10_000_000) }
+                return ["guests": [Self.guestRow], "private_sessions": []]
+            }
+            patchStarted.value = true
+            while !patchGate.value { try await Task.sleep(nanoseconds: 10_000_000) }
+            throw GuestsRouteStub.refusal("unavailable", status: 503)
+        }
+        let model = OwnerGuestsModel(client: client)
+        await model.load()
+        let reload = Task { await model.load() }
+        try await waitUntil { getStarted.value }
+        let patch = Task { await model.setCommands("g_mei", true) }
+        try await waitUntil { patchStarted.value }
+        getGate.value = true
+        await reload.value
+        XCTAssertEqual(model.guest("g_mei")?.commands, true)
+        patchGate.value = true
+        await patch.value
+        XCTAssertEqual(model.guest("g_mei")?.commands, false)
+        XCTAssertNotNil(model.errors["g_mei"])
+    }
+
     /// A device removal is part of what a later failed change goes back to.
     @MainActor
     func testARemovedDeviceStaysRemovedAfterAFailedChange() async throws {

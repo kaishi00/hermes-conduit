@@ -50,7 +50,11 @@ final class OwnerGuestsModel: ObservableObject {
                 return local
             }
             guests = loaded
-            confirmed = Dictionary(loaded.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+            // Only rows no local change is pending on become what a failed change goes back to:
+            // a local edit still on its way to Hermes isn't a confirmed value.
+            var server = confirmed
+            for row in list.guests where !row.revoked && versions[row.id] == seen[row.id] { server[row.id] = row }
+            confirmed = server
             privateSessions = list.privateSessions
             loadError = nil
         } catch {
@@ -99,6 +103,7 @@ final class OwnerGuestsModel: ObservableObject {
         do {
             try await client.revoke(id, deletePrivateChats: deletePrivateChats)
             guests.removeAll { $0.id == id }
+            confirmed[id] = nil
             stillStopping[id] = nil
             stoppingAgain[id] = nil
             errors[id] = nil

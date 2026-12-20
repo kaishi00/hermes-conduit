@@ -4,8 +4,14 @@ import Foundation
 /// What `GuestUploads` needs of the session: chunks out, and what the owner holds.
 @MainActor
 protocol GuestUploading: AnyObject {
+    /// Still this owner's guest: not left, revoked or stopped.
+    var isLive: Bool { get }
     func uploadChunk(upload: String, name: String, size: Int, sha256: String, i: Int, of: Int, data: Data) async throws
     func attach(upload: String) async throws -> GuestAttachState
+}
+
+extension GuestUploading {
+    var isLive: Bool { true }
 }
 
 extension GuestSession: GuestUploading {}
@@ -143,27 +149,40 @@ final class GuestUploads: ObservableObject {
         let safe = GuestFilesProtocol.safeName(name)
         let dir = folder(upload)
         let at = now()
-        let drafted = draft
         let prepared = try await Task.detached(priority: .userInitiated) { () throws -> (size: Int, digest: String) in
             let attributes = try? FileManager.default.attributesOfItem(atPath: url.path)
             if let size = attributes?[.size] as? Int, size > GuestFilesProtocol.maxFileBytes { throw GuestUploadError.tooLarge }
             guard let data = try? Data(contentsOf: url, options: .mappedIfSafe) else { throw GuestUploadError.unreadable }
             guard data.count <= GuestFilesProtocol.maxFileBytes else { throw GuestUploadError.tooLarge }
             let digest = SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
-            let state = SavedState(name: safe, size: data.count, sha256: digest, at: at, sent: nil, draft: drafted,
-                                   voice: voice ? true : nil, words: voice ? words : nil)
-            let encoder = JSONEncoder()
-            encoder.dateEncodingStrategy = .secondsSince1970
             do {
                 try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
                 try data.write(to: dir.appendingPathComponent("data"), options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
-                try encoder.encode(state).write(to: dir.appendingPathComponent("state.json"), options: .atomic)
             } catch {
                 try? FileManager.default.removeItem(at: dir)
                 throw GuestUploadError.unreadable
             }
             return (data.count, digest)
         }.value
+        // Left or revoked while it copied: the owner's folder stays gone.
+        guard session?.isLive != false else {
+            try? FileManager.default.removeItem(at: dir)
+            throw CancellationError()
+        }
+        // Another copy may have staged while this one copied: never more than ten.
+        guard items.count < GuestFilesProtocol.maxFilesPerSend else {
+            try? FileManager.default.removeItem(at: dir)
+            throw GuestUploadError.tooMany
+        }
+        // The draft may have moved (a new chat got its id) while it copied: save where it belongs now.
+        let state = SavedState(name: safe, size: prepared.size, sha256: prepared.digest, at: at, sent: nil, draft: draft,
+                               voice: voice ? true : nil, words: voice ? words : nil)
+        do {
+            try write(state, to: upload)
+        } catch {
+            try? FileManager.default.removeItem(at: dir)
+            throw GuestUploadError.unreadable
+        }
         let item = GuestUploadItem(id: upload, name: safe, size: prepared.size, kind: GuestFilesProtocol.kind(ofName: safe),
                                    url: dir.appendingPathComponent("data"), state: .staged,
                                    voice: voice, words: voice ? words : nil)
@@ -219,6 +238,20 @@ final class GuestUploads: ObservableObject {
             }
         }
         return .success(refs)
+    }
+
+    /// A send that came back pending: its copies stay until the owner accepts its turn.
+    private var pendingTurns: [String: [String]] = [:]
+
+    func pending(turn: String, ids: [String]) {
+        pendingTurns[turn] = ids
+    }
+
+    /// The owner accepted these turns: their pending copies go (whichever chat model is open now).
+    func accepted(_ turns: Set<String>) {
+        for turn in pendingTurns.keys where turns.contains(turn) {
+            if let ids = pendingTurns.removeValue(forKey: turn) { finished(ids) }
+        }
     }
 
     /// A send the owner accepted: its copies go.

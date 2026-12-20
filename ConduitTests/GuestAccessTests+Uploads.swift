@@ -25,6 +25,8 @@ final class GuestFakeUploadOwner: GuestUploading {
     var refuse: String?
     /// Every chunk is lost.
     var dropAll = false
+    var live = true
+    var isLive: Bool { live }
 
     func uploadChunk(upload: String, name: String, size: Int, sha256: String, i: Int, of: Int, data: Data) async throws {
         if i == failAt { throw GuestRequestError(code: "unreachable") }
@@ -84,6 +86,22 @@ extension GuestAccessTests {
     static let owner = "ownerInbox0123456789abcdefghijklmnopqrstuvw"
 
     // MARK: - Uploads
+
+    /// A copy that finishes after Leave or revoke keeps nothing.
+    @MainActor
+    func testNoCopiesAreKeptAfterLeave() async throws {
+        let root = Self.tempRoot()
+        let owner = GuestFakeUploadOwner()
+        owner.live = false
+        let uploads = GuestUploads(owner: Self.owner, root: root, session: owner)
+        do {
+            _ = try await uploads.stage(try Self.sampleFile(10), name: "a.png")
+            XCTFail("staged")
+        } catch {}
+        XCTAssertTrue(uploads.items.isEmpty)
+        let left = (try? FileManager.default.contentsOfDirectory(at: root.appendingPathComponent(Self.owner))) ?? []
+        XCTAssertTrue(left.isEmpty)
+    }
 
     @MainActor
     func testStageCopiesAndHashes() async throws {

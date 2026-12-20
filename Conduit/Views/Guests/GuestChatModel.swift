@@ -203,11 +203,9 @@ final class GuestChatModel: ObservableObject {
 
     func tick() async {
         followLateAccept()
-        if session.chatClosed { closed = true }
+        if !closed, session.refusedTurns.contains(where: { session.isRefusedTurn($0, inChat: chat, bot: bot.id) }) { closed = true }
         // Files kept for a send that came back pending go once the owner accepts its turn.
-        for turn in pendingUploads.keys where session.acceptedTurns.contains(turn) {
-            if let ids = pendingUploads.removeValue(forKey: turn) { uploads.finished(ids) }
-        }
+        uploads.accepted(session.acceptedTurns)
         // A reply that finished is read back from the page, so the chat shows what the owner keeps.
         if shouldRefresh(at: now()) || !closedTurns.isSubset(of: readCloses) { await load() }
         // A quiet reply turns into "taking a moment" with time alone, so the view is told to look again.
@@ -252,14 +250,11 @@ final class GuestChatModel: ObservableObject {
             if sent.accepted {
                 uploads.finished(uploadIDs)
             } else {
-                pendingUploads[sent.turn] = uploadIDs
+                uploads.pending(turn: sent.turn, ids: uploadIDs)
             }
             return true
         }
     }
-
-    /// Files of a pending send, by turn: removed once the owner accepts it (or when the guest removes them).
-    private var pendingUploads: [String: [String]] = [:]
 
     private static func isFailed(_ state: GuestUploadItem.State) -> Bool {
         if case .failed = state { return true }

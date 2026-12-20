@@ -780,11 +780,48 @@ extension GuestAccessTests {
         let model = GuestChatModel(session: session, bot: GuestBot(id: "furina", name: "Furina"), chat: "c_1", now: { clock.now })
         _ = await model.send("Hi")
         let send = try XCTUnwrap(mailbox.sent.last { $0.opened.kind == "guest.send" }?.opened)
+        let turn = try XCTUnwrap(send.body["turn"]?.string)
         try mailbox.deliver(kind: "guest.reply", body: .obj(["req": send.body["req"] ?? .null, "ok": .bool(false),
                                                              "code": .string("not_yours")]), link: "dev_owner")
-        try await waitUntil { session.chatClosed }
+        try await waitUntil { session.refusedTurns.contains(turn) }
+        let other = GuestChatModel(session: session, bot: GuestBot(id: "nahida", name: "Nahida"), chat: "c_2", now: { clock.now })
+        await other.tick()
+        XCTAssertFalse(other.closed)
         await model.tick()
         XCTAssertTrue(model.closed)
+    }
+
+    /// A turn that closed before its new-chat accept was kept with the placeholder: the accept gives it its chat.
+    @MainActor
+    func testAClosedTurnKeepsItsChatAfterALateAccept() async throws {
+        let (session, mailbox, store, clock) = try sessionFixture(requestWait: 0.05)
+        session.start()
+        defer { session.stop() }
+        let model = GuestChatModel(session: session, bot: GuestBot(id: "furina", name: "Furina"), chat: nil, now: { clock.now })
+        _ = await model.send("Hi")
+        let send = try XCTUnwrap(mailbox.sent.last { $0.opened.kind == "guest.send" }?.opened)
+        let turn = try XCTUnwrap(send.body["turn"]?.string)
+        try mailbox.deliver(kind: "guest.failed", body: .obj(["turn": .string(turn), "n": .int(0), "code": .string("unavailable")]),
+                            link: "dev_owner")
+        try await waitUntil { store.all.first?.keptTurns?.contains(where: { $0.open.turn == turn }) == true }
+        XCTAssertEqual(store.all.first?.keptTurns?.first(where: { $0.open.turn == turn })?.open.chat, "new")
+        try mailbox.deliver(kind: "guest.reply", body: .obj(["req": send.body["req"] ?? .null, "ok": .bool(true),
+                                                             "data": .obj(["turn": .string(turn), "chat": .string("c_9")])]),
+                            link: "dev_owner")
+        try await waitUntil { store.all.first?.keptTurns?.first(where: { $0.open.turn == turn })?.open.chat == "c_9" }
+        XCTAssertEqual(session.chatOfTurn[turn], "c_9")
+    }
+
+    /// A failed record update puts the session's record back as it was.
+    @MainActor
+    func testAFailedUpdateRestoresTheRecord() throws {
+        let access = try Self.access()
+        let store = GuestAccessStore(read: { .data(try! JSONEncoder().encode([access])) }, write: { _ in false }, clear: { false })
+        let clock = GuestTestClock()
+        let mailbox = GuestFakeOwnerMailbox(owner: try Self.keys("owner"), clock: clock, guest: access.keys)
+        let session = GuestSession(access: access, store: store, mailbox: mailbox, now: { clock.now })
+        XCTAssertFalse(session.update { $0.pushKid = "new-kid" })
+        XCTAssertNil(session.access.pushKid)
     }
 
     /// A stopped session never posts a request a second time, and a cancelled wait doesn't hang.

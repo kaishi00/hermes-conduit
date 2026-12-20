@@ -278,7 +278,7 @@ extension GuestAccessTests {
     // MARK: - The chat (stage 3)
 
     @MainActor
-    func chatFixture(features: [String]?) throws -> (GuestChatModel, GuestSession, GuestFakeOwnerMailbox) {
+    func chatFixture(features: [String]?, uploadsRoot: URL? = nil) throws -> (GuestChatModel, GuestSession, GuestFakeOwnerMailbox) {
         var access = try Self.access()
         access.featureList = features
         let store = GuestAccessStore()
@@ -289,7 +289,7 @@ extension GuestAccessTests {
         let session = GuestSession(access: access, store: store, mailbox: mailbox, now: { clock.now }, requestWait: 0.3)
         session.start()
         let model = GuestChatModel(session: session, bot: GuestBot(id: "furina", name: "Furina"), chat: "c_1",
-                                   uploadsRoot: Self.tempRoot(), now: { clock.now })
+                                   uploadsRoot: uploadsRoot ?? Self.tempRoot(), now: { clock.now })
         return (model, session, mailbox)
     }
 
@@ -466,7 +466,8 @@ extension GuestAccessTests {
     /// A send that came back pending keeps its copies until the owner accepts the turn.
     @MainActor
     func testAPendingSendKeepsItsCopiesUntilTheOwnerAccepts() async throws {
-        let (model, session, mailbox) = try chatFixture(features: ["files"])
+        let root = Self.tempRoot()
+        let (model, session, mailbox) = try chatFixture(features: ["files"], uploadsRoot: root)
         defer { session.stop() }
         mailbox.respond = { opened in
             opened.kind == "guest.attach" ? Self.ok(opened, .obj(["stored": .bool(true), "size": .int(10), "name": .string("a.png")])) : []
@@ -483,7 +484,10 @@ extension GuestAccessTests {
             "data": .obj(["turn": .string(turn), "chat": .string("c_1")]),
         ]), link: "dev_owner")
         try await waitUntil { session.acceptedTurns.contains(turn) }
-        await model.tick()
+        // The chat closed and opened again: the new model's ticks still clear the accepted copies.
+        let reopened = GuestChatModel(session: session, bot: GuestBot(id: "furina", name: "Furina"), chat: "c_1", uploadsRoot: root)
+        await reopened.tick()
+        XCTAssertTrue(reopened.uploads.items.isEmpty)
         XCTAssertTrue(model.uploads.items.isEmpty)
     }
 
