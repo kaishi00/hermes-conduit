@@ -129,7 +129,7 @@ class SmokeJobRunnerTests(unittest.TestCase):
         # Nothing from the developer's shell may leak into the step: the
         # "unset" case must actually be unset.
         for name in ("UNIT_BATCH_SIZE", "STUB_FAIL_AT", "STUB_FAIL_FIRST_N",
-                     "STUB_FLAKE_CLASS", "STUB_SILENT_FAIL", "UNIT_CLASSES",
+                     "STUB_FLAKE_CLASS", "STUB_SILENT_FAIL", "UNIT_CLASSES", "GUEST_REQUIRED",
                      "UI_CLASSES", "STUB_RESULT_DOC", "STUB_FAILURE_OUTPUT",
                      "STUB_SUCCESS_OUTPUT", "UNIT_SMOKE_LOG",
                      "UNIT_TEST_ALLOWANCE_S", "TIMING_CLASSES", "SIMULATOR_UDID"):
