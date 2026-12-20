@@ -630,6 +630,57 @@ extension ComposerFullEditorTests {
     }
 
     @MainActor
+    func testSecondConnectRoundEditsUseRemoteWordsFromFirstReply() async throws {
+        let suite = "VocabularyRounds.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let store = DictationVocabularyStore(defaults: defaults)
+        store.save(words: ["Mine"], corrections: [])
+        let host = FakeVocabularyHermes(words: [])
+        host.hermesID = "rounds"
+        host.supportsEdits = true
+        host.onRequest = { [weak host, weak store] method in
+            guard method == "POST", let host, let store else { return }
+            if host.editBodies.isEmpty {
+                host.words.append("Remote")
+                store.save(words: store.words + ["Second"], corrections: [])
+            } else if host.editBodies.count == 1 {
+                XCTAssertTrue(store.words.contains("Remote"))
+                store.save(words: store.words + ["Third"], corrections: [])
+            }
+        }
+        await store.connect(bridge: host, dashboardID: UUID(), profile: "default")
+        XCTAssertEqual(host.words, ["Remote", "Mine", "Second", "Third"])
+        XCTAssertEqual(store.words, host.words)
+    }
+
+    @MainActor
+    func testFullHostDoesNotEraseOfflineWordOrSendPhantomDelete() async throws {
+        let suite = "VocabularyFull.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let host = FakeVocabularyHermes(words: (0..<99).map { "name-\($0)" })
+        host.hermesID = "full"
+        host.supportsEdits = true
+        let store = DictationVocabularyStore(defaults: defaults)
+        let id = UUID()
+        await store.connect(bridge: host, dashboardID: id, profile: "default")
+        store.disconnect()
+        store.save(words: store.words + ["Mine"], corrections: [])
+        host.words.append("Theirs")
+        host.editFailuresRemaining = 1
+        await store.connect(bridge: host, dashboardID: id, profile: "default")
+        let body = try XCTUnwrap(host.editBodies.first)
+        XCTAssertEqual(body["add_words"] as? [String], ["Mine"])
+        XCTAssertEqual(body["remove_words"] as? [String], [])
+        XCTAssertTrue(store.words.contains("Mine"))
+        host.words.removeFirst()
+        await store.connect(bridge: host, dashboardID: id, profile: "default")
+        XCTAssertTrue(host.words.contains("Theirs"))
+        XCTAssertTrue(host.words.contains("Mine"))
+    }
+
+    @MainActor
     func testRewriteDuringFirstReadOverridesHostCollision() async throws {
         let suite = "VocabularyRewrite.\(UUID().uuidString)"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))

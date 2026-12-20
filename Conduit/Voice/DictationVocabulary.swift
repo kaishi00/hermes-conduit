@@ -323,7 +323,7 @@ enum DictationVocabulary {
             corrections.append(pair)
         }
         return (
-            DictationCustomWords.canonicalized(words),
+            DictationCustomWords.canonicalized(Array(words.suffix(DictationCustomWords.maximumCount))),
             DictationCorrections.canonicalized(corrections)
         )
     }
@@ -505,6 +505,18 @@ final class DictationVocabularyStore: ObservableObject {
         var desiredCorrections: [DictationCorrection]
         var hermesID: String?
         var supportsEdits: Bool
+
+        // The device can only show 100 entries. A remote entry hidden to
+        // make room for a pending addition was not deleted by this user.
+        // Exclude it from the comparison, not from the server. A full host
+        // can refuse the addition; the local edit then remains retryable.
+        mutating func excludeHiddenEntries(removing edits: DictationVocabularyEdits) {
+            guard supportsEdits else { return }
+            let visible = Set((desiredWords + edits.removeWords).map { $0.lowercased() })
+            baselineWords.removeAll { !visible.contains($0.lowercased()) }
+            let heard = Set(desiredCorrections.map(\.id) + edits.removeCorrections.map { $0.lowercased() })
+            baselineCorrections.removeAll { !heard.contains($0.id) }
+        }
     }
 
     private let defaults: UserDefaults
@@ -603,13 +615,14 @@ final class DictationVocabularyStore: ObservableObject {
             record.desiredCorrections = rebased.corrections
             record.hermesID = host.hermesID
             record.supportsEdits = host.supportsEdits
+            record.excludeHiddenEntries(removing: pending)
         } else {
             let merged: (words: [String], corrections: [DictationCorrection])
+            let duringRead = DictationVocabulary.changes(from: beforeRead, to: (words, corrections))
             if previousOwner == nil {
                 // This device's own list merges into the first Hermes that
                 // keeps one; the host wins initial unedited collisions.
                 let initial = DictationVocabulary.merged(host: hostLists, device: beforeRead)
-                let duringRead = DictationVocabulary.changes(from: beforeRead, to: (words, corrections))
                 merged = DictationVocabulary.applying(duringRead, to: initial)
             } else {
                 // Another Hermes' copy, or a quarantined legacy pending list:
@@ -624,6 +637,7 @@ final class DictationVocabularyStore: ObservableObject {
                 hermesID: host.hermesID,
                 supportsEdits: host.supportsEdits
             )
+            record.excludeHiddenEntries(removing: duringRead)
         }
         records[hostKey] = record
         saveRecords(records)
@@ -943,9 +957,10 @@ final class DictationVocabularyStore: ObservableObject {
         record.desiredCorrections = merged.corrections
         if let hermesID = answer.hermesID { record.hermesID = hermesID }
         record.supportsEdits = answer.supportsEdits
+        record.excludeHiddenEntries(removing: newer)
         records[key] = record
         saveRecords(records)
-        guard current == generation, key == ownerKeyValue(), editingHostKey == nil else { return }
+        guard current == generation, key == ownerKeyValue() else { return }
         keepLocally(merged.words, merged.corrections)
     }
 
