@@ -72,7 +72,7 @@ extension AppState {
         return Self.canStartFarGroup(
             isKeptCopy: bot.isKeptCopy,
             hostConnected: keptDashboardRuntimes[dashboardID]?.client.isConnected == true,
-            onScreen: dashboardID != activeDashboardID,
+            isFar: dashboardID != activeDashboardID,
             groupsAvailable: combinedDashboardGroupsAvailable[dashboardID] == true,
             botHidden: bot.isHiddenByMeta,
             visibleBots: visible
@@ -80,9 +80,9 @@ extension AppState {
     }
 
     /// The rule behind `canStartGroupWithCombinedBot`, for tests.
-    static func canStartFarGroup(isKeptCopy: Bool, hostConnected: Bool, onScreen: Bool, groupsAvailable: Bool,
+    static func canStartFarGroup(isKeptCopy: Bool, hostConnected: Bool, isFar: Bool, groupsAvailable: Bool,
                                  botHidden: Bool, visibleBots: Int) -> Bool {
-        guard onScreen, !botHidden, groupsAvailable,
+        guard isFar, !botHidden, groupsAvailable,
               canManageFarBot(isKeptCopy: isKeptCopy, hostConnected: hostConnected) else { return false }
         return GroupCreateLimits.offersNewGroup(visibleBots: visibleBots, invitesPeople: false)
     }
@@ -301,6 +301,9 @@ extension AppState {
             // The gateway waits up to 10 s for a running profile gateway to stop before removing the directory.
             _ = try await kept.bridge.requestJSON(path: "/api/profiles/\(encodedName)", method: "DELETE",
                                                   timeoutMilliseconds: 30_000)
+        } catch DashboardTicketBridgeError.answeredAfterSwitch {
+            // Hermes deleted it, but that kept connection was let go meanwhile: what this phone kept for it on
+            // its dashboard still goes below, as this dashboard's delete does (#2599).
         } catch {
             return AppLocalization.string("Could not delete \(bot.displayLabel): \(UserFacingError.message(for: error))")
         }
@@ -327,7 +330,9 @@ extension AppState {
             let gone: (BotProfile) -> Bool = { $0.name.caseInsensitiveCompare(bot.name) == .orderedSame }
             combinedDashboardBots[dashboardID] = CombinedDashboardBots(
                 client: stored.client, bots: stored.bots.filter { !gone($0) }, avatars: stored.avatars,
-                at: stored.at, glows: stored.glows.filter { $0.key.caseInsensitiveCompare(bot.name) != .orderedSame },
+                // Now, not its last read's time: a roster read asked before the delete that lands after it
+                // compares with this and is dropped (`readOtherCombinedDashboardsBots`).
+                at: Date(), glows: stored.glows.filter { $0.key.caseInsensitiveCompare(bot.name) != .orderedSame },
                 hiddenBots: stored.hiddenBots.filter { !gone($0) }
             )
         }

@@ -1954,6 +1954,9 @@ struct BotRosterView: View {
             canDelete: appState.canDeleteCombinedBot(bot, in: section.dashboardID),
             rooms: farBotRooms(bot, on: section.dashboardID),
             canStartGroup: appState.canStartGroupWithCombinedBot(bot, in: section.dashboardID),
+            // The room being started is on the dashboard on screen, by a Link this one has: not its dashboard's
+            // group rule (its actions.startRoom already needs the Link, `bringsFar`).
+            canStartRoom: canStartGroups && !bot.isHiddenByMeta,
             actions: farActions(item, section: section),
             categoryMenu: categoryMenu(item)
         )
@@ -2018,7 +2021,9 @@ struct BotRosterView: View {
                 }
                 guestShareTarget = GuestShareTarget(
                     bot: GuestBot(id: bot.name, name: bot.displayLabel),
+                    // As here: a hidden bot isn't offered to share with a guest.
                     allBots: (appState.combinedDashboardBots[dashboardID]?.bots ?? [])
+                        .filter { !$0.isHiddenByMeta }
                         .map { GuestBot(id: $0.name, name: $0.displayLabel) },
                     client: client,
                     id: key
@@ -3149,6 +3154,11 @@ private struct BotRosterMenu: View {
     let canDelete: Bool
     let rooms: [GroupRoom]
     let canStartGroup: Bool
+    /// Start a Room with…: a room started on the dashboard on screen, with this dashboard's bot (its callers
+    /// pass canStartGroup's value) or another combined dashboard's bot the Link brings (`bringsFar`). Not another
+    /// dashboard's group rule: its Hermes having one bot, or no `groups.list`, doesn't stop the Link bringing
+    /// its bot into a room here.
+    var canStartRoom: Bool?
     let actions: BotRosterRow.Actions
     /// Its Category submenu (BotCategories); nil where bots can't be
     /// managed.
@@ -3179,7 +3189,7 @@ private struct BotRosterMenu: View {
                 Label(AppLocalization.string("Groups", table: .bots), systemImage: "person.3")
             }
         }
-        if canStartGroup, let startRoom = actions.startRoom {
+        if canStartRoom ?? canStartGroup, let startRoom = actions.startRoom {
             Button(action: startRoom) {
                 Label(AppLocalization.string("Start a Room with…", table: .bots), systemImage: "person.2.badge.plus")
             }

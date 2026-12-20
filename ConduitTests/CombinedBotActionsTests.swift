@@ -106,20 +106,20 @@ final class CombinedBotActionsTests: XCTestCase {
     /// Hermes's Links, so they don't make a room on that dashboard.
     func testFarBotNewGroupNeedsItsOwnDashboardsGroupsAndBots() throws {
         let appState = try makeAppState()
-        XCTAssertTrue(AppState.canStartFarGroup(isKeptCopy: false, hostConnected: true, onScreen: true,
+        XCTAssertTrue(AppState.canStartFarGroup(isKeptCopy: false, hostConnected: true, isFar: true,
                                                 groupsAvailable: true, botHidden: false, visibleBots: 2))
-        XCTAssertFalse(AppState.canStartFarGroup(isKeptCopy: false, hostConnected: true, onScreen: true,
+        XCTAssertFalse(AppState.canStartFarGroup(isKeptCopy: false, hostConnected: true, isFar: true,
                                                  groupsAvailable: true, botHidden: false, visibleBots: 1))
-        XCTAssertFalse(AppState.canStartFarGroup(isKeptCopy: false, hostConnected: true, onScreen: true,
+        XCTAssertFalse(AppState.canStartFarGroup(isKeptCopy: false, hostConnected: true, isFar: true,
                                                  groupsAvailable: false, botHidden: false, visibleBots: 2))
-        XCTAssertFalse(AppState.canStartFarGroup(isKeptCopy: false, hostConnected: false, onScreen: true,
+        XCTAssertFalse(AppState.canStartFarGroup(isKeptCopy: false, hostConnected: false, isFar: true,
                                                  groupsAvailable: true, botHidden: false, visibleBots: 2))
-        XCTAssertFalse(AppState.canStartFarGroup(isKeptCopy: false, hostConnected: true, onScreen: true,
+        XCTAssertFalse(AppState.canStartFarGroup(isKeptCopy: false, hostConnected: true, isFar: true,
                                                  groupsAvailable: true, botHidden: true, visibleBots: 2))
-        XCTAssertFalse(AppState.canStartFarGroup(isKeptCopy: true, hostConnected: true, onScreen: true,
+        XCTAssertFalse(AppState.canStartFarGroup(isKeptCopy: true, hostConnected: true, isFar: true,
                                                  groupsAvailable: true, botHidden: false, visibleBots: 2))
         // The dashboard on screen never asks this of itself through the far rule.
-        XCTAssertFalse(AppState.canStartFarGroup(isKeptCopy: false, hostConnected: true, onScreen: false,
+        XCTAssertFalse(AppState.canStartFarGroup(isKeptCopy: false, hostConnected: true, isFar: false,
                                                  groupsAvailable: true, botHidden: false, visibleBots: 2))
         XCTAssertFalse(appState.canStartGroupWithCombinedBot(bot("furina"), in: UUID()))
     }
