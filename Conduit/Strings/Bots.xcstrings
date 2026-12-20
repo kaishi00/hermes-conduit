@@ -64756,6 +64756,622 @@
           }
         }
       }
+    },
+    "Watch Budget" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Beobachtungsbudget"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Watch Budget"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Presupuesto de vigilancia"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Budget de surveillance"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Anggaran Pemantauan"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Budget di controllo"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "見守りの上限"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "감시 한도"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Budżet obserwacji"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Limite de acompanhamento"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Лимит наблюдения"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "İzleme Bütçesi"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "监看限额"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "監看限額"
+          }
+        }
+      }
+    },
+    "Economy" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sparsam"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Economy"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Económico"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Économe"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hemat"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Economico"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "節約"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "절약"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Oszczędny"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Econômico"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Экономный"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tasarruflu"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "节省"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "節省"
+          }
+        }
+      }
+    },
+    "Standard" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Standard"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Standard"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Estándar"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Standard"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Standar"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Standard"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "標準"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "표준"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Standardowy"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Padrão"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Стандартный"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Standart"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "标准"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "標準"
+          }
+        }
+      }
+    },
+    "Helper Model Reads per Hour" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lesezugriffe des Hilfsmodells pro Stunde"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Helper Model Reads per Hour"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lecturas del modelo auxiliar por hora"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lectures du modèle auxiliaire par heure"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pembacaan Model Pembantu per Jam"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Letture del modello ausiliario all’ora"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "1時間あたりの補助モデルの読み取り"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "시간당 보조 모델 읽기"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Odczyty modelu pomocniczego na godzinę"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Leituras do modelo auxiliar por hora"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Чтений вспомогательной модели в час"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Saatlik Yardımcı Model Okuması"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "每小时辅助模型读取次数"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "每小時輔助模型讀取次數"
+          }
+        }
+      }
+    },
+    "Bot Chat Wakeups per Hour" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Weckrufe im Bot-Chat pro Stunde"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bot Chat Wakeups per Hour"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Activaciones del chat de bot por hora"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Réveils de la discussion de bot par heure"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pengaktifan Obrolan Bot per Jam"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Risvegli della chat del bot all’ora"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "1時間あたりのボットチャットの起動"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "시간당 봇 채팅 깨우기"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wybudzenia czatu z botem na godzinę"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Despertares do Chat de Bot por hora"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Пробуждений в чате с ботом в час"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Saatlik Bot Sohbeti Uyandırması"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "每小时 Bot Chat 唤醒次数"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "每小時機器人聊天喚醒次數"
+          }
+        }
+      }
+    },
+    "Each rolling hour: Economy allows 10 reads and 4 wakeups, Standard allows 30 reads and 12 wakeups, and High allows 120 reads and 48 wakeups." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pro rollender Stunde: Sparsam erlaubt 10 Lesezugriffe und 4 Weckrufe, Standard 30 Lesezugriffe und 12 Weckrufe, Hoch 120 Lesezugriffe und 48 Weckrufe."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Each rolling hour: Economy allows 10 reads and 4 wakeups, Standard allows 30 reads and 12 wakeups, and High allows 120 reads and 48 wakeups."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cada hora móvil: Económico permite 10 lecturas y 4 activaciones, Estándar 30 lecturas y 12 activaciones, y Alto 120 lecturas y 48 activaciones."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Par heure glissante : Économe permet 10 lectures et 4 réveils, Standard 30 lectures et 12 réveils, et Élevé 120 lectures et 48 réveils."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Setiap jam bergulir: Hemat mengizinkan 10 pembacaan dan 4 pengaktifan, Standar 30 pembacaan dan 12 pengaktifan, dan Tinggi 120 pembacaan dan 48 pengaktifan."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ogni ora scorrevole: Economico consente 10 letture e 4 risvegli, Standard 30 letture e 12 risvegli, e Alto 120 letture e 48 risvegli."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ローリング1時間ごとに、節約は読み取り10回と起動4回、標準は読み取り30回と起動12回、高は読み取り120回と起動48回です。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "롤링 1시간마다 절약은 읽기 10회와 깨우기 4회, 표준은 읽기 30회와 깨우기 12회, 높음은 읽기 120회와 깨우기 48회입니다."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "W każdym przesuwnym okresie godziny: Oszczędny pozwala na 10 odczytów i 4 wybudzenia, Standardowy na 30 odczytów i 12 wybudzeń, a Wysoki na 120 odczytów i 48 wybudzeń."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A cada hora móvel: Econômico permite 10 leituras e 4 despertares, Padrão 30 leituras e 12 despertares, e Alto 120 leituras e 48 despertares."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "За скользящий час: Экономный разрешает 10 чтений и 4 пробуждения, Стандартный — 30 чтений и 12 пробуждений, Высокий — 120 чтений и 48 пробуждений."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kayan her saat: Tasarruflu 10 okuma ve 4 uyandırmaya, Standart 30 okuma ve 12 uyandırmaya, Yüksek 120 okuma ve 48 uyandırmaya izin verir."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "每个滚动小时：节省允许 10 次读取和 4 次唤醒，标准允许 30 次读取和 12 次唤醒，高允许 120 次读取和 48 次唤醒。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "每個滾動小時：節省允許 10 次讀取和 4 次喚醒，標準允許 30 次讀取和 12 次喚醒，高允許 120 次讀取和 48 次喚醒。"
+          }
+        }
+      }
+    },
+    "A read is the helper model reading what workstreams report; a wakeup is a turn started in the bot’s Bot Chat. Higher limits may spend more tokens; lower limits may miss checks or delay alerts. These limits don’t cap total tokens or ordinary work completion updates, and they don’t change how many workstreams run at once or what they’re allowed to do." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ein Lesezugriff ist das Lesen der Workstream-Berichte durch das Hilfsmodell; ein Weckruf ist ein Zug, der im Bot-Chat des Bots gestartet wird. Höhere Grenzen können mehr Tokens verbrauchen; niedrigere Grenzen können Prüfungen verpassen oder Hinweise verzögern. Diese Grenzen begrenzen weder die gesamten Tokens noch normale Abschlussmeldungen der Arbeit und ändern nicht, wie viele Workstreams gleichzeitig laufen oder was sie tun dürfen."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A read is the helper model reading what workstreams report; a wakeup is a turn started in the bot’s Bot Chat. Higher limits may spend more tokens; lower limits may miss checks or delay alerts. These limits don’t cap total tokens or ordinary work completion updates, and they don’t change how many workstreams run at once or what they’re allowed to do."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Una lectura es el modelo auxiliar leyendo lo que informan los flujos de trabajo; una activación es un turno iniciado en el chat de bot del bot. Los límites más altos pueden gastar más tokens; los más bajos pueden omitir comprobaciones o retrasar avisos. Estos límites no limitan los tokens totales ni las actualizaciones normales de finalización del trabajo, y no cambian cuántos flujos de trabajo se ejecutan a la vez ni lo que pueden hacer."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Une lecture est la lecture par le modèle auxiliaire de ce que signalent les tâches de fond ; un réveil est un tour lancé dans la discussion de bot du bot. Des limites plus élevées peuvent consommer plus de tokens ; des limites plus basses peuvent manquer des vérifications ou retarder les alertes. Ces limites ne plafonnent ni le total des tokens ni les mises à jour ordinaires de fin de travail, et ne changent pas le nombre de tâches de fond exécutées en même temps ni ce qu’elles ont le droit de faire."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pembacaan adalah saat model pembantu membaca laporan workstream; pengaktifan adalah giliran yang dimulai di Obrolan Bot milik bot. Batas lebih tinggi bisa memakai lebih banyak token; batas lebih rendah bisa melewatkan pemeriksaan atau menunda peringatan. Batas ini tidak membatasi total token atau pembaruan biasa saat pekerjaan selesai, dan tidak mengubah berapa banyak workstream yang berjalan bersamaan atau apa yang boleh mereka lakukan."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Una lettura è il modello ausiliario che legge ciò che riportano i flussi di lavoro; un risveglio è un turno avviato nella chat del bot del bot. Limiti più alti possono consumare più token; limiti più bassi possono saltare controlli o ritardare avvisi. Questi limiti non pongono un tetto ai token totali né agli aggiornamenti ordinari di completamento del lavoro, e non cambiano quanti flussi di lavoro girano insieme né cosa possono fare."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "読み取りは補助モデルがワークストリームの報告を読むこと、起動はボットのボットチャットで始まるターンです。上限を高くするとトークンを多く使う場合があり、低くすると確認を逃したり通知が遅れたりすることがあります。これらの上限は総トークン数や通常の作業完了の更新を制限せず、同時に動くワークストリームの数や、ワークストリームに許可されることも変えません。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "읽기는 보조 모델이 워크스트림의 보고를 읽는 것이고, 깨우기는 봇의 봇 채팅에서 시작되는 턴입니다. 한도를 높이면 토큰을 더 쓸 수 있고, 낮추면 확인을 놓치거나 알림이 늦어질 수 있습니다. 이 한도는 전체 토큰이나 일반적인 작업 완료 업데이트를 제한하지 않으며, 동시에 실행되는 워크스트림 수나 워크스트림이 할 수 있는 일도 바꾸지 않습니다."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Odczyt to odczytanie przez model pomocniczy raportów wątków pracy; wybudzenie to tura rozpoczęta w czacie z botem danego bota. Wyższe limity mogą zużywać więcej tokenów; niższe mogą pominąć sprawdzenia lub opóźnić alerty. Te limity nie ograniczają łącznej liczby tokenów ani zwykłych aktualizacji o ukończeniu pracy i nie zmieniają liczby jednocześnie działających wątków pracy ani tego, co wolno im robić."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Uma leitura é o modelo auxiliar lendo o que os fluxos de trabalho relatam; um despertar é um turno iniciado no Chat de Bot do bot. Limites mais altos podem gastar mais tokens; limites mais baixos podem deixar passar verificações ou atrasar alertas. Estes limites não limitam o total de tokens nem as atualizações comuns de conclusão do trabalho, e não mudam quantos fluxos de trabalho rodam ao mesmo tempo nem o que eles podem fazer."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Чтение — это вспомогательная модель читает, что сообщают рабочие потоки; пробуждение — это ход, запущенный в чате с ботом. Более высокие лимиты могут расходовать больше токенов; более низкие могут пропускать проверки или задерживать оповещения. Эти лимиты не ограничивают общее число токенов или обычные обновления о завершении работы и не меняют число одновременно работающих рабочих потоков и их разрешения."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Okuma, yardımcı modelin iş akışlarının bildirdiklerini okumasıdır; uyandırma, botun Bot Sohbeti’nde başlatılan bir turdur. Daha yüksek sınırlar daha fazla token harcayabilir; daha düşük sınırlar kontrolleri kaçırabilir veya uyarıları geciktirebilir. Bu sınırlar toplam token miktarını veya olağan iş tamamlanma güncellemelerini sınırlamaz ve aynı anda kaç iş akışının çalıştığını ya da neler yapabileceklerini değiştirmez."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "读取是辅助模型读取工作流的报告；唤醒是在该机器人的 Bot Chat 中开始的一轮对话。上限越高可能消耗更多 token；上限越低可能漏掉检查或延迟提醒。这些上限不限制总 token 用量或普通的任务完成更新，也不会改变同时运行的工作流数量，也不会改变它们被允许做的事。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "讀取是輔助模型讀取工作流的報告；喚醒是在該機器人的機器人聊天中開始的一輪對話。上限越高可能消耗更多 token；上限越低可能漏掉檢查或延遲提醒。這些上限不限制總 token 用量或一般的工作完成更新，也不會改變同時執行的工作流數量，也不會改變它們被允許做的事。"
+          }
+        }
+      }
     }
   },
   "version" : "1.0"

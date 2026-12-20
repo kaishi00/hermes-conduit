@@ -930,6 +930,73 @@ struct BotWorkSettings: Equatable {
     var quickStepsChoices: [Int]
     /// Why workstreams can't run on this Hermes, as the plugin says it.
     var unavailable: String?
+    /// The watch's rolling-hour limits: helper model reads and Bot Chat
+    /// wakeups. Nil on a plugin without them, or a malformed pair, which
+    /// shows no budget controls and never sends a watch_budget change.
+    var watchBudget: WatchBudget?
+
+    /// The watch's hourly budget for coordination, as the plugin keeps it:
+    /// helper model reads and Bot Chat wakeups in a rolling hour.
+    struct WatchBudget: Equatable {
+        enum Preset: String, CaseIterable {
+            case economy, standard, high, custom
+        }
+
+        static let readsRange = 1...240
+        static let wakeupsRange = 1...120
+        static let economy = WatchBudget(uncheckedReads: 10, uncheckedWakeups: 4)
+        static let standard = WatchBudget(uncheckedReads: 30, uncheckedWakeups: 12)
+        static let high = WatchBudget(uncheckedReads: 120, uncheckedWakeups: 48)
+
+        let reads: Int
+        let wakeups: Int
+
+        private init(uncheckedReads: Int, uncheckedWakeups: Int) {
+            reads = uncheckedReads
+            wakeups = uncheckedWakeups
+        }
+
+        init?(reads: Int, wakeups: Int) {
+            guard Self.readsRange.contains(reads), Self.wakeupsRange.contains(wakeups) else { return nil }
+            self.init(uncheckedReads: reads, uncheckedWakeups: wakeups)
+        }
+
+        init?(_ object: Any?) {
+            guard let object = object as? [String: Any],
+                  let reads = Self.integer(object["reads"]),
+                  let wakeups = Self.integer(object["wakeups"]),
+                  let budget = WatchBudget(reads: reads, wakeups: wakeups) else { return nil }
+            self = budget
+        }
+
+        /// A JSON integer only: never a boolean, fraction or text.
+        private static func integer(_ value: Any?) -> Int? {
+            guard let number = value as? NSNumber, !AnyCodable.isBoolean(number) else { return nil }
+            let double = number.doubleValue
+            guard double.isFinite, double == double.rounded(.towardZero) else { return nil }
+            return Int(exactly: double)
+        }
+
+        var preset: Preset {
+            if self == .economy { return .economy }
+            if self == .standard { return .standard }
+            if self == .high { return .high }
+            return .custom
+        }
+
+        static func budget(for preset: Preset) -> WatchBudget? {
+            switch preset {
+            case .economy: return .economy
+            case .standard: return .standard
+            case .high: return .high
+            case .custom: return nil
+            }
+        }
+
+        var body: [String: Any] {
+            ["reads": reads, "wakeups": wakeups]
+        }
+    }
 
     /// A model Hermes' `session.create` takes, as the plugin keeps it. An
     /// empty model with a reasoning level runs the Bot Chat's model at that
@@ -982,7 +1049,8 @@ struct BotWorkSettings: Equatable {
     init(policy: Policy = .lookups, policies: [Policy] = Self.olderPolicies, maxRunning: Int = 4, maxRunningLimit: Int = 6,
          afterRestart: AfterRestart = .continue, approvals: Approvals = .chats,
          chatApprovals: String = "manual", workstreamModel: Model? = nil, coordination: Coordination? = nil,
-         quickSteps: Int? = nil, quickStepsChoices: [Int] = [], unavailable: String? = nil) {
+         quickSteps: Int? = nil, quickStepsChoices: [Int] = [], unavailable: String? = nil,
+         watchBudget: WatchBudget? = nil) {
         self.policy = policy
         self.policies = policies
         self.maxRunning = maxRunning
@@ -995,6 +1063,7 @@ struct BotWorkSettings: Equatable {
         self.quickSteps = quickSteps
         self.quickStepsChoices = quickStepsChoices
         self.unavailable = unavailable
+        self.watchBudget = watchBudget
     }
 
     init?(response: [String: Any]) {
@@ -1015,7 +1084,8 @@ struct BotWorkSettings: Equatable {
             coordination: (response["coordination"] as? String).flatMap(Coordination.init(rawValue:)),
             quickSteps: (response["quick_steps"] as? Int).flatMap { $0 > 0 ? $0 : nil },
             quickStepsChoices: (response["quick_steps_choices"] as? [Int]) ?? [],
-            unavailable: (response["unavailable"] as? String).flatMap { $0.isEmpty ? nil : $0 }
+            unavailable: (response["unavailable"] as? String).flatMap { $0.isEmpty ? nil : $0 },
+            watchBudget: WatchBudget(response["watch_budget"])
         )
     }
 
@@ -1028,11 +1098,24 @@ struct BotWorkSettings: Equatable {
         if approvals != old.approvals { body["workstream_approvals"] = approvals.rawValue }
         if coordination != old.coordination, let coordination { body["coordination"] = coordination.rawValue }
         if quickSteps != old.quickSteps, let quickSteps { body["quick_steps"] = quickSteps }
+        // Only a deliberate budget change on a host that showed a budget
+        // sends it, and always as the full validated pair.
+        if let watchBudget, let oldBudget = old.watchBudget, watchBudget != oldBudget {
+            body["watch_budget"] = watchBudget.body
+        }
         if workstreamModel != old.workstreamModel {
             // null: back to the bot's own.
             body["workstream_model"] = workstreamModel.map { $0.body as Any } ?? NSNull()
         }
         return body
+    }
+
+    /// Verify only a deliberate edit. An unrelated save can legitimately
+    /// return a newer budget set from another device.
+    func confirmsWatchBudget(_ saved: BotWorkSettings, from old: BotWorkSettings) -> Bool {
+        guard old.watchBudget != nil, old.watchBudget != watchBudget else { return true }
+        guard let watchBudget else { return false }
+        return saved.watchBudget == watchBudget
     }
 }
 

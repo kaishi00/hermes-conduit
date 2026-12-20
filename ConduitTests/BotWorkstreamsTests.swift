@@ -28,6 +28,17 @@ extension BotModeTests {
         ]
     }
 
+    /// The body of the newest Edit Bot > Work settings save, checked to be
+    /// the settings route for `profile`.
+    @MainActor
+    private func workSettingsPostBody(_ held: HeldDashboardRequests, profile: String) throws -> [String: Any] {
+        let sent = try XCTUnwrap(held.requests(method: "POST").last)
+        XCTAssertEqual(sent.path, BotWorkSettingsClient.path)
+        XCTAssertEqual(sent.query, "\(DashboardPath.conduitProfileParameter)=\(profile)")
+        let data = try XCTUnwrap(sent.body)
+        return try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+    }
+
     func testWorkPanelReadsTheBotsWork() throws {
         let snapshot = try XCTUnwrap(BotWorkSnapshot(response: workResponse(), profile: "furina"))
         XCTAssertTrue(snapshot.isOn)
@@ -1441,6 +1452,296 @@ extension BotModeTests {
                                                           "manage": ["pin", "leave_alone"]]))
         XCTAssertFalse(coordinated.isLeftAlone)
         XCTAssertEqual(coordinated.manage, [.pin, .leaveAlone])
+    }
+
+    // Watch budgets: Edit Bot > Work > Coordination's optional hourly limits
+    // (reads 1...240 and wakeups 1...120) from a plugin that sends a valid pair.
+
+    func testWatchBudgetParsesPresetsAndBounds() throws {
+        let standard = try XCTUnwrap(BotWorkSettings(response: [
+            "ok": true, "policy": "lookups", "max_running": 2, "coordination": "ask",
+            "watch_budget": ["reads": 30, "wakeups": 12],
+        ]))
+        XCTAssertEqual(standard.watchBudget, BotWorkSettings.WatchBudget.standard)
+        XCTAssertEqual(standard.watchBudget?.preset, .standard)
+        XCTAssertEqual(BotWorkSettings.WatchBudget.economy.reads, 10)
+        XCTAssertEqual(BotWorkSettings.WatchBudget.economy.wakeups, 4)
+        XCTAssertEqual(BotWorkSettings.WatchBudget.standard.reads, 30)
+        XCTAssertEqual(BotWorkSettings.WatchBudget.standard.wakeups, 12)
+        XCTAssertEqual(BotWorkSettings.WatchBudget.high.reads, 120)
+        XCTAssertEqual(BotWorkSettings.WatchBudget.high.wakeups, 48)
+        XCTAssertEqual(BotWorkSettings.WatchBudget.economy.preset, .economy)
+        XCTAssertEqual(BotWorkSettings.WatchBudget.high.preset, .high)
+        let custom = try XCTUnwrap(BotWorkSettings.WatchBudget(reads: 45, wakeups: 20))
+        XCTAssertEqual(custom.preset, .custom)
+        XCTAssertEqual(custom.body as? [String: Int], ["reads": 45, "wakeups": 20])
+
+        // Each bound is independent.
+        for pair in [(1, 1), (1, 120), (240, 1), (240, 120), (240, 12), (30, 120)] {
+            XCTAssertNotNil(BotWorkSettings.WatchBudget(reads: pair.0, wakeups: pair.1), "\(pair)")
+        }
+        for pair in [(0, 12), (241, 12), (30, 0), (30, 121), (-1, 12), (30, -1)] {
+            XCTAssertNil(BotWorkSettings.WatchBudget(reads: pair.0, wakeups: pair.1), "\(pair)")
+        }
+
+        let invalidPairs: [[String: Any]] = [
+            ["reads": 0, "wakeups": 12], ["reads": 241, "wakeups": 12],
+            ["reads": 30, "wakeups": 0], ["reads": 30, "wakeups": 121],
+            ["reads": 30], ["wakeups": 12], [:],
+            ["reads": "30", "wakeups": 12], ["reads": 30, "wakeups": "12"],
+            ["reads": true, "wakeups": 12], ["reads": 30, "wakeups": false],
+            ["reads": 30.5, "wakeups": 12], ["reads": 30, "wakeups": 12.5],
+            ["reads": NSNull(), "wakeups": 12],
+        ]
+        for pair in invalidPairs {
+            let parsed = try XCTUnwrap(BotWorkSettings(response: [
+                "ok": true, "policy": "lookups", "max_running": 2, "coordination": "ask",
+                "watch_budget": pair,
+            ]))
+            XCTAssertNil(parsed.watchBudget, "\(pair)")
+        }
+        XCTAssertNil(try XCTUnwrap(BotWorkSettings(response: [
+            "ok": true, "policy": "lookups", "max_running": 2, "coordination": "ask",
+            "watch_budget": "30/12",
+        ])).watchBudget)
+    }
+
+    func testWatchBudgetChangesAreFullPairsAndRoundTrip() throws {
+        let old = try XCTUnwrap(BotWorkSettings(response: [
+            "ok": true, "policy": "lookups", "max_running": 2, "coordination": "ask",
+            "watch_budget": ["reads": 30, "wakeups": 12],
+        ]))
+        var custom = old
+        custom.watchBudget = try XCTUnwrap(BotWorkSettings.WatchBudget(reads: 45, wakeups: 20))
+        let change = custom.change(from: old)
+        XCTAssertEqual(change["watch_budget"] as? [String: Int], ["reads": 45, "wakeups": 20])
+        XCTAssertEqual(change.count, 1)
+
+        // One side moves, the full validated pair still goes.
+        var readsOnly = old
+        readsOnly.watchBudget = try XCTUnwrap(BotWorkSettings.WatchBudget(reads: 31, wakeups: 12))
+        XCTAssertEqual(readsOnly.change(from: old)["watch_budget"] as? [String: Int],
+                       ["reads": 31, "wakeups": 12])
+        XCTAssertTrue(old.change(from: old).isEmpty)
+
+        // Unrelated saves omit watch_budget.
+        var unrelated = old
+        unrelated.maxRunning = 3
+        let unrelatedChange = unrelated.change(from: old)
+        XCTAssertEqual(unrelatedChange["max_running"] as? Int, 3)
+        XCTAssertNil(unrelatedChange["watch_budget"])
+        XCTAssertEqual(unrelatedChange.count, 1)
+
+        let savedResponse = try XCTUnwrap(BotWorkSettings(response: [
+            "ok": true, "policy": "lookups", "max_running": 2, "coordination": "ask",
+            "watch_budget": ["reads": 45, "wakeups": 20],
+        ]))
+        XCTAssertEqual(savedResponse.watchBudget, custom.watchBudget)
+        XCTAssertTrue(custom.confirmsWatchBudget(savedResponse, from: old))
+        XCTAssertTrue(unrelated.confirmsWatchBudget(savedResponse, from: old))
+
+        // Stale, missing or invalid echoes are not a successful save.
+        XCTAssertFalse(custom.confirmsWatchBudget(old, from: old))
+        let legacyResponse = try XCTUnwrap(BotWorkSettings(response: [
+            "ok": true, "policy": "lookups", "max_running": 2, "coordination": "ask",
+        ]))
+        XCTAssertFalse(custom.confirmsWatchBudget(legacyResponse, from: old))
+        let invalidResponse = try XCTUnwrap(BotWorkSettings(response: [
+            "ok": true, "policy": "lookups", "max_running": 2, "coordination": "ask",
+            "watch_budget": ["reads": 241, "wakeups": 20],
+        ]))
+        XCTAssertFalse(custom.confirmsWatchBudget(invalidResponse, from: old))
+        // A legacy host that showed no budget stays accepted.
+        XCTAssertTrue(legacyResponse.confirmsWatchBudget(legacyResponse, from: legacyResponse))
+    }
+
+    func testWatchBudgetIsHiddenAndNeverSentOnALegacyHost() throws {
+        let legacy = try XCTUnwrap(BotWorkSettings(response: [
+            "ok": true, "policy": "lookups", "max_running": 2, "coordination": "ask",
+        ]))
+        XCTAssertNil(legacy.watchBudget)
+        XCTAssertFalse(BotWorkSettingsView.showsWatchBudget(legacy))
+        let invalid = try XCTUnwrap(BotWorkSettings(response: [
+            "ok": true, "policy": "lookups", "max_running": 2, "coordination": "ask",
+            "watch_budget": ["reads": 0, "wakeups": 12],
+        ]))
+        XCTAssertNil(invalid.watchBudget)
+        XCTAssertFalse(BotWorkSettingsView.showsWatchBudget(invalid))
+        // Even if the model were given one, a legacy old state never sends it.
+        var sneaky = legacy
+        sneaky.watchBudget = .standard
+        XCTAssertNil(sneaky.change(from: legacy)["watch_budget"])
+
+        let supported = try XCTUnwrap(BotWorkSettings(response: [
+            "ok": true, "policy": "lookups", "max_running": 2, "coordination": "ask",
+            "watch_budget": ["reads": 30, "wakeups": 12],
+        ]))
+        XCTAssertTrue(BotWorkSettingsView.showsWatchBudget(supported))
+        var workOff = supported
+        workOff.policy = .off
+        XCTAssertFalse(BotWorkSettingsView.showsWatchBudget(workOff))
+        var coordinationOff = supported
+        coordinationOff.coordination = .off
+        XCTAssertFalse(BotWorkSettingsView.showsWatchBudget(coordinationOff))
+        var coordinationMissing = supported
+        coordinationMissing.coordination = nil
+        XCTAssertFalse(BotWorkSettingsView.showsWatchBudget(coordinationMissing))
+    }
+
+    func testWatchBudgetPresetsCustomApplyAndCaptions() throws {
+        XCTAssertEqual(BotWorkSettingsView.watchBudgetChoices().map(\.id),
+                       [.economy, .standard, .high, .custom])
+        XCTAssertTrue(BotWorkSettingsView.watchBudgetChoices().allSatisfy { !$0.title.isEmpty })
+        XCTAssertEqual(BotWorkSettings.WatchBudget.budget(for: .economy), .economy)
+        XCTAssertEqual(BotWorkSettings.WatchBudget.budget(for: .standard), .standard)
+        XCTAssertEqual(BotWorkSettings.WatchBudget.budget(for: .high), .high)
+        XCTAssertNil(BotWorkSettings.WatchBudget.budget(for: .custom))
+
+        let settings = BotWorkSettings(policy: .lookups, coordination: .ask, watchBudget: .standard)
+        let custom = try XCTUnwrap(BotWorkSettingsView.customBudgetSettings(from: settings, reads: 60, wakeups: 20))
+        XCTAssertEqual(custom.watchBudget, BotWorkSettings.WatchBudget(reads: 60, wakeups: 20))
+        XCTAssertNil(BotWorkSettingsView.customBudgetSettings(from: settings, reads: 0, wakeups: 20))
+        XCTAssertNil(BotWorkSettingsView.customBudgetSettings(from: settings, reads: 241, wakeups: 20))
+        XCTAssertNil(BotWorkSettingsView.customBudgetSettings(from: settings, reads: 60, wakeups: 0))
+        XCTAssertNil(BotWorkSettingsView.customBudgetSettings(from: settings, reads: 60, wakeups: 121))
+        XCTAssertNil(BotWorkSettingsView.customBudgetSettings(from: settings, reads: 30, wakeups: 12))
+
+        let limits = BotWorkSettingsView.watchBudgetLimitsCaption()
+        XCTAssertTrue(limits.contains("rolling hour"))
+        XCTAssertTrue(limits.contains("10 reads") && limits.contains("48 wakeups"))
+        let caption = BotWorkSettingsView.watchBudgetCaption()
+        XCTAssertTrue(caption.contains("helper model"))
+        XCTAssertTrue(caption.contains("Bot Chat"))
+        XCTAssertTrue(caption.contains("tokens"))
+        XCTAssertTrue(caption.contains("miss checks") && caption.contains("delay alerts"))
+        XCTAssertTrue(caption.contains("cap total tokens") && caption.contains("ordinary work completion updates"))
+        XCTAssertTrue(caption.contains("run at once") && caption.contains("allowed to do"))
+    }
+
+    @MainActor
+    func testWatchBudgetSavesThroughSettingsRouteAndRejectsStaleAnswers() async throws {
+        let suite = "BotWorkstreamsWatchBudgetSaveTests.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        addTeardownBlock { defaults.removePersistentDomain(forName: suite) }
+        let appState = AppState(defaults: defaults, loadSavedConnection: false)
+        let held = HeldDashboardRequests(baseURL: "http://127.0.0.1:1")
+        addTeardownBlock { @MainActor in held.shutdown() }
+        appState.installDashboardTicketBridgeForTesting(held.bridge)
+        appState.isConnected = true
+        appState.setNotifierPluginStateForTesting(.reported(
+            version: "0.320.0", capabilities: [BotWorkSettingsClient.capability, DashboardPath.dashboardProfilesCapability]
+        ))
+
+        let old = try XCTUnwrap(BotWorkSettings(response: [
+            "ok": true, "policy": "lookups", "max_running": 2, "coordination": "ask",
+            "watch_budget": ["reads": 30, "wakeups": 12],
+        ]))
+        let budget = try XCTUnwrap(BotWorkSettings.WatchBudget(reads: 45, wakeups: 20))
+        var new = old
+        new.watchBudget = budget
+
+        // A deliberate change sends the exact full pair.
+        let saveTask = Task { await appState.saveBotWorkSettings(new, from: old, profile: "furina") }
+        try await held.waitForRequests(1, method: "POST")
+        let payload = try workSettingsPostBody(held, profile: "furina")
+        XCTAssertEqual(payload["watch_budget"] as? [String: Int], ["reads": 45, "wakeups": 20])
+        XCTAssertEqual(payload.count, 1)
+
+        // A stale answer (the old pair) is refused rather than treated as saved.
+        try await held.answer([
+            "ok": true, "policy": "lookups", "max_running": 2, "coordination": "ask",
+            "watch_budget": ["reads": 30, "wakeups": 12],
+        ])
+        let stale = await saveTask.value
+        XCTAssertNil(stale)
+
+        // A legacy answer with no pair is refused too, then a retry succeeds.
+        let legacyTask = Task { await appState.saveBotWorkSettings(new, from: old, profile: "furina") }
+        try await held.waitForRequests(2, method: "POST")
+        try await held.answer(["ok": true, "policy": "lookups", "max_running": 2, "coordination": "ask"])
+        let legacy = await legacyTask.value
+        XCTAssertNil(legacy)
+
+        let acceptedTask = Task { await appState.saveBotWorkSettings(new, from: old, profile: "furina") }
+        try await held.waitForRequests(3, method: "POST")
+        try await held.answer([
+            "ok": true, "policy": "lookups", "max_running": 2, "coordination": "ask",
+            "watch_budget": ["reads": 45, "wakeups": 20],
+        ])
+        let accepted = await acceptedTask.value
+        XCTAssertEqual(accepted?.watchBudget, budget)
+
+        // An unrelated change omits watch_budget and still accepts the echoed pair.
+        var unrelated = new
+        unrelated.maxRunning = 3
+        let unrelatedTask = Task { await appState.saveBotWorkSettings(unrelated, from: new, profile: "furina") }
+        try await held.waitForRequests(4, method: "POST")
+        let unrelatedPayload = try workSettingsPostBody(held, profile: "furina")
+        XCTAssertEqual(unrelatedPayload["max_running"] as? Int, 3)
+        XCTAssertNil(unrelatedPayload["watch_budget"])
+        try await held.answer([
+            "ok": true, "policy": "lookups", "max_running": 3, "coordination": "ask",
+            "watch_budget": ["reads": 45, "wakeups": 20],
+        ])
+        let unrelatedSaved = await unrelatedTask.value
+        XCTAssertEqual(unrelatedSaved?.maxRunning, 3)
+        XCTAssertEqual(unrelatedSaved?.watchBudget, budget)
+    }
+
+    @MainActor
+    func testWatchBudgetSavesStayIsolatedPerBotProfile() async throws {
+        let suite = "BotWorkstreamsWatchBudgetIsolationTests.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        addTeardownBlock { defaults.removePersistentDomain(forName: suite) }
+        let appState = AppState(defaults: defaults, loadSavedConnection: false)
+        let held = HeldDashboardRequests(baseURL: "http://127.0.0.1:1")
+        addTeardownBlock { @MainActor in held.shutdown() }
+        appState.installDashboardTicketBridgeForTesting(held.bridge)
+        appState.isConnected = true
+        appState.setNotifierPluginStateForTesting(.reported(
+            version: "0.320.0", capabilities: [BotWorkSettingsClient.capability, DashboardPath.dashboardProfilesCapability]
+        ))
+
+        let old = BotWorkSettings(policy: .lookups, maxRunning: 2, coordination: .ask, watchBudget: .standard)
+        var furina = old
+        furina.watchBudget = try XCTUnwrap(BotWorkSettings.WatchBudget(reads: 40, wakeups: 16))
+        var nahida = old
+        nahida.watchBudget = try XCTUnwrap(BotWorkSettings.WatchBudget(reads: 80, wakeups: 40))
+
+        let furinaTask = Task { await appState.saveBotWorkSettings(furina, from: old, profile: "furina") }
+        try await held.waitForRequests(1, method: "POST")
+        let furinaBody = try workSettingsPostBody(held, profile: "furina")
+        XCTAssertEqual(furinaBody["watch_budget"] as? [String: Int], ["reads": 40, "wakeups": 16])
+        try await held.answer([
+            "ok": true, "policy": "lookups", "max_running": 2, "coordination": "ask",
+            "watch_budget": ["reads": 40, "wakeups": 16],
+        ])
+        let savedFurina = await furinaTask.value
+        XCTAssertEqual(savedFurina?.watchBudget, furina.watchBudget)
+
+        let nahidaTask = Task { await appState.saveBotWorkSettings(nahida, from: old, profile: "nahida") }
+        try await held.waitForRequests(2, method: "POST")
+        let nahidaBody = try workSettingsPostBody(held, profile: "nahida")
+        XCTAssertEqual(nahidaBody["watch_budget"] as? [String: Int], ["reads": 80, "wakeups": 40])
+        // Nahida's stale answer fails only Nahida's save; Furina's result stays.
+        try await held.answer([
+            "ok": true, "policy": "lookups", "max_running": 2, "coordination": "ask",
+            "watch_budget": ["reads": 30, "wakeups": 12],
+        ])
+        let savedNahida = await nahidaTask.value
+        XCTAssertNil(savedNahida)
+        XCTAssertEqual(savedFurina?.watchBudget, furina.watchBudget)
+        XCTAssertNotEqual(furina.watchBudget, nahida.watchBudget)
+
+        let retry = Task { await appState.saveBotWorkSettings(nahida, from: old, profile: "nahida") }
+        try await held.waitForRequests(3, method: "POST")
+        try await held.answer([
+            "ok": true, "policy": "lookups", "max_running": 2, "coordination": "ask",
+            "watch_budget": ["reads": 80, "wakeups": 40],
+        ])
+        let retried = await retry.value
+        XCTAssertEqual(retried?.watchBudget, nahida.watchBudget)
+        XCTAssertEqual(savedFurina?.watchBudget, furina.watchBudget)
     }
 
     func testTheCoordinationListIsReadWithTheLinesBehindEachEntry() throws {
