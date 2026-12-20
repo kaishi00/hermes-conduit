@@ -43,8 +43,11 @@ final class GuestFakePush: GuestPushPairing {
 final class GuestRevokedMidPush: GuestPushRegistering {
     var access: GuestAccess
     var isLive = true
+    /// The key the claim named, so the test can check it's retired.
+    var claimedKid: String?
     init(access: GuestAccess) { self.access = access }
     func registerPush(relayURL: URL, code: String, installationID: String, kid: String, secret: Data) async throws -> String {
+        claimedKid = kid
         isLive = false
         return "gw-1"
     }
@@ -61,6 +64,9 @@ extension GuestAccessTests {
         XCTAssertTrue(push.saved.isEmpty)
         XCTAssertEqual(push.droppedGateways, ["gw-1"])
         XCTAssertNil(session.access.pushKid)
+        // A push the relay already sealed for the claimed key opens the guest home.
+        let kid = try XCTUnwrap(session.claimedKid)
+        XCTAssertTrue(GuestNotifications.isRetiredGuestPush(Self.sealedPush(kid: kid)))
     }
 
     static func pushOK(_ opened: RoomEnvelope.Opened) -> [(String, GuestJSON)] {
