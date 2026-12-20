@@ -1,5 +1,6 @@
 import CryptoKit
 import Foundation
+import OSLog
 
 /// One envelope read from the guest's inbox.
 struct GuestDelivered: Equatable, Sendable {
@@ -140,13 +141,24 @@ struct GuestMailbox: GuestMailboxing {
             }
             let success = (200..<300).contains(http.statusCode)
             let limit = success ? Self.maxAnswerBytes : Self.maxRefusalBytes
-            let tooLarge = GuestMailboxError(code: "bad_answer", status: http.statusCode)
-            guard http.expectedContentLength <= Int64(limit) else { throw tooLarge }
-            // Content-Length may be absent, wrong or the compressed length.
-            for try await byte in bytes {
-                guard data.count < limit else { throw tooLarge }
-                data.append(byte)
+            func tooLarge() -> GuestMailboxError {
+                Logger(subsystem: "com.milim.relay", category: "GuestMailbox").error("Mailbox response exceeded the byte limit")
+                return GuestMailboxError(code: "bad_answer", status: http.statusCode)
             }
+            guard http.expectedContentLength <= Int64(limit) else { throw tooLarge() }
+            // Content-Length may be absent, wrong or the compressed length. Batch
+            // Data appends without trusting a server-provided allocation size.
+            var chunk = [UInt8]()
+            chunk.reserveCapacity(16_384)
+            for try await byte in bytes {
+                guard data.count + chunk.count < limit else { throw tooLarge() }
+                chunk.append(byte)
+                if chunk.count == 16_384 {
+                    data.append(contentsOf: chunk)
+                    chunk.removeAll(keepingCapacity: true)
+                }
+            }
+            data.append(contentsOf: chunk)
             if success { return data }
         } catch let error as GuestMailboxError {
             throw error

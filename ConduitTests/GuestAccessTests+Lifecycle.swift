@@ -75,6 +75,19 @@ extension GuestAccessTests {
         XCTAssertEqual(session.sentTurns[sent.turn]?.chat, "c_owner")
     }
 
+    @MainActor
+    func testOversizedSendReceiptStillTakesLateRefusal() async throws {
+        let (session, mailbox, _, _) = try sessionFixture()
+        mailbox.sendError = { _ in GuestMailboxError(code: "bad_answer", status: 201) }
+        let sent = try await session.send(chat: "c_1", bot: "furina", text: "Hello")
+        let req = String(try XCTUnwrap(mailbox.sent.first).idempotencyKey.dropFirst(2))
+        session.handle(try mailbox.sealedForGuest(kind: "guest.reply", body: .obj([
+            "req": .string(req), "ok": .bool(false), "code": .string("not_yours"),
+        ]), link: "dev_owner", seq: 1))
+        XCTAssertTrue(session.refusedTurns.contains(sent.turn))
+        XCTAssertTrue(session.access.openTurns.isEmpty)
+    }
+
     private static func historyPage(_ ids: [Int], more: Bool, text: String = "row") -> GuestJSON {
         let rows: [GuestJSON] = ids.map { id in
             .obj(["id": .int(id), "role": .string("user"), "text": .string(text)])

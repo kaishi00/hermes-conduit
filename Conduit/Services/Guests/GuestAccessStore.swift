@@ -222,6 +222,24 @@ final class GuestAccessStore: ObservableObject {
         }
     }
 
+    /// One reader per pending join. A card reopened during an automatic attempt
+    /// must receive that attempt's welcome, not compete for and ack the same page.
+    private var joinFlights: [String: Task<GuestAccess, Error>] = [:]
+
+    func finishOnce(owner: String, req: String, operation: @escaping @MainActor () async throws -> GuestAccess) async throws -> GuestAccess {
+        let key = owner + "|" + req
+        if let flight = joinFlights[key] { return try await flight.value }
+        try Task.checkCancellation()
+        let flight = Task { try await operation() }
+        joinFlights[key] = flight
+        defer { joinFlights.removeValue(forKey: key) }
+        return try await withTaskCancellationHandler {
+            try await flight.value
+        } onCancel: {
+            flight.cancel()
+        }
+    }
+
     /// Joined owners, the ones the guest app shows.
     var joined: [GuestAccess] { all.filter(\.isJoined) }
 
