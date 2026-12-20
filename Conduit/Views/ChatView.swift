@@ -1809,6 +1809,10 @@ struct MessageBubble: View, Equatable {
                 // A cron job's report the bot wasn't asked to act on: the
                 // report itself, not a system line (cron_bot_chat).
                 CronReportCard(report: report, timestamp: message.timestamp, gatewayResolver: gatewayResolver, disclosureID: message.id)
+            } else if let handoff = ConduitHandoffNote.parse(message.content) {
+                // A one-way handoff another bot's chat passed here, or this
+                // chat's receipt for one (notifier work_handoff.py, W13).
+                ConduitHandoffCard(note: handoff, gatewayResolver: gatewayResolver)
             } else if let event = ConnectorEvent.parse(message.content) {
                 // An email or chat message one of the bot's event rules
                 // brought here (Edit Bot > Events), notice or turn.
