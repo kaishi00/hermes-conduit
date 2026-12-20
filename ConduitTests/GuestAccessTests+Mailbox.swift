@@ -168,6 +168,8 @@ extension GuestAccessTests {
         XCTAssertNil(GuestInvite.parse("https://example.com/join#" + payload))
         // The first invite in the text wins, whichever spelling comes later.
         XCTAssertEqual(GuestInvite.parse(GuestInvite.prefix + payload + " then " + GuestInvite.webPrefix + "AAAA"), old)
+        // A bare mention of the join page before the invite doesn't hide it.
+        XCTAssertEqual(GuestInvite.parse("Open " + GuestInvite.webPrefix + " or paste " + GuestInvite.prefix + payload), old)
     }
 
     /// A tapped invite link opens Join as guest on its card; other links are left for the rest of the app.
