@@ -212,7 +212,10 @@ extension GuestAccessTests {
         let model = ShareWithGuestModel(bot: furina, allBots: [furina], client: stub.client, owner: nil, defaults: defaults)
         XCTAssertTrue(model.asksOwnerName)
         model.name = "Mei"
+        model.ownerName = "  "
+        XCTAssertFalse(model.canMake, "a guest would see the invite from \"Your host\"")
         model.ownerName = "  Eric "
+        XCTAssertTrue(model.canMake)
         await model.make()
         XCTAssertEqual(stub.calls.first?.body?["owner"] as? String, "Eric")
         XCTAssertEqual(defaults.string(forKey: RoomLinkName.storageKey), "Eric")
@@ -230,7 +233,7 @@ extension GuestAccessTests {
         stub.answer = { _, _, _ in ["url": GuestInvite.prefix + "abc", "invite": ["id": "inv_2", "name": "Mei", "expires_at": 1]] }
         let guest = try XCTUnwrap(GuestsClient.guest(Self.guestRow))
         let bots = [GuestBot(id: "furina", name: "Furina"), GuestBot(id: "zhongli", name: "Zhongli"), GuestBot(id: "nahida", name: "Nahida")]
-        let model = ShareWithGuestModel(bot: nil, allBots: bots, client: stub.client, owner: nil, guest: guest)
+        let model = ShareWithGuestModel(bot: nil, allBots: bots, client: stub.client, owner: "Eric", guest: guest)
         XCTAssertEqual(model.bots.map(\.id), ["furina", "zhongli"])
         await model.make()
         XCTAssertEqual(stub.calls.first?.body?["guest_id"] as? String, "g_mei")
@@ -323,7 +326,7 @@ extension GuestAccessTests {
         var row = Self.guestRow
         row["bots"] = ["furina", "hidden_bot"]
         let guest = try XCTUnwrap(GuestsClient.guest(row))
-        let model = ShareWithGuestModel(bot: nil, allBots: [GuestBot(id: "furina", name: "Furina")], client: stub.client, owner: nil, guest: guest)
+        let model = ShareWithGuestModel(bot: nil, allBots: [GuestBot(id: "furina", name: "Furina")], client: stub.client, owner: "Eric", guest: guest)
         XCTAssertEqual(model.bots.map(\.id), ["furina", "hidden_bot"])
         await model.make()
         XCTAssertEqual(stub.calls.first?.body?["bots"] as? [String], ["furina", "hidden_bot"])

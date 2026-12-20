@@ -55,7 +55,11 @@ final class ShareWithGuestModel: ObservableObject {
     }
 
     var trimmedName: String { name.trimmingCharacters(in: .whitespacesAndNewlines) }
-    var canMake: Bool { !trimmedName.isEmpty && !bots.isEmpty && phase == .asking }
+    /// With no name kept in Multiplayer, the owner's name is asked for: a guest otherwise sees "Your host".
+    var canMake: Bool {
+        !trimmedName.isEmpty && !bots.isEmpty && phase == .asking
+            && (!asksOwnerName || !ownerName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+    }
     var addableBots: [GuestBot] { allBots.filter { !bots.contains($0) } }
 
     func add(_ bot: GuestBot) {
