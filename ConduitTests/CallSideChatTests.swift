@@ -139,8 +139,8 @@ final class CallSideChatTests: XCTestCase {
         let side = VoiceThreadTarget(runtimeSessionID: "rt-side", storedSessionID: "st-side", title: "", profile: "furina")
         supervisor.pendingSideChat = home
         supervisor.pendingSideChatContinuing = side
-        supervisor.beginLiveCall()
         supervisor.attachLiveThread(nil)
+        supervisor.beginLiveCall()
         XCTAssertEqual(supervisor.liveThread, side)
         XCTAssertEqual(supervisor.callHome, home)
         let call = supervisor.liveCallID?.uuidString
@@ -160,8 +160,9 @@ final class CallSideChatTests: XCTestCase {
     }
 
     /// A Local Live call makes its side chat without a job: it is adopted
-    /// with the home Bot Chat and call id, and leaves at hang-up.
-    func testALocalLivesSideChatAdoptsWithTheHomeBotChatAndCall() {
+    /// with the home Bot Chat and call id, once, and leaves at hang-up. A
+    /// job-backed call chat already kept by `keep()` is not adopted again.
+    func testALocalLivesSideChatAdoptsWithTheHomeBotChatAndCall() async {
         let (supervisor, fake) = makeSupervisor()
         fake.botChat = true
         let home = VoiceThreadTarget(runtimeSessionID: "rt-bot", storedSessionID: "st-bot",
@@ -173,11 +174,22 @@ final class CallSideChatTests: XCTestCase {
         let side = VoiceThreadTarget(runtimeSessionID: "rt-side", storedSessionID: "st-side",
                                      title: "Call watch", profile: "furina")
         supervisor.noteAdoptedSideChat(side)
-        XCTAssertEqual(fake.keptChats, ["st-bot"])
+        supervisor.noteAdoptedSideChat(side)
+        XCTAssertEqual(fake.keptChats, ["st-bot"], "adopted once")
         XCTAssertEqual(fake.keptCalls, [call])
         supervisor.detachLiveThread()
         XCTAssertEqual(fake.leftChats.map(\.1), ["st-bot"])
         XCTAssertEqual(fake.leftCalls, [call])
+
+        let (jobbed, jobbedFake) = makeSupervisor()
+        jobbedFake.botChat = true
+        jobbed.pendingSideChat = home
+        jobbed.attachLiveThread(nil)
+        jobbed.beginLiveCall()
+        _ = await jobbed.startJob(instructions: "start the report", joinsCall: true)
+        XCTAssertEqual(jobbedFake.keptChats, ["st-bot"])
+        jobbed.noteAdoptedSideChat(side)
+        XCTAssertEqual(jobbedFake.keptChats, ["st-bot"], "its call chat job already kept it")
     }
 
     func testAScheduledRunsCallKeepsItsJobWithNoChat() async {

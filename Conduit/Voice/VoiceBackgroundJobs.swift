@@ -806,6 +806,11 @@ final class VoiceBackgroundJobSupervisor: ObservableObject, VoiceBackgroundJobHa
         screenCards.removeAll()
         // A read-back reads only this call's results.
         lastCallResult = nil
+        // A call that goes on in its last call's side chat (Local Live too)
+        // adopts it with this call's own id now that it exists (#1785).
+        if let thread = liveThread, callHome != nil, callChatJobID == nil {
+            keepSideChatForCall(thread)
+        }
     }
 
     /// Switches asking first for the running call. `byModel`: the live model
@@ -2643,16 +2648,15 @@ final class VoiceBackgroundJobSupervisor: ObservableObject, VoiceBackgroundJobHa
         sideChatHome = side
         sideChatHomeTakesNoTurns = takesNoTurns
         sideChatContext = continuing == nil ? carried : nil
-        if let continuing, side != nil {
-            keepSideChatForCall(continuing)
-        }
     }
 
-    /// A chat a call adopts without a job (Local Live's side chat) or goes on
-    /// in (a continuing side chat) is kept in its bot's work registry with
-    /// the home chat and the call id when the home is a Bot Chat (#1785).
-    /// A chat a job makes adopts in `keep()` once Hermes takes its request.
+    /// A chat a call adopts without a job (Local Live's side chat) is kept
+    /// in its bot's work registry with the home chat and the call id when
+    /// the home is a Bot Chat (#1785). A chat a job makes adopts in `keep()`
+    /// once Hermes takes its request; a continuing side chat in
+    /// `beginLiveCall()` once its call id exists.
     func noteAdoptedSideChat(_ thread: VoiceThreadTarget) {
+        guard callChatJobID == nil, keptCallChat == nil else { return }
         keepSideChatForCall(thread)
     }
 

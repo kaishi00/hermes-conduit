@@ -495,9 +495,7 @@ extension AppState {
         if voiceBackgroundJobSupervisor.sideChatHome != nil, !voiceBackgroundJobSupervisor.sideChatHomeTakesNoTurns {
             // Local Live makes its side chat without a job: keep it for the
             // Bot Chat's coordinator once, as a job's keep() does (#1785).
-            if voiceBackgroundJobSupervisor.callChatJobID == nil {
-                voiceBackgroundJobSupervisor.noteAdoptedSideChat(thread)
-            }
+            voiceBackgroundJobSupervisor.noteAdoptedSideChat(thread)
             noteVoiceCallSideChat(thread)
             return
         }
