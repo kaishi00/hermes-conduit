@@ -642,9 +642,9 @@ extension AppState {
             // Its chat opens as soon as this connection has read the roster
             // that names it, beside the sync rather than after it (Eric,
             // 2026-11-16: still noticeable), as a tap while connecting does.
-            await self.switchToCombinedDashboardUntilSettled(dashboardID) {
+            await self.switchToCombinedDashboardUntilSettled(dashboardID, readyEarly: {
                 self.botRosterVerifiedForCurrentConnection && Self.linkedBot(named: bot.name, in: self.botRoster) != nil
-            }
+            })
             // Another dashboard picked meanwhile owns the screen.
             guard self.activeDashboardID == dashboardID else {
                 // No chat comes: the arm goes, so a namesake here never
