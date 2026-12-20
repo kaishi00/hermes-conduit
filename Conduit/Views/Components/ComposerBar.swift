@@ -2366,8 +2366,10 @@ struct ComposerBar: View {
             // field loaded and edited, or the words sent): a newer host copy
             // applied here that the field never showed stays.
             let storedNow = draftStore.draft(for: submittedDraftKey)
-            if !draftStore.hasDraft(for: submittedDraftKey)
-                || ComposerBar.clearsSubmittedDraft(stored: storedNow, submitted: submittedDraftContent, baseline: baselineAtCollapse) {
+            let stillSameDashboard = draftStore.clearCount(for: submittedDraftKey.dashboard) == submittedClearCount
+            if stillSameDashboard,
+               (!draftStore.hasDraft(for: submittedDraftKey)
+                || ComposerBar.clearsSubmittedDraft(stored: storedNow, submitted: submittedDraftContent, baseline: baselineAtCollapse)) {
                 draftStore.removeDraft(for: submittedDraftBucket)
             }
             guard loadedDraftKey == submittedDraftKey else { return }

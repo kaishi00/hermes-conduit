@@ -62,7 +62,15 @@ extension AppState {
             let localDrafts = composerDraftStore.sharedChatDraftRecords(
                 dashboardID: dashboardID, profile: profile
             )
-            let localStars = sessionStars.sharedChatStarRecords(for: profile)
+            var starAliases: [String: String] = [:]
+            for session in sessions where AppState.profilesMatch(session.profile ?? "default", profile) {
+                let root = SessionPinSync.pinID(for: session)
+                for id in SessionPinSync.pinIDs(for: session) where id != root {
+                    starAliases[id] = root
+                }
+            }
+            let localStars = sessionStars.resolvedStarAliases(starAliases, profile: profile)
+                .sharedChatStarRecords(for: profile)
             let upload = SharedChatSync.uploads(
                 localDrafts: localDrafts, hostDrafts: host.drafts,
                 localStars: localStars, hostStars: host.stars
@@ -92,8 +100,8 @@ extension AppState {
             composerDraftStore.pruneSharedChatDraftTombstones(
                 hostRecords: snapshot.drafts, dashboardID: dashboardID, profile: profile
             )
-            var stars = sessionStars
-            stars.applySharedChatStarRecords(snapshot.stars, profile: profile)
+            var stars = sessionStars.resolvedStarAliases(starAliases, profile: profile)
+            stars.applySharedChatStarRecords(snapshot.stars, profile: profile, aliases: starAliases)
             stars.pruneSharedChatStarTombstones(hostRecords: snapshot.stars, profile: profile)
             if !stars.hasSameRecords(as: sessionStars) {
                 sessionStars = stars

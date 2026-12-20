@@ -776,4 +776,24 @@ final class SharedChatSyncTests: XCTestCase {
         XCTAssertFalse(ComposerBar.clearsSubmittedDraft(stored: newerHost, submitted: sent, baseline: loaded))
         XCTAssertFalse(ComposerBar.clearsSubmittedDraft(stored: sent, submitted: loaded, baseline: nil))
     }
+
+    func testNewerHostUnstarOfRootClearsOlderLocalAliasStar() {
+        var stars = SessionStars()
+        let oldChat = makeChat("S")
+        stars.set(oldChat, starred: true, profile: "default", now: 100)
+        let aliases = ["S": "R"]
+        let resolved = stars.resolvedStarAliases(aliases, profile: "default")
+        XCTAssertEqual(resolved.sharedChatStarRecords(for: "default")["R"]?.starred, true)
+        XCTAssertNil(resolved.sharedChatStarRecords(for: "default")["S"])
+        stars = resolved
+        stars.applySharedChatStarRecords(
+            ["R": SharedChatSync.StarRecord(starred: false, updatedAt: 300)],
+            profile: "default", aliases: aliases
+        )
+        let chat = makeChat("S", lineageRootId: "R")
+        XCTAssertFalse(stars.isStarred(chat, profile: "default"))
+        let records = stars.sharedChatStarRecords(for: "default")
+        XCTAssertEqual(records["R"]?.starred, false)
+        XCTAssertNil(records["S"])
+    }
 }

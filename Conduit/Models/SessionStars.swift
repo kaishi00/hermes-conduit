@@ -149,7 +149,12 @@ struct SessionStars: Equatable {
             return false
         }
         let sessionIDs = SessionPinSync.pinIDs(for: session)
-        return entries.contains { $0.starred && sessionIDs.contains($0.id) }
+        let relevant = entries.filter { sessionIDs.contains($0.id) }
+        guard let newestAt = relevant.map(\.updatedAt).max() else { return false }
+        let newest = relevant.filter { $0.updatedAt == newestAt }
+        // Newest wins across a chat's old and new ids; a tie (host's copy
+        // stands on equal time) reads as unstarred if either side is.
+        return newest.allSatisfy(\.starred) && newest.contains(where: \.starred)
     }
 
     /// Records a star or unstar at `now` (epoch milliseconds). Unstarring
@@ -200,15 +205,43 @@ struct SessionStars: Equatable {
         return result
     }
 
+    /// Folds local records kept under a chat's old ids into its lineage root
+    /// before sync reads or compares them, keeping the newest per root.
+    func resolvedStarAliases(_ aliases: [String: String], profile: String) -> SessionStars {
+        guard !aliases.isEmpty else { return self }
+        var copy = self
+        for key in Self.matchingProfiles(profile, in: copy.recordsByProfile) {
+            guard let entries = copy.recordsByProfile[key] else { continue }
+            var byID: [String: StoredRecord] = [:]
+            for entry in entries {
+                let root = aliases[entry.id] ?? entry.id
+                if let existing = byID[root], existing.updatedAt >= entry.updatedAt { continue }
+                byID[root] = StoredRecord(id: root, starred: entry.starred, updatedAt: entry.updatedAt)
+            }
+            copy.recordsByProfile[key] = byID.isEmpty ? nil : Array(byID.values)
+        }
+        return copy
+    }
+
     /// Takes the host's star records for `profile`; a newer record wins, a
     /// starred one adds its id, and an unstarred one removes it while
     /// keeping the timestamped record so it isn't uploaded back.
     mutating func applySharedChatStarRecords(
         _ host: [String: SharedChatSync.StarRecord],
-        profile: String
+        profile: String,
+        aliases: [String: String] = [:]
     ) {
         let target = Self.matchingProfiles(profile, in: recordsByProfile).first ?? profile
         var entries = recordsByProfile[target] ?? []
+        if !aliases.isEmpty {
+            var byID: [String: StoredRecord] = [:]
+            for entry in entries {
+                let root = aliases[entry.id] ?? entry.id
+                if let existing = byID[root], existing.updatedAt >= entry.updatedAt { continue }
+                byID[root] = StoredRecord(id: root, starred: entry.starred, updatedAt: entry.updatedAt)
+            }
+            entries = Array(byID.values)
+        }
         for (id, remote) in host.sorted(by: { $0.key < $1.key }) {
             if let index = entries.firstIndex(where: { $0.id == id }) {
                 let local = entries[index]
