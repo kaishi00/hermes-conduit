@@ -38,6 +38,8 @@ final class GuestDownloads: ObservableObject {
     private var running: [String: Task<Void, Never>] = [:]
     /// Each bot's newest picture revision asked for.
     private var wantedAvatar: [String: String] = [:]
+    /// A bot's picture revision that couldn't be fetched: not asked for again until the owner changes it.
+    private var failedAvatars: [String: String] = [:]
 
     init(owner: String, root: URL = GuestDownloads.defaultRoot, session: GuestFetching) {
         self.owner = owner
@@ -109,6 +111,7 @@ final class GuestDownloads: ObservableObject {
             avatars[bot.id] = target
             return target
         }
+        if failedAvatars[bot.id] == revision { return nil }
         let key = "avatar:" + bot.id + ":" + revision
         if let task = running[key] {
             await task.value
@@ -116,7 +119,12 @@ final class GuestDownloads: ObservableObject {
         }
         let task = Task { [weak self] in
             guard let self else { return }
-            guard case .ready = await self.download(avatar.file, to: target) else { return }
+            guard case .ready = await self.download(avatar.file, to: target) else {
+                // Remember the failure for this revision, so every face that appears doesn't ask again.
+                if self.wantedAvatar[bot.id] == revision { self.failedAvatars[bot.id] = revision }
+                return
+            }
+            self.failedAvatars[bot.id] = nil
             guard self.wantedAvatar[bot.id] == revision else {
                 try? FileManager.default.removeItem(at: target)
                 return
@@ -146,6 +154,7 @@ final class GuestDownloads: ObservableObject {
         running = [:]
         outcomes = [:]
         avatars = [:]
+        failedAvatars = [:]
         try? FileManager.default.removeItem(at: ownerFolder)
     }
 
@@ -153,46 +162,97 @@ final class GuestDownloads: ObservableObject {
 
     private func download(_ offer: String, to target: URL) async -> Outcome {
         guard let session else { return .failed }
-        var chunks: [Int: Data] = [:]
+        var received = Set<Int>()
         var head: GuestFileHead?
         var from = 0
         var empty = 0
+        // Its own short name: a 255-byte file name with ".part" added would be too long to write.
+        let part = target.deletingLastPathComponent().appendingPathComponent(".\(UUID().uuidString).part")
+        var writer: GuestDownloadStream?
         do {
+            try FileManager.default.createDirectory(at: target.deletingLastPathComponent(), withIntermediateDirectories: true)
+            let stream = try GuestDownloadStream(part: part)
+            writer = stream
             while true {
                 let (answer, window) = try await session.fileWindow(offer: offer, from: from)
-                if Task.isCancelled { return .failed }
-                if let head, head.sha256 != answer.sha256 || head.of != answer.of { return .failed }  // the file changed under the offer
+                if Task.isCancelled { await stream.cancel(); return .failed }
+                if let head, head.sha256 != answer.sha256 || head.of != answer.of {
+                    await stream.cancel()  // the file changed under the offer
+                    return .failed
+                }
                 head = answer
-                let before = chunks.count
-                for (i, data) in window where i >= 0 && i < answer.of { chunks[i] = data }
-                if answer.of > 0 { outcomes[offer] = .fetching(Double(chunks.count) / Double(answer.of)) }
-                guard let gap = (0..<answer.of).first(where: { chunks[$0] == nil }) else { break }
-                empty = chunks.count == before ? empty + 1 : 0
-                if empty >= Self.emptyWindows { return .failed }
+                let before = received.count
+                for (i, data) in window where i >= 0 && i < answer.of && !received.contains(i) {
+                    received.insert(i)
+                    try await stream.write(i, data)
+                }
+                if answer.of > 0 { outcomes[offer] = .fetching(Double(received.count) / Double(answer.of)) }
+                guard let gap = (0..<answer.of).first(where: { !received.contains($0) }) else { break }
+                empty = received.count == before ? empty + 1 : 0
+                if empty >= Self.emptyWindows { await stream.cancel(); return .failed }
                 from = gap
             }
         } catch let error as GuestRequestError where ["gone", "not_yours", "no_offer"].contains(error.code) {
+            await writer?.cancel()
             return .unavailable
         } catch {
+            await writer?.cancel()
             return .failed
         }
-        guard let head else { return .failed }
-        var whole = Data(capacity: head.size)
-        for i in 0..<head.of { whole.append(chunks[i] ?? Data()) }
-        let digest = SHA256.hash(data: whole).map { String(format: "%02x", $0) }.joined()
-        guard whole.count == head.size, digest == head.sha256 else { return .failed }
-        if Task.isCancelled { return .failed }  // wiped (Leave or revoke) while it came: nothing is kept
-        // Its own short name: a 255-byte file name with ".part" added would be too long to write.
-        let part = target.deletingLastPathComponent().appendingPathComponent(".\(UUID().uuidString).part")
+        guard let head, let writer else {
+            await writer?.cancel()
+            return .failed
+        }
         do {
-            try FileManager.default.createDirectory(at: target.deletingLastPathComponent(), withIntermediateDirectories: true)
-            try whole.write(to: part, options: .atomic)
-            if FileManager.default.fileExists(atPath: target.path) { try FileManager.default.removeItem(at: target) }
+            let (digest, size) = try await writer.finish()
+            if Task.isCancelled { try? FileManager.default.removeItem(at: part); return .failed }
+            guard size == head.size, digest == head.sha256 else {
+                try? FileManager.default.removeItem(at: part)
+                return .failed
+            }
+            if FileManager.default.fileExists(atPath: target.path) { try? FileManager.default.removeItem(at: target) }
             try FileManager.default.moveItem(at: part, to: target)
         } catch {
             try? FileManager.default.removeItem(at: part)
             return .failed
         }
         return .ready(target)
+    }
+}
+
+/// Streams a download's chunks in order into its `.part` file and hashes them as they go,
+/// off the main actor: a 16 MB file never sits whole in memory.
+private actor GuestDownloadStream {
+    private let handle: FileHandle
+    private let part: URL
+    private var hasher = SHA256()
+    private var next = 0
+    private var pending: [Int: Data] = [:]
+    private var written = 0
+
+    init(part: URL) throws {
+        FileManager.default.createFile(atPath: part.path, contents: nil)
+        self.part = part
+        self.handle = try FileHandle(forWritingTo: part)
+    }
+
+    func write(_ index: Int, _ data: Data) throws {
+        pending[index] = data
+        while let chunk = pending.removeValue(forKey: next) {
+            try handle.write(contentsOf: chunk)
+            hasher.update(data: chunk)
+            written += chunk.count
+            next += 1
+        }
+    }
+
+    func finish() throws -> (digest: String, size: Int) {
+        try handle.close()
+        return (hasher.finalize().map { String(format: "%02x", $0) }.joined(), written)
+    }
+
+    func cancel() {
+        try? handle.close()
+        try? FileManager.default.removeItem(at: part)
     }
 }

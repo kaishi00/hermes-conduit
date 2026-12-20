@@ -32,7 +32,7 @@ struct GuestTranscript: Equatable, Sendable {
     }
 
     /// A tool of a turn that didn't finish: `state` is done, failed or unknown.
-    struct LostTool: Equatable, Sendable {
+    struct LostTool: Equatable, Sendable, Codable {
         let name: String
         let state: String
     }
@@ -64,9 +64,35 @@ struct GuestTranscript: Equatable, Sendable {
     private var doneCount: Int?
     private var doneUsage: GuestJSON?
     private var doneText: String?
+    /// A failure that arrived past a gap: held until the missing batches come in, so the gap is synced.
+    private struct Failure: Equatable {
+        let code: String
+        let tools: [LostTool]?
+    }
+    private var pendingFailure: Failure?
+    /// A closed reply's text, restored from a relaunch (done text lives in doneText).
+    private var closedText: String?
 
     init(turn: String) {
         self.turn = turn
+    }
+
+    /// A closed turn restored from disk: its reply, state, files and cards.
+    init(turn: String, kept: GuestKeptTurn) {
+        self.turn = turn
+        self.files = kept.files
+        self.cards = kept.cards
+        switch kept.state {
+        case .done:
+            doneText = kept.reply
+            state = .done(usage: nil)
+        case .failed(let code, let tools):
+            closedText = kept.reply
+            state = .failed(code: code, tools: tools)
+        case .lost(let tools):
+            closedText = kept.reply
+            state = .lost(tools: tools)
+        }
     }
 
     // MARK: - Reading
@@ -84,6 +110,7 @@ struct GuestTranscript: Equatable, Sendable {
     /// The reply's text: the done text once it's whole, else what streamed up to the first gap.
     var text: String {
         if let doneText { return doneText }
+        if let closedText { return closedText }
         return contiguousItems.compactMap { $0["t"]?.string == "delta" ? $0["text"]?.string : nil }.joined()
     }
 
@@ -157,13 +184,22 @@ struct GuestTranscript: Equatable, Sendable {
                 guard let name = tool["name"]?.string, let state = tool["state"]?.string else { return nil }
                 return LostTool(name: name, state: state)
             }
-            if !state.isClosed {
+            placed.insert(n)
+            if hasGap {
+                // Batches before the failure are missing: close only once they're in, so sync asks for them.
+                if !state.isClosed, pendingFailure == nil { pendingFailure = Failure(code: code, tools: tools) }
+            } else if !state.isClosed {
                 state = code == "lost" ? .lost(tools: tools ?? []) : .failed(code: code, tools: tools)
             }
+            return true
         default:
             return false
         }
         placed.insert(n)
+        if let failure = pendingFailure, !hasGap, !state.isClosed {
+            pendingFailure = nil
+            state = failure.code == "lost" ? .lost(tools: failure.tools ?? []) : .failed(code: failure.code, tools: failure.tools)
+        }
         return true
     }
 

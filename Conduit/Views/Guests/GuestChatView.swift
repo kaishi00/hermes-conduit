@@ -229,6 +229,16 @@ struct GuestTurnRow: View {
                         .accessibilityIdentifier("guest.retry")
                 }
             }
+        case .notSent(let text):
+            if !text.isEmpty { MarkdownText(source: text) }
+            VStack(alignment: .leading, spacing: 4) {
+                Text(verbatim: GuestChatModel.notSent).scaledFont(.footnote.weight(.semibold))
+                if !turn.retried {
+                    Button(AppLocalization.string("Retry")) { Task { await model.retry(turn.id) } }
+                        .scaledFont(.footnote)
+                        .accessibilityIdentifier("guest.retry")
+                }
+            }
         case .refused(let words):
             Text(verbatim: words).scaledFont(.footnote).foregroundStyle(.secondary)
         }
@@ -261,8 +271,8 @@ struct GuestTurnRow: View {
                         .textFieldStyle(.roundedBorder)
                     Button(AppLocalization.string("Send")) {
                         let text = String(questionAnswer.prefix(2000))
-                        questionAnswer = ""
-                        answer(prompt, text)
+                        // The typed answer stays until the owner takes it.
+                        Task { if await model.answer(prompt: prompt.id, choice: text), questionAnswer == text { questionAnswer = "" } }
                     }
                     .disabled(questionAnswer.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 }

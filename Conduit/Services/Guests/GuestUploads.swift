@@ -4,8 +4,14 @@ import Foundation
 /// What `GuestUploads` needs of the session: chunks out, and what the owner holds.
 @MainActor
 protocol GuestUploading: AnyObject {
+    /// Still this owner's guest: not left, revoked or stopped.
+    var isLive: Bool { get }
     func uploadChunk(upload: String, name: String, size: Int, sha256: String, i: Int, of: Int, data: Data) async throws
     func attach(upload: String) async throws -> GuestAttachState
+}
+
+extension GuestUploading {
+    var isLive: Bool { true }
 }
 
 extension GuestSession: GuestUploading {}
@@ -69,8 +75,10 @@ final class GuestUploads: ObservableObject {
     private let root: URL
     private weak var session: GuestUploading?
     private let now: () -> Date
+    /// Told when the draft moves (a new chat got its id), so the shared upload cache follows it.
+    private let onDraftChange: ((String, String) -> Void)?
 
-    struct SavedState: Codable, Equatable {
+    struct SavedState: Codable, Equatable, Sendable {
         let name: String
         let size: Int
         let sha256: String
@@ -89,12 +97,13 @@ final class GuestUploads: ObservableObject {
     private(set) var draft: String?
 
     init(owner: String, root: URL = GuestUploads.defaultRoot, session: GuestUploading, draft: String? = nil,
-         now: @escaping () -> Date = Date.init) {
+         now: @escaping () -> Date = Date.init, onDraftChange: ((String, String) -> Void)? = nil) {
         self.owner = owner
         self.root = root
         self.session = session
         self.draft = draft
         self.now = now
+        self.onDraftChange = onDraftChange
         if let draft { items = Self.saved(in: ownerFolder, draft: draft, since: now().addingTimeInterval(-GuestFilesProtocol.uploadTTL)) }
     }
 
@@ -131,28 +140,50 @@ final class GuestUploads: ObservableObject {
 
     private func folder(_ upload: String) -> URL { ownerFolder.appendingPathComponent(upload, isDirectory: true) }
 
-    /// Copies a file for a send and hashes it. Throws past 16 MB, or for an eleventh file.
+    /// Copies a file for a send and hashes it, off the main actor: a 16 MB recording never blocks the UI.
+    /// Throws past 16 MB, or for an eleventh file.
     @discardableResult
-    func stage(_ url: URL, name: String, voice: Bool = false, words: String? = nil) throws -> GuestUploadItem {
+    func stage(_ url: URL, name: String, voice: Bool = false, words: String? = nil) async throws -> GuestUploadItem {
         guard items.count < GuestFilesProtocol.maxFilesPerSend else { throw GuestUploadError.tooMany }
-        let attributes = try? FileManager.default.attributesOfItem(atPath: url.path)
-        if let size = attributes?[.size] as? Int, size > GuestFilesProtocol.maxFileBytes { throw GuestUploadError.tooLarge }
-        guard let data = try? Data(contentsOf: url, options: .mappedIfSafe) else { throw GuestUploadError.unreadable }
-        guard data.count <= GuestFilesProtocol.maxFileBytes else { throw GuestUploadError.tooLarge }
         let upload = GuestFilesProtocol.newUploadID(now: now())
         let safe = GuestFilesProtocol.safeName(name)
         let dir = folder(upload)
-        do {
-            try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-            try data.write(to: dir.appendingPathComponent("data"), options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+        let at = now()
+        let prepared = try await Task.detached(priority: .userInitiated) { () throws -> (size: Int, digest: String) in
+            let attributes = try? FileManager.default.attributesOfItem(atPath: url.path)
+            if let size = attributes?[.size] as? Int, size > GuestFilesProtocol.maxFileBytes { throw GuestUploadError.tooLarge }
+            guard let data = try? Data(contentsOf: url, options: .mappedIfSafe) else { throw GuestUploadError.unreadable }
+            guard data.count <= GuestFilesProtocol.maxFileBytes else { throw GuestUploadError.tooLarge }
             let digest = SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
-            try write(SavedState(name: safe, size: data.count, sha256: digest, at: now(), sent: nil, draft: draft,
-                                      voice: voice ? true : nil, words: voice ? words : nil), to: upload)
+            do {
+                try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+                try data.write(to: dir.appendingPathComponent("data"), options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+            } catch {
+                try? FileManager.default.removeItem(at: dir)
+                throw GuestUploadError.unreadable
+            }
+            return (data.count, digest)
+        }.value
+        // Left or revoked while it copied: the owner's folder stays gone.
+        guard session?.isLive == true else {
+            try? FileManager.default.removeItem(at: dir)
+            throw CancellationError()
+        }
+        // Another copy may have staged while this one copied: never more than ten.
+        guard items.count < GuestFilesProtocol.maxFilesPerSend else {
+            try? FileManager.default.removeItem(at: dir)
+            throw GuestUploadError.tooMany
+        }
+        // The draft may have moved (a new chat got its id) while it copied: save where it belongs now.
+        let state = SavedState(name: safe, size: prepared.size, sha256: prepared.digest, at: at, sent: nil, draft: draft,
+                               voice: voice ? true : nil, words: voice ? words : nil)
+        do {
+            try write(state, to: upload)
         } catch {
             try? FileManager.default.removeItem(at: dir)
             throw GuestUploadError.unreadable
         }
-        let item = GuestUploadItem(id: upload, name: safe, size: data.count, kind: GuestFilesProtocol.kind(ofName: safe),
+        let item = GuestUploadItem(id: upload, name: safe, size: prepared.size, kind: GuestFilesProtocol.kind(ofName: safe),
                                    url: dir.appendingPathComponent("data"), state: .staged,
                                    voice: voice, words: voice ? words : nil)
         items.append(item)
@@ -162,12 +193,14 @@ final class GuestUploads: ObservableObject {
     /// A new chat got its id: the files waiting in its draft move with it.
     func move(to newDraft: String) {
         guard newDraft != draft else { return }
+        let old = draft
         draft = newDraft
         for item in items {
             guard var state = read(item.id) else { continue }
             state.draft = newDraft
             try? write(state, to: item.id)
         }
+        if let old { onDraftChange?(old, newDraft) }
     }
 
     /// Takes a file off the draft and deletes its copy.
@@ -205,6 +238,20 @@ final class GuestUploads: ObservableObject {
             }
         }
         return .success(refs)
+    }
+
+    /// A send that came back pending: its copies stay until the owner accepts its turn.
+    private var pendingTurns: [String: [String]] = [:]
+
+    func pending(turn: String, ids: [String]) {
+        pendingTurns[turn] = ids
+    }
+
+    /// The owner accepted these turns: their pending copies go (whichever chat model is open now).
+    func accepted(_ turns: Set<String>) {
+        for turn in pendingTurns.keys where turns.contains(turn) {
+            if let ids = pendingTurns.removeValue(forKey: turn) { finished(ids) }
+        }
     }
 
     /// A send the owner accepted: its copies go.

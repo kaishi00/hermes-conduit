@@ -164,30 +164,34 @@ struct PeopleSettingsPage: View {
     var body: some View {
         let profile = appState.activeProfile
         SettingsDetailContainer {
-            if appState.canSetUpRooms {
-                RoomSetupSection(profile: profile, profileName: appState.profileDisplayName(profile))
-            } else {
-                ConduitSettingsSection(title: AppLocalization.string("This Hermes", table: .rooms), symbol: "server.rack", tint: .conduitAura) {
-                    Text(PluginUpdateAsk.text(AppLocalization.string("Update the Conduit plugin on your Hermes host to set it up for rooms from here.", table: .rooms)))
-                        .scaledFont(.footnote)
-                        .foregroundStyle(.secondary)
+            // Links need the room-links plugin; on a dashboard without it the page still has
+            // Guests and Shared with you (a guest-only way to Join as guest).
+            if appState.canLinkRooms {
+                if appState.canSetUpRooms {
+                    RoomSetupSection(profile: profile, profileName: appState.profileDisplayName(profile))
+                } else {
+                    ConduitSettingsSection(title: AppLocalization.string("This Hermes", table: .rooms), symbol: "server.rack", tint: .conduitAura) {
+                        Text(PluginUpdateAsk.text(AppLocalization.string("Update the Conduit plugin on your Hermes host to set it up for rooms from here.", table: .rooms)))
+                            .scaledFont(.footnote)
+                            .foregroundStyle(.secondary)
+                    }
                 }
-            }
-            linksSection
-            // How the people in your rooms see you, on a plugin that carries looks.
-            if appState.canShareRoomLooks {
-                RoomPersonPictureSection()
-            }
-            // What each linked person's Hermes may ask yours, on a plugin that answers asks.
-            if appState.canSetLinkAsks, let links = shown?.list.links.filter({ $0.status == "linked" }), !links.isEmpty {
-                LinkAsksSection(linkIDs: links.map(\.id))
-            }
-            if let invites = shown?.list.invites, !invites.isEmpty {
-                invitesSection(invites)
-            }
-            // Hermes peers in rooms this Hermes hosts, marked as yours here (notifier#1644).
-            if appState.canMarkOwnPeers {
-                OwnPeersSection()
+                linksSection
+                // How the people in your rooms see you, on a plugin that carries looks.
+                if appState.canShareRoomLooks {
+                    RoomPersonPictureSection()
+                }
+                // What each linked person's Hermes may ask yours, on a plugin that answers asks.
+                if appState.canSetLinkAsks, let links = shown?.list.links.filter({ $0.status == "linked" }), !links.isEmpty {
+                    LinkAsksSection(linkIDs: links.map(\.id))
+                }
+                if let invites = shown?.list.invites, !invites.isEmpty {
+                    invitesSection(invites)
+                }
+                // Hermes peers in rooms this Hermes hosts, marked as yours here (notifier#1644).
+                if appState.canMarkOwnPeers {
+                    OwnPeersSection()
+                }
             }
             // People this Hermes shares bots with, on a plugin that keeps guests (notifier#1771).
             if appState.canShareWithGuests {
@@ -206,7 +210,7 @@ struct PeopleSettingsPage: View {
             GuestJoinView(app: guestApp)
                 .environmentObject(appState)
         }
-        .task(id: key) { await load(key) }
+        .task(id: key) { if appState.canLinkRooms { await load(key) } }
         .task(id: waitingIDs) { await followWaitingLinks() }
         .confirmationDialog(unlinkTitle, isPresented: unlinkPresented, titleVisibility: .visible, presenting: unlinking) { link in
             Button(AppLocalization.string("Unlink", table: .rooms), role: .destructive) { unlink(link) }
@@ -686,7 +690,7 @@ struct LinkAsksSection: View {
                     .foregroundStyle(.orange)
             }
         }
-        .task(id: key) { await load(key) }
+        .task(id: key) { if appState.canLinkRooms { await load(key) } }
     }
 
     private func linkRules(_ link: LinkAskRulesEntry) -> some View {
@@ -800,7 +804,7 @@ struct OwnPeersSection: View {
                 section
             }
         }
-        .task(id: key) { await load(key) }
+        .task(id: key) { if appState.canLinkRooms { await load(key) } }
     }
 
     private var section: some View {

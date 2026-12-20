@@ -39,7 +39,9 @@ final class ShareWithGuestModel: ObservableObject {
         name = guest?.name ?? ""
         mode = guest?.mode ?? .shared
         if let guest {
-            bots = allBots.filter { guest.bots.contains($0.id) }
+            // Keep every bot the guest already has, including ones hidden from this roster:
+            // another device's invite carries the guest's bots as they are.
+            bots = guest.bots.map { id in allBots.first { $0.id == id } ?? GuestBot(id: id, name: id) }
         } else {
             bots = bot.map { [$0] } ?? Array(allBots.prefix(1))
         }

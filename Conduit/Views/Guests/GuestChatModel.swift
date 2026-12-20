@@ -27,6 +27,8 @@ final class GuestChatModel: ObservableObject {
         case didntFinish(text: String, tools: [String])
         /// The owner refused it before it ran (busy, cap_reached, already_retried…).
         case refused(String)
+        /// It never reached the owner's bot: its own words ("This message didn't reach the bot…") and Retry.
+        case notSent(text: String)
     }
 
     /// One message this device sent here and its reply.
@@ -80,8 +82,7 @@ final class GuestChatModel: ObservableObject {
         self.session = session
         self.bot = bot
         self.downloads = downloads
-        self.uploads = GuestUploads(owner: session.access.ownerInbox, root: uploadsRoot, session: session,
-                                    draft: GuestUploads.draftKey(chat: chat, bot: bot.id), now: now)
+        self.uploads = session.uploads(root: uploadsRoot, draft: GuestUploads.draftKey(chat: chat, bot: bot.id), now: now)
         self.chat = chat
         self.isShared = isShared
         self.now = now
@@ -100,27 +101,40 @@ final class GuestChatModel: ObservableObject {
     var turns: [Turn] {
         let retried = Set(session.sentTurns.values.compactMap(\.retryOf))
         var onPage: [String: Int] = [:]
-        for message in messages where message.role == "user" { onPage[Self.pageKey(message.text, files: message.files.map(\.name)), default: 0] += 1 }
+        var voiceOnPage: [String: Int] = [:]
+        for message in messages where message.role == "user" {
+            let files = message.files.map(\.name)
+            onPage[Self.pageKey(message.text, files: files), default: 0] += 1
+            // A voice message's page text is the owner's "(Voice message) …" words; its turn's text is empty.
+            if message.text.hasPrefix("(Voice message") { voiceOnPage[Self.filesKey(files), default: 0] += 1 }
+        }
         let newestOnPage = messages.map(\.at).max() ?? .distantPast
         func take(_ key: String) -> Bool {
             guard let left = onPage[key], left > 0 else { return false }
             onPage[key] = left - 1
             return true
         }
-        return session.sentTurns(inChat: chat, bot: bot.id).compactMap { sent in
+        func takeVoice(_ files: [String]) -> Bool {
+            let key = Self.filesKey(files)
+            guard let left = voiceOnPage[key], left > 0 else { return false }
+            voiceOnPage[key] = left - 1
+            return true
+        }
+        return session.sentTurns(inChat: chat, bot: bot.id, including: newChatTurn).compactMap { sent in
             let turn = Turn(id: sent.turn, text: sent.text, sentAt: sent.sentAt, files: sent.files ?? [], voice: sent.voice,
                             retried: retried.contains(sent.turn))
-            let key = Self.pageKey(sent.text, files: (sent.files ?? []).map(\.name) + [sent.voice?.name].compactMap { $0 })
+            let files = (sent.files ?? []).map(\.name) + [sent.voice?.name].compactMap { $0 }
+            let key = Self.pageKey(sent.text, files: files)
             // Only a reply that finished is left to the page: a running, failed or lost one keeps its reply,
             // notice and Retry, and draws its message only while the page doesn't hold it.
             guard case .done = session.transcripts[sent.turn]?.state else {
                 var kept = turn
-                kept.wordsOnPage = take(key)
+                kept.wordsOnPage = take(key) || (sent.voice != nil && takeVoice(files))
                 return kept
             }
             // Sent before the page's newest message: the page is its record (in a long chat, past the page's window).
             if sent.sentAt < newestOnPage { return nil }
-            return take(key) ? nil : turn
+            return (take(key) || (sent.voice != nil && takeVoice(files))) ? nil : turn
         }
     }
 
@@ -128,6 +142,10 @@ final class GuestChatModel: ObservableObject {
     /// names, so a picture-only message matches its own turn (and isn't drawn twice).
     static func pageKey(_ text: String, files: [String]) -> String {
         ([text] + files.sorted()).joined(separator: "\u{1F}")
+    }
+
+    static func filesKey(_ files: [String]) -> String {
+        files.sorted().joined(separator: "\u{1F}")
     }
 
     private var closedTurns: Set<String> {
@@ -152,15 +170,27 @@ final class GuestChatModel: ObservableObject {
             let page = try await session.page(chat: chat)
             messages = page.messages
             more = page.more
+            // Finished turns the page now holds needn't be kept for a relaunch; failed or lost ones stay for Retry.
+            let shown = Set(turns.map(\.id))
+            for sent in session.sentTurns(inChat: chat, bot: bot.id)
+            where session.transcripts[sent.turn]?.state.isClosed == true && !shown.contains(sent.turn) {
+                session.dropKept(sent.turn)
+            }
         } catch let error as GuestRequestError {
             take(error)
         } catch {}
     }
 
+    /// Earlier messages are asked for once at a time: a second tap while one is on its way changes nothing.
+    private var loadingEarlier = false
+
     func loadEarlier() async {
-        guard let chat, let first = messages.first else { return }
+        guard !loadingEarlier, let chat, let first = messages.first else { return }
+        loadingEarlier = true
+        defer { loadingEarlier = false }
         guard let page = try? await session.page(chat: chat, before: first.id) else { return }
-        messages = page.messages + messages
+        let known = Set(messages.map(\.id))
+        messages = page.messages.filter { !known.contains($0.id) } + messages
         more = page.more
     }
 
@@ -173,6 +203,9 @@ final class GuestChatModel: ObservableObject {
 
     func tick() async {
         followLateAccept()
+        if !closed, session.refusedTurns.contains(where: { session.isRefusedTurn($0, inChat: chat, bot: bot.id) }) { closed = true }
+        // Files kept for a send that came back pending go once the owner accepts its turn.
+        uploads.accepted(session.acceptedTurns)
         // A reply that finished is read back from the page, so the chat shows what the owner keeps.
         if shouldRefresh(at: now()) || !closedTurns.isSubset(of: readCloses) { await load() }
         // A quiet reply turns into "taking a moment" with time alone, so the view is told to look again.
@@ -199,7 +232,7 @@ final class GuestChatModel: ObservableObject {
         guard !trimmed.isEmpty || !ids.isEmpty || voice != nil, !sending, runningTurn == nil else { return false }
         guard !uploads.items.contains(where: { ids.contains($0.id) && $0.state != .staged && $0.state != .stored
                                                 && !Self.isFailed($0.state) }) else { return false }
-        guard !ids.isEmpty || voice != nil else { return await send(trimmed, retryOf: nil) }
+        guard !ids.isEmpty || voice != nil else { return await send(trimmed, retryOf: nil) != nil }
         notice = nil
         sending = true
         let stored = await uploads.storeAll(ids + [voice?.id].compactMap { $0 })
@@ -211,9 +244,15 @@ final class GuestChatModel: ObservableObject {
         case .success(let refs):
             let files = Array(refs.prefix(ids.count))
             let voiceRef = voice.flatMap { voice in refs.last.map { GuestVoiceRef(upload: $0.upload, name: $0.name, words: voice.words) } }
-            let sent = await send(trimmed, files: files, voice: voiceRef, retryOf: nil)
-            if sent { uploads.finished(ids + [voice?.id].compactMap { $0 }) }
-            return sent
+            let uploadIDs = ids + [voice?.id].compactMap { $0 }
+            guard let sent = await send(trimmed, files: files, voice: voiceRef, retryOf: nil) else { return false }
+            // A send that came back pending keeps its copies until the owner accepts the turn or the guest removes them.
+            if sent.accepted {
+                uploads.finished(uploadIDs)
+            } else {
+                uploads.pending(turn: sent.turn, ids: uploadIDs)
+            }
+            return true
         }
     }
 
@@ -242,12 +281,12 @@ final class GuestChatModel: ObservableObject {
 
     /// Picked, pasted or recorded: kept for the send, or why not.
     @discardableResult
-    func stage(_ url: URL, name: String, voice: Bool = false, words: String? = nil) -> GuestUploadItem? {
+    func stage(_ url: URL, name: String, voice: Bool = false, words: String? = nil) async -> GuestUploadItem? {
         // Left or revoked while a picker or the camera was open: its folder is gone and stays gone.
         guard session.isLive else { return nil }
         do {
             notice = nil
-            return try uploads.stage(url, name: name, voice: voice, words: words)
+            return try await uploads.stage(url, name: name, voice: voice, words: words)
         } catch let error as GuestUploadError {
             notice = Self.fileRefusal(error, bot: bot.name)
         } catch {
@@ -265,13 +304,19 @@ final class GuestChatModel: ObservableObject {
         } catch {}
     }
 
-    func answer(prompt: String, choice: String) async {
-        guard let turn = turns.first(where: { session.transcripts[$0.id]?.prompts.contains { $0.id == prompt } == true }) else { return }
+    /// True when the owner took the answer (the view then clears the typed text).
+    @discardableResult
+    func answer(prompt: String, choice: String) async -> Bool {
+        guard let turn = turns.first(where: { session.transcripts[$0.id]?.prompts.contains { $0.id == prompt } == true }) else { return false }
         do {
             try await session.answer(turn: turn.id, prompt: prompt, choice: choice)
+            return true
         } catch let error as GuestRequestError {
             take(error)
-        } catch {}
+            return false
+        } catch {
+            return false
+        }
     }
 
     /// Retry: a new turn naming the one that didn't finish. When tools ran, it asks first.
@@ -310,8 +355,9 @@ final class GuestChatModel: ObservableObject {
             return .done(text: text, files: transcript.files, cards: transcript.cards)
         case .failed(let code, let tools):
             if code == "already_retried" { return .refused(AppLocalization.string("This reply was already retried.", table: .rooms)) }
-            // not_sent never ran, so it keeps Retry, as its words say.
-            if code != "not_sent", let words = Self.refusal(code, bot: bot.name), (tools ?? []).isEmpty, text.isEmpty { return .refused(words) }
+            // not_sent never ran: its own "didn't reach the bot" words and Retry, not "This reply didn't finish."
+            if code == "not_sent" { return .notSent(text: text) }
+            if let words = Self.refusal(code, bot: bot.name), (tools ?? []).isEmpty, text.isEmpty { return .refused(words) }
             return .didntFinish(text: text, tools: Self.toolLines(tools ?? [], bot: bot.name))
         case .lost(let tools):
             return .didntFinish(text: text, tools: Self.toolLines(tools, bot: bot.name))
@@ -342,6 +388,8 @@ final class GuestChatModel: ObservableObject {
     }
 
     static var didntFinish: String { AppLocalization.string("This reply didn't finish.", table: .rooms) }
+
+    static var notSent: String { AppLocalization.string("This message didn't reach the bot. Retry to send it again.", table: .rooms) }
 
     static func takingAMoment(bot: String) -> String {
         String(format: AppLocalization.string("%@ is taking a moment…", table: .rooms), bot)
@@ -402,19 +450,23 @@ final class GuestChatModel: ObservableObject {
 
     /// The message shows at once (the session keeps it from the start); a refusal drops it.
     @discardableResult
-    private func send(_ text: String, files: [GuestUploadRef] = [], voice: GuestVoiceRef? = nil, retryOf: String?) async -> Bool {
+    private func send(_ text: String, files: [GuestUploadRef] = [], voice: GuestVoiceRef? = nil, retryOf: String?) async -> (turn: String, accepted: Bool)? {
         notice = nil
         sending = true
         defer { sending = false }
         do {
-            let sent = try await session.send(chat: chat ?? "new", bot: bot.id, text: text, files: files, voice: voice, retryOf: retryOf)
+            let sent = try await session.send(chat: chat ?? "new", bot: bot.id, text: text, files: files, voice: voice, retryOf: retryOf,
+                                              onTurn: { [weak self] turn in
+                // A new chat keeps drawing its turn while the accept names its chat: no blink between the two.
+                if self?.chat == nil || self?.chat == "new" { self?.newChatTurn = turn }
+            })
             if sent.chat != "new" { chat = sent.chat } else { newChatTurn = sent.turn }
-            return true
+            return (sent.turn, sent.accepted)
         } catch let error as GuestRequestError {
             take(error)
-            return false
+            return nil
         } catch {
-            return false
+            return nil
         }
     }
 

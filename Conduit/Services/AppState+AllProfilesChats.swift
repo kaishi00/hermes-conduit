@@ -163,6 +163,11 @@ extension AppState {
             let rows = await Self.convertAllProfilesPage(batch)
             // A dashboard switched meanwhile has its own profiles.
             guard activeDashboardID == dashboardID, dashboardTicketBridge === bridge else { return }
+            // The first catalog waits for the first Private-guest read, so a private chat never shows.
+            if canShareWithGuests, let dashboardID, guestPrivateSessions[dashboardID] == nil {
+                await refreshGuestPrivateSessions()
+                guard activeDashboardID == dashboardID, dashboardTicketBridge === bridge else { return }
+            }
             listAllProfilesCatalog(rows, dashboardID: dashboardID)
         } catch {
             // A failed read keeps what All showed; the next poll asks again.
@@ -191,7 +196,8 @@ extension AppState {
     }
 
     private func listAllProfilesCatalog(_ rows: [SessionSummary], dashboardID: UUID?) {
-        let kept = otherProfileRowsShown(rows)
+        let hidden = dashboardID.flatMap { guestPrivateSessions[$0] } ?? []
+        let kept = otherProfileRowsShown(rows).filter { !GuestsClient.isPrivate($0, in: hidden) }
         // Each other profile's rows are noted the way its own list notes
         // them, so a reply that lands there later lights its dot here.
         // A row whose profile isn't listed goes in no group.

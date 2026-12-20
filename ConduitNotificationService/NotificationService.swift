@@ -291,10 +291,14 @@ final class NotificationService: UNNotificationServiceExtension {
     /// Generic copy, and no routing data or envelope left to act on.
     private static func generic(_ content: UNMutableNotificationContent, type: String?) -> UNMutableNotificationContent {
         let copy = NotificationCopy.generic(for: type)
+        // Keep only which key it was sealed for, so a guest push whose key was removed or has
+        // expired still opens the guest home on a tap instead of a dashboard pick.
+        let kid = NotificationE2E.envelopeKid(content.userInfo)
         content.title = copy.title
         content.subtitle = ""
         content.body = copy.body
         content.userInfo = [:]
+        if let kid { content.userInfo[NotificationE2E.guestHomeOnlyKey] = kid }
         // A call's Talk button would have nothing to open.
         content.categoryIdentifier = ""
         return content

@@ -120,8 +120,21 @@ struct GuestFile: Codable, Equatable, Hashable, Sendable, Identifiable {
 }
 
 /// The cards a reply showed: `{cards?, layout?, next?, markdown?}`, read by the app's own card views.
-struct GuestCards: Equatable, Sendable {
+struct GuestCards: Equatable, Sendable, Codable {
     let raw: GuestJSON
+
+    init(from decoder: Decoder) throws {
+        let text = try decoder.singleValueContainer().decode(String.self)
+        guard let json = try? GuestJSON.parse(Data(text.utf8)), let cards = GuestCards(json) else {
+            throw DecodingError.dataCorrupted(.init(codingPath: decoder.codingPath, debugDescription: "cards"))
+        }
+        self = cards
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var container = encoder.singleValueContainer()
+        try container.encode(raw.text())
+    }
 
     init?(_ value: GuestJSON?) {
         guard let value, value.isObject else { return nil }
