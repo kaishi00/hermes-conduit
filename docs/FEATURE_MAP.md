@@ -15224,4 +15224,4 @@ An owner shares one or more bots with people who have no Hermes (a spouse, kids,
 - With a dashboard (Settings > Multiplayer > Shared with you), a guest push tap opens the chat only once Shared with you is shown.
 - Stages 4-7 (calls, reminders, the guest's phone, Watch and CarPlay): not built.
 
-**Checked:** 2026-12-20, #5049 (stage 3 review leftovers: every picture shows, revoke mid-flight, key marker), 2026-12-19, #5036 (stage 3 app: files, voice messages, cards, bot pictures, notifications), #5016 (Times: background join finish attempts), #5002 (stage 2 app: guest app, Share with a guest, Guests with the commands switch)
+**Checked:** 2026-12-20, #5053 (stage 3 leftovers listed in Open gaps, #5051), #5049 (stage 3 review leftovers: every picture shows, revoke mid-flight, key marker), 2026-12-19, #5036 (stage 3 app: files, voice messages, cards, bot pictures, notifications), #5016 (Times: background join finish attempts), #5002 (stage 2 app: guest app, Share with a guest, Guests with the commands switch)

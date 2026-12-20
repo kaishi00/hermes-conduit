@@ -2486,7 +2486,9 @@ final class PushNotificationService: ObservableObject {
         let record = E2EKeyRecord(kid: kid, secret: secret, installationID: installationID, gatewayID: gatewayID,
                                   dashboardID: dashboardID.uuidString, profile: nil, createdAt: Date())
         let markerWasSet = NotificationSharedSettings.keysProvisioned
-        let firstKey = Self.e2eKeyStore.readRecords()?.isEmpty == true
+        // A store that can't be read (locked) isn't known to be empty: nothing is saved, as for a dashboard's key.
+        guard let existing = Self.e2eKeyStore.readRecords() else { return false }
+        let firstKey = existing.isEmpty
         if firstKey {
             // The first key on this iPhone, as a dashboard's would: it freezes the keyless pairings
             // plaintext may still come from, from the relay's list.
