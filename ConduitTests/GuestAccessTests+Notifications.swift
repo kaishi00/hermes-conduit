@@ -378,7 +378,7 @@ extension GuestAccessTests {
 
     /// A picker or the camera that comes back after Leave or revoke keeps nothing.
     @MainActor
-    func testNothingIsStagedOnceTheSessionStops() throws {
+    func testNothingIsStagedOnceTheSessionStops() async throws {
         let (model, session, _) = try chatFixture(features: ["files"])
         session.stop()
         let late = await model.stage(try Self.sampleFile(10), name: "late.png")
