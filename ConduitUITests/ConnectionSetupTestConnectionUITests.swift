@@ -206,12 +206,7 @@ final class ConnectionSetupTestConnectionUITests: XCTestCase {
     /// required outcome and enters credentials, landing on the test screen
     /// again — the discovery-first route to a password test.
     private func walkToTestScreen(_ app: XCUIApplication, enteringCredentials: Bool = false) {
-        let serverField = app.textFields["login.server-url"]
-        XCTAssertTrue(serverField.waitForExistence(timeout: 10), "Login screen did not appear. Tree:\n\(app.debugDescription)")
-        let setup = app.buttons["login.connection-setup"]
-        XCTAssertTrue(setup.waitForExistence(timeout: 5))
-        if !setup.isHittable { app.swipeDown() }
-        setup.tap()
+        openSetup(app)
 
         // The entry tap starts a NavigationStack push: right after the tap,
         // a snapshot can still describe the login card, so interacting with
