@@ -732,6 +732,11 @@ extension AppState {
             // Main Window) reads its turn from the notice: a turn ending
             // now, or an open that fails, leaves its box current (#3180).
             if isKeptChat(chat) {
+                // The screen's stored-row read only updates its own transcript.
+                // The kept copy needs its own anchor when Hermes omits user.message.
+                if case .messageStart = event, !wasRunning {
+                    noteTurnStartedElsewhere(inKeptChat: chat, sessionID: id)
+                }
                 besideChatLive.moved(chat)
             }
             // Still showing the followed copy while its open is in flight:

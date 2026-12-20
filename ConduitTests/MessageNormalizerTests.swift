@@ -2253,6 +2253,51 @@ final class MessageNormalizerTests: XCTestCase {
         XCTAssertEqual(messages[0].attachments?.last?.kind, .video)
     }
 
+    /// Hermes stores the typed words and a clip-shaped line as separate text
+    /// parts: their boundary reaches the row, so the clip line reads as
+    /// Hermes' own and the message offers no Edit and resend (#4765).
+    @MainActor
+    func testSeparateClipTextPartKeepsItsBoundaryAndHidesEdit() throws {
+        let ordinary = MessageNormalizer.normalizeMessages([.object([
+            "role": .string("user"), "content": .array([.string("hel"), .string("lo")])
+        ])])
+        XCTAssertEqual(ordinary.first?.content, "hello")
+        let marker = MessageNormalizer.normalizeMessages([
+            .object([
+                "id": .number(71),
+                "role": .string("user"),
+                "content": .array([
+                    .object(["type": .string("text"), "text": .string("Listen")]),
+                    .object(["type": .string("text"), "text": .string("[audio omitted: not kept in saved history]")])
+                ])
+            ])
+        ])
+        XCTAssertEqual(marker.count, 1)
+        let markerRow = try XCTUnwrap(marker.first)
+        XCTAssertEqual(markerRow.content, "Listen")
+        XCTAssertEqual(markerRow.rawContent, "Listen\n[audio omitted: not kept in saved history]")
+        XCTAssertNil(markerRow.attachments)
+        XCTAssertTrue(MessageNormalizer.holdsClipLines(markerRow.rawContent ?? markerRow.content))
+        XCTAssertFalse(UserMessageMoreMenu(message: markerRow).canEdit)
+
+        let clip = MessageNormalizer.normalizeMessages([
+            .object([
+                "id": .number(72),
+                "role": .string("user"),
+                "content": .array([
+                    .object(["type": .string("text"), "text": .string("What is this song?")]),
+                    .object(["type": .string("text"), "text": .string("[Audio attached at: /root/.hermes/media/song.mp3 | 0:42]")])
+                ])
+            ])
+        ])
+        XCTAssertEqual(clip.count, 1)
+        let clipRow = try XCTUnwrap(clip.first)
+        XCTAssertEqual(clipRow.content, "What is this song?")
+        XCTAssertEqual(clipRow.rawContent, "What is this song?\n[Audio attached at: /root/.hermes/media/song.mp3 | 0:42]")
+        XCTAssertEqual(clipRow.attachments?.map(\.uri), ["/root/.hermes/media/song.mp3"])
+        XCTAssertFalse(UserMessageMoreMenu(message: clipRow).canEdit)
+    }
+
     func testClipOnlyTurnDropsHermesCaptionAndTextModeNote() {
         let lifted = MessageNormalizer.liftClipHints(
             "What's in this attachment?\n[The user attached an audio file at: /tmp/memo.m4a]",
