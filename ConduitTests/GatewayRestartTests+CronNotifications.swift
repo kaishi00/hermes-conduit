@@ -302,7 +302,7 @@ extension GatewayRestartTests {
             "",
             "The report is ready.",
             "",
-            "@file:/tmp/Special Delivery findings.md",
+            "@file:`/tmp/Special Delivery findings.md`",
             "",
             "One-way handoff for the user: no reply is asked for."
         ].joined(separator: "\n")
@@ -333,5 +333,16 @@ extension GatewayRestartTests {
         XCTAssertNil(ConduitHandoffNote.parse("[Conduit handoff receipt H1 · unknown for Herta]\nx"))
         XCTAssertNil(ConduitHandoffNote.parse("[Conduit handoff from Nahida · some other note]\nx"))
         XCTAssertNil(ConduitHandoffNote.parse("plain words"))
+
+        // A compaction may hand the row back without its display kind: it
+        // still reads as a handoff note and receipt, never as the user's words.
+        let untyped = MessageNormalizer.normalizeMessages([
+            .object(["id": .number(1), "role": .string("user"), "content": .string(entry)]),
+            .object(["id": .number(2), "role": .string("user"), "content": .string("[Conduit handoff receipt H1 · delivered for Herta]\nHandoff H1 from Nahida reached Herta's Bot Chat.")])
+        ])
+        XCTAssertEqual(untyped.map(\.role), [.system, .system])
+        XCTAssertEqual(untyped.map(\.displayKind), ["internal_notification", "internal_notification"])
+        XCTAssertEqual(ConduitHandoffNote.parse(untyped[0].content)?.title, "Conduit handoff from Nahida · one-way, no reply asked for")
+        XCTAssertEqual(ConduitHandoffNote.parse(untyped[1].content)?.status, "delivered")
     }
 }

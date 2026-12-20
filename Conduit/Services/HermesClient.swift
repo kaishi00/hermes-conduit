@@ -7487,8 +7487,10 @@ enum MessageNormalizer {
         }
         guard let text else { return false }
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        // Or an event a bot's rule brought (the plugin's event_routes headers).
+        // Or an event a bot's rule brought (the plugin's event_routes headers),
+        // or a one-way handoff note or its receipt (work_handoff.py).
         return CronBotChatReport.parse(trimmed) != nil || ConnectorEvent.parse(trimmed) != nil
+            || ConduitHandoffNote.parse(trimmed) != nil
     }
 
     /// The one-line title Hermes stamps on a background completion's
