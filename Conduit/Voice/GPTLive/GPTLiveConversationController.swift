@@ -1158,6 +1158,7 @@ final class GPTLiveConversationController: ObservableObject {
             deferredJobNoticeCheck = true
         }
         let outgoing = bridge.pendingUpdates(includeCarriedOverJobs: hasUserSpoken)
+        if !outgoing.isEmpty { trace("Call updates received; checking delivery") }
         dispatch(outgoing)
         // Job news refreshes the model's job list; a typed exchange or
         // call-from-Hermes prompt (no job) changes no job.
@@ -1832,7 +1833,10 @@ final class GPTLiveConversationController: ObservableObject {
                 break
             }
         case .delegation(let id, let text):
-            guard admission.receive(id) else { return }
+            guard admission.receive(id) else {
+                trace("Delegation ignored: replay")
+                return
+            }
             backgroundInactivityWatchdog.recordActivity()
             // The model acting isn't the user speaking: the work this call
             // starts may be reported (the bridge lets it), earlier calls'
@@ -1912,6 +1916,7 @@ final class GPTLiveConversationController: ObservableObject {
                 return
             }
         }
+        trace("Delegation accepted for routing")
         let call = session
         Task { [weak self] in
             guard let self, self.session === call, self.isActive else { return }
@@ -2600,6 +2605,7 @@ final class GPTLiveConversationController: ObservableObject {
     }
 
     private func awaitSpeech(_ id: UUID, reminder: Bool) {
+        trace(reminder ? "Result reminder appended" : "Result appended to model")
         awaitingSpeech = id
         interruptedAnswer = false
         Task { [weak self] in
@@ -2626,6 +2632,7 @@ final class GPTLiveConversationController: ObservableObject {
               let index = unconfirmedResults.firstIndex(where: { $0.id == id }) else { return }
         let result = unconfirmedResults.remove(at: index)
         pendingContext.removeAll { $0.reminder == id }
+        trace("Result matched completed output transcript")
         bridge.contextDelivered(jobID: result.jobID)
     }
 
@@ -2644,6 +2651,7 @@ final class GPTLiveConversationController: ObservableObject {
             if assistantTurnEntries.isEmpty || interruptedAnswer { modelTurnActive = false }
         }
         guard !reminder else { return }
+        trace("No matching output yet; reminder waiting for quiet")
         unconfirmedResults[index].reminded = true
         pendingContext.append(PendingSend(text: unconfirmedResults[index].text, channel: .speakable, jobID: nil, delegationID: nil, reminder: id))
         scheduleIdleFlush()
