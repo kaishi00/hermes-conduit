@@ -18,6 +18,8 @@ struct GuestComposer: View {
     @ObservedObject private var recorder = VoiceMessageRecorder.shared
     @Binding var draft: String
     @State private var photos: [PhotosPickerItem] = []
+    /// The mic is held. Ends on a lift and on a system cancel (an alert, a call), which skip `onEnded`.
+    @GestureState private var holdingMic = false
     @State private var choosingPhotos = false
     @State private var choosingFile = false
     @State private var usingCamera = false
@@ -141,11 +143,14 @@ struct GuestComposer: View {
             .foregroundStyle(recording ? Color.red : Color.conduitAccent)
             .contentShape(Rectangle())
             .gesture(DragGesture(minimumDistance: 0)
+                .updating($holdingMic) { _, holding, _ in holding = true }
                 .onChanged { _ in
                     guard recorder.phase == .idle, !model.sending else { return }
                     Task { await recorder.start(sessionID: "guest:" + (model.chat ?? "new")) }
-                }
-                .onEnded { _ in Task { await finishRecording() } })
+                })
+            .onChange(of: holdingMic) { _, holding in
+                if !holding { Task { await finishRecording() } }
+            }
             .accessibilityLabel(Text(AppLocalization.string("Hold to record a voice message", table: .rooms)))
             .accessibilityIdentifier("guest.mic")
             .overlay(alignment: .top) {

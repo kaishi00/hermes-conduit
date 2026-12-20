@@ -169,11 +169,13 @@ struct GuestTurnRow: View {
                             .padding(10)
                             .background(Color.conduitAccent.opacity(0.18), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
                     }
-                    ForEach(turn.files.map(\.name) + [turn.voice?.name].compactMap { $0 }, id: \.self) { name in
+                    // Keyed by upload: two pictures are both "Photo.jpg".
+                    ForEach(turn.files.map { ($0.upload, $0.name, false) } + [turn.voice].compactMap { $0 }.map { ($0.upload, $0.name, true) },
+                            id: \.0) { item in
                         Label {
-                            Text(verbatim: name).lineLimit(1)
+                            Text(verbatim: item.1).lineLimit(1)
                         } icon: {
-                            Image(systemName: turn.voice?.name == name ? "waveform" : "paperclip")
+                            Image(systemName: item.2 ? "waveform" : "paperclip")
                         }
                         .scaledFont(.caption)
                         .padding(.horizontal, 10)
