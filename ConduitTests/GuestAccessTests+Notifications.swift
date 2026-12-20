@@ -66,6 +66,7 @@ final class GuestFakeKeyStore: E2EKeyStoring, @unchecked Sendable {
 final class GuestRevokedMidPush: GuestPushRegistering {
     var access: GuestAccess
     var isLive = true
+    var refuseUpdate = false
     /// The key the claim named, so the test can check it's retired.
     var claimedKid: String?
     init(access: GuestAccess) { self.access = access }
@@ -75,7 +76,11 @@ final class GuestRevokedMidPush: GuestPushRegistering {
         return "gw-1"
     }
     @discardableResult
-    func update(_ change: (inout GuestAccess) -> Void) -> Bool { change(&access); return true }
+    func update(_ change: (inout GuestAccess) -> Void) -> Bool {
+        guard !refuseUpdate else { return false }
+        change(&access)
+        return true
+    }
 }
 
 extension GuestAccessTests {
@@ -193,6 +198,62 @@ extension GuestAccessTests {
         let kid = try XCTUnwrap(session.access.pushKid)
         await GuestNotifications.turnOff(session, push: push)
         XCTAssertEqual(push.dropped, [kid])
+    }
+
+    /// A record that can't save Off keeps the key, pairing and kid rather than
+    /// leaving a saved record naming a removed key.
+    @MainActor
+    func testTurnOffKeepsTheKeyWhenTheRecordWontSave() async throws {
+        let session = GuestRevokedMidPush(access: try Self.access())
+        let push = GuestFakePush()
+        let kid = "kid-kept-on-failed-off"
+        let dashboard = UUID()
+        session.access.pushKid = kid
+        session.access.pushDashboardID = dashboard
+        push.saved.append((kid: kid, gatewayID: "gw-key", dashboardID: dashboard))
+        session.refuseUpdate = true
+        let off = await GuestNotifications.turnOff(session, push: push)
+        XCTAssertFalse(off)
+        XCTAssertEqual(session.access.pushKid, kid)
+        XCTAssertTrue(push.removed.isEmpty)
+        XCTAssertTrue(push.dropped.isEmpty)
+    }
+
+    /// A retried registration re-arms the bounded shield window from the new attempt.
+    @MainActor
+    func testARetriedTurnOnRefreshesTheInterruptedShieldWindow() async throws {
+        let synthetic = UUID()
+        let stale = Date(timeIntervalSince1970: 1_000_000)
+        var access = try Self.access()
+        access.pushDashboardID = synthetic
+        access.pushStartedAt = stale
+        let session = GuestRevokedMidPush(access: access)
+        let push = GuestFakePush()
+        let error = await GuestNotifications.turnOn(session, push: push)
+        XCTAssertEqual(error, GuestNotifications.couldNotTurnOn)
+        let started = try XCTUnwrap(session.access.pushStartedAt)
+        XCTAssertGreaterThan(started, stale)
+        XCTAssertLessThan(abs(started.timeIntervalSinceNow), 5)
+    }
+
+    /// A crash during registration can be recovered by turning On again under the same dashboard.
+    @MainActor
+    func testTurnOnRecoversAnInterruptedRegistration() async throws {
+        let synthetic = UUID()
+        var access = try Self.access()
+        access.pushDashboardID = synthetic
+        access.pushStartedAt = Date(timeIntervalSinceNow: -30)
+        let (session, _, store, _) = try sessionFixture(respond: Self.pushOK, access: access)
+        session.start()
+        defer { session.stop() }
+        let push = GuestFakePush()
+        let error = await GuestNotifications.turnOn(session, push: push)
+        XCTAssertNil(error)
+        XCTAssertEqual(push.dashboards, [synthetic])
+        XCTAssertEqual(push.saved.first?.dashboardID, synthetic)
+        XCTAssertNotNil(session.access.pushKid)
+        XCTAssertNil(session.access.pushStartedAt)
+        XCTAssertEqual(store.access(ownerInbox: session.access.ownerInbox)?.pushKid, session.access.pushKid)
     }
 
     /// The app's own notifications turned off took the key: the switch says Off, not On.
@@ -436,7 +497,7 @@ extension GuestAccessTests {
         mailbox.respond = { opened in
             guard opened.kind == "guest.page" else { return [] }
             return Self.ok(opened, .obj(["messages": .array([.obj([
-                "id": .int(1), "role": .string("user"), "text": .string(""), "at": .int(1_797_599_000),
+                "id": .int(1), "role": .string("user"), "text": .string(""), "at": .int(1_797_600_000),
                 "files": .array([.obj(["file": .string("f." + String(repeating: "e", count: 32)), "name": .string("a.png"),
                                        "size": .int(10), "mime": .string("image/png"), "kind": .string("image")])]),
             ])]), "more": .bool(false)]))

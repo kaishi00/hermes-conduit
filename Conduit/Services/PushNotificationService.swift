@@ -390,17 +390,63 @@ struct NotificationDashboardPairings: Equatable {
     }
 }
 
+/// Live guest protection for a relay sweep: reads the app's real store (never a
+/// temporary store that could apply/consume pending removals) and refreshes the
+/// key snapshot whenever the store changed, so a registration completing between
+/// awaited DELETEs is checked against its live record and key.
+@MainActor
+final class GuestPairingProtection {
+    private let store: GuestAccessStore
+    private let readKeys: () -> [E2EKeyRecord]?
+    private var guests: [GuestAccess]
+    private var unreadable: Bool
+    private var keys: [E2EKeyRecord]?
+    private var registering: Set<UUID>?
+
+    init(store: GuestAccessStore, readKeys: @escaping () -> [E2EKeyRecord]?) {
+        self.store = store
+        self.readKeys = readKeys
+        self.guests = store.all
+        self.unreadable = store.unreadable
+    }
+
+    func protected(_ gateways: [RelayMetaInfo.Gateway], registering: Set<UUID>, removed: Set<String>,
+                   now: Date = Date()) -> Set<String> {
+        if keys == nil || store.all != guests || store.unreadable != unreadable || self.registering != registering {
+            guests = store.all
+            unreadable = store.unreadable
+            self.registering = registering
+            keys = readKeys()
+        }
+        return RemovedDashboardPairings.protectedGuestGateways(
+            gateways, guests: store, registering: registering, removed: removed,
+            readKeys: { keys }, now: now
+        )
+    }
+}
+
 /// Which of this iPhone's relay pairings belong to dashboards removed from
 /// it, so Conduit drops them at the relay and their hosts' pushes stop. A
 /// host can't be told: it's signed out of at removal, and may never be
 /// reachable again.
 enum RemovedDashboardPairings {
+    /// How long a record whose notification registration started and died before
+    /// saving its key shields a fresh relay gateway. Bounded so an abandoned
+    /// claim is eventually dropped instead of living on the synthetic binding.
+    static let guestRegistrationWindow: TimeInterval = 300
+
     /// During registration only the synthetic binding is known. Once claimed, protect
     /// the exact active gateway so a failed Off, rollback or old key can be swept later.
     @MainActor
     static func protectedGuestGateways(_ gateways: [RelayMetaInfo.Gateway], guests: GuestAccessStore,
-                                       registering: Set<UUID>, removed: Set<String>, readKeys: () -> [E2EKeyRecord]?) -> Set<String> {
+                                       registering: Set<UUID>, removed: Set<String>, readKeys: () -> [E2EKeyRecord]?,
+                                       now: Date = Date()) -> Set<String> {
         let active = guests.all.filter { $0.pushKid != nil && $0.pushDashboardID != nil }
+        let interrupted = guests.all.filter { access in
+            guard access.pushKid == nil, let started = access.pushStartedAt else { return false }
+            let age = now.timeIntervalSince(started)
+            return age >= 0 && age < guestRegistrationWindow
+        }
         let keys: [E2EKeyRecord]? = active.isEmpty ? [] : readKeys()
         var protected = Set<String>()
         for gateway in gateways {
@@ -410,7 +456,8 @@ enum RemovedDashboardPairings {
             // gateway explicitly reported by a removed dashboard. With a readable
             // guest store but locked keys, defer only its active bindings.
             let unknown = guests.unreadable && !removed.contains(gateway.id)
-            if registering.contains(id) || unknown || active.contains(where: { access in
+            if registering.contains(id) || interrupted.contains(where: { $0.pushDashboardID == id })
+                || unknown || active.contains(where: { access in
                 guard access.pushDashboardID == id else { return false }
                 guard let keys else { return true }
                 return keys.contains { $0.kid == access.pushKid && $0.gatewayID == gateway.id }
@@ -419,12 +466,6 @@ enum RemovedDashboardPairings {
             }
         }
         return protected
-    }
-
-    @MainActor
-    static func protectedGuestGateways(_ gateways: [RelayMetaInfo.Gateway], removed: Set<String>) -> Set<String> {
-        protectedGuestGateways(gateways, guests: GuestAccessStore(), registering: GuestNotifications.registering,
-                               removed: removed, readKeys: { PushNotificationService.e2eKeyStore.readRecords() })
     }
 
     /// A pairing bound to a dashboard no longer saved, or one a removed
@@ -1738,7 +1779,7 @@ final class PushNotificationService: ObservableObject {
         // go on the next removal.
         if let stored = Self.e2eKeyStore.readRecords() {
             // A guest's key goes too; a push sealed for it, tapped later, still opens the guest home.
-            let guestKids = Set(GuestAccessStore().all.compactMap(\.pushKid))
+            let guestKids = Set(GuestAccessStore(appliesPending: false).all.compactMap(\.pushKid))
             for record in stored where record.installationID == installationID {
                 if guestKids.contains(record.kid) { GuestNotifications.retire(kid: record.kid) }
                 Self.e2eKeyStore.remove(kid: record.kid)

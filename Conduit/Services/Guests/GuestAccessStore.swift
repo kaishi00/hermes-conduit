@@ -1,4 +1,5 @@
 import Combine
+import CryptoKit
 import Foundation
 
 /// A bot an owner shares, as the guest sees it (`id` is its profile name).
@@ -167,6 +168,9 @@ struct GuestAccess: Codable, Equatable, Identifiable, Sendable {
     var featureList: [String]? = nil
     /// The id this device's notifications pairing for this owner is minted under, made once.
     var pushDashboardID: UUID? = nil
+    /// When the current notification pairing registration started; a crash before
+    /// its key is saved leaves this set without a kid, protected only briefly.
+    var pushStartedAt: Date? = nil
     /// The kid of this owner's notification key, while notifications are on.
     var pushKid: String? = nil
     /// Upload ids of accepted turns whose copies couldn't be deleted yet: never restore them as staged.
@@ -191,11 +195,21 @@ struct GuestAccess: Codable, Equatable, Identifiable, Sendable {
     var isJoined: Bool { sendToken != nil && guestID != nil }
 }
 
+/// A stopped-sharing notice whose local record removal still has to land.
+struct GuestPendingRevocationNotice: Codable, Equatable {
+    let ownerInbox: String
+    let deviceID: String
+    let ownerName: String
+    let bots: [GuestBot]
+    let pushKid: String?
+}
+
 /// The Keychain record of every owner sharing with this device. One item,
 /// readable after first unlock and never synced (KeychainHelper.guestAccessKey).
 @MainActor
 final class GuestAccessStore: ObservableObject {
     @Published private(set) var all: [GuestAccess]
+    private(set) var landedRevocations: [GuestPendingRevocationNotice] = []
     /// The saved record exists but couldn't be read or decoded: it is never an
     /// empty list, and a save or removal leaves it alone rather than replacing it.
     private(set) var unreadable: Bool
@@ -203,17 +217,33 @@ final class GuestAccessStore: ObservableObject {
     private let read: () -> KeychainHelper.GuestAccessRead
     private let write: (Data) -> Bool
     private let clear: () -> Bool
-    /// Removals asked for while the record couldn't be read: applied once it reads again.
-    private var pendingRemovals: [(ownerInbox: String, deviceID: String)] = []
+    private let defaults: UserDefaults
+    /// Only the app's live store owns durable pending removals/notices. Read-only
+    /// stores (relay sweeps, key cleanup) must never apply or consume them.
+    private let appliesPending: Bool
+    /// Hashes of owner inbox + device id whose removals are queued: never owner names or bots.
+    private var pendingRemovals: [String] = []
+    /// Hashes of queued removals that also owe a stopped-sharing notice.
+    private var pendingNoticeTokens: [String] = []
+    static let pendingRemovalsKey = "guest.pendingRemovals"
+    static let pendingNoticesKey = "guest.pendingRevocationNotices"
+
+    private struct StoredRemoval: Codable, Equatable {
+        let token: String
+    }
 
     init(read: @escaping () -> KeychainHelper.GuestAccessRead = KeychainHelper.readGuestAccess,
          write: @escaping (Data) -> Bool = { KeychainHelper.saveGuestAccess($0) },
-         clear: @escaping () -> Bool = KeychainHelper.clearGuestAccess) {
+         clear: @escaping () -> Bool = KeychainHelper.clearGuestAccess,
+         defaults: UserDefaults = .standard, appliesPending: Bool = true) {
         self.read = read
         self.write = write
         self.clear = clear
+        self.defaults = defaults
+        self.appliesPending = appliesPending
         all = []
         unreadable = false
+        if appliesPending { loadPendingState() }
         reload()
     }
 
@@ -225,18 +255,21 @@ final class GuestAccessStore: ObservableObject {
         case .empty:
             all = []
             unreadable = false
-            pendingRemovals.removeAll()
+            if appliesPending, !pendingRemovals.isEmpty || !pendingNoticeTokens.isEmpty {
+                finishRemovals(pendingRemovals, removed: [])
+            }
         case .unreadable:
             unreadable = true
         case .data(let data):
             if let decoded = try? JSONDecoder().decode([GuestAccess].self, from: data) {
                 all = decoded
                 unreadable = false
-                applyPendingRemovals()
+                if appliesPending { applyPendingRemovals() }
             } else {
                 unreadable = true
             }
         }
+        if appliesPending { mergeLandedNotices() }
     }
 
     /// One reader per pending join. A card reopened during an automatic attempt
@@ -259,14 +292,16 @@ final class GuestAccessStore: ObservableObject {
 
     /// Applies removals queued while the record was unreadable, once it can be read and written again.
     private func applyPendingRemovals() {
-        guard !pendingRemovals.isEmpty else { return }
-        let kept = all.filter { record in
-            !pendingRemovals.contains { $0.ownerInbox == record.ownerInbox && $0.deviceID == record.deviceID }
-        }
-        guard kept.count != all.count else {
-            pendingRemovals.removeAll()
+        guard !pendingRemovals.isEmpty || !pendingNoticeTokens.isEmpty else { return }
+        let pending = Set(pendingRemovals)
+        let matching = all.filter { pending.contains(Self.token($0)) }
+        guard !matching.isEmpty else {
+            finishRemovals(pendingRemovals, removed: [])
             return
         }
+        let removedTokens = matching.map(Self.token)
+        let removedSet = Set(removedTokens)
+        let kept = all.filter { !removedSet.contains(Self.token($0)) }
         let saved: Bool
         if kept.isEmpty {
             saved = clear()
@@ -277,8 +312,131 @@ final class GuestAccessStore: ObservableObject {
         }
         if saved {
             all = kept
-            pendingRemovals.removeAll()
+            finishRemovals(removedTokens, removed: matching)
         }
+    }
+
+    /// A queued removal landed (or its record is already gone): clear its
+    /// obligation and release any stopped-sharing notice it was holding, built
+    /// from the record before it went. A replacement sign-in for the same owner
+    /// drops the old notice.
+    private func finishRemovals(_ tokens: [String], removed: [GuestAccess]) {
+        let done = Set(tokens)
+        pendingRemovals.removeAll { done.contains($0) }
+        let owed = pendingNoticeTokens.filter { done.contains($0) }
+        pendingNoticeTokens.removeAll { done.contains($0) }
+        var landedNew = false
+        for token in owed {
+            guard let record = removed.first(where: { Self.token($0) == token }) else { continue }
+            if let current = all.first(where: { $0.ownerInbox == record.ownerInbox }), current.deviceID != record.deviceID { continue }
+            landedRevocations.append(GuestPendingRevocationNotice(ownerInbox: record.ownerInbox, deviceID: record.deviceID,
+                                                                  ownerName: record.ownerName, bots: record.bots, pushKid: record.pushKid))
+            landedNew = true
+        }
+        // With no record left there is nothing to show; don't keep a stale token forever.
+        if !pendingNoticeTokens.isEmpty, all.isEmpty { pendingNoticeTokens.removeAll() }
+        persistPendingState()
+        if landedNew { persistLandedNotices() }
+    }
+
+    private static func token(_ access: GuestAccess) -> String {
+        token(access.ownerInbox, access.deviceID)
+    }
+
+    private static func token(_ ownerInbox: String, _ deviceID: String) -> String {
+        SHA256.hash(data: Data((ownerInbox + "\0" + deviceID).utf8))
+            .map { String(format: "%02x", Int($0)) }.joined()
+    }
+
+    /// Keeps a stopped-sharing obligation with its queued removal so a quit before
+    /// the Keychain heals doesn't lose it. Only hashes are persisted; names and bots
+    /// come from the record when the removal actually lands.
+    func expectRevocationNotice(ownerInbox: String, deviceID: String) {
+        guard access(ownerInbox: ownerInbox)?.deviceID == deviceID else { return }
+        let token = Self.token(ownerInbox, deviceID)
+        if !pendingRemovals.contains(token) { pendingRemovals.append(token) }
+        if !pendingNoticeTokens.contains(token) { pendingNoticeTokens.append(token) }
+        persistPendingState()
+    }
+
+    /// Notices whose record removal has landed since the last call.
+    func takeLandedRevocations() -> [GuestPendingRevocationNotice] {
+        let landed = landedRevocations
+        landedRevocations = []
+        if !landed.isEmpty { persistLandedNotices() }
+        return landed
+    }
+
+    private func loadLandedNotices() -> [GuestPendingRevocationNotice] {
+        guard appliesPending else { return [] }
+        guard case .data(let data) = KeychainHelper.readGuestPendingNotices(),
+              let rows = try? JSONDecoder().decode([GuestPendingRevocationNotice].self, from: data) else { return [] }
+        return rows
+    }
+
+    private func mergeLandedNotices() {
+        for notice in loadLandedNotices() where !landedRevocations.contains(notice) {
+            landedRevocations.append(notice)
+        }
+    }
+
+    private func persistLandedNotices() {
+        guard appliesPending else { return }
+        if landedRevocations.isEmpty {
+            KeychainHelper.clearGuestPendingNotices()
+        } else if let data = try? JSONEncoder().encode(landedRevocations) {
+            KeychainHelper.saveGuestPendingNotices(data)
+        }
+    }
+
+    private func clearPending(ownerInbox: String, deviceID: String) {
+        let token = Self.token(ownerInbox, deviceID)
+        pendingRemovals.removeAll { $0 == token }
+        pendingNoticeTokens.removeAll { $0 == token }
+        persistPendingState()
+    }
+
+    private func clearAllPending() {
+        pendingRemovals.removeAll()
+        pendingNoticeTokens.removeAll()
+        landedRevocations.removeAll()
+        persistPendingState()
+        persistLandedNotices()
+    }
+
+    private static func decodeTokens(_ data: Data?) -> [String]? {
+        guard let data, let rows = try? JSONDecoder().decode([StoredRemoval].self, from: data) else { return nil }
+        return rows.map(\.token)
+    }
+
+    private func loadPendingState() {
+        if let tokens = Self.decodeTokens(defaults.data(forKey: Self.pendingRemovalsKey)) {
+            pendingRemovals = tokens
+        }
+        if let tokens = Self.decodeTokens(defaults.data(forKey: Self.pendingNoticesKey)) {
+            pendingNoticeTokens = tokens
+        }
+    }
+
+    private func persistPendingState() {
+        let removals = pendingRemovals.map { StoredRemoval(token: $0) }
+        if removals.isEmpty {
+            defaults.removeObject(forKey: Self.pendingRemovalsKey)
+        } else if let data = try? JSONEncoder().encode(removals) {
+            defaults.set(data, forKey: Self.pendingRemovalsKey)
+        }
+        let notices = pendingNoticeTokens.map { StoredRemoval(token: $0) }
+        if notices.isEmpty {
+            defaults.removeObject(forKey: Self.pendingNoticesKey)
+        } else if let data = try? JSONEncoder().encode(notices) {
+            defaults.set(data, forKey: Self.pendingNoticesKey)
+        }
+    }
+
+    /// Test isolation: drop any durable pending state this suite left in a defaults store.
+    nonisolated static func clearPersistedPendingState(defaults: UserDefaults = .standard) {
+        defaults.removeObject(forKey: "guest.pendingRemovals")
+        defaults.removeObject(forKey: "guest.pendingRevocationNotices")
     }
 
     /// Explicit recovery for an unreadable record: clears it so a join can start again.
@@ -288,7 +446,7 @@ final class GuestAccessStore: ObservableObject {
         guard unreadable, clear() else { return false }
         all = []
         unreadable = false
-        pendingRemovals.removeAll()
+        clearAllPending()
         return true
     }
 
@@ -331,11 +489,13 @@ final class GuestAccessStore: ObservableObject {
         guard access(ownerInbox: ownerInbox)?.deviceID == deviceID else { return false }
         let removed = unreadable ? false : remove(ownerInbox: ownerInbox)
         if removed {
-            pendingRemovals.removeAll { $0.ownerInbox == ownerInbox && $0.deviceID == deviceID }
+            clearPending(ownerInbox: ownerInbox, deviceID: deviceID)
             return true
         }
-        if !pendingRemovals.contains(where: { $0.ownerInbox == ownerInbox && $0.deviceID == deviceID }) {
-            pendingRemovals.append((ownerInbox, deviceID))
+        let token = Self.token(ownerInbox, deviceID)
+        if !pendingRemovals.contains(token) {
+            pendingRemovals.append(token)
+            persistPendingState()
         }
         return false
     }
@@ -344,6 +504,7 @@ final class GuestAccessStore: ObservableObject {
     func wipeAll() -> Bool {
         guard !unreadable, clear() else { return false }
         all = []
+        clearAllPending()
         return true
     }
 

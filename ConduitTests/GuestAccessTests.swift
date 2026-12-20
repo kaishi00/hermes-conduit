@@ -18,11 +18,13 @@ final class GuestAccessTests: XCTestCase {
         KeychainHelper.useBackendForTesting(InMemoryKeychainBackend())
         GuestMailboxURLProtocolStub.handler = nil
         GuestMailboxURLProtocolStub.requests = []
+        GuestAccessStore.clearPersistedPendingState()
     }
 
     override func tearDown() {
         GuestMailboxURLProtocolStub.handler = nil
         GuestMailboxURLProtocolStub.requests = []
+        GuestAccessStore.clearPersistedPendingState()
         super.tearDown()
     }
 

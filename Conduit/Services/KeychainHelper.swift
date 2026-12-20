@@ -233,6 +233,31 @@ enum KeychainHelper {
             .allSatisfy { backend.status(for: $0) == errSecItemNotFound }
     }
 
+    /// Stopped-sharing notices whose guest record is already gone, kept in the
+    /// Keychain until GuestApp consumes them (never in UserDefaults).
+    static let guestPendingNoticesKey = "hermes-conduit.guest-pending-notices.v1"
+
+    @discardableResult
+    static func saveGuestPendingNotices(_ data: Data) -> Bool {
+        save(data, account: guestPendingNoticesKey, accessibility: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly)
+    }
+
+    static func readGuestPendingNotices() -> GuestAccessRead {
+        if let data = load(account: guestPendingNoticesKey) { return .data(data) }
+        for query in [scopedQuery(account: guestPendingNoticesKey), legacyQuery(account: guestPendingNoticesKey)]
+        where backend.status(for: query) != errSecItemNotFound {
+            return .unreadable
+        }
+        return .empty
+    }
+
+    @discardableResult
+    static func clearGuestPendingNotices() -> Bool {
+        delete(account: guestPendingNoticesKey)
+        return [scopedQuery(account: guestPendingNoticesKey), legacyQuery(account: guestPendingNoticesKey)]
+            .allSatisfy { backend.status(for: $0) == errSecItemNotFound }
+    }
+
     static func loadCustomHeaders() -> [String: [CustomHeader]] {
         guard let data = load(account: customHeadersKey),
               let headers = try? JSONDecoder().decode([String: [CustomHeader]].self, from: data) else { return [:] }

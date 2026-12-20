@@ -330,4 +330,23 @@ extension GuestAccessTests {
         XCTAssertEqual(stub.calls.filter { $0.path.hasPrefix(RoomSetupClient.path) }.map(\.path),
                        [RoomSetupClient.path + "?profile=work", RoomSetupClient.path + "?profile=broken"])
     }
+
+    /// A blocker Set up can't clear shows the owner the first safe message and clears on a later good read.
+    @MainActor
+    func testReadinessShowsTheFirstSafeOwnerBlockerMessage() async {
+        let stub = GuestsRouteStub()
+        var state = GuestsRouteStub.sharingState("work")
+        state["ready"] = false
+        state["blockers"] = [["code": "blank", "message": "  \n "],
+                             ["code": "yolo", "message": "YOLO_MODE is on for this Hermes\nTake it out."]]
+        stub.answer = { _, _, _ in state }
+        let checks = GuestBotReadiness(client: stub.client)
+        await checks.check(["work"])
+        XCTAssertEqual(checks.status["work"], .setup)
+        XCTAssertEqual(checks.blockers["work"], "YOLO_MODE is on for this Hermes Take it out.")
+        stub.answer = { _, _, _ in GuestsRouteStub.sharingState("work") }
+        await checks.check(["work"])
+        XCTAssertEqual(checks.status["work"], .ready)
+        XCTAssertNil(checks.blockers["work"])
+    }
 }
