@@ -3102,7 +3102,7 @@ extension HermesVoiceGatewayTimeoutTests {
         XCTAssertTrue(listJobs.description.contains("with start_job, which reaches it"))
         XCTAssertTrue(listJobs.description.contains("To start or close work, or ask or tell another bot"))
         XCTAssertTrue(listJobs.description.contains("the coordinator gets a request with a receipt (accepted, queued, rejected, or needing the user's words) and owns the work"))
-        XCTAssertTrue(listJobs.description.contains("never say it's done before the Bot Chat shows it"))
+        XCTAssertTrue(listJobs.description.contains("when the coordinator takes it as a request, never say it's done before the Bot Chat shows it"))
         XCTAssertTrue(listJobs.description.contains("start_job goes to that workstream only"))
         XCTAssertTrue(listJobs.description.contains("changed or stopped from the bot's Bot Chat or another chat"))
     }

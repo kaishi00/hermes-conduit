@@ -1842,7 +1842,8 @@ final class VoiceBackgroundJobSupervisor: ObservableObject, VoiceBackgroundJobHa
         onJobCreated: (@MainActor (UUID) -> Void)? = nil
     ) async -> String {
         // A workstream's call: every request stays in its session.
-        if let thread = liveThread, let said = await backend.sendToCallWorkstream(thread, requested) { return said.message }
+        if let thread = liveThread, !isCallOwnChat(thread),
+           let said = await backend.sendToCallWorkstream(thread, requested) { return said.message }
         if joinsCall, liveThread == nil {
             // Said while the call's first job is still making its chat: it
             // joins that chat once it's made.
@@ -2344,10 +2345,25 @@ final class VoiceBackgroundJobSupervisor: ObservableObject, VoiceBackgroundJobHa
         job.isThreadTurn || (job.id == callChatJobID && liveThread != nil)
     }
 
+    /// Whether `thread` is the call's own chat: the side chat its first job
+    /// made, or the continuing side chat it goes on in, never one of the
+    /// bot's workstreams' chats the call is kept with. Its work row may be
+    /// a workstream (a Bot Chat call's own, #1785), but its turns are the
+    /// call's and their replies are spoken here, not sent through the Work
+    /// panel's send route.
+    private func isCallOwnChat(_ thread: VoiceThreadTarget) -> Bool {
+        if let id = callChatJobID, let job = job(id),
+           [job.runtimeSessionID, job.storedSessionID].compactMap({ $0 }).contains(where: { thread.owns(sessionID: $0) }) {
+            return true
+        }
+        if sideChatHome != nil, let live = liveThread, Self.sameChat(live, thread) { return true }
+        return false
+    }
+
     /// A workstream's call: a request the live model sends as the chat's
     /// turn goes to the workstream too (see startJob).
     func sendToWorkstream(_ request: String) async -> VoiceWorkstreamSend? {
-        guard let thread = liveThread else { return nil }
+        guard let thread = liveThread, !isCallOwnChat(thread) else { return nil }
         return await backend.sendToCallWorkstream(thread, request)
     }
 

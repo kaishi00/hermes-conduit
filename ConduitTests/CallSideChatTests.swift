@@ -201,6 +201,40 @@ final class CallSideChatTests: XCTestCase {
         XCTAssertEqual(fake.leftCalls, [call])
     }
 
+    /// The call's own side chat is listed as the Bot Chat's workstream once
+    /// adopted; its requests must still run as the call's own turns (whose
+    /// replies it speaks), never through the Work panel's workstream send.
+    func testACallsOwnSideChatIsNotSentThroughTheWorkstreamRoute() async {
+        let (supervisor, fake) = makeSupervisor()
+        let home = VoiceThreadTarget(runtimeSessionID: "rt-bot", storedSessionID: "st-bot",
+                                      title: "Bot Chat", profile: "furina")
+        supervisor.pendingSideChat = home
+        supervisor.attachLiveThread(nil)
+        supervisor.beginLiveCall()
+        _ = await supervisor.startJob(instructions: "start the report", joinsCall: true)
+        guard let side = supervisor.liveThread else { return XCTFail("no side chat adopted") }
+        fake.workstreamChats = Set([side.runtimeSessionID, side.storedSessionID].compactMap { $0 })
+
+        let sent = await supervisor.sendToWorkstream("check the report")
+        XCTAssertNil(sent, "the call's own chat, not a workstream's")
+        _ = await supervisor.startJob(instructions: "check the report", joinsCall: true)
+        XCTAssertTrue(fake.workstreamSends.isEmpty)
+        XCTAssertEqual(fake.created, 2, "the request still becomes the call's own job")
+
+        // A call that goes on in the last call's side chat is its own chat too.
+        let (continued, continuedFake) = makeSupervisor()
+        let sideChat = VoiceThreadTarget(runtimeSessionID: "rt-side", storedSessionID: "st-side", title: "", profile: "furina")
+        continued.pendingSideChat = home
+        continued.pendingSideChatContinuing = sideChat
+        continued.attachLiveThread(nil)
+        continued.beginLiveCall()
+        continuedFake.workstreamChats = ["rt-side", "st-side"]
+        let continuedSent = await continued.sendToWorkstream("check the report")
+        XCTAssertNil(continuedSent)
+        _ = await continued.startJob(instructions: "check the report", joinsCall: true)
+        XCTAssertTrue(continuedFake.workstreamSends.isEmpty)
+    }
+
     func testACallWithNoHomeSendsNoContext() async {
         let (supervisor, fake) = makeSupervisor()
         supervisor.attachLiveThread(nil)
