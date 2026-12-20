@@ -287,7 +287,7 @@ final class WorkspaceExplorer: ObservableObject {
                 continue
             }
             guard let data = try? await Task.detached(priority: .userInitiated, operation: { try Data(contentsOf: url) }).value else {
-                failure = AppLocalization.string("This file couldn't be opened.", table: .chat)
+                failure = AppLocalization.string("This file couldn't be opened.")
                 continue
             }
             guard data.count <= Self.maxUploadBytes else {

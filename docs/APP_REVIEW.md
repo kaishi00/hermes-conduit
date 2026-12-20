@@ -18,6 +18,14 @@ shares one or more bots with them (docs/FEATURE_MAP.md, Guest access).
 - **What a guest can reach.** Only the bots in their invite, through the
   owner's Hermes. The join card says the bots run on the owner's computer, so
   the owner can read what the guest sends, even in a private chat.
+- **Pictures, files and voice messages.** A guest can send pictures,
+  documents and voice messages (up to 10 a message, 16 MB each) and see what
+  the bot sends back. Everything goes to the owner's own Hermes through its
+  plugin, end to end encrypted over the rooms mailbox; Conduit keeps no copy
+  on a server. Files a guest picked are deleted from the device after a day,
+  and everything is deleted on Leave or Revoke.
+- **Notifications.** Off until the guest turns them on in Settings >
+  Notifications; each push is sealed for that device only.
 - **Trying it.** An invite is good for one join within 24 hours, so there's
   no standing code to put here. When a build that changes guest access goes
   to review, make an invite on `dshtest` (Bots > a bot's menu > Share with a

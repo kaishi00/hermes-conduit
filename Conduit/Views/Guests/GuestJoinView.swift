@@ -141,6 +141,8 @@ struct GuestBotFaces: View {
     let bots: [GuestBot]
     var size: CGFloat = 44
     var selected: String? = nil
+    /// Where the bots' own pictures come from; nil (an invite's card) draws the starter faces.
+    var downloads: GuestDownloads? = nil
     var onTap: ((GuestBot) -> Void)? = nil
 
     var body: some View {
@@ -148,7 +150,7 @@ struct GuestBotFaces: View {
             HStack(spacing: 14) {
                 ForEach(Array(bots.enumerated()), id: \.element.id) { index, bot in
                     let face = VStack(spacing: 6) {
-                        GuestBotAvatar(bot: bot, index: index, size: size)
+                        GuestBotAvatar(bot: bot, index: index, size: size, downloads: downloads)
                             .overlay {
                                 if selected == bot.id {
                                     BotFaceShape().stroke(Color.conduitAccent, lineWidth: 2.5).padding(-3)
@@ -174,12 +176,22 @@ struct GuestBotFaces: View {
     }
 }
 
+/// A shared bot's face: its own picture once fetched (stage 3), else its starter face.
 struct GuestBotAvatar: View {
     let bot: GuestBot
     let index: Int
     var size: CGFloat = 36
+    var downloads: GuestDownloads? = nil
+    @State private var picture: UIImage?
 
     var body: some View {
-        BotAvatarView(name: bot.name, label: bot.name, colorString: nil, image: nil, size: size, face: StarterFaces.face(index))
+        BotAvatarView(name: bot.name, label: bot.name, colorString: nil, image: picture, size: size, face: StarterFaces.face(index))
+            .task(id: bot.avatar) { picture = await Self.picture(for: bot, downloads: downloads) }
+    }
+
+    /// The bot's picture, fetched once per revision; nil for none (the starter face).
+    static func picture(for bot: GuestBot, downloads: GuestDownloads?) async -> UIImage? {
+        guard bot.avatar != nil, let downloads, let url = await downloads.avatar(for: bot) else { return nil }
+        return await ImageGalleryThumbnails.image(at: url)
     }
 }

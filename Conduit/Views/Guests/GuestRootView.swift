@@ -50,6 +50,8 @@ struct GuestRootView: View {
                 }
             }
         }
+        // A notification for the home: a new stack, so an open chat closes.
+        .id(app.homeGeneration)
         .sheet(isPresented: $showsSettings) {
             GuestSettingsView(app: app, insideFullApp: insideFullApp)
                 .environmentObject(appState)
