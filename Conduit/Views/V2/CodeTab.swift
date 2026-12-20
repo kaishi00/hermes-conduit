@@ -155,13 +155,22 @@ private struct CodeResumePicker: View {
                     .scaledFont(.caption).foregroundStyle(.secondary)
                     .lineLimit(1).truncationMode(.middle)
                     .padding(.horizontal)
-                if availability == .fenced {
+                switch availability {
+                case .fenced:
                     ContentUnavailableView {
                         Label(AppLocalization.string("Terminal"), systemImage: "terminal")
                     } description: {
                         Text(AppLocalization.string("Terminal unavailable right now."))
                     }
-                } else {
+                case .disconnected:
+                    // Never the discovery status here: a drop restarts load() and leaves it loading.
+                    ContentUnavailableView {
+                        Label(AppLocalization.string("Disconnected"), systemImage: "terminal")
+                    } actions: {
+                        Button(AppLocalization.string("Retry")) { attempt += 1 }
+                            .disabled(true)
+                    }
+                case .ready:
                     switch status {
                     case .disconnected:
                         ContentUnavailableView {
