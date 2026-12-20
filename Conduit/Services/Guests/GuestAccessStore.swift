@@ -212,21 +212,20 @@ final class GuestAccessStore: ObservableObject {
     }
 
     /// Re-reads the saved record and decodes it again: a join calls this first, so a transient
-    /// read failure (a locked Keychain) heals on the next attempt without a reset.
+    /// read failure (a locked Keychain) heals on the next attempt without a reset. A failed
+    /// read keeps the last readable records in memory while blocking writes until it recovers.
     func reload() {
         switch read() {
         case .empty:
             all = []
             unreadable = false
         case .unreadable:
-            all = []
             unreadable = true
         case .data(let data):
             if let decoded = try? JSONDecoder().decode([GuestAccess].self, from: data) {
                 all = decoded
                 unreadable = false
             } else {
-                all = []
                 unreadable = true
             }
         }

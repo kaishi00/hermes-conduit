@@ -227,6 +227,11 @@ final class GuestSession: ObservableObject {
             }
         case "guest.stream", "guest.prompt", "guest.done", "guest.failed":
             guard let turn = body["turn"]?.string else { return }
+            // A restored open turn the owner sends envelopes for was accepted (its accept reply may have
+            // been missed while the app was closed): record acceptance so its staged copies go.
+            if let open = access.openTurns.first(where: { $0.turn == turn }), open.accepted != true {
+                accept(turn: turn, chat: open.chat)
+            }
             var transcript = transcripts[turn] ?? GuestTranscript(turn: turn)
             if transcript.place(kind: opened.kind, body: body) {
                 transcript.heard()
@@ -648,7 +653,8 @@ final class GuestSession: ObservableObject {
 
     /// Removes the staged copies a turn sent from its draft, in every open chat's shared uploads and on disk.
     private func finishUploads(for turn: String) {
-        guard let sent = sentTurns[turn] ?? access.openTurns.first(where: { $0.turn == turn }) else { return }
+        guard let sent = sentTurns[turn] ?? access.openTurns.first(where: { $0.turn == turn })
+                ?? access.keptTurns?.first(where: { $0.open.turn == turn })?.open else { return }
         let ids = (sent.files ?? []).map(\.upload) + [sent.voice?.upload].compactMap { $0 }
         guard !ids.isEmpty else { return }
         for uploads in uploadCache.values { uploads.finished(ids) }

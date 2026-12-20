@@ -814,6 +814,27 @@ extension GuestAccessTests {
         XCTAssertTrue(joined.isJoined)
     }
 
+    /// A reload that can't read keeps the last readable records in memory (sessions and files stay)
+    /// while writes stay blocked until the record reads again.
+    @MainActor
+    func testAReloadFailureKeepsTheLastReadableRecords() throws {
+        let access = try Self.access()
+        let data = try JSONEncoder().encode([access])
+        var readable = true
+        let store = GuestAccessStore(read: { readable ? .data(data) : .unreadable }, write: { _ in false }, clear: { false })
+        XCTAssertEqual(store.all.map(\.ownerInbox), [access.ownerInbox])
+        readable = false
+        store.reload()
+        XCTAssertTrue(store.unreadable)
+        XCTAssertEqual(store.all.map(\.ownerInbox), [access.ownerInbox])
+        XCTAssertFalse(store.save(access))
+        XCTAssertFalse(store.remove(ownerInbox: access.ownerInbox))
+        readable = true
+        store.reload()
+        XCTAssertFalse(store.unreadable)
+        XCTAssertEqual(store.all.map(\.ownerInbox), [access.ownerInbox])
+    }
+
     /// A refused delete is reported, so Leave never says it removed a record that stayed.
     @MainActor
     func testRemoveReportsARefusedDelete() throws {

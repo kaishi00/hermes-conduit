@@ -525,6 +525,39 @@ extension GuestAccessTests {
         XCTAssertTrue(GuestUploads(owner: saved.ownerInbox, root: root, session: relaunchedSession, draft: "new:furina").items.isEmpty)
     }
 
+    /// A pending send accepted while the app was closed: the owner's envelopes confirm it on relaunch and its copies go.
+    @MainActor
+    func testARestoredOpenTurnsCopiesGoWhenTheOwnerConfirmsItAfterRelaunch() async throws {
+        let root = Self.tempRoot()
+        let (model, session, mailbox) = try chatFixture(features: ["files"], uploadsRoot: root)
+        defer { session.stop() }
+        mailbox.respond = { opened in
+            opened.kind == "guest.attach" ? Self.ok(opened, .obj(["stored": .bool(true), "size": .int(10), "name": .string("a.png")])) : []
+        }
+        let staged = await model.stage(try Self.sampleFile(10), name: "a.png")
+        let item = try XCTUnwrap(staged)
+        let sent = await model.send(text: "Look", uploads: [item.id], voice: nil)
+        XCTAssertTrue(sent)
+        let send = try XCTUnwrap(mailbox.sent.last { $0.opened.kind == "guest.send" }?.opened)
+        let turn = try XCTUnwrap(send.body["turn"]?.string)
+        // Quit before the accept arrived: the saved open turn is unaccepted and its copy stays staged.
+        session.stop()
+        let saved = try XCTUnwrap(GuestAccessStore().all.first)
+        XCTAssertNil(saved.openTurns.first(where: { $0.turn == turn })?.accepted)
+        let relaunched = GuestSession(access: saved, store: GuestAccessStore(), mailbox: mailbox)
+        let uploads = relaunched.uploads(root: root, draft: "chat:c_1")
+        XCTAssertEqual(uploads.items.map(\.id), [item.id])
+        // The owner confirms the restored turn: acceptance is recorded and the copy goes.
+        relaunched.handle(try mailbox.sealedForGuest(kind: "guest.done", body: .obj([
+            "turn": .string(turn), "n": .int(0), "part": .int(0), "parts": .int(1), "text": .string("Done"), "usage": .obj([:]),
+        ]), link: "dev_owner", seq: 50))
+        XCTAssertTrue(uploads.items.isEmpty)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: root.appendingPathComponent(saved.ownerInbox)
+            .appendingPathComponent(item.id).path))
+        XCTAssertTrue(relaunched.finishedUploadIDs.contains(item.id))
+        XCTAssertTrue(GuestUploads(owner: saved.ownerInbox, root: root, session: relaunched, draft: "chat:c_1").items.isEmpty)
+    }
+
     /// A voice message's page text is the owner's "(Voice message) …" words, not its file name alone.
     @MainActor
     func testAVoiceTurnMatchesItsVoiceMessageOnThePage() async throws {

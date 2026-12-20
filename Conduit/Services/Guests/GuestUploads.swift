@@ -252,7 +252,7 @@ final class GuestUploads: ObservableObject {
     }
 
     /// Deletes staged copies by upload id from the owner's folder, for drafts with no open chat.
-    nonisolated static func removeSaved(owner: String, root: URL = defaultRoot, ids: [String]) {
+    nonisolated static func removeSaved(owner: String, root: URL = GuestUploads.defaultRoot, ids: [String]) {
         let folder = root.appendingPathComponent(owner, isDirectory: true)
         for id in ids where GuestFilesProtocol.isUploadID(id) {
             try? FileManager.default.removeItem(at: folder.appendingPathComponent(id, isDirectory: true))
