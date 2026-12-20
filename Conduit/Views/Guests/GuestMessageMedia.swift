@@ -59,7 +59,7 @@ extension GuestFilesView {
     /// The picture tiles, four to a grid: each picture by its offer, then a placeholder for each
     /// one the owner couldn't offer (`missing:<n>`, at most 64, as the page reads them).
     static func pictureGroups(_ pictures: [GuestFile], missing: Int) -> [[String]] {
-        let tiles = pictures.map(\.offer) + (0..<min(max(missing, 0), 64)).map { "missing:\($0)" }
+        let tiles = pictures.map(\.offer) + (0..<min(max(missing, 0), GuestFilesProtocol.maxMissingPictures)).map { "missing:\($0)" }
         return stride(from: 0, to: tiles.count, by: 4).map { Array(tiles[$0..<min($0 + 4, tiles.count)]) }
     }
 }
@@ -176,7 +176,8 @@ struct GuestFileRow: View {
                 if let opening, !opening.isCancelled { return }
                 opening = Task {
                     await open()
-                    opening = nil
+                    // A cancelled wait leaves the handle alone: a newer tap may hold it now.
+                    if !Task.isCancelled { opening = nil }
                 }
             } label: {
                 HStack(spacing: 8) {

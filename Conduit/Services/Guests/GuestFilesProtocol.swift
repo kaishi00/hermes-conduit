@@ -8,6 +8,8 @@ enum GuestFilesProtocol {
     static let maxFileBytes = 16_777_216
     static let maxFilesPerSend = 10
     static let fileWindow = 16
+    /// The most missing-picture placeholders a message shows, as the page reads them.
+    static let maxMissingPictures = 64
     /// The owner keeps an unfinished upload this long (guest_files INCOMING_TTL_S).
     static let uploadTTL: TimeInterval = 24 * 60 * 60
 
