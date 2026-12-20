@@ -92,6 +92,149 @@ private final class ScratchHost: CodeHost {
 }
 
 final class CodeTerminalTests: XCTestCase {
+    func testWorkspaceIdentityUsesExactFolderBytes() throws {
+        let composed = "/a/café"
+        let decomposed = "/a/cafe\u{301}"
+        XCTAssertEqual(composed, decomposed)
+        let one = try XCTUnwrap(CodeWorkspace(dashboard: folder.dashboard, baseURL: folder.baseURL,
+                                              profile: folder.profile, folder: composed))
+        let two = try XCTUnwrap(CodeWorkspace(dashboard: folder.dashboard, baseURL: folder.baseURL,
+                                              profile: folder.profile, folder: decomposed))
+        XCTAssertNotEqual(one, two)
+        XCTAssertEqual(Set([one, two]).count, 2)
+        XCTAssertTrue(two.folder.utf8.elementsEqual(decomposed.utf8))
+        XCTAssertNotEqual(try one.listPath(), try two.listPath())
+    }
+
+    func testDiscoveryDistinguishesUnavailableFromConnectionFailure() {
+        guard case .unavailable = CodeResumeDiscoveryStatus(failure: CodeFailure.unavailable) else {
+            return XCTFail("A connected host can decline terminals")
+        }
+        guard case .disconnected = CodeResumeDiscoveryStatus(failure: URLError(.notConnectedToInternet)) else {
+            return XCTFail("A transport failure should remain retryable")
+        }
+    }
+
+    @MainActor
+    func testBotChatOpeningParksTheViewerButPreservesOwnershipAndReplayOffset() async throws {
+        let name = "CodeHostScope-" + UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: name))
+        defer { defaults.removePersistentDomain(forName: name) }
+        let app = AppState(defaults: defaults, loadSavedConnection: false)
+        let saved = SavedDashboard(id: folder.dashboard, label: "Home", normalizedURL: folder.baseURL,
+                                   username: "one")
+        app.savedDashboardRegistry = SavedDashboardRegistry(activeDashboardID: saved.id, dashboards: [saved])
+        app.activeProfile = folder.profile
+        app.showLogin = false
+
+        let scope = try XCTUnwrap(app.codeResumeScope)
+        let host = ScratchHost()
+        let viewer = CodeSession(host: host, resuming: row)
+        var bytes = Data()
+        viewer.draw = { bytes.append($0) }
+        viewer.activate(true)
+        await settle { viewer.phase == .live && bytes == Data("ok".utf8) }
+
+        let generation = app.beginExplicitChatViewportTransition()
+        app.noteChatScreenOpening(.botChat("Another bot"), generation: generation)
+        XCTAssertTrue(app.chatScreenAwaitsAnotherChat)
+        XCTAssertNil(app.codeResumeScope)
+        XCTAssertEqual(app.codeResumeOwner, scope)
+        viewer.activate(false)
+        XCTAssertEqual(viewer.selected?.id, row.id)
+        XCTAssertTrue(host.sockets.first?.cancelled == true)
+
+        app.finishChatViewportTransition(generation: generation)
+        XCTAssertEqual(app.codeResumeScope, scope)
+        viewer.activate(true)
+        await settle { viewer.phase == .live && host.offsets.count == 2 }
+        XCTAssertEqual(host.offsets, [0, 2])
+        XCTAssertEqual(bytes, Data("ok".utf8))
+        XCTAssertEqual(host.creations, 0)
+        viewer.activate(false)
+
+        app.activeProfile = "different"
+        XCTAssertNotEqual(app.codeResumeOwner, scope)
+        app.activeProfile = folder.profile
+        app.savedDashboardRegistry.dashboards[0].username = "two"
+        XCTAssertNotEqual(app.codeResumeOwner, scope)
+        app.showLogin = true
+        XCTAssertNil(app.codeResumeOwner)
+    }
+
+    func testDiscoveryTargetsOnlyExactRunningHostRowsWithoutChatFolder() throws {
+        let scope = CodeResumeScope(dashboard: folder.dashboard, baseURL: folder.baseURL, profile: folder.profile)
+        let query = try XCTUnwrap(URLComponents(string: scope.listPath)?.queryItems)
+        XCTAssertEqual(query.map(\.name), [DashboardPath.conduitProfileParameter])
+        XCTAssertEqual(query.first?.value, folder.profile)
+        let remote = CodeShell(id: "t2", root: "/another/project", title: "Claude Code", exited: false)
+        let rows = [row, remote,
+                    CodeShell(id: "", root: "/other", title: "Empty", exited: false),
+                    CodeShell(id: "t3", root: "/closed", title: "Closed", exited: true),
+                    CodeShell(id: "t4", root: "../other", title: "Relative", exited: false),
+                    CodeShell(id: "t5", root: "/one", title: "Ambiguous", exited: false),
+                    CodeShell(id: "t5", root: "/two", title: "Ambiguous", exited: false)]
+        let targets = scope.targets(rows)
+        XCTAssertEqual(targets.map(\.id), ["t1", "t2"])
+        XCTAssertEqual(targets.last?.workspace.folder, "/another/project")
+        XCTAssertEqual(targets.last?.workspace.profile, scope.profile)
+        XCTAssertEqual(targets.last?.shell.title, "Claude Code")
+        let twoEncodings = scope.targets([CodeShell(id: "z", root: "/a/café", title: "A", exited: false)])
+        let another = scope.targets([CodeShell(id: "z", root: "/a/cafe\u{301}", title: "A", exited: false)])
+        XCTAssertEqual(twoEncodings.count, 1)
+        XCTAssertEqual(another.count, 1)
+        XCTAssertNotEqual(twoEncodings.first?.workspace, another.first?.workspace)
+    }
+
+    func testPickingTheShownResumeShellAgainKeepsItsViewer() throws {
+        let scope = CodeResumeScope(dashboard: folder.dashboard, baseURL: folder.baseURL, profile: folder.profile)
+        let picked = CodeResumeTarget(scope: scope, workspace: folder, shell: row)
+        let sameFolder = scope.targets([row, CodeShell(id: "t2", root: row.root, title: "Other", exited: false)])
+        let otherFolder = scope.targets([row, CodeShell(id: "t3", root: "/other", title: "Other", exited: false)])
+        XCTAssertTrue(picked.canReuseViewer(for: picked, showing: row.id))
+        // An in-page switch to another shell in the same folder keeps the viewer and takes that target.
+        XCTAssertTrue(picked.canReuseViewer(for: sameFolder.last!, showing: "t2"))
+        XCTAssertFalse(picked.canReuseViewer(for: picked, showing: "t2"))
+        XCTAssertFalse(picked.canReuseViewer(for: picked, showing: nil))
+        XCTAssertFalse(picked.canReuseViewer(for: otherFolder.last!, showing: "t3"))
+        XCTAssertFalse(picked.canReuseViewer(for: CodeResumeTarget(
+            scope: CodeResumeScope(dashboard: folder.dashboard, baseURL: folder.baseURL,
+                                   profile: folder.profile, account: "two"),
+            workspace: folder, shell: row), showing: row.id))
+    }
+
+    @MainActor
+    func testResumeFromSecondClientOpensSameShellAndReplaysWithoutCreating() async throws {
+        let host = ScratchHost()
+        let first = await attached(host)
+        let handset = CodeSession(host: host, resuming: row)
+        var output = Data()
+        handset.draw = { output.append($0) }
+        handset.activate(true)
+        await settle { handset.phase == .live && output == Data("ok".utf8) }
+        XCTAssertEqual(handset.selected?.id, first.selected?.id)
+        XCTAssertEqual(handset.selected?.root, first.selected?.root)
+        XCTAssertEqual(host.offsets, [0, 0])
+        XCTAssertEqual(host.creations, 0)
+        XCTAssertTrue(host.ended.isEmpty)
+        handset.activate(false)
+        first.activate(false)
+    }
+
+    @MainActor
+    func testStaleResumeDoesNotCreateOrSwitchToAnotherShell() async {
+        let host = ScratchHost()
+        host.rows = []
+        host.failOpen = true
+        let handset = CodeSession(host: host, resuming: row)
+        handset.activate(true)
+        await settle { handset.phase == .disconnected }
+        XCTAssertEqual(handset.selected?.id, row.id)
+        XCTAssertTrue(host.sockets.isEmpty)
+        XCTAssertEqual(host.creations, 0)
+        handset.activate(false)
+    }
+
     @MainActor
     func testCreatingKeepsOwnershipUntilReplyEvenIfParkedTabTapped() async {
         let host = ScratchHost()

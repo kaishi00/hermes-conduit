@@ -1011,7 +1011,9 @@ extension AppState {
             break
 
         case .toolStart(_, let name, let input, let eventToolID):
+            finalizePendingStreamingCompletion()
             applyToolStart(name: name, input: input, eventToolID: eventToolID, streamSessionId: streamSessionId)
+            setRunning(true)
 
         case .toolComplete(_, let name, let output, let eventToolID):
             applyToolComplete(name: name, output: output, eventToolID: eventToolID, streamSessionId: streamSessionId)

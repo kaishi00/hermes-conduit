@@ -6,7 +6,10 @@ struct CodeWorkspace: Hashable {
     let dashboard: UUID
     let baseURL: String
     let profile: String
-    let folder: String
+    // A host path is an operating-system identity, not human-readable text.
+    // Swift String equality treats canonically equivalent spellings as equal.
+    private let folderBytes: [UInt8]
+    var folder: String { String(decoding: folderBytes, as: UTF8.self) }
 
     init?(dashboard: UUID, baseURL: String, profile: String, folder: String) {
         guard !profile.isEmpty, folder.hasPrefix("/"), !folder.utf8.contains(0),
@@ -14,7 +17,7 @@ struct CodeWorkspace: Hashable {
         self.dashboard = dashboard
         self.baseURL = baseURL
         self.profile = profile
-        self.folder = folder
+        folderBytes = Array(folder.utf8)
     }
 
     static let path = "/api/plugins/conduit_push/terminals"
@@ -51,7 +54,64 @@ struct CodeWorkspace: Hashable {
     }
 }
 
+/// A resume request names an already-authorized dashboard and profile. It
+/// intentionally has no chat, folder, new command, or shareable link.
+struct CodeResumeScope: Hashable {
+    let dashboard: UUID
+    let baseURL: String
+    let profile: String
+    // Local account identity only; never used as a request parameter.
+    let account: String?
+
+    init(dashboard: UUID, baseURL: String, profile: String, account: String? = nil) {
+        self.dashboard = dashboard
+        self.baseURL = baseURL
+        self.profile = profile
+        self.account = account
+    }
+
+    var listPath: String {
+        DashboardPath.withExplicitProfile(CodeWorkspace.path, profile: profile,
+                                          parameter: DashboardPath.conduitProfileParameter)
+    }
+
+    func targets(_ rows: [CodeShell]) -> [CodeResumeTarget] {
+        let counts = Dictionary(grouping: rows, by: \.id)
+        return rows.compactMap { row in
+            guard counts[row.id]?.count == 1, !row.exited, !row.id.isEmpty,
+                  let workspace = CodeWorkspace(dashboard: dashboard, baseURL: baseURL,
+                                                profile: profile, folder: row.root)
+            else { return nil }
+            return CodeResumeTarget(scope: self, workspace: workspace, shell: row)
+        }
+    }
+}
+
+struct CodeResumeTarget: Identifiable {
+    let scope: CodeResumeScope
+    let workspace: CodeWorkspace
+    let shell: CodeShell
+
+    var id: String { shell.id }
+
+    /// Whether the mounted resumed viewer, whose session shows `shown`, can
+    /// take `other` without a new session: the same dashboard, profile and
+    /// folder, and `other`'s shell is the one on screen (it may differ from
+    /// the shell first picked after an in-page switch).
+    func canReuseViewer(for other: CodeResumeTarget, showing shown: String?) -> Bool {
+        scope == other.scope && workspace == other.workspace && shown == other.shell.id
+    }
+}
+
 enum CodeFailure: Error { case invalid, unavailable, changed, disconnected }
+
+enum CodeResumeDiscoveryStatus {
+    case loading, running([CodeResumeTarget]), unavailable, disconnected
+
+    init(failure: Error) {
+        self = failure as? CodeFailure == .unavailable ? .unavailable : .disconnected
+    }
+}
 
 struct CodeShell: Decodable, Equatable, Identifiable {
     let id: String
