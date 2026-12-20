@@ -106,6 +106,9 @@ struct ComposerBar: View {
     /// The latest replacement puts the cursor after the text.
     @State private var composerCursorAtEnd = false
     @State private var loadedDraftKey: ComposerDraftKey?
+    /// The draft as the field loaded it: an untouched field never overwrites
+    /// a newer copy the host applied (or puts back a cleared one).
+    @State private var loadedDraftContent: ComposerDraft?
     /// The stored id of the chat the field's words were loaded for: saved
     /// with them, though Hermes hands their key's runtime id on while the
     /// field stays mounted (#2794 review).
@@ -3278,14 +3281,21 @@ struct ComposerBar: View {
     }
 
     private func saveDraft(for key: ComposerDraftKey) {
+        let draft = ComposerDraft(text: text, attachments: attachments, replyReference: replyReference)
+        let owner = loadedDraftOwner ?? chat.composerDraftOwner(for: key)
+        if key == loadedDraftKey, draft == loadedDraftContent {
+            // The field hasn't changed since it loaded: leave a newer host
+            // copy (or clear) alone. Only a newly learned owner still saves.
+            if draftStore.hasDraft(for: key), draftStore.owner(of: key) != owner {
+                draftStore.save(draft, for: key, owner: owner)
+            }
+            return
+        }
         // Kept with the durable id of its chat, while the list names one: a
         // runtime id Hermes later hands to another chat doesn't take the
         // words with it (issue 2782).
-        draftStore.save(
-            ComposerDraft(text: text, attachments: attachments, replyReference: replyReference),
-            for: key,
-            owner: loadedDraftOwner ?? chat.composerDraftOwner(for: key)
-        )
+        draftStore.save(draft, for: key, owner: owner)
+        if key == loadedDraftKey { loadedDraftContent = draft }
     }
 
     /// Drafts of this profile saved for a chat whose key's runtime id
@@ -3329,6 +3339,7 @@ struct ComposerBar: View {
         attachments = draft.attachments
         replyReference = draft.replyReference
         loadedDraftKey = key
+        loadedDraftContent = draft
         loadedDraftOwner = draftStore.owner(of: key) ?? chat.composerDraftOwner(for: key)
         loadedDraftClearCount = draftStore.clearCount(for: key.dashboard)
         composerTextHeight = restingTextHeight

@@ -512,4 +512,114 @@ final class SharedChatSyncTests: XCTestCase {
         XCTAssertEqual(upload.drafts["newer"]?.text, "newer")
         XCTAssertEqual(upload.stars["newStar"]?.starred, true)
     }
+
+
+    // MARK: - Findings from review
+
+    func testDraftRemovingWordsButKeepingAttachmentRecordsClearAndKeepsAttachment() {
+        let dashboard = UUID()
+        var clock = 1000.0
+        let store = ComposerDraftStore(capacity: 12, now: { clock })
+        let key = makeKey(dashboard)
+        let attachment = Attachment(
+            id: "a1", name: "plan.txt", uri: "file:///tmp/plan.txt",
+            mimeType: "text/plain", kind: .document
+        )
+        store.save(ComposerDraft(text: "Hello", attachments: []), for: key)
+        clock = 2000
+        store.save(ComposerDraft(text: "", attachments: [attachment]), for: key)
+        let records = store.sharedChatDraftRecords(dashboardID: dashboard, profile: "default")
+        XCTAssertEqual(records["chat-1"]?.cleared, true)
+        XCTAssertEqual(records["chat-1"]?.updatedAt, 2000)
+        XCTAssertEqual(store.draft(for: key).attachments, [attachment])
+
+        // The host's echo of that clear keeps the attachment-only draft here.
+        store.applySharedChatDraftRecords(
+            ["chat-1": SharedChatSync.DraftRecord(updatedAt: 2000, cleared: true)],
+            dashboardID: dashboard, profile: "default"
+        )
+        XCTAssertEqual(store.draft(for: key).attachments, [attachment])
+        XCTAssertEqual(store.draft(for: key).text, "")
+
+        // Adding a file after a clear doesn't take the clear back; new words do.
+        let another = makeKey(dashboard, "chat-2")
+        clock = 3000
+        store.save(ComposerDraft(text: "old", attachments: []), for: another)
+        clock = 3500
+        store.save(ComposerDraft(text: "", attachments: []), for: another)
+        clock = 4000
+        store.save(ComposerDraft(text: "", attachments: [attachment]), for: another)
+        XCTAssertEqual(
+            store.sharedChatDraftRecords(dashboardID: dashboard, profile: "default")["chat-2"]?.cleared,
+            true
+        )
+        clock = 5000
+        store.save(ComposerDraft(text: "new", attachments: [attachment]), for: another)
+        let afterWords = store.sharedChatDraftRecords(dashboardID: dashboard, profile: "default")["chat-2"]
+        XCTAssertEqual(afterWords?.isCleared, false)
+        XCTAssertEqual(afterWords?.text, "new")
+        XCTAssertEqual(afterWords?.updatedAt, 5000)
+    }
+
+    func testDraftIdenticalHostCopyKeepsSubmissionGenerationAndSuccessfulSendRemovesIt() {
+        let dashboard = UUID()
+        var clock = 1000.0
+        let store = ComposerDraftStore(capacity: 12, now: { clock })
+        let key = makeKey(dashboard)
+        store.save(ComposerDraft(text: "Hi", attachments: []), for: key)
+        let bucket = store.submissionBucket(for: key)
+        XCTAssertNotNil(bucket.generation)
+
+        store.applySharedChatDraftRecords(
+            ["chat-1": SharedChatSync.DraftRecord(text: "Hi", quotes: [], updatedAt: 1000)],
+            dashboardID: dashboard, profile: "default"
+        )
+        XCTAssertEqual(store.submissionBucket(for: key), bucket)
+
+        store.removeDraft(for: bucket)
+        XCTAssertFalse(store.hasDraft(for: key))
+        let records = store.sharedChatDraftRecords(dashboardID: dashboard, profile: "default")
+        XCTAssertEqual(records["chat-1"]?.cleared, true)
+    }
+
+    func testDraftFreshSendBeforeAnySaveStillRecordsClearButKeepsNewerSavedWords() {
+        let dashboard = UUID()
+        var clock = 1000.0
+        let store = ComposerDraftStore(capacity: 12, now: { clock })
+        let fresh = makeKey(dashboard, "fresh")
+        let bucket = store.submissionBucket(for: fresh)
+        XCTAssertNil(bucket.generation)
+        store.removeDraft(for: bucket)
+        XCTAssertEqual(
+            store.sharedChatDraftRecords(dashboardID: dashboard, profile: "default")["fresh"]?.cleared,
+            true
+        )
+
+        let typing = makeKey(dashboard, "typing")
+        let typingBucket = store.submissionBucket(for: typing)
+        XCTAssertNil(typingBucket.generation)
+        clock = 2000
+        store.save(ComposerDraft(text: "newer words", attachments: []), for: typing)
+        store.removeDraft(for: typingBucket)
+        XCTAssertTrue(store.hasDraft(for: typing))
+        let record = store.sharedChatDraftRecords(dashboardID: dashboard, profile: "default")["typing"]
+        XCTAssertEqual(record?.text, "newer words")
+        XCTAssertEqual(record?.isCleared, false)
+    }
+
+    func testDashboardCleanupDropsItsDraftTombstonesToo() {
+        let dashboard = UUID()
+        var clock = 1000.0
+        let store = ComposerDraftStore(capacity: 12, now: { clock })
+        let key = makeKey(dashboard)
+        store.save(ComposerDraft(text: "words", attachments: []), for: key)
+        clock = 2000
+        store.save(ComposerDraft(text: "", attachments: []), for: key)
+        XCTAssertEqual(
+            store.sharedChatDraftRecords(dashboardID: dashboard, profile: "default")["chat-1"]?.cleared,
+            true
+        )
+        store.removeDrafts(forDashboard: dashboard)
+        XCTAssertNil(store.sharedChatDraftRecords(dashboardID: dashboard, profile: "default")["chat-1"])
+    }
 }

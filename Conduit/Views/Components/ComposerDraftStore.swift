@@ -134,10 +134,19 @@ final class ComposerDraftStore {
         let previous = drafts[key]
         let previousOwner = owners[key]
         let changed = syncedContentChanged(previous, draft)
+        let hadSynced = previous.map(hasSyncedContent) ?? false
+        let hasSynced = hasSyncedContent(draft)
         drafts[key] = draft
         if let owner, !owner.isEmpty { owners[key] = owner }
         if changed { updatedAt[key] = now() }
-        clearTombstones(for: key)
+        if hasSynced {
+            // New words take back a clear.
+            clearTombstones(for: key)
+        } else if hadSynced, !key.isNewConversation {
+            // Words and quotes all went while an attachment stayed: clear the
+            // host's old words too, keeping the attachment here.
+            recordTombstone(for: key, chatID: sharedChatID(for: key))
+        }
         refreshGeneration(for: key)
         touch(key)
         evictIfNeeded(in: key.dashboard)
@@ -201,8 +210,15 @@ final class ComposerDraftStore {
     }
 
     func removeDraft(for bucket: ComposerDraftSubmissionBucket) {
-        guard let generation = bucket.generation,
-              generations[bucket.key] == generation else { return }
+        if let generation = bucket.generation {
+            guard generations[bucket.key] == generation else { return }
+            removeDraft(for: bucket.key)
+            return
+        }
+        // A fresh send began before the field was ever saved (ordinary typing
+        // is saved on leaving or backgrounding): still record the clear so an
+        // older host draft goes, unless newer words were saved here since.
+        guard !hasDraft(for: bucket.key) else { return }
         removeDraft(for: bucket.key)
     }
 
@@ -251,9 +267,18 @@ final class ComposerDraftStore {
     }
 
     private func removeDraftsKept(under dashboard: UUID?) {
+        var changed = false
         for key in drafts.keys.filter({ $0.dashboard == dashboard }) {
             removeDraftInternally(for: key)
+            changed = true
         }
+        // Clears recorded for this dashboard go too: its chats are gone from
+        // here, and a later host with the same ids must not see old clears.
+        for key in tombstones.keys.filter({ $0.dashboard == dashboard }) {
+            tombstones.removeValue(forKey: key)
+            changed = true
+        }
+        if changed { scheduleWrite(soon: true) }
     }
 
     /// The clears a draft of `dashboard` has to outlast: every store-wide
@@ -406,7 +431,17 @@ final class ComposerDraftStore {
             // on an equal timestamp the host's copy stands.
             if let localStamp, localStamp > remote.updatedAt { continue }
             if remote.isCleared {
-                for key in matchingKeys { discardDraft(for: key) }
+                for key in matchingKeys {
+                    // An attachment-only draft here has no shared words to clear:
+                    // keep this device's files. A draft with words is dropped whole.
+                    if let local = drafts[key], !hasSyncedContent(local) {
+                        if let stamp = updatedAt[key], stamp < remote.updatedAt {
+                            updatedAt[key] = remote.updatedAt
+                        }
+                        continue
+                    }
+                    discardDraft(for: key)
+                }
                 if !matchingTombstones.isEmpty {
                     for tombstone in matchingTombstones { tombstones.removeValue(forKey: tombstone.key) }
                     scheduleWrite(soon: true)
@@ -436,6 +471,7 @@ final class ComposerDraftStore {
             }
             var owner = owners[existingKey]
             if owner == nil, existingDraft == nil { owner = chatID }
+            let draftChanged = existingDraft != draft
             drafts[existingKey] = draft
             if let owner, !owner.isEmpty { owners[existingKey] = owner }
             updatedAt[existingKey] = remote.updatedAt
@@ -443,7 +479,10 @@ final class ComposerDraftStore {
                 for tombstone in matchingTombstones { tombstones.removeValue(forKey: tombstone.key) }
                 scheduleWrite(soon: true)
             }
-            refreshGeneration(for: existingKey)
+            // An identical host copy (equal timestamp, same words) leaves a
+            // send's captured generation alone, so a successful send still
+            // removes the draft and records its clear.
+            if draftChanged { refreshGeneration(for: existingKey) }
             touch(existingKey)
             evictIfNeeded(in: existingKey.dashboard)
         }

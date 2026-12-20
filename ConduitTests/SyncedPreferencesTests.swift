@@ -245,12 +245,52 @@ final class SyncedPreferencesTests: XCTestCase {
         XCTAssertEqual(box.values["bots.order"] as? [String], ["b", "a", "c", "d"])
         XCTAssertEqual(entry.lastLocal["bots.order"], "[\"b\",\"a\",\"c\",\"d\"]")
 
-        // Host removals don't remove this device's order either.
+        // After the first sync the host's value wins when this device hasn't
+        // changed its copy: a later reorder, sort change or removed name lands.
+        let before = SyncedPreferencesEngine.snapshot([slot])
         let again = SyncedPreferencesEngine.apply(
-            host: ["bots.order": ["a", "b"]], slots: [slot], uploaded: [], ledger: entry
+            host: ["bots.order": ["a", "b"]], slots: [slot], uploaded: [], ledger: entry, before: before
         )
-        XCTAssertEqual(box.values["bots.order"] as? [String], ["b", "a", "c", "d"])
-        XCTAssertEqual(again.lastLocal["bots.order"], entry.lastLocal["bots.order"])
+        XCTAssertEqual(box.values["bots.order"] as? [String], ["a", "b"])
+        XCTAssertEqual(again.lastLocal["bots.order"], "[\"a\",\"b\"]")
+    }
+
+    /// The merged order from a first sync's upload is kept on this device too.
+    func testSyncedFirstSyncUploadAppliesMergedOrderLocally() {
+        let box = SyncedBox()
+        box.values["bots.order"] = ["b", "a"]
+        let slot = box.slot("bots.order", merge: .appendHostNames)
+        let before = SyncedPreferencesEngine.snapshot([slot])
+        let changes = SyncedPreferencesEngine.changes(
+            slots: [slot], ledger: nil, host: ["bots.order": ["c", "a"]], start: .useHost
+        )
+        XCTAssertEqual(changes["bots.order"] as? [String], ["b", "a", "c"])
+
+        let entry = SyncedPreferencesEngine.apply(
+            host: ["bots.order": ["b", "a", "c"]], slots: [slot], uploaded: Set(changes.keys),
+            ledger: nil, before: before
+        )
+        XCTAssertEqual(box.values["bots.order"] as? [String], ["b", "a", "c"])
+        XCTAssertEqual(entry.lastLocal["bots.order"], "[\"b\",\"a\",\"c\"]")
+    }
+
+    /// A later sync takes the host's project sort and removed category names.
+    func testSyncedLaterSyncTakesHostProjectSortAndRemovedNames() {
+        let box = SyncedBox()
+        box.values["projects.order"] = ["sort": "custom", "order": ["p1", "p2"]]
+        let slot = box.slot("projects.order", merge: .appendHostNames)
+        let first = SyncedPreferencesEngine.apply(
+            host: ["projects.order": ["sort": "custom", "order": ["p1", "p2"]]],
+            slots: [slot], uploaded: [], ledger: nil
+        )
+        let before = SyncedPreferencesEngine.snapshot([slot])
+        SyncedPreferencesEngine.apply(
+            host: ["projects.order": ["sort": "name", "order": ["p2"]]],
+            slots: [slot], uploaded: [], ledger: first, before: before
+        )
+        let value = box.values["projects.order"] as? [String: Any]
+        XCTAssertEqual(value?["sort"] as? String, "name")
+        XCTAssertEqual(value?["order"] as? [String], ["p2"])
     }
 
     /// The first sync uploads the merged order so the host's copy settles

@@ -30,6 +30,18 @@ extension AppState {
     /// missing there), then applies the merged snapshot. Quiet when sync
     /// is off or the plugin doesn't report `chat-sync`.
     func syncSharedChats() async {
+        if sharedChatSyncRunning {
+            sharedChatSyncAgain = true
+            return
+        }
+        sharedChatSyncRunning = true
+        defer {
+            sharedChatSyncRunning = false
+            if sharedChatSyncAgain {
+                sharedChatSyncAgain = false
+                Task { @MainActor [weak self] in await self?.syncSharedChats() }
+            }
+        }
         guard syncedPreferences.isEnabled,
               notifierPlugin.reports(SharedChatSync.capability),
               connection != nil,

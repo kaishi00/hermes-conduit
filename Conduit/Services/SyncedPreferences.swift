@@ -183,11 +183,22 @@ enum SyncedPreferencesEngine {
                 entry.lastLocal[slot.key] = before[slot.key]
                 continue
             }
-            if !uploaded.contains(slot.key), !slot.canApply() {
+            if uploaded.contains(slot.key) {
+                // An order slot's first upload merged the host's extra names:
+                // take that merged order here too, since the key is skipped
+                // below as uploaded (issue 4370). Never overwrite an edit
+                // made while the request was out.
+                if ledger == nil, slot.merge == .appendHostNames {
+                    let merged = appendingHostNames(local: slot.read(), host: host[slot.key])
+                    if canonical(merged) != current {
+                        slot.write(merged)
+                    }
+                }
+            } else if !slot.canApply() {
                 if canonical(host[slot.key]) != current {
                     entry.held = (entry.held ?? []).union([slot.key])
                 }
-            } else if !uploaded.contains(slot.key) {
+            } else {
                 let value = host[slot.key]
                 switch slot.merge {
                 case .replace:
@@ -202,9 +213,18 @@ enum SyncedPreferencesEngine {
                         slot.write(local + added)
                     }
                 case .appendHostNames:
-                    let merged = appendingHostNames(local: slot.read(), host: value)
-                    if canonical(merged) != current {
-                        slot.write(merged)
+                    if ledger == nil {
+                        // First sync: this device's order, then names only the
+                        // host's copy has (issue 4370).
+                        let merged = appendingHostNames(local: slot.read(), host: value)
+                        if canonical(merged) != current {
+                            slot.write(merged)
+                        }
+                    } else if canonical(value) != current {
+                        // Later syncs take the host's value when this device
+                        // hasn't changed its copy: reorders, sort changes and
+                        // removed names all reach it.
+                        slot.write(value)
                     }
                 }
             }

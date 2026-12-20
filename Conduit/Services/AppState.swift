@@ -3829,6 +3829,10 @@ final class AppState: ObservableObject {
     /// (`SharedChatSync`): a debounced upload and the merge's task.
     var sharedChatSyncTask: Task<Void, Never>?
     var sharedChatSyncDebounce: Duration = .seconds(2)
+    /// One chat-sync request at a time; a trigger that comes meanwhile gets
+    /// one more round after it, so an old answer can't land after a newer clear.
+    var sharedChatSyncRunning = false
+    var sharedChatSyncAgain = false
     /// Coalesces presentation-cache flushes during streaming so we
     /// don't serialize and write UserDefaults on every WebSocket frame.
     var presentationCacheFlushTask: Task<Void, Never>?
