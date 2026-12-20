@@ -3368,6 +3368,10 @@ struct ComposerBar: View {
 
         mutating func reset() { current = nil }
 
+        func isRetyped(_ draft: ComposerDraft) -> Bool {
+            current != nil && !draft.text.isEmpty
+        }
+
         mutating func defersEmptySave(_ draft: ComposerDraft) -> Bool {
             if !draft.isEmpty { reset() }
             return current != nil
@@ -3423,9 +3427,12 @@ struct ComposerBar: View {
         // lifecycle save of that still-empty field must not publish a clear
         // before the send lands. Words saved here since belong to the person
         // (an empty save then is their delete), so only the collapsed field waits.
+        // Retyping the submitted words is a new edit too. Give it its own
+        // store generation instead of skipping the save as unchanged.
+        let retyped = collapsedSubmission.isRetyped(draft)
         if collapsedSubmission.defersEmptySave(draft) { return }
         let owner = loadedDraftOwner ?? chat.composerDraftOwner(for: key)
-        if key == loadedDraftKey, let loaded = loadedDraftContent, sameSyncedContent(loaded, draft) {
+        if !retyped, key == loadedDraftKey, let loaded = loadedDraftContent, sameSyncedContent(loaded, draft) {
             // The shared words haven't changed since loading: leave a newer
             // host copy (or clear) alone. A local attachment change updates
             // only the kept attachments without restamping stale words, and

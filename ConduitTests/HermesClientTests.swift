@@ -2932,6 +2932,26 @@ final class HermesClientTests: XCTestCase {
         client.disconnect()
     }
 
+    func testNavigationDuringReadyWaitDoesNotWriteASupersededCreate() async throws {
+        let (client, socket) = try await connectedClientForServerRequests()
+        defer { client.disconnect() }
+        var current = true
+        let early = Task {
+            try await client.createSession(requestID: "obsolete", stillCurrent: { current })
+        }
+        await flushMainActor()
+        current = false
+        try await deliverFrame([
+            "jsonrpc": "2.0", "method": "event",
+            "params": ["type": "gateway.ready", "payload": ["session_authority": true]]
+        ], to: socket)
+        do {
+            _ = try await awaitResult(of: early, "superseded create")
+            XCTFail("The create outlived the screen that requested it")
+        } catch is CancellationError {}
+        XCTAssertFalse(socket.sentTexts.contains { $0.contains("session.create") })
+    }
+
     /// A drop before `gateway.ready` fails the waiting create instead of
     /// leaving it suspended or sending a create on the dead socket.
     func testEarlyCreateWithRequestIDFailsWhenTheSocketDropsBeforeReady() async throws {

@@ -918,6 +918,25 @@ final class SharedChatSyncTests: XCTestCase {
         XCTAssertEqual(store.sharedChatDraftRecords(dashboardID: dashboard, profile: "default")["chat-1"]?.cleared, true)
     }
 
+    func testRetypingIdenticalWordsDuringSendTakesANewGeneration() {
+        let dashboard = UUID()
+        let store = ComposerDraftStore(capacity: 12, now: { 100 })
+        let key = makeKey(dashboard)
+        let words = ComposerDraft(text: "again", attachments: [])
+        store.save(words, for: key)
+        let original = store.submissionBucket(for: key)
+        var collapse = ComposerBar.CollapsedSubmission()
+        let id = collapse.begin()
+        XCTAssertFalse(collapse.isRetyped(.empty))
+        let retyped = collapse.isRetyped(words)
+        XCTAssertFalse(collapse.defersEmptySave(words))
+        if retyped { store.save(words, for: key) }
+        store.removeDraft(for: original)
+        collapse.finish(id)
+        XCTAssertEqual(store.peek(key), words)
+        XCTAssertEqual(store.sharedChatDraftRecords(dashboardID: dashboard, profile: "default")["chat-1"]?.text, "again")
+    }
+
     func testLoadingIdenticalWordsInAnotherChatEndsCollapseAndOlderCompletionCannotEndANewerOne() {
         let dashboard = UUID()
         let store = ComposerDraftStore(capacity: 12, now: { 100 })
