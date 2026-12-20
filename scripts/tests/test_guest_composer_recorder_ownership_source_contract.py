@@ -31,6 +31,11 @@ class GuestComposerRecorderOwnership(unittest.TestCase):
         before_stop = body.split("recorder.", 1)[0]
         self.assertIn("guard ownsTake else { return }", before_stop)
 
+    def test_failed_start_still_shows_why(self):
+        # A failed start resets the recorder's session before it sets the error.
+        self.assertRegex(self.source, r"takeSession != nil && \(ownsTake \|\| recorder\.sessionID == nil\)")
+        self.assertIn("if showsRecorderError, let error = recorder.errorMessage", self.source)
+
     def test_photo_picker_counts_staged_files(self):
         self.assertRegex(self.source, r"maxSelectionCount:\s*max\(1,\s*GuestFilesProtocol\.maxFilesPerSend\s*-\s*uploads\.items\.count\)")
 

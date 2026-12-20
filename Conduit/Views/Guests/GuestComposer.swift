@@ -159,7 +159,7 @@ struct GuestComposer: View {
             .accessibilityLabel(Text(AppLocalization.string("Hold to record a voice message", table: .rooms)))
             .accessibilityIdentifier("guest.mic")
             .overlay(alignment: .top) {
-                if ownsTake, let error = recorder.errorMessage {
+                if showsRecorderError, let error = recorder.errorMessage {
                     Text(verbatim: error).scaledFont(.caption2).foregroundStyle(.secondary).fixedSize().offset(y: -22)
                 }
             }
@@ -203,6 +203,12 @@ struct GuestComposer: View {
         takeSession != nil && recorder.sessionID == takeSession
     }
 
+    /// Why this composer's take didn't start or was lost: a failed start resets the recorder's
+    /// session before it says why, so a take this chat asked for that left no session still shows it.
+    private var showsRecorderError: Bool {
+        takeSession != nil && (ownsTake || recorder.sessionID == nil)
+    }
+
     private func finishRecording() async {
         // The take this hold asked for may not have begun yet: let its start run first.
         guard takeSession != nil else { return }
@@ -211,7 +217,7 @@ struct GuestComposer: View {
         // Let go while the microphone was still coming up: wait for it (up to 3 s), so the
         // recording it starts is stopped here and never outlasts the hold.
         var waited = 0
-        while recorder.phase == .starting || recorder.phase == .finishing, waited < 150 {
+        while recorder.phase == .starting, waited < 150 {
             try? await Task.sleep(nanoseconds: 20_000_000)
             waited += 1
         }
@@ -219,7 +225,14 @@ struct GuestComposer: View {
             recorder.cancel()
             return
         }
-        // Words still settling past the wait: the take stays kept, not thrown away.
+        // Stopped already (a call, Siri, the length limit) and its words still settling: wait for
+        // them (up to 30 s), so the take is sent as it lands rather than left on the recorder.
+        waited = 0
+        while recorder.phase == .finishing, waited < 1500 {
+            try? await Task.sleep(nanoseconds: 20_000_000)
+            waited += 1
+        }
+        // Still settling past that: the take stays kept, and the next hold of the mic sends it.
         if recorder.phase == .finishing { return }
         // A call, Siri or the length limit may have stopped it already (`.recorded`): it's sent as it is.
         guard [.recording, .paused, .recorded].contains(recorder.phase) else { return }
