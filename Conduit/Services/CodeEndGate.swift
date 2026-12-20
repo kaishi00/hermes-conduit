@@ -4,8 +4,8 @@ import Foundation
 ///
 /// While the host answers the DELETE, every viewer of that shell pauses input,
 /// and a refusal is kept until the next viewer that shows the shell can say so.
-/// Keys name a shell within its dashboard and profile: another dashboard or
-/// profile is another host's shell.
+/// Keys name a shell within its saved dashboard, host and profile: another
+/// dashboard or profile is another host's shell.
 @MainActor
 final class CodeEndGate {
     private var pending: Set<String> = []
@@ -13,7 +13,7 @@ final class CodeEndGate {
     private var watchers: [String: [UUID: @MainActor () -> Void]] = [:]
 
     static func key(_ shell: CodeShell, _ workspace: CodeWorkspace) -> String {
-        "\(workspace.baseURL)|\(workspace.profile)|\(shell.id)"
+        "\(workspace.dashboard.uuidString)|\(workspace.baseURL)|\(workspace.profile)|\(shell.id)"
     }
 
     func isPending(_ key: String) -> Bool { pending.contains(key) }

@@ -54,6 +54,14 @@ final class CodeSession: ObservableObject {
         if let shell, shell.matches(host.workspace), !shell.exited { initialResume = shell }
     }
 
+    // A page torn down after activate(false) must still drop its End watcher;
+    // the gate outlives sessions on AppState.
+    isolated deinit {
+        if let key = endKey, let token = endToken, let gate = host.endGate {
+            gate.unwatch(key, token)
+        }
+    }
+
     func activate(_ active: Bool) {
         guard active != visible else { return }
         visible = active
@@ -187,7 +195,7 @@ final class CodeSession: ObservableObject {
         guard visible, host.current, !updating, acceptsInput,
               let row = selected, row.id == id, row.matches(host.workspace) else { return }
         let gate = host.endGate
-        let key = gate.map { CodeEndGate.key(row, host.workspace) }
+        let key = gate.map { _ in CodeEndGate.key(row, host.workspace) }
         if let gate, let key, !gate.begin(key) { return }
         ending = true
         queue.removeAll()
