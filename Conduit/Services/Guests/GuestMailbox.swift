@@ -39,6 +39,9 @@ protocol GuestMailboxing: Sendable {
 /// send token the owner gave it. Ids are checked before anything is sent.
 struct GuestMailbox: GuestMailboxing {
     static let maxWait = 25
+    // Match room_mailbox.py: pages stop at 1 MB of envelopes, before base64 and JSON.
+    static let maxAnswerBytes = 4 * 1024 * 1024
+    static let maxRefusalBytes = 4096
     /// A 401 whose Date is further off than this is the device's clock, not its key.
     static let clockSlack: TimeInterval = 300
 
@@ -124,21 +127,34 @@ struct GuestMailbox: GuestMailboxing {
     }
 
     private func perform(_ request: URLRequest, signedAt: Int?) async throws -> Data {
-        let data: Data
-        let response: URLResponse
+        let http: HTTPURLResponse
+        var data = Data()
         do {
-            (data, response) = try await session.data(for: request)
+            let (bytes, response) = try await session.bytes(for: request)
+            defer { bytes.task.cancel() }
+            guard let status = response as? HTTPURLResponse else { throw GuestMailboxError.unreachable }
+            http = status
+            if http.statusCode == 401, let signedAt, let date = http.value(forHTTPHeaderField: "Date").flatMap(Self.httpDate),
+               abs(date.timeIntervalSince1970 - TimeInterval(signedAt)) > Self.clockSlack {
+                throw GuestMailboxError(code: "clock_off", status: 401)
+            }
+            let success = (200..<300).contains(http.statusCode)
+            let limit = success ? Self.maxAnswerBytes : Self.maxRefusalBytes
+            let tooLarge = GuestMailboxError(code: "bad_answer", status: http.statusCode)
+            guard http.expectedContentLength <= Int64(limit) else { throw tooLarge }
+            // Content-Length may be absent, wrong or the compressed length.
+            for try await byte in bytes {
+                guard data.count < limit else { throw tooLarge }
+                data.append(byte)
+            }
+            if success { return data }
+        } catch let error as GuestMailboxError {
+            throw error
         } catch is CancellationError {
             throw CancellationError()
         } catch {
             if Task.isCancelled { throw CancellationError() }
             throw GuestMailboxError.unreachable
-        }
-        guard let http = response as? HTTPURLResponse else { throw GuestMailboxError.unreachable }
-        if (200..<300).contains(http.statusCode) { return data }
-        if http.statusCode == 401, let signedAt, let date = http.value(forHTTPHeaderField: "Date").flatMap(Self.httpDate),
-           abs(date.timeIntervalSince1970 - TimeInterval(signedAt)) > Self.clockSlack {
-            throw GuestMailboxError(code: "clock_off", status: 401)
         }
         let named = (try? GuestJSON.parse(data))?["error"]?.string
         let code = named ?? [401: "unauthorized", 404: "not_found", 429: "rate_limited"][http.statusCode] ?? "bad_answer"

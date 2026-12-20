@@ -395,6 +395,15 @@ struct NotificationDashboardPairings: Equatable {
 /// host can't be told: it's signed out of at removal, and may never be
 /// reachable again.
 enum RemovedDashboardPairings {
+    /// GuestNotifications persists its synthetic binding before requesting a pairing,
+    /// so this protects in-flight registrations too (there may not be a pushKid yet).
+    /// Never infer removal from a locked or damaged guest record.
+    @MainActor
+    static func protectedIDs(_ dashboards: Set<UUID>, guests: GuestAccessStore) -> Set<UUID>? {
+        guard !guests.unreadable else { return nil }
+        return dashboards.union(guests.all.compactMap(\.pushDashboardID))
+    }
+
     /// A pairing bound to a dashboard no longer saved, or one a removed
     /// dashboard's host reported (`removedGatewayIDs`: a pairing from before
     /// dashboard binding has only that). Never one bound to a saved
