@@ -1,0 +1,462 @@
+//
+//  NotificationClearTests.swift
+//  ConduitTests
+//
+//  Cross-device notification clear (W11 wire contract, section 3): parsing
+//  the background clear payload, matching delivered notifications by
+//  thread/session/room/request id, the dashboard and gateway ownership
+//  gate, and the foreground Needs-you waiting reconciliation. Pure
+//  Foundation/XCTest so it also compiles on the macOS smoke build.
+//
+
+import XCTest
+@testable import Conduit
+
+@MainActor
+final class NotificationClearTests: XCTestCase {
+    private let dashboardA = UUID()
+    private let dashboardB = UUID()
+
+    private func target(
+        _ session: String,
+        durable: String? = nil,
+        dashboard: UUID?,
+        gateway: String? = nil,
+        malformed: Bool = false,
+        type: String? = "response.ready",
+        decision: PendingDecisionPayload? = nil,
+        call: HermesCallRequest? = nil,
+        room: String? = nil,
+        profile: String? = "default"
+    ) -> ConduitNotificationTarget {
+        ConduitNotificationTarget(
+            profile: profile,
+            sessionId: session,
+            durableSessionID: durable,
+            dashboardID: dashboard,
+            hasMalformedDashboardID: malformed,
+            relayGatewayID: gateway,
+            type: type,
+            decision: decision,
+            call: call,
+            roomID: room
+        )
+    }
+
+    private func entry(
+        _ identifier: String,
+        _ target: ConduitNotificationTarget?,
+        thread: String? = nil,
+        decisionRequestID: String? = nil
+    ) -> NotificationClear.Delivered {
+        (
+            identifier: identifier,
+            target: target,
+            threadID: thread,
+            decisionRequestID: decisionRequestID
+        )
+    }
+
+    private func parsedClear(
+        _ clear: [String: Any],
+        dashboard: Any? = nil,
+        gateway: String? = nil
+    ) -> NotificationClearTarget? {
+        var routing: [String: Any] = ["type": "notifications.clear", "clear": clear]
+        if let dashboard { routing["dashboard_id"] = dashboard }
+        if let gateway { routing["gateway_id"] = gateway }
+        return NotificationClearTarget.parse(from: ["conduit": routing])
+    }
+
+    // MARK: - Parsing the background clear push
+
+    func testBackgroundClearPayloadParsesEveryField() throws {
+        let routing: [String: Any] = [
+            "type": "notifications.clear",
+            "gateway_id": "gw-1",
+            "dashboard_id": dashboardA.uuidString,
+            "clear": [
+                "kind": "waiting",
+                "thread": "5d671a3554c84fb7",
+                "session_ids": ["s-1", "stored-1"],
+                "chat": "chat-root",
+                "slot": "0123456789abcdef",
+                "request_id": "conduit-push-abc123",
+                "room": "room-1",
+            ],
+        ]
+        XCTAssertTrue(NotificationClearTarget.isClearPush(["conduit": routing]))
+        XCTAssertFalse(NotificationClearTarget.isClearPush(["conduit": ["type": "response.ready"]]))
+        XCTAssertNil(NotificationClearTarget.parse(from: ["conduit": ["type": "notifications.clear"]]))
+
+        let clear = try XCTUnwrap(NotificationClearTarget.parse(from: ["conduit": routing]))
+        XCTAssertEqual(clear.kind, .waiting)
+        XCTAssertEqual(clear.thread, "5d671a3554c84fb7")
+        XCTAssertEqual(clear.sessionIDs, ["s-1", "stored-1"])
+        XCTAssertEqual(clear.chat, "chat-root")
+        XCTAssertEqual(clear.slot, "0123456789abcdef")
+        XCTAssertEqual(clear.requestID, "conduit-push-abc123")
+        XCTAssertEqual(clear.roomID, "room-1")
+        XCTAssertEqual(clear.dashboardID, dashboardA)
+        XCTAssertFalse(clear.hasMalformedDashboardID)
+        XCTAssertEqual(clear.gatewayID, "gw-1")
+        XCTAssertFalse(clear.isMalformed)
+    }
+
+    func testMalformedClearFieldsAreMarkedAndMatchNothing() throws {
+        let cases: [[String: Any]] = [
+            ["kind": "other", "session_ids": ["s-1"]],
+            ["kind": "completion"],
+            ["kind": "completion", "session_ids": "s-1"],
+            ["kind": "completion", "session_ids": []],
+            ["kind": "completion", "session_ids": ["s-1", "  "]],
+            ["kind": "completion", "session_ids": ["s-1"], "slot": "NOTHEX"],
+            ["kind": "completion", "session_ids": ["s-1"], "slot": "0123456789abcde"],
+            ["kind": "completion", "session_ids": ["s-1"], "request_id": "abc"],
+            ["kind": "completion", "session_ids": ["s-1"], "room": "-bad"],
+            ["kind": "completion", "session_ids": (0..<17).map { "s-\($0)" }],
+        ]
+        let delivered = [entry("reply", target("s-1", dashboard: dashboardA))]
+        for dict in cases {
+            let clear = try XCTUnwrap(parsedClear(dict, dashboard: dashboardA.uuidString))
+            XCTAssertTrue(clear.isMalformed, "\(dict)")
+            XCTAssertEqual(
+                NotificationClear.identifiers(
+                    of: delivered, clear: clear, activeDashboardID: dashboardA,
+                    savedDashboardIDs: [dashboardA], activeDashboardGatewayIDs: []
+                ),
+                [],
+                "\(dict)"
+            )
+        }
+        let badDashboard = try XCTUnwrap(parsedClear(
+            ["kind": "completion", "session_ids": ["s-1"]], dashboard: "not-a-uuid"
+        ))
+        XCTAssertTrue(badDashboard.hasMalformedDashboardID)
+        XCTAssertNil(badDashboard.dashboardID)
+        XCTAssertEqual(
+            NotificationClear.identifiers(
+                of: [entry("reply", target("s-1", dashboard: dashboardA))],
+                clear: badDashboard, activeDashboardID: dashboardA,
+                savedDashboardIDs: [dashboardA], activeDashboardGatewayIDs: []
+            ),
+            []
+        )
+    }
+
+    // MARK: - Completion clears
+
+    func testCompletionClearMatchesThreadSessionDurableChatAndRoomOnly() throws {
+        let delivered: [NotificationClear.Delivered] = [
+            entry("thread-match", target("s-other", dashboard: dashboardA), thread: "thread-1"),
+            entry("runtime-id", target("s-1", dashboard: dashboardA, type: "turn.failed")),
+            entry("durable-id", target("rt-old", durable: "s-1", dashboard: dashboardA,
+                                       type: "background_task.finished")),
+            entry("chat-root", target("chat-root", dashboard: dashboardA)),
+            entry("room", target("hidden-1", dashboard: dashboardA, room: "room-1")),
+            entry("approval", target("s-1", dashboard: dashboardA, type: "approval.needed")),
+            entry("question", target("s-1", dashboard: dashboardA, type: "input.needed",
+                                     decision: .clarify(requestId: "conduit-push-abc123", question: "Q?", choices: ["Yes"]))),
+            entry("call", target("s-1", dashboard: dashboardA, type: HermesCallRequest.type,
+                                 call: HermesCallRequest(id: "call-1", kind: .done, title: nil, sessionIDs: ["s-1"]))),
+            entry("other-dashboard", target("s-1", dashboard: dashboardB)),
+        ]
+        let clear = try XCTUnwrap(parsedClear([
+            "kind": "completion",
+            "thread": "thread-1",
+            "session_ids": ["s-1"],
+            "chat": "chat-root",
+            "room": "room-1",
+        ], dashboard: dashboardA.uuidString))
+
+        let removed = NotificationClear.identifiers(
+            of: delivered, clear: clear, activeDashboardID: dashboardA,
+            savedDashboardIDs: [dashboardA, dashboardB], activeDashboardGatewayIDs: []
+        )
+        XCTAssertEqual(Set(removed), ["thread-match", "runtime-id", "durable-id", "chat-root", "room"],
+                       "waiting/decision/call notifications are never completion clears")
+    }
+
+    func testCompletionClearByRoomAloneAndByThreadAlone() throws {
+        let delivered: [NotificationClear.Delivered] = [
+            entry("room", target("hidden", dashboard: dashboardA, room: "room-1")),
+            entry("other-room", target("hidden", dashboard: dashboardA, room: "room-2")),
+            entry("thread", target("s-e2e", dashboard: dashboardA), thread: "5d671a3554c84fb7"),
+            entry("other-thread", target("s-e2e", dashboard: dashboardA), thread: "0000000000000000"),
+        ]
+        let roomClear = try XCTUnwrap(parsedClear(
+            ["kind": "completion", "room": "room-1"], dashboard: dashboardA.uuidString
+        ))
+        XCTAssertEqual(
+            NotificationClear.identifiers(
+                of: delivered, clear: roomClear, activeDashboardID: dashboardA,
+                savedDashboardIDs: [dashboardA], activeDashboardGatewayIDs: []
+            ),
+            ["room"]
+        )
+        let threadClear = try XCTUnwrap(parsedClear(
+            ["kind": "completion", "thread": "5d671a3554c84fb7"], dashboard: dashboardA.uuidString
+        ))
+        XCTAssertEqual(
+            NotificationClear.identifiers(
+                of: delivered, clear: threadClear, activeDashboardID: dashboardA,
+                savedDashboardIDs: [dashboardA], activeDashboardGatewayIDs: []
+            ),
+            ["thread"]
+        )
+    }
+
+    /// An E2E pairing's clear carries the scoped thread token as `thread`,
+    /// matching the alert push's `aps.thread-id` even with no session id.
+    func testE2EClearTokenThreadMatchesTheAlertPushesThread() throws {
+        let clear = try XCTUnwrap(parsedClear([
+            "kind": "completion",
+            "slot": "0123456789abcdef",
+            "thread": "5d671a3554c84fb7",
+        ], dashboard: dashboardA.uuidString))
+        let delivered: [NotificationClear.Delivered] = [
+            entry("sealed-reply", target("s-1", dashboard: dashboardA), thread: "5d671a3554c84fb7"),
+            entry("another-slot", target("s-1", dashboard: dashboardA), thread: "a1b2c3d4e5f60718"),
+        ]
+        XCTAssertEqual(
+            NotificationClear.identifiers(
+                of: delivered, clear: clear, activeDashboardID: dashboardA,
+                savedDashboardIDs: [dashboardA], activeDashboardGatewayIDs: []
+            ),
+            ["sealed-reply"],
+            "slot notifications match only through the scoped thread id"
+        )
+    }
+
+    // MARK: - Waiting clears
+
+    func testWaitingClearWithRequestIDMatchesOnlyThatClarify() throws {
+        let oldDecision: PendingDecisionPayload = .clarify(
+            requestId: "conduit-push-old1", question: "Old?", choices: ["Yes", "No"]
+        )
+        let newDecision: PendingDecisionPayload = .clarify(
+            requestId: "conduit-push-new2", question: "New?", choices: ["Yes", "No"]
+        )
+        let delivered: [NotificationClear.Delivered] = [
+            entry("old-question", target("s-1", dashboard: dashboardA, type: "input.needed",
+                                         decision: oldDecision), thread: "thread-chat"),
+            entry("old-question-noted", target("s-1", dashboard: dashboardA, type: "input.needed"),
+                  thread: "thread-chat", decisionRequestID: "conduit-push-old1"),
+            entry("new-question", target("s-1", dashboard: dashboardA, type: "input.needed",
+                                         decision: newDecision), thread: "thread-chat"),
+            entry("approval", target("s-1", dashboard: dashboardA, type: "approval.needed",
+                                     decision: .approval(sessionKey: "s-1", description: "rm", choices: ["once", "deny"])),
+                  thread: "thread-chat"),
+            entry("completion", target("s-1", dashboard: dashboardA), thread: "thread-chat"),
+        ]
+        let clear = try XCTUnwrap(parsedClear([
+            "kind": "waiting",
+            "request_id": "conduit-push-old1",
+            "session_ids": ["s-1"],
+            "thread": "thread-chat",
+        ], dashboard: dashboardA.uuidString))
+
+        let removed = NotificationClear.identifiers(
+            of: delivered, clear: clear, activeDashboardID: dashboardA,
+            savedDashboardIDs: [dashboardA], activeDashboardGatewayIDs: []
+        )
+        XCTAssertEqual(Set(removed), ["old-question", "old-question-noted"],
+                       "request_id never falls back to clearing a newer question or approval in the chat")
+    }
+
+    func testWaitingClearWithoutRequestIDMatchesApprovalAndQuestionBySessionOrRoom() throws {
+        let delivered: [NotificationClear.Delivered] = [
+            entry("approval", target("s-1", dashboard: dashboardA, type: "approval.needed")),
+            entry("question", target("s-1", durable: "stored-1", dashboard: dashboardA, type: "input.needed")),
+            entry("room-approval", target("hidden", dashboard: dashboardA, type: "approval.needed", room: "room-1")),
+            entry("other-session", target("s-2", dashboard: dashboardA, type: "input.needed")),
+            entry("completion", target("s-1", dashboard: dashboardA)),
+            entry("call", target("s-1", dashboard: dashboardA, type: HermesCallRequest.type)),
+        ]
+        let clear = try XCTUnwrap(parsedClear([
+            "kind": "waiting",
+            "session_ids": ["s-1", "stored-1"],
+            "room": "room-1",
+        ], dashboard: dashboardA.uuidString))
+
+        let removed = NotificationClear.identifiers(
+            of: delivered, clear: clear, activeDashboardID: dashboardA,
+            savedDashboardIDs: [dashboardA], activeDashboardGatewayIDs: []
+        )
+        XCTAssertEqual(Set(removed), ["approval", "question", "room-approval"])
+    }
+
+    // MARK: - Dashboard and gateway ownership gate
+
+    func testClearDashboardAndGatewayGate() throws {
+        let delivered: [NotificationClear.Delivered] = [
+            entry("on-a", target("s-1", dashboard: dashboardA, gateway: "gw-a")),
+            entry("on-b", target("s-1", dashboard: dashboardB, gateway: "gw-b")),
+            entry("on-b-same-gw", target("s-1", dashboard: dashboardB, gateway: "gw-a")),
+            entry("legacy", target("s-1", dashboard: nil)),
+            entry("legacy-gw-a", target("s-1", dashboard: nil, gateway: "gw-a")),
+            entry("malformed", target("s-1", dashboard: nil, malformed: true)),
+        ]
+        func ids(_ clear: NotificationClearTarget, saved: [UUID] = [dashboardA, dashboardB],
+                 active: UUID? = dashboardA, gateways: Set<String> = ["gw-a"]) -> [String] {
+            NotificationClear.identifiers(
+                of: delivered, clear: clear, activeDashboardID: active,
+                savedDashboardIDs: saved, activeDashboardGatewayIDs: gateways
+            )
+        }
+
+        let clearA = try XCTUnwrap(parsedClear(
+            ["kind": "completion", "session_ids": ["s-1"]], dashboard: dashboardA.uuidString, gateway: "gw-a"
+        ))
+        XCTAssertEqual(Set(ids(clearA)), ["on-a"], "matching dashboard and gateway only")
+        XCTAssertEqual(Set(ids(clearA, saved: [dashboardA, dashboardB], active: dashboardA, gateways: ["gw-b"])),
+                       ["on-a"], "clear names its own gateway, not the active one")
+
+        let unknown = UUID()
+        let clearUnknown = try XCTUnwrap(parsedClear(
+            ["kind": "completion", "session_ids": ["s-1"]], dashboard: unknown.uuidString
+        ))
+        XCTAssertEqual(ids(clearUnknown), [], "an unknown clear dashboard matches nothing")
+
+        let clearMalformed = try XCTUnwrap(parsedClear(
+            ["kind": "completion", "session_ids": ["s-1"]], dashboard: "not-a-uuid"
+        ))
+        XCTAssertEqual(ids(clearMalformed), [])
+
+        // Legacy unscoped notification matches only when the clear names
+        // the one saved dashboard.
+        let clearASingle = try XCTUnwrap(parsedClear(
+            ["kind": "completion", "session_ids": ["s-1"]], dashboard: dashboardA.uuidString
+        ))
+        XCTAssertEqual(Set(ids(clearASingle, saved: [dashboardA])), ["on-a", "legacy", "legacy-gw-a"],
+                       "single saved dashboard accepts legacy unscoped notifications")
+        XCTAssertFalse(ids(clearASingle, saved: [dashboardA, dashboardB]).contains("legacy"),
+                       "several saved dashboards never guess a legacy unscoped notification")
+
+        // Gateway mismatch rejects even with a matching dashboard.
+        let clearAGatewayB = try XCTUnwrap(parsedClear(
+            ["kind": "completion", "session_ids": ["s-1"]], dashboard: dashboardA.uuidString, gateway: "gw-b"
+        ))
+        XCTAssertEqual(ids(clearAGatewayB), [], "both naming gateways must match")
+
+        // Gateway-only clear.
+        let clearGatewayA = try XCTUnwrap(parsedClear(
+            ["kind": "completion", "session_ids": ["s-1"]], gateway: "gw-a"
+        ))
+        XCTAssertEqual(Set(ids(clearGatewayA, saved: [dashboardA])), ["on-a", "on-b-same-gw", "legacy", "legacy-gw-a"],
+                       "at most one saved dashboard lets a gateway-only clear place legacy notifications")
+        XCTAssertEqual(Set(ids(clearGatewayA, saved: [dashboardA, dashboardB])), ["on-a", "on-b-same-gw", "legacy-gw-a"],
+                       "with several saved dashboards, only matching gateway notifications clear")
+
+        // Legacy clear with neither id: read-clear ownership against the
+        // active dashboard, including the active host's gateway shortcut.
+        let legacyClear = try XCTUnwrap(parsedClear(["kind": "completion", "session_ids": ["s-1"]]))
+        XCTAssertEqual(Set(ids(legacyClear)), ["on-a", "legacy-gw-a", "on-b-same-gw"],
+                       "active dashboard and active host gateway route; another dashboard fails closed")
+        XCTAssertEqual(Set(ids(legacyClear, saved: [dashboardA], active: dashboardA, gateways: [])),
+                       ["on-a", "legacy", "legacy-gw-a"])
+    }
+
+    // MARK: - Foreground waiting reconciliation
+
+    func testStaleWaitingReconcileKeepsListedWaitsAndRemovesGoneOnes() throws {
+        let open: [NotificationClear.OpenWait] = [
+            NotificationClear.OpenWait(profile: "default", kind: .approval, sessionIDs: ["s-1"]),
+            NotificationClear.OpenWait(profile: "default", kind: .question, sessionIDs: ["s-1"],
+                                       requestID: "conduit-push-open1"),
+        ]
+        let delivered: [NotificationClear.Delivered] = [
+            entry("approval-listed", target("s-1", dashboard: dashboardA, type: "approval.needed")),
+            entry("approval-listed-durable", target("rt-2", durable: "s-1", dashboard: dashboardA,
+                                                    type: "approval.needed")),
+            entry("question-listed", target("s-1", dashboard: dashboardA, type: "input.needed",
+                                            decision: .clarify(requestId: "conduit-push-open1", question: "Q?", choices: ["Yes"]))),
+            entry("question-listed-noted", target("s-1", dashboard: dashboardA, type: "input.needed"),
+                  decisionRequestID: "conduit-push-open1"),
+            entry("approval-answered", target("s-2", dashboard: dashboardA, type: "approval.needed")),
+            entry("question-answered", target("s-1", dashboard: dashboardA, type: "input.needed",
+                                              decision: .clarify(requestId: "conduit-push-old2", question: "Q?", choices: ["Yes"]))),
+            entry("other-dashboard", target("s-2", dashboard: dashboardB, type: "approval.needed")),
+            entry("other-profile", target("s-2", dashboard: dashboardA, type: "approval.needed", profile: "furina")),
+            entry("completion", target("s-2", dashboard: dashboardA)),
+            entry("call", target("s-2", dashboard: dashboardA, type: HermesCallRequest.type)),
+        ]
+
+        let stale = NotificationClear.staleWaitingIdentifiers(
+            of: delivered, open: open, dashboardID: dashboardA, profiles: ["default"],
+            savedDashboardIDs: [dashboardA, dashboardB]
+        )
+        XCTAssertEqual(Set(stale), ["approval-answered", "question-answered"],
+                       "listed waits stay; answered/expired ones go; other dashboards/profiles and non-waits are untouched")
+    }
+
+    func testStaleWaitingReconcileClearsNothingForUnavailableOrUnauthoritativeList() throws {
+        let delivered: [NotificationClear.Delivered] = [
+            entry("approval", target("s-2", dashboard: dashboardA, type: "approval.needed")),
+        ]
+        XCTAssertEqual(
+            NotificationClear.staleWaitingIdentifiers(
+                of: delivered, open: [], dashboardID: dashboardA, profiles: ["default"],
+                savedDashboardIDs: [dashboardA], isAuthoritative: false
+            ),
+            [],
+            "a failed or cached-only list clears nothing"
+        )
+        XCTAssertEqual(
+            NotificationClear.staleWaitingIdentifiers(
+                of: delivered, open: [], dashboardID: dashboardA, profiles: [],
+                savedDashboardIDs: [dashboardA]
+            ),
+            [],
+            "no covered profiles clears nothing"
+        )
+        XCTAssertEqual(
+            NotificationClear.staleWaitingIdentifiers(
+                of: delivered, open: [], dashboardID: dashboardA, profiles: ["default"],
+                savedDashboardIDs: [dashboardA]
+            ),
+            ["approval"],
+            "an authoritative empty list clears the profile's waiting notifications"
+        )
+    }
+
+    func testStaleWaitingReconcileHandlesLegacyNotesWithoutProfile() {
+        let legacyNote = entry("note-approval", target("s-2", dashboard: dashboardA, type: "approval.needed", profile: nil))
+        XCTAssertEqual(
+            NotificationClear.staleWaitingIdentifiers(
+                of: [legacyNote], open: [], dashboardID: dashboardA, profiles: ["default"],
+                savedDashboardIDs: [dashboardA], profilesAreComplete: false
+            ),
+            [],
+            "a note with no profile isn't cleared while another profile's read may be stale"
+        )
+        XCTAssertEqual(
+            NotificationClear.staleWaitingIdentifiers(
+                of: [legacyNote], open: [], dashboardID: dashboardA, profiles: ["default"],
+                savedDashboardIDs: [dashboardA], profilesAreComplete: true
+            ),
+            ["note-approval"]
+        )
+    }
+
+    // MARK: - Extension note keeps the clarify request
+
+    func testReadChatHintStoresClarifyDecisionRequestAndStillNeedsSession() throws {
+        let routing: [String: Any] = [
+            "session_id": "rt-1",
+            "type": "input.needed",
+            "decision": ["request_id": "conduit-push-abc123"],
+        ]
+        let noted = ReadChatHint.note(routing, decisionRequestID: "conduit-push-abc123")
+        XCTAssertEqual(noted["decision_request"], "conduit-push-abc123")
+        XCTAssertNil(ReadChatHint.note(routing)["decision_request"], "default args keep the old note shape")
+        XCTAssertNil(ReadChatHint.note(routing, decisionRequestID: "   ")["decision_request"])
+
+        let userInfo: [AnyHashable: Any] = [ReadChatHint.userInfoKey: noted]
+        let read = try XCTUnwrap(ReadChatHint.read(userInfo))
+        XCTAssertEqual(read["decision_request"] as? String, "conduit-push-abc123")
+        XCTAssertEqual(PushNotificationService.readChatTarget(from: userInfo, records: [])?.sessionId, "rt-1")
+        XCTAssertNil(ReadChatHint.read([ReadChatHint.userInfoKey: ["decision_request": "conduit-push-abc123"]]),
+                     "a note still requires the chat's session id")
+    }
+}

@@ -2539,6 +2539,9 @@ final class AppState: ObservableObject {
     var chatOnScreenRenewal: Task<Void, Never>?
     /// The last on-screen report, which the next one goes after.
     var chatOnScreenLastSend: Task<Void, Never>?
+    /// The last chat-open read reported to the host's clear route
+    /// (AppState+ChatOnScreen), so each chat-open reports at most once.
+    var notificationClearReportKey: String?
     /// When the last hold sent runs out on the host; nil once let go.
     var chatOnScreenHoldEnds: Date?
     /// Seam for tests: takes the on-screen reports (path, body).

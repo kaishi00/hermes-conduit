@@ -64,8 +64,12 @@ final class NotificationService: UNNotificationServiceExtension {
             }
             // A keyless pairing's room push keeps one per room too (issue
             // 2064), noted like a verified one: the note only clears, and
-            // replaces only another keyless push of the room.
-            let note = ReadChatHint.note(routing, plaintext: true)
+            // replaces only another keyless push of the room. A question's
+            // clarify request travels into the note for waiting clears.
+            let legacyDecision = routing["decision"] as? [String: Any]
+            let legacyRequestID = (legacyDecision?["request_id"] as? String)?
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+            let note = ReadChatHint.note(routing, plaintext: true, decisionRequestID: legacyRequestID)
             if let thread = ReadChatHint.roomThread(note) {
                 content.userInfo[ReadChatHint.userInfoKey] = note
                 // A lookup that stalls still delivers it as a keyless push
@@ -78,8 +82,12 @@ final class NotificationService: UNNotificationServiceExtension {
         case .untrusted(let type):
             deliver(Self.generic(content, type: type))
         case .verified(let verified):
+            // A question's clarify request id, for waiting clears that name it.
+            let decision = verified.content["decision"] as? [String: Any]
+            let decisionRequestID = (decision?["request_id"] as? String)?
+                .trimmingCharacters(in: .whitespacesAndNewlines)
             // Which chat this is, for Conduit to clear it once that chat is read.
-            let note = ReadChatHint.note(verified.routingPayload)
+            let note = ReadChatHint.note(verified.routingPayload, decisionRequestID: decisionRequestID)
             lock.withLock {
                 if let noted = fallback?.mutableCopy() as? UNMutableNotificationContent {
                     noted.userInfo[ReadChatHint.userInfoKey] = note
@@ -119,7 +127,6 @@ final class NotificationService: UNNotificationServiceExtension {
             // Approve (with the command under the text) or Reject on an
             // approval, where its plugin takes the answer (issue 3548):
             // Approve only for a command Full previews shows.
-            let decision = verified.content["decision"] as? [String: Any]
             if let category = ApprovalNotifications.category(
                 type: verified.type, decision: decision, verified: true,
                 showsPreviews: NotificationSharedSettings.showPreviews

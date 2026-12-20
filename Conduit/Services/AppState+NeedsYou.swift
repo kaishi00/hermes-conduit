@@ -139,6 +139,8 @@ extension AppState {
                 let open = activeRoomSurface?.dashboardID ?? activeDashboardID
                 return hermes[open] != nil && hermes[open] == hermes[id]
             }
+            var readProfilesForReconcile: Set<String> = []
+            var everyProfileRead = true
             for profile in profiles {
                 guard isSceneActive else { return }
                 let readKey = "\(id.uuidString)|\(profile.lowercased())"
@@ -158,6 +160,7 @@ extension AppState {
                     needsYouWidgetFarReadFailed = true
                     failedThisPass = true
                 }
+                if listed == nil { everyProfileRead = false }
                 if listed == nil, combinedDashboardWaitsReadAt[readKey]?.bridge == bridgeID,
                    combinedDashboardWaitsReadAt[readKey]?.at == readAt {
                     combinedDashboardWaitsReadAt[readKey] = nil
@@ -177,10 +180,20 @@ extension AppState {
                                                       openRoomDashboardID: self.activeRoomSurface?.dashboardID)
                     }
                 )
+                readProfilesForReconcile.insert(profile)
                 takeBackQuestionCardsNoLongerListed(profile: profile, dashboardID: id)
             }
             if keptDashboardRuntimes[id]?.bridge === runtime.bridge {
                 needsYou.forgetOther(id, profilesOtherThan: Set(currentKeptProfiles(id, else: profiles)))
+            }
+            if !readProfilesForReconcile.isEmpty {
+                await reconcileWaitingNotifications(
+                    dashboardID: id,
+                    profiles: readProfilesForReconcile,
+                    items: needsYou.otherDashboards[id] ?? [],
+                    profilesAreComplete: everyProfileRead && readProfilesForReconcile.count >= profiles.count,
+                    savedDashboardIDs: savedDashboardRegistry.dashboards.map(\.id)
+                )
             }
             if farChatDashboardID == id { showWaitingQuestionCards() }
         }
@@ -283,6 +296,7 @@ extension AppState {
         // A failed read keeps that profile's old waits listed: the widget
         // takes only a pass that read them all, so old counts still expire.
         var readEveryProfile = true
+        var readProfilesForReconcile: Set<String> = []
         for profile in profiles {
             // Off screen: keep what shows and stop before the next profile.
             guard isSceneActive else { return }
@@ -301,10 +315,17 @@ extension AppState {
             needsYou.apply(read, profile: profile, dashboardID: dashboard) { [weak self] item in
                 self?.isOpenChat(item) ?? false
             }
+            readProfilesForReconcile.insert(profile)
             takeBackQuestionCardsNoLongerListed(profile: profile)
         }
         needsYou.forget(profilesOtherThan: Set(needsYouProfiles))
         showWaitingQuestionCards()
+        await reconcileWaitingNotifications(
+            dashboardID: dashboard,
+            profiles: readProfilesForReconcile,
+            items: needsYou.items,
+            profilesAreComplete: readEveryProfile
+        )
         // The widget takes the pass once the other combined dashboards'
         // reads beside it end (refreshNeedsYou).
         if readEveryProfile, dashboardTicketBridge === bridge {

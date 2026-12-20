@@ -716,7 +716,14 @@ enum ReadChatHint {
     /// and the kind of push (one that waits on the user isn't cleared).
     /// `plaintext` marks a keyless pairing's push, trusted unverified, so
     /// it replaces only another such push of its room, never a verified one.
-    static func note(_ routing: [String: Any], plaintext: Bool = false) -> [String: String] {
+    /// `decisionRequestID` is the clarify request a question push answers,
+    /// kept so a `waiting` clear naming that request can clear only this
+    /// question and never a newer one in the same chat.
+    static func note(
+        _ routing: [String: Any],
+        plaintext: Bool = false,
+        decisionRequestID: String? = nil
+    ) -> [String: String] {
         var note: [String: String] = [:]
         for field in ["session_id", "stored_session_id", "session_key", "dashboard_id", "gateway_id", "type"] {
             if let value = routing[field] as? String, !value.isEmpty { note[field] = value }
@@ -725,6 +732,8 @@ enum ReadChatHint {
         // room clears it and the room's next reply replaces it.
         if let room = ((routing["room"] as? [String: Any])?["id"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines),
            !room.isEmpty { note["room_id"] = room }
+        if let requestID = decisionRequestID?.trimmingCharacters(in: .whitespacesAndNewlines),
+           !requestID.isEmpty { note["decision_request"] = requestID }
         if plaintext { note["plaintext"] = "1" }
         return note
     }

@@ -68,6 +68,9 @@ extension AppState {
         // Usage Details themselves).
         let sessionID = chatShownOnScreen
         let roomID = roomShownOnScreen
+        // A new chat-open reports its read once; leaving the chat allows
+        // reporting it again when it is opened afresh.
+        if sessionID == nil, roomID == nil { notificationClearReportKey = nil }
         guard !shownChatIsCovered, sessionID != nil || roomID != nil else { return }
         // A launch in the background counts the scene active until its
         // first phase change: nobody has read anything then.
@@ -97,6 +100,9 @@ extension AppState {
         let activeDashboardID = shownChatNotificationsDashboardID
         let savedDashboardIDs = savedDashboardRegistry.dashboards.map(\.id)
         let gatewayIDs = activeDashboardID.map { relayGatewayIDs(of: $0) } ?? []
+        // Tell the host this chat was read (deduped once per chat-open), so
+        // the other paired devices clear its completion notifications too.
+        reportShownChatRead(sessionID: sessionID, sessionIDs: sessionIDs, dashboardID: activeDashboardID)
         let center = UNUserNotificationCenter.current()
         Task { @MainActor in
             let delivered = await center.deliveredNotifications()
@@ -120,6 +126,36 @@ extension AppState {
                 center.removeDeliveredNotifications(withIdentifiers: read)
                 self.scheduleAppIconBadgeRefresh()
             }
+        }
+    }
+
+    /// Reports a completed chat read to the host plugin's clear route so
+    /// the user's other devices clear their completion notifications. Only
+    /// for a chat on the active dashboard (a far chat's own dashboard would
+    /// need its kept bridge), at most once per chat-open (dashboard,
+    /// profile and sorted ids). Errors, including a host without the route
+    /// (404), are ignored; the local clear already happened.
+    private func reportShownChatRead(sessionID: String?, sessionIDs: Set<String>, dashboardID: UUID?) {
+        guard let sessionID, !sessionIDs.isEmpty,
+              farChatDashboardID == nil,
+              let currentDashboardID = activeDashboardID,
+              let dashboardID, dashboardID == currentDashboardID,
+              let bridge = dashboardTicketBridge else { return }
+        let profile = persistedTailProfile(for: sessionID)
+        let ids = Array(sessionIDs.sorted().prefix(ChatOnScreen.maximumIDs))
+        guard !ids.isEmpty else { return }
+        let key = "\(currentDashboardID.uuidString)|\(profile)|\(ids.joined(separator: ","))"
+        guard notificationClearReportKey != key else { return }
+        notificationClearReportKey = key
+        let path = DashboardPath.withProfile(NotificationClear.reportPath, profile: profile)
+        let body: [String: Any] = [
+            "session_ids": ids,
+            "kind": NotificationClearTarget.Kind.completion.rawValue,
+        ]
+        let timeout = NotificationClear.reportTimeoutMilliseconds
+        Task { @MainActor in
+            _ = try? await bridge.requestJSON(path: path, method: "POST", body: body,
+                                              timeoutMilliseconds: timeout)
         }
     }
 
