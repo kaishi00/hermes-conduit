@@ -790,7 +790,7 @@ final class CallSideChatTests: XCTestCase {
         XCTAssertEqual(appState.callSideChatInUse?.side, side, "kept for its home's next call")
         XCTAssertEqual(appState.voiceCallRecorder?.sideChatID, "st-side")
         XCTAssertEqual(appState.voiceCallRecorder?.chatID, "st-home")
-        XCTAssertNil(appState.voiceCallAttachment, "the adopted chat isn't the call's own")
+        XCTAssertEqual(appState.voiceCallAttachment?.thread, home, "the call stays attached to its home, not the adopted side chat")
         appState.finishVoiceCallRecording()
         supervisor.detachLiveThread()
 
