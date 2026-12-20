@@ -5,7 +5,7 @@ import XCTest
 @MainActor
 final class ClassicAdmissionTests: XCTestCase {
     func testOnlyCompleteDirectCommandsEndClassic() {
-        for text in ["You can hang up.", "Please end the call!", "Ouais, c’est bon, tu peux raccrocher.",
+        for text in ["You can hang up.", "Please end the call!", "Hang up!!", "Ouais, c’est bon, tu peux raccrocher.",
                      "tu peux raccrocher", "Goodbye."] {
             XCTAssertTrue(ClassicEndCommand.matches(text, endPhrases: ["goodbye"]))
             XCTAssertFalse(ClassicEndCommand.matches(text, endPhrases: []))

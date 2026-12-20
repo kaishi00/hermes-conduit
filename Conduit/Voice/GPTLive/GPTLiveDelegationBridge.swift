@@ -262,11 +262,12 @@ final class GPTLiveDelegationBridge {
         let addition = Self.addToJobMarker(in: instructions)
         if let marker = addition ?? Self.jobMarker(in: instructions) {
             if let job = supervisor.backgroundJob(numbered: marker.number) {
-                guard WatchBridgeDelegation.directedChange(spoken, number: marker.number, addition: addition != nil) else {
+                let adds = addition != nil || WatchBridgeDelegation.directedChange(spoken, number: marker.number, addition: true)
+                guard WatchBridgeDelegation.directedChange(spoken, number: marker.number, addition: adds) else {
                     return [.delegationReply(delegationID: id, text: WatchBridgeDelegation.changeNotSent, channel: .commentary)]
                 }
                 spokenWords?.settleWords(.delegation(id))
-                let outcome = await supervisor.followUp(jobID: job.id, words: spoken, kind: addition == nil ? nil : "add")
+                let outcome = await supervisor.followUp(jobID: job.id, words: spoken, kind: adds ? "add" : nil)
                 guard callGeneration == call, !isEnding else { return [] }
                 noteTaker(outcome, jobID: job.id, delegationID: id)
                 return [Self.followUpReply(delegationID: id, outcome)]

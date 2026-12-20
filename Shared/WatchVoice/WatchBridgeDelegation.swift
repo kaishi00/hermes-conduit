@@ -20,6 +20,7 @@ import Foundation
 struct LiveDelegationAdmission {
     private var seen: Set<String> = []
     private var open = false
+    static let waitingForInput = "No new request sent yet. Wait for the final words. If no send is confirmed, ask the user to repeat; do not retry yourself."
     static let tailWindow: TimeInterval = 2
     private var tailUntil: TimeInterval?
     private var gaTail = false
@@ -43,8 +44,10 @@ struct LiveDelegationAdmission {
     /// an already-started input turn, or an exact echo of the next final.
     /// Retry as plain user words, never replay a model's command/permission.
     mutating func waitForWords(id: String, text: String, at time: TimeInterval) -> Bool {
-        guard !open, early.map({ $0.until < time }) ?? true, !text.contains(":") else { return false }
-        let echo = Self.echo(text)
+        let plain = WatchBridgeDelegation.removingQuickMarker(text)
+        let checked = plain.replacingOccurrences(of: #"\d:\d"#, with: "", options: .regularExpression)
+        guard !open, early.map({ $0.until < time }) ?? true, !checked.contains(":"), !checked.contains("：") else { return false }
+        let echo = Self.echo(plain)
         let started = speechAt.map { (0...5).contains(time - $0) } == true
         guard started || !echo.isEmpty else { return false }
         early = (id, started ? nil : echo, time + 5)
@@ -53,7 +56,7 @@ struct LiveDelegationAdmission {
 
     private static func echo(_ text: String) -> String {
         text.lowercased().split(whereSeparator: \.isWhitespace).joined(separator: " ")
-            .trimmingCharacters(in: CharacterSet(charactersIn: ".!?"))
+            .trimmingCharacters(in: CharacterSet(charactersIn: ".,!?"))
     }
 
     mutating func retryID(for words: String, at time: TimeInterval) -> String? {
@@ -136,7 +139,7 @@ enum WatchBridgeDelegation {
             return directedChange(rest, addition: addition)
         }
         let pattern = addition
-            ? #"^(?:also (?:ask|include|check|add|tell|find)|add (?:this|that|to)|include) .+"#
+            ? #"^(?:also (?:ask|include|check|add|tell|find)|add|include) .+|^and .+ too$"#
             : #"^(?:(?:(?:no wait|wait|actually) )?(?:(?:cancel|stop|pause|hold) (?:that|it|the job|that job)(?: for a minute)?|never mind)(?: please)?|(?:annule|arrête|suspends) (?:ça|la tâche|cette tâche)|(?:(?:no wait|wait|actually) )?(?:make it|change (?:it|that) to|use .+ instead)\b.*)$"#
         return words.range(of: pattern, options: .regularExpression) != nil
     }

@@ -23,7 +23,9 @@ enum ClassicEndCommand {
     private static func normalized(_ text: String) -> String {
         var words = text.lowercased().replacingOccurrences(of: "’", with: "'")
             .split(whereSeparator: { $0.isWhitespace }).joined(separator: " ")
-        if let last = words.last, ".!。！".contains(last) { words.removeLast() }
+        // Repeated exclamation marks are emphatic, but ellipses can mean a cutoff.
+        while let last = words.last, "!！".contains(last) { words.removeLast() }
+        if let last = words.last, ".。".contains(last) { words.removeLast() }
         return words
     }
 }

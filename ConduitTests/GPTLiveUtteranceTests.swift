@@ -143,6 +143,8 @@ extension VoiceConversationControllerTests {
         XCTAssertTrue(fake.steers.isEmpty)
         XCTAssertEqual(fake.created, 2)
         XCTAssertTrue(WatchBridgeDelegation.directedChange("Never mind.", number: 1))
+        XCTAssertTrue(WatchBridgeDelegation.directedChange("Add parking", number: 1, addition: true))
+        XCTAssertTrue(WatchBridgeDelegation.directedChange("And parking too.", number: 1, addition: true))
         XCTAssertTrue(WatchBridgeDelegation.directedChange("Actually, cancel it please.", number: 1))
         XCTAssertTrue(WatchBridgeDelegation.directedChange("Annule cette tâche.", number: 1))
         XCTAssertFalse(WatchBridgeDelegation.directedChange("No wait, the door is open", number: 1))

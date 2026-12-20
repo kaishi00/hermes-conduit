@@ -3,6 +3,14 @@ import XCTest
 
 @MainActor
 extension VoiceConversationControllerTests {
+    func testOneTurnCanConfirmTwoDistinctAnswersButCannotGuessBetweenIdenticalOnes() {
+        let route = GPTLiveAnswerEvidence(prompt: "The route takes 43 minutes.")
+        let meeting = GPTLiveAnswerEvidence(prompt: "The meeting starts at 3.")
+        let spoken = "The route takes 43 minutes and the meeting starts at 3."
+        XCTAssertEqual(GPTLiveAnswerEvidence.confirmed([(1, route), (2, meeting)], in: spoken), [1, 2])
+        XCTAssertTrue(GPTLiveAnswerEvidence.confirmed([(1, route), (2, route)], in: spoken).isEmpty)
+    }
+
     func testGPTLiveAnswerEvidenceUsesOnlyThePhoneOrWatchResult() {
         let data = "The route takes 43 minutes."
         let prompts = [

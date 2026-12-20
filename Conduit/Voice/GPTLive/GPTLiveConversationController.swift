@@ -1924,6 +1924,7 @@ final class GPTLiveConversationController: ObservableObject {
                    admission.waitForWords(id: id, text: text, at: now().timeIntervalSinceReferenceDate) {
                     delegationWords[id] = nil
                     delegationUserEntries[id] = nil
+                    _ = appendContext(LiveDelegationAdmission.waitingForInput, channel: .commentary, delegationID: id)
                     return
                 }
                 trace("Delegation ignored: no fresh input")
@@ -2638,14 +2639,16 @@ final class GPTLiveConversationController: ObservableObject {
     private func confirmSpokenAnswer(_ words: String) {
         guard !audioPaused, !isSpeakerMuted, !interruptedAnswer else { return }
         // Never settle by insertion order when two outstanding jobs could own this speech.
-        let matches = unconfirmedResults.filter { $0.evidence.matches(words) }
-        guard matches.count == 1, let id = matches.first?.id else { return }
+        let ids = GPTLiveAnswerEvidence.confirmed(unconfirmedResults.map { ($0.id, $0.evidence) }, in: words)
+        guard !ids.isEmpty else { return }
         if session?.dialect == .ga {
             // The assembler emits an artificial final immediately *before*
             // the barge-in delta. Let that same event finish dispatching.
-            Task { @MainActor [weak self] in self?.settleAnswer(id) }
+            Task { @MainActor [weak self] in
+                for id in ids { self?.settleAnswer(id) }
+            }
         } else {
-            settleAnswer(id)
+            for id in ids { settleAnswer(id) }
         }
     }
 

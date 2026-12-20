@@ -72,6 +72,22 @@ struct GPTLiveAnswerEvidence {
         return found
     }
 
+    /// Two results can be spoken in one turn. Require a distinct, spoken
+    /// anchor for each before settling both; shared words cannot identify one.
+    static func confirmed<ID>(_ candidates: [(ID, Self)], in text: String) -> [ID] {
+        let spoken = tokens(text)
+        let hits = candidates.filter { $0.1.matches(text) }
+        guard hits.count > 1 else { return hits.map { $0.0 } }
+        var counts: [String: Int] = [:]
+        for (_, evidence) in hits {
+            for word in evidence.anchors { counts[word, default: 0] += 1 }
+        }
+        guard hits.allSatisfy({ hit in
+            hit.1.anchors.contains { counts[$0] == 1 && spoken.contains($0) }
+        }) else { return [] }
+        return hits.map { $0.0 }
+    }
+
     func matches(_ transcript: String) -> Bool {
         guard !anchors.isEmpty else { return false }
         let words = Self.tokens(transcript)
