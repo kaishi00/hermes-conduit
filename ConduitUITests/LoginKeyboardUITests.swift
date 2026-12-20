@@ -25,7 +25,6 @@ final class LoginKeyboardUITests: XCTestCase {
         static let cloudflareClientID = "login.cloudflare-client-id"
         static let cloudflareClientSecret = "login.cloudflare-client-secret"
         static let connect = "login.connect"
-        static let connectionSetup = "login.connection-setup"
         static let errorTitle = "login.error.title"
         static let troubleshoot = "login.error.troubleshoot"
         static let connectionSetupDone = "connection-setup.done"
@@ -116,25 +115,12 @@ final class LoginKeyboardUITests: XCTestCase {
 
     // MARK: - Connection Setup affordance (Round 1)
 
-    /// The permanent "Need help connecting?" affordance must be visible near
-    /// the top of the login card and open the Connection Setup shell without
-    /// touching any other control.
+    /// Setup stays reachable by scrolling past Join without activating another control.
     func testConnectionSetupAffordanceIsReachableAndOpensShell() throws {
         let app = XCUIApplication.conduit()
         app.launch()
 
-        let serverField = app.textFields[Identity.serverURL]
-        XCTAssertTrue(serverField.waitForExistence(timeout: 10), "Login screen did not appear. Tree:\n\(app.debugDescription)")
-
-        let setup = app.buttons[Identity.connectionSetup]
-        XCTAssertTrue(
-            setup.waitForExistence(timeout: 5),
-            "Connection Setup affordance must be visible on the login card. Tree:\n\(app.debugDescription)"
-        )
-        if !setup.isHittable { app.swipeDown() }
-        XCTAssertTrue(pollHittability(of: setup, timeout: 5), "Connection Setup affordance must be hittable at the top of the login card")
-
-        setup.tap()
+        openSetup(app)
         let sheetDone = app.buttons[Identity.connectionSetupDone]
         XCTAssertTrue(
             sheetDone.waitForExistence(timeout: 5),
@@ -357,13 +343,4 @@ final class LoginKeyboardUITests: XCTestCase {
         return isAbove()
     }
 
-    /// XCUIElement has no waitForHittability; poll isHittable on a deadline.
-    private func pollHittability(of element: XCUIElement, timeout: TimeInterval) -> Bool {
-        let deadline = Date().addingTimeInterval(timeout)
-        while Date() < deadline {
-            if element.isHittable { return true }
-            Thread.sleep(forTimeInterval: 0.1)
-        }
-        return element.isHittable
-    }
 }
