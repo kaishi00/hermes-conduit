@@ -213,6 +213,11 @@ extension GuestAccessTests {
         XCTAssertNotNil(GuestInvite.parse(url(fields)))
         XCTAssertNil(GuestInvite.parse(url(fields.setting("v", .int(2)))))
         XCTAssertNil(GuestInvite.parse(url(fields.setting("mailbox", .string("http://rooms.milim.dev")))))
+        // The mailbox is an origin: a path, query or fragment would resolve register and send differently.
+        for bad in ["https://rooms.milim.dev/mailbox", "https://rooms.milim.dev/?x=1", "https://rooms.milim.dev/#a"] {
+            XCTAssertNil(GuestInvite.parse(url(fields.setting("mailbox", .string(bad)))), bad)
+        }
+        XCTAssertNotNil(GuestInvite.parse(url(fields.setting("mailbox", .string("https://rooms.milim.dev/")))))
         XCTAssertNil(GuestInvite.parse(url(fields.setting("inbox", .string(String(repeating: "A", count: 43))))))
         XCTAssertNil(GuestInvite.parse(url(fields.setting("secret", .string("short")))))
         XCTAssertNil(GuestInvite.parse(GuestInvite.prefix + "not base64 json"))

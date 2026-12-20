@@ -1,6 +1,334 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+    "Cancel joining %@'s bots" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Beitritt zu %@s Bots abbrechen"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cancelar unirse a los bots de %@"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Annuler la connexion aux bots de %@"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Batalkan bergabung ke bot %@"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Annulla l'accesso ai bot di %@"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ のボットへの参加をキャンセル"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@의 봇 참여 취소"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Anuluj dołączanie do botów %@"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cancelar entrada nos bots de %@"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Отменить присоединение к ботам %@"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ botlarına katılmayı iptal et"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "取消加入 %@ 的机器人"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "取消加入 %@ 的機器人"
+          }
+        }
+      }
+    },
+    "Cancel joining %@'s bots?" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Beitritt zu %@s Bots abbrechen?"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "¿Cancelar unirse a los bots de %@?"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Annuler la connexion aux bots de %@ ?"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Batalkan bergabung ke bot %@?"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Annullare l'accesso ai bot di %@?"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ のボットへの参加をキャンセルしますか？"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@의 봇 참여를 취소할까요?"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Anulować dołączanie do botów %@?"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cancelar entrada nos bots de %@?"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Отменить присоединение к ботам %@?"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ botlarına katılmayı iptal etsin mi?"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "取消加入 %@ 的机器人？"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "取消加入 %@ 的機器人？"
+          }
+        }
+      }
+    },
+    "Stops this device from finishing its join to %@." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Verhindert, dass dieses Gerät seinen Beitritt zu %@ abschließt."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Impide que este dispositivo termine de unirse a %@."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Empêche cet appareil de terminer sa connexion à %@."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Menghentikan perangkat ini menyelesaikan bergabung ke %@."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Impedisce a questo dispositivo di completare l'accesso a %@."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このデバイスが %@ への参加を完了するのを止めます。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 기기가 %@에 참여를 완료하지 못하게 합니다."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Powstrzymuje to urządzenie przed dokończeniem dołączania do %@."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Impede este dispositivo de concluir a entrada em %@."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Не даёт этому устройству завершить присоединение к %@."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu cihazın %@ katılımını tamamlamasını durdurur."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "阻止此设备完成加入 %@。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "阻止此裝置完成加入 %@。"
+          }
+        }
+      }
+    },
+    "This device can't read your saved guest sign-in. Join again with a new invite from %@." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dieses Gerät kann deine gespeicherte Gast-Anmeldung nicht lesen. Tritt mit einer neuen Einladung von %@ erneut bei."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Este dispositivo no puede leer tu inicio de sesión de invitado guardado. Únete de nuevo con una invitación nueva de %@."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cet appareil ne peut pas lire votre connexion invité enregistrée. Rejoignez à nouveau avec une nouvelle invitation de %@."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Perangkat ini tidak dapat membaca login tamu tersimpan Anda. Bergabunglah lagi dengan undangan baru dari %@."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Questo dispositivo non riesce a leggere il tuo accesso ospite salvato. Unisciti di nuovo con un nuovo invito da %@."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このデバイスは保存されたゲストログインを読み取れません。%@ からの新しい招待で再度参加してください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 기기는 저장된 게스트 로그인을 읽을 수 없습니다. %@의 새 초대장으로 다시 참여하세요."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "To urządzenie nie może odczytać zapisanego logowania gościa. Dołącz ponownie z nowym zaproszeniem od %@."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Este dispositivo não consegue ler seu login de convidado salvo. Entre novamente com um novo convite de %@."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Это устройство не может прочитать сохранённый вход гостя. Присоединитесь снова по новому приглашению от %@."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu cihaz kayıtlı misafir oturumunuzu okuyamıyor. %@ kişisinden yeni bir davetle yeniden katılın."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此设备无法读取你保存的访客登录信息。请使用 %@ 的新邀请重新加入。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此裝置無法讀取你儲存的訪客登入資訊。請使用 %@ 的新邀請重新加入。"
+          }
+        }
+      }
+    },
     "%@ stops taking part, and your other Hermes is told." : {
       "localizations" : {
         "de" : {
@@ -43319,6 +43647,334 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "剪貼簿中沒有訪客邀請。"
+          }
+        }
+      }
+    },
+    "That isn't a guest invite link." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Das ist kein Gast-Einladungslink."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Eso no es un enlace de invitación de invitado."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ce n'est pas un lien d'invitation d'invité."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Itu bukan tautan undangan tamu."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Questo non è un link di invito per ospiti."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "これはゲスト招待リンクではありません。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "게스트 초대 링크가 아니에요."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "To nie jest link z zaproszeniem dla gościa."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Isso não é um link de convite de convidado."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Это не ссылка гостевого приглашения."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu bir misafir davet bağlantısı değil."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "这不是访客邀请链接。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "這不是訪客邀請連結。"
+          }
+        }
+      }
+    },
+    "%1$@ isn't set up for sharing yet. Ask whoever shared it to open Settings > Multiplayer, pick %2$@ and tap Set up." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ ist noch nicht zum Teilen eingerichtet. Bitte die Person, die es geteilt hat, Einstellungen > Mehrspieler zu öffnen, %2$@ auszuwählen und auf Einrichten zu tippen."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ aún no está configurado para compartir. Pide a quien lo compartió que abra Ajustes > Multijugador, elija %2$@ y toque Configurar."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ n'est pas encore configuré pour le partage. Demandez à la personne qui l'a partagé d'ouvrir Réglages > Multijoueur, de choisir %2$@ et de toucher Configurer."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ belum disiapkan untuk dibagikan. Minta orang yang membagikannya membuka Pengaturan > Multipemain, memilih %2$@, lalu mengetuk Siapkan."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ non è ancora configurato per la condivisione. Chiedi a chi l'ha condiviso di aprire Impostazioni > Multigiocatore, scegliere %2$@ e toccare Configura."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ はまだ共有の設定が済んでいません。共有した人に、設定 > マルチプレイ で %2$@ を選んで「設定する」をタップしてもらってください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@은(는) 아직 공유할 준비가 안 됐어요. 공유한 사람에게 설정 > 멀티플레이에서 %2$@을(를) 고르고 설정을 탭해 달라고 하세요."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ nie jest jeszcze skonfigurowany do udostępniania. Poproś osobę, która go udostępniła, aby otworzyła Ustawienia > Tryb wieloosobowy, wybrała %2$@ i stuknęła Skonfiguruj."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ ainda não está configurado para compartilhar. Peça a quem compartilhou para abrir Ajustes > Multijogador, escolher %2$@ e tocar em Configurar."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ ещё не настроен для общего доступа. Попросите того, кто поделился, открыть Настройки > Мультиплеер, выбрать %2$@ и нажать «Настроить»."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ henüz paylaşım için kurulmadı. Paylaşan kişiden Ayarlar > Çok Oyunculu'yu açıp %2$@ seçmesini ve Kur'a dokunmasını iste."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ 还没有设置好共享。请共享它的人打开 设置 > 多人，选择 %2$@ 并轻点“设置”。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ 還沒有設定好共享。請共享它的人打開 設定 > 多人，選擇 %2$@ 並點一下「設定」。"
+          }
+        }
+      }
+    },
+    "A bot here isn't set up for sharing yet. Open Settings > Multiplayer, pick it and tap Set up, then share again." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ein Bot hier ist noch nicht zum Teilen eingerichtet. Öffne Einstellungen > Mehrspieler, wähle ihn aus, tippe auf Einrichten und teile dann erneut."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Un bot aquí aún no está configurado para compartir. Abre Ajustes > Multijugador, elígelo, toca Configurar y vuelve a compartir."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Un bot ici n'est pas encore configuré pour le partage. Ouvrez Réglages > Multijoueur, choisissez-le, touchez Configurer, puis partagez à nouveau."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ada bot di sini yang belum disiapkan untuk dibagikan. Buka Pengaturan > Multipemain, pilih bot itu, ketuk Siapkan, lalu bagikan lagi."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Un bot qui non è ancora configurato per la condivisione. Apri Impostazioni > Multigiocatore, sceglilo, tocca Configura e poi condividi di nuovo."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ここにあるボットはまだ共有の設定が済んでいません。設定 > マルチプレイ でそのボットを選んで「設定する」をタップし、もう一度共有してください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "여기 있는 봇 중 아직 공유할 준비가 안 된 봇이 있어요. 설정 > 멀티플레이에서 그 봇을 고르고 설정을 탭한 뒤 다시 공유하세요."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Jeden z botów nie jest jeszcze skonfigurowany do udostępniania. Otwórz Ustawienia > Tryb wieloosobowy, wybierz go, stuknij Skonfiguruj i udostępnij ponownie."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Um bot aqui ainda não está configurado para compartilhar. Abra Ajustes > Multijogador, escolha-o, toque em Configurar e compartilhe de novo."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Один из ботов ещё не настроен для общего доступа. Откройте Настройки > Мультиплеер, выберите его, нажмите «Настроить» и поделитесь снова."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Buradaki bir bot henüz paylaşım için kurulmadı. Ayarlar > Çok Oyunculu'yu aç, onu seç, Kur'a dokun ve yeniden paylaş."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "这里有一个机器人还没有设置好共享。打开 设置 > 多人，选择它并轻点“设置”，然后再共享一次。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "這裡有一個機器人還沒有設定好共享。打開 設定 > 多人，選擇它並點一下「設定」，然後再共享一次。"
+          }
+        }
+      }
+    },
+    "Your guest sees the invite is from this name." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dein Gast sieht, dass die Einladung von diesem Namen kommt."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tu invitado verá que la invitación viene de este nombre."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Votre invité verra que l'invitation vient de ce nom."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tamumu melihat undangan ini dari nama ini."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Il tuo ospite vedrà che l'invito arriva da questo nome."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ゲストには、この名前から届いた招待として表示されます。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "게스트에게는 이 이름으로 초대가 온 것으로 보여요."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Twój gość zobaczy, że zaproszenie jest od tej osoby."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Seu convidado verá que o convite vem deste nome."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Гость увидит, что приглашение от этого имени."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Misafirin daveti bu isimden gelmiş olarak görür."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "你的访客会看到邀请来自这个名字。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "你的訪客會看到邀請來自這個名字。"
           }
         }
       }

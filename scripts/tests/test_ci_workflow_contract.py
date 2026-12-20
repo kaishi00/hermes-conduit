@@ -973,7 +973,7 @@ class WorkflowContractTests(unittest.TestCase):
         self.assertIn(gate, remove)
         unit = _step_text(self._job_text("smoke"), "Run the curated unit smoke classes")
         self.assertEqual(unit.count("if:"), 1, "the unit step runs only after a good build")
-        self.assertIn("if: needs.plan.outputs.tests == 'true'", unit)
+        self.assertIn("if: needs.plan.outputs.tests == 'true' || needs.plan.outputs.guest == 'true'", unit)
         # A failed step fails the job; only the cache saves may fail quietly
         # (an Actions cache outage is no verdict on the change).
         job = self._job_text("smoke")
@@ -983,7 +983,8 @@ class WorkflowContractTests(unittest.TestCase):
 
     def test_unit_smoke_step_runs_the_curated_classes_once_and_retries_no_test(self):
         unit = _step_text(self._job_text("smoke"), "Run the curated unit smoke classes")
-        self.assertIn('UNIT_CLASSES: "${{ needs.plan.outputs.unit-csv }}"', unit)
+        self.assertIn("needs.plan.outputs.guest == 'true' && 'GuestAccessTests' || needs.plan.outputs.unit-csv", unit)
+        self.assertIn("GUEST_REQUIRED: ${{ needs.plan.outputs.guest }}", unit)
         self.assertIn("-only-testing:ConduitTests/", unit)
         self.assertEqual(1, unit.count("xcodebuild test-without-building"),
                          "the curated unit classes are ONE invocation")
@@ -1718,10 +1719,10 @@ class SmokeSelectionTests(unittest.TestCase):
         self.assertEqual(summary.returncode, 0, summary.stderr)
         self.assertIn("Hosted CI selection", summary.stdout)
         self.assertIn("nightly workflow", summary.stdout)
-        # A PR or push runs no smoke test, so the summary never says it did.
+        # Only guest PRs run tests before merge, never UI smoke.
         self.assertIn("pinned UI tests (scheduled runs only)", summary.stdout)
         self.assertIn("UI (scheduled runs only): ", summary.stdout)
-        self.assertIn("A PR or push run builds only", summary.stdout)
+        self.assertIn("Guest PRs run GuestAccessTests; other PRs and pushes only build", summary.stdout)
 
     def _changed_selection(self, changed, mutate=None):
         """Run `smoke --changed-files` on the shipped (or mutated) suite and
@@ -1759,10 +1760,19 @@ class SmokeSelectionTests(unittest.TestCase):
         self.assertIn("since=HEAD^1", since,
                       "a PR or push reads its own change: the files a PR compiles")
 
-    def test_only_a_scheduled_or_dispatched_run_tests(self):
-        """Eric, 2026-12-05: a PR's and a push's Smoke build without a
-        simulator or tests; the scheduled run on main (every 3 hours, when
-        main moved) and a dispatched one boot and test."""
+    def test_guest_prs_boot_and_test_without_enabling_ui_or_losing_compile_coverage(self):
+        plan = _job_text(WORKFLOW, "plan")
+        guest = _step_text(plan, "Require guest tests on guest PRs")
+        self.assertIn("if: github.event_name == 'pull_request'", guest)
+        self.assertIn("python3 scripts/guest-ci.py", guest)
+        self.assertIn('guest: "${{ steps.guest.outputs.required }}"', plan)
+        build = _step_text(plan, "Does the change need the macOS build")
+        self.assertIn('if [ "${GUEST:-}" = true ]; then', build)
+        smoke = _job_text(WORKFLOW, "smoke")
+        self.assertNotIn("secrets.", smoke)
+        self.assertIn("persist-credentials: false", smoke)
+        project = _step_text(smoke, "Generate Xcode project")
+        self.assertIn('UNIT_CLASSES="${UNIT_CLASSES:+$UNIT_CLASSES,}GuestAccessTests"', project)
         text = _read(WORKFLOW)
         self.assertIn("schedule:", text)
         self.assertIn("workflow_dispatch:", text)
@@ -1770,9 +1780,9 @@ class SmokeSelectionTests(unittest.TestCase):
         self.assertIn('if [ "$EVENT" = "schedule" ] || [ "$EVENT" = "workflow_dispatch" ]; then', since)
         smoke = _job_text(WORKFLOW, "smoke")
         build = _step_text(smoke, "Build and boot the simulator in parallel")
-        self.assertIn("SMOKE_BOOT: ${{ needs.plan.outputs.tests == 'true' && '1' || '0' }}", build)
+        self.assertIn("SMOKE_BOOT: ${{ (needs.plan.outputs.tests == 'true' || needs.plan.outputs.guest == 'true') && '1' || '0' }}", build)
         unit = _step_text(smoke, "Run the curated unit smoke classes")
-        self.assertIn("if: needs.plan.outputs.tests == 'true'", unit)
+        self.assertIn("if: needs.plan.outputs.tests == 'true' || needs.plan.outputs.guest == 'true'", unit)
         hosted = _read(os.path.join(SCRIPTS_DIR, "ci-hosted-build.sh"))
         self.assertLess(hosted.index('if [ "${SMOKE_BOOT:-1}" = "0" ]; then'),
                         hosted.index("ci-prepare-smoke.sh\" ||"),

@@ -173,11 +173,11 @@ struct GuestFileRow: View {
         VStack(alignment: .leading, spacing: 2) {
             Button {
                 // A second tap while it's coming changes nothing: the first opens it once it's here.
-                if let opening, !opening.isCancelled { return }
+                guard Self.startsWait(opening) else { return }
                 opening = Task {
                     await open()
                     // A cancelled wait leaves the handle alone: a newer tap may hold it now.
-                    if !Task.isCancelled { opening = nil }
+                    if Self.shouldClearOpening(cancelled: Task.isCancelled) { opening = nil }
                 }
             } label: {
                 HStack(spacing: 8) {
@@ -206,6 +206,16 @@ struct GuestFileRow: View {
             }
         }
         .onDisappear { opening?.cancel() }
+    }
+
+    /// A tap starts a wait when none is running, or the one held was cancelled (the row went away).
+    static func startsWait(_ opening: Task<Void, Never>?) -> Bool {
+        opening == nil || opening?.isCancelled == true
+    }
+
+    /// A wait that finished clears the handle only if it wasn't cancelled: a newer tap may hold it now.
+    static func shouldClearOpening(cancelled: Bool) -> Bool {
+        !cancelled
     }
 
     private func open() async {

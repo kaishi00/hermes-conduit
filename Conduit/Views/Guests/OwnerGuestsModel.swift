@@ -38,11 +38,23 @@ final class OwnerGuestsModel: ObservableObject {
 
     func guest(_ id: String) -> OwnerGuest? { guests.first { $0.id == id } }
 
+    /// A load that started before a change landed doesn't put the old row back over it.
+    private var versions: [String: Int] = [:]
+
     func load() async {
+        let seen = versions
         do {
             let list = try await client.list()
-            guests = list.guests.filter { !$0.revoked }
-            confirmed = Dictionary(guests.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+            let loaded = list.guests.filter { !$0.revoked }.map { row -> OwnerGuest in
+                guard versions[row.id] != seen[row.id], let local = guests.first(where: { $0.id == row.id }) else { return row }
+                return local
+            }
+            guests = loaded
+            // Only rows no local change is pending on become what a failed change goes back to:
+            // a local edit still on its way to Hermes isn't a confirmed value.
+            var server = confirmed
+            for row in list.guests where !row.revoked && versions[row.id] == seen[row.id] { server[row.id] = row }
+            confirmed = server
             privateSessions = list.privateSessions
             loadError = nil
         } catch {
@@ -91,6 +103,7 @@ final class OwnerGuestsModel: ObservableObject {
         do {
             try await client.revoke(id, deletePrivateChats: deletePrivateChats)
             guests.removeAll { $0.id == id }
+            confirmed[id] = nil
             stillStopping[id] = nil
             stoppingAgain[id] = nil
             errors[id] = nil
@@ -109,6 +122,10 @@ final class OwnerGuestsModel: ObservableObject {
         do {
             try await client.removeDevice(guest: id, device: device)
             if let index = guests.firstIndex(where: { $0.id == id }) { guests[index].devices.removeAll { $0.id == device } }
+            if var row = confirmed[id] {
+                row.devices.removeAll { $0.id == device }
+                confirmed[id] = row
+            }
             stillStopping[id] = nil
             stoppingAgain[id] = nil
             errors[id] = nil
@@ -162,6 +179,7 @@ final class OwnerGuestsModel: ObservableObject {
         errors[id] = nil
         let mine = (generation[id] ?? 0) + 1
         generation[id] = mine
+        versions[id, default: 0] += 1
         let previous = sending[id]
         let task = Task { @MainActor [weak self] in
             await previous?.value

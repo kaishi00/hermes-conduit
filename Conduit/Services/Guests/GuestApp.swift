@@ -17,8 +17,13 @@ enum GuestRootRoute: Equatable {
 
 /// An invite link waiting for its Join as guest card (GuestApp.openLink).
 struct GuestLinkedInvite: Identifiable, Equatable {
-    let id = UUID()
+    let id: UUID
     let text: String
+
+    init(id: UUID = UUID(), text: String) {
+        self.id = id
+        self.text = text
+    }
 }
 
 /// An owner stopped sharing with this device (GuestRevokedView).
@@ -63,16 +68,25 @@ final class GuestApp: ObservableObject {
         // An invite link itself, not another link that carries one somewhere in it.
         guard GuestInvite.prefixes.contains(where: { text.lowercased().hasPrefix($0.lowercased()) }),
               let invite = GuestInvite.parse(text) else { return false }
-        // Tapped again while its card is the one up (in either spelling): that
-        // card stays, so it isn't stacked twice with two Join buttons. Another
-        // invite shows over it.
-        if linkedInvite.flatMap({ GuestInvite.parse($0.text)?.invite }) != invite.invite {
+        // Tapped again while its card is the one up (in either spelling, and for the same
+        // owner): that card stays, so it isn't stacked twice with two Join buttons.
+        let current = linkedInvite.flatMap { GuestInvite.parse($0.text) }
+        if current?.invite != invite.invite || current?.inbox != invite.inbox {
             linkedInvite = GuestLinkedInvite(text: text)
         }
         return true
     }
 
+    /// The Join card on screen scanned or pasted another invite: the link host knows
+    /// which invite its card shows, keeping the same sheet (no second Join card over it).
+    func cardShows(_ text: String) {
+        guard let linked = linkedInvite, linked.text != text else { return }
+        linkedInvite = GuestLinkedInvite(id: linked.id, text: text)
+    }
+
     private let mailbox: (URL) -> GuestMailboxing
+    /// Where fetched files and bot pictures are kept (a temp folder in tests).
+    private let downloadsRoot: URL
     private var watching: AnyCancellable?
     private var finishing: Set<String> = []
     /// Joins the Join card is sending now: their saved record is the card's, so it neither routes to
@@ -84,10 +98,11 @@ final class GuestApp: ObservableObject {
     static let finishTries = 5
 
     init(store: GuestAccessStore? = nil, mailbox: @escaping (URL) -> GuestMailboxing = { GuestMailbox(url: $0) },
-         finishRetryDelay: TimeInterval = 15) {
+         finishRetryDelay: TimeInterval = 15, downloadsRoot: URL = GuestDownloads.defaultRoot) {
         self.store = store ?? GuestAccessStore()
         self.mailbox = mailbox
         self.finishRetryDelay = finishRetryDelay
+        self.downloadsRoot = downloadsRoot
         // Whatever reads the app (its route, Shared with you) reads the store through it,
         // so a record forgotten in the background redraws them too.
         watching = self.store.$all.sink { [weak self] _ in
@@ -128,14 +143,16 @@ final class GuestApp: ObservableObject {
                 self?.forgetFiles(of: gone)
             }
             sessions[access.ownerInbox] = session
-            downloads[access.ownerInbox] = GuestDownloads(owner: access.ownerInbox, session: session)
+            downloads[access.ownerInbox] = GuestDownloads(owner: access.ownerInbox, root: downloadsRoot, session: session)
             GuestUploads(owner: access.ownerInbox, session: session).sweep()
             session.start()
         }
-        for access in store.all where access.pendingJoin != nil && !finishing.contains(access.ownerInbox)
-            && !joiningHere.contains(access.ownerInbox) {
-            finishing.insert(access.ownerInbox)
-            let inbox = access.ownerInbox, req = access.pendingJoin?.req
+        for access in store.all where access.pendingJoin != nil && !joiningHere.contains(access.ownerInbox) {
+            // Keyed by (inbox, req): a newer join for the same owner gets its own finish while an old retry sleeps.
+            let inbox = access.ownerInbox, req = access.pendingJoin?.req ?? ""
+            let key = inbox + "|" + req
+            guard !finishing.contains(key) else { continue }
+            finishing.insert(key)
             Task {
                 // A few tries, each on the join as saved now, so a Leave meanwhile ends them.
                 for attempt in 0..<Self.finishTries {
@@ -150,7 +167,11 @@ final class GuestApp: ObservableObject {
                         continue
                     }
                 }
-                finishing.remove(inbox)
+                finishing.remove(key)
+                // A newer join left for this owner meanwhile is finished now, not at the next refresh.
+                if store.all.contains(where: { $0.ownerInbox == inbox && $0.pendingJoin != nil && $0.pendingJoin?.req != req }) {
+                    refresh()
+                }
             }
         }
     }
@@ -160,15 +181,20 @@ final class GuestApp: ObservableObject {
     /// The owner's files and bot pictures.
     func downloads(for ownerInbox: String) -> GuestDownloads? { downloads[ownerInbox] }
 
-    func leave(ownerInbox: String) async {
+    /// False when the record couldn't be removed: Leave stays available rather than reporting done.
+    @discardableResult
+    func leave(ownerInbox: String) async -> Bool {
         let access = store.access(ownerInbox: ownerInbox)
+        let left: Bool
         if let session = sessions[ownerInbox] {
-            await session.leave()
+            left = await session.leave()
         } else {
-            store.remove(ownerInbox: ownerInbox)
+            left = store.remove(ownerInbox: ownerInbox)
         }
+        guard left else { return false }
         sessions.removeValue(forKey: ownerInbox)
         if let access { forgetFiles(of: access) }
+        return true
     }
 
     /// A tapped notification: the chat it names, or the guest home for an owner this device no longer has.
@@ -189,7 +215,7 @@ final class GuestApp: ObservableObject {
         if let kept = downloads.removeValue(forKey: inbox) {
             kept.wipe()
         } else {
-            try? FileManager.default.removeItem(at: GuestDownloads.defaultRoot.appendingPathComponent(inbox, isDirectory: true))
+            try? FileManager.default.removeItem(at: downloadsRoot.appendingPathComponent(inbox, isDirectory: true))
         }
         try? FileManager.default.removeItem(at: GuestUploads.defaultRoot.appendingPathComponent(inbox, isDirectory: true))
     }
@@ -224,12 +250,25 @@ final class GuestJoinModel: ObservableObject {
         guard let invite = GuestInvite.parse(text) else { return false }
         error = invite.isExpired(now: now()) ? Self.message(.expired, owner: invite.owner) : nil
         phase = .card(invite)
+        app.cardShows(text)
         return true
     }
 
     func pasteRefused() {
         error = AppLocalization.string("The clipboard has no guest invite.", table: .rooms)
     }
+
+    /// Go on the invite box with text that holds no invite.
+    func typedRefused() {
+        error = Self.typedRefusal
+    }
+
+    /// The box changed: its refusal was for the text that was there.
+    func typedEdited() {
+        if error == Self.typedRefusal { error = nil }
+    }
+
+    private static var typedRefusal: String { AppLocalization.string("That isn't a guest invite link.", table: .rooms) }
 
     func scanAgain() {
         error = nil
@@ -300,6 +339,8 @@ final class GuestJoinModel: ObservableObject {
             return String(format: AppLocalization.string("This invite isn't valid anymore. Ask %@ for a new one.", table: .rooms), owner)
         case .alreadyJoined:
             return AppLocalization.string("This device already joined. Open Settings to see who's sharing with you.", table: .rooms)
+        case .storeUnreadable:
+            return String(format: AppLocalization.string("This device can't read your saved guest sign-in. Join again with a new invite from %@.", table: .rooms), owner)
         case .unavailable, .unreachable, .timedOut:
             return String(format: AppLocalization.string("Couldn't reach %@'s Hermes. Check your connection and try again.", table: .rooms), owner)
         }

@@ -82,6 +82,10 @@ struct GuestsError: Error, Equatable {
             return AppLocalization.string("This device isn't this guest's anymore.", table: .rooms)
         case "unknown_bot":
             return AppLocalization.string("One of those bots isn't on this Hermes anymore.", table: .rooms)
+        case "bot_not_ready":
+            return AppLocalization.string(
+                "A bot here isn't set up for sharing yet. Open Settings > Multiplayer, pick it and tap Set up, then share again.",
+                table: .rooms)
         default:
             return AppLocalization.string("Hermes couldn't change this guest. Try again.", table: .rooms)
         }
@@ -238,9 +242,13 @@ extension AppState {
     }
 
     /// Reads which chats are Private guests' on the dashboard on screen. A failed read keeps what was known.
+    /// A read that lands after a newer one for the same dashboard is dropped.
     func refreshGuestPrivateSessions() async {
-        guard canShareWithGuests, let dashboard = activeDashboardID,
-              let list = try? await guestsClient.list(), activeDashboardID == dashboard else { return }
+        guard canShareWithGuests, let dashboard = activeDashboardID else { return }
+        let generation = (guestPrivateReadGeneration[dashboard] ?? 0) + 1
+        guestPrivateReadGeneration[dashboard] = generation
+        guard let list = try? await guestsClient.list(), activeDashboardID == dashboard,
+              guestPrivateReadGeneration[dashboard] == generation else { return }
         guestPrivateSessions[dashboard] = list.privateSessions
     }
 

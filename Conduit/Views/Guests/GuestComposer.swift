@@ -89,10 +89,12 @@ struct GuestComposer: View {
         }
         .fileImporter(isPresented: $choosingFile, allowedContentTypes: [.item], allowsMultipleSelection: true) { result in
             guard case .success(let urls) = result else { return }
-            for url in urls {
-                let scoped = url.startAccessingSecurityScopedResource()
-                model.stage(url, name: url.lastPathComponent)
-                if scoped { url.stopAccessingSecurityScopedResource() }
+            Task { @MainActor in
+                for url in urls {
+                    let scoped = url.startAccessingSecurityScopedResource()
+                    await model.stage(url, name: url.lastPathComponent)
+                    if scoped { url.stopAccessingSecurityScopedResource() }
+                }
             }
         }
         .fullScreenCover(isPresented: $usingCamera) {
@@ -100,8 +102,10 @@ struct GuestComposer: View {
                 guard let data = image.jpegData(compressionQuality: 0.9) else { return }
                 let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".jpg")
                 guard (try? data.write(to: url)) != nil else { return }
-                model.stage(url, name: "Photo.jpg")
-                try? FileManager.default.removeItem(at: url)
+                Task { @MainActor in
+                    await model.stage(url, name: "Photo.jpg")
+                    try? FileManager.default.removeItem(at: url)
+                }
             }
             .ignoresSafeArea()
         }
@@ -252,7 +256,7 @@ struct GuestComposer: View {
         }
         let words = recording.transcriptIsComplete && !recording.transcript.isEmpty ? recording.transcript : nil
         let name = "Voice message." + (recording.url.pathExtension.isEmpty ? "m4a" : recording.url.pathExtension)
-        guard let item = model.stage(recording.url, name: name, voice: true, words: words) else {
+        guard let item = await model.stage(recording.url, name: name, voice: true, words: words) else {
             recorder.cancel()
             return
         }
@@ -280,12 +284,12 @@ struct GuestComposer: View {
                 let jpeg = source.deletingPathExtension().appendingPathExtension("jpg")
                 defer { try? FileManager.default.removeItem(at: jpeg) }
                 if AttachmentStaging.writeJPEG(from: source, to: jpeg) {
-                    model.stage(jpeg, name: "Photo.jpg")
+                    await model.stage(jpeg, name: "Photo.jpg")
                     continue
                 }
             }
             let name = type?.conforms(to: .movie) == true ? "Video." + ext : "Photo." + ext
-            model.stage(source, name: name)
+            await model.stage(source, name: name)
         }
     }
 }

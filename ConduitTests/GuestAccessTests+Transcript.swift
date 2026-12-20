@@ -107,7 +107,13 @@ extension GuestAccessTests {
 
     func testLostListsToolsInThreeStates() throws {
         let failed = try XCTUnwrap(try Self.vectors()["envelopes"]?.array?.first { $0["kind"]?.string == "guest.failed" }?["body"])
-        var transcript = GuestTranscript(turn: try XCTUnwrap(failed["turn"]?.string))
+        let turn = try XCTUnwrap(failed["turn"]?.string)
+        var transcript = GuestTranscript(turn: turn)
+        // The vector's failure is n = 3: the turn closes once 0 to 2 are in.
+        for n in 0..<3 {
+            transcript.place(kind: "guest.stream", body: .obj(["turn": .string(turn), "n": .int(n),
+                                                               "items": .array([.obj(["t": .string("delta"), "text": .string("x")])])]))
+        }
         transcript.place(kind: "guest.failed", body: failed)
         XCTAssertEqual(transcript.state, .lost(tools: [.init(name: "web_search", state: "done"),
                                                        .init(name: "book_table", state: "unknown"),
@@ -122,6 +128,19 @@ extension GuestAccessTests {
         var plain = GuestTranscript(turn: Self.turn)
         plain.place(kind: "guest.failed", body: .obj(["turn": .string(Self.turn), "n": .int(0), "code": .string("turn_failed")]))
         XCTAssertEqual(plain.state, .failed(code: "turn_failed", tools: nil))
+    }
+
+    /// A failure that arrives past a gap doesn't close the turn: the gap is still synced for.
+    func testAFailedCloseAfterAGapWaitsForTheGap() {
+        var transcript = GuestTranscript(turn: Self.turn)
+        let now = Date()
+        transcript.place(kind: "guest.stream", body: Self.stream(0, "one "))
+        transcript.place(kind: "guest.failed", body: .obj(["turn": .string(Self.turn), "n": .int(2), "code": .string("turn_failed")]))
+        XCTAssertFalse(transcript.state.isClosed)
+        XCTAssertTrue(transcript.needsSync(now: now, lastHeard: now))
+        transcript.place(kind: "guest.stream", body: Self.stream(1, "two"))
+        XCTAssertEqual(transcript.state, .failed(code: "turn_failed", tools: nil))
+        XCTAssertEqual(transcript.text, "one two")
     }
 
     func testSilenceFor20sAsksForSync() {

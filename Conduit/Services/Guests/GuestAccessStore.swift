@@ -74,6 +74,8 @@ struct GuestInvite: Equatable, Sendable {
               let json = try? GuestJSON.parse(data), json["v"]?.int == 1 else { return nil }
         guard let owner = json["owner"]?.string, let mailboxText = json["mailbox"]?.string,
               let mailbox = URL(string: mailboxText), mailbox.scheme == "https", mailbox.host != nil,
+              mailbox.user == nil, mailbox.password == nil, mailbox.path.isEmpty || mailbox.path == "/",
+              mailbox.query == nil, mailbox.fragment == nil,
               let inbox = json["inbox"]?.string, RoomEnvelope.matches(inbox, "^[A-Za-z0-9_-]{43}$"),
               let signText = json["sign"]?.string, let sign = Data(base64URL: signText), sign.count == 32,
               RoomEnvelope.inboxID(sign) == inbox,
@@ -108,6 +110,32 @@ struct GuestOpenTurn: Codable, Equatable, Sendable {
     var voice: GuestVoiceRef? = nil
 }
 
+/// A closed turn kept until the page holds it, so a relaunch still draws a failed or lost reply,
+/// its notice and Retry (and a finished one the page hasn't read yet).
+struct GuestKeptTurn: Codable, Equatable, Sendable {
+    enum Closed: Codable, Equatable, Sendable {
+        case done
+        case failed(code: String, tools: [GuestTranscript.LostTool]?)
+        case lost(tools: [GuestTranscript.LostTool])
+    }
+
+    let open: GuestOpenTurn
+    let reply: String
+    let state: Closed
+    var files: [GuestFile] = []
+    var cards: GuestCards? = nil
+
+    /// The kept form of a transcript's closed state; nil while it isn't closed.
+    static func closed(_ state: GuestTranscript.State) -> Closed? {
+        switch state {
+        case .done: return .done
+        case .failed(let code, let tools): return .failed(code: code, tools: tools)
+        case .lost(let tools): return .lost(tools: tools)
+        case .arriving, .checking: return nil
+        }
+    }
+}
+
 /// Everything this device keeps for one owner who shares bots with it.
 struct GuestAccess: Codable, Equatable, Identifiable, Sendable {
     /// The owner's guest inbox: one record per owner.
@@ -130,6 +158,8 @@ struct GuestAccess: Codable, Equatable, Identifiable, Sendable {
     /// The inbox seq read through.
     var cursor: Int
     var openTurns: [GuestOpenTurn]
+    /// Closed turns kept across a relaunch until the page holds them (stage 2 leftovers).
+    var keptTurns: [GuestKeptTurn]? = nil
     /// What the owner's plugin takes beyond text ("files", "push"), from the welcome and each bots reply.
     /// Nil on an owner whose plugin sends none (0.309 or older), or a record from before stage 3.
     var featureList: [String]? = nil
@@ -160,18 +190,34 @@ struct GuestAccess: Codable, Equatable, Identifiable, Sendable {
 @MainActor
 final class GuestAccessStore: ObservableObject {
     @Published private(set) var all: [GuestAccess]
+    /// The saved record exists but couldn't be read or decoded: it is never an
+    /// empty list, and a save or removal leaves it alone rather than replacing it.
+    private(set) var unreadable: Bool
 
-    private let read: () -> Data?
     private let write: (Data) -> Bool
-    private let clear: () -> Void
+    private let clear: () -> Bool
 
-    init(read: @escaping () -> Data? = KeychainHelper.loadGuestAccess,
+    init(read: @escaping () -> KeychainHelper.GuestAccessRead = KeychainHelper.readGuestAccess,
          write: @escaping (Data) -> Bool = { KeychainHelper.saveGuestAccess($0) },
-         clear: @escaping () -> Void = KeychainHelper.clearGuestAccess) {
-        self.read = read
+         clear: @escaping () -> Bool = KeychainHelper.clearGuestAccess) {
         self.write = write
         self.clear = clear
-        all = read().flatMap { try? JSONDecoder().decode([GuestAccess].self, from: $0) } ?? []
+        switch read() {
+        case .empty:
+            all = []
+            unreadable = false
+        case .unreadable:
+            all = []
+            unreadable = true
+        case .data(let data):
+            if let decoded = try? JSONDecoder().decode([GuestAccess].self, from: data) {
+                all = decoded
+                unreadable = false
+            } else {
+                all = []
+                unreadable = true
+            }
+        }
     }
 
     /// Joined owners, the ones the guest app shows.
@@ -192,19 +238,24 @@ final class GuestAccessStore: ObservableObject {
         return persist(next)
     }
 
-    func remove(ownerInbox: String) {
+    /// Whether the record is gone (false when the Keychain refused the delete, or the store was unreadable).
+    @discardableResult
+    func remove(ownerInbox: String) -> Bool {
         persist(all.filter { $0.ownerInbox != ownerInbox })
     }
 
-    func wipeAll() {
-        clear()
+    @discardableResult
+    func wipeAll() -> Bool {
+        guard !unreadable, clear() else { return false }
         all = []
+        return true
     }
 
     @discardableResult
     private func persist(_ next: [GuestAccess]) -> Bool {
+        guard !unreadable else { return false }
         if next.isEmpty {
-            clear()
+            guard clear() else { return false }
             all = []
             return true
         }

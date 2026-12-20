@@ -183,6 +183,16 @@ enum NotificationE2E {
         Envelope(userInfo[userInfoKey])?.kid
     }
 
+    /// What the extension keeps of a sealed push it couldn't verify or show with routing:
+    /// only the key id it was sealed for, so the app can still open the guest home for a
+    /// guest key that was removed or has expired, never a dashboard.
+    static let guestHomeOnlyKey = "conduit_guest_home_kid"
+
+    /// The key id a push kept as guest-home-only names, if it is one.
+    static func guestHomeKid(_ userInfo: [AnyHashable: Any]) -> String? {
+        userInfo[guestHomeOnlyKey] as? String
+    }
+
     /// The relay's routing stub (top-level `conduit`, else `body.conduit`).
     static func routingStub(_ userInfo: [AnyHashable: Any]) -> [String: Any]? {
         (userInfo["conduit"] as? [String: Any]) ?? ((userInfo["body"] as? [String: Any])?["conduit"] as? [String: Any])
@@ -687,8 +697,12 @@ enum NotificationSharedSettings {
         try? FileManager.default.removeItem(at: url)
     }
 
+    /// Tests point the marker at a temporary file.
+    nonisolated(unsafe) static var markerURLOverride: URL?
+
     private static var markerURL: URL? {
-        FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: NotificationE2E.appGroup)?
+        if let markerURLOverride { return markerURLOverride }
+        return FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: NotificationE2E.appGroup)?
             .appendingPathComponent(keysProvisionedMarker)
     }
 

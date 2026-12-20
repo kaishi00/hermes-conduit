@@ -60,6 +60,8 @@ extension GuestAccessTests {
             XCTAssertEqual(GuestJoinModel.message(error, owner: "Eric"),
                            "Couldn't reach Eric's Hermes. Check your connection and try again.")
         }
+        XCTAssertEqual(GuestJoinModel.message(.storeUnreadable, owner: "Eric"),
+                       "This device can't read your saved guest sign-in. Join again with a new invite from Eric.")
     }
 
     @MainActor
@@ -74,6 +76,27 @@ extension GuestAccessTests {
         let url = try Self.inviteURL()
         XCTAssertTrue(model.read("Join me: " + url))
         XCTAssertEqual(model.phase, .card(invite))
+        XCTAssertNil(model.error)
+    }
+
+    /// The invite box: text that holds no invite says so (not the clipboard line), and an invite then
+    /// opens its card and clears that line.
+    @MainActor
+    func testTypedTextWithNoInviteSaysSoThenAnInviteOpensItsCard() throws {
+        let clock = GuestTestClock()
+        let app = guestApp(GuestFakeOwnerMailbox(owner: try Self.keys("owner"), clock: clock))
+        let model = GuestJoinModel(app: app, deviceName: "iPhone", now: { clock.now })
+        XCTAssertFalse(model.read("hermesconduit.app/join"))
+        model.typedRefused()
+        XCTAssertEqual(model.error, AppLocalization.string("That isn't a guest invite link.", table: .rooms))
+        XCTAssertEqual(model.phase, .scanning)
+        model.typedEdited()
+        XCTAssertNil(model.error, "editing the box takes back its refusal")
+        model.pasteRefused()
+        model.typedEdited()
+        XCTAssertNotNil(model.error, "editing the box leaves the clipboard's line")
+        XCTAssertTrue(model.read(try Self.inviteURL()))
+        XCTAssertEqual(model.phase, .card(try Self.invite()))
         XCTAssertNil(model.error)
     }
 
@@ -222,6 +245,11 @@ extension GuestAccessTests {
         XCTAssertEqual(GuestChatModel.refusal("slash_refused", bot: "Furina"), "Commands aren't available to guests.")
         XCTAssertEqual(GuestChatModel.refusal("already_retried", bot: "Furina"), "This reply was already retried.")
         XCTAssertNil(GuestChatModel.refusal("unavailable", bot: "Furina"))
+        // The owner's Hermes answered: a bot without its API server isn't a connection problem.
+        for code in ["api_server_off", "api_key_refused"] {
+            XCTAssertEqual(GuestChatModel.refusal(code, bot: "Furina"),
+                           "Furina isn't set up for sharing yet. Ask whoever shared it to open Settings > Multiplayer, pick Furina and tap Set up.")
+        }
         let (model, session, _, _) = try chatFixture(respond: { opened in
             [("guest.reply", .obj(["req": opened.body["req"] ?? .null, "ok": .bool(false), "code": .string("busy")]))]
         })
@@ -404,11 +432,12 @@ extension GuestAccessTests {
         guard case .refused = model.reply(turn) else { return XCTFail("\(model.reply(turn))") }
     }
 
-    /// A message that never reached the bot keeps Retry, as its words say.
+    /// A message that never reached the bot says so in its own words and keeps Retry.
     @MainActor
     func testANotSentReplyKeepsRetry() async throws {
         let (model, turn) = try await lateRefusal("not_sent")
-        XCTAssertEqual(model.reply(turn), .didntFinish(text: "", tools: []))
+        XCTAssertEqual(model.reply(turn), .notSent(text: ""))
+        XCTAssertEqual(GuestChatModel.notSent, "This message didn't reach the bot. Retry to send it again.")
     }
 
     @MainActor
@@ -476,6 +505,63 @@ extension GuestAccessTests {
         XCTAssertEqual(mailbox.kinds, ["guest.join"])
     }
 
+    /// Scan another invite (B) while a tapped invite's card is up (A), then tap B's link:
+    /// the card showing B stays, not a second Join card over it.
+    @MainActor
+    func testScanningBThenTappingBKeepsTheSameCard() throws {
+        let a = try Self.inviteText(invite: "inv_aaaaaaaaaaaaaaaa")
+        let b = try Self.inviteText(invite: "inv_bbbbbbbbbbbbbbbb")
+        let clock = GuestTestClock()
+        let app = guestApp(GuestFakeOwnerMailbox(owner: try Self.keys("owner"), clock: clock))
+        XCTAssertTrue(app.openLink(try XCTUnwrap(URL(string: a))))
+        let id = try XCTUnwrap(app.linkedInvite?.id)
+        let model = GuestJoinModel(app: app, deviceName: "Test")
+        XCTAssertTrue(model.read(b))
+        XCTAssertEqual(app.linkedInvite?.id, id)
+        XCTAssertEqual(app.linkedInvite?.text, b)
+        XCTAssertTrue(app.openLink(try XCTUnwrap(URL(string: b))))
+        XCTAssertEqual(app.linkedInvite?.id, id)
+        XCTAssertEqual(app.linkedInvite?.text, b)
+    }
+
+    /// The same invite id for another owner is another invite: its link shows its own card.
+    @MainActor
+    func testTheSameInviteIdForAnotherOwnerIsAnotherInvite() throws {
+        let a = try Self.inviteText(invite: "inv_aaaaaaaaaaaaaaaa")
+        let other = try Self.inviteText(invite: "inv_aaaaaaaaaaaaaaaa", owner: "stranger", name: "Ana")
+        let clock = GuestTestClock()
+        let app = guestApp(GuestFakeOwnerMailbox(owner: try Self.keys("owner"), clock: clock))
+        XCTAssertTrue(app.openLink(try XCTUnwrap(URL(string: a))))
+        let id = try XCTUnwrap(app.linkedInvite?.id)
+        XCTAssertTrue(app.openLink(try XCTUnwrap(URL(string: other))))
+        XCTAssertNotEqual(app.linkedInvite?.id, id)
+        XCTAssertEqual(app.linkedInvite?.text, other)
+    }
+
+    /// A closed over-top invite card hands back the card the root sheet still shows.
+    func testAClosedCardHandsBackTheOneUnderIt() {
+        let root = GuestLinkedInvite(text: "root")
+        let over = GuestLinkedInvite(text: "over")
+        XCTAssertEqual(SheetAboveAllBinding.afterRootClosed(root: root, current: over), over)
+        XCTAssertNil(SheetAboveAllBinding.afterRootClosed(root: root, current: root))
+        XCTAssertTrue(SheetAboveAllBinding.tookDown(current: over, closing: AnyHashable(over.id)))
+        XCTAssertFalse(SheetAboveAllBinding.tookDown(current: root, closing: AnyHashable(over.id)))
+        XCTAssertEqual(SheetAboveAllBinding.afterOverTopClosed(current: over, closing: AnyHashable(over.id), root: root), root)
+        XCTAssertNil(SheetAboveAllBinding.afterOverTopClosed(current: over, closing: AnyHashable(over.id), root: nil))
+    }
+
+    static func inviteText(invite: String, owner: String = "owner", name: String = "Eric") throws -> String {
+        let keys = try keys(owner)
+        let json = GuestJSON.obj([
+            "v": .int(1), "owner": .string(name), "mailbox": .string("https://rooms.milim.dev"),
+            "inbox": .string(keys.inbox), "sign": .string(keys.signPublic.base64URLEncoded()),
+            "seal": .string(keys.sealPublic.base64URLEncoded()), "invite": .string(invite),
+            "token": .string("invite-token-0123456789abcdef0123456789"), "secret": .string("secret-0123456789abcdef"),
+            "exp": .int(1_797_600_000 + 86_400), "bots": .array([.obj(["id": .string("furina"), "name": .string("Furina")])]),
+        ])
+        return GuestInvite.prefix + json.encoded().base64URLEncoded()
+    }
+
     /// A join that couldn't reach the owner stays on its card with its error (the saved join isn't
     /// the guest app's yet), and is the guest app's once the person scans again.
     @MainActor
@@ -537,8 +623,11 @@ extension GuestAccessTests {
         var redraws = 0
         let watching = app.objectWillChange.sink { redraws += 1 }
         defer { watching.cancel() }
+        // Let the subscription's first emission (the app reading its store) drain before the baseline.
+        try await Task.sleep(nanoseconds: 150_000_000)
+        let baseline = redraws
         store.remove(ownerInbox: try XCTUnwrap(store.all.first?.ownerInbox))
-        try await waitUntil { redraws > 0 }
+        try await waitUntil { redraws > baseline }
     }
 
     /// Retry confirmed in the dialog sends the retry, though the dialog clears its ask as it closes.
@@ -600,6 +689,17 @@ extension GuestAccessTests {
         XCTAssertFalse(app.hasAccess)
     }
 
+    /// A file row's wait handle: a second tap waits on the first, and a cancelled wait never clears a newer one.
+    func testAFileRowsWaitHandleSurvivesCancellation() {
+        XCTAssertTrue(GuestFileRow.startsWait(nil))
+        let running = Task<Void, Never> {}
+        XCTAssertFalse(GuestFileRow.startsWait(running))
+        running.cancel()
+        XCTAssertTrue(GuestFileRow.startsWait(running))
+        XCTAssertFalse(GuestFileRow.shouldClearOpening(cancelled: true))
+        XCTAssertTrue(GuestFileRow.shouldClearOpening(cancelled: false))
+    }
+
     @MainActor
     func testSharedWithYouRowOnlyWithAccess() throws {
         let app = GuestApp(store: GuestAccessStore(), mailbox: { _ in GuestFakeOwnerMailbox(owner: try! Self.keys("owner"), clock: GuestTestClock()) })
@@ -608,6 +708,8 @@ extension GuestAccessTests {
         XCTAssertTrue(app.hasAccess)
         XCTAssertEqual(GuestSettingsView.botsLine(try Self.access()), "Furina")
         XCTAssertEqual(GuestSettingsView.leaveTitle("Eric"), "Leave Eric's bots")
+        XCTAssertEqual(GuestSettingsView.cancelJoinTitle("Eric"), "Cancel joining Eric's bots")
+        XCTAssertEqual(GuestSettingsView.cancelJoinQuestion("Eric"), "Cancel joining Eric's bots?")
         app.sessions.values.forEach { $0.stop() }
     }
 }

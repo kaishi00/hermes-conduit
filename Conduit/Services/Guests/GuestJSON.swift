@@ -33,7 +33,13 @@ indirect enum GuestJSON: Equatable, Sendable {
 
     subscript(key: String) -> GuestJSON? {
         guard case .object(let members) = self else { return nil }
-        return members.first { $0.key == key }?.value
+        return members.first { Self.sameKey($0.key, key) }?.value
+    }
+
+    /// Keys compare as Python strings do: by their exact code points, never by
+    /// Unicode canonical equivalence (Swift's `==` merges `é` and `e` + U+0301).
+    static func sameKey(_ left: String, _ right: String) -> Bool {
+        left.utf8.elementsEqual(right.utf8)
     }
 
     var string: String? { if case .string(let value) = self { return value } else { return nil } }
@@ -46,7 +52,7 @@ indirect enum GuestJSON: Equatable, Sendable {
     /// A copy with `key` set: replaced where it is, else added at the end.
     func setting(_ key: String, _ value: GuestJSON) -> GuestJSON {
         guard var members else { return self }
-        if let index = members.firstIndex(where: { $0.key == key }) {
+        if let index = members.firstIndex(where: { Self.sameKey($0.key, key) }) {
             members[index] = Member(key, value)
         } else {
             members.append(Member(key, value))
@@ -60,7 +66,7 @@ indirect enum GuestJSON: Equatable, Sendable {
         case (.object(let left), .object(let right)):
             guard left.count == right.count else { return false }
             return left.allSatisfy { member in
-                right.first { $0.key == member.key }.map { member.value.sameValue(as: $0.value) } ?? false
+                right.first { Self.sameKey($0.key, member.key) }.map { member.value.sameValue(as: $0.value) } ?? false
             }
         case (.array(let left), .array(let right)):
             return left.count == right.count && zip(left, right).allSatisfy { $0.sameValue(as: $1) }
@@ -192,7 +198,7 @@ indirect enum GuestJSON: Equatable, Sendable {
                 skipSpace()
                 let value = try value(depth: depth + 1)
                 // Python keeps the last of a repeated key.
-                if let existing = members.firstIndex(where: { $0.key == key }) {
+                if let existing = members.firstIndex(where: { sameKey($0.key, key) }) {
                     members[existing] = Member(key, value)
                 } else {
                     members.append(Member(key, value))
@@ -280,22 +286,37 @@ indirect enum GuestJSON: Equatable, Sendable {
         mutating func number() throws -> GuestJSON {
             let start = index
             if index < scalars.count, scalars[index] == "-" { index += 1 }
+            guard index < scalars.count else { throw ParseError.invalid }
+            // JSON's number grammar: no leading zeros, no leading plus.
+            if scalars[index] == "0" {
+                index += 1
+                if index < scalars.count, ("0"..."9").contains(scalars[index]) { throw ParseError.invalid }
+            } else if ("1"..."9").contains(scalars[index]) {
+                while index < scalars.count, ("0"..."9").contains(scalars[index]) { index += 1 }
+            } else {
+                throw ParseError.invalid
+            }
             var isInteger = true
-            while index < scalars.count {
-                let scalar = scalars[index]
-                if ("0"..."9").contains(scalar) {
-                    index += 1
-                } else if [".", "e", "E", "+", "-"].contains(scalar) {
-                    isInteger = false
-                    index += 1
-                } else {
-                    break
-                }
+            if index < scalars.count, scalars[index] == "." {
+                isInteger = false
+                index += 1
+                guard index < scalars.count, ("0"..."9").contains(scalars[index]) else { throw ParseError.invalid }
+                while index < scalars.count, ("0"..."9").contains(scalars[index]) { index += 1 }
+            }
+            if index < scalars.count, scalars[index] == "e" || scalars[index] == "E" {
+                isInteger = false
+                index += 1
+                if index < scalars.count, scalars[index] == "+" || scalars[index] == "-" { index += 1 }
+                guard index < scalars.count, ("0"..."9").contains(scalars[index]) else { throw ParseError.invalid }
+                while index < scalars.count, ("0"..."9").contains(scalars[index]) { index += 1 }
             }
             let text = String(String.UnicodeScalarView(scalars[start..<index]))
-            guard !text.isEmpty, text != "-" else { throw ParseError.invalid }
-            if isInteger, let value = Int(text) { return .int(value) }
-            guard let value = Double(text) else { throw ParseError.invalid }
+            if isInteger {
+                // Python ints are unbounded; an integer past Int64 is refused rather than rounded through Double.
+                guard let value = Int(text) else { throw ParseError.invalid }
+                return .int(value)
+            }
+            guard let value = Double(text), value.isFinite else { throw ParseError.invalid }
             return .double(value)
         }
     }

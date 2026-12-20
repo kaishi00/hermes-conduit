@@ -30,23 +30,36 @@ final class ShareWithGuestModel: ObservableObject {
 
     private let client: GuestsClient
     private let owner: String?
+    /// No Multiplayer name yet: the sheet asks for one, so the guest doesn't see "Your host".
+    let asksOwnerName: Bool
+    @Published var ownerName = ""
+    private let defaults: UserDefaults
 
-    init(bot: GuestBot?, allBots: [GuestBot], client: GuestsClient, owner: String?, guest: OwnerGuest? = nil) {
+    init(bot: GuestBot?, allBots: [GuestBot], client: GuestsClient, owner: String?, guest: OwnerGuest? = nil,
+         defaults: UserDefaults = .standard) {
         self.allBots = allBots
         self.client = client
         self.owner = owner
+        self.defaults = defaults
+        asksOwnerName = (owner ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         guestID = guest?.id
         name = guest?.name ?? ""
         mode = guest?.mode ?? .shared
         if let guest {
-            bots = allBots.filter { guest.bots.contains($0.id) }
+            // Keep every bot the guest already has, including ones hidden from this roster:
+            // another device's invite carries the guest's bots as they are.
+            bots = guest.bots.map { id in allBots.first { $0.id == id } ?? GuestBot(id: id, name: id) }
         } else {
             bots = bot.map { [$0] } ?? Array(allBots.prefix(1))
         }
     }
 
     var trimmedName: String { name.trimmingCharacters(in: .whitespacesAndNewlines) }
-    var canMake: Bool { !trimmedName.isEmpty && !bots.isEmpty && phase == .asking }
+    /// With no name kept in Multiplayer, the owner's name is asked for: a guest otherwise sees "Your host".
+    var canMake: Bool {
+        !trimmedName.isEmpty && !bots.isEmpty && phase == .asking
+            && (!asksOwnerName || !ownerName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+    }
     var addableBots: [GuestBot] { allBots.filter { !bots.contains($0) } }
 
     func add(_ bot: GuestBot) {
@@ -63,8 +76,13 @@ final class ShareWithGuestModel: ObservableObject {
         error = nil
         phase = .making
         do {
+            let typedOwner = String(ownerName.trimmingCharacters(in: .whitespacesAndNewlines).prefix(RoomLinkName.maxLength))
+            if asksOwnerName, !typedOwner.isEmpty {
+                // The Multiplayer name: rooms and later invites use it too.
+                defaults.set(typedOwner, forKey: RoomLinkName.storageKey)
+            }
             let made = try await client.invite(name: String(trimmedName.prefix(64)), mode: mode, bots: bots.map(\.id), guestID: guestID,
-                                               owner: owner)
+                                               owner: asksOwnerName ? (typedOwner.isEmpty ? nil : typedOwner) : owner)
             phase = .code(made)
         } catch {
             self.error = GuestsError.message(for: error)
@@ -157,6 +175,18 @@ struct ShareWithGuestSheet: View {
                         .accessibilityIdentifier("share-guest.name")
                 } else {
                     Text(verbatim: model.name).scaledFont(.body.weight(.semibold))
+                }
+                if model.asksOwnerName {
+                    TextField(AppLocalization.string("Your name", table: .rooms), text: $model.ownerName)
+                        .textContentType(.name)
+                        .textInputAutocapitalization(.words)
+                        .autocorrectionDisabled()
+                        .padding(10)
+                        .background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                        .accessibilityIdentifier("share-guest.owner-name")
+                    Text(verbatim: AppLocalization.string("Your guest sees the invite is from this name.", table: .rooms))
+                        .scaledFont(.footnote)
+                        .foregroundStyle(.secondary)
                 }
             }
             ConduitSettingsSection(title: model.howTheyShare, symbol: "person.2", tint: .conduitAccent) {
