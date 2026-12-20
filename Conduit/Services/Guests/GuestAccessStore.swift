@@ -108,6 +108,8 @@ struct GuestOpenTurn: Codable, Equatable, Sendable {
     /// The uploads the send named, the same on a resend (stage 3).
     var files: [GuestUploadRef]? = nil
     var voice: GuestVoiceRef? = nil
+    /// The owner took the turn (set at accept): its staged copies are done and never reload.
+    var accepted: Bool? = nil
 }
 
 /// A closed turn kept until the page holds it, so a relaunch still draws a failed or lost reply,
@@ -167,6 +169,8 @@ struct GuestAccess: Codable, Equatable, Identifiable, Sendable {
     var pushDashboardID: UUID? = nil
     /// The kid of this owner's notification key, while notifications are on.
     var pushKid: String? = nil
+    /// Upload ids of accepted turns whose copies couldn't be deleted yet: never restore them as staged.
+    var finishedUploads: [String]? = nil
 
     var features: Set<String> { Set(featureList ?? []) }
     var takesFiles: Bool { features.contains("files") }
@@ -194,30 +198,78 @@ final class GuestAccessStore: ObservableObject {
     /// empty list, and a save or removal leaves it alone rather than replacing it.
     private(set) var unreadable: Bool
 
+    private let read: () -> KeychainHelper.GuestAccessRead
     private let write: (Data) -> Bool
     private let clear: () -> Bool
+    /// Removals asked for while the record couldn't be read: applied once it reads again.
+    private var pendingRemovals: [(ownerInbox: String, deviceID: String)] = []
 
     init(read: @escaping () -> KeychainHelper.GuestAccessRead = KeychainHelper.readGuestAccess,
          write: @escaping (Data) -> Bool = { KeychainHelper.saveGuestAccess($0) },
          clear: @escaping () -> Bool = KeychainHelper.clearGuestAccess) {
+        self.read = read
         self.write = write
         self.clear = clear
+        all = []
+        unreadable = false
+        reload()
+    }
+
+    /// Re-reads the saved record and decodes it again: a join calls this first, so a transient
+    /// read failure (a locked Keychain) heals on the next attempt without a reset. A failed
+    /// read keeps the last readable records in memory while blocking writes until it recovers.
+    func reload() {
         switch read() {
         case .empty:
             all = []
             unreadable = false
+            pendingRemovals.removeAll()
         case .unreadable:
-            all = []
             unreadable = true
         case .data(let data):
             if let decoded = try? JSONDecoder().decode([GuestAccess].self, from: data) {
                 all = decoded
                 unreadable = false
+                applyPendingRemovals()
             } else {
-                all = []
                 unreadable = true
             }
         }
+    }
+
+    /// Applies removals queued while the record was unreadable, once it can be read and written again.
+    private func applyPendingRemovals() {
+        guard !pendingRemovals.isEmpty else { return }
+        let kept = all.filter { record in
+            !pendingRemovals.contains { $0.ownerInbox == record.ownerInbox && $0.deviceID == record.deviceID }
+        }
+        guard kept.count != all.count else {
+            pendingRemovals.removeAll()
+            return
+        }
+        let saved: Bool
+        if kept.isEmpty {
+            saved = clear()
+        } else if let data = try? JSONEncoder().encode(kept) {
+            saved = write(data)
+        } else {
+            saved = false
+        }
+        if saved {
+            all = kept
+            pendingRemovals.removeAll()
+        }
+    }
+
+    /// Explicit recovery for an unreadable record: clears it so a join can start again.
+    /// Only the confirmed "Reset guest access" action (and tests) calls this.
+    @discardableResult
+    func resetUnreadable() -> Bool {
+        guard unreadable, clear() else { return false }
+        all = []
+        unreadable = false
+        pendingRemovals.removeAll()
+        return true
     }
 
     /// Joined owners, the ones the guest app shows.
@@ -242,6 +294,23 @@ final class GuestAccessStore: ObservableObject {
     @discardableResult
     func remove(ownerInbox: String) -> Bool {
         persist(all.filter { $0.ownerInbox != ownerInbox })
+    }
+
+    /// Removes the owner's record only while it is still this sign-in (same device id): a late Leave or
+    /// revoke from an old session can't delete a replacement join saved for the same owner. While the
+    /// record can't be read the removal is queued and applied once it reads again (returns false now).
+    @discardableResult
+    func remove(ownerInbox: String, deviceID: String) -> Bool {
+        guard access(ownerInbox: ownerInbox)?.deviceID == deviceID else { return false }
+        let removed = unreadable ? false : remove(ownerInbox: ownerInbox)
+        if removed {
+            pendingRemovals.removeAll { $0.ownerInbox == ownerInbox && $0.deviceID == deviceID }
+            return true
+        }
+        if !pendingRemovals.contains(where: { $0.ownerInbox == ownerInbox && $0.deviceID == deviceID }) {
+            pendingRemovals.append((ownerInbox, deviceID))
+        }
+        return false
     }
 
     @discardableResult

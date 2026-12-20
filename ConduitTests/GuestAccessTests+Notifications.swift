@@ -491,6 +491,168 @@ extension GuestAccessTests {
         XCTAssertTrue(model.uploads.items.isEmpty)
     }
 
+    /// An accept with no model ticking clears the pending copies at once; a relaunch never stages them again.
+    @MainActor
+    func testAnAcceptWithNoTickLeavesNoStagedCopiesAfterARelaunch() async throws {
+        let root = Self.tempRoot()
+        let (model, session, mailbox) = try chatFixture(features: ["files"], uploadsRoot: root)
+        defer { session.stop() }
+        mailbox.respond = { opened in
+            opened.kind == "guest.attach" ? Self.ok(opened, .obj(["stored": .bool(true), "size": .int(10), "name": .string("a.png")])) : []
+        }
+        let other = GuestChatModel(session: session, bot: GuestBot(id: "furina", name: "Furina"), chat: "c_1", uploadsRoot: root)
+        let staged = await model.stage(try Self.sampleFile(10), name: "a.png")
+        let item = try XCTUnwrap(staged)
+        let sent = await model.send(text: "Look", uploads: [item.id], voice: nil)
+        XCTAssertTrue(sent)
+        XCTAssertEqual(model.uploads.items.map(\.id), [item.id])
+        XCTAssertEqual(other.uploads.items.map(\.id), [item.id])
+        let send = try XCTUnwrap(mailbox.sent.last { $0.opened.kind == "guest.send" }?.opened)
+        let turn = try XCTUnwrap(send.body["turn"]?.string)
+        try mailbox.deliver(kind: "guest.reply", body: .obj([
+            "req": send.body["req"] ?? .null, "ok": .bool(true),
+            "data": .obj(["turn": .string(turn), "chat": .string("c_1")]),
+        ]), link: "dev_owner")
+        try await waitUntil { session.acceptedTurns.contains(turn) }
+        // No tick: the accept itself cleared both shared copies.
+        XCTAssertTrue(model.uploads.items.isEmpty)
+        XCTAssertTrue(other.uploads.items.isEmpty)
+        // A relaunch over the same saved record and folder stages nothing again.
+        let saved = try XCTUnwrap(GuestAccessStore().all.first)
+        let relaunchedSession = GuestSession(access: saved, store: GuestAccessStore(), mailbox: mailbox)
+        let relaunched = GuestChatModel(session: relaunchedSession, bot: GuestBot(id: "furina", name: "Furina"), chat: "c_1", uploadsRoot: root)
+        XCTAssertTrue(relaunched.uploads.items.isEmpty)
+        XCTAssertTrue(GuestUploads(owner: saved.ownerInbox, root: root, session: relaunchedSession, draft: "new:furina").items.isEmpty)
+    }
+
+    /// A pending send accepted while the app was closed: the owner's envelopes confirm it on relaunch and its copies go.
+    @MainActor
+    func testARestoredOpenTurnsCopiesGoWhenTheOwnerConfirmsItAfterRelaunch() async throws {
+        let root = Self.tempRoot()
+        let clock = GuestTestClock()
+        var access = try Self.access()
+        access.featureList = ["files"]
+        let store = GuestAccessStore()
+        store.save(access)
+        let mailbox = GuestFakeOwnerMailbox(owner: try Self.keys("owner"), clock: clock, guest: access.keys)
+        mailbox.respond = { opened in
+            opened.kind == "guest.attach" ? Self.ok(opened, .obj(["stored": .bool(true), "size": .int(10), "name": .string("a.png")])) : []
+        }
+        let session = GuestSession(access: access, store: store, mailbox: mailbox, now: { clock.now }, requestWait: 0.3)
+        session.start()
+        defer { session.stop() }
+        let model = GuestChatModel(session: session, bot: GuestBot(id: "furina", name: "Furina"), chat: "c_1", uploadsRoot: root, now: { clock.now })
+        let staged = await model.stage(try Self.sampleFile(10), name: "a.png")
+        let item = try XCTUnwrap(staged)
+        let sent = await model.send(text: "Look", uploads: [item.id], voice: nil)
+        XCTAssertTrue(sent)
+        let send = try XCTUnwrap(mailbox.sent.last { $0.opened.kind == "guest.send" }?.opened)
+        let turn = try XCTUnwrap(send.body["turn"]?.string)
+        // Quit before the accept arrived: the saved open turn is unaccepted and its copy stays staged.
+        session.stop()
+        let saved = try XCTUnwrap(GuestAccessStore().all.first)
+        XCTAssertNil(saved.openTurns.first(where: { $0.turn == turn })?.accepted)
+        let relaunched = GuestSession(access: saved, store: GuestAccessStore(), mailbox: mailbox, now: { clock.now })
+        let uploads = relaunched.uploads(root: root, draft: "chat:c_1", now: { clock.now })
+        XCTAssertEqual(uploads.items.map(\.id), [item.id])
+        // The owner confirms the restored turn: acceptance is recorded and the copy goes.
+        relaunched.handle(try mailbox.sealedForGuest(kind: "guest.done", body: .obj([
+            "turn": .string(turn), "n": .int(0), "part": .int(0), "parts": .int(1), "text": .string("Done"), "usage": .obj([:]),
+        ]), link: "dev_owner", seq: 50))
+        XCTAssertTrue(uploads.items.isEmpty)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: root.appendingPathComponent(saved.ownerInbox)
+            .appendingPathComponent(item.id).path))
+        XCTAssertTrue(relaunched.finishedUploadIDs.contains(item.id))
+        XCTAssertTrue(GuestUploads(owner: saved.ownerInbox, root: root, session: relaunched, draft: "chat:c_1", now: { clock.now }).items.isEmpty)
+    }
+
+    /// Accepted upload ids stay finished even after the page drops the kept turn from the session.
+    @MainActor
+    func testAcceptedUploadIdsStayFinishedAfterThePageDropsTheTurn() async throws {
+        let root = Self.tempRoot()
+        let (model, session, mailbox) = try chatFixture(features: ["files"], uploadsRoot: root)
+        defer { session.stop() }
+        mailbox.respond = { opened in
+            opened.kind == "guest.attach" ? Self.ok(opened, .obj(["stored": .bool(true), "size": .int(10), "name": .string("a.png")])) : []
+        }
+        let staged = await model.stage(try Self.sampleFile(10), name: "a.png")
+        let item = try XCTUnwrap(staged)
+        let sent = await model.send(text: "Look", uploads: [item.id], voice: nil)
+        XCTAssertTrue(sent)
+        let send = try XCTUnwrap(mailbox.sent.last { $0.opened.kind == "guest.send" }?.opened)
+        let turn = try XCTUnwrap(send.body["turn"]?.string)
+        try mailbox.deliver(kind: "guest.reply", body: .obj([
+            "req": send.body["req"] ?? .null, "ok": .bool(true),
+            "data": .obj(["turn": .string(turn), "chat": .string("c_1")]),
+        ]), link: "dev_owner")
+        try await waitUntil { session.acceptedTurns.contains(turn) }
+        try mailbox.deliver(kind: "guest.done", body: .obj([
+            "turn": .string(turn), "n": .int(0), "part": .int(0), "parts": .int(1), "text": .string("Done"), "usage": .obj([:]),
+        ]), link: "dev_owner")
+        try await waitUntil { GuestAccessStore().all.first?.keptTurns?.contains(where: { $0.open.turn == turn }) == true }
+        mailbox.respond = { opened in
+            guard opened.kind == "guest.page" else { return [] }
+            return Self.ok(opened, .obj(["messages": .array([.obj([
+                "id": .int(1), "role": .string("user"), "text": .string("Look"), "at": .int(1_797_600_000),
+                "files": .array([.obj(["file": .string("f." + String(repeating: "e", count: 32)), "name": .string("a.png"),
+                                       "size": .int(10), "mime": .string("image/png"), "kind": .string("image")])]),
+            ])]), "more": .bool(false)]))
+        }
+        await model.load()
+        XCTAssertFalse(GuestAccessStore().all.first?.keptTurns?.contains(where: { $0.open.turn == turn }) ?? true)
+        XCTAssertTrue(session.finishedUploadIDs.contains(item.id))
+        XCTAssertTrue(model.uploads.items.isEmpty)
+    }
+
+    /// An accepted copy whose unlink failed keeps a persisted tombstone across dropKept and relaunch.
+    @MainActor
+    func testAcceptedUploadTombstoneSurvivesRelaunchAfterDropKeptWhenUnlinkFails() async throws {
+        let root = Self.tempRoot()
+        let (model, session, mailbox) = try chatFixture(features: ["files"], uploadsRoot: root)
+        defer { session.stop() }
+        mailbox.respond = { opened in
+            opened.kind == "guest.attach" ? Self.ok(opened, .obj(["stored": .bool(true), "size": .int(10), "name": .string("a.png")])) : []
+        }
+        let staged = await model.stage(try Self.sampleFile(10), name: "a.png")
+        let item = try XCTUnwrap(staged)
+        let sent = await model.send(text: "Look", uploads: [item.id], voice: nil)
+        XCTAssertTrue(sent)
+        let send = try XCTUnwrap(mailbox.sent.last { $0.opened.kind == "guest.send" }?.opened)
+        let turn = try XCTUnwrap(send.body["turn"]?.string)
+        let ownerFolder = root.appendingPathComponent(session.access.ownerInbox, isDirectory: true)
+        try FileManager.default.setAttributes([.posixPermissions: 0o555], ofItemAtPath: ownerFolder.path)
+        defer { try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: ownerFolder.path) }
+        try mailbox.deliver(kind: "guest.reply", body: .obj([
+            "req": send.body["req"] ?? .null, "ok": .bool(true),
+            "data": .obj(["turn": .string(turn), "chat": .string("c_1")]),
+        ]), link: "dev_owner")
+        try await waitUntil { session.acceptedTurns.contains(turn) }
+        try await waitUntil { GuestAccessStore().all.first?.finishedUploads?.contains(item.id) == true }
+        try mailbox.deliver(kind: "guest.done", body: .obj([
+            "turn": .string(turn), "n": .int(0), "part": .int(0), "parts": .int(1), "text": .string("Done"), "usage": .obj([:]),
+        ]), link: "dev_owner")
+        try await waitUntil { GuestAccessStore().all.first?.keptTurns?.contains(where: { $0.open.turn == turn }) == true }
+        mailbox.respond = { opened in
+            guard opened.kind == "guest.page" else { return [] }
+            return Self.ok(opened, .obj(["messages": .array([.obj([
+                "id": .int(1), "role": .string("user"), "text": .string("Look"), "at": .int(1_797_600_000),
+                "files": .array([.obj(["file": .string("f." + String(repeating: "e", count: 32)), "name": .string("a.png"),
+                                       "size": .int(10), "mime": .string("image/png"), "kind": .string("image")])]),
+            ])]), "more": .bool(false)]))
+        }
+        await model.load()
+        let saved = try XCTUnwrap(GuestAccessStore().all.first)
+        XCTAssertFalse(saved.keptTurns?.contains(where: { $0.open.turn == turn }) ?? true)
+        XCTAssertTrue(saved.finishedUploads?.contains(item.id) == true)
+        let relaunched = GuestSession(access: saved, store: GuestAccessStore(), mailbox: mailbox,
+                                      now: { Date(timeIntervalSince1970: 1_797_600_000) })
+        defer { relaunched.stop() }
+        XCTAssertTrue(relaunched.finishedUploadIDs.contains(item.id))
+        let uploads = GuestUploads(owner: saved.ownerInbox, root: root, session: relaunched, draft: "chat:c_1",
+                                   now: { Date(timeIntervalSince1970: 1_797_600_000) })
+        XCTAssertTrue(uploads.items.isEmpty)
+    }
+
     /// A voice message's page text is the owner's "(Voice message) …" words, not its file name alone.
     @MainActor
     func testAVoiceTurnMatchesItsVoiceMessageOnThePage() async throws {

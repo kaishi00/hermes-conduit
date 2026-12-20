@@ -66,30 +66,30 @@ final class OwnerGuestsModel: ObservableObject {
     // MARK: - Changes
 
     func setCommands(_ id: String, _ on: Bool) async {
-        await change(id, { $0.commands = on }) { try await self.client.update(id, commands: on) }
+        await change(id, "commands", { $0.commands = on }) { try await self.client.update(id, commands: on) }
     }
 
     func setName(_ id: String, _ name: String) async {
         let trimmed = String(name.trimmingCharacters(in: .whitespacesAndNewlines).prefix(64))
         guard !trimmed.isEmpty, guest(id)?.name != trimmed else { return }
-        await change(id, { $0.name = trimmed }) { try await self.client.update(id, name: trimmed) }
+        await change(id, "name", { $0.name = trimmed }) { try await self.client.update(id, name: trimmed) }
     }
 
     func setMode(_ id: String, _ mode: GuestMode) async {
-        await change(id, { $0.mode = mode }) { try await self.client.update(id, mode: mode) }
+        await change(id, "mode", { $0.mode = mode }) { try await self.client.update(id, mode: mode) }
     }
 
     func setBots(_ id: String, _ bots: [String]) async {
         guard !bots.isEmpty else { return }
-        await change(id, { $0.bots = bots }) { try await self.client.update(id, bots: bots) }
+        await change(id, "bots", { $0.bots = bots }) { try await self.client.update(id, bots: bots) }
     }
 
     func setDailyLimit(_ id: String, _ limit: Int?) async {
-        await change(id, { $0.capPerDay = limit }) { try await self.client.update(id, capPerDay: .some(limit)) }
+        await change(id, "daily_limit", { $0.capPerDay = limit }) { try await self.client.update(id, capPerDay: .some(limit)) }
     }
 
     func clearAllowed(_ id: String, _ allowed: OwnerGuest.Allowed) async {
-        await change(id, { $0.allowed.removeAll { $0 == allowed } }) {
+        await change(id, "allowed:\(allowed.bot):\(allowed.pattern)", { $0.allowed.removeAll { $0 == allowed } }) {
             try await self.client.clearAllowed(id, bot: allowed.bot, pattern: allowed.pattern)
         }
     }
@@ -107,6 +107,7 @@ final class OwnerGuestsModel: ObservableObject {
             stillStopping[id] = nil
             stoppingAgain[id] = nil
             errors[id] = nil
+            errorSetting[id] = nil
             return true
         } catch {
             take(error, for: id, guestName: name, again: .revoke(deletePrivateChats: deletePrivateChats))
@@ -129,6 +130,7 @@ final class OwnerGuestsModel: ObservableObject {
             stillStopping[id] = nil
             stoppingAgain[id] = nil
             errors[id] = nil
+            errorSetting[id] = nil
             return true
         } catch {
             take(error, for: id, guestName: name, again: .removeDevice(device))
@@ -166,19 +168,28 @@ final class OwnerGuestsModel: ObservableObject {
     /// One guest's changes go to Hermes one at a time, so each answer is the row with every change before it.
     private var sending: [String: Task<Void, Never>] = [:]
     private var generation: [String: Int] = [:]
+    /// Each setting's own generation, so a failure stays unless a newer change to that same setting replaced it.
+    private var errorGeneration: [String: [String: Int]] = [:]
+    /// Which setting the row's current error belongs to.
+    private var errorSetting: [String: String] = [:]
     /// Each guest's row as Hermes last confirmed it: what a failed change goes back to.
     private var confirmed: [String: OwnerGuest] = [:]
 
     /// Shows the change at once and sends it after the guest's earlier ones. The newest change's
     /// answer is shown; a failure goes back to Hermes' last word, unless a newer change is still to answer.
-    private func change(_ id: String, _ apply: (inout OwnerGuest) -> Void, _ send: @escaping () async throws -> OwnerGuest) async {
+    private func change(_ id: String, _ setting: String, _ apply: (inout OwnerGuest) -> Void, _ send: @escaping () async throws -> OwnerGuest) async {
         guard let index = guests.firstIndex(where: { $0.id == id }) else { return }
         let before = guests[index]
         if confirmed[id] == nil { confirmed[id] = before }
         apply(&guests[index])
-        errors[id] = nil
+        if errorSetting[id] == nil || errorSetting[id] == setting {
+            errors[id] = nil
+            errorSetting[id] = nil
+        }
         let mine = (generation[id] ?? 0) + 1
         generation[id] = mine
+        let errorMine = (errorGeneration[id]?[setting] ?? 0) + 1
+        errorGeneration[id, default: [:]][setting] = errorMine
         versions[id, default: 0] += 1
         let previous = sending[id]
         let task = Task { @MainActor [weak self] in
@@ -188,11 +199,19 @@ final class OwnerGuestsModel: ObservableObject {
                 let after = try await send()
                 self.confirmed[id] = after
                 if self.generation[id] == mine, let index = self.guests.firstIndex(where: { $0.id == id }) { self.guests[index] = after }
+                if self.errorGeneration[id]?[setting] == errorMine, self.errorSetting[id] == setting {
+                    self.errors[id] = nil
+                    self.errorSetting[id] = nil
+                }
             } catch {
-                if self.generation[id] == mine, let index = self.guests.firstIndex(where: { $0.id == id }) {
+                if self.errorGeneration[id]?[setting] == errorMine {
+                    self.errors[id] = GuestsError.message(for: error, guest: before.name)
+                    self.errorSetting[id] = setting
+                }
+                guard self.generation[id] == mine else { return }
+                if let index = self.guests.firstIndex(where: { $0.id == id }) {
                     self.guests[index] = self.confirmed[id] ?? before
                 }
-                self.errors[id] = GuestsError.message(for: error, guest: before.name)
             }
         }
         sending[id] = task
@@ -215,8 +234,10 @@ final class OwnerGuestsModel: ObservableObject {
             stoppingAgain[id] = again
             stillStopping[id] = GuestsError.message(for: error, guest: guestName)
             errors[id] = nil
+            errorSetting[id] = nil
         } else {
             errors[id] = GuestsError.message(for: error, guest: guestName)
+            errorSetting[id] = nil
         }
     }
 }
