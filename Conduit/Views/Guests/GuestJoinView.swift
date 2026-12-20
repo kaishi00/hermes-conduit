@@ -18,9 +18,14 @@ struct GuestJoinView: View {
     /// Called once the join went through.
     var onJoined: (GuestAccess) -> Void = { _ in }
 
-    @MainActor init(app: GuestApp? = nil, onJoined: @escaping (GuestAccess) -> Void = { _ in }) {
+    /// `invite`: a tapped link's text, so the view opens on its card.
+    @MainActor init(app: GuestApp? = nil, invite: String? = nil, onJoined: @escaping (GuestAccess) -> Void = { _ in }) {
         let app = app ?? .shared
-        _model = StateObject(wrappedValue: GuestJoinModel(app: app, deviceName: UIDevice.current.name))
+        _model = StateObject(wrappedValue: {
+            let model = GuestJoinModel(app: app, deviceName: UIDevice.current.name)
+            if let invite { model.read(invite) }
+            return model
+        }())
         self.onJoined = onJoined
     }
 

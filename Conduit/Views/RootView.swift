@@ -386,6 +386,12 @@ struct RootView: View {
                 openWindow(id: V2ChatWindow.sceneID, value: key)
             }
         }
+        // A tapped guest invite: shown here, so it opens over the guest app, sign-in or the full app.
+        .sheet(item: Binding(get: { isPrimaryWindow ? guestApp.linkedInvite : nil },
+                             set: { if $0 == nil { guestApp.linkedInvite = nil } })) { linked in
+            GuestJoinView(app: guestApp, invite: linked.text)
+                .environmentObject(appState)
+        }
         // "Eric stopped sharing Furina": shown here, so it outlives the guest app the revoke ends.
         .alert(item: Binding(get: { isPrimaryWindow ? guestApp.revokedNotice : nil },
                              set: { if $0 == nil { guestApp.revokedNotice = nil } })) { notice in

@@ -607,6 +607,9 @@ struct ConduitApp: App {
                 // A Link invite someone sent, or its QR code read by the
                 // Camera: Conduit asks before linking.
                 if appState.routeRoomLink(url) { return }
+                // A guest invite someone sent, or its QR code read by the
+                // Camera: Join as guest opens on its card, with or without a dashboard.
+                if GuestApp.shared.openLink(url) { return }
                 // A computer's pairing code read by the Camera.
                 if appState.routeComputerPairingLink(url) { return }
                 // Conduit for desktop's code to sign this phone in, read by the Camera.
