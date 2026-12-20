@@ -20,6 +20,9 @@ struct GuestComposer: View {
     @State private var photos: [PhotosPickerItem] = []
     /// The mic is held. Ends on a lift and on a system cancel (an alert, a call), which skip `onEnded`.
     @GestureState private var holdingMic = false
+    /// The session id this composer started its take with. The recorder is shared with the full
+    /// app's composers, so a take this chat didn't start is never stopped, sent or thrown away here.
+    @State private var takeSession: String?
     @State private var choosingPhotos = false
     @State private var choosingFile = false
     @State private var usingCamera = false
@@ -67,11 +70,11 @@ struct GuestComposer: View {
         }
         .tint(.conduitAccent)
         // A recording this chat left unsent goes with it, so the shared microphone is free again.
-        .onDisappear { if recorder.phase != .idle { recorder.cancel() } }
+        .onDisappear { if ownsTake, recorder.phase != .idle { recorder.cancel() } }
         .padding(.horizontal, 12)
         .padding(.vertical, 8)
         .background(.bar)
-        .photosPicker(isPresented: $choosingPhotos, selection: $photos, maxSelectionCount: GuestFilesProtocol.maxFilesPerSend,
+        .photosPicker(isPresented: $choosingPhotos, selection: $photos, maxSelectionCount: max(1, GuestFilesProtocol.maxFilesPerSend - uploads.items.count),
                       matching: .any(of: [.images, .videos, .screenshots]))
         .onChange(of: photos) { _, picked in
             guard !picked.isEmpty else { return }
@@ -137,7 +140,7 @@ struct GuestComposer: View {
 
     /// Held to record; let go to send. A recording too short to be a message is thrown away.
     private var mic: some View {
-        let recording = recorder.phase == .recording || recorder.phase == .starting
+        let recording = ownsTake && (recorder.phase == .recording || recorder.phase == .starting)
         return Image(systemName: recording ? "waveform.circle.fill" : "mic.circle.fill")
             .scaledFont(.title)
             .foregroundStyle(recording ? Color.red : Color.conduitAccent)
@@ -146,7 +149,9 @@ struct GuestComposer: View {
                 .updating($holdingMic) { _, holding, _ in holding = true }
                 .onChanged { _ in
                     guard recorder.phase == .idle, !model.sending else { return }
-                    Task { await recorder.start(sessionID: "guest:" + (model.chat ?? "new")) }
+                    let session = "guest:" + (model.chat ?? "new") + ":" + UUID().uuidString
+                    takeSession = session
+                    Task { await recorder.start(sessionID: session) }
                 })
             .onChange(of: holdingMic) { _, holding in
                 if !holding { Task { await finishRecording() } }
@@ -154,7 +159,7 @@ struct GuestComposer: View {
             .accessibilityLabel(Text(AppLocalization.string("Hold to record a voice message", table: .rooms)))
             .accessibilityIdentifier("guest.mic")
             .overlay(alignment: .top) {
-                if let error = recorder.errorMessage {
+                if ownsTake, let error = recorder.errorMessage {
                     Text(verbatim: error).scaledFont(.caption2).foregroundStyle(.secondary).fixedSize().offset(y: -22)
                 }
             }
@@ -193,7 +198,16 @@ struct GuestComposer: View {
         return false
     }
 
+    /// The recorder's take is the one this composer started.
+    private var ownsTake: Bool {
+        takeSession != nil && recorder.sessionID == takeSession
+    }
+
     private func finishRecording() async {
+        // The take this hold asked for may not have begun yet: let its start run first.
+        guard takeSession != nil else { return }
+        await Task.yield()
+        guard ownsTake else { return }
         // Let go while the microphone was still coming up: wait for it (up to 3 s), so the
         // recording it starts is stopped here and never outlasts the hold.
         var waited = 0

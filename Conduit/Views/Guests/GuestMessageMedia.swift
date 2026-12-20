@@ -124,7 +124,7 @@ struct GuestMissingPicturesTile: View {
     }
 }
 
-/// A voice message or video: fetched as it's drawn, then played in place.
+/// A voice message: fetched as it's drawn, then played in place. Videos are file rows, opened in the viewer.
 struct GuestSoundRow: View {
     let file: GuestFile
     @ObservedObject var downloads: GuestDownloads
