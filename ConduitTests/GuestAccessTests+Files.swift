@@ -271,6 +271,8 @@ extension GuestAccessTests {
         XCTAssertEqual(groups.map(\.count), [4, 3])
         XCTAssertEqual(groups.flatMap { $0 }.count, 7)
         XCTAssertEqual(groups[1].last, "missing:1")
+        // Placeholders stop at the 64 a page reads.
+        XCTAssertEqual(GuestFilesView.pictureGroups([], missing: 65).flatMap { $0 }.count, 64)
     }
 
     /// A card the plugin's schema keeps draws as Conduit's own card.

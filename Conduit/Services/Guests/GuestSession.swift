@@ -292,7 +292,7 @@ final class GuestSession: ObservableObject {
             }
             return GuestMessage(id: id, role: role, text: row["text"]?.string ?? "", at: Self.date(row["at"]), author: author,
                                 truncated: row["truncated"]?.bool ?? false, files: GuestFile.rows(row["files"]),
-                                cards: GuestCards(row["cards"]), missingPictures: max(0, min(64, row["missing_pictures"]?.int ?? 0)))
+                                cards: GuestCards(row["cards"]), missingPictures: max(0, min(GuestFilesProtocol.maxMissingPictures, row["missing_pictures"]?.int ?? 0)))
         }
         return GuestPage(messages: messages, more: data["more"]?.bool ?? false)
     }
