@@ -365,16 +365,12 @@ extension AppState {
         return savedDashboardRegistry.dashboard(with: dashboard)?.normalizedURL
     }
 
-    /// Sends the call-ended releases waiting for `dashboard` (the call's
-    /// then, else the one on screen), once each: an entry is taken off the
+    /// Sends the call-ended releases waiting for `dashboard` only.
+    /// Each entry is taken off the
     /// queue before its send, and put back for the next try if it doesn't
     /// land. Entries whose dashboard moved to another host or outlived the
     /// plugin's two-hour hold are dropped.
     func flushPendingVoiceCallLefts(for dashboard: UUID) {
-        guard let origin = voiceCallLeftOrigin(for: dashboard),
-              let bridge = voiceCallLeftBridge(for: dashboard),
-              let plugin = voiceCallLeftPlugin(for: dashboard),
-              plugin.reports(BotWorkstreamsClient.callEndedCapability) else { return }
         let now = Date()
         pendingVoiceCallLefts.removeAll { entry in
             if now.timeIntervalSince(entry.at) > 2 * 60 * 60 { return true }
@@ -383,6 +379,10 @@ extension AppState {
             guard let current = voiceCallLeftOrigin(for: entry.dashboard) else { return false }
             return entry.origin != current
         }
+        guard voiceCallLeftOrigin(for: dashboard) != nil,
+              let bridge = voiceCallLeftBridge(for: dashboard),
+              let plugin = voiceCallLeftPlugin(for: dashboard),
+              plugin.reports(BotWorkstreamsClient.callEndedCapability) else { return }
         let waiting = pendingVoiceCallLefts.filter { $0.dashboard == dashboard }
         guard !waiting.isEmpty else { return }
         pendingVoiceCallLefts.removeAll { $0.dashboard == dashboard }
