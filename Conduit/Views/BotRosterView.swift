@@ -20,7 +20,8 @@ struct BotRosterView: View {
     /// The group support probe a show started, waiting for the list to settle.
     @State private var groupProbe = BotsGroupProbe()
     @State private var editorMode: BotEditorSheet.Mode?
-    @State private var pendingDelete: BotProfile?
+    /// The bot Delete Bot was tapped on, and the other combined dashboard it lives on (nil: this one).
+    @State private var pendingDelete: PendingBotDelete?
     /// Outcome of the last management action that needs explaining (a
     /// failed delete, a save whose picture did not land).
     @State private var managementNotice: String?
@@ -29,7 +30,9 @@ struct BotRosterView: View {
     @State private var showsHiddenBots = false
     /// New Group Chat from a bot's Groups menu starts with that bot picked.
     @State private var groupSheetBot: BotProfile?
-    @State private var guestShareBot: BotProfile?
+    /// Share with a guest from a bot's menu: the bot, its host's bots and that host's guests client, so one opened
+    /// from another combined dashboard's bot shares there.
+    @State private var guestShareTarget: GuestShareTarget?
     @AppStorage(RoomLinkName.storageKey) private var roomName = ""
     /// A room with people you've linked that hasn't started, shown with who's
     /// invited and how they answered.
@@ -45,8 +48,9 @@ struct BotRosterView: View {
     /// one's shown in place; nil for this dashboard's bot.
     @State private var overviewDashboardID: UUID?
     /// Edit Bot tapped in the overview: the editor opens once it's gone,
-    /// since a sheet can't open over it from here.
-    @State private var editAfterOverview: BotProfile?
+    /// since a sheet can't open over it from here. Another combined
+    /// dashboard's bot also switches there first.
+    @State private var editAfterOverview: PendingBotEdit?
     /// Repair Connection opened from Bots Home's top.
     @State private var repairContext: ConnectionRepairContext?
     /// A room being started on Bots Home, its bots in the order they came
@@ -320,9 +324,16 @@ struct BotRosterView: View {
         }
         .sheet(item: $overviewBot, onDismiss: {
             overviewDashboardID = nil
-            if let bot = editAfterOverview {
-                editAfterOverview = nil
-                editorMode = .edit(bot)
+            guard let next = editAfterOverview else { return }
+            editAfterOverview = nil
+            if let far = next.dashboardID {
+                // Another combined dashboard's bot's editor opens once the switch there has landed.
+                Task { @MainActor in
+                    guard let onScreen = await appState.switchToCombinedDashboardAndFindBot(next.bot, in: far) else { return }
+                    editorMode = .edit(onScreen)
+                }
+            } else {
+                editorMode = .edit(next.bot)
             }
         }) { bot in
             let far = overviewDashboardID
@@ -331,10 +342,10 @@ struct BotRosterView: View {
                 needsYou: appState.needsYou,
                 profile: bot.name,
                 farDashboardID: far,
-                // Edit Bot is its own dashboard's (Settings stay per
-                // instance): not offered for another dashboard's bot.
-                onEdit: far == nil && canManageBots ? { (edited: BotProfile) in
-                    editAfterOverview = edited
+                // Edit Bot opens once the overview has closed (a sheet can't open over it from here): here for
+                // this dashboard's bot, and for another combined dashboard's bot once the switch there has landed.
+                onEdit: canManageBots ? { (edited: BotProfile) in
+                    editAfterOverview = PendingBotEdit(bot: edited, dashboardID: far)
                     overviewBot = nil
                 } : nil,
                 onChat: {
@@ -390,10 +401,15 @@ struct BotRosterView: View {
             ),
             titleVisibility: .visible,
             presenting: pendingDelete
-        ) { bot in
+        ) { target in
             Button(AppLocalization.string("Delete Bot", table: .bots), role: .destructive) {
                 Task {
-                    let error = await appState.deleteBot(bot)
+                    let error: String?
+                    if let far = target.dashboardID {
+                        error = await appState.deleteCombinedBot(target.bot, in: far)
+                    } else {
+                        error = await appState.deleteBot(target.bot)
+                    }
                     if error == nil { Haptics.success() } else { Haptics.warning() }
                     managementNotice = error
                 }
@@ -469,8 +485,8 @@ struct BotRosterView: View {
     }
 
     private var deleteDialogTitle: String {
-        guard let bot = pendingDelete else { return "" }
-        return AppLocalization.string("Delete \(bot.displayLabel)?")
+        guard let target = pendingDelete else { return "" }
+        return AppLocalization.string("Delete \(target.bot.displayLabel)?")
     }
 
     /// A dismissible notice for the last management action that needs
@@ -777,12 +793,7 @@ struct BotRosterView: View {
             }
         case .other(let bot, let section):
             let far = bringsFar(item.id) != nil
-            let overview = {
-                appState.openCombinedBotOverview(bot, in: section.dashboardID) { shown, dashboard in
-                    overviewDashboardID = dashboard
-                    overviewBot = shown
-                }
-            }
+            let overview = farBotOverview(bot, in: section.dashboardID)
             BotsHomeItemRow(
                 item: item,
                 work: appState.botWork,
@@ -800,10 +811,7 @@ struct BotRosterView: View {
                 onMoveEarlier: moveEarlier,
                 onMoveLater: moveLater
             ) {
-                Button(action: overview) {
-                    Label(BotStatusPill.overviewTitle, systemImage: "info.circle")
-                }
-                if let menu = categoryMenu(item) { menu }
+                farBotMenu(item, section: section)
             }
         }
     }
@@ -1288,7 +1296,7 @@ struct BotRosterView: View {
             needsYou: appState.needsYou,
             onMoveEarlier: arranges ? mixedStep(item.id, by: -1, shown: shown, among: among) : nil,
             onMoveLater: arranges ? mixedStep(item.id, by: 1, shown: shown, among: among) : nil,
-            categoryMenu: categoryMenu(item),
+            menu: { farBotMenu(item, section: section) },
             arranges: arranges
         )
     }
@@ -1912,7 +1920,7 @@ struct BotRosterView: View {
                 appState.errorMessage = nil
                 groupSheetBot = bot
             },
-            delete: { pendingDelete = bot },
+            delete: { pendingDelete = PendingBotDelete(bot: bot, dashboardID: nil) },
             startRoom: createRequest == nil || bot.isHiddenByMeta ? nil : {
                 // Into the room being started, if there is one.
                 withAnimation(ConduitMotion.ease(reduceMotion: reduceMotion)) {
@@ -1920,8 +1928,117 @@ struct BotRosterView: View {
                 }
             },
             reorder: createRequest == nil || !reorders ? nil : { showingReorder = true },
-            shareWithGuest: appState.canShareWithGuests && !bot.isHiddenByMeta ? { guestShareBot = bot } : nil
+            shareWithGuest: appState.canShareWithGuests && !bot.isHiddenByMeta ? {
+                guestShareTarget = GuestShareTarget(
+                    bot: GuestBot(id: bot.name, name: bot.displayLabel),
+                    allBots: appState.botRoster.filter { !$0.isHiddenByMeta }
+                        .map { GuestBot(id: $0.name, name: $0.displayLabel) },
+                    client: appState.guestsClient,
+                    id: bot.name
+                )
+            } : nil
         )
+    }
+
+    /// Another combined dashboard's bot's menu: the same items this dashboard's bots have (BotRosterMenu), each
+    /// action on the bot's own dashboard (`farActions`).
+    @ViewBuilder
+    private func farBotMenu(_ item: CombinedBotsHomeItem, section: CombinedDashboardBotsSection) -> some View {
+        let bot = item.bot
+        BotRosterMenu(
+            bot: bot,
+            canManage: canManageBots,
+            canDelete: appState.canDeleteCombinedBot(bot, in: section.dashboardID),
+            rooms: farBotRooms(bot, on: section.dashboardID),
+            canStartGroup: canStartGroups && !bot.isHiddenByMeta,
+            actions: farActions(item, section: section),
+            categoryMenu: categoryMenu(item)
+        )
+    }
+
+    /// What another combined dashboard's bot's menu does: every action on the bot's own dashboard. Pin, Hide,
+    /// Duplicate, Delete and the Categories go through its kept connection; Edit Bot and New Group Chat open on
+    /// its own dashboard, which the app switches to (its editor and group sheet are the dashboard's own); New Chat
+    /// is made and opened there in place; a room the bot is in opens on its own dashboard.
+    private func farActions(_ item: CombinedBotsHomeItem, section: CombinedDashboardBotsSection) -> BotRosterRow.Actions {
+        let bot = item.bot
+        let dashboardID = section.dashboardID
+        let key = item.id
+        return BotRosterRow.Actions(
+            overview: farBotOverview(bot, in: dashboardID),
+            edit: {
+                Task { @MainActor in
+                    guard let onScreen = await appState.switchToCombinedDashboardAndFindBot(bot, in: dashboardID) else { return }
+                    editorMode = .edit(onScreen)
+                }
+            },
+            togglePin: {
+                Task { managementNotice = await appState.setCombinedBotPinned(bot, in: dashboardID, pinned: !bot.isPinned) }
+            },
+            toggleHidden: {
+                Task { managementNotice = await appState.setCombinedBotHidden(bot, in: dashboardID, hidden: !bot.isHiddenByMeta) }
+            },
+            duplicate: {
+                managementNotice = AppLocalization.string("Duplicating \(bot.displayLabel)…", table: .bots)
+                Task { managementNotice = await appState.duplicateCombinedBot(bot, in: dashboardID) }
+            },
+            newChat: {
+                appState.startNewChatForCombinedBot(bot, in: dashboardID)
+            },
+            openRoom: { room in
+                appState.dismissSidebarDrawer()
+                Task {
+                    await appState.openCombinedRoom(CombinedRoomTile(dashboardID: dashboardID, kind: .hosted(room)),
+                                                     inBots: true)
+                }
+            },
+            newGroup: {
+                Task { @MainActor in
+                    guard let onScreen = await appState.switchToCombinedDashboardAndFindBot(bot, in: dashboardID) else { return }
+                    appState.errorMessage = nil
+                    groupSheetBot = onScreen
+                }
+            },
+            delete: { pendingDelete = PendingBotDelete(bot: bot, dashboardID: dashboardID) },
+            startRoom: createRequest == nil || bringsFar(key) == nil ? nil : {
+                // Into the room being started, brought from its own Hermes over your Link, as a hold on its portrait does.
+                withAnimation(ConduitMotion.ease(reduceMotion: reduceMotion)) {
+                    addToNewRoom([key])
+                }
+            },
+            reorder: nil,
+            shareWithGuest: appState.servesGuests(onFarDashboard: dashboardID) && !bot.isHiddenByMeta ? {
+                guard let client = appState.guestsClient(onFarDashboard: dashboardID) else { return }
+                guestShareTarget = GuestShareTarget(
+                    bot: GuestBot(id: bot.name, name: bot.displayLabel),
+                    allBots: (appState.combinedDashboardBots[dashboardID]?.bots ?? [])
+                        .map { GuestBot(id: $0.name, name: $0.displayLabel) },
+                    client: client,
+                    id: key
+                )
+            } : nil
+        )
+    }
+
+    /// Info in another combined dashboard's bot's menu: its overview, in place when its dashboard is kept
+    /// connected, else after the switch there (`openCombinedBotOverview`).
+    private func farBotOverview(_ bot: BotProfile, in dashboardID: UUID) -> () -> Void {
+        {
+            appState.openCombinedBotOverview(bot, in: dashboardID) { shown, dashboard in
+                overviewDashboardID = dashboard
+                overviewBot = shown
+            }
+        }
+    }
+
+    /// The hosted group chats on another combined dashboard's Hermes that the bot is in (its Groups submenu),
+    /// from Bots Home's read of that dashboard's rooms.
+    private func farBotRooms(_ bot: BotProfile, on dashboardID: UUID) -> [GroupRoom] {
+        (appState.combinedDashboardRooms[dashboardID]?.rooms ?? []).filter { room in
+            !room.isDisbanded && room.members.contains {
+                $0.profile?.caseInsensitiveCompare(bot.name) == .orderedSame
+            }
+        }
     }
 
     /// The hosted group rooms this bot is a member of.
@@ -1951,7 +2068,7 @@ struct BotRosterView: View {
     private var coveredBySheet: Bool {
         overviewBot != nil || showingReorder || showingRoomReorder || showingCategoryManager || presentedDesktopGroup != nil
             || roomPictureRequest != nil
-            || repairContext != nil || editorMode != nil || showingGroupCreateSheet || groupSheetBot != nil || guestShareBot != nil
+            || repairContext != nil || editorMode != nil || showingGroupCreateSheet || groupSheetBot != nil || guestShareTarget != nil
     }
 
     /// Bots Home (V2's Bots tab) is a scroll view, not a List: a List
@@ -1979,11 +2096,10 @@ struct BotRosterView: View {
             GroupCreateSheet(preselected: [bot.name])
                 .environmentObject(appState)
         }
-        .sheet(item: $guestShareBot) { bot in
+        .sheet(item: $guestShareTarget) { target in
             ShareWithGuestSheet(model: ShareWithGuestModel(
-                bot: GuestBot(id: bot.name, name: bot.displayLabel),
-                allBots: appState.botRoster.filter { !$0.isHiddenByMeta }.map { GuestBot(id: $0.name, name: $0.displayLabel) },
-                client: appState.guestsClient, owner: roomName.isEmpty ? nil : roomName))
+                bot: target.bot, allBots: target.allBots, client: target.client,
+                owner: roomName.isEmpty ? nil : roomName))
                 .environmentObject(appState)
         }
         .sheet(item: $presentedDraft) { draft in
@@ -2071,6 +2187,10 @@ struct BotRosterView: View {
             await appState.readOtherCombinedDashboardsBots()
             // Their group chats too, under Group Chats (Eric, 2026-11-20).
             await appState.readOtherCombinedDashboardsRooms()
+            // Their plugins' capabilities, for a far bot's menu (Share with a guest where its own host keeps guests).
+            for id in appState.otherCombinedDashboardsBots.map(\.dashboardID) {
+                await appState.ensureKeptPluginReport(for: id)
+            }
         }
         .task(id: "\(botsHomeShowsLiveStatus)|\(appState.isConnected)|\(visibleBotNames)") {
             guard botsHomeShowsLiveStatus, appState.isConnected else { return }
@@ -3394,4 +3514,27 @@ final class BotsGroupProbe {
         task?.cancel()
         task = nil
     }
+}
+
+/// Edit Bot tapped in the overview, opened once it has closed; on another combined dashboard `dashboardID` is
+/// that dashboard, which the app switches to first (the editor is the dashboard on screen's).
+private struct PendingBotEdit {
+    let bot: BotProfile
+    let dashboardID: UUID?
+}
+
+/// A bot Delete Bot was tapped on in its menu, and the other combined dashboard it lives on (nil: this one): the
+/// confirmation deletes it on its own Hermes (`deleteCombinedBot`), as the dashboard on screen's does here.
+private struct PendingBotDelete {
+    let bot: BotProfile
+    let dashboardID: UUID?
+}
+
+/// Share with a guest from a bot's menu: the bot, the bots of the host it lives on (the sheet's picker) and that
+/// host's guests client, so one opened from another combined dashboard's bot posts to its own Hermes.
+private struct GuestShareTarget: Identifiable {
+    let bot: GuestBot
+    let allBots: [GuestBot]
+    let client: GuestsClient
+    let id: String
 }

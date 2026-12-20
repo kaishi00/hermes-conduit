@@ -8,9 +8,10 @@
 //  place through its kept connection, else through a switch to its
 //  dashboard, the portrait staying put) and moves by drag;
 //  held over another's face, or another held over its, it starts a room
-//  that brings it from its own Hermes. The bot's menu is its own
-//  dashboard's, on its own Bots Home; here it has only Info and Category,
-//  which files it on its own Hermes (BotCategories).
+//  that brings it from its own Hermes. The bot's menu is the same one this
+//  dashboard's bots have (BotRosterMenu, handed in by Bots Home), every
+//  item acting on the bot's own dashboard: what fits over its kept
+//  connection goes through it, and Edit Bot and New Group Chat switch there.
 //
 
 import SwiftUI
@@ -24,7 +25,7 @@ import UniformTypeIdentifiers
 /// moves among them by drag like they do (the group's order), and a hold
 /// over its face starts a room, as over theirs: a draft here that brings it
 /// from its own Hermes over an own Link (Eric, 2026-11-16).
-struct CombinedDashboardBotPortrait: View {
+struct CombinedDashboardBotPortrait<MenuContent: View>: View {
     /// Bots Home's held updates (`V2ShownUpdates`): hidden or covered,
     /// it doesn't redraw on AppState's publishes (audit 1722).
     @EnvironmentObject private var updates: V2ShownUpdates
@@ -50,9 +51,8 @@ struct CombinedDashboardBotPortrait: View {
     /// VoiceOver's way to arrange the grid, as a drag does.
     var onMoveEarlier: (() -> Void)?
     var onMoveLater: (() -> Void)?
-    /// Its Category submenu, filing it on its own Hermes (BotCategories):
-    /// the one thing of its menu Bots Home offers here.
-    var categoryMenu: BotCategoryMenu?
+    /// Its touch and hold menu, as this dashboard's portraits have it: the same items for every bot (BotRosterMenu).
+    @ViewBuilder let menu: () -> MenuContent
     /// Whether it lifts to move and takes a dropped bot: not while Bots
     /// Home's search narrows the grid.
     var arranges = true
@@ -175,7 +175,7 @@ struct CombinedDashboardBotPortrait: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(PressableButtonStyle())
-            .contextMenu { menu }
+            .contextMenu { menu() }
             // Its pill on the face's lower edge, as this dashboard's.
             .overlay(alignment: .bottom) {
                 if !typeSize.isAccessibilitySize { statusLine(status, onFace: true) }
@@ -210,7 +210,7 @@ struct CombinedDashboardBotPortrait: View {
                 BotPortraitName(text: bot.displayLabel, large: gridPortraitSize > 100)
             }
             .buttonStyle(PressableButtonStyle())
-            .contextMenu { menu }
+            .contextMenu { menu() }
             // The portrait says it, name and all.
             .accessibilityHidden(true)
             .frame(maxWidth: .infinity)
@@ -307,19 +307,6 @@ struct CombinedDashboardBotPortrait: View {
         dwellAnchor = nil
         isTargeted = false
         withAnimation(ConduitMotion.ease(reduceMotion: reduceMotion)) { mergeReady = false }
-    }
-
-    /// Its touch and hold menu: Info (its overview, on its own dashboard),
-    /// then Category, filing it on its own Hermes (issue 3845: Info took
-    /// the ⓘ's place).
-    @ViewBuilder
-    private var menu: some View {
-        Button {
-            onOverview()
-        } label: {
-            Label(BotStatusPill.overviewTitle, systemImage: "info.circle")
-        }
-        if let categoryMenu { categoryMenu }
     }
 
     /// Its pill, as this dashboard's: nothing when idle, on the face or in
