@@ -849,6 +849,45 @@ extension GuestAccessTests {
         XCTAssertEqual(store.all.map(\.ownerInbox), [access.ownerInbox])
     }
 
+    /// Reset stops live sessions synchronously before reopening writes; a late old-session completion or
+    /// Leave can't restore the old record or delete a replacement join for the same owner.
+    @MainActor
+    func testResetUnreadableStoreStopsSessionsAndScopesLateRemovals() async throws {
+        let backend = InMemoryKeychainBackend()
+        KeychainHelper.useBackendForTesting(backend)
+        addTeardownBlock { KeychainHelper.useBackendForTesting(InMemoryKeychainBackend()) }
+        let old = try Self.access()
+        XCTAssertTrue(KeychainHelper.saveGuestAccess(try JSONEncoder().encode([old])))
+        let store = GuestAccessStore()
+        XCTAssertEqual(store.all.map(\.ownerInbox), [old.ownerInbox])
+        backend.unreadableAccounts = [KeychainHelper.guestAccessKey]
+        store.reload()
+        XCTAssertTrue(store.unreadable)
+        XCTAssertEqual(store.all.map(\.ownerInbox), [old.ownerInbox])
+        let clock = GuestTestClock()
+        let mailbox = GuestFakeOwnerMailbox(owner: try Self.keys("owner"), clock: clock, guest: old.keys)
+        let app = GuestApp(store: store, mailbox: { _ in mailbox }, downloadsRoot: Self.tempRoot())
+        app.refresh()
+        let oldSession = try XCTUnwrap(app.session(ownerInbox: old.ownerInbox))
+        XCTAssertTrue(oldSession.isLive)
+        backend.unreadableAccounts = []
+        XCTAssertTrue(app.resetUnreadableStore())
+        XCTAssertFalse(store.unreadable)
+        XCTAssertTrue(store.all.isEmpty)
+        XCTAssertNil(app.session(ownerInbox: old.ownerInbox))
+        XCTAssertFalse(oldSession.isLive)
+        let replacement = GuestAccess(
+            ownerInbox: old.ownerInbox, ownerName: old.ownerName, mailbox: old.mailbox, ownerSign: old.ownerSign,
+            ownerSeal: old.ownerSeal, keys: old.keys, deviceID: "dev_replacement", laneToken: old.laneToken,
+            pendingJoin: nil, sendToken: old.sendToken, guestID: old.guestID, guestName: old.guestName,
+            bots: old.bots, cursor: 0, openTurns: [])
+        XCTAssertTrue(store.save(replacement))
+        // Late work from the old session can't write the old record back or delete the replacement.
+        XCTAssertFalse(oldSession.update { $0.cursor = 99 })
+        XCTAssertFalse(store.remove(ownerInbox: old.ownerInbox, deviceID: old.deviceID))
+        XCTAssertEqual(store.access(ownerInbox: old.ownerInbox)?.deviceID, "dev_replacement")
+    }
+
     // MARK: - Late refusals, stopped sessions and kept turns
 
     /// A late not_yours refusal closes the open chat, as an immediate one does.

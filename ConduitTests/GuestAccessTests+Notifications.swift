@@ -566,6 +566,42 @@ extension GuestAccessTests {
         XCTAssertTrue(GuestUploads(owner: saved.ownerInbox, root: root, session: relaunched, draft: "chat:c_1", now: { clock.now }).items.isEmpty)
     }
 
+    /// Accepted upload ids stay finished even after the page drops the kept turn from the session.
+    @MainActor
+    func testAcceptedUploadIdsStayFinishedAfterThePageDropsTheTurn() async throws {
+        let root = Self.tempRoot()
+        let (model, session, mailbox) = try chatFixture(features: ["files"], uploadsRoot: root)
+        defer { session.stop() }
+        mailbox.respond = { opened in
+            opened.kind == "guest.attach" ? Self.ok(opened, .obj(["stored": .bool(true), "size": .int(10), "name": .string("a.png")])) : []
+        }
+        let staged = await model.stage(try Self.sampleFile(10), name: "a.png")
+        let item = try XCTUnwrap(staged)
+        let sent = await model.send(text: "Look", uploads: [item.id], voice: nil)
+        XCTAssertTrue(sent)
+        let send = try XCTUnwrap(mailbox.sent.last { $0.opened.kind == "guest.send" }?.opened)
+        let turn = try XCTUnwrap(send.body["turn"]?.string)
+        try mailbox.deliver(kind: "guest.reply", body: .obj([
+            "req": send.body["req"] ?? .null, "ok": .bool(true),
+            "data": .obj(["turn": .string(turn), "chat": .string("c_1")]),
+        ]), link: "dev_owner")
+        try await waitUntil { session.acceptedTurns.contains(turn) }
+        try mailbox.deliver(kind: "guest.done", body: .obj([
+            "turn": .string(turn), "n": .int(0), "part": .int(0), "parts": .int(1), "text": .string("Done"), "usage": .obj([:]),
+        ]), link: "dev_owner")
+        try await waitUntil { GuestAccessStore().all.first?.keptTurns?.contains(where: { $0.open.turn == turn }) == true }
+        mailbox.respond = { opened in
+            guard opened.kind == "guest.page" else { return [] }
+            return Self.ok(opened, .obj(["messages": .array([.obj([
+                "id": .int(1), "role": .string("user"), "text": .string("Look"), "at": .int(1_797_600_000),
+            ])]), "more": .bool(false)]))
+        }
+        await model.load()
+        XCTAssertFalse(GuestAccessStore().all.first?.keptTurns?.contains(where: { $0.open.turn == turn }) ?? true)
+        XCTAssertTrue(session.finishedUploadIDs.contains(item.id))
+        XCTAssertTrue(model.uploads.items.isEmpty)
+    }
+
     /// A voice message's page text is the owner's "(Voice message) …" words, not its file name alone.
     @MainActor
     func testAVoiceTurnMatchesItsVoiceMessageOnThePage() async throws {

@@ -265,6 +265,14 @@ final class GuestAccessStore: ObservableObject {
         persist(all.filter { $0.ownerInbox != ownerInbox })
     }
 
+    /// Removes the owner's record only while it is still this sign-in (same device id): a late Leave or
+    /// revoke from an old session can't delete a replacement join saved for the same owner.
+    @discardableResult
+    func remove(ownerInbox: String, deviceID: String) -> Bool {
+        guard access(ownerInbox: ownerInbox)?.deviceID == deviceID else { return false }
+        return remove(ownerInbox: ownerInbox)
+    }
+
     @discardableResult
     func wipeAll() -> Bool {
         guard !unreadable, clear() else { return false }

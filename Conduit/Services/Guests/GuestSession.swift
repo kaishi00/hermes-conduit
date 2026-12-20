@@ -74,6 +74,10 @@ final class GuestSession: ObservableObject {
     @Published private(set) var refusedTurns: Set<String> = []
     /// Turns the owner accepted (their chat is known), for a send that came back unreachable.
     @Published private(set) var acceptedTurns: Set<String> = []
+    /// The upload ids each sent turn named, kept until its copies are cleared (even if the turn is pruned).
+    private var turnUploads: [String: [String]] = [:]
+    /// Upload ids whose copies were already cleared at accept, so a later reload still prunes them.
+    private var acceptedUploadIDs: Set<String> = []
     /// Bumped whenever an envelope from the owner arrives (a Shared chat may have news).
     @Published private(set) var heardAt: Date?
 
@@ -119,6 +123,7 @@ final class GuestSession: ObservableObject {
             sentTurns[open.turn] = open
             sendOrder[open.turn] = sendOrder.count
             if open.chat != "new" { chatOfTurn[open.turn] = open.chat }
+            recordUploads(for: open)
         }
         // Closed turns kept from before a relaunch: a failed or lost one still shows its notice and Retry.
         for kept in access.keptTurns ?? [] where sentTurns[kept.open.turn] == nil {
@@ -127,6 +132,7 @@ final class GuestSession: ObservableObject {
             sentTurns[open.turn] = open
             sendOrder[open.turn] = sendOrder.count
             if open.chat != "new" { chatOfTurn[open.turn] = open.chat }
+            recordUploads(for: open)
             // A refused not_yours/revoked turn stays a closed chat after a relaunch, with no Retry.
             if case .failed(let code, _) = kept.state, code == "not_yours" || code == "revoked" {
                 refusedTurns.insert(open.turn)
@@ -348,12 +354,14 @@ final class GuestSession: ObservableObject {
         transcripts[turn] = GuestTranscript(turn: turn)
         sentTurns[turn] = sent
         sendOrder[turn] = sendOrder.count
+        recordUploads(for: sent)
         // The open turn is saved before it goes: a save that fails sends nothing.
         guard persist() else {
             access.openTurns.removeAll { $0.turn == turn }
             transcripts.removeValue(forKey: turn)
             sentTurns.removeValue(forKey: turn)
             sendOrder.removeValue(forKey: turn)
+            turnUploads.removeValue(forKey: turn)
             throw GuestRequestError(code: "unavailable")
         }
         onTurn?(turn)
@@ -519,8 +527,16 @@ final class GuestSession: ObservableObject {
         // The 5 s window counts from before the POST, which itself can take a while.
         let until = now().addingTimeInterval(Self.leaveWait)
         try? await post("guest.leave", req: req, body: .obj(["req": .string(req)]))
-        while !revoked, now() < until { try? await Task.sleep(nanoseconds: 250_000_000) }
-        guard store.remove(ownerInbox: access.ownerInbox) else {
+        while !revoked, !stopped, now() < until { try? await Task.sleep(nanoseconds: 250_000_000) }
+        if revoked {
+            leaving = false
+            return true
+        }
+        guard !stopped else {
+            leaving = false
+            return false
+        }
+        guard store.remove(ownerInbox: access.ownerInbox, deviceID: access.deviceID) else {
             leaving = false
             return false
         }
@@ -653,17 +669,29 @@ final class GuestSession: ObservableObject {
 
     /// Removes the staged copies a turn sent from its draft, in every open chat's shared uploads and on disk.
     private func finishUploads(for turn: String) {
-        guard let sent = sentTurns[turn] ?? access.openTurns.first(where: { $0.turn == turn })
-                ?? access.keptTurns?.first(where: { $0.open.turn == turn })?.open else { return }
-        let ids = (sent.files ?? []).map(\.upload) + [sent.voice?.upload].compactMap { $0 }
+        var ids = turnUploads[turn] ?? []
+        if ids.isEmpty, let sent = sentTurns[turn] ?? access.openTurns.first(where: { $0.turn == turn }) {
+            ids = Self.uploadIDs(of: sent)
+        }
         guard !ids.isEmpty else { return }
         for uploads in uploadCache.values { uploads.finished(ids) }
         GuestUploads.removeSaved(owner: access.ownerInbox, ids: ids)
+        acceptedUploadIDs.formUnion(ids)
+        turnUploads.removeValue(forKey: turn)
+    }
+
+    private static func uploadIDs(of open: GuestOpenTurn) -> [String] {
+        (open.files ?? []).map(\.upload) + [open.voice?.upload].compactMap { $0 }
+    }
+
+    private func recordUploads(for open: GuestOpenTurn) {
+        let ids = Self.uploadIDs(of: open)
+        if !ids.isEmpty { turnUploads[open.turn] = ids }
     }
 
     /// The upload ids of accepted turns, so a relaunch never reloads their staged copies as staged.
     var finishedUploadIDs: Set<String> {
-        var ids = Set<String>()
+        var ids = acceptedUploadIDs
         func add(_ open: GuestOpenTurn) {
             for file in open.files ?? [] { ids.insert(file.upload) }
             if let voice = open.voice { ids.insert(voice.upload) }
@@ -672,6 +700,7 @@ final class GuestSession: ObservableObject {
         for open in access.openTurns where open.accepted == true { add(open) }
         for turn in acceptedTurns {
             if let sent = sentTurns[turn] { add(sent) }
+            for id in turnUploads[turn] ?? [] { ids.insert(id) }
         }
         return ids
     }
@@ -706,6 +735,7 @@ final class GuestSession: ObservableObject {
     private func forget(turn: String) {
         transcripts.removeValue(forKey: turn)
         sentTurns.removeValue(forKey: turn)
+        turnUploads.removeValue(forKey: turn)
         if let kept = access.keptTurns { access.keptTurns = kept.filter { $0.open.turn != turn } }
         closed(turn: turn)
     }
@@ -740,7 +770,7 @@ final class GuestSession: ObservableObject {
         guard !revoked else { return }
         revoked = true
         stop()
-        store.remove(ownerInbox: access.ownerInbox)
+        store.remove(ownerInbox: access.ownerInbox, deviceID: access.deviceID)
         if !leaving { onRevoked?(access) }
     }
 

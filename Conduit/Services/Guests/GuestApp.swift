@@ -139,8 +139,9 @@ final class GuestApp: ObservableObject {
         for access in joined where sessions[access.ownerInbox] == nil {
             let session = GuestSession(access: access, store: store, mailbox: mailbox(access.mailbox))
             session.onRevoked = { [weak self] gone in
-                self?.revokedNotice = GuestRevokedNotice(ownerName: gone.ownerName, bots: gone.bots)
-                self?.forgetFiles(of: gone)
+                guard let self, self.store.access(ownerInbox: gone.ownerInbox)?.deviceID == gone.deviceID else { return }
+                self.revokedNotice = GuestRevokedNotice(ownerName: gone.ownerName, bots: gone.bots)
+                self.forgetFiles(of: gone)
             }
             sessions[access.ownerInbox] = session
             downloads[access.ownerInbox] = GuestDownloads(owner: access.ownerInbox, root: downloadsRoot, session: session)
@@ -185,15 +186,44 @@ final class GuestApp: ObservableObject {
     @discardableResult
     func leave(ownerInbox: String) async -> Bool {
         let access = store.access(ownerInbox: ownerInbox)
+        let session = sessions[ownerInbox]
         let left: Bool
-        if let session = sessions[ownerInbox] {
+        if let session {
             left = await session.leave()
+        } else if let access {
+            left = store.remove(ownerInbox: ownerInbox, deviceID: access.deviceID)
         } else {
             left = store.remove(ownerInbox: ownerInbox)
         }
         guard left else { return false }
-        sessions.removeValue(forKey: ownerInbox)
+        // A replacement join for the same owner meanwhile is left alone (its session and files stay).
+        if let access, let current = store.access(ownerInbox: ownerInbox), current.deviceID != access.deviceID {
+            return true
+        }
+        if let session {
+            if sessions[ownerInbox] === session { sessions.removeValue(forKey: ownerInbox) }
+        } else {
+            sessions.removeValue(forKey: ownerInbox)
+        }
         if let access { forgetFiles(of: access) }
+        return true
+    }
+
+    /// Clears an unreadable saved guest record: stops sessions synchronously first so their late
+    /// completions can't save the old record back once writes reopen, then forgets their files.
+    @discardableResult
+    func resetUnreadableStore() -> Bool {
+        let previous = store.all
+        let running = Array(sessions.values)
+        for session in running { session.stop() }
+        guard store.resetUnreadable() else {
+            // Clear failed: the record stays unreadable; the sessions can carry on.
+            for session in running { session.start() }
+            return false
+        }
+        for access in previous { forgetFiles(of: access) }
+        for session in running { forgetFiles(of: session.access) }
+        sessions.removeAll()
         return true
     }
 
@@ -294,7 +324,7 @@ final class GuestJoinModel: ObservableObject {
             error = nil
             return true
         }
-        guard app.store.resetUnreadable() else {
+        guard app.resetUnreadableStore() else {
             error = Self.resetFailed
             return false
         }
