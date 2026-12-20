@@ -184,6 +184,8 @@ struct GuestAccess: Codable, Equatable, Identifiable, Sendable {
         let inviteToken: String
         let deviceName: String
         let exp: Int
+        /// Reserved before each automatic finish. Older records start with the full budget.
+        var backgroundAttempts: Int? = nil
     }
 
     var isJoined: Bool { sendToken != nil && guestID != nil }
@@ -237,6 +239,24 @@ final class GuestAccessStore: ObservableObject {
         }
     }
 
+    /// One reader per pending join. A card reopened during an automatic attempt
+    /// must receive that attempt's welcome, not compete for and ack the same page.
+    private var joinFlights: [String: Task<GuestAccess, Error>] = [:]
+
+    func finishOnce(owner: String, req: String, operation: @escaping @MainActor () async throws -> GuestAccess) async throws -> GuestAccess {
+        let key = owner + "|" + req
+        if let flight = joinFlights[key] { return try await flight.value }
+        try Task.checkCancellation()
+        let flight = Task { try await operation() }
+        joinFlights[key] = flight
+        defer { joinFlights.removeValue(forKey: key) }
+        return try await withTaskCancellationHandler {
+            try await flight.value
+        } onCancel: {
+            flight.cancel()
+        }
+    }
+
     /// Applies removals queued while the record was unreadable, once it can be read and written again.
     private func applyPendingRemovals() {
         guard !pendingRemovals.isEmpty else { return }
@@ -284,6 +304,13 @@ final class GuestAccessStore: ObservableObject {
         var next = all
         if let index = next.firstIndex(where: { $0.ownerInbox == access.ownerInbox }) {
             next[index] = access
+            // A concurrent foreground finish can save its older snapshot with an updated
+            // cursor. Never refund automatic attempts, or carry them into a new request.
+            if let previous = all[index].pendingJoin, let spent = previous.backgroundAttempts,
+               let pending = access.pendingJoin, pending.req == previous.req,
+               (pending.backgroundAttempts ?? 0) < spent {
+                next[index].pendingJoin?.backgroundAttempts = spent
+            }
         } else {
             next.append(access)
         }

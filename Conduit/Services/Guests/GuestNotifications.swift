@@ -50,10 +50,15 @@ enum GuestNotifications {
         AppLocalization.string("Notifications couldn't be turned on. Try again later.", table: .rooms)
     }
 
+    /// A claimed gateway may appear in a sweep before the owner's reply names it.
+    private(set) static var registering = Set<UUID>()
+
     /// Turns this owner's notifications on, or again with a new key: the new key is saved before
     /// the old one goes. Returns nil, or the words for why not.
     static func turnOn(_ session: GuestPushRegistering, push: GuestPushPairing) async -> String? {
         let dashboardID = session.access.pushDashboardID ?? UUID()
+        guard registering.insert(dashboardID).inserted else { return couldNotTurnOn }
+        defer { registering.remove(dashboardID) }
         if session.access.pushDashboardID == nil {
             guard session.update({ $0.pushDashboardID = dashboardID }) else { return couldNotTurnOn }
         }
