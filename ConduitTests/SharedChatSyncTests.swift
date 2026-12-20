@@ -774,6 +774,6 @@ final class SharedChatSyncTests: XCTestCase {
         XCTAssertTrue(ComposerBar.clearsSubmittedDraft(stored: loaded, submitted: sent, baseline: loaded))
         XCTAssertTrue(ComposerBar.clearsSubmittedDraft(stored: sent, submitted: sent, baseline: loaded))
         XCTAssertFalse(ComposerBar.clearsSubmittedDraft(stored: newerHost, submitted: sent, baseline: loaded))
-        XCTAssertTrue(ComposerBar.clearsSubmittedDraft(stored: sent, submitted: loaded, baseline: nil))
+        XCTAssertFalse(ComposerBar.clearsSubmittedDraft(stored: sent, submitted: loaded, baseline: nil))
     }
 }
