@@ -293,11 +293,11 @@ class SmokeJobRunnerTests(unittest.TestCase):
     def test_guest_pr_requires_a_real_guest_case_to_pass(self):
         for output in ("Executed 0 tests, with 0 failures",
                        "Test Case '-[ConduitTests.OtherTests testOther]' passed (0.1 seconds)."):
-            proc = self._run_step(UNIT_SMOKE_STEP, UNIT_CLASSES="GuestAccessTests",
+            proc = self._run_step(UNIT_SMOKE_STEP, UNIT_CLASSES="GuestAccessTests,OtherTests", GUEST_REQUIRED="true",
                                   STUB_SUCCESS_OUTPUT=output)
             self.assertNotEqual(proc.returncode, 0)
             self.assertIn("No passing GuestAccessTests", proc.stdout)
-        proc = self._run_step(UNIT_SMOKE_STEP, UNIT_CLASSES="GuestAccessTests",
+        proc = self._run_step(UNIT_SMOKE_STEP, UNIT_CLASSES="GuestAccessTests", GUEST_REQUIRED="true",
                               STUB_SUCCESS_OUTPUT="Test Case '-[ConduitTests.GuestAccessTests testJoin]' passed (0.1 seconds).")
         self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
         self.assertIn("-only-testing:ConduitTests/GuestAccessTests", self._invocations()[0])

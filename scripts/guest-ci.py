@@ -26,7 +26,10 @@ def needs_guest(base="HEAD^1", head="HEAD"):
     for ref in (base, head):
         matches = git("grep", "-ilz", "guest", ref, "--", "Conduit*/*.swift", "Shared/*.swift", "*.xcstrings",
                       allow_empty=True)
-        if any(path.split(b":", 1)[1] in changed for path in matches):
+        # With an explicit tree, git grep -l emits e.g. HEAD^1:Conduit/…;
+        # accept bare paths too and preserve colons in filenames.
+        prefix = ref.encode() + b":"
+        if any(path.removeprefix(prefix) in changed for path in matches):
             return True
     return False
 

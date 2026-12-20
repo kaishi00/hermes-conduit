@@ -45,6 +45,8 @@ class GuestGateTests(unittest.TestCase):
             self.assertTrue(needs_guest(), path)
         self.commit("Conduit/Services/Push.swift", "GuestNotifications.handle()")
         self.assertTrue(needs_guest())
+        self.commit("Conduit/Other.swift", "unrelated")
+        self.assertFalse(needs_guest())
         self.commit("Conduit/Strings/Rooms.xcstrings", '"Guests": {\n"de": "Gäste"\n}')
         self.assertTrue(needs_guest())
         self.commit("Conduit/Strings/Rooms.xcstrings", '"Guests": {\n"de": "Die Gäste"\n}')

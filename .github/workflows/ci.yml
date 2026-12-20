@@ -626,6 +626,7 @@ jobs:
         run: |
           set -euo pipefail
           # Add the class outside the planner's cap; keep every selected file.
+          # smoke-test-sources.py deduplicates classes before resolving files.
           if [ "${GUEST:-}" = true ]; then
             UNIT_CLASSES="${UNIT_CLASSES:+$UNIT_CLASSES,}GuestAccessTests"
           fi
@@ -716,6 +717,7 @@ jobs:
         if: needs.plan.outputs.tests == 'true' || needs.plan.outputs.guest == 'true'
         env:
           UNIT_CLASSES: "${{ needs.plan.outputs.guest == 'true' && 'GuestAccessTests' || needs.plan.outputs.unit-csv }}"
+          GUEST_REQUIRED: ${{ needs.plan.outputs.guest }}
           UNIT_SMOKE_LOG: ci-lane/unit-smoke.log
           UNIT_TEST_ALLOWANCE_S: "180"
         run: |
@@ -775,7 +777,7 @@ jobs:
           fi
           # Xcode can succeed with a stale filter and zero tests. Require
           # evidence of an actual pass from this class, not just a suite banner.
-          if [ "$rc" -eq 0 ] && [ "$UNIT_CLASSES" = GuestAccessTests ] &&
+          if [ "$rc" -eq 0 ] && [ "${GUEST_REQUIRED:-}" = true ] &&
              ! grep -Eq "^Test Case '-\[ConduitTests\.GuestAccessTests test[^]]+\]' passed" "$UNIT_SMOKE_LOG"; then
             echo "::error::No passing GuestAccessTests case recorded"
             exit 1

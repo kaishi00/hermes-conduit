@@ -984,6 +984,7 @@ class WorkflowContractTests(unittest.TestCase):
     def test_unit_smoke_step_runs_the_curated_classes_once_and_retries_no_test(self):
         unit = _step_text(self._job_text("smoke"), "Run the curated unit smoke classes")
         self.assertIn("needs.plan.outputs.guest == 'true' && 'GuestAccessTests' || needs.plan.outputs.unit-csv", unit)
+        self.assertIn("GUEST_REQUIRED: ${{ needs.plan.outputs.guest }}", unit)
         self.assertIn("-only-testing:ConduitTests/", unit)
         self.assertEqual(1, unit.count("xcodebuild test-without-building"),
                          "the curated unit classes are ONE invocation")
