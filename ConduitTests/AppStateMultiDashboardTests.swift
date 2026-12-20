@@ -1212,6 +1212,118 @@ final class AppStateMultiDashboardTests: XCTestCase {
         XCTAssertEqual(KeychainHelper.loadCredentials(dashboardID: vps.id), password)
     }
 
+    private func appWithRefusedSession() throws -> (AppState, UUID) {
+        KeychainHelper.saveConnection(HermesConnection(baseUrl: "https://mac.example.com", ticket: "legacy"))
+        KeychainHelper.saveDashboardCookies(Data("legacy".utf8))
+        backend.failingAccountPrefixes = ["hermes-conduit.connection.v1.", "hermes-conduit.dashboard-cookies.v1."]
+        let registry = SavedDashboardMigrator.loadRegistry(defaults: defaults)
+        let id = track(try XCTUnwrap(registry.activeDashboardID))
+        XCTAssertNotNil(registry.dashboard(with: id)?.pendingLegacySession)
+        backend.failingAccountPrefixes = []
+        return (makeAppState(registry: registry), id)
+    }
+
+    func testSignOutCancelsSessionRetryEvenWhenLegacyDeletesFail() throws {
+        let (app, id) = try appWithRefusedSession()
+        backend.failingDeletes = ["hermes-conduit.connection.v1", "hermes-conduit.dashboard-cookies.v1"]
+        app.disconnect()
+        XCTAssertNotNil(KeychainHelper.loadConnection())
+        XCTAssertNotNil(KeychainHelper.loadDashboardCookies())
+        XCTAssertNil(SavedDashboardRegistryStore.load()?.dashboard(with: id)?.pendingLegacySession)
+        backend.failingDeletes = []
+        _ = SavedDashboardMigrator.loadRegistry(defaults: defaults)
+        XCTAssertNil(KeychainHelper.loadConnection(dashboardID: id))
+        XCTAssertNil(KeychainHelper.loadDashboardCookies(dashboardID: id))
+    }
+
+    func testSignOutSurvivesRefusedRegistrySaveAndRefusedLegacyDeletes() throws {
+        let (app, id) = try appWithRefusedSession()
+        backend.failingAccounts = [KeychainHelper.dashboardRegistryAccount]
+        backend.failingDeletes = ["hermes-conduit.connection.v1", "hermes-conduit.dashboard-cookies.v1"]
+        app.disconnect()
+        XCTAssertNotNil(SavedDashboardRegistryStore.load()?.dashboard(with: id)?.pendingLegacySession)
+        XCTAssertNotNil(KeychainHelper.loadConnection())
+        XCTAssertNotNil(KeychainHelper.loadDashboardCookies())
+        backend.failingAccounts = []
+        backend.failingDeletes = []
+        _ = SavedDashboardMigrator.loadRegistry(defaults: defaults)
+        XCTAssertNil(KeychainHelper.loadConnection(dashboardID: id))
+        XCTAssertNil(KeychainHelper.loadDashboardCookies(dashboardID: id))
+    }
+
+    func testSignOutVetoSurvivesAnUncommittedMigrationAndANewDashboardID() throws {
+        backend.failingAccounts = [KeychainHelper.dashboardRegistryAccount]
+        let (app, _) = try appWithRefusedSession()
+        backend.failingDeletes = ["hermes-conduit.connection.v1", "hermes-conduit.dashboard-cookies.v1"]
+        app.disconnect()
+        XCTAssertNil(SavedDashboardRegistryStore.load())
+        XCTAssertNotNil(KeychainHelper.loadConnection())
+        XCTAssertNotNil(KeychainHelper.loadDashboardCookies())
+        backend.failingAccounts = []
+        backend.failingDeletes = []
+        let reloaded = SavedDashboardMigrator.loadRegistry(defaults: defaults)
+        XCTAssertTrue(reloaded.dashboards.isEmpty, "The cancelled ticket must not create a new owner")
+        XCTAssertNil(KeychainHelper.loadConnection())
+        XCTAssertNil(KeychainHelper.loadDashboardCookies())
+        XCTAssertNil(defaults.object(forKey: SavedDashboardMigrator.cancelledSessionKey))
+    }
+
+    func testCookieVetoSurvivesAnUncommittedMigrationWithoutDiscardingTheTicket() throws {
+        backend.failingAccounts = [KeychainHelper.dashboardRegistryAccount]
+        let (app, id) = try appWithRefusedSession()
+        backend.failingDeletes = ["hermes-conduit.dashboard-cookies.v1"]
+        app.clearDashboardCookiesIncludingLegacy(id)
+        XCTAssertNil(SavedDashboardRegistryStore.load())
+        XCTAssertNotNil(KeychainHelper.loadDashboardCookies())
+        backend.failingAccounts = []
+        backend.failingDeletes = []
+        let reloaded = SavedDashboardMigrator.loadRegistry(defaults: defaults)
+        let newID = track(try XCTUnwrap(reloaded.activeDashboardID))
+        XCTAssertNotEqual(id, newID)
+        XCTAssertEqual(KeychainHelper.loadConnection(dashboardID: newID)?.ticket, "legacy")
+        XCTAssertNil(KeychainHelper.loadDashboardCookies(dashboardID: newID))
+        XCTAssertNil(KeychainHelper.loadDashboardCookies())
+    }
+
+    func testCookieVetoSuppressesOnlyTheMirrorOnACommittedRow() throws {
+        let (app, id) = try appWithRefusedSession()
+        backend.failingAccounts = [KeychainHelper.dashboardRegistryAccount]
+        backend.failingDeletes = ["hermes-conduit.dashboard-cookies.v1"]
+        app.clearDashboardCookiesIncludingLegacy(id)
+        XCTAssertEqual(SavedDashboardRegistryStore.load()?.dashboard(with: id)?.pendingLegacySession?.cookies, true)
+        XCTAssertNotNil(KeychainHelper.loadDashboardCookies())
+        backend.failingAccounts = []
+        backend.failingDeletes = []
+        _ = SavedDashboardMigrator.loadRegistry(defaults: defaults)
+        XCTAssertEqual(KeychainHelper.loadConnection(dashboardID: id)?.ticket, "legacy")
+        XCTAssertNil(KeychainHelper.loadDashboardCookies(dashboardID: id))
+        XCTAssertNil(defaults.object(forKey: SavedDashboardMigrator.cancelledCookiesKey))
+    }
+
+    func testClearingCookiesLeavesOnlyTheTicketToRetry() throws {
+        let (app, id) = try appWithRefusedSession()
+        backend.failingDeletes = ["hermes-conduit.dashboard-cookies.v1"]
+        app.clearDashboardCookiesIncludingLegacy(id)
+        XCTAssertNotNil(KeychainHelper.loadDashboardCookies())
+        backend.failingDeletes = []
+        _ = SavedDashboardMigrator.loadRegistry(defaults: defaults)
+        XCTAssertEqual(KeychainHelper.loadConnection(dashboardID: id)?.ticket, "legacy")
+        XCTAssertNil(KeychainHelper.loadDashboardCookies(dashboardID: id))
+    }
+
+    func testRemovalRetiresPendingSessionOnlyWhenTheListWasSaved() throws {
+        let (app, id) = try appWithRefusedSession()
+        backend.failingAccounts = [KeychainHelper.dashboardRegistryAccount]
+        XCTAssertFalse(app.removeDashboard(id))
+        XCTAssertNotNil(KeychainHelper.loadConnection())
+        XCTAssertNotNil(KeychainHelper.loadDashboardCookies())
+        backend.failingAccounts = []
+        XCTAssertTrue(app.removeDashboard(id))
+        XCTAssertNil(KeychainHelper.loadConnection())
+        XCTAssertNil(KeychainHelper.loadDashboardCookies())
+        XCTAssertNil(SavedDashboardRegistryStore.load()?.dashboard(with: id))
+    }
+
     /// Issue 4710: a removal the list can't save removes nothing, and says so.
     func testARemovalTheListCantSaveRemovesNothing() {
         let mac = dashboard("Mac", "https://mac.tailnet.ts.net")

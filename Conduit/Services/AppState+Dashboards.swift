@@ -717,6 +717,7 @@ extension AppState {
             }
         }
         // After the password, so a move that waits keeps the sign-in it has.
+        cancelLegacySessionRetry(for: id)
         KeychainHelper.clearSavedSession(dashboardID: id)
         if !sameOrigin {
             KeychainHelper.clearNativeOAuthTokens(dashboardID: id)
@@ -1274,6 +1275,7 @@ extension AppState {
         HermesTurnGlows.remove(dashboardID: id.uuidString)
         liveTurnActivitiesEndDashboard(id.uuidString, false)
         endServerSignIn(dashboardID: id, baseURL: dashboard.normalizedURL)
+        cancelLegacySessionRetry(for: id)
         KeychainHelper.clearConnection(dashboardID: id)
         // Location's host pass made from its sign-in goes too (issue 2482).
         forgetLocationHostPass(dashboardID: id)
@@ -1333,6 +1335,13 @@ extension AppState {
               SavedDashboardRegistryStore.save(Self.registry(savedDashboardRegistry, removing: id)) else {
             savedDashboardsUnsaved = true
             return false
+        }
+        // The saved list no longer has this row. Forget its pending copies
+        // now, without writing the removed row back during sign-out.
+        if removed.pendingLegacySession != nil,
+           let index = savedDashboardRegistry.dashboards.firstIndex(where: { $0.id == id }) {
+            savedDashboardRegistry.dashboards[index].pendingLegacySession = nil
+            KeychainHelper.clearConnection()
         }
         // The save can set aside the main record's unreadable part, which
         // may hold a row at this address: that goes too.
@@ -1442,6 +1451,27 @@ extension AppState {
         forgetPendingSetAside()
         savedDashboardsUnsaved = !saved || !pendingSetAsideForgets.isEmpty
         return saved
+    }
+
+    func clearDashboardCookiesIncludingLegacy(_ id: UUID) {
+        cancelLegacySessionRetry(for: id, cookiesOnly: true)
+        KeychainHelper.clearDashboardCookies(dashboardID: id)
+    }
+
+    /// Cancel the retry before deleting anything: even a legacy delete the
+    /// Keychain refuses must not resurrect a signed-out session (#5024).
+    func cancelLegacySessionRetry(for id: UUID, cookiesOnly: Bool = false) {
+        guard let index = savedDashboardRegistry.dashboards.firstIndex(where: { $0.id == id }),
+              var pending = savedDashboardRegistry.dashboards[index].pendingLegacySession,
+              !cookiesOnly || pending.cookies else { return }
+        pending.cookies = false
+        var registry = savedDashboardRegistry
+        registry.dashboards[index].pendingLegacySession = cookiesOnly && pending.ticket ? pending : nil
+        if !commitDashboardRegistry(registry) {
+            let key = cookiesOnly ? SavedDashboardMigrator.cancelledCookiesKey : SavedDashboardMigrator.cancelledSessionKey
+            defaults.set(true, forKey: key)
+        }
+        KeychainHelper.retireLegacySession(keepingTicket: cookiesOnly, keepingCookies: false)
     }
 
     /// Writes a list the store refused earlier, once more.
