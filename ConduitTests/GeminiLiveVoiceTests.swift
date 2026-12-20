@@ -3093,11 +3093,17 @@ extension HermesVoiceGatewayTimeoutTests {
     }
 
     func testListJobsPointsToHermesForTheBotsWorkstreams() throws {
-        // Notifier issue 1717: the call's job list has only its own jobs; a workstream of the Bot Chat's is
-        // changed or stopped through Hermes, except from a call kept with another workstream's chat.
+        // Notifier issues 1717 and 1785: the call's job list has only its own jobs; a workstream of the Bot Chat's is
+        // changed or stopped through Hermes, and on a call kept with the Bot Chat a request to start or close work or
+        // ask or tell another bot reaches the coordinator with a receipt. Except from a call kept with another
+        // workstream's chat, where start_job goes to that workstream only.
         let listJobs = try XCTUnwrap(GeminiLiveToolBridge.declarations(webSearch: false).first { $0.name == "list_jobs" })
         XCTAssertTrue(listJobs.description.contains("Bot Chat's workstreams"))
         XCTAssertTrue(listJobs.description.contains("with start_job, which reaches it"))
+        XCTAssertTrue(listJobs.description.contains("To start or close work, or ask or tell another bot"))
+        XCTAssertTrue(listJobs.description.contains("on a call whose job is kept with the Bot Chat"))
+        XCTAssertTrue(listJobs.description.contains("the coordinator gets a request with a receipt (accepted, queued, rejected, or needing the user's words) and owns the work"))
+        XCTAssertTrue(listJobs.description.contains("when the coordinator takes it as a request, never say it's done before the Bot Chat shows it"))
         XCTAssertTrue(listJobs.description.contains("start_job goes to that workstream only"))
         XCTAssertTrue(listJobs.description.contains("changed or stopped from the bot's Bot Chat or another chat"))
     }
