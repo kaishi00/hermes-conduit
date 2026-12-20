@@ -171,22 +171,27 @@ extension AppState {
 
     /// Reports a completed group-room read to the host plugin's clear route
     /// so the other paired devices clear the room's completion notifications.
-    /// Only for the room on the active dashboard (not a far room and not
-    /// covered), at most once per room-open. `GroupRoomSurface` has no
-    /// profile field (a hosted room may have several of your agents), so it
-    /// reports under the active profile on this dashboard. Errors, including
-    /// a host without the route (404), are ignored.
+    /// A room on the active dashboard goes through this dashboard's bridge;
+    /// a far room opened in place reports on its own dashboard through its
+    /// kept connection. At most once per room-open. `GroupRoomSurface` has no
+    /// profile field (a hosted room may have several of your agents), so a
+    /// far room prefers that dashboard's bot profile and otherwise both use
+    /// the active profile. Errors, including a host without the route (404),
+    /// are ignored.
     private func reportShownRoomRead(roomID: String?, dashboardID: UUID?) {
         guard let roomID, !roomID.isEmpty,
               let surface = activeRoomSurface, surface.room.roomID == roomID,
               let currentDashboardID = activeDashboardID,
-              let dashboardID, dashboardID == currentDashboardID,
-              surface.dashboardID == currentDashboardID else { return }
-        let profile = activeProfile
-        let key = NotificationClear.roomReportKey(dashboardID: currentDashboardID, profile: profile, roomID: roomID)
+              let dashboardID, surface.dashboardID == dashboardID else { return }
+        let isFar = dashboardID != currentDashboardID
+        if !isFar, dashboardID != currentDashboardID { return }
+        let profile = isFar
+            ? (farBotChatProfile(in: dashboardID) ?? (farChatDashboardID == dashboardID ? farChat?.profile : nil) ?? activeProfile)
+            : activeProfile
+        let key = NotificationClear.roomReportKey(dashboardID: dashboardID, profile: profile, roomID: roomID)
         let path = DashboardPath.withProfile(NotificationClear.reportPath, profile: profile)
         sendNotificationClearReport(
-            dashboardID: currentDashboardID,
+            dashboardID: dashboardID,
             path: path,
             body: NotificationClear.roomReadReportBody(roomID: roomID),
             key: key
