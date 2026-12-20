@@ -475,6 +475,7 @@ extension AppState {
             let before = kept.runtime.notifierPlugin
             kept.runtime.notifierPlugin.state = .reported(version: known.version, capabilities: known.capabilities)
             kept.runtime.notifierPlugin.runtime = known.runtime
+            flushPendingVoiceCallLefts(for: id)
             if farChatDashboardID == id || kept.runtime.notifierPlugin != before { objectWillChange.send() }
         } else {
             readKeptPluginReport(kept, for: id)

@@ -847,9 +847,11 @@ extension ChatOnScreenTests {
             client: HermesClient(connection: connectionB, profile: "default", keepaliveInterval: nil, monitorsPath: false),
             bridge: heldB.bridge, connection: connectionB, keptAt: Date()
         )
-        keptB.runtime.notifierPlugin.state = .reported(
-            version: "0.316.0", capabilities: [BotWorkstreamsClient.callEndedCapability]
-        )
+        keptB.runtime.notifierPlugin.state = .unknown
+        appState.combinedDashboardPluginCapabilities[b.id] = try XCTUnwrap(KeptPluginReport(
+            bridge: ObjectIdentifier(heldB.bridge),
+            response: ["ok": true, "version": "0.316.0", "capabilities": [BotWorkstreamsClient.callEndedCapability]]
+        ))
         appState.keptDashboardRuntimes[b.id] = keptB
         addTeardownBlock { @MainActor in appState.keptDashboardRuntimes[b.id] = nil }
 
@@ -871,7 +873,7 @@ extension ChatOnScreenTests {
         try await heldA.answer(["ok": true], status: 200, toMethod: "POST")
         try await Task.sleep(for: .milliseconds(20))
 
-        appState.flushPendingVoiceCallLefts(for: b.id)
+        appState.ensureKeptPluginReport(for: b.id)
         try await heldB.waitForRequests(1, method: "POST")
         let postB = try XCTUnwrap(heldB.requests(method: "POST").first)
         XCTAssertEqual(postB.path, BotWorkstreamsClient.path + "/call-ended")
@@ -900,6 +902,40 @@ extension ChatOnScreenTests {
         try await Task.sleep(for: .milliseconds(20))
         XCTAssertTrue(appState.pendingVoiceCallLefts.isEmpty)
         XCTAssertEqual(heldA.requests(method: "POST").count, 1)
+    }
+
+    func testFailedCallReleaseRedrivesOnceOnReplacementBridge() async throws {
+        let suite = "CallReleaseRetry.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let host = SavedDashboard(id: UUID(), label: "Here", normalizedURL: "https://retry.invalid")
+        let app = AppState(
+            defaults: defaults, loadSavedConnection: false,
+            dashboardRegistry: SavedDashboardRegistry(activeDashboardID: host.id, dashboards: [host]),
+            clearSessionPresentationCache: {}, sessionPresentationCache: SessionPresentationCache(defaults: defaults)
+        )
+        let old = HeldDashboardRequests(baseURL: host.normalizedURL, dashboardID: host.id)
+        let next = HeldDashboardRequests(baseURL: host.normalizedURL, dashboardID: host.id)
+        defer { old.shutdown(); next.shutdown() }
+        app.notifierPlugin.state = .reported(version: "0.316.0", capabilities: [BotWorkstreamsClient.callEndedCapability])
+        app.dashboardTicketBridge = nil
+        for _ in 0..<2 { app.voiceCallLeftChat(profile: "default", chat: "chat", call: "call") }
+        XCTAssertEqual(app.pendingVoiceCallLefts.count, 1)
+        app.dashboardTicketBridge = old.bridge
+        app.flushPendingVoiceCallLefts(for: host.id)
+        try await old.waitForRequests(1, method: "POST")
+        try await old.answer(["ok": false], toMethod: "POST")
+        old.shutdown() // the delayed second attempt on this bridge fails too
+        app.dashboardTicketBridge = next.bridge
+        try await next.waitForRequests(1, method: "POST")
+        let sent = try XCTUnwrap(next.requests(method: "POST").first)
+        XCTAssertEqual(sent.path, BotWorkstreamsClient.path + "/call-ended")
+        XCTAssertEqual(try JSONSerialization.jsonObject(with: XCTUnwrap(sent.body)) as? NSDictionary,
+                       ["chat": "chat", "call": "call"] as NSDictionary)
+        try await next.answer(["ok": true], toMethod: "POST")
+        app.flushPendingVoiceCallLefts(for: host.id)
+        XCTAssertTrue(app.pendingVoiceCallLefts.isEmpty)
+        XCTAssertEqual(next.requests(method: "POST").count, 1)
     }
 
     func testASlowedWaitingReadPassesTheReadStartCutoffToReconcile() async throws {
