@@ -207,4 +207,11 @@ protocol CodeHost: AnyObject {
     func rename(_ shell: CodeShell, title: String) async throws -> CodeShell
     func end(_ shell: CodeShell) async throws
     func open(id: String, since: Int) async throws -> CodeSocket
+    /// Shared across pages so a confirmed End and its refusal outlive the page that asked for it.
+    var endGate: CodeEndGate? { get }
+}
+
+@MainActor
+extension CodeHost {
+    var endGate: CodeEndGate? { nil }
 }

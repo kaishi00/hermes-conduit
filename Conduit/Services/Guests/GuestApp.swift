@@ -15,6 +15,12 @@ enum GuestRootRoute: Equatable {
     }
 }
 
+/// An invite link waiting for its Join as guest card (GuestApp.openLink).
+struct GuestLinkedInvite: Identifiable, Equatable {
+    let id = UUID()
+    let text: String
+}
+
 /// An owner stopped sharing with this device (GuestRevokedView).
 struct GuestRevokedNotice: Identifiable, Equatable {
     let id = UUID()
@@ -47,6 +53,17 @@ final class GuestApp: ObservableObject {
     @Published var revokedNotice: GuestRevokedNotice?
     /// Guest settings' "Have your own Hermes?": the sign-in screen over the guest app.
     @Published var wantsOwnLogin = false
+    /// An invite link another app opened (a tap in Messages, the Camera's scan): Join as guest shows its card.
+    @Published var linkedInvite: GuestLinkedInvite?
+
+    /// Takes a `conduit://guest#…` link; false for any other link. The person still taps Join.
+    @discardableResult
+    func openLink(_ url: URL) -> Bool {
+        let text = url.absoluteString
+        guard GuestInvite.parse(text) != nil else { return false }
+        linkedInvite = GuestLinkedInvite(text: text)
+        return true
+    }
 
     private let mailbox: (URL) -> GuestMailboxing
     private var watching: AnyCancellable?

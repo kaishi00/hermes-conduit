@@ -16,6 +16,18 @@ import Security
 import SwiftUI
 import UIKit
 
+/// Marks a request whose send-time checks passed, for accepted-after-switch handling.
+final class NativeOAuthSendMark: @unchecked Sendable {
+    private let lock = NSLock()
+    private var value = false
+    var sent: Bool {
+        lock.lock(); defer { lock.unlock() }; return value
+    }
+    func markSent() {
+        lock.lock(); value = true; lock.unlock()
+    }
+}
+
 struct NativeOAuthTokenSet: Codable, Equatable {
     let accessToken: String
     let refreshToken: String
@@ -325,10 +337,14 @@ final class NativeOAuthAPIClient {
     /// before using, so the window costs a read, never a write (issue 3938).
     private func bytes(
         for request: URLRequest,
-        beforeSend: (@MainActor @Sendable () throws -> Void)? = nil
+        beforeSend: (@MainActor @Sendable () throws -> Void)? = nil,
+        sent: NativeOAuthSendMark? = nil
     ) async throws -> (URLSession.AsyncBytes, URLResponse) {
         try await beforeSend?()
         guard !isInvalidated else { throw URLError(.cancelled) }
+        // From here the request can reach the dashboard: a cancellation now
+        // is a post-send one (invalidation killed the task), not a pre-send stop.
+        sent?.markSent()
         let result = try await session.bytes(for: request)
         // A request that slipped in beside `invalidate()` missed its
         // getAllTasks sweep; cancel it here instead.
@@ -363,7 +379,8 @@ final class NativeOAuthAPIClient {
         // a 401 is then the route's own answer, with its detail, not a
         // sign-in that ran out.
         unauthorizedIsTheRoutesAnswer: Bool = false,
-        beforeSend: (@MainActor @Sendable () throws -> Void)? = nil
+        beforeSend: (@MainActor @Sendable () throws -> Void)? = nil,
+        sent: NativeOAuthSendMark? = nil
     ) async throws -> [String: Any] {
         var request = try endpointRequest(path: path)
         request.httpMethod = method
@@ -383,7 +400,7 @@ final class NativeOAuthAPIClient {
             request.setValue("application/json", forHTTPHeaderField: "Content-Type")
             request.httpBody = try JSONSerialization.data(withJSONObject: body)
         }
-        let (bytes, response) = try await self.bytes(for: request, beforeSend: beforeSend)
+        let (bytes, response) = try await self.bytes(for: request, beforeSend: beforeSend, sent: sent)
         guard let http = response as? HTTPURLResponse else {
             throw DashboardTicketBridgeError.http(status: 0, detail: "No response from the dashboard.")
         }
@@ -800,9 +817,16 @@ final class NativeOAuthSession {
         encodedBody: Data? = nil,
         timeoutMilliseconds: Int = 12_000,
         maxResponseBytes: Int = DataURLLimits.maxJSONResponseBytes,
-        beforeSend: (@MainActor @Sendable () throws -> Void)? = nil
+        beforeSend: (@MainActor @Sendable () throws -> Void)? = nil,
+        // For a write whose caller checks the accepted 2xx answer's ok flag:
+        // returns the answer to that check after invalidation, and counts a
+        // post-send cancellation (the task was killed by invalidate()) as
+        // accepted only once the send-time authorization passed.
+        acceptAfterSwitch: Bool = false
     ) async throws -> [String: Any] {
         guard !isInvalidated else { throw CancellationError() }
+        let mark = NativeOAuthSendMark()
+        let authorized: @MainActor @Sendable () throws -> Void = { try beforeSend?() }
         if tokens.needsRefresh() { try await refresh() }
         let rejectedAccessToken = tokens.accessToken
         do {
@@ -815,9 +839,13 @@ final class NativeOAuthSession {
                 asSessionToken: tokens.isSessionToken,
                 timeoutMilliseconds: timeoutMilliseconds,
                 maxResponseBytes: maxResponseBytes,
-                beforeSend: beforeSend
+                beforeSend: authorized,
+                sent: mark
             )
-            guard !isInvalidated else { throw CancellationError() }
+            guard !isInvalidated else {
+                if acceptAfterSwitch { return response }
+                throw CancellationError()
+            }
             return response
         } catch DashboardTicketBridgeError.signInRequired {
             try await refresh(rejectedAccessToken: rejectedAccessToken)
@@ -853,17 +881,26 @@ final class NativeOAuthSession {
                     timeoutMilliseconds: timeoutMilliseconds,
                     maxResponseBytes: maxResponseBytes,
                     unauthorizedIsTheRoutesAnswer: !mintsTicket,
-                    beforeSend: beforeSend
+                    beforeSend: authorized,
+                    sent: mark
                 )
-                guard !isInvalidated else { throw CancellationError() }
+                guard !isInvalidated else {
+                    if acceptAfterSwitch { return response }
+                    throw CancellationError()
+                }
                 return response
             } catch DashboardTicketBridgeError.signInRequired {
                 if !isInvalidated { forgetStoredGrant(replayed) }
                 throw DashboardTicketBridgeError.signInRequired
             } catch let error as URLError where error.code == .cancelled && isInvalidated {
+                if acceptAfterSwitch, mark.sent { return ["ok": true] }
                 throw CancellationError()
             }
         } catch let error as URLError where error.code == .cancelled && isInvalidated {
+            if acceptAfterSwitch, mark.sent { return ["ok": true] }
+            throw CancellationError()
+        } catch is CancellationError {
+            if acceptAfterSwitch, mark.sent, isInvalidated { return ["ok": true] }
             throw CancellationError()
         }
     }

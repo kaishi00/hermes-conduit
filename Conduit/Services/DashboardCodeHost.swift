@@ -112,6 +112,7 @@ final class DashboardCodeHost: CodeHost {
         return codeBridge(app, dashboard: workspace.dashboard, baseURL: workspace.baseURL)
     }
     var current: Bool { bridge != nil }
+    var endGate: CodeEndGate? { app?.codeEndGate }
 
     private func request<T: Decodable>(_ path: String, method: String = "GET", body: [String: Any]? = nil) async throws -> T {
         try await codeRequest(path, method: method, body: body) { [weak self] in self?.bridge }
@@ -140,10 +141,22 @@ final class DashboardCodeHost: CodeHost {
     }
 
     func end(_ shell: CodeShell) async throws {
-        struct Ended: Decodable {}
         guard shell.matches(workspace) else { throw CodeFailure.invalid }
+        guard let owner = bridge else { throw CodeFailure.changed }
         do {
-            let _: Ended = try await request(workspace.endPath(id: shell.id), method: "DELETE")
+            // An accepted DELETE is not retried. If the dashboard accepted it
+            // and then the bridge changed under a switch, that is still an
+            // ended shell, not a refusal (the gate must not keep it).
+            let answer = try await owner.requestJSON(
+                path: workspace.endPath(id: shell.id),
+                method: "DELETE",
+                timeoutMilliseconds: 20_000,
+                readsOnly: false,
+                beforeSend: { [weak self, weak owner] in
+                    guard let owner, self?.bridge === owner, !Task.isCancelled else { throw CodeFailure.changed }
+                },
+                acceptAfterSwitch: true)
+            guard answer["ok"] as? Bool == true else { throw CodeFailure.changed }
         } catch DashboardTicketBridgeError.http(404, _) {
             // Already gone: its shell ended, or the dashboard restarted.
         }
