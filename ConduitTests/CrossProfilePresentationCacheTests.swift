@@ -2898,6 +2898,16 @@ extension CrossProfilePresentationCacheTests {
         XCTAssertNotEqual(appState.sessionsBotName("planner", on: vps.id), "Riri",
                           "this dashboard's profile of the same key is not named by the far dashboard's roster")
         XCTAssertNotEqual(appState.sessionsBotName("planner", on: nil), "Riri")
+        // A profile key renamed by Hermes (planner → riri): old session rows
+        // still stamped with the previous key resolve to the renamed bot too.
+        var renamed = BotProfile(name: "riri", botTitle: "Riri", displayName: "riri", profileDescription: "",
+                                 model: nil, provider: nil, hasAvatar: false, isPinned: false,
+                                 isHiddenByMeta: false, appearanceColor: nil, canonicalSession: nil,
+                                 lastActive: nil)
+        renamed.previousNames = ["planner"]
+        kept.runtime.botRoster = [renamed]
+        XCTAssertEqual(appState.sessionsBotName("planner", on: mac.id), "Riri",
+                       "an old profile key in a far session row maps through previous_names")
         kept.runtime.botRoster = []
         _ = appState.profileAppearanceStore.saveDefaultName("Mac main", dashboardID: mac.id)
         XCTAssertEqual(appState.farBotName("default", on: mac.id), "Mac main", "its main bot by its dashboard's saved name")

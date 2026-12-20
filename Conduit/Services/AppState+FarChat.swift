@@ -70,7 +70,12 @@ extension AppState {
         }
         let roster = (combinedDashboardBots[dashboardID]?.bots ?? [])
             + (keptDashboardRuntimes[dashboardID]?.runtime.botRoster ?? [])
-        if let bot = roster.first(where: { $0.name == profile }) { return bot.displayLabel }
+        if let bot = roster.first(where: { $0.name.caseInsensitiveCompare(profile) == .orderedSame }) { return bot.displayLabel }
+        // Old sessions can still carry the profile key from before a Hermes
+        // profile rename; its previous_names names the renamed bot.
+        if let renamed = roster.first(where: { bot in
+            bot.previousNames.contains { $0.caseInsensitiveCompare(profile) == .orderedSame }
+        }) { return renamed.displayLabel }
         return String(profile.prefix(1)).uppercased() + String(profile.dropFirst())
     }
 
