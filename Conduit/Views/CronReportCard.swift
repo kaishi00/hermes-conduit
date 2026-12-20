@@ -311,6 +311,7 @@ struct ConduitHandoffCard: View {
                     .scaledFont(.caption.weight(.bold))
                     .foregroundStyle(Color.secondary)
                     .lineLimit(2)
+                    .accessibilityAddTraits(.isHeader)
                 Spacer(minLength: 4)
             }
             if !note.body.isEmpty {

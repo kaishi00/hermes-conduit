@@ -258,6 +258,8 @@ struct CodeTerminalPage: View {
     let active: Bool
     let connected: Bool
     let supported: Bool
+    private let hostReady: Bool
+    private let hostConnection: ObjectIdentifier?
     /// The plugin hasn't said yet whether it serves terminals.
     let pending: Bool
     private let mayCreate: Bool
@@ -271,6 +273,8 @@ struct CodeTerminalPage: View {
          onSelected: @escaping (String?) -> Void = { _ in }) {
         _session = StateObject(wrappedValue: CodeSession(host: host, resuming: shell))
         self.active = active
+        hostReady = host.current
+        hostConnection = host.connectionIdentity
         self.connected = connected
         self.supported = supported
         self.pending = pending
@@ -279,7 +283,8 @@ struct CodeTerminalPage: View {
         self.onSelected = onSelected
     }
 
-    private var watching: Bool { active && connected && supported && scene == .active }
+    private var mayWatch: Bool { active && connected && supported && hostReady }
+    private var watching: Bool { mayWatch && scene == .active }
     private var typing: Bool { watching && session.acceptsInput }
 
     var body: some View {
@@ -321,24 +326,15 @@ struct CodeTerminalPage: View {
         .onAppear {
             onBusy(session.updating)
             onSelected(session.selected?.id)
-            if watching {
-                display.bind(session)
-                session.activate(true)
-            }
+            if watching { updateWatching(true) }
         }
         .onChange(of: session.updating) { _, value in onBusy(value) }
         .onChange(of: session.selected?.id) { _, id in onSelected(id) }
-        .onChange(of: watching) { _, value in
-            if value {
-                display.bind(session)
-            } else {
-                resign()
-                search = nil
-                renameID = nil
-                confirmingEnd = nil
-                display.cancelPaste()
-            }
-            session.activate(value)
+        .onChange(of: watching) { _, value in updateWatching(value) }
+        .onChange(of: hostConnection) { previous, current in
+            guard watching, previous != nil, current != nil else { return }
+            updateWatching(false)
+            updateWatching(true)
         }
         .onChange(of: typing) { _, value in
             if value && restoreKeyboard { display.focus() }
@@ -391,6 +387,24 @@ struct CodeTerminalPage: View {
         .privacySensitive()
     }
 
+    private func updateWatching(_ visible: Bool) {
+        if visible {
+            guard session.host.current else { return }
+            display.bind(session)
+            // The retained contents need a paint even when the view comes
+            // back at identical bounds and the server has no new output.
+            display.view.setNeedsLayout()
+            display.view.setNeedsDisplay()
+        } else {
+            resign()
+            search = nil
+            renameID = nil
+            confirmingEnd = nil
+            display.cancelPaste()
+        }
+        session.activate(visible)
+    }
+
     private func presenting<T>(_ item: Binding<T?>) -> Binding<Bool> {
         Binding(get: { item.wrappedValue != nil }, set: { if !$0 { item.wrappedValue = nil } })
     }
@@ -427,7 +441,7 @@ struct CodeTerminalPage: View {
                         Image(systemName: "keyboard").frame(width: 44, height: 44)
                     }
                     .accessibilityLabel(Text(AppLocalization.string("Keyboard")))
-                } else if session.phase == .connecting {
+                } else if session.phase == .connecting || (active && connected && supported && !hostReady) {
                     ProgressView()
                 }
                 Button { display.page(up: true) } label: {

@@ -94,7 +94,7 @@ private final class ScratchHost: CodeHost {
         offsets.append(since)
         let socket = ScratchSocket()
         let text = Array("ok".utf8)
-        socket.frames = [frame("hello", 2, shell: id, title: shell.title), frame("output", 2, text, shell: id)]
+        socket.frames = [frame("hello", max(2, since), shell: id, title: shell.title), frame("output", 2, text, shell: id)]
         sockets.append(socket)
         return socket
     }
@@ -742,6 +742,81 @@ final class CodeTerminalTests: XCTestCase {
         XCTAssertNotNil(terminal.getScrollInvariantLine(row: 4))
         XCTAssertEqual(terminal.getScrollInvariantLine(row: readingRow)?.translateToString(trimRight: true), visible)
         XCTAssertEqual(view.contentOffset.y, CGFloat(readingRow - 4) * pitch + fraction, accuracy: 1)
+    }
+
+    @MainActor
+    func testForegroundReopensAtLastDrawnByteInSameTerminal() async throws {
+        let host = ScratchHost()
+        let session = CodeSession(host: host)
+        let display = CodeDisplay()
+        display.bind(session)
+        session.activate(true)
+        await settle { session.phase == .choosing }
+        session.choose(row)
+        await settle { session.phase == .live }
+        let view = display.view
+        let bytes = Array("\r\nexisting output".utf8)
+        let previousEnd = 2 + bytes.count
+        let first = try XCTUnwrap(host.sockets.first)
+        first.deliver(frame("output", previousEnd, bytes, start: 2))
+        await settle { CodeSearch(terminal: view.getTerminal()).text.contains("existing output") }
+
+        session.activate(false)
+        XCTAssertTrue(first.cancelled)
+        XCTAssertTrue(display.view === view)
+        session.activate(true)
+        await settle { session.phase == .live && host.sockets.count == 2 }
+        XCTAssertEqual(host.offsets, [0, previousEnd])
+        let next = Array("\r\nmissed output".utf8)
+        host.sockets[1].deliver(frame("output", previousEnd + next.count, next, start: previousEnd))
+        await settle { CodeSearch(terminal: view.getTerminal()).text.contains("missed output") }
+        let snapshot = CodeSearch(terminal: view.getTerminal()).text
+        XCTAssertTrue(snapshot.contains("existing output"))
+        XCTAssertTrue(display.view === view)
+        XCTAssertEqual(host.creations, 0)
+        XCTAssertTrue(host.ended.isEmpty)
+        session.activate(false)
+    }
+
+    @MainActor
+    func testResumedPageReattachesAtLastDrawnByteAfterTheHostConnectsAndReturns() async throws {
+        let host = ScratchHost()
+        host.current = false
+        let session = CodeSession(host: host, resuming: row)
+        let display = CodeDisplay()
+        display.bind(session)
+        // The page holds off while the host isn't ready, then attaches the picked shell.
+        XCTAssertTrue(host.offsets.isEmpty)
+        host.current = true
+        session.activate(true)
+        await settle { session.phase == .live }
+        XCTAssertEqual(session.selected?.id, row.id)
+        let view = display.view
+        let bytes = Array("\r\nresumed output".utf8)
+        let previousEnd = 2 + bytes.count
+        let first = try XCTUnwrap(host.sockets.first)
+        first.deliver(frame("output", previousEnd, bytes, start: 2))
+        await settle { CodeSearch(terminal: view.getTerminal()).text.contains("resumed output") }
+
+        // A dropped connection stops the reader; its return reattaches the same
+        // shell at the last drawn byte in the retained viewer.
+        host.current = false
+        session.activate(false)
+        XCTAssertTrue(first.cancelled)
+        XCTAssertTrue(display.view === view)
+        host.current = true
+        session.activate(true)
+        await settle { session.phase == .live && host.sockets.count == 2 }
+        XCTAssertEqual(host.offsets, [0, previousEnd])
+        XCTAssertEqual(session.selected?.id, row.id)
+        XCTAssertEqual(host.creations, 0)
+        XCTAssertTrue(host.ended.isEmpty)
+        let next = Array("\r\nmissed output".utf8)
+        host.sockets[1].deliver(frame("output", previousEnd + next.count, next, start: previousEnd))
+        await settle { CodeSearch(terminal: view.getTerminal()).text.contains("missed output") }
+        XCTAssertTrue(CodeSearch(terminal: view.getTerminal()).text.contains("resumed output"))
+        XCTAssertTrue(display.view === view)
+        session.activate(false)
     }
 
     @MainActor

@@ -113,6 +113,7 @@ final class DashboardCodeHost: CodeHost {
     }
     var current: Bool { bridge != nil }
     var endGate: CodeEndGate? { app?.codeEndGate }
+    var connectionIdentity: ObjectIdentifier? { bridge.map(ObjectIdentifier.init) }
 
     private func request<T: Decodable>(_ path: String, method: String = "GET", body: [String: Any]? = nil) async throws -> T {
         try await codeRequest(path, method: method, body: body) { [weak self] in self?.bridge }
