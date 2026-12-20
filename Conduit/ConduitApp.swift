@@ -587,6 +587,8 @@ struct ConduitApp: App {
                 if appState.routeComputerPairingLink(url) { return .handled }
                 // And a computer's code to sign this phone in.
                 if appState.routeComputerSignInLink(url) { return .handled }
+                // And a guest invite, on Join as guest's card.
+                if GuestApp.shared.openLink(url) { return .handled }
                 guard let link = ConduitAppLink(url: url) else {
                     // The scheme is registered, so the system would hand a
                     // conduit link Conduit can't read straight back to it.

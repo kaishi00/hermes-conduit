@@ -119,7 +119,9 @@ struct GuestInviteLinkHost: ViewModifier {
 
     func body(content: Content) -> some View {
         content.sheetAboveAll(item: Binding(get: { isPrimaryWindow ? guestApp.linkedInvite : nil },
-                                            set: { if $0 == nil { guestApp.linkedInvite = nil } }),
+                                            // The sheet it showed over coming back (the one over it
+                                            // closed) is written too, so a tap of the closed one shows it again.
+                                            set: { if isPrimaryWindow { guestApp.linkedInvite = $0 } }),
                               preferredColorScheme: appState.themePreference.colorScheme) { linked in
             GuestJoinView(app: guestApp, invite: linked.text)
                 .environmentObject(appState)

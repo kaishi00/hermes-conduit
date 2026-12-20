@@ -56,12 +56,19 @@ final class GuestApp: ObservableObject {
     /// An invite link another app opened (a tap in Messages, the Camera's scan): Join as guest shows its card.
     @Published var linkedInvite: GuestLinkedInvite?
 
-    /// Takes a `conduit://guest#…` link; false for any other link. The person still taps Join.
+    /// Takes a `conduit://guest#…` or `https://hermesconduit.app/join#…` link; false for any other link. The person still taps Join.
     @discardableResult
     func openLink(_ url: URL) -> Bool {
         let text = url.absoluteString
-        guard GuestInvite.parse(text) != nil else { return false }
-        linkedInvite = GuestLinkedInvite(text: text)
+        // An invite link itself, not another link that carries one somewhere in it.
+        guard GuestInvite.prefixes.contains(where: { text.lowercased().hasPrefix($0.lowercased()) }),
+              let invite = GuestInvite.parse(text) else { return false }
+        // Tapped again while its card is the one up (in either spelling): that
+        // card stays, so it isn't stacked twice with two Join buttons. Another
+        // invite shows over it.
+        if linkedInvite.flatMap({ GuestInvite.parse($0.text)?.invite }) != invite.invite {
+            linkedInvite = GuestLinkedInvite(text: text)
+        }
         return true
     }
 
