@@ -1718,10 +1718,10 @@ class SmokeSelectionTests(unittest.TestCase):
         self.assertEqual(summary.returncode, 0, summary.stderr)
         self.assertIn("Hosted CI selection", summary.stdout)
         self.assertIn("nightly workflow", summary.stdout)
-        # A PR or push runs no smoke test, so the summary never says it did.
+        # Only guest PRs run tests before merge, never UI smoke.
         self.assertIn("pinned UI tests (scheduled runs only)", summary.stdout)
         self.assertIn("UI (scheduled runs only): ", summary.stdout)
-        self.assertIn("A PR or push run builds only", summary.stdout)
+        self.assertIn("Guest PRs run GuestAccessTests; other PRs and pushes only build", summary.stdout)
 
     def _changed_selection(self, changed, mutate=None):
         """Run `smoke --changed-files` on the shipped (or mutated) suite and

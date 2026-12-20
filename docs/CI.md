@@ -290,7 +290,8 @@ run skips it, and the job fails if either step failed.
 
 **Guest PR exception:** `scripts/guest-ci.py` compares the merge tree with its
 first parent, including removals. Guest paths, Swift files referencing guests,
-changed guest catalog strings, the project, CI workflow and selector changes
+catalogs containing guest strings (including translation-only edits), the project,
+CI workflow and selector changes
 require `ConduitTests/GuestAccessTests` on the existing Smoke simulator.
 This includes forks (`pull_request`, read-only Smoke, no repository secrets).
 The class is added to the build outside the planner cap. Only this whole class
