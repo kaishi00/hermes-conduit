@@ -745,6 +745,37 @@ final class CallSideChatTests: XCTestCase {
         appState.finishVoiceCallRecording()
     }
 
+    /// A call from a long chat keeps its side chat as its home's: the
+    /// adopted chat is noted for the home, not taken as the call's own. A
+    /// scheduled run's call takes its own chat (issue 4376).
+    func testKeepVoiceCallWithAdoptedChatDispatchesASideChatAndAScheduledRun() {
+        let appState = makeAppState(contextUsed: 60_000)
+        appState.chatUsageForTesting = { _ in nil }
+        let supervisor = appState.voiceBackgroundJobSupervisor
+        supervisor.pendingSideChat = home
+        supervisor.attachLiveThread(nil)
+        appState.beginVoiceCallRecordingForTesting(engine: .localLive, turns: [])
+        appState.keepVoiceCallWithAdoptedChat(side)
+        XCTAssertEqual(appState.callSideChatInUse?.side, side, "kept for its home's next call")
+        XCTAssertEqual(appState.voiceCallRecorder?.sideChatID, "st-side")
+        XCTAssertEqual(appState.voiceCallRecorder?.chatID, "st-home")
+        appState.finishVoiceCallRecording()
+        supervisor.detachLiveThread()
+
+        let scheduled = makeAppState(contextUsed: 60_000)
+        scheduled.chatUsageForTesting = { _ in nil }
+        let run = scheduled.voiceBackgroundJobSupervisor
+        run.pendingSideChat = home
+        run.pendingSideChatTakesNoTurns = true
+        run.attachLiveThread(nil)
+        scheduled.beginVoiceCallRecordingForTesting(engine: .localLive, turns: [])
+        scheduled.keepVoiceCallWithAdoptedChat(side)
+        XCTAssertNil(scheduled.callSideChatInUse, "a scheduled run's own chat isn't a side chat")
+        XCTAssertNil(scheduled.voiceCallRecorder?.sideChatID)
+        XCTAssertEqual(scheduled.voiceCallAttachment?.thread, side, "the run's call takes the chat as its own")
+        scheduled.finishVoiceCallRecording()
+    }
+
     func testACallSavingNothingStillKeepsItsSideChatAtHangUp() async {
         let appState = makeAppState(contextUsed: 60_000)
         appState.chatUsageForTesting = { _ in nil }
