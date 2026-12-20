@@ -58,7 +58,8 @@ extension AppState {
     func receiveLaunch(_ link: WidgetLaunchLink, origin: NewChatLaunchOrigin) -> Bool {
         let previous = newChatLaunchOrigin
         newChatLaunchOrigin = origin
-        guard widgetLaunchCoordinator.receive(link) else {
+        let draftID = origin == .app && link.action == .newChat ? newChatModelDraft?.id : nil
+        guard widgetLaunchCoordinator.receive(link, modelDraftID: draftID) else {
             // A Voice Message repeating a New Chat still being made records
             // in that chat: the chat is the same, and recording is what was
             // asked for last (issue 3826). Not when that launch brings text
@@ -217,9 +218,9 @@ extension AppState {
             return .handled
         case .newChat:
             let previous = activeSessionId
-            await createNewSession(widgetLease: lease)
+            let created = await createNewSession(widgetLease: lease, modelDraftID: lease.modelDraftID)
             guard lease.isCurrent else { return .deferred }
-            return activeSessionId != previous
+            return created != nil && activeSessionId == created && activeSessionId != previous
                 ? .handled
                 : .failed(AppLocalization.string("WidgetLaunch.ConversationUnavailable"))
         case .resume:

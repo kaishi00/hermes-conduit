@@ -1938,7 +1938,9 @@ extension AppState {
     /// (issue 2655).
     func latestLiveVoiceThreadReply(_ thread: VoiceThreadTarget) async -> VoiceThreadReplyRead {
         switch await latestLiveVoiceThreadReplyRead(thread) {
-        case .found(let turn, let partial): return .reply(turn.message.content, prompt: turn.prompt, partial: partial)
+        case .found(let turn, let partial):
+            if turn.message.historyCommentary != nil { return .commentary(turn.message.content, partial: partial) }
+            return .reply(turn.message.content, prompt: turn.prompt, partial: partial)
         case .noReply: return .noReply
         case .failed: return .failed
         }
@@ -2104,7 +2106,7 @@ extension AppState {
     /// bubble here) or a second message is queued behind it, which would
     /// pair the reply with the wrong question.
     static func liveVoiceUnansweredPrompt(in messages: [ChatMessage]) -> ChatMessage? {
-        let afterReply = messages.lastIndex(where: { $0.role == .assistant }).map { $0 + 1 } ?? messages.startIndex
+        let afterReply = messages.lastIndex(where: { $0.isAssistantReply }).map { $0 + 1 } ?? messages.startIndex
         let unanswered = messages[afterReply...].filter { $0.role == .user }
         return unanswered.count == 1 ? unanswered.first : nil
     }

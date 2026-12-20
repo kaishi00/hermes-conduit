@@ -500,7 +500,9 @@ extension AppState {
         let opening = HermesCallOpening(
             kind: call.kind,
             title: call.title ?? thread?.title,
-            result: thread.flatMap { latestReplyInOpenChat($0) },
+            result: thread.flatMap { latestReplyMessageInOpenChat($0) }.flatMap {
+                $0.isAssistantReply ? $0.content : nil
+            },
             reason: call.reason,
             sessionIDs: call.sessionIDs + chatIDs.subtracting(call.sessionIDs).sorted(),
             ringID: call.id.isEmpty ? "hermes-call" : call.id,

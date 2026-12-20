@@ -884,6 +884,14 @@ struct ChatMessage: Identifiable, Equatable {
     /// addresses the message. Nil for a live row that hasn't been reloaded
     /// yet and for rows Conduit split off (reasoning, tool calls).
     var rowId: Int?
+    /// Display-only assistant text. Even a host without durable row IDs
+    /// can project a note; its source, when known, is NOT its own address.
+    struct HistoryCommentary: Codable, Equatable {
+        let sourceRowId: Int?
+    }
+    var historyCommentary: HistoryCommentary? = nil
+    /// Saved commentary reads like assistant text but isn't a reply row.
+    var isAssistantReply: Bool { role == .assistant && historyCommentary == nil }
     /// Tapback reactions persisted on the row, at most one per author.
     var reactions: [MessageReaction]
     /// How long a thinking step took, in seconds, when Conduit watched it
@@ -971,6 +979,7 @@ struct ChatMessage: Identifiable, Equatable {
             rowId: rowId,
             reactions: reactions
         )
+        copy.historyCommentary = historyCommentary
         copy.stepDuration = stepDuration
         copy.connection = connection
         copy.delegationReport = delegationReport

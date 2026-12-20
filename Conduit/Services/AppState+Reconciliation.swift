@@ -2940,13 +2940,15 @@ extension AppState {
         cwd: String? = nil,
         widgetLease: WidgetLaunchLease? = nil,
         listsBeforeHermes: Bool = false,
-        survivesReconnect: Bool = false
+        survivesReconnect: Bool = false,
+        modelDraft: NewChatModelDraft? = nil
     ) async -> String? {
         guard automaticChatResumeWorkIsCurrent(
             automaticWorkToken,
             syncOperationID: automaticSyncOperationID
         ), chatViewportTransitionIsCurrent(requiredViewportTransitionGeneration),
               widgetLease?.isCurrent != false else { return nil }
+        let dashboardID = activeDashboardID
         // A New Chat whose connection drops before Hermes answers goes again
         // on the next one (`survivesReconnect`), which takes over from here.
         var client = client
@@ -2955,20 +2957,21 @@ extension AppState {
             let created: (sessionId: String, storedSessionId: String?, profile: String?)
             if let widgetSessionCreatorOverride {
                 created = try await widgetSessionCreatorOverride(client, cwd)
-            } else if let createSession = chatResumeLifecycleOperations.createSession {
+            } else if modelDraft == nil, let createSession = chatResumeLifecycleOperations.createSession {
                 created = try await createSession(client, cwd)
             } else {
-                // No model: a new chat runs on the profile's default model,
-                // not on whatever the chat open before it was switched to
-                // (#916). The model picker switches this chat afterwards.
-                // Its own id, so sent again it is still this one chat.
+                // With no draft, a new chat runs on the profile's default
+                // model. A pre-session pick is sent in session.create, so the
+                // first turn cannot silently fall back to that default.
                 let requestID = survivesReconnect ? UUID().uuidString.lowercased() : nil
                 // The chat on screen as New Chat started, by durable id (the
                 // read-back may bind it a new runtime id): a chat opened
                 // while the create was out is the user going elsewhere.
                 let leftSessionID = activeSessionId.map(durableComposerSessionID)
                 do {
-                    created = try await client.createSession(cwd: cwd, requestID: requestID)
+                    created = try await client.createSession(
+                        model: modelDraft?.model, provider: modelDraft?.provider, cwd: cwd, requestID: requestID
+                    )
                 } catch let dropped where survivesReconnect && Self.connectionDropped(dropped) {
                     // The socket dropped with the create out (a host restart,
                     // issue 4264): the reconnect reads the chat still open
@@ -2976,7 +2979,9 @@ extension AppState {
                     // unless the user went somewhere else in the meantime, and
                     // the new chat opens as if nothing happened.
                     let next = await waitForReconnectedClient(replacing: client)
-                    guard let next, Self.newChatGoesAgain(
+                    guard let next, activeDashboardID == dashboardID,
+                          modelDraft == modelDraft.flatMap({ currentModelDraft(id: $0.id) }),
+                          Self.newChatGoesAgain(
                         leftChat: leftSessionID,
                         chatNow: activeSessionId.map(durableComposerSessionID),
                         creationsInFlight: newSessionCreationsInFlight,
@@ -2988,7 +2993,9 @@ extension AppState {
                     client = next
                     token = beginReconciliation()
                     turnState = .synchronizing
-                    created = try await next.createSession(cwd: cwd, requestID: requestID)
+                    created = try await next.createSession(
+                        model: modelDraft?.model, provider: modelDraft?.provider, cwd: cwd, requestID: requestID
+                    )
                 }
             }
             guard automaticChatResumeWorkIsCurrent(
@@ -3047,6 +3054,7 @@ extension AppState {
             runtime.cwd = cwd?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
             keepDelegateAgents(of: [])
             shownChat.newChatOpenedSessionID = runtimeSessionID
+            shownChat.newChatModelChoice = modelDraft
             shownChat.newChatOpenedDurableSessionID = created.storedSessionId ?? runtimeSessionID
             messages = []
             dismissOfflineChatPresentation()
@@ -3929,7 +3937,7 @@ extension AppState {
         let recovered = inflight.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !recovered.isEmpty,
               let lastReplyIndex = messages.lastIndex(where: {
-                  $0.role == .assistant && !$0.content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                  $0.isAssistantReply && !$0.content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
               }) else {
             return recovered
         }
@@ -3952,7 +3960,7 @@ extension AppState {
 
         guard let promptIndex else { return recovered }
         let savedSteps = messages[messages.index(after: promptIndex)...]
-            .filter { $0.role == .assistant }
+            .filter { $0.isAssistantReply }
             .map { $0.content.trimmingCharacters(in: .whitespacesAndNewlines) }
             .filter { !$0.isEmpty }
         var cursor = recovered.startIndex
@@ -4414,19 +4422,44 @@ extension AppState {
     ) -> [ChatMessage] {
         let previousIDs = Set(previous.map(\.id))
         let rebuiltIDs = Set(rebuilt.map(\.id))
+        // A legacy resume can omit the source even when the display ID
+        // stays put. Keep the address only for the same note, not another
+        // step that happens to reuse its positional ID.
+        var result = rebuilt
+        let sources = Set(previous.compactMap { $0.historyCommentary?.sourceRowId })
+        if !sources.isEmpty {
+            var known: [String: ChatMessage] = [:]
+            for row in previous where row.historyCommentary?.sourceRowId != nil
+                || (row.isAssistantReply && row.rowId.map(sources.contains) == true) {
+                known[row.id] = row
+            }
+            for (index, row) in rebuilt.enumerated() {
+                guard let old = known[row.id], old.content == row.content,
+                      MessageTimestampFormatter.sameMoment(old.timestamp, row.timestamp) else { continue }
+                if let note = row.historyCommentary, note.sourceRowId == nil {
+                    if let saved = old.historyCommentary { result[index].historyCommentary = saved }
+                } else if row.isAssistantReply, old.isAssistantReply, row.rowId == nil {
+                    // Keep its answer address too: the note's source fence
+                    // otherwise blocks the event for this very answer.
+                    result[index].rowId = old.rowId
+                }
+            }
+        }
         // Nothing re-keyed: every rebuilt row is new or already shown.
         guard rebuilt.contains(where: { !previousIDs.contains($0.id) }),
-              previous.contains(where: { !rebuiltIDs.contains($0.id) }) else { return rebuilt }
+              previous.contains(where: { !rebuiltIDs.contains($0.id) }) else { return result }
         struct Signature: Hashable {
             let role: MessageRole
             let content: String
             let tool: String?
+            let isCommentary: Bool
         }
         func signature(_ message: ChatMessage) -> Signature {
             let tool = message.tool.map { tool in
                 tool.id.flatMap { $0.isEmpty ? nil : $0 } ?? tool.name
             }
-            return Signature(role: message.role, content: message.content, tool: tool)
+            return Signature(role: message.role, content: message.content, tool: tool,
+                             isCommentary: message.historyCommentary != nil)
         }
         // Only a message both lists hold once pairs: a text repeated ("yes",
         // "continue") can't tell which copy is which, above all against a
@@ -4451,7 +4484,6 @@ extension AppState {
             candidates.append((rebuilt: index, previous: shownIndex))
         }
         let pairs = Self.risingRun(candidates)
-        var result = rebuilt
         for pair in pairs {
             let shown = previous[pair.previous]
             let message = rebuilt[pair.rebuilt]
@@ -4465,7 +4497,17 @@ extension AppState {
             var kept = message.withID(shown.id)
             // What only the shown row knew: its stored row (reactions and
             // rewinds address it) and a step's measured time.
-            kept.rowId = kept.rowId ?? shown.rowId
+            if let note = shown.historyCommentary {
+                // A legacy resume may omit the stored source address. Never
+                // migrate a note between two distinct known sources.
+                if let source = message.historyCommentary?.sourceRowId {
+                    if let old = note.sourceRowId, old != source { continue }
+                } else {
+                    kept.historyCommentary = note
+                }
+            } else {
+                kept.rowId = kept.rowId ?? shown.rowId
+            }
             kept.stepDuration = kept.stepDuration ?? shown.stepDuration
             result[pair.rebuilt] = kept
         }

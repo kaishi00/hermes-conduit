@@ -325,10 +325,16 @@ final class ChatState {
     /// New Chat draft and a message that waited for it.
     var newChatOpenedSessionID: String? {
         didSet {
-            if newChatOpenedSessionID == nil { newChatOpenedDurableSessionID = nil }
+            if newChatOpenedSessionID == nil {
+                newChatOpenedDurableSessionID = nil
+                newChatModelChoice = nil
+            }
         }
     }
     var newChatOpenedDurableSessionID: String?
+    // If Hermes loses this empty chat, recreate it with its own choice,
+    // not the draft of a later composer or another workspace.
+    var newChatModelChoice: AppState.NewChatModelDraft?
     /// The ids of an empty chat Hermes lost and of the fresh chat Conduit
     /// opened in its place (replaceLostEmptyNewChat): a draft typed in the
     /// lost one is the fresh one's, as the New Chat draft is its chat's.

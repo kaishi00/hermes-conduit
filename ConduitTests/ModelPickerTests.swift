@@ -418,6 +418,64 @@ final class ModelPickerTests: XCTestCase {
 
     private let sonnetRow = ModelPickerSelection(model: "sonnet", provider: "anthropic")
 
+    @MainActor
+    func testEmptyComposerOwnsItsModelUntilSuccessfulCreation() throws {
+        let suite = "ModelPickerTests.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let state = AppState(defaults: defaults, loadSavedConnection: false)
+        let dashboard = UUID()
+        state.savedDashboardRegistry.activeDashboardID = dashboard
+        state.activeProfile = "work"
+        state.runtime.model = "previous"
+        func chip() -> String { ComposerInputs(state, chat: state).composerModel }
+        XCTAssertTrue(state.stageNewChatModel("first", provider: "a"))
+        let first = try XCTUnwrap(state.newChatModelDraft)
+        XCTAssertEqual(chip(), "first")
+        state.newSessionCreationsInFlight = 1
+        XCTAssertFalse(state.stageNewChatModel("late", provider: "b"))
+        state.newSessionCreationsInFlight = 0 // failed create
+        XCTAssertEqual(state.newChatModelDraft, first)
+        state.activeSessionId = "existing"
+        XCTAssertNil(state.newChatModelDraft)
+        XCTAssertFalse(state.stageNewChatModel("wrong", provider: "b"))
+        XCTAssertEqual(chip(), "previous")
+        state.activeSessionId = nil
+        state.activeProfile = "other"
+        XCTAssertNil(state.newChatModelDraft)
+        state.activeProfile = "work"
+        state.savedDashboardRegistry.activeDashboardID = UUID()
+        state.activeProfile = "work"
+        XCTAssertNil(state.newChatModelDraft)
+        XCTAssertTrue(state.stageNewChatModel("second", provider: "b"))
+        let second = try XCTUnwrap(state.newChatModelDraft)
+        state.savedDashboardRegistry.activeDashboardID = dashboard
+        state.activeProfile = "work"
+        XCTAssertEqual(state.newChatModelDraft, first)
+        state.consumeNewChatModel(second)
+        XCTAssertTrue(state.stageNewChatModel("first", provider: "a"))
+        state.consumeNewChatModel(first) // a newer identical pick isn't the same edit
+        let current = try XCTUnwrap(state.newChatModelDraft)
+        XCTAssertEqual(current.provider, "a")
+        state.consumeNewChatModel(current)
+        XCTAssertNil(state.newChatModelDraft)
+        XCTAssertTrue(state.stageNewChatModel("private", provider: "c"))
+        let beforeSignOut = try XCTUnwrap(state.newChatModelDraft)
+        state.composerDraftStore.removeDrafts(forDashboard: dashboard)
+        XCTAssertNil(state.newChatModelDraft)
+        XCTAssertNil(state.currentModelDraft(id: beforeSignOut.id))
+        XCTAssertTrue(state.stageNewChatModel("new-account", provider: "d"))
+        XCTAssertNil(state.currentModelDraft(id: beforeSignOut.id))
+        state.composerDraftStore.removeAll()
+        XCTAssertNil(state.newChatModelDraft)
+    }
+
+    func testPreSessionPickIsRecognizedAgainstAnEmptyRuntime() {
+        let selection = ModelPickerSelection(model: "qwen4-test", provider: "coder")
+        XCTAssertTrue(modelPickerShouldSwitch(
+            selection, lastSwitched: nil, runtimeModel: "", runtimeProvider: ""))
+    }
+
     func testAliasRowAlreadySwitchedIsNotSentAgain() {
         let last = ModelPickerSwitchedRow(selection: sonnetRow, resolvedModel: "anthropic/claude-sonnet")
 

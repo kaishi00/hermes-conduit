@@ -561,7 +561,7 @@ extension AppState {
         guard !words.isEmpty, messages.indices.contains(toolIndex) else { return false }
         // The step's other tools and its thinking sit between.
         guard let row = messages[..<toolIndex].last(where: { $0.role != .tool && $0.role != .reasoning }),
-              row.role == .assistant || row.role == .partial else { return false }
+              row.isAssistantReply || row.role == .partial else { return false }
         return row.content.trimmingCharacters(in: .whitespacesAndNewlines).hasSuffix(words)
     }
 

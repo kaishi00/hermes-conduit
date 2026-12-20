@@ -7363,10 +7363,12 @@ enum MessageNormalizer {
                     // Commentary that is a silence marker leaves no row, as live.
                     guard let text = value.stringValue.map(SilenceMarkers.shown),
                           !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { continue }
-                    messages.append(ChatMessage(
+                    var note = ChatMessage(
                         id: "\(id)-commentary-\(commentaryIndex)", role: .assistant,
                         content: text, timestamp: extractTimestamp(obj), author: extractAuthor(obj)
-                    ))
+                    )
+                    note.historyCommentary = .init(sourceRowId: rowId)
+                    messages.append(note)
                 }
             }
 

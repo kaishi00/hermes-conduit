@@ -145,7 +145,7 @@ struct PinnedReply: Codable, Equatable, Identifiable, Hashable {
 
     /// Whether `message` is the reply this pin was made on, by id alone.
     func isExactly(_ message: ChatMessage) -> Bool {
-        guard message.role == .assistant else { return false }
+        guard message.isAssistantReply else { return false }
         if let rowId, let other = message.rowId { return rowId == other }
         return message.id == messageID
     }
@@ -153,7 +153,7 @@ struct PinnedReply: Codable, Equatable, Identifiable, Hashable {
     /// Whether `message` reads as this pin's reply: the fallback for a reply
     /// pinned before it had a durable id, which a reload gave a new row id.
     func matchesText(of message: ChatMessage) -> Bool {
-        guard rowId == nil, message.role == .assistant, !excerpt.isEmpty else { return false }
+        guard rowId == nil, message.isAssistantReply, !excerpt.isEmpty else { return false }
         return Self.excerpt(of: message.content) == excerpt
     }
 }
@@ -172,7 +172,7 @@ enum PinnedReplies {
         for pin in pins where pin.isPassage {
             let exact: ChatMessage?
             if let rowId = pin.rowId {
-                exact = messages.first { $0.role == .assistant && $0.rowId == rowId }
+                exact = messages.first { $0.isAssistantReply && $0.rowId == rowId }
             } else {
                 exact = messages.first { pin.isExactly($0) }
             }
@@ -198,7 +198,7 @@ enum PinnedReplies {
             // never wins over it.
             let exact: ChatMessage?
             if let rowId = pin.rowId {
-                exact = messages.first { $0.role == .assistant && $0.rowId == rowId }
+                exact = messages.first { $0.isAssistantReply && $0.rowId == rowId }
             } else {
                 exact = messages.first { pin.isExactly($0) }
             }

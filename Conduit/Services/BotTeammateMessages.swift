@@ -171,7 +171,7 @@ enum BotTeammateMessages {
                     answering = inbound.sender
                 }
             case .assistant:
-                if let sender = answering, message.id != streamingMessageID {
+                if message.isAssistantReply, let sender = answering, message.id != streamingMessageID {
                     replies[message.id] = sender
                 }
             default:
@@ -187,7 +187,7 @@ enum BotTeammateMessages {
     static func runningReplyID(in messages: [ChatMessage]) -> String? {
         for message in messages.reversed() {
             if message.role == .user && !message.isSteer { return nil }
-            if message.role == .assistant { return message.id }
+            if message.isAssistantReply { return message.id }
         }
         return nil
     }

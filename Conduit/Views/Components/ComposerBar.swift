@@ -2118,7 +2118,7 @@ struct ComposerBar: View {
                             .contentTransition(.symbolEffect(.replace))
                             .accessibilityHidden(true)
                     }
-                    Text(chat.chatRuntimeState.model.isEmpty ? AppLocalization.string("Model") : chat.chatRuntimeState.model)
+                    Text(modelButtonTitle)
                         .lineLimit(1)
                         .truncationMode(.tail)
                 }
@@ -2128,7 +2128,7 @@ struct ComposerBar: View {
             .buttonStyle(.plain)
             // The controls row is capped; touch and hold shows the model large.
             .accessibilityShowsLargeContentViewer {
-                Text(chat.chatRuntimeState.model.isEmpty ? AppLocalization.string("Model") : chat.chatRuntimeState.model)
+                Text(modelButtonTitle)
             }
             .accessibilityLabel(modelAccessibilityLabel)
 
@@ -4136,8 +4136,13 @@ struct ComposerBar: View {
         }
     }
 
+    private var modelButtonTitle: String {
+        let model = updates.inputs.composerModel
+        return model.isEmpty ? AppLocalization.string("Model") : model
+    }
+
     private var modelAccessibilityLabel: String {
-        let model = chat.chatRuntimeState.model.isEmpty ? AppLocalization.string("Model") : chat.chatRuntimeState.model
+        let model = modelButtonTitle
         // Reasoning has its own control beside the model name.
         let approvals: String
         switch approvalMode {

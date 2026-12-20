@@ -24,6 +24,9 @@ enum WidgetLaunchOutcome: Equatable {
 /// the exact selected workspace once that switch has completed.
 @MainActor
 final class WidgetLaunchLease {
+    // Only an in-app New Chat carries a pending model edit. Never encoded
+    // in the widget link or shared with a superseding launch.
+    fileprivate(set) var modelDraftID: UUID?
     private let baseIsCurrent: () -> Bool
     private var targetIsCurrent: (() -> Bool)?
     private var captureConsumed = false
@@ -164,17 +167,19 @@ final class WidgetLaunchCoordinator {
     var hasPendingRequest: Bool { request != nil }
     /// The link still waiting to be carried out, if any.
     var pendingLink: WidgetLaunchLink? { request?.link }
+    var pendingModelDraftID: UUID? { request == nil ? nil : activeLease?.modelDraftID }
 
     /// False when the same link is already being carried out: that launch
     /// goes on, and this one adds nothing to it.
     @discardableResult
-    func receive(_ link: WidgetLaunchLink) -> Bool {
+    func receive(_ link: WidgetLaunchLink, modelDraftID: UUID? = nil) -> Bool {
         if let request, request.link == link, request.inFlight { return false }
         supersede()
         generation &+= 1
         let next = Request(link: link, generation: generation, deadline: now() + Self.launchTimeout)
         request = next
         activeLease = makeLease(generation: next.generation, deadline: next.deadline)
+        activeLease?.modelDraftID = modelDraftID
         let requestGeneration = next.generation
         next.expiryTask = Task { @MainActor [weak self] in
             do { try await Task.sleep(for: Self.launchTimeout) } catch { return }

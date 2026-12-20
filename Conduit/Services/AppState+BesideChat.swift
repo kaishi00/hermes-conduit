@@ -140,7 +140,7 @@ extension AppState {
         // A named bot's note went with it (`keptChatMentionAnnotated`); the
         // row has the words alone.
         let words = OpenChatSync.wordsOnly(BotMentions.strippingAnnotation(MessageNormalizer.visibleUserText(text)))
-        let sinceReply = rows.lastIndex(where: { $0.role == .assistant }).map { $0 + 1 } ?? rows.startIndex
+        let sinceReply = rows.lastIndex(where: { $0.isAssistantReply }).map { $0 + 1 } ?? rows.startIndex
         if let own = rows[sinceReply...].indices.first(where: { index in
             rows[index].role == .user
                 && (rowId == nil || rows[index].rowId == nil)
