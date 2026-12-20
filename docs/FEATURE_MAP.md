@@ -15327,11 +15327,11 @@ An owner shares one or more bots with people who have no Hermes (a spouse, kids,
 - Guest notifications are off until turned on in Settings, one relay pairing per owner (not per bot); a guest push has no Approve, Reject or Reply, and a tap opens that chat, and one sealed for a key since removed (off, Leave, revoke) opens the guest home, never a dashboard. Off drops the relay pairing from the phone itself, so the owner's pushes stop at the relay. Turning the app's notifications off or moving relays removes the guest keys too, and the switch then shows Off (#5036).
 - A bot's cards draw as in Conduit's chats with taps off; their follow-ups are sent as messages (#5036, desktop#2162).
 - Voice calls and Reminders rows for guests wait for their stages (4, 5).
+- Join as guest sits right under the first screen's Continue, after an "or" line; its sheet offers Scan, the system Paste and an Invite link box that opens the card as soon as it holds an invite (Eric found Paste greyed on a simulator, 2026-12-20, #5090).
 
 **Open gaps**
 - Owner's chat list doesn't label a Shared guest's chats with who started them yet (the chat opens with each turn's author).
 - With a dashboard (Settings > Multiplayer > Shared with you), a guest push tap opens the chat only once Shared with you is shown.
-- Join as guest sits right under the first screen's Continue, after an "or" line; its sheet offers Scan, the system Paste and an Invite link box that opens the card as soon as it holds an invite (Eric found Paste greyed on a simulator, 2026-12-20, #5090).
 - Settings > Multiplayer, and so Shared with you's Join as guest, shows only where the plugin reports `room-links`; on a dashboard without it a guest joins only from a tapped or scanned invite (#5051, #5062).
 - Stage 3 leftovers (#5051): media kept until a send is accepted, uploads shared per draft, the push route bound to its pairing, streamed downloads, and the rest listed there.
 - Stages 4-7 (calls, reminders, the guest's phone, Watch and CarPlay): not built.
