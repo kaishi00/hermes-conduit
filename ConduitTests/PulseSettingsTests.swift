@@ -218,6 +218,9 @@ final class PulseSettingsTests: XCTestCase {
     /// Notifier #1808: a stale tick under plugins.isolation: host sends a
     /// human-readable host_problem, shown verbatim like the desktop does.
     func testAHumanReadableHostProblemIsShownVerbatim() throws {
+        let previousLanguage = UserDefaults.standard.object(forKey: AppLanguageStore.defaultsKey)
+        UserDefaults.standard.set("en", forKey: AppLanguageStore.defaultsKey)
+        defer { UserDefaults.standard.set(previousLanguage, forKey: AppLanguageStore.defaultsKey) }
         let message = "Pulse ticked 2 hours ago. Plugins run in Hermes' host process, so a stale Pulse may have been isolated from the dashboard."
         let stale = try XCTUnwrap(PulseState(json: [
             "enabled": true, "running": false, "host_problem": message
