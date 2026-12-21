@@ -164,6 +164,7 @@ final class WatchVoiceCall: ObservableObject {
     @Published private(set) var transcript: [WatchVoiceWire.DirectTurn] = []
     @Published private(set) var isMuted = false
     @Published private(set) var jobsRunning = 0
+    @Published private(set) var startUnconfirmed = false
     @Published private(set) var pendingApproval: WatchJobAnswer.Approval?
     /// When the call connected, for the call timer.
     @Published private(set) var liveSince: Date?
@@ -239,6 +240,7 @@ final class WatchVoiceCall: ObservableObject {
     /// for; nil for the hands-free profile.
     func start(ring: String? = nil, answer: HermesRingAnswer? = nil, engine chosen: WatchVoiceEngine? = nil, agent: WatchPhoneContext.WatchAgent? = nil) {
         guard !isActive else { return }
+        startUnconfirmed = false
         callEngine = chosen ?? engine
         callAgent = ring == nil ? agent : nil
         answersRing = ring != nil
@@ -517,12 +519,14 @@ final class WatchVoiceCall: ObservableObject {
             transcript = direct.transcript
             isMuted = direct.isMuted
             jobsRunning = direct.runningJobs + direct.relayJobsRunning
+            startUnconfirmed = direct.starts.unconfirmed
             pendingApproval = direct.pendingApproval
         case .gptLive:
             caption = bridge.caption
             transcript = bridge.transcript
             isMuted = bridge.isMuted
             jobsRunning = bridge.relayJobsRunning
+            startUnconfirmed = bridge.starts.unconfirmed
             pendingApproval = bridge.pendingApproval
         }
         if case .ended(.some(WatchCallEnd.onPhone)) = next {
@@ -531,6 +535,7 @@ final class WatchVoiceCall: ObservableObject {
             transcript = []
             isMuted = false
             jobsRunning = 0
+            startUnconfirmed = false
             liveSince = Date()
             WKInterfaceDevice.current().play(.start)
             phase = .onPhone

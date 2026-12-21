@@ -20,7 +20,7 @@ final class WatchToolRelayClient {
     enum Outcome {
         /// Hermes' answer, as its route would give it.
         case answered([String: Any])
-        /// Hermes took the call but didn't answer within the relay's wait.
+        /// The relay timed out. The host may not have picked up the call.
         case timedOut
         /// Not answered this way; `grantGone` when the grant can't be used
         /// again (closed, expired, spent), `sent` when the call went out,
@@ -160,7 +160,26 @@ final class WatchToolRelayClient {
         await run(["tool": name, "args": arguments], name: name)
     }
 
-    private func run(_ call: [String: Any], name: String) async -> Outcome {
+    /// A spoken retry checks the original start, never a second start.
+    /// An older host may return its ordinary list: that is not a receipt.
+    func start(_ request: WatchJobStarts.Request) async -> Outcome {
+        guard request.grant == grantID else { return .unavailable(reason: "grantChanged", grantGone: false, sent: true) }
+        if request.retry {
+            let check = await run(name: WatchJobAnswer.listJobs, arguments: ["start_rid": request.rid])
+            guard case .answered(var body) = check, body["start_rid"] as? String == request.rid,
+                  body["ok"] as? Bool == true, let id = body["job_id"] as? String, !id.isEmpty,
+                  let status = body["status"] as? String, ["started", "accepted"].contains(status) else {
+                // The original request may still be running, even if this
+                // check was refused. Do not forward the ID to the model.
+                return .unavailable(reason: "receiptUnconfirmed", grantGone: isGone, sent: true)
+            }
+            body.removeValue(forKey: "start_rid")
+            return .answered(body)
+        }
+        return await run(["tool": WatchJobAnswer.startJob, "args": request.arguments], name: WatchJobAnswer.startJob, rid: request.rid)
+    }
+
+    private func run(_ call: [String: Any], name: String, rid: String = WatchToolSeal.newRequestID()) async -> Outcome {
         guard tools.contains(name) else { return .unavailable(reason: "notGranted", grantGone: false, sent: false) }
         // Closed or spent ends it; one that expires soon isn't gone, it's
         // skipped until the iPhone renews it.
@@ -170,7 +189,6 @@ final class WatchToolRelayClient {
             return .unavailable(reason: "grantSpent", grantGone: true, sent: false)
         }
         guard !expiresSoon else { return .unavailable(reason: "grantExpiring", grantGone: false, sent: false) }
-        let rid = WatchToolSeal.newRequestID()
         let body: Data
         do {
             let plaintext = try WatchToolSeal.json(call)

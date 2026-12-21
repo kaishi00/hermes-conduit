@@ -1041,6 +1041,99 @@ extension HermesVoiceGatewayTimeoutTests {
         XCTAssertNil(old.voiceApprovals)
     }
 
+    /// Two confirmed, a lost start and a lost spoken retry (#5141). Count
+    /// authenticated calls, not what the assistant promised it would do.
+    @MainActor
+    func testWatchJobTimeoutAndSpokenRetryOnlyCheckTheOriginalReceipt() async throws {
+        let grant = Self.watchJobGrant
+        let keys = try XCTUnwrap(WatchToolSeal.Keys(root: Data(0..<32)))
+        defer { WatchToolRelayStubProtocol.handler = nil }
+        var writes: [String] = []
+        var checks = 0
+        WatchToolRelayStubProtocol.handler = { _, data in
+            let envelope = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: String])
+            let rid = try XCTUnwrap(envelope["rid"])
+            let opened = try WatchToolSeal.open(.init(n: envelope["n"] ?? "", ct: envelope["ct"] ?? ""),
+                                                keys: keys, direction: .call, grantID: grant.grantID, rid: rid)
+            let call = try XCTUnwrap(JSONSerialization.jsonObject(with: opened) as? [String: Any])
+            let answer: [String: Any]
+            switch call["tool"] as? String {
+            case "start_job":
+                writes.append(rid)
+                if writes.count == 3 { throw URLError(.timedOut) }
+                answer = ["ok": true, "status": "started", "job_id": "watch-\(writes.count)"]
+            case "job_news": throw URLError(.timedOut)
+            case "list_jobs":
+                let original = try XCTUnwrap(writes.last)
+                XCTAssertNotEqual(rid, original)
+                XCTAssertEqual(call["args"] as? [String: String], ["start_rid": original])
+                checks += 1
+                switch checks {
+                case 1: throw URLError(.timedOut)
+                case 2: answer = ["ok": true, "count": 2] // old plugin
+                case 3: answer = ["ok": true, "status": "unknown"] // never received
+                case 4: answer = ["ok": true, "status": "started", "start_rid": "other", "job_id": "watch-4"]
+                default: answer = ["ok": true, "status": "started", "start_rid": original, "job_id": "watch-3"]
+                }
+            default: XCTFail("Unexpected relay tool"); throw URLError(.badServerResponse)
+            }
+            let sealed = try WatchToolSeal.seal(WatchToolSeal.json(answer), keys: keys, direction: .result,
+                                               grantID: grant.grantID, rid: rid)
+            return (200, ["n": sealed.n, "ct": sealed.ct])
+        }
+        let relay = try XCTUnwrap(WatchToolRelayClient(grant, protocolClasses: [WatchToolRelayStubProtocol.self]))
+        var starts = WatchJobStarts()
+        for index in 1...3 {
+            let request = starts.begin(grant: relay.grantID, arguments: ["instructions": "Check \(index)"])
+            XCTAssertEqual(starts.reserved, index)
+            let result = await relay.start(request)
+            XCTAssertEqual(starts.finish(request, result), index == 3)
+        }
+        guard case .unavailable("requestTimedOut", false, true) = await relay.run(name: "job_news", arguments: ["wait_s": 15]) else {
+            return XCTFail("Expected a concurrent news outage")
+        }
+        XCTAssertTrue(starts.needsCheck("Could you try that again, please?"))
+        XCTAssertTrue(starts.needsCheck("Check 3."))
+        XCTAssertFalse(starts.needsCheck("Check a different project"))
+        XCTAssertNil(starts.retry(grant: "replacement"))
+        for n in 1...5 {
+            let retry = try XCTUnwrap(starts.retry(grant: relay.grantID))
+            XCTAssertNil(starts.retry(grant: relay.grantID))
+            let response = await relay.start(retry)
+            if case .answered(let body) = response { XCTAssertNil(body["start_rid"]) }
+            XCTAssertEqual(starts.finish(retry, response), n != 5)
+            XCTAssertEqual(starts.unconfirmed, n != 5)
+            XCTAssertEqual(starts.reserved, 3)
+            if n == 1 {
+                XCTAssertEqual(starts.attempts, 4)
+                XCTAssertEqual(starts.started, 2)
+                XCTAssertEqual(starts.uncertain, 2)
+            }
+        }
+        XCTAssertEqual(starts.started, 3)
+        XCTAssertNil(starts.retry(grant: relay.grantID))
+        XCTAssertEqual(writes.count, 3)
+        XCTAssertEqual(Set(writes).count, 3)
+        XCTAssertEqual(checks, 5)
+    }
+
+    func testWatchRelay504IsNotHostAcceptanceAndRefusalReleasesSlot() throws {
+        var starts = WatchJobStarts()
+        let a = starts.begin(grant: "one", arguments: [:])
+        XCTAssertTrue(starts.needsCheck("try again"))
+        XCTAssertNil(starts.retry(grant: "one"))
+        XCTAssertTrue(starts.finish(a, .timedOut))
+        let b = starts.begin(grant: "one", arguments: [:])
+        XCTAssertFalse(starts.finish(b, .answered(["ok": true, "status": "accepted", "job_id": "watch-1"])))
+        let c = starts.begin(grant: "one", arguments: [:])
+        XCTAssertFalse(starts.finish(c, .answered(["ok": true, "status": "not_started"])))
+        XCTAssertEqual(starts.started, 0)
+        XCTAssertEqual(starts.accepted, 1)
+        XCTAssertEqual(starts.uncertain, 1)
+        XCTAssertEqual(starts.reserved, 2)
+        XCTAssertNil(starts.retry(grant: "one"), "Never guess an older target after intervening work")
+    }
+
     @MainActor
     func testWatchToolRelayClientRunsJobCallsOnlyWithAGrantThatCarriesJobs() async throws {
         let grant = Self.watchJobGrant

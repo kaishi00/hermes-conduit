@@ -154,7 +154,7 @@ struct WatchCallControls: View {
             if let hint {
                 Text(hint)
                     .font(.caption2)
-                    .foregroundStyle(call.phase == .lost || call.phase == .needsTap ? Color.watchAttention : Color.secondary)
+                    .foregroundStyle(call.startUnconfirmed || call.phase == .lost || call.phase == .needsTap ? Color.watchAttention : Color.secondary)
                     .multilineTextAlignment(.center)
                     .lineLimit(2)
                     .minimumScaleFactor(0.85)
@@ -240,6 +240,7 @@ struct WatchCallControls: View {
     private var hint: String? {
         switch call.phase {
         case .preparing: return String(localized: "Asking your iPhone to set up the call")
+        case .speaking where call.startUnconfirmed, .listening where call.startUnconfirmed: return String(localized: "Start unconfirmed")
         case .speaking: return currentLine == nil ? String(localized: "Tap to interrupt") : nil
         case .lost: return String(localized: "Raise your wrist to reconnect")
         case .needsTap: return String(localized: "Tap to continue")
