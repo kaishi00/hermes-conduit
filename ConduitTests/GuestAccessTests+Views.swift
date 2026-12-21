@@ -714,7 +714,7 @@ extension GuestAccessTests {
             "turn": .string("t_old"), "n": .int(0), "part": .int(0), "parts": .int(1),
             "text": .string("Done"), "usage": .obj([:]),
         ]), link: "dev_owner", seq: 90))
-        clock.advance(2)
+        clock.advance(10)
         let model = GuestChatModel(session: session, bot: GuestBot(id: "furina", name: "Furina"), chat: "c_1", now: { clock.now })
         await model.load()
         XCTAssertEqual(model.turns.map(\.id), ["t_new"])
@@ -976,6 +976,168 @@ extension GuestAccessTests {
             model.messages.filter { $0.role == "user" }.count + model.turns.filter { !$0.wordsOnPage }.count
         }
         XCTAssertEqual(visible(), 2)
+    }
+
+    /// A finished turn matched to a behind-clock row without its reply on the page keeps the reply until it lands.
+    @MainActor
+    func testAFinishedTurnKeepsItsReplyUntilThePageHoldsIt() async throws {
+        let base = 1_797_600_000
+        let sent = Date(timeIntervalSince1970: TimeInterval(base))
+        let open = GuestOpenTurn(turn: "t_done", chat: "c_1", bot: "furina", text: "Hi", lastContiguous: -1,
+                                 sentAt: sent, retryOf: nil)
+        let (session, mailbox, _, clock) = try sessionFixture(respond: { opened in
+            if opened.kind == "guest.page" { return [] }
+            return []
+        }, openTurns: [open], requestWait: 5)
+        session.start()
+        defer { session.stop() }
+        let model = GuestChatModel(session: session, bot: GuestBot(id: "furina", name: "Furina"), chat: "c_1", now: { clock.now })
+        let loading = Task { await model.load() }
+        try await waitUntil { mailbox.kinds.contains("guest.page") }
+        let pageRequest = try XCTUnwrap(mailbox.sent.first { $0.opened.kind == "guest.page" }?.opened)
+        // The reply finishes while the page read is in flight; the snapshot holds only its behind-clock user row.
+        session.handle(try mailbox.sealedForGuest(kind: "guest.done", body: .obj([
+            "turn": .string("t_done"), "n": .int(0), "part": .int(0), "parts": .int(1),
+            "text": .string("Saved reply"), "usage": .obj([:]),
+        ]), link: "dev_owner", seq: 90))
+        let userPage: GuestJSON = .obj(["messages": .array([
+            .obj(["id": .int(1), "role": .string("user"), "text": .string("Hi"), "at": .int(base - 3)]),
+        ]), "more": .bool(false)])
+        try mailbox.deliver(kind: "guest.reply", body: .obj([
+            "req": pageRequest.body["req"] ?? .null, "ok": .bool(true), "data": userPage,
+        ]), link: pageRequest.link)
+        await loading.value
+        XCTAssertEqual(model.turns.map(\.id), ["t_done"])
+        XCTAssertEqual(model.turns.map(\.wordsOnPage), [true])
+        XCTAssertEqual(session.transcripts["t_done"]?.text, "Saved reply")
+        // Once the page holds the reply row too, the reread drops the kept copy and shows the page's own.
+        let replyPage: GuestJSON = .obj(["messages": .array([
+            .obj(["id": .int(1), "role": .string("user"), "text": .string("Hi"), "at": .int(base - 3)]),
+            .obj(["id": .int(2), "role": .string("assistant"), "text": .string("Saved reply"), "at": .int(base)]),
+        ]), "more": .bool(false)])
+        mailbox.respond = { opened in
+            opened.kind == "guest.page" ? Self.ok(opened, replyPage) : []
+        }
+        await model.tick()
+        XCTAssertTrue(model.turns.isEmpty)
+        XCTAssertNil(session.transcripts["t_done"])
+        XCTAssertEqual(model.messages.map(\.id), [1, 2])
+    }
+
+    /// With the owner's clock ahead, an old finished row dated between the two sends doesn't hide the later send.
+    @MainActor
+    func testAClockAheadOldRowDoesNotHideALaterSend() async throws {
+        let base = 1_797_600_000
+        let baseDate = Date(timeIntervalSince1970: TimeInterval(base))
+        let old = GuestOpenTurn(turn: "t_old", chat: "c_1", bot: "furina", text: "Yes", lastContiguous: -1,
+                                sentAt: baseDate, retryOf: nil)
+        let newer = GuestOpenTurn(turn: "t_new", chat: "c_1", bot: "furina", text: "Yes", lastContiguous: -1,
+                                  sentAt: baseDate.addingTimeInterval(3), retryOf: nil)
+        let (session, mailbox, _, clock) = try sessionFixture(respond: { opened in
+            guard opened.kind == "guest.page" else { return [] }
+            return Self.ok(opened, .obj(["messages": .array([
+                .obj(["id": .int(1), "role": .string("user"), "text": .string("Yes"), "at": .int(base + 2)]),
+            ]), "more": .bool(false)]))
+        }, openTurns: [old, newer])
+        session.start()
+        defer { session.stop() }
+        session.handle(try mailbox.sealedForGuest(kind: "guest.done", body: .obj([
+            "turn": .string("t_old"), "n": .int(0), "part": .int(0), "parts": .int(1),
+            "text": .string("Done"), "usage": .obj([:]),
+        ]), link: "dev_owner", seq: 90))
+        clock.advance(4.2)
+        let model = GuestChatModel(session: session, bot: GuestBot(id: "furina", name: "Furina"), chat: "c_1", now: { clock.now })
+        await model.load()
+        XCTAssertEqual(model.turns.map(\.id), ["t_new"])
+        XCTAssertEqual(model.turns.map(\.wordsOnPage), [false])
+        let visible = { () -> Int in
+            model.messages.filter { $0.role == "user" }.count + model.turns.filter { !$0.wordsOnPage }.count
+        }
+        XCTAssertEqual(visible(), 2)
+    }
+
+    /// When the clock-ahead old row and the new row are both present, the later send claims its own newer row.
+    @MainActor
+    func testAClockAheadOldRowLeavesTheNewerRowToTheLaterSend() async throws {
+        let base = 1_797_600_000
+        let baseDate = Date(timeIntervalSince1970: TimeInterval(base))
+        let old = GuestOpenTurn(turn: "t_old", chat: "c_1", bot: "furina", text: "Yes", lastContiguous: -1,
+                                sentAt: baseDate, retryOf: nil)
+        let newer = GuestOpenTurn(turn: "t_new", chat: "c_1", bot: "furina", text: "Yes", lastContiguous: -1,
+                                  sentAt: baseDate.addingTimeInterval(3), retryOf: nil)
+        var both = true
+        let (session, mailbox, _, clock) = try sessionFixture(respond: { opened in
+            guard opened.kind == "guest.page" else { return [] }
+            var rows: [GuestJSON] = [
+                .obj(["id": .int(1), "role": .string("user"), "text": .string("Yes"), "at": .int(base + 2)]),
+            ]
+            if both {
+                rows.append(.obj(["id": .int(2), "role": .string("user"), "text": .string("Yes"), "at": .int(base + 4)]))
+            }
+            return Self.ok(opened, .obj(["messages": .array(rows), "more": .bool(false)]))
+        }, openTurns: [old, newer])
+        session.start()
+        defer { session.stop() }
+        session.handle(try mailbox.sealedForGuest(kind: "guest.done", body: .obj([
+            "turn": .string("t_old"), "n": .int(0), "part": .int(0), "parts": .int(1),
+            "text": .string("Done"), "usage": .obj([:]),
+        ]), link: "dev_owner", seq: 90))
+        clock.advance(4.2)
+        let model = GuestChatModel(session: session, bot: GuestBot(id: "furina", name: "Furina"), chat: "c_1", now: { clock.now })
+        await model.load()
+        XCTAssertEqual(model.turns.map(\.id), ["t_new"])
+        XCTAssertEqual(model.turns.map(\.wordsOnPage), [true])
+        // If the new row disappears, its established match must not fall back to the clock-ahead old row.
+        both = false
+        await model.load()
+        XCTAssertEqual(model.turns.map(\.wordsOnPage), [false])
+        let visible = { () -> Int in
+            model.messages.filter { $0.role == "user" }.count + model.turns.filter { !$0.wordsOnPage }.count
+        }
+        XCTAssertEqual(visible(), 2)
+    }
+
+    /// A cursor row from a straddling read passes that provenance to rows loaded from earlier pages.
+    @MainActor
+    func testStraddledCursorPassesItsProvenanceToEarlierPages() async throws {
+        let base = 1_797_600_000
+        let (session, mailbox, _, clock) = try sessionFixture(respond: { opened in
+            if opened.kind == "guest.send" { return Self.acceptOnly(opened) }
+            return []
+        }, requestWait: 5)
+        session.start()
+        defer { session.stop() }
+        let model = GuestChatModel(session: session, bot: GuestBot(id: "furina", name: "Furina"), chat: "c_1", now: { clock.now })
+        let loading = Task { await model.load() }
+        try await waitUntil { mailbox.kinds.contains("guest.page") }
+        let pageRequest = try XCTUnwrap(mailbox.sent.first { $0.opened.kind == "guest.page" }?.opened)
+        clock.advance(3)
+        let sent = await model.send("Yes")
+        XCTAssertTrue(sent)
+        clock.advance(1)
+        try mailbox.deliver(kind: "guest.reply", body: .obj([
+            "req": pageRequest.body["req"] ?? .null, "ok": .bool(true),
+            "data": .obj(["messages": .array([
+                .obj(["id": .int(3), "role": .string("assistant"), "text": .string("Latest"), "at": .int(base)]),
+            ]), "more": .bool(true)]),
+        ]), link: pageRequest.link)
+        await loading.value
+        XCTAssertEqual(model.turns.map(\.wordsOnPage), [false])
+        mailbox.respond = { opened in
+            guard opened.kind == "guest.page" else { return [] }
+            if opened.body["before"] != nil {
+                return Self.ok(opened, .obj(["messages": .array([
+                    .obj(["id": .int(1), "role": .string("user"), "text": .string("Yes"), "at": .int(base + 3)]),
+                ]), "more": .bool(false)]))
+            }
+            return Self.ok(opened, .obj(["messages": .array([
+                .obj(["id": .int(3), "role": .string("assistant"), "text": .string("Latest"), "at": .int(base)]),
+            ]), "more": .bool(true)]))
+        }
+        await model.loadEarlier()
+        XCTAssertEqual(model.messages.map(\.id), [1, 3])
+        await model.load()
+        XCTAssertEqual(model.turns.map(\.wordsOnPage), [true])
     }
 
     /// An accept that lands after the send stopped waiting still names the new chat, so the
