@@ -1788,9 +1788,13 @@ extension AppState {
     }
 
     func saveVoiceProfilePreferences(_ preferences: VoiceProfilePreferences, profile: String) {
+        persistVoiceProfilePreferences(preferences, profile: profile, gateway: nil)
+    }
+
+    func persistVoiceProfilePreferences(_ preferences: VoiceProfilePreferences, profile: String, gateway: String?) {
         guard let data = try? JSONEncoder().encode(preferences) else { return }
-        let key = voicePreferencesKey(profile: profile)
-        let disabled = watchMemoryStart.record(loadVoiceProfilePreferences(profile: profile), preferences, key: key)
+        let key = voicePreferencesKey(profile: profile, gateway: gateway)
+        let disabled = watchMemoryStart.record(loadVoiceProfilePreferences(profile: profile, gateway: gateway), preferences, key: key)
         defaults.set(data, forKey: key)
         for owner in disabled { watchMemoryOutbox.disable(key: owner) }
     }

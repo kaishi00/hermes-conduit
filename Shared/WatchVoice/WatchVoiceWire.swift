@@ -360,7 +360,7 @@ enum WatchVoiceWire {
         /// older Watch.
         case directStart(callID: UInt32, version: Int, ring: String? = nil, provider: DirectLiveProvider? = nil, profile: String? = nil)
         /// One-way per-call veto. Either device can send it. Never enables.
-        case memoryOff(ticket: UUID)
+        case memoryOff(ticket: UUID, confirmed: Bool = false)
         /// For confirmed legacy plugins only. Nil query asks for a note.
         case memoryFailed(callID: UInt32, ticket: UUID)
         case memoryRead(callID: UInt32, ticket: UUID, query: String?)

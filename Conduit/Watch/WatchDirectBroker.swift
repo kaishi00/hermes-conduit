@@ -428,7 +428,7 @@ final class WatchDirectBroker {
                     self.link.log.note("watchDirectToken", ["ok": false, "error": error.localizedDescription, "appState": WatchVoiceLink.appStateName])
                 }
             }
-        case .memoryOff(let ticket):
+        case .memoryOff(let ticket, _):
             if memory?.ticket == ticket { memory?.retire() }
             appState.watchMemoryOutbox.disable(ticket)
             reply?([:])
@@ -550,7 +550,7 @@ final class WatchDirectBroker {
             // Only the lookups and job tools the call declares, jobs only
             // as the user allows; the call goes on without a grant when the
             // host can't give one.
-            memory = plan.memory
+            memory = memory?.retained(for: memoryStart, connection: plan.connection, mode: callMode) ?? plan.memory
             await memory?.negotiate()
             guard callID == id, appState.watchConnectionIsCurrent(plan.connection) else {
                 throw WatchDirectPrepareError(WatchVoiceStartFailure.connectionChanged)
@@ -688,7 +688,7 @@ final class WatchDirectBroker {
             }
             connection = plan.connection
             ledger.begin(id, connection: plan.connection, saveCalls: plan.saveCalls, mode: callMode)
-            memory = plan.memory
+            memory = memory?.retained(for: memoryStart, connection: plan.connection, mode: callMode) ?? plan.memory
             await memory?.negotiate()
             guard callID == id, appState.watchConnectionIsCurrent(plan.connection) else {
                 throw WatchDirectPrepareError(WatchVoiceStartFailure.connectionChanged)
@@ -815,7 +815,7 @@ final class WatchDirectBroker {
             }
             connection = plan.connection
             ledger.begin(id, connection: plan.connection, saveCalls: plan.saveCalls, mode: callMode)
-            memory = plan.memory
+            memory = memory?.retained(for: memoryStart, connection: plan.connection, mode: callMode) ?? plan.memory
             await memory?.negotiate()
             guard callID == id, appState.watchConnectionIsCurrent(plan.connection) else {
                 throw WatchDirectPrepareError(WatchVoiceStartFailure.connectionChanged)

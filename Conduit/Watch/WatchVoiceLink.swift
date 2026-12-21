@@ -88,10 +88,10 @@ final class WatchVoiceLink: ObservableObject {
 
     /// Immediate propagation is best effort. Server revocation does not
     /// depend on this device-to-device link being available.
-    static func turnOffMemory(_ ticket: UUID) {
+    static func turnOffMemory(_ ticket: UUID, confirmed: Bool = false) {
         guard WCSession.isSupported(), WCSession.default.activationState == .activated,
               WCSession.default.isReachable else { return }
-        WCSession.default.sendMessage(WatchVoiceWire.encode(.memoryOff(ticket: ticket)), replyHandler: nil, errorHandler: { _ in })
+        WCSession.default.sendMessage(WatchVoiceWire.encode(.memoryOff(ticket: ticket, confirmed: confirmed)), replyHandler: nil, errorHandler: { _ in })
     }
 
     /// The app's state, for the call log.

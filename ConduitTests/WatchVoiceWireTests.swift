@@ -1233,6 +1233,32 @@ extension HermesVoiceGatewayTimeoutTests {
         return (200, ["n": sealed.n, "ct": sealed.ct])
     }
 
+    func testWatchMemoryNeedsMatchedPhoneAckWhenRevokeGrantIsStale() async throws {
+        let scope = UUID()
+        let grant = Self.watchMemoryGrant(scope)
+        let keys = try XCTUnwrap(WatchToolSeal.Keys(root: Data(0..<32)))
+        defer { WatchToolRelayStubProtocol.handler = nil }
+        WatchToolRelayStubProtocol.handler = { _, body in
+            let (rid, _) = try Self.openWatchRelayCall(body, keys: keys, grant: grant)
+            return try Self.sealWatchRelayAnswer(["ok": false, "status": 403], keys: keys, grant: grant, rid: rid)
+        }
+        let relay = try XCTUnwrap(WatchToolRelayClient(grant, protocolClasses: [WatchToolRelayStubProtocol.self]))
+        let access = WatchMemoryAccess(ticket: scope, relay: relay)
+        access.disable()
+        await access.revoke(on: relay)
+        XCTAssertTrue(access.pending, "A 403 can also mean a wrong or expired grant")
+        access.confirmOff(UUID())
+        XCTAssertTrue(access.pending)
+        let off = WatchVoiceWire.Message.memoryOff(ticket: scope, confirmed: true)
+        guard case .memoryOff(let ticket, true)? = WatchVoiceWire.decode(WatchVoiceWire.encode(off)) else {
+            return XCTFail("No paired acknowledgement")
+        }
+        access.confirmOff(ticket)
+        XCTAssertTrue(access.off)
+        XCTAssertFalse(access.pending)
+        XCTAssertTrue(relay.canRun("list_jobs"))
+    }
+
     /// Sanitized answers captured from notifier#1850’s synthetic host.
     func testWatchMemoryNotifierWireCompatibility() async throws {
         let fixture = #"""

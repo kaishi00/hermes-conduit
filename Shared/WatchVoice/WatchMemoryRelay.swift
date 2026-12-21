@@ -47,6 +47,14 @@ final class WatchMemoryAccess {
     func revoke(on relay: WatchToolRelayClient) async {
         guard off, pending, relay.memoryScope == ticket,
               let reply = await request("revoke", on: relay), WatchMemoryRead.flag(reply["revoked"]) else { return }
+        confirmOff(ticket)
+    }
+
+    /// A stale relay grant is not evidence a revocation reached the host.
+    /// Accept the matched acknowledgement from either authenticated lane.
+    func confirmOff(_ scope: UUID) {
+        guard scope == ticket, !off || pending else { return }
+        off = true
         pending = false
         onChange?()
     }

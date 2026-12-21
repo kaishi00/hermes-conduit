@@ -36,7 +36,8 @@ final class WatchMemoryConsentTests: XCTestCase {
         held.bridge.loadWithoutPageForTesting = { request in
             let url = try XCTUnwrap(request.url)
             XCTAssertEqual(url.path, NotifierPluginStatus.path)
-            let report: [String: Any] = ["ok": true, "version": "0.322.1", "capabilities": ["memory"]]
+            let report: [String: Any] = ["ok": true, "version": "0.323.0", "loaded_version": "0.323.0",
+                                         "capabilities": ["memory", "watch-tools"]]
             return (try JSONSerialization.data(withJSONObject: report),
                     HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: nil)!)
         }
@@ -260,24 +261,59 @@ final class WatchMemoryConsentTests: XCTestCase {
         var admissions = WatchMemoryAdmissions()
         let first = admissions.start(42, snapshot: app.watchMemoryStart, known: false, ended: false)
         let ticket = try XCTUnwrap(first.scope)
+        var running: WatchCallMemory?
         for known in [false, true] {
             let start = admissions.start(42, snapshot: app.watchMemoryStart, known: known, ended: false)
             let memory = try XCTUnwrap(WatchCallMemory(app: app, owner: owner, mode: .geminiLive, start: start))
             let task = Task { await memory.load() }
             try await held.answer(["ok": true, "available": true, "context": "SAME_CALL"], toPathEnding: GeminiLiveTokenClient.memoryContextPath)
             _ = await task.value
-            XCTAssertEqual(memory.register(), ticket)
-            memory.accepted(ticket)
-            XCTAssertEqual(memory.handoffTicket, ticket)
+            running = running?.retained(for: start, connection: owner, mode: .geminiLive) ?? memory
+            XCTAssertEqual(running?.register(), ticket)
+            running?.accepted(ticket)
+            XCTAssertEqual(running?.handoffTicket, ticket)
         }
+        let repeatedStart = admissions.start(42, snapshot: app.watchMemoryStart, known: true, ended: false)
+        let failed = try XCTUnwrap(WatchCallMemory(app: app, owner: owner, mode: .geminiLive, start: repeatedStart))
+        let retry = Task { await failed.load() }
+        try await held.answer(["ok": false], toPathEnding: GeminiLiveTokenClient.memoryContextPath)
+        let replacement = await retry.value
+        XCTAssertNil(replacement)
+        let retained = running?.retained(for: repeatedStart, connection: owner, mode: .geminiLive) ?? replacement
+        XCTAssertEqual(retained?.register(), ticket)
+        XCTAssertNil(running?.retained(for: repeatedStart, connection: owner, mode: .gptLive))
+        XCTAssertNil(running?.retained(for: repeatedStart, connection: WatchDirectConnection(profile: "other", dashboard: owner.dashboard), mode: .geminiLive))
         var cold = WatchMemoryAdmissions()
         XCTAssertTrue(cold.start(42, snapshot: app.watchMemoryStart, known: true, ended: false).denied)
         let other = admissions.start(43, snapshot: app.watchMemoryStart, known: false, ended: false)
         XCTAssertNotEqual(other.scope, ticket)
         set(false, .geminiLive, on: app)
         set(true, .geminiLive, on: app)
+        XCTAssertNil(running?.retained(for: repeatedStart, connection: owner, mode: .geminiLive))
         let repeated = admissions.start(43, snapshot: app.watchMemoryStart, known: true, ended: false)
         XCTAssertNil(WatchCallMemory(app: app, owner: owner, mode: .geminiLive, start: repeated))
+    }
+
+    func testLegacyWatchMemoryUsesConfirmedRunningPluginOnly() {
+        // Relevant fields of notifier 5304e0af’s capabilities report. These
+        // are a positive control, NOT v1 with a declined memory grant.
+        var report: [String: Any] = ["ok": true, "version": "0.323.0", "loaded_version": "0.323.0",
+                                     "capabilities": ["memory", "watch-tools"]]
+        XCTAssertTrue(WatchCallMemory.isLegacy(report))
+        report["version"] = "0.324.0" // files updated; running plugin didn't change
+        XCTAssertTrue(WatchCallMemory.isLegacy(report))
+        report["version"] = "0.322.1"
+        for unknown in [NSNull(), "", "unknown", "0..323.0", "0.324.0"] as [Any] {
+            report["loaded_version"] = unknown
+            XCTAssertFalse(WatchCallMemory.isLegacy(report))
+        }
+        report.removeValue(forKey: "loaded_version")
+        XCTAssertTrue(WatchCallMemory.isLegacy(report))
+        report["capabilities"] = ["memory", "watch-tools", "watch-memory-v1"]
+        XCTAssertFalse(WatchCallMemory.isLegacy(report))
+        report["capabilities"] = ["watch-tools"]
+        XCTAssertFalse(WatchCallMemory.isLegacy(report))
+        XCTAssertFalse(WatchCallMemory.isLegacy([:]))
     }
 
     func testMissingOrMismatchedWatchScopeNeverDowngradesToPhone() async throws {
@@ -347,6 +383,57 @@ final class WatchMemoryConsentTests: XCTestCase {
             await cold.negotiate()
             XCTAssertNil(cold.handoffTicket)
             XCTAssertEqual(held.sent.count, 2)
+        }
+    }
+
+    func testNilConnectionOffTargetsOnlyTheOriginalWatchGatewayAndMode() async throws {
+        for mode in modes {
+            let (app, held) = fixture(mode)
+            defer { held.shutdown() }
+            let owner = app.watchDirectConnection(chosen: "work")
+            let otherMode: LiveVoiceModeName = mode == .gptLive ? .geminiLive : .gptLive
+            set(true, otherMode, on: app)
+            var scopes: [UUID] = []
+            for selected in [mode, mode, otherMode] {
+                let memory = try XCTUnwrap(WatchCallMemory(app: app, owner: owner, mode: selected, start: app.watchMemoryStart))
+                let loading = Task { await memory.load() }
+                try await held.answer(["ok": true, "available": true, "context": "PRIVATE"], toPathEnding: GeminiLiveTokenClient.memoryContextPath)
+                _ = await loading.value
+                let scope = try XCTUnwrap(memory.register())
+                memory.accepted(scope)
+                XCTAssertEqual(memory.handoffTicket, scope)
+                scopes.append(scope)
+            }
+            let original = app.connection
+            app.dashboardTicketBridge = nil
+            app.connection = nil
+            app.activeProfile = "other"
+            set(false, mode, on: app)
+            XCTAssertFalse(app.watchMemoryOutbox.denied(scopes[0]))
+            app.activeProfile = "work"
+            set(false, mode, on: app)
+            guard app.watchMemorySyncPending(mode) else {
+                return XCTFail("Off with no connection was not queued for the original Watch grant")
+            }
+            XCTAssertFalse(app.watchMemorySyncPending(otherMode))
+            XCTAssertTrue(app.watchMemoryOutbox.denied(scopes[0]))
+            XCTAssertTrue(app.watchMemoryOutbox.denied(scopes[1]))
+            XCTAssertFalse(app.watchMemoryOutbox.denied(scopes[2]))
+            XCTAssertTrue(held.requests(method: "POST").isEmpty)
+            app.connection = original
+            XCTAssertNil(WatchCallMemory(app: app, owner: owner, mode: mode, start: app.watchMemoryStart))
+            app.dashboardTicketBridge = held.bridge
+            try await held.waitForRequests(2, method: "POST")
+            let scopesSent = try held.requests(method: "POST").map { request -> String in
+                let body = try XCTUnwrap(JSONSerialization.jsonObject(with: XCTUnwrap(request.body)) as? [String: String])
+                return try XCTUnwrap(body["memory_scope"])
+            }
+            XCTAssertEqual(Set(scopesSent), Set(scopes.prefix(2).map { $0.uuidString.lowercased() }))
+            for scope in scopesSent {
+                try await held.answer(["ok": true, "revoked": true, "memory_scope": scope], toMethod: "POST")
+            }
+            XCTAssertNil(WatchCallMemory(app: app, owner: owner, mode: mode, start: app.watchMemoryStart))
+            XCTAssertNotNil(WatchCallMemory(app: app, owner: owner, mode: otherMode, start: app.watchMemoryStart))
         }
     }
 

@@ -123,14 +123,20 @@ final class WatchLink: ObservableObject {
         queue(message)
     }
 
-    fileprivate func receiveOff(_ ticket: UUID) {
+    fileprivate func receiveOff(_ ticket: UUID, confirmed: Bool = false) {
         // Off can beat the handoff, including an incoming call via relay.
         var recent = UserDefaults.standard.stringArray(forKey: vetoKey) ?? []
         if !recent.contains(ticket.uuidString) {
             recent.append(ticket.uuidString)
             UserDefaults.standard.set(Array(recent.suffix(64)), forKey: vetoKey)
         }
-        guard let memory, memory.ticket == ticket, !memory.off else { return }
+        guard let memory, memory.ticket == ticket else { return }
+        if confirmed {
+            retryOff?.cancel()
+            memory.confirmOff(ticket)
+            return
+        }
+        guard !memory.off else { return }
         memory.disable()
         guard memory.pending, let relay = memoryRelay else { return }
         retryOff?.cancel()
@@ -255,8 +261,8 @@ private final class SessionDelegateProxy: NSObject, WCSessionDelegate {
     }
 
     func session(_ session: WCSession, didReceiveMessage message: [String: Any]) {
-        guard case .memoryOff(let ticket)? = WatchVoiceWire.decode(message) else { return }
-        WatchVoiceMain.async { [weak self] in self?.link?.receiveOff(ticket) }
+        guard case .memoryOff(let ticket, let confirmed)? = WatchVoiceWire.decode(message) else { return }
+        WatchVoiceMain.async { [weak self] in self?.link?.receiveOff(ticket, confirmed: confirmed) }
     }
 
     func session(_ session: WCSession, didReceiveMessage message: [String: Any], replyHandler: @escaping ([String: Any]) -> Void) {

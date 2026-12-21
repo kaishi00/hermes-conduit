@@ -86,9 +86,21 @@ final class WatchCallMemory {
     static func isLegacy(_ report: [String: Any]) -> Bool {
         guard WatchMemoryRead.flag(report["ok"]),
               case .reported(let version?, let capabilities) = NotifierPluginStatus.state(from: report),
-              capabilities.contains("memory"), !capabilities.contains("watch-memory-v1"),
-              !NotifierPluginStatus.isOlder(version, than: "0.4.0") else { return false }
-        return !NotifierPluginStatus.isOlder("0.322.1", than: version)
+              capabilities.contains("memory"), !capabilities.contains("watch-memory-v1") else { return false }
+        // 0.323.0 (notifier 5304e0af) still has the unscoped grant.
+        // Files can update before the dashboard restarts. Its loaded routes
+        // decide; a missing report or an explicitly unknown runtime cannot.
+        let running: String
+        if let runtime = NotifierPluginStatus.runtime(from: report) {
+            guard let loaded = runtime.loadedVersion else { return false }
+            running = loaded
+        } else {
+            running = version
+        }
+        let parts = running.split(separator: ".", omittingEmptySubsequences: false)
+        guard parts.count == 3, parts.allSatisfy({ !$0.isEmpty && $0.allSatisfy { $0.isASCII && $0.isNumber } }),
+              !NotifierPluginStatus.isOlder(running, than: "0.4.0") else { return false }
+        return !NotifierPluginStatus.isOlder("0.323.0", than: running)
     }
 
     func negotiate() async {
@@ -102,16 +114,26 @@ final class WatchCallMemory {
             }
         guard allowed, let report, Self.isLegacy(report), !app.watchMemoryOutbox.known(id) else { return }
         legacy = true
-        app.watchMemoryOutbox.register(id, owner: owner, key: key,
+        app.watchMemoryOutbox.register(id, owner: owner, key: key, gateway: gateway,
                                         parameter: app.notifierPlugin.dashboardProfileParameter, server: false)
     }
 
     var handoffTicket: UUID? { serverBacked || legacy ? ticket : nil }
 
+    /// A ring and its paired-link start can overlap. The Watch ignores a
+    /// second handoff once running, so don't orphan its original ticket
+    /// when preparing the same call again (even if that context read fails).
+    func retained(for start: WatchMemoryStart, connection: WatchDirectConnection,
+                  mode requested: LiveVoiceModeName?) -> WatchCallMemory? {
+        guard !start.denied, start.scope == id, start.changes[key] == stamp,
+              owner == connection, mode == requested, handoffTicket != nil else { return nil }
+        return self
+    }
+
     /// An Off during grant creation must fence the response even after restart.
     func register() -> UUID? {
         guard !legacy, let app, let ticket else { return nil }
-        app.watchMemoryOutbox.register(ticket, owner: owner, key: key, parameter: app.notifierPlugin.dashboardProfileParameter)
+        app.watchMemoryOutbox.register(ticket, owner: owner, key: key, gateway: gateway, parameter: app.notifierPlugin.dashboardProfileParameter)
         return ticket
     }
 
