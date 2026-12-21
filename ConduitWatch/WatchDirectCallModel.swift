@@ -471,7 +471,7 @@ final class WatchDirectCallModel: ObservableObject {
     private var newsInFlight = false
     private var nextNewsAt: TimeInterval = 0
     /// Jobs this call started through the relay, for the user's cap.
-    private var relayJobsStarted = 0
+    @Published private(set) var starts = WatchJobStarts()
     /// The relay jobs this call started, for its saved transcript.
     private var jobLog = WatchVoiceWire.DirectJobLog()
     private var jobCallsViaRelay = 0
@@ -1841,6 +1841,18 @@ final class WatchDirectCallModel: ObservableObject {
             answerApprovalByVoice(call, generation: generation)
             return
         }
+        // Intercept before phone fallback: a replacement grant (or the
+        // phone) cannot establish what happened to the original start.
+        if call.name == WatchJobAnswer.startJob, starts.needsCheck(wire.userWords) {
+            guard let relay = toolRelay, relay.canRun(WatchJobAnswer.listJobs),
+                  let check = starts.retry(grant: relay.grantID) else {
+                answer(.toolResponse(id: call.id, name: call.name, result: WatchJobStarts.unknown,
+                                     scheduling: GeminiLiveProtocol.Scheduling.whenIdle.rawValue, fallback: nil), generation: generation)
+                return
+            }
+            runJobThroughRelay(wire, relay: relay, generation: generation, wristDown: wristDown, check: check)
+            return
+        }
         // Jobs go to Hermes through the relay wrist up or down: their news
         // and approvals come that way too.
         // A correction goes to the job where it runs: the grant's jobs
@@ -2075,11 +2087,11 @@ final class WatchDirectCallModel: ObservableObject {
     /// answers it. A start_job that may have reached Hermes never goes the
     /// iPhone's way as well: that could start it twice. The log carries
     /// the tool, the time and how it went: never the task or the answer.
-    private func runJobThroughRelay(_ wire: WatchVoiceWire.DirectToolCall, relay: WatchToolRelayClient, generation: Int?, wristDown: Bool) {
+    private func runJobThroughRelay(_ wire: WatchVoiceWire.DirectToolCall, relay: WatchToolRelayClient, generation: Int?, wristDown: Bool, check: WatchJobStarts.Request? = nil) {
         let isStart = wire.name == WatchJobAnswer.startJob
         let whenIdle = GeminiLiveProtocol.Scheduling.whenIdle.rawValue
         let isFollowUp = wire.name == WatchJobAnswer.interruptJob
-        guard var arguments = WatchJobAnswer.arguments(name: wire.name, wire.arguments) else {
+        guard var arguments = check?.arguments ?? WatchJobAnswer.arguments(name: wire.name, wire.arguments) else {
             answer(.toolResponse(id: wire.id, name: wire.name, result: WatchJobAnswer.missingArguments(name: wire.name, wire.arguments), scheduling: whenIdle, fallback: nil), generation: generation)
             return
         }
@@ -2105,11 +2117,11 @@ final class WatchDirectCallModel: ObservableObject {
                 return
             }
         }
-        if isStart, relayJobsStarted >= relay.maxJobs {
+        if isStart, check == nil, starts.reserved >= relay.maxJobs {
             WatchCallLog.shared.note("directJobRelay", ["name": wire.name, "outcome": "capped", "maxJobs": relay.maxJobs])
             answer(.toolResponse(id: wire.id, name: wire.name, result: [
                 "status": "not_started",
-                "message": "This call has started \(relay.maxJobs) jobs, the most the user allows per call. Tell them; they can raise it in Conduit's Watch settings or start more from their iPhone.",
+                "message": "This call has used all \(relay.maxJobs) job slots, including any unconfirmed starts. Tell them; they can raise it in Conduit's Watch settings or start more from their iPhone.",
             ], scheduling: whenIdle, fallback: nil), generation: generation)
             return
         }
@@ -2117,8 +2129,11 @@ final class WatchDirectCallModel: ObservableObject {
         let sentAt = now
         toolsInFlight.insert(wire.id)
         jobCallsViaRelay += 1
+        let start = check ?? (isStart ? starts.begin(grant: relay.grantID, spoken: wire.userWords, arguments: arguments) : nil)
         Task { [weak self] in
-            let outcome = await relay.run(name: wire.name, arguments: arguments)
+            let outcome: WatchToolRelayClient.Outcome
+            if let start { outcome = await relay.start(start) }
+            else { outcome = await relay.run(name: wire.name, arguments: arguments) }
             guard let self else { return Self.relayToolAbandoned(wire, outcome: outcome, callEnded: true) }
             guard self.callID == id, self.isActive else { return Self.relayToolAbandoned(wire, outcome: outcome, callEnded: !self.isActive) }
             self.toolsInFlight.remove(wire.id)
@@ -2131,6 +2146,24 @@ final class WatchDirectCallModel: ObservableObject {
                 "reachable": self.link.isReachable,
                 "grantCalls": relay.callsSent,
             ]
+            if let start {
+                fields["receiptCheck"] = start.retry
+                if self.starts.finish(start, outcome) {
+                    fields["status"] = "unconfirmed"
+                    fields["outcome"] = outcome.logLabel
+                    if case .unavailable(let reason, _, _) = outcome {
+                        fields["reason"] = reason
+                        self.relayFailures += 1
+                    }
+                    if case .timedOut = outcome { self.relayTimeouts += 1 }
+                    if !relay.isGone || self.mayBeCarried(relay) { self.followJobs(on: self.jobsHolder(relay)) }
+                    WatchCallLog.shared.note("directJobRelay", fields)
+                    guard !withdrawn else { return }
+                    self.answer(.toolResponse(id: wire.id, name: wire.name, result: WatchJobStarts.unknown,
+                                              scheduling: whenIdle, fallback: nil), generation: generation)
+                    return
+                }
+            }
             let result: [String: String]
             switch outcome {
             case .answered(let body):
@@ -2147,7 +2180,6 @@ final class WatchDirectCallModel: ObservableObject {
                 // "accepted": Hermes is still taking it, and its outcome
                 // comes as news.
                 if isStart, result["status"] == "started" || result["status"] == "accepted" {
-                    self.relayJobsStarted += 1
                     if let jobID = result["job_id"] { self.jobLog.started(jobID: jobID, title: result["title"] ?? "") }
                     self.followJobs(on: self.jobsHolder(relay))
                 } else if wire.name == WatchJobAnswer.cancelJob {
@@ -2155,14 +2187,9 @@ final class WatchDirectCallModel: ObservableObject {
                     self.nextNewsAt = self.now
                 }
             case .timedOut:
-                // Hermes has the call: a start may be running there.
                 self.relayTimeouts += 1
                 fields["outcome"] = "timedOut"
-                if isStart {
-                    self.relayJobsStarted += 1
-                    self.followJobs(on: self.jobsHolder(relay))
-                    result = WatchJobAnswer.accepted
-                } else if isFollowUp {
+                if isFollowUp {
                     result = WatchJobAnswer.followUpResult(.failed("Hermes took too long to answer"))
                 } else {
                     result = WatchToolAnswer.tookTooLong
@@ -2180,14 +2207,11 @@ final class WatchDirectCallModel: ObservableObject {
                 fields["sent"] = sent
                 WatchCallLog.shared.note("directJobRelay", fields)
                 if isStart, sent {
-                    // It may have reached Hermes.
-                    self.relayJobsStarted += 1
-                    if !grantGone || self.mayBeCarried(relay) { self.followJobs(on: self.jobsHolder(relay)) }
+                    // A definite refusal never falls through to a second route.
                     guard !withdrawn else { return }
-                    self.answer(.toolResponse(id: wire.id, name: wire.name, result: [
-                        "status": "unknown",
-                        "message": "Hermes didn't confirm the job. Tell the user it may or may not have started; they can ask you to list their jobs.",
-                    ], scheduling: whenIdle, fallback: nil), generation: generation)
+                    self.answer(.toolResponse(id: wire.id, name: wire.name,
+                                              result: ["status": "not_started", "message": WatchBridgeDelegation.grantRanOut],
+                                              scheduling: whenIdle, fallback: nil), generation: generation)
                     return
                 }
                 guard !withdrawn else { return }
@@ -2273,7 +2297,7 @@ final class WatchDirectCallModel: ObservableObject {
         if let index = jobRelays.firstIndex(where: { $0 === old }) {
             jobRelays[index] = new
             nextNewsAt = now
-        } else if relayJobsStarted > 0 {
+        } else if starts.reserved > 0 {
             // Dropped while it waited (its last seconds): followed again
             // on the new grant, which stops at once if nothing runs.
             followJobs(on: new)
@@ -3668,7 +3692,7 @@ final class WatchDirectCallModel: ObservableObject {
         pendingApproval = nil
         newsInFlight = false
         nextNewsAt = 0
-        relayJobsStarted = 0
+        starts = WatchJobStarts()
         jobLog.reset()
         jobCallsViaRelay = 0
         jobNewsAsks = 0
@@ -3850,7 +3874,11 @@ final class WatchDirectCallModel: ObservableObject {
             "polls": polls,
             "pollsFailed": pollsFailed,
             "jobCallsViaRelay": jobCallsViaRelay,
-            "jobsViaRelay": relayJobsStarted,
+            "jobsViaRelay": starts.started,
+            "jobStartAttempts": starts.attempts,
+            "jobsAccepted": starts.accepted,
+            "jobStartsUncertain": starts.uncertain,
+            "jobStartsOutstanding": starts.outstanding.count,
             "jobsCarried": jobsCarried,
             "relayJobsStillRunning": relayJobsLeft,
             "jobNewsAsks": jobNewsAsks,

@@ -291,7 +291,7 @@ final class WatchBridgeCallModel: ObservableObject {
     private var jobNumbers: [Int: String] = [:]
     private var delegations = 0
     private var delegationsAnswered = 0
-    private var relayJobsStarted = 0
+    @Published private(set) var starts = WatchJobStarts()
     /// The relay jobs this call started, for its saved transcript.
     private var jobLog = WatchVoiceWire.DirectJobLog()
     private var lookupsInstead = 0
@@ -1338,6 +1338,17 @@ final class WatchBridgeCallModel: ObservableObject {
             answer(id, WatchBridgeDelegation.notStarted("the Watch has no way to reach Hermes for this call."), channel: .speakable)
             return
         }
+        // A fresh delegation ID isn't permission to duplicate uncertain
+        // work. Check before interpreting model-supplied routing markers.
+        if !continuation, starts.needsCheck(userWords) {
+            if relay.canRun(WatchJobAnswer.listJobs), relay.callsLeft > Self.callsKeptForApprovals,
+               let check = starts.retry(grant: relay.grantID) {
+                startJob(for: id, request: check, relay: relay)
+            } else {
+                warnUnconfirmed(id)
+            }
+            return
+        }
         // "Find chat: GPU setup" and "Read chat: 2": the user's earlier
         // chats, found and read on the host through the grant, as the phone
         // finds and reads them. Neither is work for Hermes.
@@ -1407,7 +1418,7 @@ final class WatchBridgeCallModel: ObservableObject {
                 answer(id, WatchBridgeDelegation.noRequest, channel: .speakable)
                 return
             }
-            startNewWork(for: id, request: request, ownWords: marker.rest, relay: relay)
+            startNewWork(for: id, request: request, userWords: userWords, ownWords: marker.rest, relay: relay)
             return
         }
         // "New job: check the weather": separate work, never the answer to
@@ -1427,22 +1438,22 @@ final class WatchBridgeCallModel: ObservableObject {
                 answer(id, WatchBridgeDelegation.noRequest, channel: .speakable)
                 return
             }
-            startNewWork(for: id, request: request, ownWords: rest, relay: relay)
+            startNewWork(for: id, request: request, userWords: userWords, ownWords: rest, relay: relay)
         case .probe(let spoken):
             answerCall(for: id, arguments: ["answer": spoken], relay: relay) { [weak self] spent in
                 // A goodbye or End while the host answered: no new work, as above.
                 guard let self, self.endRequestedAt == nil, self.goodbyeHeardAt == nil else { return }
                 // The probe's grant call (when it went) the job's budget never counted.
-                self.startNewWork(for: id, request: request, ownWords: ownWords, relay: relay, spentOnProbe: spent)
+                self.startNewWork(for: id, request: request, userWords: userWords, ownWords: ownWords, relay: relay, spentOnProbe: spent)
             }
         case .newWork:
-            startNewWork(for: id, request: request, ownWords: ownWords, relay: relay)
+            startNewWork(for: id, request: request, userWords: userWords, ownWords: ownWords, relay: relay)
         }
     }
 
     /// `spentOnProbe`: grant calls an `answer_call` probe the host took no
     /// answer from spent first, left out of the new job's budget.
-    private func startNewWork(for id: String, request: String, ownWords: String, relay: WatchToolRelayClient, spentOnProbe: Int = 0) {
+    private func startNewWork(for id: String, request: String, userWords: String, ownWords: String, relay: WatchToolRelayClient, spentOnProbe: Int = 0) {
         let tool = relay.hasJobs ? WatchJobAnswer.startJob : WatchToolAnswer.webSearch
         guard relay.tools.contains(tool) else {
             answer(id, WatchBridgeDelegation.notStarted("jobs from the Watch are off in Conduit's Watch settings."), channel: .speakable)
@@ -1460,8 +1471,8 @@ final class WatchBridgeCallModel: ObservableObject {
                 answer(id, WatchBridgeDelegation.notStarted(WatchBridgeDelegation.grantNearlyOut), channel: .speakable)
                 return
             }
-            guard relayJobsStarted < relay.maxJobs else {
-                answer(id, WatchBridgeDelegation.notStarted("this call has started \(relay.maxJobs) jobs, the most the user allows per call. They can raise it in Conduit's Watch settings."), channel: .speakable)
+            guard starts.reserved < relay.maxJobs else {
+                answer(id, WatchBridgeDelegation.notStarted("this call has used all \(relay.maxJobs) job slots, including any unconfirmed starts. They can raise it in Conduit's Watch settings."), channel: .speakable)
                 return
             }
             let start = Self.startArguments(request, relay: relay)
@@ -1469,7 +1480,7 @@ final class WatchBridgeCallModel: ObservableObject {
                 answer(id, WatchBridgeDelegation.notStarted(start.refusal), channel: .speakable)
                 return
             }
-            startJob(for: id, arguments: arguments, relay: relay)
+            startJob(for: id, request: starts.begin(grant: relay.grantID, spoken: userWords, arguments: arguments), relay: relay)
         } else {
             lookUp(for: id, query: WatchBridgeDelegation.clipped(ownWords, bytes: 300), relay: relay)
         }
@@ -1498,54 +1509,78 @@ final class WatchBridgeCallModel: ObservableObject {
         }
     }
 
-    private func startJob(for delegationID: String, arguments: [String: Any], relay: WatchToolRelayClient) {
+    // Like a result, give a warning one quiet reminder unless matching
+    // speech actually drained. Never repeat the start. Coalesce warnings;
+    // the status under the timer is independent of model speech.
+    private static let warningKey = "local:unconfirmed"
+
+    private func clearWarning() {
+        let key = Self.warningKey
+        pendingSends.removeAll { $0.newsJobID == key }
+        unsaidNews[key] = nil
+        matchedNews.remove(key)
+    }
+
+    private func warnUnconfirmed(_ delegationID: String) {
+        clearWarning()
+        let text = WatchBridgeDelegation.relay(WatchJobStarts.warning)
+        unsaidNews[Self.warningKey] = UnsaidNews(title: "", status: "unknown", text: text)
+        delegationsAnswered += 1
+        pendingSends.append(Pending(text: text, channel: .speakable, delegationID: delegationID, newsJobID: Self.warningKey))
+        flushPending()
+    }
+
+    private func startJob(for delegationID: String, request: WatchJobStarts.Request, relay: WatchToolRelayClient) {
         let id = callID
         let sentAt = now
         Task { [weak self] in
-            let outcome = await relay.run(name: WatchJobAnswer.startJob, arguments: arguments)
+            let outcome = await relay.start(request)
             guard let self, self.callID == id, self.isActive else { return }
-            var fields: [String: Any] = ["outcome": outcome.logLabel, "ms": Int((self.now - sentAt) * 1000), "screen": "\(self.scenePhase)"]
-            switch outcome {
-            case .answered(let body):
-                let result = WatchJobAnswer.result(body: body)
-                let status = result["status"] ?? ""
-                fields["status"] = status.isEmpty ? (result["error"] == nil ? "" : "error") : status
-                if status == "started" || status == "accepted" {
-                    self.relayJobsStarted += 1
-                    var number: Int?
-                    if let jobID = result["job_id"] {
-                        self.jobLog.started(jobID: jobID, title: result["title"] ?? "")
-                        self.jobDelegations[jobID] = delegationID
-                        // Numbered whatever the host: on an older plugin a
-                        // correction then hears that it needs an update,
-                        // rather than starting the job again.
-                        let next = self.jobNumbers.count + 1
-                        self.jobNumbers[next] = jobID
-                        number = next
-                        self.runningJobs[jobID] = (Self.jobTitle(result["title"]), "running")
-                    }
-                    self.answer(delegationID, WatchBridgeDelegation.working(title: result["title"] ?? "Hermes job", number: number), channel: .commentary)
-                    if number != nil { self.sendJobStatus() }
-                    self.followJobs()
-                } else {
-                    let reason = result["message"] ?? result["error"] ?? "Hermes didn't take the job."
-                    self.answer(delegationID, WatchBridgeDelegation.notStarted(reason), channel: .speakable)
-                }
-            case .timedOut:
-                // Hermes has it: it may be running.
-                self.relayJobsStarted += 1
-                self.answer(delegationID, WatchJobAnswer.accepted["message"] ?? "", channel: .commentary)
+            var fields: [String: Any] = ["outcome": outcome.logLabel, "ms": Int((self.now - sentAt) * 1000), "screen": "\(self.scenePhase)", "receiptCheck": request.retry]
+            if case .unavailable(let reason, _, _) = outcome { fields["reason"] = reason }
+            if self.starts.finish(request, outcome) {
+                fields["status"] = "unconfirmed"
                 self.followJobs()
-            case .unavailable(let reason, let grantGone, let sent):
-                fields["reason"] = reason
-                if Self.grantRanOut(reason: reason, grantGone: grantGone, sent: sent) {
-                    self.answer(delegationID, WatchBridgeDelegation.notStarted(WatchBridgeDelegation.grantRanOut), channel: .speakable)
-                } else if sent {
-                    self.relayJobsStarted += 1
-                    self.followJobs()
-                    self.answer(delegationID, WatchBridgeDelegation.relay("Hermes didn't confirm the job. Tell the user it may or may not have started."), channel: .speakable)
-                } else {
-                    self.answer(delegationID, WatchBridgeDelegation.notStarted("Hermes couldn't be reached from the Watch."), channel: .speakable)
+                self.warnUnconfirmed(delegationID)
+            } else {
+                if !self.starts.unconfirmed { self.clearWarning() }
+                switch outcome {
+                case .answered(let body):
+                    let result = WatchJobAnswer.result(body: body)
+                    let status = result["status"] ?? "error"
+                    fields["status"] = status
+                    if status == "started" || status == "accepted" {
+                        var number: Int?
+                        if let jobID = result["job_id"] {
+                            self.jobLog.started(jobID: jobID, title: result["title"] ?? "")
+                            // News may have arrived before this receipt. Don't
+                            // resurrect finished work or assign a second number.
+                            if self.unsaidNews[jobID] == nil && self.saidNews[jobID] == nil {
+                                if !request.retry { self.jobDelegations[jobID] = delegationID }
+                                let next = self.jobNumbers.first { $0.value == jobID }?.key ?? (self.jobNumbers.count + 1)
+                                self.jobNumbers[next] = jobID
+                                number = next
+                                if self.runningJobs[jobID] == nil {
+                                    self.runningJobs[jobID] = (Self.jobTitle(result["title"]), "running")
+                                }
+                            }
+                        }
+                        if request.retry {
+                            self.answer(delegationID, WatchBridgeDelegation.relay("The original job was accepted. No second copy was sent."), channel: .speakable)
+                        } else {
+                            self.answer(delegationID, WatchBridgeDelegation.working(title: result["title"] ?? "Hermes job", number: number), channel: .commentary)
+                        }
+                        if number != nil { self.sendJobStatus() }
+                        self.followJobs()
+                    } else {
+                        let reason = result["message"] ?? result["error"] ?? "Hermes didn't take the job."
+                        self.answer(delegationID, WatchBridgeDelegation.notStarted(reason), channel: .speakable)
+                    }
+                case .unavailable(let reason, let gone, let sent):
+                    let message = Self.grantRanOut(reason: reason, grantGone: gone, sent: sent)
+                        ? WatchBridgeDelegation.grantRanOut : "Hermes couldn't be reached from the Watch."
+                    self.answer(delegationID, WatchBridgeDelegation.notStarted(message), channel: .speakable)
+                case .timedOut: break // Always unconfirmed above.
                 }
             }
             self.note("bridgeJobStart", fields)
@@ -2216,7 +2251,7 @@ final class WatchBridgeCallModel: ObservableObject {
         delegations = 0
         delegationsAnswered = 0
         followUps = 0
-        relayJobsStarted = 0
+        starts = WatchJobStarts()
         jobLog.reset()
         lookupsInstead = 0
         followingJobs = false
@@ -2292,9 +2327,14 @@ final class WatchBridgeCallModel: ObservableObject {
             "heardReplyP50Ms": WatchVoiceStats.milliseconds(WatchVoiceStats.percentile(heardReplyTimes, 0.5)) as Any,
             "heardReplyP95Ms": WatchVoiceStats.milliseconds(WatchVoiceStats.percentile(heardReplyTimes, 0.95)) as Any,
             "delegations": delegations,
-            "delegationsAnswered": delegationsAnswered,
+            "delegationAnswersQueued": delegationsAnswered,
             "followUps": followUps,
-            "jobsStarted": relayJobsStarted,
+            "jobStartAttempts": starts.attempts,
+            "jobsStarted": starts.started,
+            "jobsAccepted": starts.accepted,
+            "jobStartsUncertain": starts.uncertain,
+            "jobStartsOutstanding": starts.outstanding.count,
+            "unspokenUpdates": unsaidNews.count,
             "lookupsInstead": lookupsInstead,
             "jobNewsItems": jobNewsItems,
             "approvalsShown": approvalsShown,
