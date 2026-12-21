@@ -4295,8 +4295,17 @@ extension CrossProfilePresentationCacheTests {
         XCTAssertFalse(left, "Projects left: no switch")
         XCTAssertEqual(appState.activeDashboardID, vps.id)
         XCTAssertNotNil(appState.chatsFarProfileInEffect, "Sessions keeps its narrowing")
+        // A New Project form opened on the dashboard on screen, before the
+        // switch lands.
+        let formScope = appState.projectCreateScope
         let switched = await appState.switchToFarProfileForProjects()
         XCTAssertTrue(switched)
+        // Its Create after the switch makes nothing on the far dashboard.
+        XCTAssertTrue(appState.projectCreateScopeMoved(formScope))
+        let made = await appState.createProject(name: "Atlas", folders: ["/work/atlas"], idea: "an idea", openedOn: formScope)
+        XCTAssertEqual(made, .failed(AppState.projectCreateScopeMovedMessage),
+                       "a form opened on another dashboard sends nothing to this one")
+        XCTAssertFalse(appState.projectCreateScopeMoved(appState.projectCreateScope))
         XCTAssertEqual(appState.activeDashboardID, mac.id, "Projects lists the far dashboard's projects")
         XCTAssertTrue(appState.profilesMatch(appState.activeProfile, "atlas"), "on the face's profile")
         XCTAssertNil(appState.chatsFarProfileInEffect, "the narrowing ends with the switch")

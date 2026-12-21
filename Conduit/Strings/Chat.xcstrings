@@ -62197,6 +62197,88 @@
           }
         }
       }
+    },
+    "Conduit switched to another dashboard or profile after this form opened, so the project wasn’t made. Open New Project again to make it there." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conduit hat nach dem Öffnen dieses Formulars zu einem anderen Dashboard oder Profil gewechselt, daher wurde das Projekt nicht erstellt. Öffne „Neues Projekt“ erneut, um es dort zu erstellen."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conduit cambió a otro panel o perfil después de abrir este formulario, así que el proyecto no se creó. Abre Nuevo proyecto de nuevo para crearlo allí."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conduit est passé à un autre tableau de bord ou profil après l’ouverture de ce formulaire, le projet n’a donc pas été créé. Rouvrez Nouveau projet pour le créer là."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conduit beralih ke dasbor atau profil lain setelah formulir ini dibuka, jadi proyek tidak dibuat. Buka Proyek Baru lagi untuk membuatnya di sana."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conduit è passato a un’altra dashboard o a un altro profilo dopo l’apertura di questo modulo, quindi il progetto non è stato creato. Apri di nuovo Nuovo progetto per crearlo lì."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このフォームを開いた後に Conduit が別のダッシュボードまたはプロファイルに切り替わったため、プロジェクトは作成されませんでした。そこで作成するには、もう一度「新規プロジェクト」を開いてください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 양식을 연 뒤 Conduit이 다른 대시보드나 프로필로 전환되어 프로젝트를 만들지 않았어요. 그곳에 만들려면 새 프로젝트를 다시 여세요."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Po otwarciu tego formularza Conduit przełączył się na inny pulpit lub profil, więc projekt nie został utworzony. Otwórz ponownie Nowy projekt, aby utworzyć go tam."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O Conduit mudou para outro painel ou perfil depois que este formulário foi aberto, então o projeto não foi criado. Abra Novo projeto de novo para criá-lo lá."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "После открытия этой формы Conduit переключился на другую панель или профиль, поэтому проект не создан. Откройте «Новый проект» снова, чтобы создать его там."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu form açıldıktan sonra Conduit başka bir panoya veya profile geçti, bu yüzden proje oluşturulmadı. Orada oluşturmak için Yeni Proje’yi yeniden aç."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "打开此表单后，Conduit 已切换到其他仪表板或档案，因此未创建项目。请重新打开“新建项目”以在那里创建。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "開啟此表單後，Conduit 已切換到其他儀表板或設定檔，因此未建立專案。請重新開啟「新增專案」以在那裡建立。"
+          }
+        }
+      }
     }
   },
   "version" : "1.0"
