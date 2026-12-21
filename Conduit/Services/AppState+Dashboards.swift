@@ -1336,6 +1336,7 @@ extension AppState {
             savedDashboardsUnsaved = true
             return false
         }
+        SavedDashboardMigrator.recordRemoval(removed, defaults: defaults)
         // The saved list no longer has this row. Forget its pending copies
         // now, without writing the removed row back during sign-out.
         if removed.pendingLegacySession != nil,

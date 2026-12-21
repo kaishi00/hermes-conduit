@@ -12030,23 +12030,23 @@ code, and the phone receives its sign-ins sealed to its own key.
 
 An upgrade from one global sign-in to saved dashboards moves the old ticket and cookie mirror independently, before sign-in starts.
 
-**Siblings:** launch and retry · sign-out (active and background) · changing address · native sign-in clearing web cookies · Remove Dashboard · password and Cloudflare adoption (unchanged) · notifier and server (not needed: local records only)
+**Siblings:** launch and retry · sign-out (active and background) · changing address · native sign-in clearing web cookies · Remove Dashboard · password and Cloudflare adoption after removal · notifier and server (not needed: local records only)
 
 **Desktop app:** not applicable: Electron has its own saved host store, not these historical Keychain accounts.
 
 **Code**
 - `Conduit/Services/SavedDashboardRegistry.swift` (SavedDashboard.PendingLegacySession, SavedDashboardMigrator and LegacyDashboardReader), `Conduit/Services/KeychainHelper.swift` (retryLegacySession, retireLegacySession)
-- `Conduit/Services/AppState+Dashboards.swift` (cancelLegacySessionRetry, signOutDashboard, settlePendingDashboardMove, removeDashboard), `Conduit/Services/AppState+Connection.swift` (disconnect, native cookie clears), `Conduit/Services/AppState+SignIn.swift` (forced sign-out)
+- `Conduit/Services/AppState+Dashboards.swift` (cancelLegacySessionRetry, signOutDashboard, settlePendingDashboardMove, removeDashboard), `Conduit/Services/AppState+Connection.swift` (disconnect, native cookie clears), `Conduit/Services/AppState+SignIn.swift` (forced sign-out and foreground adoption)
 - `ConduitTests/SavedDashboardRegistryTests.swift`, `ConduitTests/AppStateMultiDashboardTests.swift` (refused writes, retry, sign-out and removal with refused deletes or registry writes)
 
 **Rulings**
 - A refused copy stays in the Keychain. Only its intended row, still at the original listener, can retry into an empty slot. A different selection, a newer session or a temporarily unreadable record is not permission to replace anything. Wait while dashboards may still be set aside.
-- Sign-out or a move cancels both retries; clearing web cookies alone cancels just theirs. If the registry cannot save the cancellation, a nonsecret veto on the single legacy source also covers a new migration after a failed registry commit. Remove Dashboard retires the old session only after the list without the dashboard is saved.
+- Sign-out or a move cancels both retries; clearing web cookies alone cancels just theirs. If the registry cannot save the cancellation, a nonsecret veto on the single legacy source also covers a new migration after a failed registry commit. Remove Dashboard retires the old session only after the list without the dashboard is saved. A committed removal vetoes the pending global session before deletion. Listener digests also block surviving legacy passwords and Cloudflare records on launch and foreground retry until confirmed absent. They cannot recreate the removed row or attach to a fresh sign-in. Other listeners and new scoped credentials remain eligible.
 
 **Open gaps**
 - None known. A session already deleted by an earlier upgrade cannot be recovered from the missing records.
 
-**Checked:** 2026-12-20, #5116 (issue 5024: preserve refused session copies alongside #4978 and #4987's password and Cloudflare protection).
+**Checked:** 2026-12-21, issue #5166 (Remove Dashboard after refused legacy deletes); 2026-12-20, #5116 (issue 5024: preserve refused session copies alongside #4978 and #4987's password and Cloudflare protection).
 
 ## Another saved dashboard's address
 

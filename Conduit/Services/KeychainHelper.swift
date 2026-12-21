@@ -644,6 +644,11 @@ enum KeychainHelper {
         if !keepingCookies { delete(account: dashboardCookieKey) }
     }
 
+    static var legacySignInRecordsAbsent: Bool {
+        backend.status(for: legacyQuery(account: credentialsKey)) == errSecItemNotFound
+            && backend.status(for: legacyQuery(account: cloudflareAccessKey)) == errSecItemNotFound
+    }
+
     static func legacySessionIsAbsent(cookiesOnly: Bool) -> Bool {
         (cookiesOnly || backend.status(for: legacyQuery(account: key)) == errSecItemNotFound)
             && backend.status(for: legacyQuery(account: dashboardCookieKey)) == errSecItemNotFound

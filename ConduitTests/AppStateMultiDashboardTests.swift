@@ -1360,6 +1360,9 @@ final class AppStateMultiDashboardTests: XCTestCase {
         let url = "https://mac.example.com"
         let fresh = track(app.registerDashboard(forNormalizedURL: url))
         XCTAssertNotEqual(fresh, id)
+        app.retrySignInFromBackground() // newly registered, not yet active
+        XCTAssertNil(KeychainHelper.loadCredentials(dashboardID: fresh))
+        XCTAssertNil(KeychainHelper.loadCloudflareKeychainRecord(dashboardID: fresh))
         KeychainHelper.saveConnection(HermesConnection(baseUrl: url, ticket: "fresh"), dashboardID: fresh)
         let next = SavedDashboardMigrator.loadRegistry(defaults: defaults)
         XCTAssertEqual(next.dashboards.map(\.id), [fresh])
@@ -1371,6 +1374,20 @@ final class AppStateMultiDashboardTests: XCTestCase {
         XCTAssertEqual(KeychainHelper.loadConnection(dashboardID: fresh)?.ticket, "fresh")
         XCTAssertNil(KeychainHelper.loadCredentials())
         XCTAssertNil(KeychainHelper.loadConnection())
+        XCTAssertNil(defaults.object(forKey: SavedDashboardMigrator.cancelledSessionKey))
+        XCTAssertNil(defaults.object(forKey: SavedDashboardMigrator.removedListenersKey))
+    }
+
+    func testRemovingAnotherDashboardDoesNotVetoLegacyAdoption() throws {
+        let other = dashboard("Other", "https://mac.example.com:8443")
+        let removed = dashboard("Mac", "https://mac.example.com")
+        let app = makeAppState(registry: SavedDashboardRegistry(activeDashboardID: other.id, dashboards: [removed, other]))
+        KeychainHelper.saveCredentials(DashboardCredentials(
+            baseURL: other.normalizedURL, username: "fixture", password: "other", requiresFaceID: false
+        ))
+        XCTAssertTrue(app.removeDashboard(removed.id))
+        _ = SavedDashboardMigrator.loadRegistry(defaults: defaults)
+        XCTAssertEqual(KeychainHelper.loadCredentials(dashboardID: other.id)?.password, "other")
     }
 
     func testRemovalOfInactiveLegacyOwnerPreservesOtherDashboard() throws {
@@ -1394,6 +1411,8 @@ final class AppStateMultiDashboardTests: XCTestCase {
         let (app, id) = try appWithRefusedSession()
         backend.failingAccounts = [KeychainHelper.dashboardRegistryAccount]
         XCTAssertFalse(app.removeDashboard(id))
+        XCTAssertNil(defaults.object(forKey: SavedDashboardMigrator.cancelledSessionKey))
+        XCTAssertNil(defaults.object(forKey: SavedDashboardMigrator.removedListenersKey))
         XCTAssertNotNil(KeychainHelper.loadConnection())
         XCTAssertNotNil(KeychainHelper.loadDashboardCookies())
         backend.failingAccounts = []
