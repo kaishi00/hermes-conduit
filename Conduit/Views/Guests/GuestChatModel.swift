@@ -291,7 +291,8 @@ final class GuestChatModel: ObservableObject {
                           let seen = seenByRow[copy.id], seen >= sent.sentAt else { continue }
                     let at = Int(copy.at.timeIntervalSince1970)
                     guard at >= sentSecond - grace, at <= sentSecond else { continue }
-                    if normalReplyID(after: copy) != nil {
+                    if normalReplyID(after: copy) != nil
+                        || pageMessages.contains(where: { $0.id > copy.id && $0.role == "assistant" }) {
                         return true
                     }
                 }
