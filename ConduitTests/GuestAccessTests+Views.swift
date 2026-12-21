@@ -1181,6 +1181,66 @@ extension GuestAccessTests {
         XCTAssertEqual(session.transcripts["t_done"]?.text, "Saved reply")
     }
 
+    /// A failed earlier send doesn't take the later same-text send's row when the owner clock trails.
+    @MainActor
+    func testAFailedEarlierSendDoesNotTakeTheLaterSendsRowWhenTheClockTrails() async throws {
+        let base = 1_797_600_000
+        let baseDate = Date(timeIntervalSince1970: TimeInterval(base))
+        let old = GuestOpenTurn(turn: "t_old", chat: "c_1", bot: "furina", text: "Yes", lastContiguous: -1,
+                                sentAt: baseDate, retryOf: nil)
+        let newer = GuestOpenTurn(turn: "t_new", chat: "c_1", bot: "furina", text: "Yes", lastContiguous: -1,
+                                  sentAt: baseDate.addingTimeInterval(3), retryOf: nil)
+        let (session, mailbox, _, clock) = try sessionFixture(respond: { opened in
+            guard opened.kind == "guest.page" else { return [] }
+            return Self.ok(opened, .obj(["messages": .array([
+                .obj(["id": .int(1), "role": .string("user"), "text": .string("Yes"), "at": .int(base - 3)]),
+                .obj(["id": .int(2), "role": .string("user"), "text": .string("Yes"), "at": .int(base)]),
+            ]), "more": .bool(false)]))
+        }, openTurns: [old, newer])
+        session.start()
+        defer { session.stop() }
+        session.handle(try mailbox.sealedForGuest(kind: "guest.failed", body: .obj([
+            "turn": .string("t_old"), "n": .int(0), "code": .string("lost"), "tools": .array([]),
+        ]), link: "dev_owner", seq: 90))
+        clock.advance(4.2)
+        let model = GuestChatModel(session: session, bot: GuestBot(id: "furina", name: "Furina"), chat: "c_1", now: { clock.now })
+        await model.load()
+        XCTAssertEqual(model.turns.map(\.id), ["t_old", "t_new"])
+        XCTAssertEqual(model.turns.map(\.wordsOnPage), [true, true])
+        let visible = { () -> Int in
+            model.messages.filter { $0.role == "user" }.count + model.turns.filter { !$0.wordsOnPage }.count
+        }
+        XCTAssertEqual(visible(), 2)
+    }
+
+    /// A shared-chat user row interleaved before the reply still lets the kept reply retire by matching its text.
+    @MainActor
+    func testAnInterleavedUserRowStillMatchesTheFinishedReplyByText() async throws {
+        let base = 1_797_600_000
+        let baseDate = Date(timeIntervalSince1970: TimeInterval(base))
+        let open = GuestOpenTurn(turn: "t_done", chat: "c_1", bot: "furina", text: "Hi", lastContiguous: -1,
+                                 sentAt: baseDate, retryOf: nil)
+        let (session, mailbox, _, clock) = try sessionFixture(respond: { opened in
+            guard opened.kind == "guest.page" else { return [] }
+            return Self.ok(opened, .obj(["messages": .array([
+                .obj(["id": .int(1), "role": .string("user"), "text": .string("Hi"), "at": .int(base - 3)]),
+                .obj(["id": .int(2), "role": .string("user"), "text": .string("Other"), "at": .int(base - 2)]),
+                .obj(["id": .int(3), "role": .string("assistant"), "text": .string("Saved reply"), "at": .int(base)]),
+            ]), "more": .bool(false)]))
+        }, openTurns: [open])
+        session.start()
+        defer { session.stop() }
+        session.handle(try mailbox.sealedForGuest(kind: "guest.done", body: .obj([
+            "turn": .string("t_done"), "n": .int(0), "part": .int(0), "parts": .int(1),
+            "text": .string("Saved reply"), "usage": .obj([:]),
+        ]), link: "dev_owner", seq: 90))
+        let model = GuestChatModel(session: session, bot: GuestBot(id: "furina", name: "Furina"), chat: "c_1", now: { clock.now })
+        await model.load()
+        XCTAssertTrue(model.turns.isEmpty)
+        XCTAssertNil(session.transcripts["t_done"])
+        XCTAssertEqual(model.messages.map(\.id), [1, 2, 3])
+    }
+
     /// A superseded turn can't reclaim a row the later same-text send already claimed when a reply lands after it.
     @MainActor
     func testASupersededTurnDoesNotReclaimARowClaimedByTheLaterSend() async throws {
