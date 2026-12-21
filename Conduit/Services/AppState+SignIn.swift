@@ -381,9 +381,9 @@ extension AppState {
                 profiles = orderedProfiles(profiles)
             }
         } else {
-            SavedDashboardMigrator.adoptLeftoverCredentials(into: savedDashboardRegistry, keepingUnmatched: SavedDashboardMigrator.legacyMayBelongElsewhere(), defaults: defaults)
-            // A token whose copy was refused at launch joins too; launch retires the old record.
-            _ = SavedDashboardMigrator.adoptLeftoverCloudflare(into: savedDashboardRegistry, defaults: defaults)
+            SavedDashboardMigrator.adoptLeftoverCredentials(into: savedDashboardRegistry, keepingUnmatched: SavedDashboardMigrator.legacyMayBelongElsewhere())
+            // Only password and Cloudflare adoption here; ticket and cookie cleanup runs at launch.
+            _ = SavedDashboardMigrator.adoptLeftoverCloudflare(into: savedDashboardRegistry)
         }
         // Nothing saved to sign in with (an off-screen switch to a dashboard
         // with no reusable auth): the sign-in card keeps its explanation.

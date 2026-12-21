@@ -402,6 +402,10 @@ enum KeychainHelper {
         save(data, account: dashboardRegistryAccount)
     }
 
+    static var dashboardRegistryIsAbsent: Bool {
+        backend.status(for: legacyQuery(account: dashboardRegistryAccount)) == errSecItemNotFound
+    }
+
     static func loadDashboardRegistryData() -> Data? {
         load(account: dashboardRegistryAccount)
     }

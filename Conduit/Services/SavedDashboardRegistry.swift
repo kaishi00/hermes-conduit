@@ -19,7 +19,6 @@
 //  same privacy intent as the records it indexes.
 //
 
-import CryptoKit
 import Foundation
 
 /// One saved Hermes dashboard. The UUID is the identity; `normalizedURL` is
@@ -93,6 +92,22 @@ struct SavedDashboardRegistry: Codable, Equatable {
     var schemaVersion: Int
     var activeDashboardID: UUID?
     var dashboards: [SavedDashboard]
+    // In the same Keychain write as removal, never in preferences. An empty
+    // registry with a removal is not a locked upgrade waiting for a password.
+    var removedLegacyAddresses: [String]?
+
+    func removedLegacyOwner(of address: String) -> Bool {
+        guard let removedLegacyAddresses else { return false }
+        let url = (try? ConnectionURLPolicy.normalizedBaseURL(address))
+            ?? address.trimmingCharacters(in: .whitespacesAndNewlines)
+        if removedLegacyAddresses.contains(where: { $0 == url || SavedDashboardAddress.isSameListener($0, url) }) {
+            return true
+        }
+        // Don't displace an existing, distinct owner on the other scheme.
+        return dashboard(atNormalizedURL: url) == nil && removedLegacyAddresses.contains {
+            SavedDashboardAddress.differsOnlyByScheme($0, url)
+        }
+    }
 
     init(activeDashboardID: UUID? = nil, dashboards: [SavedDashboard] = []) {
         self.schemaVersion = Self.currentSchemaVersion
@@ -172,15 +187,6 @@ enum SavedDashboardAddress {
               let scheme = first.scheme?.lowercased(), scheme == second.scheme?.lowercased(),
               let host = first.host?.lowercased(), !host.isEmpty, host == second.host?.lowercased() else { return false }
         return (first.port ?? defaultPort(scheme)) == (second.port ?? defaultPort(scheme)) && path(first) == path(second)
-    }
-
-    /// Match isSameListener without keeping a removed server address in preferences.
-    static func listenerDigest(_ address: String) -> Data {
-        let normalized = (try? ConnectionURLPolicy.normalizedBaseURL(address)) ?? address
-        guard let url = URL(string: normalized), let scheme = url.scheme?.lowercased(),
-              let host = url.host?.lowercased() else { return Data(SHA256.hash(data: Data(address.utf8))) }
-        let listener = "\(scheme)://\(host):\(url.port ?? defaultPort(scheme))\(path(url))"
-        return Data(SHA256.hash(data: Data(listener.utf8)))
     }
 
     /// Whether the address is on https, however its scheme is spelled.
@@ -332,7 +338,8 @@ enum SavedDashboardRegistryStore {
     static func decode(_ data: Data) -> Stored {
         guard let lossy = try? JSONDecoder().decode(LossyRegistry.self, from: data),
               lossy.schemaVersion <= SavedDashboardRegistry.currentSchemaVersion else { return .unreadable(data) }
-        let registry = SavedDashboardRegistry(activeDashboardID: lossy.activeDashboardID, dashboards: lossy.dashboards)
+        var registry = SavedDashboardRegistry(activeDashboardID: lossy.activeDashboardID, dashboards: lossy.dashboards)
+        registry.removedLegacyAddresses = lossy.removedLegacyAddresses
         guard !lossy.unreadableIndices.isEmpty else { return .registry(registry) }
         return .partly(registry, rest: rest(of: data, keeping: lossy.unreadableIndices) ?? data)
     }
@@ -532,9 +539,10 @@ enum SavedDashboardRegistryStore {
         var schemaVersion: Int
         var activeDashboardID: UUID?
         var dashboards: [SavedDashboard] = []
+        var removedLegacyAddresses: [String]?
         var unreadableIndices: [Int] = []
 
-        private enum CodingKeys: String, CodingKey { case schemaVersion, activeDashboardID, dashboards }
+        private enum CodingKeys: String, CodingKey { case schemaVersion, activeDashboardID, dashboards, removedLegacyAddresses }
 
         /// Any value, read past.
         private struct Skipped: Decodable {
@@ -545,6 +553,7 @@ enum SavedDashboardRegistryStore {
             let container = try decoder.container(keyedBy: CodingKeys.self)
             schemaVersion = try container.decode(Int.self, forKey: .schemaVersion)
             activeDashboardID = try? container.decodeIfPresent(UUID.self, forKey: .activeDashboardID)
+            removedLegacyAddresses = try container.decodeIfPresent([String].self, forKey: .removedLegacyAddresses)
             var entries = try container.nestedUnkeyedContainer(forKey: .dashboards)
             while !entries.isAtEnd {
                 let index = entries.currentIndex
@@ -568,7 +577,9 @@ enum SavedDashboardRegistryStore {
             guard setAside(record) else { return false }
         case .partly(_, let rest):
             guard setAside(rest) else { return false }
-        case .absent, .registry:
+        case .absent:
+            guard KeychainHelper.dashboardRegistryIsAbsent else { return false }
+        case .registry:
             break
         }
         guard let data = try? JSONEncoder().encode(registry) else { return false }
@@ -704,24 +715,6 @@ enum SavedDashboardMigration {
 
 @MainActor
 enum SavedDashboardMigrator {
-    // A ticket veto alone does not stop a surviving password from creating a
-    // new dashboard. Reserve only this listener, not a different dashboard's
-    // leftovers. A locked Keychain can hide the owner until the next launch.
-    static let removedListenersKey = "conduit.removedLegacyListeners"
-
-    static func recordRemoval(_ dashboard: SavedDashboard, defaults: UserDefaults) {
-        if dashboard.pendingLegacySession != nil {
-            defaults.set(true, forKey: cancelledSessionKey)
-        }
-        guard !KeychainHelper.legacySignInRecordsAbsent else { return }
-        var removed = defaults.array(forKey: removedListenersKey) as? [Data] ?? []
-        let listener = SavedDashboardAddress.listenerDigest(dashboard.normalizedURL)
-        if !removed.contains(listener) {
-            removed.append(listener)
-            defaults.set(removed, forKey: removedListenersKey)
-        }
-    }
-
     /// Loads the registry, running the legacy migration when no registry
     /// exists yet. Called once per launch, before AppState hydrates its
     /// connection. Idempotent, retryable, and crash-safe by construction:
@@ -738,13 +731,13 @@ enum SavedDashboardMigrator {
             return SavedDashboardRegistry()
         case .partly(_, let rest):
             SavedDashboardRegistryStore.setAside(rest)
-        case .absent, .registry:
+        case .absent:
+            // A temporarily unreadable registry may contain a removal veto.
+            guard KeychainHelper.dashboardRegistryIsAbsent else { return SavedDashboardRegistry() }
+        case .registry:
             break
         }
         defer {
-            if defaults.object(forKey: removedListenersKey) != nil, KeychainHelper.legacySignInRecordsAbsent {
-                defaults.removeObject(forKey: removedListenersKey)
-            }
             // A refused delete or an uncertain read keeps the veto for the
             // next launch. Only confirmed absence retires it.
             for key in [cancelledSessionKey, cancelledCookiesKey] where defaults.bool(forKey: key) {
@@ -760,8 +753,8 @@ enum SavedDashboardMigrator {
         // or dashboards are set aside: the password may be one's it couldn't.
         // A record set aside that no build could restore doesn't hold it.
         if let read = stored.registry,
-           !(read.dashboards.isEmpty && !legacyMayBelongElsewhere(stored)
-             && LegacyDashboardReader.credentials(defaults: defaults) != nil) {
+           !(read.dashboards.isEmpty && read.removedLegacyAddresses == nil && !legacyMayBelongElsewhere(stored)
+             && KeychainHelper.loadCredentials() != nil) {
             // What an earlier build set aside and this one can read is back.
             var existing = SavedDashboardRegistryStore.restoringSetAside(into: read)
             // The password record is adoptLeftoverCredentials' to retire:
@@ -771,10 +764,10 @@ enum SavedDashboardMigrator {
             // Read after the restore above: once every record is back, an
             // unmatched password belongs to nothing.
             let keeping = legacyMayBelongElsewhere(stored)
-            adoptLeftoverCredentials(into: existing, keepingUnmatched: keeping, defaults: defaults)
+            adoptLeftoverCredentials(into: existing, keepingUnmatched: keeping)
             // The old ticket, cookies and Cloudflare token may be a set-aside
             // dashboard's too: they wait with the password (issue 4710).
-            let cloudflareMayGo = adoptLeftoverCloudflare(into: existing, defaults: defaults)
+            let cloudflareMayGo = adoptLeftoverCloudflare(into: existing)
             if !keeping {
                 let pending = retryLegacySession(in: &existing, defaults: defaults)
                 if !LegacyDashboardReader.read(defaults: defaults).isEmpty {
@@ -782,6 +775,11 @@ enum SavedDashboardMigrator {
                         keepingCredentials: true, keepingCloudflare: !cloudflareMayGo, pending: pending
                     )
                 }
+            }
+            if existing.removedLegacyAddresses != nil, KeychainHelper.legacySignInRecordsAbsent,
+               KeychainHelper.legacySessionIsAbsent(cookiesOnly: false) {
+                existing.removedLegacyAddresses = nil
+                SavedDashboardRegistryStore.save(existing)
             }
             return existing
         }
@@ -942,12 +940,16 @@ enum SavedDashboardMigrator {
     /// has a password of its own by now. Once read, the legacy record goes,
     /// unless no dashboard saved has its address and it's `keepingUnmatched`
     /// (dashboards set aside may hold it).
-    static func adoptLeftoverCredentials(into registry: SavedDashboardRegistry, keepingUnmatched: Bool = false, defaults: UserDefaults = .standard) {
-        guard let credentials = LegacyDashboardReader.credentials(defaults: defaults) else { return }
+    static func adoptLeftoverCredentials(into registry: SavedDashboardRegistry, keepingUnmatched: Bool = false) {
+        guard let credentials = KeychainHelper.loadCredentials() else { return }
+        if registry.removedLegacyOwner(of: credentials.baseURL) {
+            KeychainHelper.clearCredentials()
+            return
+        }
         let normalized = (try? ConnectionURLPolicy.normalizedBaseURL(credentials.baseURL))
             ?? credentials.baseURL.trimmingCharacters(in: .whitespacesAndNewlines)
         guard let dashboardID = registry.dashboardID(atNormalizedURL: normalized) else {
-            if !keepingUnmatched { KeychainHelper.clearCredentials() }
+            if !keepingUnmatched && registry.removedLegacyAddresses == nil { KeychainHelper.clearCredentials() }
             return
         }
         // A copy the Keychain refused keeps the only one for the next try
@@ -979,11 +981,17 @@ enum SavedDashboardMigrator {
     /// saved for its address, bound to that dashboard's own spelling of it,
     /// unless that dashboard has one of its own. Once the dashboard has a
     /// token the old record is gone, so turning the token off stays off.
-    /// Whether the old record may go: false only while a copy it needs was
-    /// refused (issue 4972).
-    static func adoptLeftoverCloudflare(into registry: SavedDashboardRegistry, defaults: UserDefaults = .standard) -> Bool {
-        guard let record = LegacyDashboardReader.cloudflare(defaults: defaults),
-              let dashboard = registry.dashboard(atNormalizedURL: record.origin) else { return true }
+    /// Keep refused copies and unmatched records during removal cleanup.
+    static func adoptLeftoverCloudflare(into registry: SavedDashboardRegistry) -> Bool {
+        // A removal can leave a different listener's only token waiting
+        // for its own row. Neither a failed read nor no match retires it.
+        let keepUnmatched = registry.removedLegacyAddresses != nil
+        guard let record = KeychainHelper.loadCloudflareKeychainRecord() else { return !keepUnmatched }
+        if registry.removedLegacyOwner(of: record.origin) {
+            KeychainHelper.clearCloudflareAccess()
+            return true
+        }
+        guard let dashboard = registry.dashboard(atNormalizedURL: record.origin) else { return !keepUnmatched }
         if KeychainHelper.loadCloudflareKeychainRecord(dashboardID: dashboard.id) == nil {
             let bound = CloudflareAccessKeychainRecord(
                 clientID: record.clientID, clientSecret: record.clientSecret, origin: dashboard.normalizedURL
@@ -998,35 +1006,13 @@ enum SavedDashboardMigrator {
 /// Reads and retires the legacy global auth records. Kept separate from the
 /// KeychainHelper scoped APIs so the multi-server paths can never accidentally
 /// reach for global state: only migration and lazy cleanup touch these.
-@MainActor
 enum LegacyDashboardReader {
-    private static func removed(_ url: String, defaults: UserDefaults) -> Bool {
-        guard let listeners = defaults.array(forKey: SavedDashboardMigrator.removedListenersKey) as? [Data] else { return false }
-        return listeners.contains(SavedDashboardAddress.listenerDigest(url))
-    }
-
-    // Filter at every read, including foreground adoption. A failed delete
-    // never makes a removed record eligible again, even under a fresh UUID.
-    static func credentials(defaults: UserDefaults) -> DashboardCredentials? {
-        guard let value = KeychainHelper.loadCredentials() else { return nil }
-        guard removed(value.baseURL, defaults: defaults) else { return value }
-        KeychainHelper.clearCredentials()
-        return nil
-    }
-
-    static func cloudflare(defaults: UserDefaults) -> CloudflareAccessKeychainRecord? {
-        guard let value = KeychainHelper.loadCloudflareKeychainRecord() else { return nil }
-        guard removed(value.origin, defaults: defaults) else { return value }
-        KeychainHelper.clearCloudflareAccess()
-        return nil
-    }
-
     static func read(defaults: UserDefaults) -> LegacyDashboardState {
         LegacyDashboardState(
             connection: KeychainHelper.loadConnection(),
-            credentials: credentials(defaults: defaults),
+            credentials: KeychainHelper.loadCredentials(),
             cookieMirror: KeychainHelper.loadDashboardCookies(),
-            cloudflare: cloudflare(defaults: defaults),
+            cloudflare: KeychainHelper.loadCloudflareKeychainRecord(),
             rememberedDashboardURL: defaults.string(forKey: "conduit.dashboardURL")
         )
     }

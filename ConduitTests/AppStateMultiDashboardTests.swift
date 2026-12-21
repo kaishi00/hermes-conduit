@@ -1375,7 +1375,7 @@ final class AppStateMultiDashboardTests: XCTestCase {
         XCTAssertNil(KeychainHelper.loadCredentials())
         XCTAssertNil(KeychainHelper.loadConnection())
         XCTAssertNil(defaults.object(forKey: SavedDashboardMigrator.cancelledSessionKey))
-        XCTAssertNil(defaults.object(forKey: SavedDashboardMigrator.removedListenersKey))
+        XCTAssertNil(SavedDashboardRegistryStore.load()?.removedLegacyAddresses)
     }
 
     func testRemovingAnotherDashboardDoesNotVetoLegacyAdoption() throws {
@@ -1424,6 +1424,18 @@ final class AppStateMultiDashboardTests: XCTestCase {
         XCTAssertEqual(KeychainHelper.loadCloudflareKeychainRecord(dashboardID: otherID)?.clientID, "other")
     }
 
+    func testUnreadableRegistryCannotBypassOrOverwriteRemoval() throws {
+        let (app, id) = try removalWithRefusedDeletes()
+        XCTAssertTrue(app.removeDashboard(id))
+        backend.unreadableAccounts = [KeychainHelper.dashboardRegistryAccount]
+        XCTAssertTrue(SavedDashboardMigrator.loadRegistry(defaults: defaults).dashboards.isEmpty)
+        XCTAssertFalse(SavedDashboardRegistryStore.save(SavedDashboardRegistry()))
+        backend.unreadableAccounts = []
+        backend.failingDeletes = []
+        XCTAssertTrue(SavedDashboardMigrator.loadRegistry(defaults: defaults).dashboards.isEmpty)
+        XCTAssertNil(KeychainHelper.loadCredentials())
+    }
+
     func testRemovalVetoIsInFirstCommittedRegistry() throws {
         let (app, id) = try removalWithRefusedDeletes()
         var first: Data?
@@ -1457,7 +1469,7 @@ final class AppStateMultiDashboardTests: XCTestCase {
         backend.failingAccounts = [KeychainHelper.dashboardRegistryAccount]
         XCTAssertFalse(app.removeDashboard(id))
         XCTAssertNil(defaults.object(forKey: SavedDashboardMigrator.cancelledSessionKey))
-        XCTAssertNil(defaults.object(forKey: SavedDashboardMigrator.removedListenersKey))
+        XCTAssertNil(SavedDashboardRegistryStore.load()?.removedLegacyAddresses)
         XCTAssertNotNil(KeychainHelper.loadConnection())
         XCTAssertNotNil(KeychainHelper.loadDashboardCookies())
         backend.failingAccounts = []

@@ -1331,16 +1331,23 @@ extension AppState {
     @discardableResult
     func removeDashboard(_ id: UUID) -> Bool {
         guard let removed = savedDashboardRegistry.dashboard(with: id) else { return false }
+        var removal = Self.registry(savedDashboardRegistry, removing: id)
+        if removed.pendingLegacySession != nil || !KeychainHelper.legacySignInRecordsAbsent {
+            var addresses = removal.removedLegacyAddresses ?? []
+            if !addresses.contains(removed.normalizedURL) { addresses.append(removed.normalizedURL) }
+            removal.removedLegacyAddresses = addresses
+        }
         guard let forgottenAside = SavedDashboardRegistryStore.forgetSetAside(id, normalizedURL: removed.normalizedURL),
-              SavedDashboardRegistryStore.save(Self.registry(savedDashboardRegistry, removing: id)) else {
+              SavedDashboardRegistryStore.save(removal) else {
             savedDashboardsUnsaved = true
             return false
         }
-        SavedDashboardMigrator.recordRemoval(removed, defaults: defaults)
+        savedDashboardRegistry.removedLegacyAddresses = removal.removedLegacyAddresses
         // The saved list no longer has this row. Forget its pending copies
         // now, without writing the removed row back during sign-out.
         if removed.pendingLegacySession != nil,
            let index = savedDashboardRegistry.dashboards.firstIndex(where: { $0.id == id }) {
+            defaults.set(true, forKey: SavedDashboardMigrator.cancelledSessionKey)
             savedDashboardRegistry.dashboards[index].pendingLegacySession = nil
             KeychainHelper.clearConnection()
         }

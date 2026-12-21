@@ -12035,13 +12035,13 @@ An upgrade from one global sign-in to saved dashboards moves the old ticket and 
 **Desktop app:** not applicable: Electron has its own saved host store, not these historical Keychain accounts.
 
 **Code**
-- `Conduit/Services/SavedDashboardRegistry.swift` (SavedDashboard.PendingLegacySession, SavedDashboardMigrator and LegacyDashboardReader), `Conduit/Services/KeychainHelper.swift` (retryLegacySession, retireLegacySession)
+- `Conduit/Services/SavedDashboardRegistry.swift` (SavedDashboard.PendingLegacySession, removedLegacyOwner, SavedDashboardMigrator and LegacyDashboardReader), `Conduit/Services/KeychainHelper.swift` (retryLegacySession, retireLegacySession, legacySignInRecordsAbsent)
 - `Conduit/Services/AppState+Dashboards.swift` (cancelLegacySessionRetry, signOutDashboard, settlePendingDashboardMove, removeDashboard), `Conduit/Services/AppState+Connection.swift` (disconnect, native cookie clears), `Conduit/Services/AppState+SignIn.swift` (forced sign-out and foreground adoption)
 - `ConduitTests/SavedDashboardRegistryTests.swift`, `ConduitTests/AppStateMultiDashboardTests.swift` (refused writes, retry, sign-out and removal with refused deletes or registry writes)
 
 **Rulings**
 - A refused copy stays in the Keychain. Only its intended row, still at the original listener, can retry into an empty slot. A different selection, a newer session or a temporarily unreadable record is not permission to replace anything. Wait while dashboards may still be set aside.
-- Sign-out or a move cancels both retries; clearing web cookies alone cancels just theirs. If the registry cannot save the cancellation, a nonsecret veto on the single legacy source also covers a new migration after a failed registry commit. Remove Dashboard retires the old session only after the list without the dashboard is saved. A committed removal vetoes the pending global session before deletion. Listener digests also block surviving legacy passwords and Cloudflare records on launch and foreground retry until confirmed absent. They cannot recreate the removed row or attach to a fresh sign-in. Other listeners and new scoped credentials remain eligible.
+- Sign-out or a move cancels both retries; clearing web cookies alone cancels just theirs. If the registry cannot save the cancellation, a nonsecret veto on the single legacy source also covers a new migration after a failed registry commit. Remove Dashboard retires the old session only after the list without the dashboard is saved. A committed removal vetoes the pending global session before deletion. The same Keychain registry write records removed addresses while legacy records may remain. Launch and foreground adoption block matching legacy passwords and Cloudflare tokens, including the former scheme; launch retries session cleanup. Unmatched records wait for their own dashboard. Confirmed absence retires the markers. They cannot recreate the removed row or attach to a fresh sign-in. Other listeners and new scoped credentials remain eligible.
 
 **Open gaps**
 - None known. A session already deleted by an earlier upgrade cannot be recovered from the missing records.
