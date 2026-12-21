@@ -125,6 +125,30 @@ final class CodeTerminalTests: XCTestCase {
         XCTAssertEqual(try spaced.listPath(), try folder.listPath() + "%20")
     }
 
+    @MainActor
+    func testChatTerminalRefusesFoldersTheHostWouldTrim() throws {
+        let name = "CodeChatFolder-" + UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: name))
+        defer { defaults.removePersistentDomain(forName: name) }
+        let app = AppState(defaults: defaults, loadSavedConnection: false)
+        let saved = SavedDashboard(id: folder.dashboard, label: "Home", normalizedURL: folder.baseURL,
+                                   username: "one")
+        app.savedDashboardRegistry = SavedDashboardRegistry(activeDashboardID: saved.id, dashboards: [saved])
+        app.activeProfile = folder.profile
+        app.activeSessionId = "test-chat"
+        app.showLogin = false
+
+        var runtime = app.runtime
+        runtime.cwd = folder.folder
+        app.setRuntime(runtime)
+        XCTAssertEqual(app.codeWorkspace, folder)
+
+        runtime.cwd = folder.folder + " "
+        app.setRuntime(runtime)
+        XCTAssertEqual(app.chatWorkspaceFolder, folder.folder)
+        XCTAssertNil(app.codeWorkspace)
+    }
+
     func testDiscoveryDistinguishesUnavailableFromConnectionFailure() {
         guard case .unavailable = CodeResumeDiscoveryStatus(failure: CodeFailure.unavailable) else {
             return XCTFail("A connected host can decline terminals")
