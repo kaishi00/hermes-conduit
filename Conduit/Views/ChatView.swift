@@ -1727,7 +1727,8 @@ struct MessageBubble: View, Equatable {
                 UserBubble(
                     message: message,
                     gatewayResolver: gatewayResolver,
-                    agentName: message.reactions.isEmpty ? "" : rowState.agentIdentity.name
+                    agentName: message.reactions.isEmpty ? "" : rowState.agentIdentity.name,
+                    inboundAuthor: InboundDMAuthor.label(for: message, dmAuthor: rowState.inboundDMAuthor)
                 )
             }
         case .assistant:
@@ -1852,6 +1853,10 @@ struct UserBubble: View {
     /// Names the agent for the reaction chips' VoiceOver labels. Passed in
     /// so the bubble doesn't observe AppState.
     var agentName = ""
+    /// Who wrote the row when the gateway brought it into a direct message
+    /// (InboundDMAuthor), so another agent's words don't read as the
+    /// operator's. Nil for the operator's own rows, which draw as before.
+    var inboundAuthor: String? = nil
     @Environment(\.sizeCategory) private var sizeCategory
     @Environment(\.chatTextSize) private var chatTextSize
 
@@ -1859,6 +1864,9 @@ struct UserBubble: View {
         HStack {
             Spacer(minLength: 40)
             VStack(alignment: .trailing, spacing: 4) {
+                if let inboundAuthor {
+                    InboundDMAuthorLabel(name: inboundAuthor)
+                }
                 UserMessageContent(
                     message: message,
                     gatewayResolver: gatewayResolver,
@@ -1884,6 +1892,59 @@ struct UserBubble: View {
                 }
             }
         }
+    }
+}
+
+/// The name over a gateway DM's inbound row, with the writer's face when
+/// the name is one of this gateway's bots (a profile messaging another
+/// through Mattermost and the like) and their initials when it isn't. The
+/// name alone, as a teammate's note names its bot: which platform the chat
+/// came from is the chat list's to say, once.
+struct InboundDMAuthorLabel: View {
+    let name: String
+    /// Resolved from the bots shown, and again when they change, as
+    /// TeammateMessageNote resolves its sender.
+    @State private var bot: BotProfile?
+    @State private var image: UIImage?
+    @Environment(\.chatRowActions) private var rowActions
+    @ScaledMetric(relativeTo: .footnote) private var faceSize: CGFloat = 18
+
+    private var appState: AppState { rowActions.required }
+
+    var body: some View {
+        HStack(spacing: 6) {
+            BotAvatarView(
+                name: bot?.name ?? name,
+                label: bot?.displayLabel ?? name,
+                colorString: bot?.shownColor,
+                image: image,
+                size: faceSize,
+                face: bot?.faceLook
+            )
+            Text(verbatim: bot?.displayLabel ?? name)
+                .scaledFont(.footnote.weight(.semibold))
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+        }
+        .accessibilityElement(children: .combine)
+        .onAppear { resolve() }
+        .onReceive(appState.shownBotRosterChanged) { _ in resolve() }
+        .task(id: bot.map { "\($0.name)|\($0.hasAvatar)" }) {
+            guard let bot, bot.hasAvatar, image == nil else { return }
+            await appState.loadBotAvatarRetrying(bot)
+            guard !Task.isCancelled, self.bot?.name == bot.name else { return }
+            image = appState.botAvatarImage(for: bot)
+        }
+    }
+
+    private func resolve() {
+        let resolved = BotTeammateMessages.bot(named: name, in: appState.shownBotRoster)
+        guard resolved != bot else {
+            if image == nil { image = bot.flatMap { appState.botAvatarImage(for: $0) } }
+            return
+        }
+        bot = resolved
+        image = resolved.flatMap { appState.botAvatarImage(for: $0) }
     }
 }
 

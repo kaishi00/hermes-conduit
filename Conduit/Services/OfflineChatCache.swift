@@ -48,6 +48,10 @@ struct OfflineCachedMessage: Codable, Equatable {
     /// A finished-agents notice's results (issue 1553). Rows saved before
     /// it was kept have none and show the plain notice.
     let delegationReport: DelegationReport?
+    /// A user row's submission evidence (InboundDMAuthor), so a row Hermes
+    /// sends again unchanged equals the one drawn from the copy. Rows saved
+    /// before it was kept have none, and stay unlabelled.
+    let operatorSubmitted: Bool?
 
     static let storableRoles: Set<MessageRole> = [.user, .assistant, .reasoning, .system, .tool]
 
@@ -70,6 +74,7 @@ struct OfflineCachedMessage: Codable, Equatable {
         rowId = message.rowId
         historyCommentary = message.historyCommentary
         delegationReport = message.delegationReport
+        operatorSubmitted = message.operatorSubmitted
     }
 
     var chatMessage: ChatMessage {
@@ -92,6 +97,7 @@ struct OfflineCachedMessage: Codable, Equatable {
         message.historyCommentary = historyCommentary
         message.stepDuration = stepDuration
         message.delegationReport = delegationReport
+        message.operatorSubmitted = operatorSubmitted
         return message
     }
 }

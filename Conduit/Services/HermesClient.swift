@@ -6966,7 +6966,8 @@ enum MessageNormalizer {
                 // SQLite's 0/1: Hermes turns only `archived` and `pinned` into booleans.
                 isAutoArchived: obj["auto_archived"].flatMap { $0.boolValue ?? $0.intValue.map { $0 != 0 } },
                 endReason: obj["end_reason"]?.stringValue,
-                preview: Self.sessionListPreview(in: obj)
+                preview: Self.sessionListPreview(in: obj),
+                inboundDMAuthor: InboundDMAuthor.name(inSessionRow: obj)
             )
         }
     }
@@ -7485,6 +7486,12 @@ enum MessageNormalizer {
             // of the running turn's reply (issue 2764).
             if role == .user, displayMetadataObject(obj["display_metadata"])?[Self.queuedPromptMetadataKey]?.boolValue == true {
                 base.isQueuedPrompt = true
+            }
+            // A client's own submission, or a row the gateway brought in:
+            // what lets a DM's inbound rows take their writer's name and
+            // nothing else (InboundDMAuthor).
+            if role == .user {
+                base.operatorSubmitted = InboundDMAuthor.operatorSubmitted(metadata: obj["display_metadata"])
             }
 
             // External session history occasionally includes a role-less

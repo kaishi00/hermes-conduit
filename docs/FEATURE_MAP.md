@@ -4796,6 +4796,71 @@ move of an old Bot Chat under its gateway, which keeps a bot reachable while its
 
 **Checked:** 2026-12-20, #5126 (projected notes, #5109); 2026-12-19, #5044 (the desktop app pane beside a chat draws the shared ChatScreen, its Desktop app line updated, desktop#2175); 2026-12-14, #4538 (a bot named only inside a numbered quote isn't mentioned, the comment and message are, #4537 and desktop#1791; a CRLF envelope reads the same, both apps; ruling recorded); 2026-12-10, #4286 with notifier #1437 (the old Bot Chat move only in profiles that enable the plugin); 2026-12-06, #4044 (a chat beside the open one tags its own dashboard's bots, less the one it talks to, and sends the note as on screen; its echo's note is stripped so the row stays one; desktop#1375 the same in the desktop pane); 2026-12-01, #3665 (issue 3657: the phone's room @ list already lists the members then Everyone, so it can't come up empty; the desktop's room composer had none, added in desktop#972; chats, Mention a Bot and the note unchanged); 2026-11-29, #3564 (the moved Bot Chat opens as a desktop chat: notifier #1173, see Shared browser); 2026-11-12, #2291 (the code it lists moved out of AppState.swift, issue 828); 2026-11-11, #2225 (an @ list pick in a chat, by click or key, puts the cursor after the tag; the room list and Mention a Bot already did; the change itself was #2223); 2026-11-03, #1703 (the `bot-workstreams` qualifiers go now that Bot Mode is on main); 2026-11-03, #1701 (`bot-workstreams` merged into main for TestFlight, as its PRs left this entry); 2026-11-03, #1679 (on `bot-workstreams`, the @ list and Mention a Bot list the bots in the order set on Bots Home; tags and notes unchanged); 2026-11-01, #1619 (the working line also titles work tools, "Starting work…"; teammate deliveries' titles unchanged); 2026-11-01, #1604 (an old Bot Chat moved under its gateway by the plugin, notifier #492; Siblings, Code, Rulings); 2026-10-31, #1577 (TranscriptScroller is the scroller that hears first, now that chats draw on the transcript; Rulings); 2026-10-31, #1568 (teammates named, the @ list and Mention a Bot offered, and the note to the bot written from the kept bots until Hermes answers; a teammate's note reads the bots again once a change has landed, so the empty roster before Hermes answers never takes its name; Code); 2026-10-31, #1565 (the folded replies are worked out once per change of the rows drawn, not on each publish; Code); 2026-10-30, #1550 (a saved copy's notes and folded replies are drawn by the chat's own rows, folded as Hermes' rows will be); 2026-10-30, #1524 (Hermes Desktop's directives are read alongside, with their own entry, Cards made for Hermes Desktop); 2026-10-28, #1448 (an unnamed teammate is named by its id capitalized in its notes, replies and steps, through displayLabel); 2026-10-25, at #1259.
 
+## Who wrote a gateway DM's rows
+
+A messaging platform's direct message to a profile (Mattermost, Telegram,
+Slack, …), opened in Conduit: the rows the gateway brought in are labelled
+with their writer, instead of reading as the operator's own. Hermes keeps
+no per-message author, so the label is read from the session's origin and
+each row's submission mark, and only where those prove it.
+
+**Siblings:** chats and project chats (the same transcript rows) · Bot Chat
+· group rooms · a chat beside the open one · the saved copy while it stands
+in, and an offline copy · chat list previews and quotes · Read Aloud and
+live voice · the Watch and CarPlay · README.md and docs/
+
+**Desktop app:** the same labelling, in hermes-conduit-desktop#2343.
+
+**Code**
+- The evidence and the ruling: `Conduit/Models/InboundDMAuthor.swift`, read
+  where sessions and messages are normalized (`Conduit/Services/HermesClient.swift`)
+  into `SessionSummary.inboundDMAuthor` and `ChatMessage.operatorSubmitted`
+  (`Conduit/Models/Models.swift`), the row's half kept in the offline copy
+  (`Conduit/Services/OfflineChatCache.swift`)
+- The rows: `Conduit/Views/ChatRowState.swift` (the open chat's author, from
+  its listed row), `Conduit/Views/ChatView.swift` (InboundDMAuthorLabel over
+  the user bubble, the writer's bot face when the name is one of the
+  gateway's bots, initials otherwise)
+- Tests: `ConduitTests/InboundDMAuthorTests.swift`
+
+**Rulings**
+
+- A DM only. The session row's `origin_json` must name a gateway platform, a
+  `user_name`, and a chat type that is plainly one other writer (`dm`,
+  `direct`, `direct_message`), and the row's own `chat_type` must not
+  disagree. A group, channel or thread is never given one name: its origin
+  is at best whoever opened the session. "private" is not a DM here, since
+  on some platforms it is a private channel.
+- A row is the other writer's only when Hermes kept its `display_metadata`
+  and no `submission_id` is in it. The operator's submissions, typed rows
+  (a steer, a refused turn), queued prompts, replies, and rows whose
+  payload carried no metadata to check stay unlabelled, as do sessions with
+  no origin (from before Hermes kept one, or a listing that doesn't carry
+  it), a local origin, and a bare `user_id`. Missing evidence never
+  misattributes a row.
+- The name alone, with a face: which platform a chat came from is the chat
+  list's to say, once, not every row's. A name that is one of the gateway's
+  bots takes that bot's label and picture, as a teammate's note does.
+- The bubble itself is unchanged (the user's side, the accent): this labels
+  who wrote the row, it does not redraw the conversation. Moving inbound
+  rows to the other side is a design call of its own.
+- Group rooms need nothing (their rows carry their authors), and Read Aloud
+  and live voice speak replies, never these rows. The Watch and CarPlay draw
+  no profile transcript like this. No new words, so no captions, briefings
+  or README line describe it yet.
+
+**Open gaps**
+- An operator row written before `submission_id` existed, in a DM whose
+  origin Hermes kept, has no mark of its own and reads as inbound. Only a
+  per-message author upstream closes that, and would let groups be labelled
+  too.
+- A Bot Chat, a chat beside the open one, and an offline copy show no label:
+  none of them hands the rows the chat's listed row. The saved copy standing
+  in for the open chat labels as the live rows will, once the list has the
+  row. Chat list previews and quotes still name no writer.
+
+**Checked:** 2026-12-21, adde826.
+
 ## Cron jobs delivered to a bot
 
 A scheduled job whose `deliver` is `bot-chat` or `bot-chat:<profile>` sends

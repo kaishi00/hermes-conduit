@@ -71,6 +71,10 @@ struct ChatRowState: Equatable {
     var pinnedMessageIDs: Set<String> = []
     /// Replies to a teammate's delivery, folded under "Replied to <name>".
     var teammateReplies: [String: String] = [:]
+    /// The one other writer of the open chat when it is a gateway direct
+    /// message (InboundDMAuthor): its inbound rows are labelled with this
+    /// name instead of reading as the operator's. Nil for every other chat.
+    var inboundDMAuthor: String?
     /// The bots' names as the chat shows them: a "Messaged" step reads its
     /// teammate's name from the roster, and this redraws it when that loads.
     var botLabels: [String] = []
@@ -164,6 +168,7 @@ struct ChatRowState: Equatable {
         canPinReplies = appState.canPinReplies
         pinnedMessageIDs = appState.openChatPinnedMessageIDs
         teammateReplies = facts.teammateReplies
+        inboundDMAuthor = appState.chatOnScreenSessionSummary?.inboundDMAuthor
         botLabels = appState.shownBotRoster.map { "\($0.name)=\($0.displayLabel)" }
         toolCatalog = appState.toolCatalog
         let scope = appState.toolCatalogKey
