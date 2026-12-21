@@ -763,6 +763,42 @@ extension GuestAccessTests {
         XCTAssertEqual(visible(), 2)
     }
 
+    /// A finished turn's already visible row isn't lent to a later same-text send when the owner clock is ahead.
+    @MainActor
+    func testAVisibleFinishedRowIsNotLentToALaterSend() async throws {
+        let clock = GuestTestClock()
+        let base = Int(clock.now.timeIntervalSince1970)
+        let open = GuestOpenTurn(turn: "t_first", chat: "c_1", bot: "furina", text: "Yes", lastContiguous: -1,
+                                 sentAt: clock.now, retryOf: nil)
+        let (session, mailbox, _, _) = try sessionFixture(respond: { opened in
+            if opened.kind == "guest.send" { return Self.acceptOnly(opened) }
+            guard opened.kind == "guest.page" else { return [] }
+            return Self.ok(opened, .obj(["messages": .array([
+                .obj(["id": .int(1), "role": .string("user"), "text": .string("Yes"), "at": .int(base + 2)]),
+                .obj(["id": .int(2), "role": .string("assistant"), "text": .string("Reply"), "at": .int(base + 2)]),
+            ]), "more": .bool(true)]))
+        }, openTurns: [open])
+        session.start()
+        defer { session.stop() }
+        session.handle(try mailbox.sealedForGuest(kind: "guest.done", body: .obj([
+            "turn": .string("t_first"), "n": .int(0), "part": .int(0), "parts": .int(1),
+            "text": .string("Done"), "usage": .obj([:]),
+        ]), link: "dev_owner", seq: 90))
+        clock.advance(1)
+        let model = GuestChatModel(session: session, bot: GuestBot(id: "furina", name: "Furina"), chat: "c_1", now: { clock.now })
+        await model.load()
+        XCTAssertTrue(model.turns.isEmpty)
+        XCTAssertEqual(model.messages.map(\.id), [1, 2])
+        clock.advance(3)
+        XCTAssertTrue(await model.send("Yes"))
+        await model.load()
+        XCTAssertEqual(model.turns.map(\.wordsOnPage), [false])
+        let visible = { () -> Int in
+            model.messages.filter { $0.role == "user" }.count + model.turns.filter { !$0.wordsOnPage }.count
+        }
+        XCTAssertEqual(visible(), 2)
+    }
+
     /// An accept that lands after the send stopped waiting still names the new chat, so the
     /// conversation stays one chat.
     @MainActor
