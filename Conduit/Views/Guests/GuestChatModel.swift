@@ -79,6 +79,9 @@ final class GuestChatModel: ObservableObject {
     /// When each page row was first seen here, by this device's clock: a row already
     /// on screen before a turn was sent can't become that turn's copy on a refresh.
     private var firstSeen: [Int: Date] = [:]
+    /// When each page row first arrived in a response, by this device's clock: a reply can
+    /// arrive in a response to a read issued before the send; only its first arrival counts.
+    private var firstReceived: [Int: Date] = [:]
     /// Rows first returned by a page read that straddled a send: their own owner timestamp
     /// can still be the sent turn's row, unlike a row already on screen before the send.
     private var straddledRows: Set<Int> = Set()
@@ -227,6 +230,7 @@ final class GuestChatModel: ObservableObject {
                             retried: retried.contains(sent.turn))
             let pageMessages = messages
             let seenByRow = firstSeen
+            let returnedByRow = firstReceived
             let claimedByRow = claimedRows
             let files = (sent.files ?? []).map(\.name) + [sent.voice?.name].compactMap { $0 }
             let key = Self.pageKey(sent.text, files: files)
@@ -251,29 +255,25 @@ final class GuestChatModel: ObservableObject {
                 if let text = replyText, !text.isEmpty {
                     return later.first(where: { $0.role == "assistant" && !$0.truncated && $0.text == text && canUseReply($0.id) })?.id
                 }
-                if let reply = later.first(where: { $0.role == "assistant" }) {
+                if let reply = later.first(where: { $0.role == "assistant" && !$0.truncated }) {
                     let blocked = later.contains { $0.role == "user" && $0.id < reply.id }
                     if !blocked, canUseReply(reply.id) { return reply.id }
                 }
                 return nil
             }
             // A straddled row reconciles only with its completed turn's nonempty exact reply,
-            // newly observed on a post-send read, after the row with no intervening user or gap.
+            // first received on a post-send newest read after the row with no intervening user
+            // or gap, no other matching reply, and no prior claimant.
             func straddledReplyID(after copy: PageCopy, text: String) -> Int? {
                 let later = pageMessages.filter { $0.id > copy.id }.sorted { $0.id < $1.id }
-                var sawUser = false
-                var sawGap = false
-                var previousID = copy.id
-                for row in later {
-                    if row.id != previousID + 1 { sawGap = true }
-                    if row.role == "user" { sawUser = true }
-                    if row.role == "assistant", !sawUser, !sawGap, !row.truncated, row.text == text,
-                       canUseReply(row.id), let seen = seenByRow[row.id], seen >= sent.sentAt {
-                        return row.id
-                    }
-                    previousID = row.id
-                }
-                return nil
+                let matching = later.filter { $0.role == "assistant" && !$0.truncated && $0.text == text }
+                guard matching.count == 1, let row = matching.first else { return nil }
+                if later.contains(where: { $0.role == "user" && $0.id < row.id }) { return nil }
+                let beforeReply = later.filter { $0.id < row.id }
+                if row.id - copy.id - 1 != beforeReply.count { return nil }
+                guard latestIDs.contains(row.id), canUseReply(row.id),
+                      let received = returnedByRow[row.id], received >= sent.sentAt else { return nil }
+                return row.id
             }
             // Its own page or retained copy at or before the send with a reply after it is kept for
             // this turn even when a later same-text send exists; otherwise a copy first seen after
@@ -349,26 +349,31 @@ final class GuestChatModel: ObservableObject {
                     matched = true
                 }
                 // A row straddled by the send is not proof by timestamp or repeated reads; it reconciles
-                // only with its completed turn's nonempty exact reply newly seen after the row with no
-                // intervening user row or gap. A distinct post-send copy above wins over it.
-                if !matched, let straddled = copies.enumerated().first(where: { pair in
-                    let copy = pair.element
-                    guard matchesCopy(copy), straddledRows.contains(copy.id), copy.at != .distantPast,
-                          let seen = seenByRow[copy.id], seen < sent.sentAt,
-                          claimedByRow[copy.id] == nil || claimedByRow[copy.id] == sent.turn else { return false }
-                    let at = Int(copy.at.timeIntervalSince1970)
-                    return at >= sentSecond - grace && at <= sentSecond + grace
-                }) {
-                    hasStraddledCopy = true
-                    if pageTurns.contains(sent.turn), finished, let text = replyText, !text.isEmpty,
-                       let reply = straddledReplyID(after: straddled.element, text: text) {
-                        replyClaims[reply] = sent.turn
-                        matchedCopy = straddled.element
-                        copies.remove(at: straddled.offset)
-                        matchedRows[sent.turn] = straddled.element.id
-                        claimedRows[straddled.element.id] = sent.turn
-                        matched = true
-                        matchedWithEvidence = true
+                // only with its completed turn's nonempty exact reply newly received after the row with
+                // no intervening user row or gap. A distinct post-send copy above wins over it.
+                if !matched {
+                    let straddledCopies = copies.enumerated().filter { pair in
+                        let copy = pair.element
+                        guard matchesCopy(copy), straddledRows.contains(copy.id), copy.at != .distantPast,
+                              let seen = seenByRow[copy.id], seen < sent.sentAt,
+                              claimedByRow[copy.id] == nil || claimedByRow[copy.id] == sent.turn else { return false }
+                        let at = Int(copy.at.timeIntervalSince1970)
+                        return at >= sentSecond - grace && at <= sentSecond + grace
+                    }
+                    hasStraddledCopy = !straddledCopies.isEmpty
+                    if pageTurns.contains(sent.turn), finished, let text = replyText, !text.isEmpty {
+                        for candidate in straddledCopies {
+                            if let reply = straddledReplyID(after: candidate.element, text: text) {
+                                replyClaims[reply] = sent.turn
+                                matchedCopy = candidate.element
+                                copies.remove(at: candidate.offset)
+                                matchedRows[sent.turn] = candidate.element.id
+                                claimedRows[candidate.element.id] = sent.turn
+                                matched = true
+                                matchedWithEvidence = true
+                                break
+                            }
+                        }
                     }
                 }
             }
@@ -465,8 +470,9 @@ final class GuestChatModel: ObservableObject {
         do {
             let page = try await session.page(chat: chat)
             guard self.chat == chat, !Task.isCancelled else { return }
+            let receivedAt = now()
             let nowTurns = Set(session.sentTurns(inChat: chat, bot: bot.id, including: newChatTurn).map(\.turn))
-            merge(page, before: nil, seenAt: readAt, straddled: !nowTurns.isSubset(of: readTurns))
+            merge(page, before: nil, seenAt: readAt, receivedAt: receivedAt, straddled: !nowTurns.isSubset(of: readTurns))
             pageTurns = readTurns
             // Finished turns the page now holds needn't be kept for a relaunch; failed or lost ones stay for Retry.
             let shown = Set(turns.map(\.id))
@@ -492,7 +498,7 @@ final class GuestChatModel: ObservableObject {
         do {
             let page = try await session.page(chat: chat, before: before)
             guard self.chat == chat, earlier.contains(before), !Task.isCancelled else { return }
-            merge(page, before: before, seenAt: seenAt, straddled: cursorStraddled)
+            merge(page, before: before, seenAt: seenAt, receivedAt: now(), straddled: cursorStraddled)
         } catch let error as GuestRequestError {
             if self.chat == chat, !Task.isCancelled { take(error) }
         } catch {}
@@ -500,7 +506,7 @@ final class GuestChatModel: ObservableObject {
 
     /// Replace only the answered range. A disjoint refresh leaves a load button at
     /// the gap, not a jump in history or a discarded older page (desktop#2230).
-    private func merge(_ page: GuestPage, before: Int?, seenAt: Date, straddled: Bool) {
+    private func merge(_ page: GuestPage, before: Int?, seenAt: Date, receivedAt: Date, straddled: Bool) {
         var seen = Set<Int>()
         let incoming = page.messages.filter { row in
             if let before, row.id >= before { return false }
@@ -510,6 +516,7 @@ final class GuestChatModel: ObservableObject {
         guard !page.more || first != nil else { return }
         for row in incoming where firstSeen[row.id] == nil {
             firstSeen[row.id] = seenAt
+            firstReceived[row.id] = receivedAt
             if straddled { straddledRows.insert(row.id) }
         }
         if before == nil { latestIDs = seen }

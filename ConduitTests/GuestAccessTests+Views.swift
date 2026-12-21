@@ -1876,6 +1876,60 @@ extension GuestAccessTests {
         XCTAssertEqual(visible(), 2)
     }
 
+    /// A read spanning the send and its completed reply returns both rows; a subsequent post-send
+    /// newest read reconciles the reply received after the send, even though the request was earlier.
+    @MainActor
+    func testAReadSpanningSendAndCompletedReplyReconcilesOnTheNextPostSendRead() async throws {
+        let base = 1_797_600_000
+        let (session, mailbox, _, clock) = try sessionFixture(respond: { opened in
+            if opened.kind == "guest.send" { return Self.acceptOnly(opened) }
+            return []
+        }, requestWait: 5)
+        session.start()
+        defer { session.stop() }
+        let model = GuestChatModel(session: session, bot: GuestBot(id: "furina", name: "Furina"), chat: "c_1", now: { clock.now })
+        clock.advance(1)
+        let loading = Task { await model.load() }
+        try await waitUntil { mailbox.kinds.contains("guest.page") }
+        let request = try XCTUnwrap(mailbox.sent.first { $0.opened.kind == "guest.page" }?.opened)
+        clock.advance(2.1)
+        let sent = await model.send("Yes")
+        XCTAssertTrue(sent)
+        let turn = try XCTUnwrap(model.turns.first?.id)
+        session.handle(try mailbox.sealedForGuest(kind: "guest.done", body: .obj([
+            "turn": .string(turn), "n": .int(0), "part": .int(0), "parts": .int(1),
+            "text": .string("New answer"), "usage": .obj([:]),
+        ]), link: "dev_owner", seq: 90))
+        clock.advance(0.4)
+        let bothRows: GuestJSON = .obj(["messages": .array([
+            .obj(["id": .int(1), "role": .string("user"), "text": .string("Yes"), "at": .int(base + 3)]),
+            .obj(["id": .int(2), "role": .string("assistant"), "text": .string("New answer"), "at": .int(base + 3)]),
+        ]), "more": .bool(false)])
+        try mailbox.deliver(kind: "guest.reply", body: .obj([
+            "req": request.body["req"] ?? .null, "ok": .bool(true), "data": bothRows,
+        ]), link: request.link)
+        await loading.value
+        let visible = { () -> Int in
+            model.messages.filter { $0.role == "user" }.count + model.turns.filter { !$0.wordsOnPage }.count
+        }
+        XCTAssertEqual(model.messages.map(\.id), [1, 2])
+        XCTAssertEqual(model.turns.map(\.id), [turn])
+        XCTAssertEqual(model.turns.map(\.wordsOnPage), [false])
+        XCTAssertEqual(visible(), 2)
+        mailbox.respond = { opened in
+            opened.kind == "guest.page" ? Self.ok(opened, bothRows) : []
+        }
+        clock.advance(0.5)
+        await model.load()
+        XCTAssertTrue(model.turns.isEmpty)
+        XCTAssertNil(session.transcripts[turn])
+        XCTAssertEqual(model.messages.map(\.id), [1, 2])
+        XCTAssertEqual(visible(), 1)
+        await model.load()
+        XCTAssertTrue(model.turns.isEmpty)
+        XCTAssertEqual(model.messages.map(\.id), [1, 2])
+    }
+
     /// An accept that lands after the send stopped waiting still names the new chat, so the
     /// conversation stays one chat.
     @MainActor
