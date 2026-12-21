@@ -412,4 +412,36 @@ extension ChatScrollStateTests {
         ReasoningDisplayMode.show.write(into: &display)
         XCTAssertEqual(display["conduit_thinking_on_request"] as? Bool, false, "Show leaves Conduit's key alone")
     }
+
+    @MainActor
+    func testProgressNoteOnlyRunKeepsItsFoldChoiceAcrossLiveAndHistoryIDs() {
+        let memory = ChatRowDisclosureMemory()
+        func liveNote(_ id: String, _ text: String) -> ChatMessage {
+            var message = ChatMessage(id: id, role: .assistant, content: text, timestamp: "now")
+            message.isLiveCommentary = true
+            return message
+        }
+        func historyNote(_ id: String, _ text: String) -> ChatMessage {
+            var message = ChatMessage(id: id, role: .assistant, content: text, timestamp: "now")
+            message.historyCommentary = .init(sourceRowId: 3)
+            return message
+        }
+        let live = ChatStepGroup(
+            members: [ChatStepGroupMember(liveNote("interim-1", "Checking")),
+                      ChatStepGroupMember(liveNote("interim-2", "Still checking"))],
+            isTrailing: false, turnKey: "u1"
+        )
+        let history = ChatStepGroup(
+            members: [ChatStepGroupMember(historyNote("msg-1-commentary-0", "Checking")),
+                      ChatStepGroupMember(historyNote("msg-1-commentary-1", "Still checking"))],
+            isTrailing: false, turnKey: "u1"
+        )
+        let first = ChatRowDisclosure(memory: memory)
+        first.currentConversation = { self.conversation("a") }
+        XCTAssertTrue(first.isGroupExpanded(live, default: true))
+        first.willToggleGroup(live, to: false)
+        let again = ChatRowDisclosure(memory: memory)
+        again.currentConversation = { self.conversation("a") }
+        XCTAssertFalse(again.isGroupExpanded(history, default: true), "the turn key keeps the pick after live ids give way to history")
+    }
 }

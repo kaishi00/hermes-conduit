@@ -1731,7 +1731,9 @@ struct MessageBubble: View, Equatable {
                 )
             }
         case .assistant:
-            if hasGoneLineBoard || !rowState.placedFollowUps(in: message.id).isEmpty {
+            if message.isProgressNote, let step {
+                ChatStepRow(message: message, placement: step)
+            } else if hasGoneLineBoard || !rowState.placedFollowUps(in: message.id).isEmpty {
                 // The boards its ::conduit-board lines name draw inside the
                 // reply, where the lines are (SettledAssistantMessageContent,
                 // issue 3215). Under it: the follow-ups of the one it took

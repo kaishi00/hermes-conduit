@@ -13,6 +13,8 @@ struct ChatMessageScrollTarget: Identifiable, Equatable {
     let isStep: Bool
     /// A self-improvement review's card, derived once like `isStep`.
     let isReview: Bool
+    /// A progress note, thinking or tool row: its turn's worked section.
+    var isWork: Bool { isStep || ChatStepGroup.isProgressNote(message) }
     /// Transcript-order position, maintained by the cache so views can
     /// iterate the targets collection directly (no Array(enumerated()) copy
     /// per body evaluation) and still report stable row order to the
@@ -250,13 +252,13 @@ struct ChatMessageScrollTargetCache: Equatable {
     /// steps, or end it.
     private mutating func placeSteps(from index: Int) {
         var start = min(index, targets.count)
-        while start > 0, targets[start - 1].isStep {
+        while start > 0, targets[start - 1].isWork {
             start -= 1
         }
         var i = start
         var runAbove: ChatStepGroup?
         while i < targets.count {
-            guard targets[i].isStep else {
+            guard targets[i].isWork else {
                 if targets[i].step != nil { targets[i].step = nil }
                 let above = targets[i].message.role == .assistant && runAbove?.hasThinking == true ? runAbove : nil
                 if targets[i].stepsAbove != above { targets[i].stepsAbove = above }
@@ -265,12 +267,35 @@ struct ChatMessageScrollTargetCache: Equatable {
                 continue
             }
             var end = i
-            while end < targets.count, targets[end].isStep {
+            while end < targets.count, targets[end].isWork {
                 end += 1
+            }
+            var turnKey: String?
+            var turnStartAt: String?
+            for k in stride(from: i - 1, through: 0, by: -1) where targets[k].message.startsATurn {
+                turnKey = targets[k].id
+                turnStartAt = targets[k].message.timestamp
+                break
+            }
+            var turnEndAt: String?
+            var turnDuration: TimeInterval? = targets[i..<end].compactMap { $0.message.turnDuration }.last
+            var k = end
+            while k < targets.count {
+                let message = targets[k].message
+                if message.startsATurn { break }
+                if message.role == .assistant {
+                    if let duration = message.turnDuration { turnDuration = duration }
+                    turnEndAt = message.timestamp
+                }
+                k += 1
             }
             let group = ChatStepGroup(
                 members: targets[i..<end].map { ChatStepGroupMember($0.message) },
-                isTrailing: end == targets.count
+                isTrailing: end == targets.count,
+                turnKey: turnKey,
+                turnStartAt: turnStartAt,
+                turnEndAt: turnEndAt,
+                turnDuration: turnDuration
             )
             for k in i..<end {
                 let placement = ChatStepPlacement(group: group, index: k - i)

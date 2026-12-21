@@ -903,8 +903,15 @@ struct ChatMessage: Identifiable, Equatable {
         var sourceTranscriptID: String? = nil
     }
     var historyCommentary: HistoryCommentary? = nil
-    /// Saved commentary reads like assistant text but isn't a reply row.
-    var isAssistantReply: Bool { role == .assistant && historyCommentary == nil }
+    /// Live `message.interim` commentary before history saves it under
+    /// `display_commentary`; cleared when its turn settles onto the row.
+    var isLiveCommentary = false
+    /// Hermes' own duration for the turn, in seconds (`_turnDuration`).
+    var turnDuration: TimeInterval? = nil
+    /// Progress narration, saved or live, rather than a reply row.
+    var isProgressNote: Bool { role == .assistant && (historyCommentary != nil || isLiveCommentary) }
+    /// Saved and live commentary read like assistant text but aren't reply rows.
+    var isAssistantReply: Bool { role == .assistant && !isProgressNote }
     /// Tapback reactions persisted on the row, at most one per author.
     var reactions: [MessageReaction]
     /// How long a thinking step took, in seconds, when Conduit watched it
@@ -993,6 +1000,8 @@ struct ChatMessage: Identifiable, Equatable {
             reactions: reactions
         )
         copy.historyCommentary = historyCommentary
+        copy.isLiveCommentary = isLiveCommentary
+        copy.turnDuration = turnDuration
         copy.stepDuration = stepDuration
         copy.connection = connection
         copy.delegationReport = delegationReport

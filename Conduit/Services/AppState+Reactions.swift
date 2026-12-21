@@ -161,7 +161,7 @@ extension AppState {
             }
             guard ownsReaction(),
                   shownChat.reactionRequestGenerations[messageId] == generation,
-                  let current = messages.firstIndex(where: { $0.id == messageId && $0.historyCommentary == nil }) else { return }
+                  let current = messages.firstIndex(where: { $0.id == messageId && !$0.isProgressNote }) else { return }
             // "Newest assistant row" is resolved when Hermes handles the
             // call. The result belongs to this reply when the reply has
             // since learned that same row id, or is still the newest reply
@@ -186,7 +186,7 @@ extension AppState {
         } catch {
             guard ownsReaction(),
                   shownChat.reactionRequestGenerations[messageId] == generation,
-                  let current = messages.firstIndex(where: { $0.id == messageId && $0.historyCommentary == nil }) else { return }
+                  let current = messages.firstIndex(where: { $0.id == messageId && !$0.isProgressNote }) else { return }
             // Put back only the user's own reaction: an agent reaction that
             // arrived during the call stays.
             messages[current].reactions = Self.reactions(
@@ -224,7 +224,7 @@ extension AppState {
     /// tool's default target, and learns its id so a later tapback
     /// addresses it directly. An unknown role only matches by id.
     func applyAgentReaction(rowId: Int, reactions: [MessageReaction], role: String) {
-        if let index = messages.firstIndex(where: { $0.rowId == rowId && $0.historyCommentary == nil }) {
+        if let index = messages.firstIndex(where: { $0.rowId == rowId && !$0.isProgressNote }) {
             paintAgentReactions(reactions, at: index)
             return
         }
@@ -238,7 +238,7 @@ extension AppState {
         default: return
         }
         guard let index = messages.lastIndex(where: {
-            $0.role == messageRole && $0.rowId == nil && $0.historyCommentary == nil
+            $0.role == messageRole && $0.rowId == nil && !$0.isProgressNote
         }) else { return }
         messages[index].rowId = rowId
         paintAgentReactions(reactions, at: index)

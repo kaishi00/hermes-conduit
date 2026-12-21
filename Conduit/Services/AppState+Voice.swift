@@ -1971,7 +1971,7 @@ extension AppState {
     func latestLiveVoiceThreadReply(_ thread: VoiceThreadTarget) async -> VoiceThreadReplyRead {
         switch await latestLiveVoiceThreadReplyRead(thread) {
         case .found(let turn, let partial):
-            if turn.message.historyCommentary != nil { return .commentary(turn.message.content, partial: partial) }
+            if turn.message.isProgressNote { return .commentary(turn.message.content, partial: partial) }
             return .reply(turn.message.content, prompt: turn.prompt, partial: partial)
         case .noReply: return .noReply
         case .failed: return .failed
