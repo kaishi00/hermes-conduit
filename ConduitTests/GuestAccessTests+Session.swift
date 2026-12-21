@@ -1278,6 +1278,8 @@ extension GuestAccessTests {
             guard opened.kind == "guest.page" else { return [] }
             return Self.ok(opened, .obj(["messages": .array([.obj([
                 "id": .int(1), "role": .string("user"), "text": .string("Hi"), "at": .int(newest),
+            ]), .obj([
+                "id": .int(2), "role": .string("assistant"), "text": .string("Hello"), "at": .int(newest),
             ])]), "more": .bool(false)]))
         }
         let model = GuestChatModel(session: session, bot: GuestBot(id: "furina", name: "Furina"), chat: "c_1", now: { clock.now })
