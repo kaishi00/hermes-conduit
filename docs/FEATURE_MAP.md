@@ -3055,7 +3055,7 @@ Settings > Appearance > App icon changes this device's icon independently of its
 **Open gaps**
 - None on surfaces with runtime icon support.
 
-**Checked:** 2026-12-21, c6d2741 (Conduit Mark, picker previews and restoration).
+**Checked:** 2026-12-21, #5182 (Conduit Mark, picker previews and restoration).
 
 ## App icon badge
 
