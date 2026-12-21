@@ -2661,7 +2661,7 @@ final class HermesClientTests: XCTestCase {
         _ = try await awaitResult(of: next, "a new capture")
     }
 
-    func testOverlappingFollowUpsKeepTheirOwnReceiptsAndOnlyRetryTheLostOne() async throws {
+    func testOverlappingFollowUpsKeepTheirOwnReceiptsAndLaterRepeatsAreFresh() async throws {
         let (client, socket) = try await authorityClient()
         defer { client.disconnect() }
         let session = "compress-\(UUID().uuidString)"
@@ -2696,8 +2696,8 @@ final class HermesClientTests: XCTestCase {
         let retry = Task { try await client.sendPrompt(session, text: "middle", queued: true) }
         let repeated = try await answerRequest(on: socket, after: start + 3, method: "prompt.submit",
                                                result: ["admission_id": "second", "status": "queued"])
-        XCTAssertEqual(repeated["submission_id"] as? String, missing)
-        _ = try await awaitResult(of: retry, "explicit retry")
+        XCTAssertNotEqual(try XCTUnwrap(repeated["submission_id"] as? String), missing)
+        _ = try await awaitResult(of: retry, "new send after intervening words")
     }
 
     func testAuthorityResendAfterAnUnansweredSendKeepsItsSubmissionID() async throws {

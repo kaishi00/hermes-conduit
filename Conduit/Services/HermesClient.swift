@@ -4389,22 +4389,21 @@ final class HermesClient: ObservableObject {
         // Only within a few minutes: a later send of the same words is the
         // user meaning them again, never the lost one.
         let key = RetryKey(server: connection.baseUrl, profile: sessionProfile(for: sessionId) ?? profile,
-                           session: sessionId, text: text,
-                           stagedPaths: Self.authorityStagedImages[sessionId]?.compactMap { $0["path"] } ?? [])
+                           session: sessionId)
+        let paths = Self.authorityStagedImages[sessionId]?.compactMap { $0["path"] } ?? []
         let now = Date()
         Self.unansweredSubmissions = Self.unansweredSubmissions.filter {
             now.timeIntervalSince($0.value.at) < Self.unansweredSubmissionWindow
         }
-        // Live voice turns are distinct captures, even with identical words.
-        let retryable = !hidden && !voiceTurn
-        let prior = retryable ? Self.unansweredSubmissions[key] : nil
-        let submissionID = prior?.id ?? UUID().uuidString.lowercased()
-        if retryable, prior == nil {
-            if Self.unansweredSubmissions.count >= 32,
-               let oldest = Self.unansweredSubmissions.min(by: { $0.value.at < $1.value.at }) {
-                Self.unansweredSubmissions.removeValue(forKey: oldest.key)
-            }
-            Self.unansweredSubmissions[key] = (id: submissionID, at: now)
+        // Only the very next unchanged send can be an implicit retry. Once
+        // the user sends something else, repeating earlier words is new.
+        let prior = Self.unansweredSubmissions[key]
+        let reuses = !hidden && !voiceTurn && prior?.text == text && prior?.stagedPaths == paths
+        let submissionID = reuses ? prior!.id : UUID().uuidString.lowercased()
+        if !hidden && !reuses {
+            Self.unansweredSubmissions[key] = voiceTurn ? nil : UnansweredPrompt(
+                id: submissionID, at: now, text: text, stagedPaths: paths
+            )
         }
         // The chat's staged images go with its next message, as the
         // dashboard sends its own held ones; a hidden turn isn't the
@@ -6091,15 +6090,19 @@ final class HermesClient: ObservableObject {
     /// sending keeps them.
     @MainActor private static var authorityStagedImages: [String: [[String: String]]] = [:]
 
-    /// A later, different send must not consume an earlier retry's ID.
+    /// The immediate retry hint is separate from each request’s proof of delivery.
     private struct RetryKey: Hashable {
         let server: String
         let profile: String?
         let session: String
+    }
+    private struct UnansweredPrompt {
+        let id: String
+        let at: Date
         let text: String
         let stagedPaths: [String]
     }
-    @MainActor private static var unansweredSubmissions: [RetryKey: (id: String, at: Date)] = [:]
+    @MainActor private static var unansweredSubmissions: [RetryKey: UnansweredPrompt] = [:]
     /// How long after an unanswered send the same words still count as it.
     static let unansweredSubmissionWindow: TimeInterval = 5 * 60
 

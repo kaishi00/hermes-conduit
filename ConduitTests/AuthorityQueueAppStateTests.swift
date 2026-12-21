@@ -716,6 +716,23 @@ final class AuthorityQueueAppStateTests: XCTestCase {
         }
     }
 
+    func testLateReceiptsDoNotEvictTheNextPendingQueueMapping() {
+        let app = makeAppState()
+        app.activeSessionId = "sess-q"
+        for index in 0..<31 {
+            let id = "old-\(index)"
+            app.noteQueuedTurnStarted(sessionID: "sess-q", admissionID: id)
+            app.noteOwnSend(admissionID: id, rowID: id)
+        }
+        XCTAssertTrue(app.shownChat.ownSendRowIDs.isEmpty)
+        app.messages = ["a", "b"].map { ChatMessage(id: $0, role: .user, content: $0, timestamp: "1") }
+        app.noteOwnSend(admissionID: "a", rowID: "a")
+        app.noteOwnSend(admissionID: "b", rowID: "b")
+        app.adoptOwnQueuedSends([QueuedPrompt(admissionID: "a", text: "a", status: .queued)])
+        XCTAssertEqual(app.messages.map(\.id), ["b"])
+        XCTAssertEqual(app.shownChat.queuedSendRows["a"]?.content, "a")
+    }
+
     func testCompactionOutlastingTheRunningFlagDoesNotConfirmALostSend() async throws {
         var operations = ChatResumeLifecycleOperations()
         var attempts = 0
