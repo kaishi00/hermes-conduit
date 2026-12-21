@@ -94,17 +94,17 @@ extension AppState {
         shownBot.otherProfilesProjectsReading = false
         guard self.client === client, Self.profilesMatch(activeProfile, inUse) else { return }
         var failed = Set<String>()
-        var lastReadFailed = Set<String>()
+        var newestRead = Set<String>()
         for (profile, answer) in zip(others, answers) {
             if let answer {
                 shownBot.otherProfilesProjects[profile] = answer
-            } else {
-                lastReadFailed.insert(profile)
-                if shownBot.otherProfilesProjects[profile] == nil { failed.insert(profile) }
+                newestRead.insert(profile)
+            } else if shownBot.otherProfilesProjects[profile] == nil {
+                failed.insert(profile)
             }
         }
         shownBot.otherProfilesProjectsFailed = failed
-        shownBot.otherProfilesProjectsLastReadFailed = lastReadFailed
+        shownBot.otherProfilesProjectsNewestRead = newestRead
     }
 
     /// Projects under All is loading until every listed profile's read
@@ -124,8 +124,7 @@ extension AppState {
         let inUse = activeProfile
         return allProfilesIncluded.allSatisfy { profile in
             if Self.profilesMatch(profile, inUse) { return ownRead }
-            return shownBot.otherProfilesProjects[profile] != nil
-                && !shownBot.otherProfilesProjectsLastReadFailed.contains(profile)
+            return shownBot.otherProfilesProjectsNewestRead.contains(profile)
         }
     }
 

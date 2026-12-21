@@ -86,10 +86,9 @@ extension SidebarLayoutTests {
         XCTAssertTrue(appState.isAllProfilesChatsOn)
         XCTAssertFalse(appState.shownProjectsReadFromHermes, "another listed profile not read yet")
         appState.shownBot.otherProfilesProjects[other] = [onlyProjectRow("home")]
+        XCTAssertFalse(appState.shownProjectsReadFromHermes, "rows kept from before: its newest read failed, or All took it back unread")
+        appState.shownBot.otherProfilesProjectsNewestRead = [other]
         XCTAssertTrue(appState.shownProjectsReadFromHermes)
-        appState.shownBot.otherProfilesProjectsLastReadFailed = [other]
-        XCTAssertFalse(appState.shownProjectsReadFromHermes, "its newest read failed, rows kept")
-        appState.shownBot.otherProfilesProjectsLastReadFailed = []
 
         // The profile in use left out of All: its own failed read doesn't count.
         appState.projectsLastReadFailed = true

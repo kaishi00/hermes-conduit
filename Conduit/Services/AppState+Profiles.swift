@@ -172,10 +172,12 @@ extension AppState {
         let previousProjects = projects
         let previousSupportsProjects = supportsProjects
         // Whether the outgoing list is Hermes' newest read, for a switch
-        // that rolls back (Projects' only project opens from nothing else).
-        let previousProjectsSeeded = projectsSeededFromSavedList
-        let previousProjectsLoadFailed = projectsLoadFailed
-        let previousProjectsLastReadFailed = projectsLastReadFailed
+        // that rolls back (Projects' only project opens from nothing else):
+        // taken again just before the list is cleared, so a read of the
+        // outgoing list that failed while the switch ran is kept.
+        var previousProjectsSeeded = projectsSeededFromSavedList
+        var previousProjectsLoadFailed = projectsLoadFailed
+        var previousProjectsLastReadFailed = projectsLastReadFailed
         let previousTurnState = turnState
         isProfileSwitching = true
         defer { endProfileSwitch() }
@@ -314,6 +316,9 @@ extension AppState {
             followChatBeingLeft(turnWasRunning: previousTurnState == .running)
             // Fence any residual deferred cache write scheduled under the
             // outgoing profile before identities and namespaces change over.
+            previousProjectsSeeded = projectsSeededFromSavedList
+            previousProjectsLoadFailed = projectsLoadFailed
+            previousProjectsLastReadFailed = projectsLastReadFailed
             setActiveProfile(target)
             sessions = []
             cronSessions = []
