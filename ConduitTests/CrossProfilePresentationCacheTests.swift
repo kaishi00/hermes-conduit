@@ -2637,6 +2637,27 @@ extension CrossProfilePresentationCacheTests {
         XCTAssertEqual(appState.combinedDashboardChats[mac.id]?.sessions.map(\.id), ["mac-new"])
     }
 
+    func testKeptDashboardPrivacyLoadOnlyYieldsToANewerSuccess() async throws {
+        for newerSucceeds in [true, false] {
+            let (state, mac, vps, _, _) = try await combinedDashboards(operations: switchLifecycleOperations(workCatalog: []) { _ in [] })
+            await state.switchDashboard(to: vps.id)
+            state.keptDashboardJSONReader = { [weak state] _, path in
+                if path == "/api/profiles" { return ["profiles": ["default"]] }
+                if path == GuestsClient.path, let state {
+                    let next = (state.guestPrivateReadGeneration[mac.id] ?? 0) + 1
+                    state.guestPrivateReadGeneration[mac.id] = next
+                    if newerSucceeds {
+                        state.applyGuestPrivateSessions(["new"], dashboard: mac.id, generation: next)
+                    }
+                    return ["guests": [], "private_sessions": ["old"]]
+                }
+                return ["sessions": []]
+            }
+            await state.readOtherCombinedDashboardsChats()
+            XCTAssertEqual(state.guestPrivateSessions[mac.id], [newerSucceeds ? "new" : "old"])
+        }
+    }
+
     func testAKeptDashboardsChatsChangeReadsItsChatsAtOnce() async throws {
         final class Reads { var paths: [String] = [] }
         let reads = Reads()

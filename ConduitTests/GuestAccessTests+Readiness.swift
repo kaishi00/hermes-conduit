@@ -320,7 +320,7 @@ extension GuestAccessTests {
         await model.setBots("g_mei", ["furina", "work"])
         XCTAssertEqual(model.guest("g_mei")?.bots, ["furina", "work"])
         await model.setBots("g_mei", ["furina", "work", "broken"])
-        XCTAssertNotNil(model.errors["g_mei"])
+        XCTAssertEqual(model.errors["g_mei"], "Couldn’t check")
         XCTAssertEqual(model.guest("g_mei")?.bots, ["furina", "work"])
         await model.setBots("g_mei", ["furina"])
         await model.setCommands("g_mei", true)
