@@ -20,7 +20,16 @@ final class AppIconChoiceTests: XCTestCase {
         for choice in AppIconChoice.allCases {
             XCTAssertNotNil(UIImage(named: choice.previewAssetName), choice.previewAssetName)
         }
-        let info = try XCTUnwrap(Bundle.main.infoDictionary)
+        // Bundle resolves device-qualified keys into the base key for this
+        // process. Inspect the packaged plist itself to check both families.
+        let data = try Data(contentsOf: Bundle.main.bundleURL.appendingPathComponent("Info.plist"))
+        let plist = try PropertyListSerialization.propertyList(from: data, options: [], format: nil)
+        let info = try XCTUnwrap(plist as? [String: Any])
+        let liveIcons = try XCTUnwrap(Bundle.main.infoDictionary?["CFBundleIcons"] as? [String: Any])
+        let liveAlternates = try XCTUnwrap(liveIcons["CFBundleAlternateIcons"] as? [String: Any])
+        for name in AppIconChoice.allCases.compactMap(\.alternateIconName) {
+            XCTAssertNotNil(liveAlternates[name], "Missing runtime alternate: \(name)")
+        }
         for key in ["CFBundleIcons", "CFBundleIcons~ipad"] {
             let icons = try XCTUnwrap(info[key] as? [String: Any], key)
             let alternates = try XCTUnwrap(icons["CFBundleAlternateIcons"] as? [String: [String: Any]])
