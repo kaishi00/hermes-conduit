@@ -569,6 +569,38 @@ final class GuestChatModel: ObservableObject {
 
     // MARK: - Acting
 
+    /// Pin the exact turn before send can suspend. Page reconciliation may retire
+    /// it before the accept arrives; never infer which reply to speak from a row.
+    func classicReply(_ words: String, marker: String) async throws -> String {
+        guard !sending, runningTurn == nil, !closed, session.isLive else { throw CancellationError() }
+        let (replies, channel) = AsyncStream<GuestTranscript>.makeStream()
+        var observer: AnyCancellable?
+        defer { observer?.cancel(); channel.finish() }
+        // Once submitted, the send owns its receipt even if hang-up cancels audio.
+        let delivery = Task { @MainActor in
+            await self.send(words, retryOf: nil, classic: marker) { [session = self.session] id in
+                observer = session.$transcripts.sink { turns in
+                    if let reply = turns[id], reply.state.isClosed {
+                        channel.yield(reply)
+                        channel.finish()
+                    }
+                }
+            }
+        }
+        guard await delivery.value != nil else { throw CancellationError() }
+        for await reply in replies {
+            try Task.checkCancellation()
+            guard session.isLive, !closed else { break }
+            followLateAccept()
+            switch reply.state {
+            case .done: return reply.text
+            case .failed(code: "stopped", tools: _): return "" // Stop skips readback, not a microphone error.
+            default: throw CancellationError()
+            }
+        }
+        throw CancellationError()
+    }
+
     /// Sends; false when the owner refused it (its words show, and the view puts the text back in the box).
     @discardableResult
     func send(_ text: String) async -> Bool {
@@ -815,13 +847,15 @@ final class GuestChatModel: ObservableObject {
 
     /// The message shows at once (the session keeps it from the start); a refusal drops it.
     @discardableResult
-    private func send(_ text: String, files: [GuestUploadRef] = [], voice: GuestVoiceRef? = nil, retryOf: String?) async -> (turn: String, accepted: Bool)? {
+    private func send(_ text: String, files: [GuestUploadRef] = [], voice: GuestVoiceRef? = nil, retryOf: String?,
+                      classic: String? = nil, started: ((String) -> Void)? = nil) async -> (turn: String, accepted: Bool)? {
         notice = nil
         sending = true
         defer { sending = false }
         do {
-            let sent = try await session.send(chat: chat ?? "new", bot: bot.id, text: text, files: files, voice: voice, retryOf: retryOf,
+            let sent = try await session.send(chat: chat ?? "new", bot: bot.id, text: text, files: files, voice: voice, retryOf: retryOf, classic: classic,
                                               onTurn: { [weak self] turn in
+                started?(turn)
                 // A new chat keeps drawing its turn while the accept names its chat: no blink between the two.
                 if self?.chat == nil || self?.chat == "new" { self?.newChatTurn = turn }
             })

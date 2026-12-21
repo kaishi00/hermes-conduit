@@ -111,6 +111,7 @@ struct GuestOpenTurn: Codable, Equatable, Sendable {
     var voice: GuestVoiceRef? = nil
     /// The owner took the turn (set at accept): its staged copies are done and never reload.
     var accepted: Bool? = nil
+    var classic: String? = nil
 }
 
 /// A closed turn kept until the page holds it, so a relaunch still draws a failed or lost reply,
