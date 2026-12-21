@@ -214,7 +214,7 @@ extension AppState {
     /// opening fine takes down (issue 3317), unless it's that this Hermes
     /// has no Bot Mode, which stays.
     func showMissingLinkedBot(for phase: BotModePhase) {
-        let message = Self.missingLinkedBotMessage(for: phase)
+        let message = isRestricted(.bots) ? RestrictedSurfaceText.title : Self.missingLinkedBotMessage(for: phase)
         if case .gatewayUnsupported = phase {
             errorMessage = message
         } else {

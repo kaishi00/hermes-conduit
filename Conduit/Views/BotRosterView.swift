@@ -2163,7 +2163,8 @@ struct BotRosterView: View {
                 // This Hermes needs an update, said over the other combined
                 // dashboards' bots when they take the empty page's place.
                 if appState.botModePhase == .gatewayUnsupported {
-                    botModeFailure(Self.updateHermesForBotMode, retries: true)
+                    botModeFailure(appState.isRestricted(.bots) ? RestrictedSurfaceText.title : Self.updateHermesForBotMode,
+                                   retries: !appState.isRestricted(.bots))
                         .padding(.horizontal, 16)
                         .padding(.vertical, 3)
                 }
@@ -2691,6 +2692,8 @@ struct BotRosterView: View {
         case .loading:
             ProgressView(AppLocalization.string("Loading bots…", table: .bots))
                 .frame(maxWidth: .infinity, minHeight: 140)
+        case .gatewayUnsupported where appState.isRestricted(.bots):
+            RestrictedSurfaceView()
         case .gatewayUnsupported:
             ContentUnavailableView {
                 Label(

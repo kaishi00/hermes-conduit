@@ -2112,6 +2112,12 @@ final class AppState: ObservableObject {
     /// Bumped when something that opens a chat needs Settings out of the
     /// way (a widget's New Chat or Talk); MainView owns the sheet.
     @Published var settingsDismissRequest: UInt64 = 0
+    /// The surfaces each saved dashboard refused to this account (issue
+    /// 5183, AppState+AccountRestrictions.swift), kept across launches.
+    @Published var accountRestrictions = AccountRestrictions()
+    /// Dashboards whose profile settings Settings home has looked at since
+    /// launch (`probeProfileSettingsRestriction`).
+    var profileSettingsProbed: Set<UUID> = []
     @Published var errorMessage: String? {
         didSet {
             errorMessageWrites &+= 1
@@ -4353,6 +4359,7 @@ final class AppState: ObservableObject {
             presentationCacheDebounceSuspension
             ?? { duration in try await Task.sleep(for: duration) }
         self.defaults = defaults
+        self.accountRestrictions = AccountRestrictions(defaults: defaults)
         self._combinedBotsHomeOrder = Published(wrappedValue: CombinedBotsHomeOrder.load(defaults))
         self._combinedPinnedChatOrder = Published(wrappedValue: PinnedChatOrder.loadCombined(from: defaults))
         // The picture you show in rooms over Links (RoomLooks.swift).

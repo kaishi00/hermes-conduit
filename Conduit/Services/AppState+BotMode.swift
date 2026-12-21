@@ -653,6 +653,7 @@ extension AppState {
             if desktopGroupChats != snapshot.desktopGroups { desktopGroupChats = snapshot.desktopGroups }
             botRosterSupportsProtocol = snapshot.supportsBotProtocol
             if botModePhase != .available { botModePhase = .available }
+            noteSurfaceOpened(.bots, dashboardID: dashboardID)
             botRosterVerifiedForCurrentConnection = true
             botRosterRetry.succeeded()
             syncProfileAvatarsWithHermes(rosterWriteSerial: avatarWriteSerial)
@@ -661,7 +662,11 @@ extension AppState {
         } catch {
             guard botModeStateIsCurrent(epoch: epoch, dashboardID: dashboardID),
                   !Task.isCancelled else { return }
-            if HermesClient.isMissingRPCMethod(error) {
+            if noteSurfaceRefusal(.bots, error, dashboardID: dashboardID) {
+                // Refused to this account (issue 5183): no Bot Mode here, and
+                // nothing to update or retry. The Bots tab says so.
+                botModePhase = .gatewayUnsupported
+            } else if HermesClient.isMissingRPCMethod(error) {
                 botModePhase = .gatewayUnsupported
             } else if shownBotRoster.isEmpty {
                 botModePhase = .failed(

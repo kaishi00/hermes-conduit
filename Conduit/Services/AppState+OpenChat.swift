@@ -705,11 +705,12 @@ extension AppState {
         stage: BotChatOpenStage,
         transition: UInt64?
     ) -> Bool {
-        if HermesClient.isMissingRPCMethod(error) {
+        if HermesClient.isMissingRPCMethod(error) || AccountRefusal.matches(error) {
             // True of the gateway whoever owns the screen.
             botModePhase = .gatewayUnsupported
+            let refused = noteSurfaceRefusal(.bots, error, dashboardID: activeDashboardID)
             guard chatViewportTransitionIsCurrent(transition) else { return false }
-            errorMessage = AppLocalization.string("Update Hermes to use Bot Mode.")
+            errorMessage = refused ? RestrictedSurfaceText.title : AppLocalization.string("Update Hermes to use Bot Mode.")
         } else if !Task.isCancelled, chatViewportTransitionIsCurrent(transition) {
             switch stage {
             case .lookup:

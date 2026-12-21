@@ -17,6 +17,8 @@ enum CredentialVaultError: Error, Equatable, LocalizedError {
     case notConnected
     /// This Hermes has no vault calls (before 0.23).
     case unsupported
+    /// The vault was refused to this account (issue 5183).
+    case restricted
     /// Another connection or profile took over while Hermes answered: the
     /// answer was about the one before.
     case superseded
@@ -26,6 +28,7 @@ enum CredentialVaultError: Error, Equatable, LocalizedError {
         case .notConnected: AppLocalization.string("Connect to Hermes to see its saved logins.", table: .connection)
         case .unsupported: AppLocalization.string("This Hermes has no credential vault yet. Update Hermes to 0.23 or later to keep logins here.", table: .connection)
         case .superseded: AppLocalization.string("That was interrupted before it finished. Try again.")
+        case .restricted: RestrictedSurfaceText.title
         }
     }
 }
@@ -109,11 +112,16 @@ extension AppState {
     /// `took` runs as soon as Hermes answered, before that check.
     private func withVaultClient<T>(_ call: (HermesClient) async throws -> T, took: (T) -> Void = { _ in }) async throws -> T {
         guard let client, isConnected else { throw CredentialVaultError.notConnected }
+        let dashboardID = activeDashboardID
         do {
             let value = try await call(client)
             took(value)
             guard self.client === client else { throw CredentialVaultError.superseded }
+            noteSurfaceOpened(.passwords, dashboardID: dashboardID)
             return value
+        } catch let error as RpcError where AccountRefusal.matches(error) {
+            setSurface(.passwords, restricted: true, dashboardID: dashboardID)
+            throw CredentialVaultError.restricted
         } catch let error as RpcError where error.code == HermesClient.methodNotFoundCode {
             throw CredentialVaultError.unsupported
         }

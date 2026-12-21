@@ -187,7 +187,8 @@ struct CredentialVaultSettingsPage: View {
         ConduitSettingsSection(title: AppLocalization.string("Saved"), symbol: "key.fill", tint: .conduitAccent) {
             Text(problem.errorDescription ?? "")
                 .scaledFont(.footnote).foregroundStyle(.secondary)
-            retryButton
+            // Nothing to try again on a vault refused to this account (issue 5183).
+            if problem != .restricted { retryButton }
         }
     }
 

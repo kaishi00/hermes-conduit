@@ -755,83 +755,99 @@ struct KanbanView: View {
         )
     }
 
+    /// The board was refused to this account (issue 5183): what the store
+    /// last heard, or before it has heard, what this dashboard said before.
+    private var isRefusedToAccount: Bool {
+        guard store.board == nil else { return false }
+        return store.refusedToAccount ?? appState.isRestricted(.kanban)
+    }
+
     var body: some View {
         VStack(spacing: 12) {
-            header
-
-            if configuredServerKey != serverIdentityKey || (store.isLoading && store.board == nil) {
-                Spacer()
-                ProgressView("Loading board…")
-                    .tint(.conduitAccent)
-                Spacer()
-            } else if let errorMessage = store.errorMessage, store.board == nil {
-                // The poll reads again on its own; Try Again doesn't wait
-                // for it (issue 2719).
-                ContentUnavailableView {
-                    Label("Kanban Unavailable", systemImage: "rectangle.3.group")
-                } description: {
-                    Text(errorMessage)
-                } actions: {
-                    Button("Try Again") {
-                        Task { await store.refresh(includeArchived: includeArchived) }
-                    }
-                    .buttonStyle(.bordered)
-                    .disabled(store.isLoading)
-                    .accessibilityIdentifier("kanban.unavailable.retry")
-                }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-            } else if store.board != nil {
-                if visibleColumns.isEmpty {
-                    ContentUnavailableView("No Columns", systemImage: "rectangle.3.group")
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                } else {
-                    laneBoard
-                        .overlay(alignment: .topTrailing) {
-                            VStack(alignment: .trailing, spacing: 6) {
-                                if let nudgeNotice = nudgeNoticeState.notice {
-                                    Label(nudgeNotice, systemImage: "checkmark.circle")
-                                        .scaledFont(.caption)
-                                        .foregroundStyle(.green)
-                                        .padding(8)
-                                        .background(.ultraThinMaterial, in: Capsule())
-                                        .transition(.opacity)
-                                }
-                                if let bulkNotice = bulkNoticeState.text {
-                                    Label(bulkNotice, systemImage: bulkNoticeState.kind == .success ? "checkmark.circle" : "exclamationmark.triangle.fill")
-                                        .scaledFont(.caption)
-                                        .foregroundStyle(bulkNoticeState.kind == .success ? Color.green : Color.orange)
-                                        .padding(8)
-                                        .background(.ultraThinMaterial, in: Capsule())
-                                        .transition(.opacity)
-                                }
-                                if let mutationError = store.mutationErrorMessage {
-                                    HStack(spacing: 6) {
-                                        Text(mutationError)
-                                    Button { store.clearMutationError() } label: {
-                                        Image(systemName: "xmark.circle.fill")
-                                    }
-                                    .buttonStyle(.plain)
-                                    .accessibilityLabel("Dismiss Kanban error")
-                                    }
-                                    .scaledFont(.caption)
-                                    .foregroundStyle(.red)
-                                    .padding(8)
-                                    .background(.ultraThinMaterial, in: Capsule())
-                                } else if let refreshError = store.errorMessage {
-                                    Text("Refresh failed: \(refreshError)")
-                                        .scaledFont(.caption)
-                                        .foregroundStyle(.secondary)
-                                        .padding(8)
-                                        .background(.ultraThinMaterial, in: Capsule())
-                                }
-                            }
-                            .padding(.top, 4)
-                        }
-                }
+            if isRefusedToAccount {
+                // No header actions, no Try Again: one lock and its reason.
+                RestrictedSurfaceView()
             } else {
-                ContentUnavailableView("No Board", systemImage: "rectangle.3.group")
+                header
+
+                if configuredServerKey != serverIdentityKey || (store.isLoading && store.board == nil) {
+                    Spacer()
+                    ProgressView("Loading board…")
+                        .tint(.conduitAccent)
+                    Spacer()
+                } else if let errorMessage = store.errorMessage, store.board == nil {
+                    // The poll reads again on its own; Try Again doesn't wait
+                    // for it (issue 2719).
+                    ContentUnavailableView {
+                        Label("Kanban Unavailable", systemImage: "rectangle.3.group")
+                    } description: {
+                        Text(errorMessage)
+                    } actions: {
+                        Button("Try Again") {
+                            Task { await store.refresh(includeArchived: includeArchived) }
+                        }
+                        .buttonStyle(.bordered)
+                        .disabled(store.isLoading)
+                        .accessibilityIdentifier("kanban.unavailable.retry")
+                    }
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
+                } else if store.board != nil {
+                    if visibleColumns.isEmpty {
+                        ContentUnavailableView("No Columns", systemImage: "rectangle.3.group")
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    } else {
+                        laneBoard
+                            .overlay(alignment: .topTrailing) {
+                                VStack(alignment: .trailing, spacing: 6) {
+                                    if let nudgeNotice = nudgeNoticeState.notice {
+                                        Label(nudgeNotice, systemImage: "checkmark.circle")
+                                            .scaledFont(.caption)
+                                            .foregroundStyle(.green)
+                                            .padding(8)
+                                            .background(.ultraThinMaterial, in: Capsule())
+                                            .transition(.opacity)
+                                    }
+                                    if let bulkNotice = bulkNoticeState.text {
+                                        Label(bulkNotice, systemImage: bulkNoticeState.kind == .success ? "checkmark.circle" : "exclamationmark.triangle.fill")
+                                            .scaledFont(.caption)
+                                            .foregroundStyle(bulkNoticeState.kind == .success ? Color.green : Color.orange)
+                                            .padding(8)
+                                            .background(.ultraThinMaterial, in: Capsule())
+                                            .transition(.opacity)
+                                    }
+                                    if let mutationError = store.mutationErrorMessage {
+                                        HStack(spacing: 6) {
+                                            Text(mutationError)
+                                        Button { store.clearMutationError() } label: {
+                                            Image(systemName: "xmark.circle.fill")
+                                        }
+                                        .buttonStyle(.plain)
+                                        .accessibilityLabel("Dismiss Kanban error")
+                                        }
+                                        .scaledFont(.caption)
+                                        .foregroundStyle(.red)
+                                        .padding(8)
+                                        .background(.ultraThinMaterial, in: Capsule())
+                                    } else if let refreshError = store.errorMessage {
+                                        Text("Refresh failed: \(refreshError)")
+                                            .scaledFont(.caption)
+                                            .foregroundStyle(.secondary)
+                                            .padding(8)
+                                            .background(.ultraThinMaterial, in: Capsule())
+                                    }
+                                }
+                                .padding(.top, 4)
+                            }
+                    }
+                } else {
+                    ContentUnavailableView("No Board", systemImage: "rectangle.3.group")
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                }
             }
+        }
+        .onChange(of: store.refusedToAccount) { _, refused in
+            guard let refused else { return }
+            appState.setSurface(.kanban, restricted: refused, dashboardID: boardDashboardID)
         }
         // The drawer owns the backdrop and the side gutters, as it does for
         // the Sessions and Cron tabs; a second backdrop here painted an

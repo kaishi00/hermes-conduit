@@ -82,8 +82,16 @@ struct V2BotsView: View {
     var body: some View {
         ZStack {
             V2Backdrop(isTabRoot: true)
-            BotRosterView(createRequest: $createRequest, botQuery: botQuery)
-                .v2ProfileSwitchContent()
+            if appState.isRestricted(.bots) {
+                // Bot Mode refused to this account (issue 5183): no setup
+                // card, no Update Hermes, no Retry. Asked again on each
+                // visit, so an account given Bot Mode gets it back.
+                RestrictedSurfaceView()
+                    .task { await appState.refreshBotRoster() }
+            } else {
+                BotRosterView(createRequest: $createRequest, botQuery: botQuery)
+                    .v2ProfileSwitchContent()
+            }
         }
         .v2EdgeBar(.top) {
             VStack(alignment: .leading, spacing: 4) {
@@ -102,10 +110,12 @@ struct V2BotsView: View {
                     if BotSearch.offered(bots: botCount), !showsSearch {
                         searchButton
                     }
-                    V2AddButton(title: AppLocalization.string("New Bot", table: .bots)) {
-                        createRequest = true
+                    if !appState.isRestricted(.bots) {
+                        V2AddButton(title: AppLocalization.string("New Bot", table: .bots)) {
+                            createRequest = true
+                        }
+                        .disabled(!canCreate)
                     }
-                    .disabled(!canCreate)
                 }
                 // Pulse, Artifacts, Inbox, Live Pages and Studio open from
                 // Places, not shortcuts here (Eric 2026-12-15).

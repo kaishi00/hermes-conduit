@@ -886,7 +886,9 @@ struct V2Shell: View {
     ///   - inboxAvailability: the Inbox's capability on this dashboard.
     ///     `.unknown` (a cold launch that hasn't asked yet) keeps an Inbox
     ///     launch intent; only `.unsupported` takes the tab away.
-    init(conversationOnLeave: Binding<String> = .constant(""), reopening launch: V2ReopenedConversation.Launch? = nil, showsPulse: Bool = true, inboxAvailability: HermesInboxState.Availability = .unsupported) {
+    ///   - restrictedTabs: tabs this dashboard refused to this account
+    ///     (`V2Tab.restricted(by:)`), which it never opens on.
+    init(conversationOnLeave: Binding<String> = .constant(""), reopening launch: V2ReopenedConversation.Launch? = nil, showsPulse: Bool = true, inboxAvailability: HermesInboxState.Availability = .unsupported, restrictedTabs: Set<V2Tab> = []) {
         _conversationOnLeave = conversationOnLeave
         _roomToReopen = State(initialValue: launch?.roomID == nil ? nil : launch)
         let layout = V2TabLayoutStore.shared.layout
@@ -894,7 +896,7 @@ struct V2Shell: View {
         var unavailableAtLaunch: Set<V2Tab> = []
         if !showsPulse { unavailableAtLaunch.insert(.pulse) }
         if !showsInbox { unavailableAtLaunch.insert(.inbox) }
-        var opensOn = layout.first(without: unavailableAtLaunch)
+        var opensOn = layout.first(without: unavailableAtLaunch.union(restrictedTabs))
         switch launch?.tab {
         case .bots?:
             opensOn = .bots
@@ -1332,6 +1334,18 @@ struct V2Shell: View {
                 // unless a chat opened from it is showing.
                 leavePulseTabIfEmpty()
             }
+            .onChange(of: appState.restrictedSurfaces, initial: true) { _, surfaces in
+                // Tabs refused to this account stay in the bar, greyed
+                // (issue 5183). Bots Home the reader only landed on, with
+                // nothing opened from it, gives way to Sessions: a new
+                // account's first screen is never a dead end.
+                let tabs = V2Tab.restricted(by: surfaces)
+                tabLayout.setRestricted(tabs)
+                guard selectedTab == .bots, tabs.contains(.bots), botsPath.isEmpty else { return }
+                let next = tabLayout.first
+                visitedTabs.insert(next)
+                selectTab(next)
+            }
             .onChange(of: appState.notifierPlugin.mayServe(PagesClient.capability), initial: true) { _, serves in
                 // Live Pages' tab leaves the bar and the ⌘ keys where the
                 // plugin keeps none; until it has answered, it stays.
@@ -1528,7 +1542,7 @@ struct V2Shell: View {
                 // it, as a chat pushed over the list on a phone does.
                 if strip == nil, (split && !list.isSetAside) || (!conversationVisible && !pulseVisible) {
                     HStack(spacing: 10) {
-                        V2CapsuleTabBar(selection: $selectedTab, tabs: barTabs, dotted: dotted)
+                        V2CapsuleTabBar(selection: $selectedTab, tabs: barTabs, dotted: dotted, restricted: tabLayout.restricted)
                         voiceButton(chatVoiceBeside: V2SplitLayout.hasChatVoiceBeside(split: split, path: path(of: selectedTab), inRoom: appState.activeRoomSurface != nil))
                     }
                     .padding(.horizontal, 16)
@@ -1590,6 +1604,7 @@ struct V2Shell: View {
                     V2StripTabBar(selection: $selectedTab,
                                   tabs: tabLayout.layout.bar(selected: selectedTab, without: tabLayout.unavailable),
                                   dotted: dottedTabs(bar: tabLayout.layout.bar(selected: selectedTab, without: tabLayout.unavailable)),
+                                  restricted: tabLayout.restricted,
                                   width: strip.columnWidth)
                     voiceButton(chatVoiceBeside: V2SplitLayout.hasChatVoiceBeside(split: split, path: path(of: selectedTab), inRoom: appState.activeRoomSurface != nil))
                         .environment(\.v2MainButtonDiameter, strip.columnWidth)
@@ -2688,6 +2703,8 @@ private struct V2CapsuleTabBar: View {
     let tabs: [V2Tab]
     /// Tabs with something unseen (Pulse's new cards).
     var dotted: Set<V2Tab> = []
+    /// Tabs refused to this account: greyed, with a lock (issue 5183).
+    var restricted: Set<V2Tab> = []
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Namespace private var highlight
 
@@ -2705,6 +2722,7 @@ private struct V2CapsuleTabBar: View {
                             .font(.system(size: 17, weight: .semibold))
                             .conduitFixedGlyph()
                             .overlay(alignment: .topTrailing) { V2TabDot(shows: dotted.contains(tab)) }
+                            .overlay(alignment: .bottomTrailing) { V2TabLock(shows: restricted.contains(tab)) }
                         Text(tab.title)
                             .scaledFont(.caption2.weight(.semibold))
                             .lineLimit(1)
@@ -2713,6 +2731,7 @@ private struct V2CapsuleTabBar: View {
                             .minimumScaleFactor(0.8)
                     }
                     .foregroundStyle(isSelected ? Color.conduitAccent : Color.secondary)
+                    .opacity(restricted.contains(tab) ? V2TabLock.dimmed : 1)
                     .frame(maxWidth: .infinity, minHeight: 48)
                     .background {
                         if isSelected {
@@ -2725,7 +2744,7 @@ private struct V2CapsuleTabBar: View {
                 }
                 .buttonStyle(PressableButtonStyle())
                 .accessibilityLabel(tab.title)
-                .accessibilityValue(dotted.contains(tab) ? AppLocalization.string("New") : "")
+                .accessibilityValue(V2TabLock.accessibilityValue(dotted: dotted.contains(tab), restricted: restricted.contains(tab)))
                 .accessibilityAddTraits(isSelected ? [.isSelected, .isButton] : .isButton)
                 .accessibilityShowsLargeContentViewer {
                     Label(tab.title, systemImage: tab.symbol)
@@ -2735,6 +2754,27 @@ private struct V2CapsuleTabBar: View {
         .padding(4)
         .conduitGlassControl(cornerRadius: 28, interactive: false)
         .dynamicTypeSize(...DynamicTypeSize.xxLarge)
+    }
+}
+
+/// The lock on a tab refused to this account (issue 5183), at its icon's
+/// lower corner; the tab itself is dimmed. It still opens, to say why.
+private struct V2TabLock: View {
+    static let dimmed = 0.45
+    let shows: Bool
+
+    var body: some View {
+        if shows {
+            Image(systemName: RestrictedSurfaceText.symbol)
+                .font(.system(size: 8, weight: .bold))
+                .offset(x: 6, y: 3)
+                .accessibilityHidden(true)
+        }
+    }
+
+    static func accessibilityValue(dotted: Bool, restricted: Bool) -> String {
+        if restricted { return RestrictedSurfaceText.title }
+        return dotted ? AppLocalization.string("New") : ""
     }
 }
 
@@ -2822,6 +2862,7 @@ private struct V2StripTabBar: View {
     @Binding var selection: V2Tab
     let tabs: [V2Tab]
     var dotted: Set<V2Tab> = []
+    var restricted: Set<V2Tab> = []
     let width: CGFloat
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Namespace private var highlight
@@ -2839,7 +2880,9 @@ private struct V2StripTabBar: View {
                         .font(.system(size: 18, weight: .semibold))
                         .conduitFixedGlyph()
                         .overlay(alignment: .topTrailing) { V2TabDot(shows: dotted.contains(tab)) }
+                        .overlay(alignment: .bottomTrailing) { V2TabLock(shows: restricted.contains(tab)) }
                         .foregroundStyle(isSelected ? Color.conduitAccent : Color.secondary)
+                        .opacity(restricted.contains(tab) ? V2TabLock.dimmed : 1)
                         .frame(maxWidth: .infinity, minHeight: 44)
                         .background {
                             if isSelected {
@@ -2852,7 +2895,7 @@ private struct V2StripTabBar: View {
                 }
                 .buttonStyle(PressableButtonStyle())
                 .accessibilityLabel(tab.title)
-                .accessibilityValue(dotted.contains(tab) ? AppLocalization.string("New") : "")
+                .accessibilityValue(V2TabLock.accessibilityValue(dotted: dotted.contains(tab), restricted: restricted.contains(tab)))
                 .accessibilityAddTraits(isSelected ? [.isSelected, .isButton] : .isButton)
                 // The titles don't fit the controls' column: a long press
                 // shows the tab's name, as at large Text Sizes.

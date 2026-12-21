@@ -5966,7 +5966,7 @@ final class HermesClient: ObservableObject {
         return matchesMissingMethodPattern(message)
     }
 
-    private static func matchesMissingMethodPattern(_ message: String) -> Bool {
+    nonisolated static func matchesMissingMethodPattern(_ message: String) -> Bool {
         // Plain substring checks over Desktop's regex — the pattern is a
         // compile-constant, so NSRegularExpression buys nothing here.
         let lowered = message.lowercased()

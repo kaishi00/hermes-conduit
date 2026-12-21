@@ -98,6 +98,7 @@ extension AppState {
         }
         do {
             let config = try await readKeepingAnswer(KeptRoute.config, profile: profile, owner: owner)
+            noteSurfaceOpened(.profileSettings, dashboardID: owner.dashboardID)
             guard ownsDashboardRuntime(owner), profile == activeProfile else { return [:] }
             return profileSettings(in: config, keys: keys)
         } catch {
@@ -106,6 +107,8 @@ extension AppState {
             guard ownsDashboardRuntime(owner), profile == activeProfile else { return [:] }
             // A read cancelled by leaving the page didn't fail.
             guard !UserFacingError.isCancellation(error) else { return keptProfileSettings(keys: keys) ?? keptDisplaySettings(keys: keys) }
+            // A profile this account may not read greys its pages (issue 5183): no error line.
+            if noteSurfaceRefusal(.profileSettings, error, dashboardID: owner.dashboardID) { return [:] }
             errorMessage = AppLocalization.string("Could not load profile settings: \(UserFacingError.message(for: error))")
             return keptProfileSettings(keys: keys) ?? keptDisplaySettings(keys: keys)
         }
@@ -224,6 +227,7 @@ extension AppState {
             guard ownsDashboardRuntime(owner), profile == activeProfile else { return nil }
             // A read cancelled by leaving the page didn't fail.
             guard !UserFacingError.isCancellation(error) else { return nil }
+            if noteSurfaceRefusal(.profileSettings, error, dashboardID: owner.dashboardID) { return nil }
             errorMessage = AppLocalization.string("Could not load model defaults: \(UserFacingError.message(for: error))")
             return nil
         }

@@ -79,6 +79,7 @@ extension AppState {
     private func readCronJobs(token: UUID, profile: String, generation: Int) async {
         let startedBridge = dashboardTicketBridge
         let startedClient = client
+        let dashboardID = activeDashboardID
         defer {
             if shownBot.cronJobsRead?.token == token {
                 shownBot.cronJobsRead = nil
@@ -101,6 +102,7 @@ extension AppState {
                       shownBot.cronJobsRead?.token == token else { return }
                 cronJobs = jobs
             }
+            noteSurfaceOpened(.scheduledJobs, dashboardID: dashboardID)
         } catch {
             // A read cancelled under it (the list left, a newer read) didn't fail.
             guard !UserFacingError.isCancellation(error) else { return }
@@ -108,6 +110,10 @@ extension AppState {
             guard profile == activeProfile, generation == shownBot.cronJobsGeneration,
                   dashboardTicketBridge === startedBridge, client === startedClient,
                   shownBot.cronJobsRead?.token == token else { return }
+            // Refused to this account (issue 5183): Scheduled says so in its
+            // own place. Nothing goes to the error line, which a chat's
+            // composer shows.
+            if noteSurfaceRefusal(.scheduledJobs, error, dashboardID: dashboardID) { return }
             errorMessage = AppLocalization.string("Could not load scheduled jobs: \(UserFacingError.message(for: error))")
         }
     }

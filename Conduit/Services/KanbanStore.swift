@@ -46,6 +46,10 @@ final class KanbanStore {
     private(set) var isLoading = false
     private(set) var isMutating = false
     private(set) var errorMessage: String?
+    /// Whether the dashboard's last answer to the boards read turned this
+    /// account away (issue 5183): true for a refusal, false once boards
+    /// load, nil before either.
+    private(set) var refusedToAccount: Bool?
     private(set) var mutationErrorMessage: String?
     /// V3D: latest coalesced live-event invalidation (published only after a
     /// REFRESHED board reload so detail surfaces act on fresh REST state).
@@ -197,6 +201,7 @@ final class KanbanStore {
         endActiveMutationOwnership()
         loadedBoardSlug = nil
         boardsAnswered = false
+        refusedToAccount = nil
 
         service = requester.map { makeService($0) }
         service?.answers = answers
@@ -280,10 +285,12 @@ final class KanbanStore {
                 guard generation == loadGeneration else { return }
                 try await loadOnce(service: service, generation: generation, includeArchived: includeArchived)
             }
+            if generation == loadGeneration { setIfChanged(\.refusedToAccount, false) }
         } catch is CancellationError {
             return
         } catch {
             guard generation == loadGeneration else { return }
+            setIfChanged(\.refusedToAccount, AccountRefusal.matches(error))
             // Keep the last successful board visible during refresh failures.
             // A failure that persists reads the same each poll.
             setIfChanged(\.errorMessage, UserFacingError.message(for: error))

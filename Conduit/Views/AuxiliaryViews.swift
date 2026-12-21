@@ -559,8 +559,20 @@ struct SettingsView: View {
         )
     }
 
+    /// A page this account was refused (issue 5183), reached from search
+    /// or a link, says so instead of failing to load.
     @ViewBuilder
     private func destinationView(_ destination: SettingsDestination) -> some View {
+        if let surface = destination.restrictedSurface, appState.isRestricted(surface) {
+            RestrictedSurfaceView()
+                .conduitFormBackdrop()
+        } else {
+            destinationContent(destination)
+        }
+    }
+
+    @ViewBuilder
+    private func destinationContent(_ destination: SettingsDestination) -> some View {
         switch destination {
         case .profile:
             ProfileSettingsDetail(
@@ -1283,6 +1295,11 @@ private struct SettingsHome: View {
         .task(id: appState.activeDashboardID) {
             await appState.refreshNotifierPluginStatus()
         }
+        // The profile's settings, looked at once, so pages this account
+        // may not open are greyed before a tap (issue 5183).
+        .task(id: "\(appState.activeDashboardID?.uuidString ?? "")|\(appState.isConnected)") {
+            await appState.probeProfileSettingsRestriction()
+        }
     }
 
     private var searching: Bool {
@@ -1413,7 +1430,7 @@ private struct SettingsHome: View {
             talk.append(SettingsHomeRow(.open(.hermesCalls), icon: "phone.arrow.down.left", title: AppLocalization.string("Calls from Hermes"), detail: AppLocalization.string("When Hermes may phone you", table: .settings), identifier: "settings.hermes-calls"))
         }
         talk.append(SettingsHomeRow(.open(.carPlayWatch), icon: "car", title: AppLocalization.string("CarPlay & Watch", table: .settings), detail: AppLocalization.string("CarPlay, Apple Watch and Siri calls", table: .settings), identifier: "settings.carplay-watch"))
-        let works = [
+        let works = Self.markingRestricted(appState.restrictedSurfaces, rows: [
             SettingsHomeRow(.open(.model), icon: "cpu", title: AppLocalization.string("Models & providers", table: .settings), detail: AppLocalization.string("Default model, reasoning, and providers", table: .settings)),
             SettingsHomeRow(.open(.profile), icon: "person.crop.circle", title: AppLocalization.string("Edit profile", table: .settings), detail: AppLocalization.string("Profile-specific preferences", table: .settings)),
             SettingsHomeRow(.open(.memory), icon: "brain.head.profile", title: AppLocalization.string("Memory & delegation", table: .settings), detail: AppLocalization.string("Memory, compression, and child agents", table: .settings)),
@@ -1421,7 +1438,7 @@ private struct SettingsHome: View {
             SettingsHomeRow(.open(.workspace), icon: "checkmark.shield", title: AppLocalization.string("Approvals & safety", table: .settings), detail: AppLocalization.string("Working directory, approvals, and privacy", table: .settings)),
             SettingsHomeRow(.open(.credentialVault), icon: "key", title: AppLocalization.string("Passwords & logins"), detail: AppLocalization.string("Logins, cards and password managers Hermes signs in with", table: .settings), identifier: "settings.vault"),
             SettingsHomeRow(.open(.advanced), icon: "wrench.and.screwdriver", title: AppLocalization.string("Advanced"), detail: AppLocalization.string("Turn limits, terminal, and tool output", table: .settings)),
-        ]
+        ])
         var sees: [SettingsHomeRow] = []
         // Where the plugin serves Pulse (AppState+Pulse.swift).
         if appState.settingsListsPluginPage(appState.showsPulseSettings, capability: PulseClient.capability) {
@@ -1470,6 +1487,20 @@ private struct SettingsHome: View {
             SettingsHomeRow(.open(.conduitDesktop), icon: "desktopcomputer", title: ConduitDesktopText.title, detail: ConduitDesktopText.platforms, identifier: "settings.conduit-desktop"),
         ]))
         return groups
+    }
+
+    /// The rows whose page this account was refused, greyed with a lock and
+    /// the reason in place of their detail.
+    fileprivate static func markingRestricted(_ surfaces: Set<RestrictedSurface>, rows: [SettingsHomeRow]) -> [SettingsHomeRow] {
+        guard !surfaces.isEmpty else { return rows }
+        return rows.map { row in
+            guard case .open(let destination) = row.action,
+                  let surface = destination.restrictedSurface,
+                  surfaces.contains(surface) else { return row }
+            var row = row
+            row.restricted = true
+            return row
+        }
     }
 
     /// The pages for what this iPhone shares with Hermes, each shown once
@@ -1554,6 +1585,12 @@ private struct SettingsHomeRow: Identifiable, Equatable {
     let detail: String
     var identifier = ""
     var statusDot: Color?
+    /// The page was refused to this account (issue 5183): greyed, with a
+    /// lock and the reason, and it doesn't open.
+    var restricted = false
+
+    /// What the row says under its title.
+    var shownDetail: String { restricted ? RestrictedSurfaceText.title : detail }
 
     init(_ action: Action, icon: String, title: String, detail: String, identifier: String = "", statusDot: Color? = nil) {
         self.action = action
@@ -1597,6 +1634,7 @@ private struct V2SettingsHomeGroupCard: View, Equatable {
                         V2SettingsHomeRowLabel(row: row, first: index == 0)
                     }
                     .buttonStyle(.plain)
+                    .disabled(row.restricted)
                     .accessibilityIdentifier(row.identifier)
                 }
             }
@@ -1629,18 +1667,19 @@ private struct V2SettingsHomeRowLabel: View {
                     if let statusDot = row.statusDot {
                         Circle().fill(statusDot).frame(width: 7, height: 7).accessibilityHidden(true)
                     }
-                    Text(row.detail)
+                    Text(row.shownDetail)
                         .scaledFont(.subheadline)
                         .foregroundStyle(Color.primary.opacity(0.58))
                         .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 2)
                 }
             }
             Spacer(minLength: 8)
-            Image(systemName: "chevron.right")
+            Image(systemName: row.restricted ? RestrictedSurfaceText.symbol : "chevron.right")
                 .scaledFont(.footnote.weight(.semibold))
                 .foregroundStyle(.conduitTertiary)
                 .accessibilityHidden(true)
         }
+        .opacity(row.restricted ? 0.45 : 1)
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, 16)
         .padding(.vertical, 11)
@@ -1666,7 +1705,8 @@ private struct SettingsHomeGroupSection: View {
                     SettingsHomeRowLabel(row: row)
                 }
                 .buttonStyle(.plain)
-                .accessibilityHint(row.detail)
+                .disabled(row.restricted)
+                .accessibilityHint(row.shownDetail)
                 .accessibilityIdentifier(row.identifier)
             }
         }
@@ -1686,12 +1726,13 @@ private struct SettingsHomeRowLabel: View {
                     if let statusDot = row.statusDot {
                         Circle().fill(statusDot).frame(width: 7, height: 7).accessibilityHidden(true)
                     }
-                    Text(row.detail).scaledFont(.caption).foregroundStyle(.secondary).lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 2)
+                    Text(row.shownDetail).scaledFont(.caption).foregroundStyle(.secondary).lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 2)
                 }
             }
             Spacer(minLength: 8)
-            Image(systemName: "chevron.right").scaledFont(.caption.weight(.semibold)).foregroundStyle(.conduitTertiary)
+            Image(systemName: row.restricted ? RestrictedSurfaceText.symbol : "chevron.right").scaledFont(.caption.weight(.semibold)).foregroundStyle(.conduitTertiary)
         }
+        .opacity(row.restricted ? 0.45 : 1)
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.vertical, 5)
         .contentShape(Rectangle())
@@ -5870,6 +5911,20 @@ struct SettingsMetricRow: View {
                 .fill(statusDot)
                 .frame(width: 7, height: 7)
                 .shadow(color: statusDot.opacity(0.7), radius: 4)
+        }
+    }
+}
+
+extension SettingsDestination {
+    /// The surface this page needs that a restricted account can be refused
+    /// (issue 5183), or nil for a page that is the phone's own.
+    var restrictedSurface: RestrictedSurface? {
+        switch self {
+        case .model, .profile, .memory, .workspace, .advanced: return .profileSettings
+        case .capabilities: return .skillsAndTools
+        case .credentialVault: return .passwords
+        case .pulse: return .pulse
+        default: return nil
         }
     }
 }

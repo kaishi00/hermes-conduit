@@ -299,7 +299,14 @@ struct V2ScheduledList: View {
             zoneLabel: scheduleZoneLabel
         )
         return Group {
-            if all.isEmpty && !appState.cronJobsLoading {
+            if all.isEmpty && appState.isRestricted(.scheduledJobs) {
+                // Refused to this account (issue 5183): no New job, no
+                // blueprint. A pull still asks again.
+                ScrollView {
+                    RestrictedSurfaceView()
+                        .padding(.top, 60)
+                }
+            } else if all.isEmpty && !appState.cronJobsLoading {
                 let empty = CronJobFilter.emptyState(filter: .all, hasJobs: false, isSearching: false)
                 ScrollView {
                     ContentUnavailableView {

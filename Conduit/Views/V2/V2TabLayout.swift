@@ -198,6 +198,10 @@ final class V2TabLayoutStore: ObservableObject {
     /// Tabs the dashboard in use doesn't have: Pulse where the plugin
     /// doesn't serve it. The shell says which.
     @Published private(set) var unavailable: Set<V2Tab> = []
+    /// Tabs the dashboard in use refused to this account (issue 5183):
+    /// still in the bar, greyed with a lock, and never the one Conduit opens
+    /// on. The shell says which (`V2Tab.restricted(by:)`).
+    @Published private(set) var restricted: Set<V2Tab> = []
 
     /// The tabs the bar lists and the ⌘ keys count: the ones shown that
     /// this dashboard has.
@@ -231,6 +235,15 @@ final class V2TabLayoutStore: ObservableObject {
         self.layout = layout
         defaults.set(layout.stored, forKey: V2TabLayout.key)
     }
+
+    func setRestricted(_ tabs: Set<V2Tab>) {
+        guard restricted != tabs else { return }
+        restricted = tabs
+    }
+
+    /// The tab Conduit opens on, or moves to off one it can't use: the
+    /// first shown that this dashboard has and this account may open.
+    var first: V2Tab { layout.first(without: unavailable.union(restricted)) }
 
     func setAvailable(_ tab: V2Tab, _ isAvailable: Bool) {
         guard unavailable.contains(tab) == isAvailable else { return }
@@ -307,8 +320,12 @@ struct V2TabsOrderSheet: View {
     private func row(_ tab: V2Tab, in layout: V2TabLayout) -> some View {
         let label = HStack(spacing: 8) {
             Label(tab.title, systemImage: tab.symbol)
-            if layout.first(without: store.unavailable) == tab {
+            if layout.first(without: store.unavailable.union(store.restricted)) == tab {
                 Text(AppLocalization.string("Opens first", table: .settings))
+                    .scaledFont(.caption)
+                    .foregroundStyle(.secondary)
+            } else if store.restricted.contains(tab) {
+                Text(RestrictedSurfaceText.title)
                     .scaledFont(.caption)
                     .foregroundStyle(.secondary)
             } else if store.unavailable.contains(tab) {
@@ -344,5 +361,18 @@ struct V2TabsOrderSheet: View {
         var next = store.layout
         next.move(fromOffsets: source, toOffset: destination)
         store.save(next)
+    }
+}
+
+extension V2Tab {
+    /// The tabs a set of refused surfaces greys (issue 5183): Bots with Bot
+    /// Mode, Tasks once both its Board and its Scheduled list are refused,
+    /// Studio with its films.
+    static func restricted(by surfaces: Set<RestrictedSurface>) -> Set<V2Tab> {
+        var tabs: Set<V2Tab> = []
+        if surfaces.contains(.bots) { tabs.insert(.bots) }
+        if surfaces.contains(.kanban), surfaces.contains(.scheduledJobs) { tabs.insert(.tasks) }
+        if surfaces.contains(.studio) { tabs.insert(.studio) }
+        return tabs
     }
 }

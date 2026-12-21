@@ -63,12 +63,18 @@ extension AppState {
             adoptToolCatalog(ToolCatalog(toolsets: self.toolsets), key: toolCatalogKey)
             capabilitiesOwner = owner
             capabilitiesAreKept = false
+            noteSurfaceOpened(.skillsAndTools, dashboardID: runtime.dashboardID)
             return .success(profile: profile)
         } catch {
             // A read cancelled under it (the page left) didn't fail either:
             // nobody is waiting for it, so it's dropped like a stale one.
             guard ownsRequest(), !UserFacingError.isCancellation(error) else {
                 return .superseded(requested: owner, active: currentCapabilitiesOwner)
+            }
+            // Refused to this account (issue 5183): the page and its row say
+            // so; nothing on the error line a chat's composer shows.
+            if noteSurfaceRefusal(.skillsAndTools, error, dashboardID: runtime.dashboardID) {
+                return .failed(profile: profile, message: RestrictedSurfaceText.title)
             }
             errorMessage = AppLocalization.string("Could not load capabilities: \(UserFacingError.message(for: error))")
             return .failed(profile: profile, message: AppLocalization.string("Could not load capabilities: \(UserFacingError.message(for: error))"))

@@ -179,6 +179,8 @@ struct V2PulsePage: View {
 
     @State private var page: PulseFeedPage?
     @State private var loadError: String?
+    /// The feed's read was refused to this account (issue 5183).
+    @State private var refusedToAccount = false
     @State private var errorMessage: String?
     /// A refusal that landed while the page was hidden, so VoiceOver held
     /// it back: kept through the reads that land before the person comes
@@ -408,6 +410,7 @@ struct V2PulsePage: View {
             // Another dashboard: its own cards.
             page = nil
             loadError = nil
+            refusedToAccount = false
             learnedNote = nil
             focusedCard = nil
             expandedWhy = []
@@ -604,6 +607,8 @@ struct V2PulsePage: View {
             } else {
                 cardList(page)
             }
+        } else if refusedToAccount {
+            RestrictedSurfaceView()
         } else if let loadError {
             ContentUnavailableView {
                 Label(AppLocalization.string("Couldn't read Pulse", table: .pulse), systemImage: "exclamationmark.triangle")
@@ -2416,6 +2421,8 @@ struct V2PulsePage: View {
             briefLineMarks = briefLineMarks.filter { Self.keepsLineMark(confirmedAt: $0.value.at, readStarted: started) }
             if isOnScreen(in: visit) { newCards = Self.newCards(newCards, after: loaded.cards) }
             loadError = nil
+            refusedToAccount = false
+            appState.noteSurfaceOpened(.pulse, dashboardID: dashboard)
             // A refusal the person hasn't seen yet stays for their next look;
             // the first read they're on screen for marks it seen.
             (errorMessage, unseenRefusal) = Self.afterRead(
@@ -2435,7 +2442,11 @@ struct V2PulsePage: View {
         } catch {
             // Cancelled for a load that follows (the plugin answered): that one says how it went.
             guard appState.pulseDashboardID == dashboard, !(Task.isCancelled && UserFacingError.isCancellation(error)) else { return }
-            if page == nil { loadError = PulseRefusal.message(for: error) }
+            if page == nil {
+                refusedToAccount = AccountRefusal.matches(error)
+                if refusedToAccount { appState.setSurface(.pulse, restricted: true, dashboardID: dashboard) }
+                loadError = PulseRefusal.message(for: error)
+            }
         }
     }
 

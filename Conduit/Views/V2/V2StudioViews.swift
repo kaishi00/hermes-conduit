@@ -25,6 +25,8 @@ final class StudioFilmsModel: ObservableObject {
         case loading
         case loaded
         case failed(String)
+        /// Studio turned this account away (issue 5183).
+        case restricted
     }
 
     @Published private(set) var films: [StudioFilmSummary] = []
@@ -52,7 +54,12 @@ final class StudioFilmsModel: ObservableObject {
             phase = .loaded
         } catch {
             guard read == reads else { return }
-            if films.isEmpty { phase = .failed(StudioWords.failure(error)) }
+            if StudioWords.refusesAccount(error) {
+                films = []
+                phase = .restricted
+            } else if films.isEmpty {
+                phase = .failed(StudioWords.failure(error))
+            }
         }
     }
 }
@@ -396,6 +403,10 @@ final class StudioFilmModel: ObservableObject {
 enum StudioWords {
     static func failure(_ error: Error) -> String {
         switch error {
+        case StudioFilmsClient.Failure.refused(let detail) where !isHostedRefusal(detail):
+            // Studio answers its dashboard's owner only: an account it turns
+            // away has no Studio here (issue 5183).
+            return RestrictedSurfaceText.title
         case StudioFilmsClient.Failure.refused:
             return AppLocalization.string("This Hermes keeps no films. Studio keeps them on your computer.")
         case StudioFilmsClient.Failure.gone:
@@ -405,6 +416,20 @@ enum StudioWords {
         default:
             return AppLocalization.string("Couldn’t reach your Hermes. Try again.")
         }
+    }
+
+    /// The plugin's refusal on a hosted Hermes, which keeps no films for
+    /// anyone ("This Hermes is hosted, …"), apart from one that turns this
+    /// account away.
+    static func isHostedRefusal(_ detail: String?) -> Bool {
+        guard let detail else { return true }
+        return detail.range(of: "hosted", options: .caseInsensitive) != nil
+    }
+
+    /// Whether a failed read is Studio turned away from this account.
+    static func refusesAccount(_ error: Error) -> Bool {
+        if case StudioFilmsClient.Failure.refused(let detail) = error { return !isHostedRefusal(detail) }
+        return false
     }
 
     /// Where a film lives, as its row in the list names it.
@@ -595,6 +620,14 @@ struct V2StudioScreen: View {
         }
         // the Room's film chat draws with the app's own views, which read it from here
         .environmentObject(appState)
+        // what Studio answered this account, kept so its tab is greyed (issue 5183)
+        .onChange(of: model.phase) { _, phase in
+            switch phase {
+            case .restricted: appState.setSurface(.studio, restricted: true, dashboardID: dashboardID)
+            case .loaded: appState.setSurface(.studio, restricted: false, dashboardID: dashboardID)
+            case .loading, .failed: break
+            }
+        }
         // the Room's chat went to Conduit's chats (Open Chat, or a call from its composer): Studio over the app
         // closes so it shows; a tab stays where it is
         .onReceive(appState.$studioOpensChatGeneration.dropFirst()) { _ in
@@ -649,6 +682,8 @@ struct V2StudioScreen: View {
             StudioMessage(text: words) {
                 Task { await model.reload(client) }
             }
+        case .restricted:
+            RestrictedSurfaceView()
         case .loaded where model.films.isEmpty:
             // a film the computer opens after this shows up on Refresh
             StudioMessage(text: AppLocalization.string("Films you open in Conduit Studio on your computer, and the ones your bots make on your Hermes host, show up here."),

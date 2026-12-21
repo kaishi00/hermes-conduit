@@ -243,6 +243,16 @@ struct V2PlacesPage: View {
                 artifacts: appState.supportsArtifacts, pages: appState.offersPages ? appState.pageSources : [])
     }
 
+    /// A place this account was refused (issue 5183): greyed with a lock.
+    /// It still opens, to say why.
+    private func isRestricted(_ place: Place) -> Bool {
+        switch place {
+        case .studio: appState.isRestricted(.studio)
+        case .pulse: appState.isRestricted(.pulse)
+        default: false
+        }
+    }
+
     /// The places this host has.
     private var places: [Place] {
         var places: [Place] = []
@@ -463,17 +473,18 @@ struct V2PlacesPage: View {
                             .foregroundStyle(Color.primary)
                         if badge(place) > 0 { badgeView(badge(place)) }
                         Spacer(minLength: 8)
-                        if let hint = hint(place) {
+                        if let hint = isRestricted(place) ? RestrictedSurfaceText.title : hint(place) {
                             Text(verbatim: hint)
                                 .scaledFont(.subheadline)
                                 .foregroundStyle(.secondary)
                                 .lineLimit(1)
                         }
-                        Image(systemName: "chevron.right")
+                        Image(systemName: isRestricted(place) ? RestrictedSurfaceText.symbol : "chevron.right")
                             .scaledFont(.footnote.weight(.semibold))
                             .foregroundStyle(.secondary)
                             .accessibilityHidden(true)
                     }
+                    .opacity(isRestricted(place) ? 0.45 : 1)
                     .padding(.horizontal, 14)
                     .frame(minHeight: 52)
                     .contentShape(Rectangle())

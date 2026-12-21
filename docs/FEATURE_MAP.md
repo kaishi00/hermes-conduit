@@ -1397,6 +1397,54 @@ Eric 2026-12-15) · Watch, CarPlay, widgets: not needed (no tabs) · README
 
 **Checked:** 2026-12-15, #4688 (#4684's leftovers: Pulse's badge follows new cards while Places shows, the feed reader runs there; Inbox's hint waits for its read; the two newest Pulse cards by date; the default position worded as a default); 2026-12-15, #4684 (added: Eric's 2026-12-15 rulings, with desktop#1922 for Open on).
 
+## Surfaces a restricted account is refused
+
+A Hermes can open only part of itself to some accounts (a self-hosted Hermes
+with guest accounts, say): their Bots, Kanban, Scheduled jobs, Studio,
+Pulse, profile settings, Skills & tools or vault calls come back refused.
+Conduit greys each refused surface with a lock and "Not available on this
+account" in place of an "Update Hermes" page, a Retry that can't help or an
+error line over the composer, and never opens on a refused Bots tab (issue
+5183).
+
+**Siblings:** the tab bar and a Duo's status strip (Bots and Tasks dimmed
+with a lock; see The tabs' order and the tab Conduit opens on) · the tab a
+launch opens on (a refused Bots passes it to the next tab, and a reader on
+Bots when it's learned moves there) · Bots (roster, a Bot Chat's open, a
+link to a bot) · Tasks: Board and Scheduled · Settings home's rows (Models &
+providers, Edit profile, Memory & delegation, Approvals & safety, Advanced,
+Skills & tools, Passwords & logins, Pulse) and the pages behind them ·
+Places' Studio and Pulse rows (see Places) · Studio's and Pulse's pages ·
+the chat composer's error line (a refusal writes none) · not needed: chats,
+Sessions, Artifacts, Inbox and Live Pages (open to every account the
+server lets in), Watch and CarPlay (no such surfaces), the notifier (no
+signal is needed, see Rulings)
+
+**Desktop app:** unchecked: whether its rail and Settings grey a section
+the server refuses, rather than showing that section's own error (look at
+`desktop/src/renderer/src/state/railSections.ts`).
+
+**Code**
+- The rule and what's kept: `Conduit/Services/AccountRestrictions.swift` (RestrictedSurface, AccountRefusal, AccountRestrictions), `Conduit/Services/AppState+AccountRestrictions.swift` (noteSurfaceRefusal, noteSurfaceOpened, setSurface, probeProfileSettingsRestriction), `Conduit/Services/HermesClient.swift` (matchesMissingMethodPattern)
+- The look: `Conduit/Views/Components/RestrictedSurfaceView.swift` (RestrictedSurfaceText, RestrictedSurfaceView)
+- Where a refusal is learned: `Conduit/Services/AppState+BotMode.swift` (performBotRosterRefresh), `Conduit/Services/AppState+OpenChat.swift` (failBotChatOpen), `Conduit/Services/AppState+AppLinks.swift` (showMissingLinkedBot), `Conduit/Services/AppState+ProfileConfig.swift`, `Conduit/Services/AppState+ScheduledJobs.swift` (readCronJobs), `Conduit/Services/AppState+Capabilities.swift` (loadCapabilities), `Conduit/Services/AppState+CredentialVault.swift` (withVaultClient), `Conduit/Services/KanbanStore.swift` (refusedToAccount), `Conduit/Views/V2/V2StudioViews.swift` (StudioWords.refusesAccount), `Conduit/Views/V2/V2PulsePage.swift` (refusedToAccount)
+- Where it shows: `Conduit/Views/V2/V2Shell.swift` (V2TabLock, restrictedTabs), `Conduit/Views/V2/V2TabLayout.swift` (V2TabLayoutStore.restricted, V2Tab.restricted(by:)), `Conduit/Views/RootView.swift`, `Conduit/Views/V2/V2BotsView.swift`, `Conduit/Views/BotRosterView.swift`, `Conduit/Views/KanbanViews.swift`, `Conduit/Views/V2/V2TasksView.swift` (V2ScheduledList), `Conduit/Views/AuxiliaryViews.swift` (SettingsHomeRow.restricted, SettingsDestination.restrictedSurface), `Conduit/Views/V2/V2PlacesPage.swift` (isRestricted), `Conduit/Views/CredentialVaultViews.swift`
+- Tests: `ConduitTests/AccountRestrictionsTests.swift`
+
+**Rulings**
+- Learned, not advertised: a surface is greyed after the server refuses it, kept per dashboard across launches, and cleared the first time it opens, so an owner who opens a surface to the account sees it come back by itself. Hermes has no "what may this account do" call, and none is needed for this (2026-12-21, issue 5183).
+- A refusal is an RPC error whose `data.reason` is `account_restricted`, a -32601 whose message isn't a missing-method phrase, a -32601 naming a method other than the one asked for, or a dashboard 403 that isn't a profile mismatch or sign-in refresh. A -32601 for the method asked for still means an older Hermes and keeps its "Update Hermes" page (2026-12-21, issue 5183).
+- A refused surface has no Retry and no New button, and a refusal never writes the error line over the composer: neither can help until the server's owner changes it (2026-12-21, issue 5183).
+- A refused page still opens, to say why, and its row or tab stays in place, dimmed with a lock: hiding it would leave a reader looking for it (2026-12-21, issue 5183).
+
+**Open gaps**
+- Inbox, Live Pages and Artifacts aren't marked when refused: each shows its own error.
+- Pulse's toolbar buttons stay live over its refused page.
+- A long translation of "Not available on this account" is cut in Places' rows.
+- A refused Approvals & safety or Advanced is learned from the profile config read they share with Edit profile, so all five grey together.
+
+**Checked:** 2026-12-21, #PRNUM (added).
+
 ## Search on a page under the tabs
 
 A page's search field, on a page that can show with the floating tab bar
