@@ -451,6 +451,9 @@ final class GuestJoinModel: ObservableObject {
             return String(format: AppLocalization.string("This invite isn't valid anymore. Ask %@ for a new one.", table: .rooms), owner)
         case .alreadyJoined:
             return AppLocalization.string("This device already joined. Open Settings to see who's sharing with you.", table: .rooms)
+        case .staleBot:
+            return String(format: AppLocalization.string(
+                "Ask %@ to remove or replace the missing bot, or send you a fresh invite.", table: .rooms), owner)
         case .storeUnreadable:
             return AppLocalization.string("This device's saved guest sign-in can't be read. Reset guest access to join again.", table: .rooms)
         case .unavailable, .unreachable, .timedOut:

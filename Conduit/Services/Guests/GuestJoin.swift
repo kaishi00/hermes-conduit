@@ -1,7 +1,7 @@
 import Foundation
 
 enum GuestJoinError: Error, Equatable {
-    case expired, used, unknown, alreadyJoined, unavailable, unreachable, timedOut, storeUnreadable
+    case expired, used, unknown, alreadyJoined, staleBot, unavailable, unreachable, timedOut, storeUnreadable
 
     /// The owner's refusal code (guest_handlers.on_join / finish_join).
     init(code: String) {
@@ -10,6 +10,7 @@ enum GuestJoinError: Error, Equatable {
         case "invite_used": self = .used
         case "invite_unknown": self = .unknown
         case "already_joined": self = .alreadyJoined
+        case "stale_bot": self = .staleBot
         default: self = .unavailable
         }
     }

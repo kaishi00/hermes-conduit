@@ -715,6 +715,10 @@ final class GuestChatModel: ObservableObject {
             String(format: AppLocalization.string(
                 "%1$@ isn't set up for sharing yet. Ask whoever shared it to open Settings > Multiplayer, pick %2$@ and tap Set up.",
                 table: .rooms), bot, bot)
+        case "stale_bot":
+            AppLocalization.string(
+                "This bot is no longer available. Ask the owner to remove or replace it, or send you a fresh invite.",
+                table: .rooms)
         default:
             nil
         }

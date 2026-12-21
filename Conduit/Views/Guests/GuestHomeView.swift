@@ -68,10 +68,20 @@ struct GuestOwnerSection: View {
 
     var body: some View {
         Section {
-            GuestBotFaces(bots: session.access.bots, size: 48, selected: chosen?.id, downloads: downloads) { picked in
-                bot = picked
+            if session.access.bots.isEmpty {
+                Text(verbatim: String(format: AppLocalization.string(
+                    "No bots are shared with you right now. Ask %@ to share a bot with you, or send a fresh invite.",
+                    table: .rooms), session.access.ownerName))
+                    .scaledFont(.footnote)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("guest.home.no-bots")
+            } else {
+                GuestBotFaces(bots: session.access.bots, size: 48, selected: chosen?.id, downloads: downloads) { picked in
+                    bot = picked
+                }
+                .listRowBackground(Color.clear)
             }
-            .listRowBackground(Color.clear)
             if let chosen {
                 Button {
                     opened.wrappedValue = GuestChatOpen(ownerInbox: session.access.ownerInbox, bot: chosen, chat: nil)
