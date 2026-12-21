@@ -48,6 +48,36 @@ PAGE_SEARCH = [
 ]
 
 
+# CodeTab uses ordinary single-line Swift strings. Keep those intact so
+# comment markers in string literals do not hide executable source.
+def code_tab_without_comments(source):
+    token = re.compile(r'"(?:\\.|[^"\\\n])*"|//[^\n]*|/\*')
+    block = re.compile(r'/\*|\*/')
+    parts = []
+    cursor = 0
+    for_match = token.search(source, cursor)
+    while for_match:
+        start, end = for_match.span()
+        parts.append(source[cursor:start])
+        if for_match.group().startswith('"'):
+            parts.append(for_match.group())
+        else:
+            if for_match.group() == "/*":
+                depth = 1
+                while depth:
+                    nested = block.search(source, end)
+                    if nested is None:
+                        end = len(source)
+                        break
+                    end = nested.end()
+                    depth += 1 if nested.group() == "/*" else -1
+            parts.append(re.sub(r"[^\n]", " ", source[start:end]))
+        cursor = end
+        for_match = token.search(source, cursor)
+    parts.append(source[cursor:])
+    return "".join(parts)
+
+
 class PageSearchSourceContractTests(unittest.TestCase):
     def test_page_search_sits_under_the_title(self):
         source = SHELL.read_text()
@@ -61,7 +91,7 @@ class PageSearchSourceContractTests(unittest.TestCase):
                 self.assertIn(".pageSearchable(", (ROOT / page).read_text())
 
     def test_code_shortcut_bare_search_is_inside_its_sheet(self):
-        source = (ROOT / "Conduit/Views/V2/CodeTab.swift").read_text()
+        source = code_tab_without_comments((ROOT / "Conduit/Views/V2/CodeTab.swift").read_text())
         start = source.index("private struct CodeCommandSheet: View {")
         end = source.index("\n}", start)
         call = '.searchable(text: $query, prompt: AppLocalization.string("Search shortcuts"))'
@@ -71,7 +101,10 @@ class PageSearchSourceContractTests(unittest.TestCase):
     def test_only_screens_without_the_tabs_search_bare(self):
         found = {}
         for path in sorted((ROOT / "Conduit").rglob("*.swift")):
-            for line in path.read_text().splitlines():
+            source = path.read_text()
+            if path.relative_to(ROOT).as_posix() == "Conduit/Views/V2/CodeTab.swift":
+                source = code_tab_without_comments(source)
+            for line in source.splitlines():
                 if ".searchable(" in line:
                     prompt = re.search(r'string\("([^"]+)"(?:, table: \.\w+)?\)', line)
                     found.setdefault(str(path.relative_to(ROOT)), []).append(

@@ -1441,6 +1441,7 @@ extension CodeTerminalTests {
         XCTAssertEqual(next.sent.count, 1)
         let message = try XCTUnwrap(next.sent.first)
         let payload = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(message.utf8)) as? [String: String])
+        XCTAssertEqual(payload["type"], "input")
         XCTAssertEqual(payload["data"], "\u{1b}[200~tmux ls\u{1b}[201~")
         model.activate(false)
     }
