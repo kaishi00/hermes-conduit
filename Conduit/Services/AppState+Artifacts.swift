@@ -163,12 +163,14 @@ extension AppState {
         notifierPlugin.reports(ProjectPinsClient.capability)
     }
 
-    var projectPinsClient: ProjectPinsClient {
+    func projectPinsClient(beforeSend: @escaping @MainActor @Sendable () throws -> Void) -> ProjectPinsClient {
         ProjectPinsClient(request: { [weak self] path, method, body in
             guard let bridge = self?.dashboardTicketBridge else { throw DashboardTicketBridgeError.notReady }
-            // A pinned file is sent whole, up to 25 MB.
+            // A pinned file is sent whole, up to 25 MB. Recheck its owner
+            // after any bridge readiness wait, before transmitting the body.
             return try await bridge.requestJSON(path: path, method: method, body: body,
-                                                timeoutMilliseconds: method == "POST" ? 90_000 : 20_000)
+                                                timeoutMilliseconds: method == "POST" ? 90_000 : 20_000,
+                                                readsOnly: method == "GET", beforeSend: beforeSend)
         })
     }
 

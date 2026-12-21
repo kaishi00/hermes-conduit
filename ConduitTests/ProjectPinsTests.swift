@@ -3,6 +3,108 @@ import XCTest
 
 /// The project pinboard's client (FEATURE_MAP "Project pinboard").
 final class ProjectPinsTests: XCTestCase {
+    @MainActor
+    func testNewestReadOwnsRowsAndErrorsWithoutStoppingUploads() async {
+        let activity = ProjectPinActivity()
+        let batch = activity.lifetime
+        let poll = activity.beginRead()
+        let afterWrite = activity.beginRead()
+        XCTAssertTrue(activity.accepts(afterWrite))
+        XCTAssertFalse(activity.accepts(poll))
+        XCTAssertEqual(batch, activity.lifetime)
+        let cancelled = Task { @MainActor in
+            withUnsafeCurrentTask { $0?.cancel() }
+            return activity.accepts(afterWrite)
+        }
+        let accepted = await cancelled.value
+        XCTAssertFalse(accepted)
+    }
+
+    @MainActor
+    func testLeavingOrReconnectingStopsQueuedPinsButAllowsFreshRead() async {
+        let activity = ProjectPinActivity()
+        let board = ProjectPinActivity.Board(dashboard: UUID(), folder: "/game", profile: "work")
+        let batch = activity.lifetime
+        let pending = activity.beginRead()
+        XCTAssertTrue(activity.canContinue(batch, board: board, dashboard: board.dashboard, connected: true))
+        XCTAssertFalse(activity.canContinue(batch, board: board, dashboard: UUID(), connected: true))
+        XCTAssertFalse(activity.canContinue(batch, board: board, dashboard: board.dashboard, connected: false))
+        activity.invalidate()
+        XCTAssertFalse(activity.accepts(pending))
+        let reconnected = activity.beginRead()
+        XCTAssertFalse(activity.canContinue(batch, board: board, dashboard: board.dashboard, connected: true))
+        XCTAssertTrue(activity.canContinue(activity.lifetime, board: board, dashboard: board.dashboard, connected: true))
+        let afterLateWrite = activity.beginRead()
+        XCTAssertFalse(activity.accepts(reconnected))
+        XCTAssertTrue(activity.accepts(afterLateWrite))
+    }
+
+    @MainActor
+    func testLateWriteRetiresQueueRefreshesReplacementAndKeepsErrorThroughOverlappingReads() async {
+        let activity = ProjectPinActivity()
+        let board = ProjectPinActivity.Board(dashboard: UUID(), folder: "/game", profile: "work")
+        let lifetime = activity.lifetime
+        var writes = 0
+        var refreshes = 0
+        var results: [String] = []
+        let client = ProjectPinsClient { _, _, _ in
+            ["ok": true, "items": [["id": "new", "title": "Current", "kind": "note"]]]
+        }
+        let slow = ProjectPinsClient { _, _, _ in
+            // Hold this response until the post-write read has published.
+            for _ in 0..<2 {
+                guard activity.canContinue(lifetime, board: board, dashboard: board.dashboard, connected: true) else { break }
+                _ = await activity.write(board, step: {
+                    writes += 1
+                    activity.invalidate()
+                    throw ProjectPinsClient.Failure.malformed
+                }, refresh: { refreshes += 1 })
+            }
+            await activity.read(board, client: client) { rows, error in
+                results.append(rows?.first?.title ?? "missing")
+                XCTAssertNotNil(error)
+            }
+            return ["ok": true, "items": []]
+        }
+        await activity.read(board, client: slow) { _, _ in results.append("stale") }
+        XCTAssertEqual(results, ["Current"])
+        XCTAssertEqual(writes, 1)
+        XCTAssertEqual(refreshes, 1)
+        await activity.read(board, client: client) { _, error in XCTAssertNil(error) }
+    }
+
+    @MainActor
+    func testUploadQueueSurvivesRereadsButNotReconnectDuringSuccessfulFirstWrite() async {
+        let activity = ProjectPinActivity()
+        let files = [URL(fileURLWithPath: "/one"), URL(fileURLWithPath: "/two")]
+        let board = ProjectPinActivity.Board(dashboard: UUID(), folder: "/game", profile: "work")
+        var sent: [URL] = []
+        var refreshes = 0
+        await activity.upload(files, lifetime: activity.lifetime) { file in
+            sent.append(file)
+            _ = activity.beginRead() // A newly mounted List asks for the same board.
+            return true
+        }
+        XCTAssertEqual(sent, files)
+        sent.removeAll()
+        await activity.upload(files, lifetime: activity.lifetime) { file in
+            let error = await activity.write(board, step: {
+                sent.append(file)
+                activity.invalidate()
+                _ = activity.beginRead() // Reconnect reads before the HTTP success.
+            }, refresh: { refreshes += 1 })
+            return error == nil
+        }
+        XCTAssertEqual(sent, [files[0]])
+        XCTAssertEqual(refreshes, 1)
+
+        let cancelled = await activity.write(board, step: { throw CancellationError() }, refresh: { refreshes += 1 })
+        XCTAssertNotNil(cancelled) // Do not treat a vetoed upload as success.
+        XCTAssertEqual(refreshes, 1)
+        let client = ProjectPinsClient { _, _, _ in ["ok": true, "items": []] }
+        await activity.read(board, client: client) { _, error in XCTAssertNil(error) }
+    }
+
     func testTheBoardIsReadDroppingRowsItCannotUse() throws {
         let pins = try ProjectPinsClient.parse([
             "ok": true,
