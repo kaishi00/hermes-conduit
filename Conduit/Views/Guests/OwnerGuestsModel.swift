@@ -59,12 +59,12 @@ final class OwnerGuestsModel: ObservableObject {
         defer { loaded = true }
         do {
             let list = try await client.list(requireCompleteGuests: false)
+            if let privacyRead, let ids = list.privateSessions {
+                privacyState?.acceptGuestPrivateSessions(ids, for: privacyRead)
+            }
             guard read > latestApplied else { return }
             latestApplied = read
-            privateSessions = list.privateSessions
-            if let privacyRead {
-                privacyState?.acceptGuestPrivateSessions(list.privateSessions, for: privacyRead)
-            }
+            if let ids = list.privateSessions { privateSessions = ids }
             let returned = Set(list.guests.map(\.id))
             var rows = list.guests.filter { !$0.revoked }.compactMap { row -> OwnerGuest? in
                 guard versions[row.id] == seen[row.id] else { return guest(row.id) }

@@ -56,7 +56,7 @@ struct GuestsList: Equatable, Sendable {
     let guests: [OwnerGuest]
     let complete: Bool
     /// Private guest chats: left out of the owner's chat lists.
-    let privateSessions: Set<String>
+    let privateSessions: Set<String>?
 }
 
 /// A guests route's refusal, by the plugin's code (dashboard/api/guests.py).
@@ -176,7 +176,7 @@ struct GuestsClient {
         let guests = rows.compactMap(Self.guest)
         guard !requireCompleteGuests || guests.count == rows.count else { throw HermesError.invalidResponse }
         return GuestsList(guests: guests, complete: guests.count == rows.count,
-                          privateSessions: Set(response["private_sessions"] as? [String] ?? []))
+                          privateSessions: (response["private_sessions"] as? [String]).map { Set($0) })
     }
 
     /// `{chat id: guest's name}` for the Shared chats among `ids` a guest started.
@@ -312,15 +312,22 @@ extension AppState {
     }
 
     func acceptGuestPrivateSessions(_ ids: Set<String>, for read: (dashboard: UUID, generation: Int)) {
-        guard activeDashboardID == read.dashboard, guestPrivateReadGeneration[read.dashboard] == read.generation else { return }
-        guestPrivateSessions[read.dashboard] = ids
+        guard activeDashboardID == read.dashboard else { return }
+        applyGuestPrivateSessions(ids, dashboard: read.dashboard, generation: read.generation)
+    }
+
+    /// The caller checks the active dashboard or kept bridge before publishing.
+    func applyGuestPrivateSessions(_ ids: Set<String>, dashboard: UUID, generation: Int) {
+        guard generation > (guestPrivateAppliedGeneration[dashboard] ?? 0) else { return }
+        guestPrivateAppliedGeneration[dashboard] = generation
+        guestPrivateSessions[dashboard] = ids
     }
 
     func refreshGuestPrivateSessions() async {
         guard canShareWithGuests, let read = beginGuestPrivateRead(on: activeDashboardID) else { return }
         // Private chat IDs are independent of the management rows' display fields.
-        guard let list = try? await guestsClient.list(requireCompleteGuests: false) else { return }
-        acceptGuestPrivateSessions(list.privateSessions, for: read)
+        guard let list = try? await guestsClient.list(requireCompleteGuests: false), let ids = list.privateSessions else { return }
+        acceptGuestPrivateSessions(ids, for: read)
     }
 
     /// With a chat list read: a Private guest's new chat leaves the list without waiting for a

@@ -1597,8 +1597,9 @@ final class AppState: ObservableObject {
     }
     /// When each dashboard's Private guest chats were last asked for, so a chat list read asks again at most every 10 s.
     var guestPrivateReadAt: [UUID: Date] = [:]
-    /// Each dashboard's newest Private-set read: an older answer landing late is dropped.
+    /// Order successful answers by start time. A failed read must not invalidate a usable answer.
     var guestPrivateReadGeneration: [UUID: Int] = [:]
+    var guestPrivateAppliedGeneration: [UUID: Int] = [:]
     /// Each profile's archived calls as last read, which a catalog read
     /// within their lifetime takes again (issue 2357).
     var archivedCallsReads: [String: ArchivedCallsRead] = [:]

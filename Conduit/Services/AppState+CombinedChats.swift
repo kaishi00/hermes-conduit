@@ -186,9 +186,9 @@ extension AppState {
                 let generation = (guestPrivateReadGeneration[id] ?? 0) + 1
                 guestPrivateReadGeneration[id] = generation
                 if let response = try? await readKeptDashboardJSON(runtime.bridge, path: GuestsClient.path),
-                   keptDashboardRuntimes[id]?.bridge === runtime.bridge, guestPrivateReadGeneration[id] == generation,
+                   keptDashboardRuntimes[id]?.bridge === runtime.bridge, activeDashboardID != id,
                    let listed = response["private_sessions"] as? [String] {
-                    guestPrivateSessions[id] = Set(listed)
+                    applyGuestPrivateSessions(Set(listed), dashboard: id, generation: generation)
                 }
                 guard keptDashboardRuntimes[id]?.bridge === runtime.bridge, activeDashboardID != id,
                       isInCombinedGroup(id),

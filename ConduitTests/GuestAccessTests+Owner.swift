@@ -687,6 +687,78 @@ extension GuestAccessTests {
         XCTAssertEqual(stub.calls.last?.body, ["bots": ["furina"], "grant_revision": "rev_1"] as NSDictionary)
     }
 
+    /// A delayed pre-edit snapshot must not supply the next bot PATCH, including on hosts
+    /// without grant revisions. Exercise the owner controls that share the confirmed row.
+    @MainActor
+    func testDelayedListBetweenRemovalsNeverRegrantsOnLegacyOrCurrentHost() async throws {
+        for modern in [false, true] {
+            var saved = Self.ownerGuestRow(bots: ["laifu", "kumo", "mei"], stale: modern ? [] : nil,
+                                           revision: modern ? "r1" : nil)
+            saved["devices"] = [["id": "dev-a"], ["id": "dev-b"]]
+            saved["allowed"] = [["bot": "laifu", "pattern": "ls *"]]
+            let waiting = GuestToggle(false)
+            let release = GuestToggle(true)
+            var sent: [NSDictionary] = []
+            let client = GuestsClient { path, method, body, _ in
+                if method == "GET" {
+                    let snapshot = saved
+                    waiting.value = true
+                    while !release.value { try await Task.sleep(nanoseconds: 10_000_000) }
+                    return ["guests": [snapshot], "private_sessions": []]
+                }
+                if method == "DELETE", path.hasSuffix("/devices/dev-a") {
+                    saved["devices"] = [["id": "dev-b"]]
+                    return ["ok": true]
+                }
+                if method == "DELETE", path.contains("/allowed?") {
+                    saved["allowed"] = [[String: Any]]()
+                } else {
+                    XCTAssertEqual(method, "PATCH")
+                    let fields = try XCTUnwrap(body)
+                    sent.append(fields as NSDictionary)
+                    if fields["bots"] != nil {
+                        XCTAssertEqual(fields["grant_revision"] as? String, saved["grant_revision"] as? String)
+                        if modern { saved["grant_revision"] = "r2" }
+                    }
+                    for (key, value) in fields where key != "grant_revision" { saved[key] = value }
+                }
+                return ["guest": saved]
+            }
+            let model = OwnerGuestsModel(client: client)
+            let id = "g_mei"
+            await model.load()
+            waiting.value = false
+            release.value = false
+            let slow = Task { await model.load() }
+            defer { slow.cancel() }
+            try await waitUntil { waiting.value }
+            await model.setBots(id, ["laifu", "mei"], expectedGrantRevision: model.guest(id)?.grantRevision)
+            await model.setCommands(id, true)
+            await model.setMode(id, .privateChats)
+            await model.setDailyLimit(id, 10)
+            await model.clearAllowed(id, OwnerGuest.Allowed(bot: "laifu", pattern: "ls *"))
+            await model.removeDevice(id, device: "dev-a")
+            release.value = true
+            await slow.value
+            let shown = try XCTUnwrap(model.guest(id))
+            XCTAssertEqual(shown.bots, ["laifu", "mei"])
+            XCTAssertEqual(shown.devices.map(\.id), ["dev-b"])
+            XCTAssertTrue(shown.commands)
+            XCTAssertEqual(shown.mode, .privateChats)
+            XCTAssertEqual(shown.capPerDay, 10)
+            XCTAssertTrue(shown.allowed.isEmpty)
+            await model.setBots(id, shown.bots.filter { $0 != "mei" }, expectedGrantRevision: shown.grantRevision)
+            await model.setName(id, "New name")
+            XCTAssertEqual(sent.count, 6)
+            let controls = sent.filter { $0["bots"] == nil }
+            XCTAssertEqual(controls.map { $0.allKeys.compactMap { $0 as? String } },
+                           [["commands"], ["mode"], ["cap_per_day"], ["name"]])
+            XCTAssertEqual(saved["bots"] as? [String], ["laifu"])
+            XCTAssertEqual(model.guest(id)?.bots, ["laifu"])
+            XCTAssertNil(model.errors[id])
+        }
+    }
+
     @MainActor
     func testOlderGuestListCannotRestoreGuestAfterConflictOrRevoke() async throws {
         for revoke in [false, true] {
@@ -736,7 +808,9 @@ extension GuestAccessTests {
         state.savedDashboardRegistry.activeDashboardID = id
         let waiting = GuestToggle(false)
         let release = GuestToggle(true)
+        let offline = GuestToggle(false)
         let client = GuestsClient(dashboardID: id) { _, _, _, _ in
+            if offline.value { throw DashboardTicketBridgeError.notReady }
             waiting.value = true
             while !release.value { try await Task.sleep(nanoseconds: 10_000_000) }
             return ["guests": [["id": "broken"]], "private_sessions": ["first"]]
@@ -756,6 +830,11 @@ extension GuestAccessTests {
         release.value = true
         await slow.value
         XCTAssertEqual(state.guestPrivateSessions[id], ["first", "second"])
+        let chats = try XCTUnwrap(state.beginGuestPrivateRead(on: id))
+        offline.value = true
+        await model.load()
+        state.acceptGuestPrivateSessions(["first", "second", "third"], for: chats)
+        XCTAssertEqual(state.guestPrivateSessions[id], ["first", "second", "third"])
     }
 
     @MainActor
