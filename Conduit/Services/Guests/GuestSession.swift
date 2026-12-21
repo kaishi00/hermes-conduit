@@ -883,7 +883,9 @@ final class GuestSession: ObservableObject {
 
     @discardableResult
     private func persist() -> Bool {
-        guard !revoked, !stopped else { return false }
+        // A deferred Leave can remove this record before GuestApp's next refresh stops
+        // the reader. Only a join may create a record or replace another device's sign-in.
+        guard isLive, store.access(ownerInbox: access.ownerInbox)?.deviceID == access.deviceID else { return false }
         return store.save(access)
     }
 

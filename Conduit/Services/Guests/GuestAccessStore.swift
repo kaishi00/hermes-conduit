@@ -214,6 +214,7 @@ final class GuestAccessStore: ObservableObject {
     /// empty list, and a save or removal leaves it alone rather than replacing it.
     private(set) var unreadable: Bool
 
+    private let storage: KeychainHelper.GuestStorage
     private let read: () -> KeychainHelper.GuestAccessRead
     private let write: (Data) -> Bool
     private let clear: () -> Bool
@@ -232,13 +233,14 @@ final class GuestAccessStore: ObservableObject {
         let token: String
     }
 
-    init(read: @escaping () -> KeychainHelper.GuestAccessRead = KeychainHelper.readGuestAccess,
-         write: @escaping (Data) -> Bool = { KeychainHelper.saveGuestAccess($0) },
-         clear: @escaping () -> Bool = KeychainHelper.clearGuestAccess,
+    init(read: (() -> KeychainHelper.GuestAccessRead)? = nil,
+         write: ((Data) -> Bool)? = nil, clear: (() -> Bool)? = nil,
          defaults: UserDefaults = .standard, appliesPending: Bool = true) {
-        self.read = read
-        self.write = write
-        self.clear = clear
+        let storage = KeychainHelper.GuestStorage()
+        self.storage = storage
+        self.read = read ?? storage.readAccess
+        self.write = write ?? storage.saveAccess
+        self.clear = clear ?? storage.clearAccess
         self.defaults = defaults
         self.appliesPending = appliesPending
         all = []
@@ -369,7 +371,7 @@ final class GuestAccessStore: ObservableObject {
 
     private func loadLandedNotices() -> [GuestPendingRevocationNotice] {
         guard appliesPending else { return [] }
-        guard case .data(let data) = KeychainHelper.readGuestPendingNotices(),
+        guard case .data(let data) = storage.readNotices(),
               let rows = try? JSONDecoder().decode([GuestPendingRevocationNotice].self, from: data) else { return [] }
         return rows
     }
@@ -383,9 +385,9 @@ final class GuestAccessStore: ObservableObject {
     private func persistLandedNotices() {
         guard appliesPending else { return }
         if landedRevocations.isEmpty {
-            KeychainHelper.clearGuestPendingNotices()
+            storage.clearNotices()
         } else if let data = try? JSONEncoder().encode(landedRevocations) {
-            KeychainHelper.saveGuestPendingNotices(data)
+            storage.saveNotices(data)
         }
     }
 

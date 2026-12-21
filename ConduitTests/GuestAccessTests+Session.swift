@@ -891,6 +891,12 @@ extension GuestAccessTests {
         store.reload()
         XCTAssertTrue(store.all.isEmpty)
         XCTAssertTrue(GuestAccessStore(defaults: defaults).all.isEmpty)
+
+        // Leave's old reader has not stopped yet. Its write cannot replace another sign-in.
+        XCTAssertTrue(store.save(old))
+        XCTAssertFalse(session.update { $0.cursor = 99 })
+        XCTAssertEqual(store.all.map(\.deviceID), [old.deviceID])
+        XCTAssertEqual(GuestAccessStore(defaults: defaults).all.map(\.deviceID), [old.deviceID])
     }
 
     /// Leave reports failure while the store is unreadable and removes the record once it reads again.
