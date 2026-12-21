@@ -16,7 +16,7 @@ import unittest
 ROOT = Path(__file__).resolve().parents[2]
 SHELL = ROOT / "Conduit/Views/V2/V2Shell.swift"
 
-# File -> the prompts of the bare `.searchable(` calls it may make, and why.
+# File (and for Code, enclosing view) -> the prompts of the bare `.searchable(` calls it may make, and why.
 # Matched by prompt, not by count, so a page's search can't take a sheet's place.
 BARE_SEARCH = {
     # The drawer shell (V2 off) has no tab bar.
@@ -30,7 +30,7 @@ BARE_SEARCH = {
     # The task composer's skill and parent-task pickers are sheets.
     "Conduit/Views/Kanban/KanbanTaskComposerView.swift": ["Search skills", "Search tasks"],
     # CodeCommandSheet presents command shortcuts in a sheet.
-    "Conduit/Views/V2/CodeTab.swift": ["Search shortcuts"],
+    ("Conduit/Views/V2/CodeTab.swift", "CodeCommandSheet"): ["Search shortcuts"],
     # The pet gallery (Settings, Appearance and Edit Bot) is a sheet.
     "Conduit/Views/BotPetViews.swift": ["Search pets"],
     # New chat in, past its menu, is a sheet.
@@ -102,12 +102,21 @@ class PageSearchSourceContractTests(unittest.TestCase):
         found = {}
         for path in sorted((ROOT / "Conduit").rglob("*.swift")):
             source = path.read_text()
-            if path.relative_to(ROOT).as_posix() == "Conduit/Views/V2/CodeTab.swift":
+            relative = path.relative_to(ROOT).as_posix()
+            code = relative == "Conduit/Views/V2/CodeTab.swift"
+            owner = None
+            if code:
                 source = code_tab_without_comments(source)
             for line in source.splitlines():
+                if code:
+                    declaration = re.match(r"^(?:private )?struct (\w+): View \{", line)
+                    if declaration:
+                        owner = declaration.group(1)
+                    elif line == "}":
+                        owner = None
                 if ".searchable(" in line:
                     prompt = re.search(r'string\("([^"]+)"(?:, table: \.\w+)?\)', line)
-                    found.setdefault(str(path.relative_to(ROOT)), []).append(
+                    found.setdefault((relative, owner) if code else relative, []).append(
                         prompt.group(1) if prompt else line.strip()
                     )
         self.assertEqual(
