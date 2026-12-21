@@ -4467,17 +4467,17 @@ final class HermesClient: ObservableObject {
                 do {
                     _ = try await socketHolder.resumeSessionObject(sessionId, omitMessages: true)
                 } catch {
-                    Self.forgetUnansweredSubmission(submissionID)
+                    Self.forgetUnansweredSubmission(submissionID, for: sessionId)
                     throw refusal
                 }
             } catch let error as RpcError {
                 // Refused: Hermes admitted nothing under that id.
-                Self.forgetUnansweredSubmission(submissionID)
+                Self.forgetUnansweredSubmission(submissionID, for: sessionId)
                 throw error
             }
         }
         let result = answer ?? AnyCodable.null
-        Self.forgetUnansweredSubmission(submissionID)
+        Self.forgetUnansweredSubmission(submissionID, for: sessionId)
         // `hermes dashboard` hands a send into a turn the gateway runs to
         // the gateway's queue and names the admission (`forwarded`); its
         // other sends start here, with none (Eric, 2026-11-27).
@@ -4566,8 +4566,8 @@ final class HermesClient: ObservableObject {
         fileprivate(set) var admissionID: String?
     }
 
-    static func forgetUnansweredSubmission(_ submissionID: String) {
-        if let key = unansweredSubmissions.first(where: { $0.value.id == submissionID })?.key {
+    static func forgetUnansweredSubmission(_ submissionID: String, for sessionId: String) {
+        if let key = unansweredSubmissions.first(where: { $0.key.session == sessionId && $0.value.id == submissionID })?.key {
             unansweredSubmissions.removeValue(forKey: key)
         }
     }

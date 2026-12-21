@@ -1041,7 +1041,7 @@ extension AppState {
             )
             : .indeterminate
         if case .present = transcript, let submissionID {
-            HermesClient.forgetUnansweredSubmission(submissionID)
+            HermesClient.forgetUnansweredSubmission(submissionID, for: requestedSessionID)
         }
         return (
             Self.classifyAmbiguousSubmission(
@@ -1071,7 +1071,7 @@ extension AppState {
               let rows = try? await client.queuedPrompts(requestedSessionID, profile: profile),
               self.client === client, isCurrentOrAliasedComposerSubmission(context),
               let row = rows.first(where: { $0.inputID == submissionID }) else { return nil }
-        HermesClient.forgetUnansweredSubmission(submissionID)
+        HermesClient.forgetUnansweredSubmission(submissionID, for: requestedSessionID)
         switch row.status {
         case .queued, .unknown:
             // Waiting, or cut off: the dock shows it (a cut-off one on its
