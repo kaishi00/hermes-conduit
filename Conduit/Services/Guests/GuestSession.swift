@@ -300,12 +300,16 @@ final class GuestSession: ObservableObject {
 
     func bots() async throws -> [GuestBot] {
         let data = try await request("guest.bots", [:])
+        // A reply without a bots array is not an authoritative empty grant. A transient
+        // profile lookup failure comes back as an error, leaving the saved list untouched.
+        guard let rows = data["bots"]?.array else { throw GuestRequestError(code: "unavailable") }
+        let bots = rows.compactMap(GuestBot.init(json:))
         let features = data["features"]?.array?.compactMap(\.string)
         if features != access.featureList {
             access.featureList = features
             persist()
         }
-        return (data["bots"]?.array ?? []).compactMap(GuestBot.init(json:))
+        return bots
     }
 
     /// Asks the owner which bots they share now and keeps the answer, so a bot they add or take

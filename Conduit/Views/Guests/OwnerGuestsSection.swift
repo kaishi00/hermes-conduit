@@ -87,9 +87,10 @@ struct OwnerGuestRow: View {
         }
     }
 
-    /// "Furina, Zhongli · Shared"
+    /// "Furina, Zhongli · Shared"; an authoritative missing bot shows its ID as missing.
     static func summary(_ guest: OwnerGuest, bots: [GuestBot]) -> String {
-        let names = guest.bots.map { id in bots.first { $0.id == id }?.name ?? id }
+        let stale = guest.staleBotIDs
+        let names = guest.bots.map { OwnerGuestsModel.botDisplayName($0, bots: bots, stale: stale) }
         return names.joined(separator: ", ") + " · " + OwnerGuestsModel.modeName(guest.mode)
     }
 }
@@ -110,7 +111,8 @@ struct OwnerGuestDetailView: View {
 
     private func chatDescription(_ guest: OwnerGuest) -> String {
         let first = guest.bots.first ?? ""
-        let bot = guest.bots.count == 1 ? ownBots.first { $0.id == first }?.name ?? first
+        let stale = guest.staleBotIDs
+        let bot = guest.bots.count == 1 ? OwnerGuestsModel.botDisplayName(first, bots: ownBots, stale: stale)
             : AppLocalization.string("these bots", table: .rooms)
         return ShareWithGuestModel.modeText(guest.mode, guest: guest.name, bot: bot, multiple: guest.bots.count > 1)
     }
@@ -221,7 +223,15 @@ struct OwnerGuestDetailView: View {
                     }
                 }
                 Button(AppLocalization.string("Invite another device", table: .rooms)) { invitingDevice = true }
+                    .disabled(guest.hasStaleBots)
                     .accessibilityIdentifier("guest.invite-device")
+                if guest.hasStaleBots {
+                    Text(verbatim: OwnerGuestsModel.staleDeviceInviteMessage)
+                        .scaledFont(.caption)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .accessibilityIdentifier("guest.invite-device.blocked")
+                }
             }
             Section(AppLocalization.string("Revoke", table: .rooms)) {
                 Toggle(String(format: AppLocalization.string("Also delete %@'s private chats", table: .rooms), guest.name), isOn: $deleteChats)
@@ -268,6 +278,8 @@ private struct GuestGrantsSection: View {
     let guest: OwnerGuest
     let ownBots: [GuestBot]
     @State private var draft: [String]?
+    /// The guest's grant revision when this draft began; a newer confirmed grant refuses it.
+    @State private var draftRevision: String?
     @State private var saving = false
 
     private var roster: [GuestBot] {
@@ -275,31 +287,63 @@ private struct GuestGrantsSection: View {
         return ownBots + hidden.map { GuestBot(id: $0, name: $0) }
     }
 
+    private var stale: Set<String> { guest.staleBotIDs }
+
     var body: some View {
         Section(AppLocalization.string("Bots")) {
-            GuestBotRows(checks: checks, bots: roster, selection: Binding(
-                get: { draft ?? guest.bots }, set: { ids in
-                    let selected = Set(ids)
-                    let ordered = guest.bots.filter(selected.contains) + ids.filter { !guest.bots.contains($0) }
-                    draft = ordered == guest.bots ? nil : ordered
+            GuestBotRows(checks: checks, bots: roster, stale: stale, selection: Binding(
+                get: { draft ?? guest.bots },
+                set: { ids in
+                    let ordered = OwnerGuestsModel.draftBots(ids: ids, current: guest.bots, stale: stale)
+                    if ordered == guest.bots {
+                        draft = nil
+                        draftRevision = nil
+                    } else {
+                        if draft == nil { draftRevision = guest.grantRevision }
+                        draft = ordered
+                    }
                 }))
                 .disabled(saving)
                 .onChange(of: guest.bots) { _, updated in
-                    if let draft, Set(updated) == Set(draft) { self.draft = nil }
+                    if let draft, Set(updated) == Set(draft) {
+                        self.draft = nil
+                        self.draftRevision = nil
+                    }
                 }
+                .onChange(of: guest.grantRevision) { _, _ in
+                    self.draft = nil
+                    self.draftRevision = nil
+                }
+                .onChange(of: model.grantReloaded[guest.id]) { _, _ in
+                    self.draft = nil
+                    self.draftRevision = nil
+                }
+            if let guidance = OwnerGuestsModel.staleGuidance(guest) {
+                Text(verbatim: guidance)
+                    .scaledFont(.caption)
+                    .foregroundStyle(.orange)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("guest.stale.guidance")
+            }
             if let draft {
                 let additions = draft.filter { !guest.bots.contains($0) }
                 Button(AppLocalization.string("Save changes")) {
                     saving = true
                     Task {
-                        await model.setBots(guest.id, draft)
-                        if model.guest(guest.id)?.bots == draft { self.draft = nil }
+                        await model.setBots(guest.id, draft, expectedGrantRevision: draftRevision)
+                        if model.guest(guest.id)?.bots == draft {
+                            self.draft = nil
+                            self.draftRevision = nil
+                        }
                         saving = false
                     }
                 }
                 .disabled(saving || draft.isEmpty || (!additions.isEmpty && !checks.ready(additions)))
                 .accessibilityIdentifier("guest.bots.save")
-                Button(AppLocalization.string("Cancel")) { self.draft = nil }
+                Button(AppLocalization.string("Cancel")) {
+                    self.draft = nil
+                    self.draftRevision = nil
+                }
                     .disabled(saving)
                     .accessibilityIdentifier("guest.bots.cancel")
             }

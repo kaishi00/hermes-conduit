@@ -31,6 +31,12 @@ struct OwnerGuest: Equatable, Identifiable, Sendable {
     var name: String
     var mode: GuestMode
     var bots: [String]
+    /// Bot IDs the host confirmed are no longer on this Hermes (deleted, renamed or
+    /// replaced by a different profile). Nil when an older plugin omits `stale_bots`.
+    var staleBots: [String]? = nil
+    /// Opaque per-grant revision; nil on an older plugin. Sent with bot edits and
+    /// device invites so the host can refuse a stale grant.
+    var grantRevision: String? = nil
     var capPerDay: Int?
     var commands: Bool
     var devices: [Device]
@@ -40,6 +46,10 @@ struct OwnerGuest: Equatable, Identifiable, Sendable {
     var revoked: Bool
 
     var lastSeen: Date? { devices.compactMap(\.lastSeen).max() }
+    /// Authoritative stale IDs only; empty when the plugin omitted the field.
+    var staleBotIDs: Set<String> { Set(staleBots ?? []) }
+    var hasStaleBots: Bool { !(staleBots ?? []).isEmpty }
+    var knowsStaleBots: Bool { staleBots != nil }
 }
 
 struct GuestsList: Equatable, Sendable {
@@ -82,6 +92,12 @@ struct GuestsError: Error, Equatable {
             return AppLocalization.string("This device isn't this guest's anymore.", table: .rooms)
         case "unknown_bot":
             return AppLocalization.string("One of those bots isn't on this Hermes anymore.", table: .rooms)
+        case "stale_bot":
+            return AppLocalization.string(
+                "One of this guest's bots is no longer on this Hermes. Remove or replace it in the guest's settings, then try again.",
+                table: .rooms)
+        case "grant_changed":
+            return AppLocalization.string("Access changed. Review the bots and try again.", table: .rooms)
         case "bot_not_ready":
             return AppLocalization.string(
                 "A bot here isn't set up for sharing yet. Open Settings > Multiplayer, pick it and tap Set up, then share again.",
@@ -132,9 +148,13 @@ struct GuestsClient {
     }
 
     /// A new guest's invite, or with `guestID` another device's for that guest. `owner` is who the guest sees it's from.
-    func invite(name: String, mode: GuestMode, bots: [String], guestID: String? = nil, owner: String?) async throws -> GuestInviteMade {
+    func invite(name: String, mode: GuestMode, bots: [String], guestID: String? = nil, owner: String?,
+                grantRevision: String? = nil) async throws -> GuestInviteMade {
         var body: [String: Any] = ["name": name, "mode": mode.rawValue, "bots": bots]
-        if let guestID { body["guest_id"] = guestID }
+        if let guestID {
+            body["guest_id"] = guestID
+            if let grantRevision, !grantRevision.isEmpty { body["grant_revision"] = grantRevision }
+        }
         if let owner, !owner.isEmpty { body["owner"] = owner }
         let response = try await call("\(Self.path)/invites", "POST", body, Self.mailboxTimeoutMilliseconds)
         guard let url = response["url"] as? String, GuestInvite.prefixes.contains(where: url.hasPrefix),
@@ -166,12 +186,16 @@ struct GuestsClient {
     }
 
     /// One PATCH: only the fields given change. `capPerDay` `.some(nil)` turns the daily limit off.
+    /// A PATCH with `bots` also carries `grantRevision` when the host gave one.
     func update(_ id: String, name: String? = nil, mode: GuestMode? = nil, bots: [String]? = nil,
-                capPerDay: Int?? = nil, commands: Bool? = nil) async throws -> OwnerGuest {
+                grantRevision: String? = nil, capPerDay: Int?? = nil, commands: Bool? = nil) async throws -> OwnerGuest {
         var body: [String: Any] = [:]
         if let name { body["name"] = name }
         if let mode { body["mode"] = mode.rawValue }
-        if let bots { body["bots"] = bots }
+        if let bots {
+            body["bots"] = bots
+            if let grantRevision, !grantRevision.isEmpty { body["grant_revision"] = grantRevision }
+        }
         if let capPerDay { body["cap_per_day"] = capPerDay.map { $0 as Any } ?? NSNull() }
         if let commands { body["commands"] = commands }
         let response = try await call("\(Self.path)/\(try Self.segment(id))", "PATCH", body, nil)
@@ -236,7 +260,18 @@ struct GuestsClient {
             guard let bot = entry["bot"] as? String, let pattern = entry["pattern"] as? String else { return nil }
             return OwnerGuest.Allowed(bot: bot, pattern: pattern)
         }
-        return OwnerGuest(id: id, name: name, mode: mode, bots: row["bots"] as? [String] ?? [], capPerDay: row["cap_per_day"] as? Int,
+        let bots = row["bots"] as? [String] ?? []
+        // Present and string-shaped is authoritative, including an empty list. A missing
+        // field means an older plugin; a malformed one is not evidence of deletion.
+        var staleBots: [String]? = nil
+        if let raw = row["stale_bots"] as? [String] {
+            var seen = Set<String>()
+            staleBots = raw.filter { bots.contains($0) && seen.insert($0).inserted }
+        }
+        var grantRevision: String? = nil
+        if let revision = row["grant_revision"] as? String, !revision.isEmpty { grantRevision = revision }
+        return OwnerGuest(id: id, name: name, mode: mode, bots: bots, staleBots: staleBots, grantRevision: grantRevision,
+                          capPerDay: row["cap_per_day"] as? Int,
                           commands: row["commands"] as? Bool ?? false, devices: devices, turnsToday: today, turnsThisMonth: month,
                           allowed: allowed, revoked: row["revoked"] as? Bool ?? false)
     }

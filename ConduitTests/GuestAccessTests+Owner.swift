@@ -585,4 +585,403 @@ extension GuestAccessTests {
         XCTAssertEqual(OwnerGuestRow.summary(guest, bots: [GuestBot(id: "furina", name: "Furina"), GuestBot(id: "zhongli", name: "Zhongli")]),
                        "Furina, Zhongli · Shared")
     }
+
+    // MARK: - Missing grants (notifier#1836)
+
+    private static func ownerGuestRow(bots: [String], stale: [String]?, revision: String?, commands: Bool = false) -> [String: Any] {
+        var row = Self.guestRow
+        row["bots"] = bots
+        row["commands"] = commands
+        if let stale { row["stale_bots"] = stale } else { row.removeValue(forKey: "stale_bots") }
+        if let revision { row["grant_revision"] = revision } else { row.removeValue(forKey: "grant_revision") }
+        return row
+    }
+
+    /// Missing fields (older plugin) are unknown, not authoritative stale; a present
+    /// list (even empty) is authoritative and an opaque revision is only sent when valid.
+    func testOwnerGuestDistinguishesMissingStaleFieldsFromAuthoritativeStale() throws {
+        let stale = try XCTUnwrap(GuestsClient.guest(Self.ownerGuestRow(bots: ["furina", "zhongli"], stale: ["zhongli"], revision: "rev_1")))
+        XCTAssertEqual(stale.bots, ["furina", "zhongli"])
+        XCTAssertEqual(stale.staleBots, ["zhongli"])
+        XCTAssertEqual(stale.grantRevision, "rev_1")
+        XCTAssertTrue(stale.hasStaleBots)
+
+        let clean = try XCTUnwrap(GuestsClient.guest(Self.ownerGuestRow(bots: ["furina"], stale: [], revision: "")))
+        XCTAssertEqual(clean.staleBots, [])
+        XCTAssertFalse(clean.hasStaleBots)
+        XCTAssertTrue(clean.knowsStaleBots)
+        XCTAssertNil(clean.grantRevision)
+
+        let old = try XCTUnwrap(GuestsClient.guest(Self.ownerGuestRow(bots: ["furina", "hidden"], stale: nil, revision: nil)))
+        XCTAssertNil(old.staleBots)
+        XCTAssertFalse(old.knowsStaleBots)
+        XCTAssertFalse(old.hasStaleBots)
+        XCTAssertNil(old.grantRevision)
+
+        var malformed = Self.ownerGuestRow(bots: ["furina", "zhongli"], stale: nil, revision: nil)
+        malformed["stale_bots"] = ["zhongli", 3]
+        XCTAssertNil(try XCTUnwrap(GuestsClient.guest(malformed)).staleBots, "malformed is not evidence of deletion")
+        let subset = try XCTUnwrap(GuestsClient.guest(Self.ownerGuestRow(bots: ["furina", "zhongli"], stale: ["zhongli", "ghost", "furina", "zhongli"], revision: nil)))
+        XCTAssertEqual(subset.staleBots, ["zhongli", "furina"], "ordered subset of bots, deduped")
+    }
+
+    @MainActor
+    func testClientSendsGrantRevisionOnlyWithBotsAndDeviceInvites() async throws {
+        let stub = GuestsRouteStub()
+        stub.answer = { path, method, _ in
+            if method == "GET" { return ["guests": [Self.guestRow], "private_sessions": []] }
+            if method == "POST" { return ["url": GuestInvite.prefix + "abc", "invite": ["id": "inv_1", "name": "Mei", "expires_at": 1]] }
+            return ["guest": Self.guestRow]
+        }
+        let client = stub.client
+        _ = try await client.update("g_mei", bots: ["furina"], grantRevision: "rev_1")
+        XCTAssertEqual(stub.calls.last?.body, ["bots": ["furina"], "grant_revision": "rev_1"] as NSDictionary)
+        _ = try await client.update("g_mei", bots: ["furina"], grantRevision: nil)
+        XCTAssertEqual(stub.calls.last?.body, ["bots": ["furina"]] as NSDictionary)
+        _ = try await client.update("g_mei", grantRevision: "rev_1", commands: true)
+        XCTAssertEqual(stub.calls.last?.body, ["commands": true] as NSDictionary, "revision belongs only to bot edits")
+        _ = try await client.invite(name: "Mei", mode: .shared, bots: ["furina"], guestID: "g_mei", owner: "Eric", grantRevision: "rev_1")
+        XCTAssertEqual(stub.calls.last?.body, ["name": "Mei", "mode": "shared", "bots": ["furina"], "guest_id": "g_mei",
+                                                "owner": "Eric", "grant_revision": "rev_1"] as NSDictionary)
+        _ = try await client.invite(name: "Mei", mode: .shared, bots: ["furina"], guestID: nil, owner: "Eric", grantRevision: "rev_1")
+        XCTAssertNil(stub.calls.last?.body?["grant_revision"], "a new guest invite has no guest revision")
+    }
+
+    @MainActor
+    func testStaleAndConflictCopy() {
+        XCTAssertEqual(GuestsError.message(for: GuestsRouteStub.refusal("grant_changed", status: 409)),
+                       "Access changed. Review the bots and try again.")
+        XCTAssertEqual(GuestsError.message(for: GuestsRouteStub.refusal("stale_bot", status: 409)),
+                       "One of this guest's bots is no longer on this Hermes. Remove or replace it in the guest's settings, then try again.")
+        XCTAssertEqual(GuestsError.message(for: GuestsRouteStub.refusal("unknown_bot", status: 409)),
+                       "One of those bots isn't on this Hermes anymore.")
+        XCTAssertEqual(GuestsError.message(for: GuestsRouteStub.refusal("bot_not_ready", status: 409)),
+                       "A bot here isn't set up for sharing yet. Open Settings > Multiplayer, pick it and tap Set up, then share again.")
+    }
+
+    /// Removing an authoritative missing bot needs no setup read and sends the guest's revision.
+    @MainActor
+    func testOwnerRemovesStaleBotWithoutSetupAndSendsRevision() async throws {
+        let stub = GuestsRouteStub()
+        var row = Self.ownerGuestRow(bots: ["furina", "ghost"], stale: ["ghost"], revision: "rev_1")
+        stub.answer = { path, method, body in
+            if path == GuestsClient.path { return ["guests": [row], "private_sessions": []] }
+            if path.hasPrefix(RoomSetupClient.path) { XCTFail("removal must not check setup"); throw DashboardTicketBridgeError.notReady }
+            XCTAssertEqual(method, "PATCH")
+            XCTAssertEqual(body?["grant_revision"] as? String, "rev_1")
+            row = Self.ownerGuestRow(bots: body?["bots"] as? [String] ?? [], stale: [], revision: "rev_2")
+            return ["guest": row]
+        }
+        let model = OwnerGuestsModel(client: stub.client)
+        await model.load()
+        await model.setBots("g_mei", ["furina"])
+        XCTAssertEqual(model.guest("g_mei")?.bots, ["furina"])
+        XCTAssertEqual(model.guest("g_mei")?.grantRevision, "rev_2")
+        XCTAssertEqual(stub.calls.map(\.method), ["GET", "PATCH"])
+        XCTAssertEqual(stub.calls.last?.body, ["bots": ["furina"], "grant_revision": "rev_1"] as NSDictionary)
+    }
+
+    /// A grant conflict reloads the host's row for explicit review, never retrying the stale draft.
+    @MainActor
+    func testGrantChangedReloadsAndNeverRetries() async throws {
+        let stub = GuestsRouteStub()
+        var reads = 0
+        let first = Self.ownerGuestRow(bots: ["furina"], stale: [], revision: "rev_1")
+        let changed = Self.ownerGuestRow(bots: ["furina", "nahida"], stale: [], revision: "rev_2")
+        stub.answer = { path, method, _ in
+            if path == GuestsClient.path {
+                reads += 1
+                return ["guests": [reads == 1 ? first : changed], "private_sessions": []]
+            }
+            if path.hasPrefix(RoomSetupClient.path) { return GuestsRouteStub.sharingState("zhongli") }
+            XCTAssertEqual(method, "PATCH")
+            throw GuestsRouteStub.refusal("grant_changed", status: 409)
+        }
+        let model = OwnerGuestsModel(client: stub.client)
+        await model.load()
+        await model.setBots("g_mei", ["furina", "zhongli"])
+        XCTAssertEqual(model.guest("g_mei")?.bots, ["furina", "nahida"], "shows the host's row, not the stale draft")
+        XCTAssertEqual(model.guest("g_mei")?.grantRevision, "rev_2")
+        XCTAssertEqual(model.errors["g_mei"], "Access changed. Review the bots and try again.")
+        XCTAssertEqual(model.grantReloaded["g_mei"], 1)
+        XCTAssertEqual(stub.calls.filter { $0.method == "PATCH" }.count, 1, "never silently retries")
+        XCTAssertEqual(stub.calls.first { $0.method == "PATCH" }?.body?["grant_revision"] as? String, "rev_1")
+    }
+
+    /// Adding a ready replacement first, then removing the stale bot, keeps the last-bot rule.
+    @MainActor
+    func testAllStaleGuestAddsReplacementThenRemovesStale() async throws {
+        let stub = GuestsRouteStub()
+        var row = Self.ownerGuestRow(bots: ["ghost"], stale: ["ghost"], revision: "rev_1")
+        stub.answer = { path, method, body in
+            if path == GuestsClient.path { return ["guests": [row], "private_sessions": []] }
+            if path.hasPrefix(RoomSetupClient.path) { return GuestsRouteStub.sharingState("work") }
+            XCTAssertEqual(method, "PATCH")
+            let bots = body?["bots"] as? [String] ?? []
+            row = Self.ownerGuestRow(bots: bots, stale: bots.contains("ghost") ? ["ghost"] : [], revision: bots.count == 1 ? "rev_3" : "rev_2")
+            return ["guest": row]
+        }
+        let model = OwnerGuestsModel(client: stub.client)
+        await model.load()
+        let allStale = try XCTUnwrap(model.guest("g_mei"))
+        XCTAssertEqual(OwnerGuestsModel.staleGuidance(allStale),
+                       "This guest only has missing bots. Add a bot that's ready to share, save, then remove the missing bot — or revoke this guest.")
+        await model.setBots("g_mei", [])
+        XCTAssertEqual(stub.calls.map(\.method), ["GET"], "last-bot rule keeps the sole stale bot until a replacement is saved")
+        await model.setBots("g_mei", ["ghost", "work"])
+        XCTAssertEqual(model.guest("g_mei")?.bots, ["ghost", "work"])
+        XCTAssertEqual(stub.calls.last?.body, ["bots": ["ghost", "work"], "grant_revision": "rev_1"] as NSDictionary)
+        await model.setBots("g_mei", ["work"])
+        XCTAssertEqual(model.guest("g_mei")?.bots, ["work"])
+        XCTAssertNil(model.guest("g_mei")?.staleBots?.first)
+        XCTAssertEqual(stub.calls.last?.body, ["bots": ["work"], "grant_revision": "rev_2"] as NSDictionary)
+        XCTAssertEqual(stub.calls.filter { $0.path.hasPrefix(RoomSetupClient.path) }.map(\.path),
+                       [RoomSetupClient.path + "?profile=work"], "removal never checks setup")
+    }
+
+    /// A hidden live bot is not missing, can be removed without setup, and does not block device invites.
+    @MainActor
+    func testHiddenLiveBotIsNotMissingAndCanBeRemoved() async throws {
+        let stub = GuestsRouteStub()
+        var row = Self.ownerGuestRow(bots: ["furina", "hidden"], stale: [], revision: "rev_1")
+        stub.answer = { path, method, body in
+            if path == GuestsClient.path { return ["guests": [row], "private_sessions": []] }
+            if path.hasPrefix(RoomSetupClient.path) { return GuestsRouteStub.sharingState("hidden") }
+            XCTAssertEqual(method, "PATCH")
+            row = Self.ownerGuestRow(bots: body?["bots"] as? [String] ?? [], stale: [], revision: "rev_2")
+            return ["guest": row]
+        }
+        let model = OwnerGuestsModel(client: stub.client)
+        await model.load()
+        let guest = try XCTUnwrap(model.guest("g_mei"))
+        XCTAssertFalse(guest.hasStaleBots)
+        XCTAssertNil(OwnerGuestsModel.staleGuidance(guest))
+        XCTAssertEqual(OwnerGuestRow.summary(guest, bots: [GuestBot(id: "furina", name: "Furina")]),
+                       "Furina, hidden · Shared")
+        await model.setBots("g_mei", ["furina"])
+        XCTAssertEqual(model.guest("g_mei")?.bots, ["furina"])
+        XCTAssertEqual(stub.calls.map(\.method), ["GET", "PATCH"])
+        XCTAssertEqual(stub.calls.last?.body, ["bots": ["furina"], "grant_revision": "rev_1"] as NSDictionary)
+    }
+
+    /// An older plugin's missing field is never treated as deletion and receives no revision.
+    @MainActor
+    func testOlderPluginMissingStaleFieldKeepsGrantsAndSendsNoRevision() async throws {
+        let stub = GuestsRouteStub()
+        var row = Self.ownerGuestRow(bots: ["furina", "ghost"], stale: nil, revision: nil)
+        stub.answer = { path, method, body in
+            if path == GuestsClient.path { return ["guests": [row], "private_sessions": []] }
+            if path.hasPrefix(RoomSetupClient.path) {
+                let profile = URLComponents(string: path)?.queryItems?.first?.value ?? "default"
+                return GuestsRouteStub.sharingState(profile)
+            }
+            if method == "POST" { return ["url": GuestInvite.prefix + "abc", "invite": ["id": "inv_1", "name": "Mei", "expires_at": 1]] }
+            XCTAssertEqual(method, "PATCH")
+            row = Self.ownerGuestRow(bots: body?["bots"] as? [String] ?? [], stale: nil, revision: nil)
+            return ["guest": row]
+        }
+        let model = OwnerGuestsModel(client: stub.client)
+        await model.load()
+        let guest = try XCTUnwrap(model.guest("g_mei"))
+        XCTAssertFalse(guest.knowsStaleBots)
+        XCTAssertFalse(guest.hasStaleBots)
+        XCTAssertEqual(OwnerGuestRow.summary(guest, bots: [GuestBot(id: "furina", name: "Furina")]),
+                       "Furina, ghost · Shared", "not marked missing without an authoritative field")
+        await model.setBots("g_mei", ["furina"])
+        XCTAssertNil(stub.calls.last?.body?["grant_revision"])
+
+        // Keep the pre-edit row for the device-invite sheet's reconcile read.
+        row = Self.ownerGuestRow(bots: ["furina", "ghost"], stale: nil, revision: nil)
+        let share = ShareWithGuestModel(bot: nil, allBots: [GuestBot(id: "furina", name: "Furina")], client: stub.client,
+                                        owner: "Eric", guest: guest)
+        XCTAssertFalse(share.blockedByStale)
+        await share.checks.check(["furina", "ghost"])
+        XCTAssertTrue(share.canMake)
+        await share.make()
+        XCTAssertEqual(stub.calls.last?.method, "POST")
+        XCTAssertNil(stub.calls.last?.body?["grant_revision"])
+    }
+
+    /// A stale guest's device invite is blocked until the owner repairs the guest, then uses the new revision.
+    @MainActor
+    func testDeviceInviteBlockedUntilStaleBotsRepaired() async throws {
+        let stub = GuestsRouteStub()
+        let staleGuest = try XCTUnwrap(GuestsClient.guest(Self.ownerGuestRow(bots: ["furina", "ghost"], stale: ["ghost"], revision: "rev_1")))
+        let repaired = Self.ownerGuestRow(bots: ["furina", "zhongli"], stale: [], revision: "rev_2")
+        stub.answer = { path, _, _ in
+            if path == GuestsClient.path { return ["guests": [repaired], "private_sessions": []] }
+            if path.hasPrefix(RoomSetupClient.path) {
+                let profile = URLComponents(string: path)?.queryItems?.first?.value ?? "default"
+                return GuestsRouteStub.sharingState(profile)
+            }
+            return ["url": GuestInvite.prefix + "abc", "invite": ["id": "inv_2", "name": "Mei", "expires_at": 1]]
+        }
+        let share = ShareWithGuestModel(bot: nil, allBots: [GuestBot(id: "furina", name: "Furina")], client: stub.client,
+                                        owner: "Eric", guest: staleGuest)
+        XCTAssertTrue(share.blockedByStale)
+        XCTAssertFalse(share.canMake)
+        await share.make()
+        XCTAssertTrue(stub.calls.isEmpty, "no read, check or invite while stale")
+        _ = await share.refreshGuest()
+        XCTAssertFalse(share.blockedByStale)
+        await share.checks.check(["furina", "zhongli"])
+        XCTAssertTrue(share.canMake)
+        await share.make()
+        XCTAssertEqual(stub.calls.last?.method, "POST")
+        XCTAssertEqual(stub.calls.last?.body?["grant_revision"] as? String, "rev_2")
+        XCTAssertEqual(stub.calls.last?.body?["bots"] as? [String], ["furina", "zhongli"])
+    }
+
+    /// A device-invite conflict reloads once, never retries, and only a later explicit try uses the new revision.
+    @MainActor
+    func testDeviceInviteGrantChangedReloadsAndOnlyRetriesExplicitly() async throws {
+        let stub = GuestsRouteStub()
+        var reads = 0
+        var posts = 0
+        let first = Self.ownerGuestRow(bots: ["furina"], stale: [], revision: "rev_1")
+        let changed = Self.ownerGuestRow(bots: ["furina", "zhongli"], stale: [], revision: "rev_2")
+        stub.answer = { path, method, body in
+            if path == GuestsClient.path {
+                reads += 1
+                return ["guests": [reads == 1 ? first : changed], "private_sessions": []]
+            }
+            if path.hasPrefix(RoomSetupClient.path) {
+                let profile = URLComponents(string: path)?.queryItems?.first?.value ?? "default"
+                return GuestsRouteStub.sharingState(profile)
+            }
+            XCTAssertEqual(method, "POST")
+            posts += 1
+            if posts == 1 { throw GuestsRouteStub.refusal("grant_changed", status: 409) }
+            XCTAssertEqual(body?["grant_revision"] as? String, "rev_2")
+            return ["url": GuestInvite.prefix + "abc", "invite": ["id": "inv_2", "name": "Mei", "expires_at": 1]]
+        }
+        let guest = try XCTUnwrap(GuestsClient.guest(first))
+        let share = ShareWithGuestModel(bot: nil, allBots: [GuestBot(id: "furina", name: "Furina"),
+                                                           GuestBot(id: "zhongli", name: "Zhongli")],
+                                        client: stub.client, owner: "Eric", guest: guest)
+        await share.make()
+        XCTAssertEqual(posts, 1, "conflict is not retried")
+        XCTAssertEqual(share.phase, .asking)
+        XCTAssertEqual(share.error, "Access changed. Review the bots and try again.")
+        XCTAssertEqual(share.bots.map(\.id), ["furina", "zhongli"])
+        XCTAssertEqual(share.grantRevision, "rev_2")
+        await share.make()
+        XCTAssertEqual(posts, 2)
+        guard case .code(_) = share.phase else { return XCTFail("expected invite code, got \(share.phase)") }
+    }
+
+    /// A failed list read keeps the confirmed stale state and never infers deletion from the roster.
+    @MainActor
+    func testFailedGuestListReadKeepsStaleState() async throws {
+        let stub = GuestsRouteStub()
+        var fail = false
+        let row = Self.ownerGuestRow(bots: ["furina", "ghost"], stale: ["ghost"], revision: "rev_1")
+        stub.answer = { path, _, _ in
+            if path == GuestsClient.path {
+                if fail { throw DashboardTicketBridgeError.notReady }
+                return ["guests": [row], "private_sessions": []]
+            }
+            return ["guest": row]
+        }
+        let model = OwnerGuestsModel(client: stub.client)
+        await model.load()
+        fail = true
+        await model.load()
+        XCTAssertEqual(model.guest("g_mei")?.bots, ["furina", "ghost"])
+        XCTAssertEqual(model.guest("g_mei")?.staleBots, ["ghost"])
+        XCTAssertEqual(model.guest("g_mei")?.grantRevision, "rev_1")
+        XCTAssertNotNil(model.loadError)
+    }
+
+    /// A same-key replacement is never selected again as if it were the new bot.
+    @MainActor
+    func testMissingBotCannotBeSilentlyReadded() throws {
+        XCTAssertEqual(OwnerGuestsModel.draftBots(ids: ["furina"], current: ["furina", "same"], stale: ["same"]), ["furina"])
+        XCTAssertEqual(OwnerGuestsModel.draftBots(ids: ["furina", "same"], current: ["furina"], stale: ["same"]), ["furina"])
+        XCTAssertEqual(OwnerGuestsModel.draftBots(ids: ["furina", "same", "work"], current: ["furina"], stale: ["same"]),
+                       ["furina", "work"])
+        XCTAssertEqual(OwnerGuestsModel.draftBots(ids: ["furina", "same"], current: ["furina", "same"], stale: ["same"]),
+                       ["furina", "same"], "keeping an existing grant is unchanged")
+        let stale = try XCTUnwrap(GuestsClient.guest(Self.ownerGuestRow(bots: ["same"], stale: ["same"], revision: "rev_1")))
+        XCTAssertEqual(OwnerGuestRow.summary(stale, bots: [GuestBot(id: "same", name: "Replacement")]),
+                       "same (missing) · Shared")
+        XCTAssertEqual(OwnerGuestsModel.staleGuidance(stale),
+                       "This guest only has missing bots. Add a bot that's ready to share, save, then remove the missing bot — or revoke this guest.")
+    }
+
+    /// A draft started before a competing grant change is refused, never rebased onto the newer revision.
+    @MainActor
+    func testStaleDraftRefusedWhenConfirmedGrantMovedBeforeSend() async throws {
+        let stub = GuestsRouteStub()
+        var reads = 0
+        let original = Self.ownerGuestRow(bots: ["furina"], stale: [], revision: "rev_1")
+        let competing = Self.ownerGuestRow(bots: ["furina", "nahida"], stale: [], revision: "rev_2")
+        stub.answer = { path, method, _ in
+            if path == GuestsClient.path {
+                reads += 1
+                return ["guests": [reads == 1 ? original : competing], "private_sessions": []]
+            }
+            if path.hasPrefix(RoomSetupClient.path) {
+                XCTFail("a stale draft must not check setup")
+                throw DashboardTicketBridgeError.notReady
+            }
+            XCTFail("a stale draft must not send \(method)")
+            throw GuestsRouteStub.refusal("unexpected", status: 500)
+        }
+        let model = OwnerGuestsModel(client: stub.client)
+        await model.load()
+        let draftRevision = try XCTUnwrap(model.guest("g_mei")).grantRevision
+        XCTAssertEqual(draftRevision, "rev_1")
+        await model.load() // a competing edit landed on the host after the draft began
+        XCTAssertEqual(model.guest("g_mei")?.grantRevision, "rev_2")
+        await model.setBots("g_mei", ["furina", "zhongli"], expectedGrantRevision: draftRevision)
+        XCTAssertEqual(model.guest("g_mei")?.bots, ["furina", "nahida"], "shows the host's newer grant, not the stale draft")
+        XCTAssertEqual(model.guest("g_mei")?.grantRevision, "rev_2")
+        XCTAssertEqual(model.errors["g_mei"], "Access changed. Review the bots and try again.")
+        XCTAssertEqual(model.grantReloaded["g_mei"], 1)
+        XCTAssertEqual(stub.calls.filter { $0.method == "PATCH" }.count, 0)
+        XCTAssertTrue(stub.calls.allSatisfy { $0.path == GuestsClient.path })
+    }
+
+    /// A bot draft queued behind an earlier grant conflict is refused, not rebased and sent.
+    @MainActor
+    func testQueuedStaleDraftAfterConflictIsNotRebased() async throws {
+        let first = Self.ownerGuestRow(bots: ["furina"], stale: [], revision: "rev_1")
+        let changed = Self.ownerGuestRow(bots: ["furina", "nahida"], stale: [], revision: "rev_2")
+        var reads = 0
+        var patches = 0
+        let patchStarted = GuestToggle(false)
+        let patchGate = GuestToggle(false)
+        let client = GuestsClient { path, method, body, _ in
+            if path == GuestsClient.path {
+                reads += 1
+                return ["guests": [reads == 1 ? first : changed], "private_sessions": []]
+            }
+            if path.hasPrefix(RoomSetupClient.path) {
+                let profile = URLComponents(string: path)?.queryItems?.first?.value ?? "default"
+                return GuestsRouteStub.sharingState(profile)
+            }
+            XCTAssertEqual(method, "PATCH")
+            patches += 1
+            patchStarted.value = true
+            while !patchGate.value { try await Task.sleep(nanoseconds: 10_000_000) }
+            _ = body
+            throw GuestsRouteStub.refusal("grant_changed")
+        }
+        let model = OwnerGuestsModel(client: client)
+        await model.load()
+        let draftRevision = try XCTUnwrap(model.guest("g_mei")).grantRevision
+        let firstSave = Task { await model.setBots("g_mei", ["furina", "zhongli"], expectedGrantRevision: draftRevision) }
+        try await waitUntil { patchStarted.value }
+        let secondSave = Task { await model.setBots("g_mei", ["furina", "zhongli"], expectedGrantRevision: draftRevision) }
+        try await Task.sleep(nanoseconds: 20_000_000)
+        patchGate.value = true
+        await firstSave.value
+        await secondSave.value
+        XCTAssertEqual(patches, 1, "the queued stale draft must not be rebased onto rev_2 and sent")
+        XCTAssertEqual(model.guest("g_mei")?.bots, ["furina", "nahida"])
+        XCTAssertEqual(model.guest("g_mei")?.grantRevision, "rev_2")
+        XCTAssertNotNil(model.errors["g_mei"])
+        XCTAssertGreaterThanOrEqual(model.grantReloaded["g_mei"] ?? 0, 1)
+    }
 }
