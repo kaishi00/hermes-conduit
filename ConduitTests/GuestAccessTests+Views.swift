@@ -1766,6 +1766,116 @@ extension GuestAccessTests {
         XCTAssertEqual(cursorVisible(), 2)
     }
 
+    /// A far-later identical repeat must not resurrect a stale done turn whose row was never loaded.
+    @MainActor
+    func testAFarLaterIdenticalRepeatDoesNotResurrectAStaleDoneReply() async throws {
+        let base = 1_797_600_000
+        let baseDate = Date(timeIntervalSince1970: TimeInterval(base))
+        let old = GuestOpenTurn(turn: "t_old", chat: "c_1", bot: "furina", text: "Yes", lastContiguous: -1,
+                                sentAt: baseDate, retryOf: nil)
+        let newer = GuestOpenTurn(turn: "t_new", chat: "c_1", bot: "furina", text: "Yes", lastContiguous: -1,
+                                  sentAt: baseDate.addingTimeInterval(200), retryOf: nil)
+        let (session, mailbox, _, clock) = try sessionFixture(respond: { opened in
+            guard opened.kind == "guest.page" else { return [] }
+            return Self.ok(opened, .obj(["messages": .array([
+                .obj(["id": .int(1), "role": .string("user"), "text": .string("Yes"), "at": .int(base + 200)]),
+                .obj(["id": .int(2), "role": .string("assistant"), "text": .string("Same answer"), "at": .int(base + 201)]),
+            ]), "more": .bool(false)]))
+        }, openTurns: [old, newer])
+        session.start()
+        defer { session.stop() }
+        for turn in ["t_old", "t_new"] {
+            session.handle(try mailbox.sealedForGuest(kind: "guest.done", body: .obj([
+                "turn": .string(turn), "n": .int(0), "part": .int(0), "parts": .int(1),
+                "text": .string("Same answer"), "usage": .obj([:]),
+            ]), link: "dev_owner", seq: 90))
+        }
+        clock.advance(201)
+        let model = GuestChatModel(session: session, bot: GuestBot(id: "furina", name: "Furina"), chat: "c_1", now: { clock.now })
+        await model.load()
+        XCTAssertTrue(model.turns.isEmpty)
+        XCTAssertNil(session.transcripts["t_old"])
+        XCTAssertNil(session.transcripts["t_new"])
+        XCTAssertEqual(model.messages.map(\.id), [1, 2])
+        let visible = { () -> Int in
+            model.messages.filter { $0.role == "user" }.count + model.turns.filter { !$0.wordsOnPage }.count
+        }
+        XCTAssertEqual(visible(), 1)
+    }
+
+    /// A truncated assistant prefix is not affirmative evidence; the complete local answer stays.
+    @MainActor
+    func testATruncatedReplyPrefixKeepsTheCompleteAnswerAndIsNotStraddledEvidence() async throws {
+        let base = 1_797_600_000
+        let baseDate = Date(timeIntervalSince1970: TimeInterval(base))
+        let open = GuestOpenTurn(turn: "t_done", chat: "c_1", bot: "furina", text: "Hi", lastContiguous: -1,
+                                 sentAt: baseDate, retryOf: nil)
+        let (session, mailbox, _, clock) = try sessionFixture(respond: { opened in
+            guard opened.kind == "guest.page" else { return [] }
+            return Self.ok(opened, .obj(["messages": .array([
+                .obj(["id": .int(1), "role": .string("user"), "text": .string("Hi"), "at": .int(base)]),
+                .obj(["id": .int(2), "role": .string("assistant"), "text": .string("Full answer"), "at": .int(base),
+                      "truncated": .bool(true)]),
+            ]), "more": .bool(false)]))
+        }, openTurns: [open])
+        session.start()
+        defer { session.stop() }
+        session.handle(try mailbox.sealedForGuest(kind: "guest.done", body: .obj([
+            "turn": .string("t_done"), "n": .int(0), "part": .int(0), "parts": .int(1),
+            "text": .string("Full answer"), "usage": .obj([:]),
+        ]), link: "dev_owner", seq: 90))
+        let model = GuestChatModel(session: session, bot: GuestBot(id: "furina", name: "Furina"), chat: "c_1", now: { clock.now })
+        await model.load()
+        XCTAssertEqual(model.turns.map(\.id), ["t_done"])
+        XCTAssertEqual(model.turns.map(\.wordsOnPage), [true])
+        XCTAssertEqual(session.transcripts["t_done"]?.text, "Full answer")
+
+        let (straddleSession, straddleMailbox, _, straddleClock) = try sessionFixture(respond: { opened in
+            if opened.kind == "guest.send" { return Self.acceptOnly(opened) }
+            return []
+        }, requestWait: 5)
+        straddleSession.start()
+        defer { straddleSession.stop() }
+        let straddleModel = GuestChatModel(session: straddleSession, bot: GuestBot(id: "furina", name: "Furina"), chat: "c_1",
+                                           now: { straddleClock.now })
+        straddleClock.advance(1)
+        let loading = Task { await straddleModel.load() }
+        try await waitUntil { straddleMailbox.kinds.contains("guest.page") }
+        let request = try XCTUnwrap(straddleMailbox.sent.first { $0.opened.kind == "guest.page" }?.opened)
+        straddleClock.advance(2.1)
+        let sent = await straddleModel.send("Yes")
+        XCTAssertTrue(sent)
+        let turn = try XCTUnwrap(straddleModel.turns.first?.id)
+        straddleSession.handle(try straddleMailbox.sealedForGuest(kind: "guest.done", body: .obj([
+            "turn": .string(turn), "n": .int(0), "part": .int(0), "parts": .int(1),
+            "text": .string("Full answer"), "usage": .obj([:]),
+        ]), link: "dev_owner", seq: 90))
+        straddleClock.advance(0.4)
+        try straddleMailbox.deliver(kind: "guest.reply", body: .obj([
+            "req": request.body["req"] ?? .null, "ok": .bool(true),
+            "data": .obj(["messages": .array([
+                .obj(["id": .int(1), "role": .string("user"), "text": .string("Yes"), "at": .int(base + 3)]),
+            ]), "more": .bool(false)]),
+        ]), link: request.link)
+        await loading.value
+        straddleMailbox.respond = { opened in
+            opened.kind == "guest.page" ? Self.ok(opened, .obj(["messages": .array([
+                .obj(["id": .int(1), "role": .string("user"), "text": .string("Yes"), "at": .int(base + 3)]),
+                .obj(["id": .int(2), "role": .string("assistant"), "text": .string("Full answer"), "at": .int(base + 4),
+                      "truncated": .bool(true)]),
+            ]), "more": .bool(false)])) : []
+        }
+        straddleClock.advance(0.5)
+        await straddleModel.load()
+        XCTAssertEqual(straddleModel.turns.map(\.id), [turn])
+        XCTAssertEqual(straddleModel.turns.map(\.wordsOnPage), [false])
+        XCTAssertEqual(straddleSession.transcripts[turn]?.text, "Full answer")
+        let visible = { () -> Int in
+            straddleModel.messages.filter { $0.role == "user" }.count + straddleModel.turns.filter { !$0.wordsOnPage }.count
+        }
+        XCTAssertEqual(visible(), 2)
+    }
+
     /// An accept that lands after the send stopped waiting still names the new chat, so the
     /// conversation stays one chat.
     @MainActor

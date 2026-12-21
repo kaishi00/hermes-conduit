@@ -249,7 +249,7 @@ final class GuestChatModel: ObservableObject {
             func normalReplyID(after copy: PageCopy) -> Int? {
                 let later = pageMessages.filter { $0.id > copy.id }
                 if let text = replyText, !text.isEmpty {
-                    return later.first(where: { $0.role == "assistant" && $0.text == text && canUseReply($0.id) })?.id
+                    return later.first(where: { $0.role == "assistant" && !$0.truncated && $0.text == text && canUseReply($0.id) })?.id
                 }
                 if let reply = later.first(where: { $0.role == "assistant" }) {
                     let blocked = later.contains { $0.role == "user" && $0.id < reply.id }
@@ -267,7 +267,7 @@ final class GuestChatModel: ObservableObject {
                 for row in later {
                     if row.id != previousID + 1 { sawGap = true }
                     if row.role == "user" { sawUser = true }
-                    if row.role == "assistant", !sawUser, !sawGap, row.text == text,
+                    if row.role == "assistant", !sawUser, !sawGap, !row.truncated, row.text == text,
                        canUseReply(row.id), let seen = seenByRow[row.id], seen >= sentAt {
                         return row.id
                     }
@@ -293,7 +293,8 @@ final class GuestChatModel: ObservableObject {
                 return false
             }
             var superseded = false
-            if finished, matchedRows[sent.turn] == nil, let next = nextSame[sent.turn], !reservesOwnCopy() {
+            if finished, matchedRows[sent.turn] == nil, let next = nextSame[sent.turn],
+               next.timeIntervalSince(sent.sentAt) <= Self.pageClockGrace, !reservesOwnCopy() {
                 for copy in copies where matchesCopy(copy) && copy.at != .distantPast &&
                     abs(copy.at.timeIntervalSince(next)) <= Self.pageClockGrace {
                     guard let seen = seenByRow[copy.id], seen >= next else { continue }
