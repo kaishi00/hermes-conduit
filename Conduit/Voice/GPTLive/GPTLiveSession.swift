@@ -22,6 +22,7 @@ final class GPTLiveSession {
     /// Only raised by the bridge's pre-dispatch gate, never for an HTTP
     /// error. An offer that may have left the device must not be repeated.
     struct UnsentBriefingChanged: Error {}
+    typealias Briefing = (text: String, closing: String, revision: UUID)
 
     enum State: Equatable {
         case idle
@@ -68,7 +69,22 @@ final class GPTLiveSession {
         guard let pendingBriefingRest else { return nil }
         // A partial response may contain text from before opt-out. Never
         // append that tail after consent changed; rebuild the safe rules.
-        if let current = currentBriefing?(), current.revision != postedMemoryRevision { return current.text }
+        if let current = currentBriefing?(), current.revision != postedMemoryRevision {
+            let closing = current.closing
+            // The notifier normally seeds the language rule with the prefix
+            // and trims the remaining body. Older hosts can include it last.
+            // Compare bytes, not canonically equivalent Unicode strings.
+            if closing.utf8.suffix(pendingBriefingRest.utf8.count).elementsEqual(pendingBriefingRest.utf8) {
+                return pendingBriefingRest
+            }
+            if let language = closing.range(of: "\nLanguage: ", options: .backwards) {
+                let body = closing[..<language.lowerBound].trimmingCharacters(in: .whitespacesAndNewlines)
+                if body.utf8.suffix(pendingBriefingRest.utf8.count).elementsEqual(pendingBriefingRest.utf8) {
+                    return pendingBriefingRest
+                }
+            }
+            return closing
+        }
         return pendingBriefingRest
     }
     /// The profile's voice instructions, sent with the briefing after the
@@ -121,7 +137,7 @@ final class GPTLiveSession {
     private let voice: String?
     /// Conduit's rules for this call, offered to the host with the offer.
     private let briefing: String?
-    private let currentBriefing: (@MainActor () -> (text: String, revision: UUID))?
+    private let currentBriefing: (@MainActor () -> Briefing)?
     /// The greeting the user asked for when the call connects (#290).
     private let greeting: String?
     /// A call Hermes placed: the host makes the model open it (#544).
@@ -149,7 +165,7 @@ final class GPTLiveSession {
         history: [[String: Any]] = [],
         voice: String? = nil,
         briefing: String? = nil,
-        currentBriefing: (@MainActor () -> (text: String, revision: UUID))? = nil,
+        currentBriefing: (@MainActor () -> Briefing)? = nil,
         greeting: String? = nil,
         callOpening: Bool = false,
         makePeer: @escaping @MainActor () -> GPTLivePeer = { WebRTCGPTLivePeer() },
