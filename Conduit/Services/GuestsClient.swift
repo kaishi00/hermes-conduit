@@ -168,10 +168,13 @@ struct GuestsClient {
                                expiresAt: Date(timeIntervalSince1970: expires.doubleValue))
     }
 
-    func list() async throws -> GuestsList {
+    func list(requireCompleteGuests: Bool = true) async throws -> GuestsList {
         let response = try await call(Self.path, "GET", nil, nil)
         guard let rows = response["guests"] as? [[String: Any]] else { throw HermesError.invalidResponse }
-        return GuestsList(guests: rows.compactMap(Self.guest),
+        // A dropped row would look like a confirmed removal during conflict recovery.
+        let guests = rows.compactMap(Self.guest)
+        guard !requireCompleteGuests || guests.count == rows.count else { throw HermesError.invalidResponse }
+        return GuestsList(guests: guests,
                           privateSessions: Set(response["private_sessions"] as? [String] ?? []))
     }
 
@@ -305,7 +308,8 @@ extension AppState {
         guard canShareWithGuests, let dashboard = activeDashboardID else { return }
         let generation = (guestPrivateReadGeneration[dashboard] ?? 0) + 1
         guestPrivateReadGeneration[dashboard] = generation
-        guard let list = try? await guestsClient.list(), activeDashboardID == dashboard,
+        // Private chat IDs are independent of the management rows' display fields.
+        guard let list = try? await guestsClient.list(requireCompleteGuests: false), activeDashboardID == dashboard,
               guestPrivateReadGeneration[dashboard] == generation else { return }
         guestPrivateSessions[dashboard] = list.privateSessions
     }

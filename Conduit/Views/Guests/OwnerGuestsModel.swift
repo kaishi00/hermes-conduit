@@ -45,14 +45,21 @@ final class OwnerGuestsModel: ObservableObject {
 
     /// A load that started before a change landed doesn't put the old row back over it.
     private var versions: [String: Int] = [:]
+    private var latestListRead = UUID()
+    private var latestFullRead = UUID()
 
     func load() async {
+        let read = UUID()
+        latestFullRead = read
+        latestListRead = read
         let seen = versions
         do {
             let list = try await client.list()
-            let loaded = list.guests.filter { !$0.revoked }.map { row -> OwnerGuest in
-                guard versions[row.id] != seen[row.id], let local = guests.first(where: { $0.id == row.id }) else { return row }
-                return local
+            guard latestFullRead == read else { return }
+            let loaded = list.guests.filter { !$0.revoked }.compactMap { row -> OwnerGuest? in
+                guard versions[row.id] != seen[row.id] else { return row }
+                // A newer conflict check or revoke may have removed the row entirely.
+                return guest(row.id)
             }
             guests = loaded
             // Only rows no local change is pending on become what a failed change goes back to:
@@ -61,9 +68,9 @@ final class OwnerGuestsModel: ObservableObject {
             for row in list.guests where !row.revoked && versions[row.id] == seen[row.id] { server[row.id] = row }
             confirmed = server
             privateSessions = list.privateSessions
-            loadError = nil
+            if latestListRead == read { loadError = nil }
         } catch {
-            loadError = GuestsError.message(for: error)
+            if latestListRead == read { loadError = GuestsError.message(for: error) }
         }
         loaded = true
     }
@@ -118,6 +125,7 @@ final class OwnerGuestsModel: ObservableObject {
         defer { working.remove(id) }
         do {
             try await client.revoke(id, deletePrivateChats: deletePrivateChats)
+            versions[id, default: 0] += 1
             guests.removeAll { $0.id == id }
             confirmed[id] = nil
             stillStopping[id] = nil
@@ -208,17 +216,26 @@ final class OwnerGuestsModel: ObservableObject {
 
     /// Re-reads one guest after a grant conflict so the owner reviews the host's current row.
     private func reloadGuest(_ id: String) async {
+        let read = UUID()
+        latestListRead = read
+        let fullRead = latestFullRead
         do {
             let list = try await client.list()
+            guard fullRead == latestFullRead, guest(id) != nil else { return }
+            if latestListRead == read { loadError = nil }
             versions[id, default: 0] += 1
             guard let row = list.guests.first(where: { $0.id == id && !$0.revoked }) else {
                 confirmed[id] = nil
                 guests.removeAll { $0.id == id }
+                errors[id] = nil
+                errorSetting[id] = nil
+                errorGeneration[id] = nil
+                grantReloaded[id] = nil
                 return
             }
             confirmed[id] = row
         } catch {
-            loadError = GuestsError.message(for: error)
+            if latestListRead == read { loadError = GuestsError.message(for: error) }
         }
     }
 

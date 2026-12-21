@@ -687,17 +687,79 @@ extension GuestAccessTests {
         XCTAssertEqual(stub.calls.last?.body, ["bots": ["furina"], "grant_revision": "rev_1"] as NSDictionary)
     }
 
-    /// A grant conflict reloads the host's row for explicit review, never retrying the stale draft.
+    @MainActor
+    func testOlderGuestListCannotRestoreGuestAfterConflictOrRevoke() async throws {
+        for revoke in [false, true] {
+            let first = GuestToggle(true)
+            let waiting = GuestToggle(false)
+            let release = GuestToggle(false)
+            let client = GuestsClient { _, method, _, _ in
+                if method == "DELETE" { return ["ok": true] }
+                if method == "PATCH" { throw GuestsRouteStub.refusal("grant_changed", status: 409) }
+                if first.value {
+                    first.value = false
+                } else if !waiting.value {
+                    waiting.value = true
+                    while !release.value { try await Task.sleep(nanoseconds: 10_000_000) }
+                } else {
+                    return ["guests": [[String: Any]]()]
+                }
+                return ["guests": [Self.ownerGuestRow(bots: ["furina", "ghost"], stale: ["ghost"], revision: "rev_1")]]
+            }
+            let model = OwnerGuestsModel(client: client)
+            await model.load()
+            let slow = Task { await model.load() }
+            defer { slow.cancel() }
+            try await waitUntil { waiting.value }
+            if revoke {
+                await model.revoke("g_mei", deletePrivateChats: false)
+            } else {
+                await model.setBots("g_mei", ["furina"], expectedGrantRevision: "rev_1")
+            }
+            XCTAssertNil(model.guest("g_mei"))
+            release.value = true
+            await slow.value
+            XCTAssertNil(model.guest("g_mei"))
+            XCTAssertNil(model.errors["g_mei"])
+        }
+    }
+
+    @MainActor
+    func testMalformedConflictReloadPreservesGuestUntilCompleteRetry() async throws {
+        let stub = GuestsRouteStub()
+        let first = Self.ownerGuestRow(bots: ["furina", "ghost"], stale: ["ghost"], revision: "rev_1")
+        var reads = 0
+        stub.answer = { _, method, _ in
+            if method == "PATCH" { throw GuestsRouteStub.refusal("grant_changed", status: 409) }
+            reads += 1
+            if reads == 1 { return ["guests": [first]] }
+            if reads == 2 || reads == 3 { return ["guests": [["id": "g_mei"]], "private_sessions": ["hidden"]] }
+            return ["guests": [[String: Any]]()]
+        }
+        let model = OwnerGuestsModel(client: stub.client)
+        await model.load()
+        await model.setBots("g_mei", ["furina"], expectedGrantRevision: "rev_1")
+        XCTAssertNotNil(model.loadError)
+        XCTAssertEqual(model.guest("g_mei")?.bots, ["furina", "ghost"])
+        let privacy = try await stub.client.list(requireCompleteGuests: false)
+        XCTAssertEqual(privacy.privateSessions, ["hidden"])
+        await model.load()
+        XCTAssertNil(model.loadError)
+        XCTAssertNil(model.guest("g_mei"))
+        XCTAssertEqual(stub.calls.map(\.method), ["GET", "PATCH", "GET", "GET", "GET"])
+    }
+
     @MainActor
     func testGrantConflictReloadDistinguishesOfflineFromRemoved() async {
         for offline in [true, false] {
             let stub = GuestsRouteStub()
             let first = Self.ownerGuestRow(bots: ["furina", "ghost"], stale: ["ghost"], revision: "rev_1")
             var initial = true
+            var failNext = offline
             stub.answer = { path, method, _ in
                 if path == GuestsClient.path {
                     if initial { initial = false; return ["guests": [first]] }
-                    if offline { throw DashboardTicketBridgeError.notReady }
+                    if failNext { failNext = false; throw DashboardTicketBridgeError.notReady }
                     return ["guests": [[String: Any]]()]
                 }
                 XCTAssertEqual(method, "PATCH")
@@ -709,6 +771,11 @@ extension GuestAccessTests {
             XCTAssertEqual(stub.calls.map(\.method), ["GET", "PATCH", "GET"])
             XCTAssertEqual(model.guest("g_mei") != nil, offline)
             XCTAssertEqual(model.loadError != nil, offline)
+            if offline {
+                await model.setBots("g_mei", ["furina"], expectedGrantRevision: "rev_1")
+                XCTAssertNil(model.loadError)
+                XCTAssertNil(model.guest("g_mei"))
+            }
         }
     }
 

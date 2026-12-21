@@ -33,6 +33,7 @@ struct OwnerGuestsSection: View {
                 .fixedSize(horizontal: false, vertical: true)
             if let error = model.loadError {
                 Label(error, systemImage: "exclamationmark.triangle.fill").scaledFont(.footnote).foregroundStyle(.orange)
+                Button(AppLocalization.string("Try again")) { Task { await model.load() } }
             }
             ForEach(model.guests) { guest in
                 NavigationLink {
