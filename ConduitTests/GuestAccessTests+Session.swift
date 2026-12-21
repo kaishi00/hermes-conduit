@@ -280,8 +280,10 @@ extension GuestAccessTests {
             XCTAssertEqual(error, .staleBot)
         }
         XCTAssertTrue(store.all.isEmpty, "a held join isn't kept for an automatic retry")
-        mailbox.respond = Self.welcome
-        let access = try await GuestJoin.join(invite, deviceName: "iPhone", store: store, mailbox: mailbox, now: { clock.now })
+        let retryMailbox = GuestFakeOwnerMailbox(owner: try Self.keys("owner"), clock: clock)
+        retryMailbox.advancesOnEmptyPoll = true
+        retryMailbox.respond = Self.welcome
+        let access = try await GuestJoin.join(invite, deviceName: "iPhone", store: store, mailbox: retryMailbox, now: { clock.now })
         XCTAssertTrue(access.isJoined)
     }
 
