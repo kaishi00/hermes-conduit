@@ -303,16 +303,24 @@ extension AppState {
         }
     }
 
-    /// Reads which chats are Private guests' on the dashboard on screen. A failed read keeps what was known.
-    /// A read that lands after a newer one for the same dashboard is dropped.
-    func refreshGuestPrivateSessions() async {
-        guard canShareWithGuests, let dashboard = activeDashboardID else { return }
+    /// Settings and Chats read the same exclusions. Order by request start, not response arrival.
+    func beginGuestPrivateRead(on id: UUID?) -> (dashboard: UUID, generation: Int)? {
+        guard let dashboard = id, dashboard == activeDashboardID else { return nil }
         let generation = (guestPrivateReadGeneration[dashboard] ?? 0) + 1
         guestPrivateReadGeneration[dashboard] = generation
+        return (dashboard, generation)
+    }
+
+    func acceptGuestPrivateSessions(_ ids: Set<String>, for read: (dashboard: UUID, generation: Int)) {
+        guard activeDashboardID == read.dashboard, guestPrivateReadGeneration[read.dashboard] == read.generation else { return }
+        guestPrivateSessions[read.dashboard] = ids
+    }
+
+    func refreshGuestPrivateSessions() async {
+        guard canShareWithGuests, let read = beginGuestPrivateRead(on: activeDashboardID) else { return }
         // Private chat IDs are independent of the management rows' display fields.
-        guard let list = try? await guestsClient.list(requireCompleteGuests: false), activeDashboardID == dashboard,
-              guestPrivateReadGeneration[dashboard] == generation else { return }
-        guestPrivateSessions[dashboard] = list.privateSessions
+        guard let list = try? await guestsClient.list(requireCompleteGuests: false) else { return }
+        acceptGuestPrivateSessions(list.privateSessions, for: read)
     }
 
     /// With a chat list read: a Private guest's new chat leaves the list without waiting for a

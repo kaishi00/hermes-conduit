@@ -34,6 +34,7 @@ final class OwnerGuestsModel: ObservableObject {
     private(set) var stoppingAgain: [String: StoppingAgain] = [:]
 
     let client: GuestsClient
+    weak var privacyState: AppState?
     let checks: GuestBotReadiness
 
     init(client: GuestsClient) {
@@ -54,12 +55,16 @@ final class OwnerGuestsModel: ObservableObject {
         latestRead += 1
         let read = latestRead
         let seen = versions
+        let privacyRead = privacyState?.beginGuestPrivateRead(on: client.dashboardID)
         defer { loaded = true }
         do {
             let list = try await client.list(requireCompleteGuests: false)
             guard read > latestApplied else { return }
             latestApplied = read
             privateSessions = list.privateSessions
+            if let privacyRead {
+                privacyState?.acceptGuestPrivateSessions(list.privateSessions, for: privacyRead)
+            }
             let returned = Set(list.guests.map(\.id))
             var rows = list.guests.filter { !$0.revoked }.compactMap { row -> OwnerGuest? in
                 guard versions[row.id] == seen[row.id] else { return guest(row.id) }
@@ -67,8 +72,8 @@ final class OwnerGuestsModel: ObservableObject {
                 return row
             }
             // A partial read may add usable rows, but omission is not proof of removal.
-            for local in guests where !returned.contains(local.id) {
-                if !list.complete || versions[local.id] != seen[local.id] { rows.append(local) }
+            if !list.complete {
+                rows.append(contentsOf: guests.filter { !returned.contains($0.id) })
             }
             let retained = Set(rows.map(\.id))
             for id in confirmed.keys.filter({ !retained.contains($0) }) {
@@ -77,6 +82,8 @@ final class OwnerGuestsModel: ObservableObject {
                 errorSetting[id] = nil
                 errorGeneration[id] = nil
                 grantReloaded[id] = nil
+                stillStopping[id] = nil
+                stoppingAgain[id] = nil
             }
             guests = rows
             if latestRead == read {

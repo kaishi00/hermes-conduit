@@ -725,6 +725,40 @@ extension GuestAccessTests {
     }
 
     @MainActor
+    func testSettingsCannotOverwriteNewerPrivateChatIDs() async throws {
+        let suite = "GuestAccessTests.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        addTeardownBlock { defaults.removePersistentDomain(forName: suite) }
+        KeychainHelper.useBackendForTesting(InMemoryKeychainBackend())
+        addTeardownBlock { KeychainHelper.useBackendForTesting(KeychainHelper.SystemKeychainBackend()) }
+        let state = AppState(defaults: defaults, loadSavedConnection: false, dashboardRegistry: SavedDashboardRegistry())
+        let id = try XCTUnwrap(state.resolveDashboardID(forURL: "https://conduit.example.test", registerIfMissing: true))
+        state.savedDashboardRegistry.activeDashboardID = id
+        let waiting = GuestToggle(false)
+        let release = GuestToggle(true)
+        let client = GuestsClient(dashboardID: id) { _, _, _, _ in
+            waiting.value = true
+            while !release.value { try await Task.sleep(nanoseconds: 10_000_000) }
+            return ["guests": [["id": "broken"]], "private_sessions": ["first"]]
+        }
+        let model = OwnerGuestsModel(client: client)
+        model.privacyState = state
+        await model.load()
+        XCTAssertEqual(state.guestPrivateSessions[id], ["first"])
+        XCTAssertNotNil(model.loadError)
+        waiting.value = false
+        release.value = false
+        let slow = Task { await model.load() }
+        defer { slow.cancel() }
+        try await waitUntil { waiting.value }
+        let newer = try XCTUnwrap(state.beginGuestPrivateRead(on: id))
+        state.acceptGuestPrivateSessions(["first", "second"], for: newer)
+        release.value = true
+        await slow.value
+        XCTAssertEqual(state.guestPrivateSessions[id], ["first", "second"])
+    }
+
+    @MainActor
     func testPartialOwnerListStillShowsGoodGuestsAndPrivateIDs() async {
         let stub = GuestsRouteStub()
         stub.answer = { _, _, _ in
