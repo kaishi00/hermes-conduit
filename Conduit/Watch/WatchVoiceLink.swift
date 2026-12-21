@@ -163,7 +163,7 @@ final class WatchVoiceLink: ObservableObject {
         case .note(let line):
             log.watchNote(line)
             reply?([:])
-        case .directStart, .bridgeStart, .grokStart, .localLiveStart, .directToken, .directTool, .directToolCancel, .directPoll, .directEnd, .directGrant:
+        case .memoryRead, .directStart, .bridgeStart, .grokStart, .localLiveStart, .directToken, .directTool, .directToolCancel, .directPoll, .directEnd, .directGrant:
             direct.handle(message, reply: reply)
         case .callsToken(let token, let key, let engine, let phoneHeadset):
             // Calls from Hermes ring the Watch too (designs/hermes-calls-watch.md),

@@ -127,6 +127,11 @@ final class WatchBridgeCallModel: ObservableObject {
     private var grantRoot: Data?
     private var watchKey: String?
     private var briefing: String?
+    private var memoryTicket: UUID?
+    private var memoryRead: WatchMemoryRead? {
+        guard isActive, live, endRequestedAt == nil, let memoryTicket else { return nil }
+        return WatchMemoryRead(callID: callID, ticket: memoryTicket, generation: connection)
+    }
     private var greeting: String?
     /// A call from Hermes opens with this turn (designs/hermes-calls-watch.md).
     private var openingTurn: String?
@@ -609,6 +614,7 @@ final class WatchBridgeCallModel: ObservableObject {
         grantRoot = root
         watchKey = session.grant.watchKey
         briefing = session.briefingText
+        memoryTicket = session.memoryTicket
         greeting = session.greeting
         openingTurn = session.openingTurn
         voice = session.voice
@@ -875,6 +881,17 @@ final class WatchBridgeCallModel: ObservableObject {
             if !info.gaEvents, let rest = info.briefingRest {
                 for message in GPTLiveProtocol.contextAppendMessages(rest, channel: .instructions, dialect: info.gptLiveDialect) {
                     sendEvent(message, counted: false)
+                }
+            }
+            // Both the original start and any host remainder were built
+            // without memory. Fetch private notes afresh only now, and never
+            // put them in pendingSends (which survives replacement).
+            if let read = memoryRead {
+                link.readMemory(read, current: { [weak self] in self?.memoryRead }) { [weak self] text in
+                    guard let self, let text, !text.isEmpty else { return }
+                    for frame in GPTLiveProtocol.contextAppendMessages(text, channel: .instructions, dialect: info.gptLiveDialect) {
+                        self.sendEvent(frame, counted: false)
+                    }
                 }
             }
             flushPending()
@@ -2165,6 +2182,7 @@ final class WatchBridgeCallModel: ObservableObject {
         grantRoot = nil
         watchKey = nil
         briefing = nil
+        memoryTicket = nil
         greeting = nil
         openingTurn = nil
         ring = nil

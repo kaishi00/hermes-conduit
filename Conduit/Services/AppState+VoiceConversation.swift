@@ -1695,7 +1695,7 @@ extension AppState {
     }
 
     /// `gateway` is the server to read for when it isn't the connection's.
-    private func voicePreferencesKey(profile: String, gateway: String? = nil) -> String {
+    func voicePreferencesKey(profile: String, gateway: String? = nil) -> String {
         let server = (gateway ?? connection?.baseUrl)?.lowercased() ?? "disconnected"
         return "conduit.voice.preferences.v1.\(server).\(profile)"
     }
@@ -1789,7 +1789,9 @@ extension AppState {
 
     func saveVoiceProfilePreferences(_ preferences: VoiceProfilePreferences, profile: String) {
         guard let data = try? JSONEncoder().encode(preferences) else { return }
-        defaults.set(data, forKey: voicePreferencesKey(profile: profile))
+        let key = voicePreferencesKey(profile: profile)
+        watchMemoryStart.record(loadVoiceProfilePreferences(profile: profile), preferences, key: key)
+        defaults.set(data, forKey: key)
     }
 
     /// The active profile's Voice preferences as stored, for the

@@ -307,6 +307,13 @@ final class WatchDirectCallModel: ObservableObject {
     /// doesn't count as a new connection there, but calls made on the
     /// broken one can't be answered on it.
     private var generationOffset = 0
+    private var pendingMemoryTools: Set<String> = []
+    private var memoryTicket: UUID?
+    private var memoryRead: WatchMemoryRead? {
+        guard isActive, endRequestedAt == nil, session?.isReady == true,
+              let generation = liveGeneration, let memoryTicket else { return nil }
+        return WatchMemoryRead(callID: callID, ticket: memoryTicket, generation: generation)
+    }
 
     // Conversation
     private var suppressingModelTurn = false
@@ -700,7 +707,7 @@ final class WatchDirectCallModel: ObservableObject {
         case .gemini: return .directStart(callID: callID, version: WatchVoiceWire.version, ring: ring, profile: profile)
         case .qwen: return .directStart(callID: callID, version: WatchVoiceWire.version, ring: ring, provider: .qwen, profile: profile)
         case .grok: return .grokStart(callID: callID, version: WatchVoiceWire.version, ring: ring, profile: profile)
-        case .localLive: return .localLiveStart(callID: callID, version: WatchVoiceWire.version, ring: ring, profile: profile)
+        case .localLive: return .localLiveStart(callID: callID, version: WatchVoiceWire.localLiveVersion, ring: ring, profile: profile)
         }
     }
 
@@ -801,6 +808,7 @@ final class WatchDirectCallModel: ObservableObject {
             finish(String(localized: "The iPhone's session couldn't be read. Update Conduit on both devices."))
             return
         }
+        memoryTicket = direct.memoryTicket
         openingPrompt = direct.openingPrompt
         endPhrases = direct.endPhrases ?? []
         let tokens = WatchDirectTokens(first: token)
@@ -872,6 +880,7 @@ final class WatchDirectCallModel: ObservableObject {
             finish(String(localized: "Update the Hermes notifier plugin and Conduit to matching versions."))
             return
         }
+        memoryTicket = grok.memoryTicket
         openingPrompt = grok.openingPrompt
         endPhrases = grok.endPhrases ?? []
         let bridge = WatchGrokBridge(url: url, grantID: grok.grant.grantID, root: root, watchKey: grok.grant.watchKey, voice: grok.voice)
@@ -1112,6 +1121,7 @@ final class WatchDirectCallModel: ObservableObject {
         guard isActive else { return }
         switch state {
         case .ready:
+            pendingMemoryTools.removeAll()
             let at = now
             if firstReadyAt == nil {
                 firstReadyAt = at
@@ -1132,6 +1142,14 @@ final class WatchDirectCallModel: ObservableObject {
                 WatchCallLog.shared.note("directHandoff", ["ms": Int((at - since) * 1000), "screen": "\(scenePhase)"])
             }
             connectionReadyAt = at
+            // Never put memory into Gemini's reusable setup, Qwen's repeated
+            // keepalive or Grok's session.update. A note asks for no reply.
+            if let read = memoryRead {
+                link.readMemory(read, current: { [weak self] in self?.memoryRead }) { [weak self] text in
+                    guard let text, !text.isEmpty else { return }
+                    self?.session?.send(.contextNote(text))
+                }
+            }
             // A later reconnect may ask the relay once again.
             tokens?.allowRelayTry()
             if phase == .connecting || phase == .reconnecting { phase = restingPhase }
@@ -1588,6 +1606,7 @@ final class WatchDirectCallModel: ObservableObject {
             for call in calls { toolCalled(call) }
         case .toolCallCancellation(let ids):
             // Answers still coming for these are dropped.
+            pendingMemoryTools.subtract(ids)
             withdrawnToolIDs.formUnion(toolsInFlight.intersection(ids))
             wristQueue.removeAll { ids.contains($0.call.id) }
             link.send(.directToolCancel(callID: callID, ids: ids))
@@ -1791,6 +1810,24 @@ final class WatchDirectCallModel: ObservableObject {
         toolCalledAt[call.id] = now
         if modelTurnActive { toolCallsSpokenFor.insert(call.id) }
         let generation = liveGeneration
+        if call.name == WatchToolAnswer.recallMemory {
+            // A job may be queued for wrist-up. A private lookup never is:
+            // fail the tool locally if the iPhone cannot confirm consent.
+            let respond: (String?) -> Void = { [weak self] text in
+                let result = text.map { ["results": $0] } ?? ["error": "Hermes memory is not available"]
+                self?.session?.send(.toolResponse(id: call.id, name: call.name, result: result, scheduling: .whenIdle))
+            }
+            guard let read = memoryRead, let query = WatchToolAnswer.query(name: call.name, arguments: call.arguments) else {
+                respond(nil)
+                return
+            }
+            guard pendingMemoryTools.insert(call.id).inserted else { return }
+            link.readMemory(read, query: query, current: { [weak self] in self?.memoryRead }) { [weak self] text in
+                guard let self, self.pendingMemoryTools.remove(call.id) != nil else { return }
+                respond(text)
+            }
+            return
+        }
         // Sampled as the call arrives: the link can drop later for other
         // reasons, with the wrist still up.
         let wristDown = scenePhase != .active
@@ -2908,7 +2945,7 @@ final class WatchDirectCallModel: ObservableObject {
         // take a while over one (tools, a long reply).
         guard engine != .localLive, stallPromptedAt == nil, endRequestedAt == nil, phase == .listening,
               let session, session.isReady,
-              !modelTurnActive, !audio.isPlaying, toolsInFlight.isEmpty,
+              !modelTurnActive, !audio.isPlaying, toolsInFlight.isEmpty, pendingMemoryTools.isEmpty,
               !modelWorking,
               WatchStall.isDue(owedSince: replyOwedSince, lastHeardAt: lastUserSpeechAt, now: now) else { return }
         // A tool's answer or an update just went out: its reply comes first.
@@ -3608,6 +3645,8 @@ final class WatchDirectCallModel: ObservableObject {
         rejoinsHung = 0
         samplesDroppedWhileDown = 0
         generationOffset = 0
+        memoryTicket = nil
+        pendingMemoryTools.removeAll()
         suppressingModelTurn = false
         modelTurnActive = false
         modelWorking = false

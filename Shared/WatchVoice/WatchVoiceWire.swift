@@ -13,9 +13,11 @@ import Foundation
 enum WatchVoiceWire {
     /// Bumped when either side changes what a message means; a mismatch
     /// refuses the call instead of misreading it.
-    // Version 4 separates provider selection and Qwen token semantics.
-    // Older Watches must update before receiving Qwen credentials.
-    static let version = 4
+    // Version 5 keeps private notes out of the setup both devices reuse.
+    // An older phone could otherwise hand a new Watch a replayable briefing.
+    static let version = 5
+    // Local Live never carried a private briefing. Keep its v4 link working.
+    static let localLiveVersion = 4
     /// The message dictionary's only key.
     static let messageKey = "wv"
 
@@ -38,7 +40,7 @@ enum WatchVoiceWire {
     struct DirectSession: Codable, Equatable {
         var token: DirectToken
         /// `DirectSetup` as zlib-compressed JSON: the instructions carry
-        /// the persona and memory, which can be long.
+        /// the persona but never memory, including for keepalives.
         var setup: Data
         /// The setup's uncompressed size, for the log.
         var setupBytes: Int
@@ -56,9 +58,10 @@ enum WatchVoiceWire {
         /// Gemini 4 Live's thinking level, as the phone's calls use it.
         /// Nil is its fast mode (and an older iPhone's).
         var thinking: GeminiLiveProtocol.ThinkingLevel? = nil
+        var memoryTicket: UUID? = nil
     }
 
-    /// One call's grant to run web_search and recall_memory, and with the
+    /// One call's grant to run web_search and chats, and with the
     /// user's job setting Hermes jobs, through the push relay, without the
     /// iPhone (designs/apple-watch-voice-direct.md, "Wrist-down tools
     /// through the relay"). It works for this call's Hermes profile, those
@@ -121,7 +124,7 @@ enum WatchVoiceWire {
     struct BridgeSession: Codable, Equatable {
         var engine: String
         var grant: DirectToolGrant
-        /// Conduit's rules, persona and memory for the call as
+        /// Conduit's rules and persona, never private memory, as
         /// zlib-compressed UTF-8: they can be long.
         var briefing: Data
         /// The briefing's size before compression, for the log.
@@ -135,6 +138,7 @@ enum WatchVoiceWire {
         /// the phone's does (designs/hermes-calls-watch.md); nil for any
         /// other call, and from an older iPhone.
         var openingTurn: String? = nil
+        var memoryTicket: UUID? = nil
     }
 
     /// Everything a Watch call to Grok needs, built on the iPhone. The
@@ -152,6 +156,7 @@ enum WatchVoiceWire {
         /// The profile's spoken end phrases: the user saying one ends the
         /// call, as on the iPhone. Nil from an older iPhone.
         var endPhrases: [String]? = nil
+        var memoryTicket: UUID? = nil
     }
 
     /// Everything a Watch call to Local Live needs, built on the iPhone: the
@@ -352,6 +357,10 @@ enum WatchVoiceWire {
         /// iPhone's dashboard); nil for the hands-free profile, as from an
         /// older Watch.
         case directStart(callID: UInt32, version: Int, ring: String? = nil, provider: DirectLiveProvider? = nil, profile: String? = nil)
+        /// Optional, live phone reads only. A nil query asks for the startup
+        /// note for this connection, not an automatic transcript lookup.
+        case memoryRead(callID: UInt32, ticket: UUID, query: String?)
+        case memoryReply(callID: UInt32, ticket: UUID, text: String?)
         /// A new single-use token for the call's next connection.
         case directToken(callID: UInt32)
         case directTool(callID: UInt32, call: DirectToolCall)

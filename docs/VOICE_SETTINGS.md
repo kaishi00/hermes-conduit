@@ -297,8 +297,14 @@ turning it back on, starts searches only on the next new call. A reconnect
 resets the reference but never grants permission. Changes for another profile
 do not affect this call.
 
-Watch GPT-Live does not schedule automatic transcript searches. Gemini,
-Qwen and Grok retain their existing model-triggered recall.
+On Apple Watch, each new live call uses its bot's memory switch on your iPhone.
+Turning it off stops further sharing; turning it back on takes effect on the
+next new call, not a reconnect. Already delivered facts cannot be withdrawn.
+Each connection asks the phone for a separate memory note when ready. If it
+cannot reach the phone, the call continues without that note. Gemini, Qwen
+and Grok can also ask the phone for a memory lookup during the call; a relay
+grant alone cannot authorize one. Watch GPT-Live does not search transcripts.
+Update the Watch and iPhone apps together for this version of the call link.
 Apple device audio, ASR accuracy and actual model memory use require separate
 validation; portable coordinator tests do not establish those outcomes.
 

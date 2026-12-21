@@ -62,6 +62,21 @@ final class WatchLink: ObservableObject {
         }
     }
 
+    /// Interactive only. No queued retrieval and no relay fallback: neither
+    /// can establish the phone's current permission for this call.
+    func readMemory(_ read: WatchMemoryRead, query: String? = nil,
+                    current: @escaping @MainActor () -> WatchMemoryRead?,
+                    deliver: @escaping @MainActor (String?) -> Void) {
+        guard current() == read else { return }
+        func finish(_ reply: WatchVoiceWire.Message?) {
+            let owner = current()
+            guard owner == read else { return }
+            deliver(read.text(reply, current: owner))
+        }
+        send(.memoryRead(callID: read.callID, ticket: read.ticket, query: query),
+             reply: { finish($0) }, failure: { _ in finish(nil) })
+    }
+
     /// Queues a control message for whenever the iPhone app can take it,
     /// reachable or not. In order, after anything queued before it. False
     /// if the session isn't active, so nothing was queued.

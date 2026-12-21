@@ -4272,6 +4272,7 @@ final class AppState: ObservableObject {
     let defaults: UserDefaults
     /// Each profile's Voice preferences as last decoded, beside the stored
     /// bytes they came from (`loadVoiceProfilePreferences`).
+    var watchMemoryStart = WatchMemoryStart()
     var decodedVoicePreferences: [String: (data: Data, preferences: VoiceProfilePreferences)] = [:]
     let activeSessionTitlesByProfileKey = "conduit.activeSessionTitlesByProfile.v1"
     let pinnedSessionIDsByProfileKey = "conduit.pinnedSessionIdsByProfile.v1"

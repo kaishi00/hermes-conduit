@@ -5,7 +5,7 @@
 //  Asks the Hermes host's conduit_push plugin for a Watch call's tool grant
 //  and ends it again (designs/apple-watch-voice-direct.md, "Wrist-down
 //  tools through the relay"). The grant lets the Watch run web_search and
-//  recall_memory through the push relay while it can't reach this phone,
+//  chat reads through the push relay while it can't reach this phone,
 //  and with the user's job setting Hermes jobs: one call, one profile,
 //  those tools, half an hour, a call and job budget. It goes to the Watch
 //  only; nothing here logs or keeps its keys.

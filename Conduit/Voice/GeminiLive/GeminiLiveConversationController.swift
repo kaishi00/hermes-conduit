@@ -232,7 +232,7 @@ final class GeminiLiveConversationController: ObservableObject {
     }
 
     /// The Hermes host's memory, for the model to use without reciting it.
-    private static func memoryInstructions(_ memory: GeminiLiveMemoryContext?) -> String {
+    static func memoryInstructions(_ memory: GeminiLiveMemoryContext?) -> String {
         guard let memory else { return "" }
         var text = "\nYou share memory with the user's Hermes agent. Use it naturally to personalize answers; don't read it out or mention where it came from unless asked."
         if memory.canRecall {
