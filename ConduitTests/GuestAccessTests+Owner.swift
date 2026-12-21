@@ -683,6 +683,30 @@ extension GuestAccessTests {
 
     /// A grant conflict reloads the host's row for explicit review, never retrying the stale draft.
     @MainActor
+    func testGrantConflictReloadDistinguishesOfflineFromRemoved() async {
+        for offline in [true, false] {
+            let stub = GuestsRouteStub()
+            let first = Self.ownerGuestRow(bots: ["furina", "ghost"], stale: ["ghost"], revision: "rev_1")
+            var initial = true
+            stub.answer = { path, method, _ in
+                if path == GuestsClient.path {
+                    if initial { initial = false; return ["guests": [first]] }
+                    if offline { throw DashboardTicketBridgeError.notReady }
+                    return ["guests": [[String: Any]]()]
+                }
+                XCTAssertEqual(method, "PATCH")
+                throw GuestsRouteStub.refusal("grant_changed", status: 409)
+            }
+            let model = OwnerGuestsModel(client: stub.client)
+            await model.load()
+            await model.setBots("g_mei", ["furina"], expectedGrantRevision: "rev_1")
+            XCTAssertEqual(stub.calls.map(\.method), ["GET", "PATCH", "GET"])
+            XCTAssertEqual(model.guest("g_mei") != nil, offline)
+            XCTAssertEqual(model.loadError != nil, offline)
+        }
+    }
+
+    @MainActor
     func testGrantChangedReloadsAndNeverRetries() async throws {
         let stub = GuestsRouteStub()
         var reads = 0
@@ -903,6 +927,10 @@ extension GuestAccessTests {
         XCTAssertEqual(OwnerGuestsModel.draftBots(ids: ["furina", "same"], current: ["furina", "same"], stale: ["same"]),
                        ["furina", "same"], "keeping an existing grant is unchanged")
         let stale = try XCTUnwrap(GuestsClient.guest(Self.ownerGuestRow(bots: ["same"], stale: ["same"], revision: "rev_1")))
+        let share = ShareWithGuestModel(bot: nil, allBots: [GuestBot(id: "same", name: "Replacement")],
+                                        client: GuestsRouteStub().client, owner: "Host", guest: stale)
+        XCTAssertEqual(share.botLabel, "same (missing)")
+        XCTAssertEqual(share.howTheyShare, "How they share same (missing)")
         XCTAssertEqual(OwnerGuestRow.summary(stale, bots: [GuestBot(id: "same", name: "Replacement")]),
                        "same (missing) · Shared")
         XCTAssertEqual(OwnerGuestsModel.staleGuidance(stale),

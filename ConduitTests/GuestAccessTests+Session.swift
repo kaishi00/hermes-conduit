@@ -459,6 +459,33 @@ extension GuestAccessTests {
     }
 
     @MainActor
+    func testGuestRosterRejectsPartialInvalidOrDuplicateRowsBeforePersistence() async throws {
+        let valid = GuestJSON.obj(["id": .string("mei"), "name": .string("Mei")])
+        let cases: [[GuestJSON]] = [[.obj([:])], [valid, .obj([:])], [valid, valid],
+                                    [.obj(["id": .string(""), "name": .string("Mei")])],
+                                    [.obj(["id": .string("mei"), "name": .string("  ")])]]
+        for rows in cases {
+            let (session, _, store, _) = try sessionFixture(respond: { opened in
+                guard opened.kind == "guest.bots" else { return [] }
+                return Self.ok(opened, .obj(["bots": .array(rows), "features": .array([.string("files")])]))
+            })
+            session.start()
+            defer { session.stop() }
+            let before = session.access
+            do {
+                _ = try await session.bots()
+                XCTFail("Expected invalid roster refusal")
+            } catch let error as GuestRequestError {
+                XCTAssertEqual(error.code, "unavailable")
+            }
+            await session.refreshBots()
+            XCTAssertEqual(session.access.bots, before.bots)
+            XCTAssertEqual(store.access(ownerInbox: before.ownerInbox)?.bots, before.bots)
+            XCTAssertEqual(session.access.featureList, before.featureList)
+        }
+    }
+
+    @MainActor
     func testRequestsMatchAnswersByReq() async throws {
         let (session, mailbox, _, _) = try sessionFixture(respond: { opened in
             guard opened.kind == "guest.bots" else { return [] }

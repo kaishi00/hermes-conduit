@@ -304,6 +304,11 @@ final class GuestSession: ObservableObject {
         // profile lookup failure comes back as an error, leaving the saved list untouched.
         guard let rows = data["bots"]?.array else { throw GuestRequestError(code: "unavailable") }
         let bots = rows.compactMap(GuestBot.init(json:))
+        guard bots.count == rows.count, Set(bots.map(\.id)).count == bots.count,
+              bots.allSatisfy({ !$0.id.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty &&
+                                !$0.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }) else {
+            throw GuestRequestError(code: "unavailable")
+        }
         let features = data["features"]?.array?.compactMap(\.string)
         if features != access.featureList {
             access.featureList = features

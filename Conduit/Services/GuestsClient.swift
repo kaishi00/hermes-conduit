@@ -98,6 +98,8 @@ struct GuestsError: Error, Equatable {
                 table: .rooms)
         case "grant_changed":
             return AppLocalization.string("Access changed. Review the bots and try again.", table: .rooms)
+        case "unavailable":
+            return AppLocalization.string("Couldn’t check", table: .rooms)
         case "bot_not_ready":
             return AppLocalization.string(
                 "A bot here isn't set up for sharing yet. Open Settings > Multiplayer, pick it and tap Set up, then share again.",

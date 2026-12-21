@@ -137,6 +137,12 @@ struct OwnerGuestDetailView: View {
     @ViewBuilder
     private func form(_ guest: OwnerGuest) -> some View {
         Form {
+            if let error = model.loadError {
+                Section {
+                    Label(error, systemImage: "exclamationmark.triangle.fill").foregroundStyle(.orange)
+                    Button(AppLocalization.string("Try again")) { Task { await model.load() } }
+                }
+            }
             if let error = model.errors[guestID] {
                 Section { Label(error, systemImage: "exclamationmark.triangle.fill").foregroundStyle(.orange) }
             }

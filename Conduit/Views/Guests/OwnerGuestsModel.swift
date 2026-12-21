@@ -170,18 +170,13 @@ final class OwnerGuestsModel: ObservableObject {
         }
         if !additions.isEmpty {
             guard await checks.check(additions) else {
-                throw GuestsError(code: "bot_not_ready")
-            }
-            guard let current = confirmed[id], current.bots == previous, current.grantRevision == expectedGrantRevision else {
-                if let current = confirmed[id], current.grantRevision != expectedGrantRevision {
-                    let conflict = await rejectChangedGrant(id)
-                    throw conflict
-                }
-                throw GuestsError(code: "bot_not_ready")
+                let checked = additions.allSatisfy { checks.status[$0] == .setup || checks.status[$0] == .ready }
+                let blocked = additions.contains { checks.status[$0] == .setup }
+                throw GuestsError(code: checked && blocked ? "bot_not_ready" : "unavailable")
             }
         }
         guard let current = confirmed[id] else { throw GuestsError(code: "unknown_guest") }
-        guard current.grantRevision == expectedGrantRevision else {
+        guard current.bots == previous, current.grantRevision == expectedGrantRevision else {
             let conflict = await rejectChangedGrant(id)
             throw conflict
         }
@@ -213,10 +208,18 @@ final class OwnerGuestsModel: ObservableObject {
 
     /// Re-reads one guest after a grant conflict so the owner reviews the host's current row.
     private func reloadGuest(_ id: String) async {
-        guard let list = try? await client.list(),
-              let row = list.guests.first(where: { $0.id == id && !$0.revoked }) else { return }
-        confirmed[id] = row
-        versions[id, default: 0] += 1
+        do {
+            let list = try await client.list()
+            versions[id, default: 0] += 1
+            guard let row = list.guests.first(where: { $0.id == id && !$0.revoked }) else {
+                confirmed[id] = nil
+                guests.removeAll { $0.id == id }
+                return
+            }
+            confirmed[id] = row
+        } catch {
+            loadError = GuestsError.message(for: error)
+        }
     }
 
     // MARK: - Copy
