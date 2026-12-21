@@ -20,7 +20,7 @@ final class GuestChatModel: ObservableObject {
     /// many seconds before or after a send still matches it.
     static let pageClockGrace: TimeInterval = 5
     /// Follow-up reads after a finished turn is kept because the page lacks its reply yet.
-    private static let replyRereadLimit = 5
+    static let replyRereadLimit = 5
 
     /// What one of this device's replies shows under the message.
     enum Reply: Equatable {
@@ -225,6 +225,7 @@ final class GuestChatModel: ObservableObject {
                             retried: retried.contains(sent.turn))
             let pageMessages = messages
             let seenByRow = firstSeen
+            let claimedByRow = claimedRows
             let files = (sent.files ?? []).map(\.name) + [sent.voice?.name].compactMap { $0 }
             let key = Self.pageKey(sent.text, files: files)
             let voiceFiles = sent.voice != nil ? files : nil
@@ -248,6 +249,7 @@ final class GuestChatModel: ObservableObject {
             func reservesOwnCopy() -> Bool {
                 copies.contains { copy in
                     guard copy.newest, matchesCopy(copy), hasReplyAfter(copy), copy.at != .distantPast,
+                          claimedByRow[copy.id] == nil || claimedByRow[copy.id] == sent.turn,
                           let seen = seenByRow[copy.id], seen >= sent.sentAt else { return false }
                     let at = Int(copy.at.timeIntervalSince1970)
                     return at >= sentSecond - grace && at <= sentSecond
@@ -255,17 +257,25 @@ final class GuestChatModel: ObservableObject {
             }
             var superseded = false
             var yieldedReply = false
-            if finished, matchedRows[sent.turn] == nil, !reservesOwnCopy(), let next = nextSame[sent.turn] {
+            if finished, matchedRows[sent.turn] == nil, let next = nextSame[sent.turn], !reservesOwnCopy() {
                 for copy in copies where copy.newest && matchesCopy(copy) &&
                     !(copy.at == .distantPast) && abs(copy.at.timeIntervalSince(next)) <= Self.pageClockGrace {
                     guard let seen = seenByRow[copy.id], seen >= next else { continue }
                     superseded = true
-                    if hasReplyAfter(copy) { yieldedReply = true }
+                    if hasReplyAfter(copy), claimedByRow[copy.id] == nil || claimedByRow[copy.id] == sent.turn {
+                        yieldedReply = true
+                    }
                 }
             }
             if superseded {
-                // No claim is held while superseded (the matchedRows check above is nil).
-                if !yieldedReply { awaiting.insert(sent.turn) }
+                // No claim is held while superseded (the matchedRows check above is nil). A reply without a
+                // replied page copy is kept drawn (its words are already on the page) until the page holds it.
+                if !yieldedReply {
+                    awaiting.insert(sent.turn)
+                    var kept = turn
+                    kept.wordsOnPage = true
+                    return kept
+                }
                 return nil
             }
             var matched = false
@@ -374,6 +384,9 @@ final class GuestChatModel: ObservableObject {
         guard !loadingPage, let chat, chat != "new" else { return }
         loadingPage = true
         defer { loadingPage = false }
+        var decremented = awaitingRetries
+        for (turn, remaining) in awaitingRetries where remaining > 0 { decremented[turn] = remaining - 1 }
+        awaitingRetries = decremented
         lastRefresh = now()
         let readAt = now()
         // Turns present when this read starts: a turn sent while it is in flight waits for the next read.
@@ -401,7 +414,6 @@ final class GuestChatModel: ObservableObject {
         guard !loadingPage, let chat, let before = cursor ?? messages.first?.id, earlier.contains(before) else { return }
         loadingPage = true
         defer { loadingPage = false }
-        for (turn, remaining) in awaitingRetries where remaining > 0 { awaitingRetries[turn] = remaining - 1 }
         let readAt = now()
         // Earlier rows existed by the time their cursor row was first seen, even if this read is later;
         // a straddled cursor keeps that provenance for its earlier rows.
