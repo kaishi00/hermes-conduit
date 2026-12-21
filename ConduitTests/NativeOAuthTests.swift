@@ -671,6 +671,12 @@ final class NativeOAuthTests: XCTestCase {
         XCTAssertEqual(first, minimal)
 
         do {
+            _ = try await pages.html("board-1", version: 3)
+            XCTFail("A different version must not be displayed as the requested one")
+        } catch {
+            XCTAssertEqual((error as NSError).domain, NSCocoaErrorDomain)
+        }
+        do {
             _ = try await session.requestJSON(path: PagesClient.path + "/board-1/data/html")
             XCTFail("A storage key named html must still require JSON")
         } catch {

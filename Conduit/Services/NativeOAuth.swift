@@ -429,9 +429,9 @@ final class NativeOAuthAPIClient {
         guard !data.isEmpty else { return [:] }
         // Live Pages serves the document itself. Require the notifier's
         // version marker too: a proxy's HTML sign-in page isn't a Live Page.
-        if method == "GET", http.mimeType?.lowercased() == "text/html",
+        if method == "GET", http.url == request.url, http.mimeType?.lowercased() == "text/html",
            let version = http.value(forHTTPHeaderField: "X-Conduit-Page-Version").flatMap(Int.init), version > 0,
-           PagesClient.isHTMLRoute(path), let html = String(data: data, encoding: .utf8) {
+           PagesClient.isHTMLRoute(path, serving: version), let html = String(data: data, encoding: .utf8) {
             return ["value": html]
         }
         let value = try JSONSerialization.jsonObject(with: data)
