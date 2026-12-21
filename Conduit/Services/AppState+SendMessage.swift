@@ -154,6 +154,10 @@ extension AppState {
             return false
         }
         let joinsRunningTurn = (queued || preservesRunningTurn) && turnState.isRunning
+        // Compaction can outlast the running flag. Capture it before staging
+        // or reconnecting; another turn can be busy by the time we check.
+        let requiresPromptProof = queued || preservesRunningTurn || isCompressingActiveSession
+            || attachments.contains { VoiceMessage.isVoiceMessageFile($0.name) }
         continueOpenConnections(beforeSendingIn: sessionId)
         cancelChatResumeRestoration()
         if !joinsRunningTurn { resetResponseHapticTurn() }
@@ -288,6 +292,7 @@ extension AppState {
         // it's in flight is newer than anything the receipt says.
         let preSendRevision = shownChat.turnLifecycleEvidence.revision
         let promptSentAt = Date()
+        let receipt = HermesClient.PromptReceipt()
         do {
             let outcome: PromptSubmissionOutcome
             if queued, let sendQueuedPrompt = chatResumeLifecycleOperations.sendQueuedPrompt {
@@ -299,7 +304,7 @@ extension AppState {
                     sessionId, text: promptText, surface: surface,
                     voiceTurn: voiceTurn,
                     queued: queued,
-                    titlePreview: PastedText.titlePreview(in: attachments)
+                    titlePreview: PastedText.titlePreview(in: attachments), receipt: receipt
                 )
             }
             // The gateway accepted the prompt. A session handoff may have
@@ -344,7 +349,7 @@ extension AppState {
                 }
                 switch outcome {
                 case .accepted:
-                    if client.speaksSessionAuthority, let admission = HermesClient.admittedAdmissionID(for: sessionId) {
+                    if client.speaksSessionAuthority, let admission = receipt.admissionID {
                         noteOwnSend(admissionID: admission, rowID: userMessage.id)
                         // A queue push that came before this reply already
                         // listed it: read that list again now it's known as ours.
@@ -362,7 +367,7 @@ extension AppState {
                            let queueChat = authorityQueue.sessionID,
                            queueChat == sessionId || knownSessionIDs(for: sessionId).contains(queueChat) {
                             shownChat.locallyOwnedInFlightTurn = nil
-                            moveQueuedSendToDock(rowID: userMessage.id, sessionID: sessionId)
+                            moveQueuedSendToDock(rowID: userMessage.id, admissionID: admission)
                             idleIfHeldByLostTurn()
                             break
                         }
@@ -404,14 +409,17 @@ extension AppState {
                         expectedUserTurnIncrement: 0,
                         allowTrailingRowsWithoutNewUserBoundary: true
                     )
-                    // On the session authority it waits in the chat's queue,
-                    // where the dock above the composer shows it.
-                    if client.speaksSessionAuthority {
-                        moveQueuedSendToDock(rowID: userMessage.id, sessionID: sessionId)
-                    } else if HermesClient.admittedAdmissionID(for: sessionId) != nil {
+                    // A receipt can beat the queue push. Keep the bubble visible
+                    // until the dock has this admission, not just a busy chat.
+                    if client.speaksSessionAuthority, let admission = receipt.admissionID {
+                        noteOwnSend(admissionID: admission, rowID: userMessage.id)
+                        if authorityQueueIsOpenChat(authorityQueue.sessionID) {
+                            adoptOwnQueuedSends(authorityQueue.rows)
+                        }
+                    } else if let admission = receipt.admissionID {
                         // `hermes dashboard` forwarded it behind a turn the
                         // gateway runs: it waits in the dock (Eric, 2026-11-27).
-                        holdForwardedSend(rowID: userMessage.id, text: userMessage.content, sessionID: sessionId)
+                        holdForwardedSend(admissionID: admission, rowID: userMessage.id, text: userMessage.content, sessionID: sessionId)
                     }
                 case .redirected:
                     // Hermes replaces/corrects the current live model request;
@@ -510,7 +518,8 @@ extension AppState {
                     submittedText: promptText,
                     submissionContext: submissionContext,
                     optimisticRowID: userMessage.id,
-                    joinsRunningTurn: joinsRunningTurn
+                    submissionID: receipt.submissionID,
+                    requiresPromptProof: requiresPromptProof
                 )
                 // Ordering guard for the recovery STATE stamps: the recovery
                 // captured the lifecycle revision at its registry
@@ -932,7 +941,8 @@ extension AppState {
         submittedText: String,
         submissionContext: ComposerSubmissionContext,
         optimisticRowID: String? = nil,
-        joinsRunningTurn: Bool = false
+        submissionID: String?,
+        requiresPromptProof: Bool
     ) async -> (resolution: AmbiguousPromptResolution, reconnected: Bool, lifecycleEvidence: TurnLifecycleEvidence) {
         var reconnected = false
         var probeClient = client
@@ -961,7 +971,8 @@ extension AppState {
         // The session authority names every message it holds by the id it
         // was sent with: one its queue lists was taken, whatever the
         // registry or the transcript can show yet.
-        if let held = await heldInAuthorityQueue(
+        if let submissionID, let held = await heldInAuthorityQueue(
+            submissionID: submissionID, context: submissionContext,
             requestedSessionID: requestedSessionID,
             // The chat's own profile: a Bot Chat's queue is under its bot's.
             profile: presentationProfile(for: requestedSessionID),
@@ -972,6 +983,9 @@ extension AppState {
         }
         // The alias set was captured from the ORIGINAL submission before any
         // await; it is never re-derived from the mutable active session here.
+        guard isCurrentOrAliasedComposerSubmission(submissionContext) else {
+            return (.unresolved, reconnected, lifecycleEvidence)
+        }
         let evidenceProfile = activeProfile
         let evidenceServerIdentity = defaults.string(forKey: Self.chatResumeServerIdentityKey)
         let rows: [LiveSessionStatus]
@@ -1017,7 +1031,7 @@ extension AppState {
         // earlier turn was already running when this submission went out
         // (`joinsRunningTurn`), in which case the live row may still be that
         // earlier turn and requires submission-specific evidence.
-        let needsTranscriptVerification = registryLiveness != .committedBusy || joinsRunningTurn
+        let needsTranscriptVerification = registryLiveness != .committedBusy || requiresPromptProof
         let transcript: SubmittedTurnEvidence = needsTranscriptVerification
             ? await verifySubmittedTurnInTranscript(
                 requestedSessionID: requestedSessionID,
@@ -1026,11 +1040,14 @@ extension AppState {
                 submittedText: submittedText
             )
             : .indeterminate
+        if case .present = transcript, let submissionID {
+            HermesClient.forgetUnansweredSubmission(submissionID)
+        }
         return (
             Self.classifyAmbiguousSubmission(
                 registryLiveness: registryLiveness,
                 transcript: transcript,
-                joinsRunningTurn: joinsRunningTurn
+                joinsRunningTurn: requiresPromptProof
             ),
             reconnected,
             lifecycleEvidence
@@ -1044,15 +1061,17 @@ extension AppState {
     /// list it (not taken, or already done: the transcript decides) or the
     /// server keeps none.
     private func heldInAuthorityQueue(
+        submissionID: String, context: ComposerSubmissionContext,
         requestedSessionID: String,
         profile: String,
         client: HermesClient,
         optimisticRowID: String?
     ) async -> AmbiguousPromptResolution? {
         guard client.speaksSessionAuthority,
-              let submissionID = HermesClient.unansweredSubmissionID(for: requestedSessionID),
               let rows = try? await client.queuedPrompts(requestedSessionID, profile: profile),
+              self.client === client, isCurrentOrAliasedComposerSubmission(context),
               let row = rows.first(where: { $0.inputID == submissionID }) else { return nil }
+        HermesClient.forgetUnansweredSubmission(submissionID)
         switch row.status {
         case .queued, .unknown:
             // Waiting, or cut off: the dock shows it (a cut-off one on its
@@ -1077,7 +1096,6 @@ extension AppState {
             return .acceptedRunning
         case .terminal:
             // Settled: the same words sent again are a new message.
-            HermesClient.forgetUnansweredSubmission(submissionID, for: requestedSessionID)
             return nil
         }
     }

@@ -601,9 +601,8 @@ extension AppState {
     /// A send the authority queued behind the running turn: its bubble
     /// leaves the transcript for the dock above the composer, where it can
     /// be cancelled, edited or sent now, and comes back when its turn starts.
-    func moveQueuedSendToDock(rowID: String, sessionID: String) {
-        guard let admissionID = HermesClient.admittedAdmissionID(for: sessionID),
-              !shownChat.startedAdmissionIDs.contains(admissionID),
+    func moveQueuedSendToDock(rowID: String, admissionID: String) {
+        guard !shownChat.startedAdmissionIDs.contains(admissionID),
               let index = messages.firstIndex(where: { $0.id == rowID }) else { return }
         holdQueuedSendRow(messages.remove(at: index), admissionID: admissionID)
         cachePresentationOnScreen()

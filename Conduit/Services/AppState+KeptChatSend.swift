@@ -259,17 +259,18 @@ extension AppState {
             }
             let elsewhereReadAtSend = keptTurnElsewhereReads[ObjectIdentifier(chat.state)]
             do {
+                let receipt = HermesClient.PromptReceipt()
                 let outcome: PromptSubmissionOutcome
                 if let sendPrompt = chatResumeLifecycleOperations.sendPrompt {
                     outcome = try await sendPrompt(sender, target, prompt)
                 } else {
-                    outcome = try await sender.sendPrompt(target, text: prompt)
+                    outcome = try await sender.sendPrompt(target, text: prompt, receipt: receipt)
                 }
                 // Steered, redirected or queued: a turn was running there
                 // already, so the message joined it and its card stands.
                 // Admitted: known as its own, so its bubble waits in the
                 // pane's dock while Hermes' queue lists it, as on screen.
-                if sender.speaksSessionAuthority, let admission = HermesClient.admittedAdmissionID(for: target) {
+                if sender.speaksSessionAuthority, let admission = receipt.admissionID {
                     var heldByLostTurn = false
                     act(on: chat) {
                         noteOwnSend(admissionID: admission, rowID: rowID)
@@ -279,7 +280,7 @@ extension AppState {
                         // waits behind it in the dock, and no turn starts.
                         if !authorityQueue.lost.isEmpty, !shownChat.startedAdmissionIDs.contains(admission) {
                             if messages.contains(where: { $0.id == rowID }) {
-                                moveQueuedSendToDock(rowID: rowID, sessionID: target)
+                                moveQueuedSendToDock(rowID: rowID, admissionID: admission)
                             }
                             heldByLostTurn = true
                             if shownChat.turnLifecycleEvidence.revision == preSendRevision { setRunning(false) }
@@ -377,10 +378,11 @@ extension AppState {
             }
             elsewhereReadAtSend = keptTurnElsewhereReads[ObjectIdentifier(chat.state)]
             turnRevisionAtSend = chat.state.turnLifecycleEvidence.revision
-            let outcome = try await submitKeptChatPrompt(sender, target: target, words: prompt, queued: queued)
+            let receipt = HermesClient.PromptReceipt()
+            let outcome = try await submitKeptChatPrompt(sender, target: target, words: prompt, queued: queued, receipt: receipt)
             // Waiting behind the running turn: its bubble moves to the
             // pane's dock once Hermes' queue lists it, as on screen.
-            if outcome == .queued, let admissionID = HermesClient.admittedAdmissionID(for: target) {
+            if outcome == .queued, let admissionID = receipt.admissionID {
                 act(on: chat) { noteOwnSend(admissionID: admissionID, rowID: rowID) }
                 await readKeptChatQueue(chat, client: sender, target: target)
             }
@@ -494,14 +496,14 @@ extension AppState {
     }
 
     private func submitKeptChatPrompt(
-        _ sender: HermesClient, target: String, words: String, queued: Bool
+        _ sender: HermesClient, target: String, words: String, queued: Bool, receipt: HermesClient.PromptReceipt
     ) async throws -> PromptSubmissionOutcome {
         if queued, let sendQueuedPrompt = chatResumeLifecycleOperations.sendQueuedPrompt {
             return try await sendQueuedPrompt(sender, target, words)
         } else if let sendPrompt = chatResumeLifecycleOperations.sendPrompt {
             return try await sendPrompt(sender, target, words)
         } else {
-            return try await sender.sendPrompt(target, text: words, queued: queued)
+            return try await sender.sendPrompt(target, text: words, queued: queued, receipt: receipt)
         }
     }
 
