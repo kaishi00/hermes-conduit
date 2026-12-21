@@ -23,6 +23,11 @@ struct BotWorkSettingsView: View {
     /// Names the newest slot read: an older one that answers later is
     /// dropped.
     @State private var watchReads = 0
+    /// The watch budget's Custom fields, shown only while Custom is picked
+    /// and saved only by its Apply button.
+    @State private var editingCustomBudget = false
+    @State private var customBudgetReads = BotWorkSettings.WatchBudget.standard.reads
+    @State private var customBudgetWakeups = BotWorkSettings.WatchBudget.standard.wakeups
 
     var body: some View {
         // Settings' own page: cards with their names over them, menus for
@@ -58,6 +63,15 @@ struct BotWorkSettingsView: View {
         // Back from its page, or set on Models & providers meanwhile.
         .onReceive(NotificationCenter.default.publisher(for: HelperModelSlot.saved)) { _ in
             Task { await readWatchSlot() }
+        }
+        .onChange(of: settings?.watchBudget, initial: true) { _, budget in
+            guard !editingCustomBudget, let budget else { return }
+            customBudgetReads = budget.reads
+            customBudgetWakeups = budget.wakeups
+        }
+        .onChange(of: settings?.coordination) { _, coordination in
+            if let coordination, coordination != .off { return }
+            editingCustomBudget = false
         }
     }
 
@@ -144,6 +158,7 @@ struct BotWorkSettingsView: View {
                         .accessibilityIdentifier("bot.work.watchModel")
                         caption(AppLocalization.string("A helper model reads what workstreams report while they work and tells \(botName) when one may affect another. A small, fast model is enough.", table: .bots))
                     }
+                    watchBudgetControls(settings)
                 }
             }
         }
@@ -203,6 +218,122 @@ struct BotWorkSettingsView: View {
                 caption(Self.approvalsCaption(settings, botName: botName))
             }
         }
+    }
+
+    /// The watch budget's controls, only where the host sent a valid pair
+    /// and work and coordination are on. A missing or invalid pair is a
+    /// legacy host: no controls, and no watch_budget change is ever sent.
+    @ViewBuilder
+    private func watchBudgetControls(_ settings: BotWorkSettings) -> some View {
+        if Self.showsWatchBudget(settings) {
+            ConduitMenuPicker(
+                value: watchBudgetChoice(settings),
+                choices: Self.watchBudgetChoices(),
+                onSelect: { chooseWatchBudget($0) }
+            ) {
+                Text(AppLocalization.string("Watch Budget", table: .bots)).foregroundStyle(.secondary)
+            }
+            .accessibilityIdentifier("bot.work.watchBudget")
+            caption(Self.watchBudgetLimitsCaption())
+            caption(Self.watchBudgetCaption())
+            if watchBudgetChoice(settings) == .custom {
+                Stepper(value: $customBudgetReads, in: BotWorkSettings.WatchBudget.readsRange) {
+                    LabeledContent(AppLocalization.string("Helper Model Reads per Hour", table: .bots)) {
+                        Text(verbatim: "\(customBudgetReads)")
+                    }
+                }
+                .accessibilityIdentifier("bot.work.watchBudget.reads")
+                Stepper(value: $customBudgetWakeups, in: BotWorkSettings.WatchBudget.wakeupsRange) {
+                    LabeledContent(AppLocalization.string("Bot Chat Wakeups per Hour", table: .bots)) {
+                        Text(verbatim: "\(customBudgetWakeups)")
+                    }
+                }
+                .accessibilityIdentifier("bot.work.watchBudget.wakeups")
+                Button(AppLocalization.string("Apply", table: .bots)) {
+                    applyCustomBudget()
+                }
+                .buttonStyle(.settingsPrimary)
+                .disabled(isSaving || customBudgetChange == nil)
+                .accessibilityIdentifier("bot.work.watchBudget.apply")
+            }
+        }
+    }
+
+    private func watchBudgetChoice(_ settings: BotWorkSettings) -> BotWorkSettings.WatchBudget.Preset {
+        if editingCustomBudget { return .custom }
+        return settings.watchBudget?.preset ?? .standard
+    }
+
+    private var customBudgetChange: BotWorkSettings? {
+        guard let settings else { return nil }
+        return Self.customBudgetSettings(from: settings, reads: customBudgetReads, wakeups: customBudgetWakeups)
+    }
+
+    private func chooseWatchBudget(_ choice: BotWorkSettings.WatchBudget.Preset) {
+        guard let old = settings, !isSaving else { return }
+        guard let budget = BotWorkSettings.WatchBudget.budget(for: choice) else {
+            if editingCustomBudget { return }
+            let current = old.watchBudget ?? .standard
+            customBudgetReads = current.reads
+            customBudgetWakeups = current.wakeups
+            editingCustomBudget = true
+            return
+        }
+        editingCustomBudget = false
+        guard budget != old.watchBudget else { return }
+        var new = old
+        new.watchBudget = budget
+        Haptics.light()
+        Task { await save(new, from: old) }
+    }
+
+    private func applyCustomBudget() {
+        guard let old = settings, !isSaving,
+              let new = Self.customBudgetSettings(from: old, reads: customBudgetReads, wakeups: customBudgetWakeups) else { return }
+        Haptics.light()
+        // Keep a draft separate from the committed pair, even when the
+        // picker already displayed Custom before either stepper moved.
+        // A failed Apply must not trigger the budget observer and reset it.
+        editingCustomBudget = true
+        Task {
+            if await save(new, from: old) {
+                editingCustomBudget = false
+            }
+        }
+    }
+
+    /// Whether the watch budget's controls show: Work on, Coordination not
+    /// off, and a valid pair from a host that takes one.
+    static func showsWatchBudget(_ settings: BotWorkSettings) -> Bool {
+        guard settings.isOn, let coordination = settings.coordination,
+              coordination != .off else { return false }
+        return settings.watchBudget != nil
+    }
+
+    static func watchBudgetChoices() -> [(id: BotWorkSettings.WatchBudget.Preset, title: String)] {
+        [
+            (id: .economy, title: AppLocalization.string("Economy", table: .bots)),
+            (id: .standard, title: AppLocalization.string("Standard", table: .bots)),
+            (id: .high, title: AppLocalization.string("High")),
+            (id: .custom, title: AppLocalization.string("Custom")),
+        ]
+    }
+
+    /// A Custom Apply's new settings, or nil when unchanged or out of bounds.
+    static func customBudgetSettings(from settings: BotWorkSettings, reads: Int, wakeups: Int) -> BotWorkSettings? {
+        guard showsWatchBudget(settings), let budget = BotWorkSettings.WatchBudget(reads: reads, wakeups: wakeups),
+              budget != settings.watchBudget else { return nil }
+        var new = settings
+        new.watchBudget = budget
+        return new
+    }
+
+    static func watchBudgetLimitsCaption() -> String {
+        AppLocalization.string("Each rolling hour: Economy allows 10 reads and 4 wakeups, Standard allows 30 reads and 12 wakeups, and High allows 120 reads and 48 wakeups.", table: .bots)
+    }
+
+    static func watchBudgetCaption() -> String {
+        AppLocalization.string("A read is the helper model reading what workstreams report; a wakeup is a turn started in the bot’s Bot Chat. Higher limits may spend more tokens; lower limits may miss checks or delay alerts. These limits don’t cap total tokens or ordinary work completion updates, and they don’t change how many workstreams run at once or what they’re allowed to do.", table: .bots)
     }
 
     /// What the Bot Chat may do itself, by what the user notices rather than
@@ -386,15 +517,18 @@ struct BotWorkSettingsView: View {
 
     static let loadAttempts = 3
 
-    private func save(_ new: BotWorkSettings, from old: BotWorkSettings) async {
+    @discardableResult
+    private func save(_ new: BotWorkSettings, from old: BotWorkSettings) async -> Bool {
         isSaving = true
         defer { isSaving = false }
         if let saved = await appState.saveBotWorkSettings(new, from: old, profile: profile) {
             saveFailed = false
             settings = saved
+            return true
         } else {
             saveFailed = true
             settings = old
+            return false
         }
     }
 }

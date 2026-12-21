@@ -580,7 +580,8 @@ extension AppState {
         let change = settings.change(from: old)
         guard !change.isEmpty else { return settings }
         guard servesBotWorkSettings, isConnected,
-              let saved = try? await botWorkSettingsClient(profile: profile).save(change) else { return nil }
+              let saved = try? await botWorkSettingsClient(profile: profile).save(change),
+              settings.confirmsWatchBudget(saved, from: old) else { return nil }
         if saved.policy != old.policy {
             Task { await refreshBotWork(profile: profile) }
         }
