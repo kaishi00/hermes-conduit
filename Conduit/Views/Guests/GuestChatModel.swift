@@ -77,6 +77,9 @@ final class GuestChatModel: ObservableObject {
     /// When each page row was first seen here, by this device's clock: a row already
     /// on screen before a turn was sent can't become that turn's copy on a refresh.
     private var firstSeen: [Int: Date] = [:]
+    /// Rows first returned by a page read that straddled a send: their own owner timestamp
+    /// can still be the sent turn's row, unlike a row already on screen before the send.
+    private var straddledRows: Set<Int> = Set()
     /// Copies already matched to a turn, by row id: kept while the row or turn remains
     /// so a later match can never take a row another turn already owned.
     private var claimedRows: [Int: String] = [:]
@@ -157,7 +160,15 @@ final class GuestChatModel: ObservableObject {
                         let at = Int(copy.at.timeIntervalSince1970)
                         if at < sent - grace || at > latest { return false }
                     }
-                    guard let seen = firstSeen[copy.id], seen >= sentAt else { return false }
+                    guard let seen = firstSeen[copy.id] else { return false }
+                    if seen < sentAt {
+                        // A read that started before this send can return old page text or the send's
+                        // own row; only a row first returned after the send, with a timestamp not
+                        // earlier than the send, can still be the turn's. Rows on screen before the
+                        // send stay blocked.
+                        guard straddledRows.contains(copy.id), copy.at != .distantPast,
+                              Int(copy.at.timeIntervalSince1970) >= sent else { return false }
+                    }
                     return true
                 }) else { return nil }
                 return copies.remove(at: index)
@@ -274,7 +285,8 @@ final class GuestChatModel: ObservableObject {
         do {
             let page = try await session.page(chat: chat)
             guard self.chat == chat, !Task.isCancelled else { return }
-            merge(page, before: nil, seenAt: readAt)
+            let nowTurns = Set(session.sentTurns(inChat: chat, bot: bot.id, including: newChatTurn).map(\.turn))
+            merge(page, before: nil, seenAt: readAt, straddled: !nowTurns.isSubset(of: readTurns))
             pageTurns = readTurns
             // Finished turns the page now holds needn't be kept for a relaunch; failed or lost ones stay for Retry.
             let shown = Set(turns.map(\.id))
@@ -292,10 +304,12 @@ final class GuestChatModel: ObservableObject {
         loadingPage = true
         defer { loadingPage = false }
         let readAt = now()
+        let readTurns = Set(session.sentTurns(inChat: chat, bot: bot.id, including: newChatTurn).map(\.turn))
         do {
             let page = try await session.page(chat: chat, before: before)
             guard self.chat == chat, earlier.contains(before), !Task.isCancelled else { return }
-            merge(page, before: before, seenAt: readAt)
+            let nowTurns = Set(session.sentTurns(inChat: chat, bot: bot.id, including: newChatTurn).map(\.turn))
+            merge(page, before: before, seenAt: readAt, straddled: !nowTurns.isSubset(of: readTurns))
         } catch let error as GuestRequestError {
             if self.chat == chat, !Task.isCancelled { take(error) }
         } catch {}
@@ -303,7 +317,7 @@ final class GuestChatModel: ObservableObject {
 
     /// Replace only the answered range. A disjoint refresh leaves a load button at
     /// the gap, not a jump in history or a discarded older page (desktop#2230).
-    private func merge(_ page: GuestPage, before: Int?, seenAt: Date) {
+    private func merge(_ page: GuestPage, before: Int?, seenAt: Date, straddled: Bool) {
         var seen = Set<Int>()
         let incoming = page.messages.filter { row in
             if let before, row.id >= before { return false }
@@ -311,7 +325,10 @@ final class GuestChatModel: ObservableObject {
         }.sorted { $0.id < $1.id }
         let first = incoming.first?.id
         guard !page.more || first != nil else { return }
-        for row in incoming where firstSeen[row.id] == nil { firstSeen[row.id] = seenAt }
+        for row in incoming where firstSeen[row.id] == nil {
+            firstSeen[row.id] = seenAt
+            if straddled { straddledRows.insert(row.id) }
+        }
         if before == nil { latestIDs = seen }
         let older = page.more ? messages.filter { $0.id < (first ?? Int.min) } : []
         let newer = before.map { cursor in messages.filter { $0.id >= cursor } } ?? []

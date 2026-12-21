@@ -869,6 +869,45 @@ extension GuestAccessTests {
         XCTAssertEqual(visible(), 2)
     }
 
+    /// A delayed page response that includes the new turn's own row still lets a later load match it.
+    @MainActor
+    func testAPageReadStraddlingASendCanStillMatchTheNewRowOnTheNextRead() async throws {
+        let base = 1_797_600_000
+        let (session, mailbox, _, clock) = try sessionFixture(respond: { opened in
+            if opened.kind == "guest.send" { return Self.acceptOnly(opened) }
+            return []
+        }, requestWait: 5)
+        session.start()
+        defer { session.stop() }
+        let model = GuestChatModel(session: session, bot: GuestBot(id: "furina", name: "Furina"), chat: "c_1", now: { clock.now })
+        clock.advance(2)
+        let loading = Task { await model.load() }
+        try await waitUntil { mailbox.kinds.contains("guest.page") }
+        let pageRequest = try XCTUnwrap(mailbox.sent.first { $0.opened.kind == "guest.page" }?.opened)
+        clock.advance(1)
+        let sent = await model.send("Yes")
+        XCTAssertTrue(sent)
+        clock.advance(1)
+        let newRows: GuestJSON = .obj(["messages": .array([
+            .obj(["id": .int(1), "role": .string("user"), "text": .string("Yes"), "at": .int(base + 3)]),
+        ]), "more": .bool(false)])
+        try mailbox.deliver(kind: "guest.reply", body: .obj([
+            "req": pageRequest.body["req"] ?? .null, "ok": .bool(true), "data": newRows,
+        ]), link: pageRequest.link)
+        await loading.value
+        XCTAssertEqual(model.messages.map(\.id), [1])
+        XCTAssertEqual(model.turns.map(\.wordsOnPage), [false])
+        mailbox.respond = { opened in
+            opened.kind == "guest.page" ? Self.ok(opened, newRows) : []
+        }
+        await model.load()
+        XCTAssertEqual(model.turns.map(\.wordsOnPage), [true])
+        let visible = { () -> Int in
+            model.messages.filter { $0.role == "user" }.count + model.turns.filter { !$0.wordsOnPage }.count
+        }
+        XCTAssertEqual(visible(), 1)
+    }
+
     /// An accept that lands after the send stopped waiting still names the new chat, so the
     /// conversation stays one chat.
     @MainActor
