@@ -171,6 +171,11 @@ extension AppState {
         let previousArchivedSessions = archivedSessions
         let previousProjects = projects
         let previousSupportsProjects = supportsProjects
+        // Whether the outgoing list is Hermes' newest read, for a switch
+        // that rolls back (Projects' only project opens from nothing else).
+        let previousProjectsSeeded = projectsSeededFromSavedList
+        let previousProjectsLoadFailed = projectsLoadFailed
+        let previousProjectsLastReadFailed = projectsLastReadFailed
         let previousTurnState = turnState
         isProfileSwitching = true
         defer { endProfileSwitch() }
@@ -428,8 +433,11 @@ extension AppState {
             cronSessions = previousCronSessions
             archivedSessions = previousArchivedSessions
             projects = previousProjects
+            projectsSeededFromSavedList = previousProjectsSeeded
             supportsProjects = previousSupportsProjects
             projectsLoading = false
+            projectsLoadFailed = previousProjectsLoadFailed
+            projectsLastReadFailed = previousProjectsLastReadFailed
             restoreActiveSessionState(for: previousProfile)
             restorePinnedSessions(for: previousProfile)
             // restoreActiveSessionState/restorePinnedSessions are

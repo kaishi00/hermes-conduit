@@ -57,4 +57,44 @@ extension SidebarLayoutTests {
         XCTAssertNil(latch.openedFor)
         XCTAssertTrue(latch.opens(scope: "a", isShown: true, onPhoneUnsplit: true, switching: false))
     }
+
+    /// Hermes' newest read of every profile the list shows: the profile in
+    /// use's own, and under All each listed profile's, rows kept after a
+    /// failed read or not; a profile All leaves out doesn't count.
+    @MainActor
+    func testShownProjectsReadFromHermesCountsEveryListedProfilesNewestRead() {
+        let defaults = makeScratchDefaults("OnlyProjectRead")
+        let appState = AppState(
+            defaults: defaults,
+            loadSavedConnection: false,
+            clearSessionPresentationCache: {},
+            sessionPresentationCache: SessionPresentationCache(defaults: defaults)
+        )
+        appState.profiles = ["default", "atlas"]
+        let inUse = appState.activeProfile
+        let other = appState.profiles.first { !appState.profilesMatch($0, inUse) } ?? "atlas"
+        XCTAssertTrue(appState.shownProjectsReadFromHermes)
+        appState.projectsLastReadFailed = true
+        XCTAssertFalse(appState.shownProjectsReadFromHermes, "a failed refresh's kept rows")
+        appState.projectsLastReadFailed = false
+        appState.projects = [onlyProjectRow("home")]
+        appState.projectsSeededFromSavedList = true
+        XCTAssertFalse(appState.shownProjectsReadFromHermes, "the saved list's seed")
+        appState.projectsSeededFromSavedList = false
+
+        appState.setAllProfilesChatsOn(true)
+        XCTAssertTrue(appState.isAllProfilesChatsOn)
+        XCTAssertFalse(appState.shownProjectsReadFromHermes, "another listed profile not read yet")
+        appState.shownBot.otherProfilesProjects[other] = [onlyProjectRow("home")]
+        XCTAssertTrue(appState.shownProjectsReadFromHermes)
+        appState.shownBot.otherProfilesProjectsLastReadFailed = [other]
+        XCTAssertFalse(appState.shownProjectsReadFromHermes, "its newest read failed, rows kept")
+        appState.shownBot.otherProfilesProjectsLastReadFailed = []
+
+        // The profile in use left out of All: its own failed read doesn't count.
+        appState.projectsLastReadFailed = true
+        XCTAssertFalse(appState.shownProjectsReadFromHermes)
+        appState.setProfile(inUse, includedInAll: false)
+        XCTAssertTrue(appState.shownProjectsReadFromHermes)
+    }
 }

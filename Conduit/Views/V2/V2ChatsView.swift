@@ -2987,8 +2987,7 @@ struct V2ChatsView: View {
         return V2OnlyProjectOpening.project(
             in: shownProjects,
             loading: all ? appState.allProfilesProjectsLoading : appState.projectsLoading,
-            readFromHermes: !appState.projectsSeededFromSavedList && !appState.projectsLastReadFailed
-                && !(all && appState.allProfilesProjectsLoadFailed)
+            readFromHermes: appState.shownProjectsReadFromHermes
         )
     }
 

@@ -889,6 +889,7 @@ extension AppState {
         shownBot.otherProfilesProjectsReads = []
         shownBot.otherProfilesProjectsReading = false
         shownBot.otherProfilesProjectsFailed = []
+        shownBot.otherProfilesProjectsLastReadFailed = []
         supportsProjects = false
         projectsLoading = false
         projectsLoadFailed = false

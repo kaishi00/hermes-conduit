@@ -10409,11 +10409,11 @@ any pushed page's) · README.md (not needed: it names no list behavior)
 **Desktop app:** not applicable: the Projects pane sits beside the chat, so a one-project list costs no extra step.
 
 **Code**
-- `Conduit/Views/V2/V2ChatsView.swift` (onlyProject, onlyProjectScope, onlyProjectSwitching, the onChanges that open it, and V2OnlyProjectOpening: the project that may open and the once-per-scope latch), `Conduit/Views/V2/V2Shell.swift` (V2ShellContext.openOnlyProject: pushed only on Chats with nothing pushed yet), `Conduit/Services/AppState+Projects.swift` (projectsLastReadFailed)
+- `Conduit/Views/V2/V2ChatsView.swift` (onlyProject, onlyProjectScope, onlyProjectSwitching, the onChanges that open it, and V2OnlyProjectOpening: the project that may open and the once-per-scope latch), `Conduit/Views/V2/V2Shell.swift` (V2ShellContext.openOnlyProject: pushed only on Chats with nothing pushed yet), `Conduit/Services/AppState+Projects.swift` (projectsLastReadFailed), `Conduit/Services/AppState+ProjectProfiles.swift` (shownProjectsReadFromHermes, otherProfilesProjectsLastReadFailed)
 - Tests: `ConduitTests/SidebarLayoutTests+V2OnlyProject.swift`
 
 **Rulings**
-- Only while Projects shows on the iPhone (the phone idiom, not split; an iPad or Mac window in one column doesn't) with nothing over it, connected, not searching, no profile switch under way, and exactly one project listed from Hermes' newest read (not the saved list's seed, nor rows a failed refresh kept; under All, no listed profile's read failed). Once for each time Projects shows on a dashboard and profile (All on or off counts as its own list): Back leaves the list on screen, and it opens by itself again only when Projects is shown anew or lists another dashboard's or profile's projects (Michel, 2026-12-21).
+- Only while Projects shows on the iPhone (the phone idiom, not split; an iPad or Mac window in one column doesn't) with nothing over it, connected, not searching, no profile switch under way, and exactly one project listed from Hermes' newest read (not the saved list's seed, nor rows a failed refresh kept; under All, every profile All lists read anew, rows kept or not, and the one in use counts only when All lists it; a profile switch that rolls back restores the outgoing list's read state). Once for each time Projects shows on a dashboard and profile (All on or off counts as its own list): Back leaves the list on screen, and it opens by itself again only when Projects is shown anew or lists another dashboard's or profile's projects (Michel, 2026-12-21).
 
 **Open gaps**
 - The project's page has no New Project of its own: Back to the list, whose heading has it.
