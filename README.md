@@ -94,6 +94,7 @@ Each is off until you turn it on, and goes only to your own Hermes host, encrypt
 
 - Approve tools and answer questions straight from a notification, end-to-end encrypted between your host and your phone: touch and hold an approval to see the command, then Approve (after unlocking) or Reject without opening Conduit (notifier 0.216 or later; Approve needs end-to-end encryption and Full previews, Reject only otherwise)
 - Notifications say where they come from: the chat, and the project, scheduled job or workstream it belongs to (Chat names, the default, and Full previews)
+- Conduit Mark is the new black-and-gold app icon. On iPhone and iPad, iOS treats the previous default and an explicit choice of Dark alike, so both switch to Mark. To bring back the original artwork, choose **Settings > Appearance > App icon > Dark**. Light stays selected if you chose it. Desktop keeps saved icon choices; Apple Watch uses Mark.
 - A number on the app icon for the chats waiting on you, the ones Unread in Chats and Needs you list and the bots and group chats with a dot on Bots Home: unread replies and approvals or questions, or only those in Settings > Notifications > Badge, kept current while Conduit is closed
 - Live Activities on the Lock Screen and in the Dynamic Island while a reply runs
 - A configurable [Live Pages widget](docs/WIDGETS.md#live-pages) in three sizes. Pin a page or follow recent updates, choose a color and which details to show, and tap to open the interactive page.

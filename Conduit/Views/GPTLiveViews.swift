@@ -18,6 +18,7 @@ struct GPTLiveSettingsModel {
     var setVoice: (String?) -> Void = { _ in }
     var memory: Bool = false
     var setMemory: (Bool) -> Void = { _ in }
+    var watchMemoryPending: Bool = false
     var personality: Bool = false
     var setPersonality: (Bool) -> Void = { _ in }
     /// Save calls to the Hermes host's session history (Sessions > Voice).
@@ -203,6 +204,11 @@ struct GPTLiveSettingsSection: View {
                 Text("GPT-Live sends Hermes memory to OpenAI. Turning this on takes effect on your next new call, not when reconnecting. Turning it off stops searches immediately.")
                     .scaledFont(.caption)
                     .foregroundStyle(.secondary)
+                if model.watchMemoryPending {
+                    Text(AppLocalization.string("Turning off memory for a Watch call is pending sync.", table: .voice))
+                        .scaledFont(.caption)
+                        .foregroundStyle(.secondary)
+                }
                 Toggle("Use Hermes personality", isOn: Binding(
                     get: { personality },
                     set: { requested in

@@ -50,6 +50,7 @@ extension AppState {
 
     /// Applies from the next Grok Live conversation.
     func setGrokLiveMemoryEnabled(_ enabled: Bool) {
+        if !enabled, connection == nil { disableOfflineWatchMemory(.grokLive) }
         var preferences = loadVoiceProfilePreferences(profile: activeProfile)
         let stored: Bool? = enabled ? true : nil
         guard preferences.grokLiveMemory != stored else { return }

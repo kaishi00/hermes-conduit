@@ -86,6 +86,14 @@ final class WatchVoiceLink: ObservableObject {
         WCSession.default.activate()
     }
 
+    /// Immediate propagation is best effort. Server revocation does not
+    /// depend on this device-to-device link being available.
+    static func turnOffMemory(_ ticket: UUID, confirmed: Bool = false) {
+        guard WCSession.isSupported(), WCSession.default.activationState == .activated,
+              WCSession.default.isReachable else { return }
+        WCSession.default.sendMessage(WatchVoiceWire.encode(.memoryOff(ticket: ticket, confirmed: confirmed)), replyHandler: nil, errorHandler: { _ in })
+    }
+
     /// The app's state, for the call log.
     static var appStateName: String {
         switch UIApplication.shared.applicationState {
@@ -163,7 +171,7 @@ final class WatchVoiceLink: ObservableObject {
         case .note(let line):
             log.watchNote(line)
             reply?([:])
-        case .directStart, .bridgeStart, .grokStart, .localLiveStart, .directToken, .directTool, .directToolCancel, .directPoll, .directEnd, .directGrant:
+        case .memoryOff, .memoryRead, .directStart, .bridgeStart, .grokStart, .localLiveStart, .directToken, .directTool, .directToolCancel, .directPoll, .directEnd, .directGrant:
             direct.handle(message, reply: reply)
         case .callsToken(let token, let key, let engine, let phoneHeadset):
             // Calls from Hermes ring the Watch too (designs/hermes-calls-watch.md),

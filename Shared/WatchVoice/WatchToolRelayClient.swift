@@ -61,6 +61,7 @@ final class WatchToolRelayClient {
     }
 
     let grantID: String
+    let memoryScope: UUID?
     let tools: Set<String>
     let expiresAt: Date?
     /// Jobs one call may start this way; 0 without jobs.
@@ -94,11 +95,13 @@ final class WatchToolRelayClient {
               let root = WatchToolSeal.data(base64URL: grant.key),
               let keys = WatchToolSeal.Keys(root: root) else { return nil }
         grantID = grant.grantID
+        memoryScope = grant.tools.contains(WatchMemoryRead.tool) ? grant.memoryScope : nil
         let jobs = Set(grant.tools).isSuperset(of: WatchJobAnswer.tools.union(WatchJobAnswer.calls))
         tools = Set(grant.tools).intersection(
             WatchToolAnswer.tools
                 .union(jobs ? WatchJobAnswer.tools.union(WatchJobAnswer.calls).union([WatchJobAnswer.interruptJob]) : [])
                 .union([WatchLiveToken.tool, WatchLiveToken.qwenTool])
+                .union(grant.memoryScope != nil ? [WatchMemoryRead.tool] : [])
         )
         expiresAt = grant.expiresAt
         maxJobs = jobs ? max(0, grant.maxJobs ?? 0) : 0
@@ -232,7 +235,9 @@ final class WatchToolRelayClient {
             // 429 isn't: it's the host's search limit, which the model hears
             // as the iPhone's path would pass it on. (The host's call budget
             // also answers 429, but the Watch stops at the same count first.)
-            if answer["ok"] as? Bool == false, let code = answer["status"] as? Int, [403, 410].contains(code) {
+            // A sealed denial of memory is NOT closure of the shared
+            // audio/jobs grant. Relay-level errors still retire it below.
+            if name != WatchMemoryRead.tool, answer["ok"] as? Bool == false, let code = answer["status"] as? Int, [403, 410].contains(code) {
                 isGone = true
                 return .unavailable(reason: "host \(code)", grantGone: true, sent: true)
             }
