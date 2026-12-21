@@ -428,6 +428,7 @@ extension AppState {
         return await switchForCombinedProfile(
             in: focus.dashboardID,
             profile: focus.profile,
+            quietDuringCall: true,
             stillWanted: { [weak self] in self?.chatsFarProfile == focus && stillShowsProjects() }
         )
     }
@@ -606,11 +607,14 @@ extension AppState {
     ///
     /// `endingTheCall`: the caller already ended its own conversation for
     /// the switch (CarPlay's agent list, whose idle voice screen counts as
-    /// a call), so nothing is refused over it.
+    /// a call), so nothing is refused over it. `quietDuringCall`: a switch
+    /// nobody tapped for (Projects shown over a far narrowing) that a call
+    /// started meanwhile stops without the alert.
     func switchForCombinedProfile(
         in dashboardID: UUID,
         profile: String? = nil,
         endingTheCall: Bool = false,
+        quietDuringCall: Bool = false,
         stillWanted: @escaping () -> Bool = { true }
     ) async -> Bool {
         guard endingTheCall || !refusesCombinedSwitchDuringCall(to: dashboardID) else { return false }
@@ -619,7 +623,10 @@ extension AppState {
             // A launch a newer one replaced while the list was read
             // neither switches nor ends a call.
             guard stillWanted() else { return false }
-            // A call may have started while the list was read.
+            // A call may have started while the list was read. A switch
+            // nobody tapped for (`quietDuringCall`: Projects shown) just
+            // doesn't happen, with no alert about opening a chat.
+            if quietDuringCall, !endingTheCall, isCallEndingDashboardSwitch(to: dashboardID) { return false }
             guard endingTheCall || !refusesCombinedSwitchDuringCall(to: dashboardID) else { return false }
             // The switch resumes on the picked profile, not first on the
             // one it last used there (Eric, 2026-11-16).

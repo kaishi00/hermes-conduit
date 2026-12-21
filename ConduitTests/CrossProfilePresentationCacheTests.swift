@@ -4295,6 +4295,22 @@ extension CrossProfilePresentationCacheTests {
         XCTAssertFalse(left, "Projects left: no switch")
         XCTAssertEqual(appState.activeDashboardID, vps.id)
         XCTAssertNotNil(appState.chatsFarProfileInEffect, "Sessions keeps its narrowing")
+        // A face tapped on any strip while it was pending is the newer
+        // pick: nothing switches either (the view's own check).
+        let barDefaults = makeScratchDefaults("ProjectsSwitchStillWanted")
+        barDefaults.set("projects", forKey: V2ChatsView.presentationKey)
+        barDefaults.set(true, forKey: V2SessionsBarPreferences.showsProjectsKey)
+        let stillWanted = V2ChatsView.projectsSwitchStillWanted(defaults: barDefaults)
+        XCTAssertTrue(stillWanted(), "Projects shown, no newer pick")
+        V2ProfileStrip.farPickGeneration += 1
+        XCTAssertFalse(stillWanted(), "a newer far pick")
+        let superseded = await appState.switchToFarProfileForProjects(stillShowsProjects: stillWanted)
+        XCTAssertFalse(superseded, "a newer pick: no switch")
+        XCTAssertEqual(appState.activeDashboardID, vps.id)
+        XCTAssertNotNil(appState.chatsFarProfileInEffect)
+        let sessionsAgain = V2ChatsView.projectsSwitchStillWanted(defaults: barDefaults)
+        barDefaults.set("sessions", forKey: V2ChatsView.presentationKey)
+        XCTAssertFalse(sessionsAgain(), "Projects left")
         // A New Project form opened on the dashboard on screen, before the
         // switch lands.
         let formScope = appState.projectCreateScope

@@ -37725,88 +37725,6 @@
         }
       }
     },
-    "New projects go to the profile in use. To make one in another profile, switch to it first." : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Neue Projekte gehören zum aktiven Profil. Für ein Projekt in einem anderen Profil wechsle zuerst dorthin."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Los proyectos nuevos van al perfil en uso. Para crear uno en otro perfil, cambia primero a ese perfil."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Les nouveaux projets vont dans le profil utilisé. Pour en créer un dans un autre profil, passez d’abord à celui-ci."
-          }
-        },
-        "id" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Proyek baru masuk ke profil yang sedang dipakai. Untuk membuatnya di profil lain, beralihlah ke profil itu dulu."
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "I nuovi progetti vanno nel profilo in uso. Per crearne uno in un altro profilo, passa prima a quel profilo."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "新しいプロジェクトは使用中のプロファイルに追加されます。別のプロファイルに作成するには、先にそのプロファイルに切り替えてください。"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "새 프로젝트는 사용 중인 프로필에 만들어져요. 다른 프로필에 만들려면 먼저 그 프로필로 전환하세요."
-          }
-        },
-        "pl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Nowe projekty trafiają do używanego profilu. Aby utworzyć projekt w innym profilu, najpierw się na niego przełącz."
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Novos projetos vão para o perfil em uso. Para criar um em outro perfil, troque para ele primeiro."
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Новые проекты попадают в текущий профиль. Чтобы создать проект в другом профиле, сначала переключитесь на него."
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Yeni projeler kullanılan profile eklenir. Başka bir profilde oluşturmak için önce o profile geç."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "新项目会归入当前使用的档案。要在其他档案中创建，请先切换到该档案。"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "新專案會歸入目前使用的設定檔。若要在其他設定檔中建立，請先切換到該設定檔。"
-          }
-        }
-      }
-    },
     "Saved as IDEA.md in the first folder, as in Hermes Desktop, unless the folder already has one." : {
       "localizations" : {
         "de" : {
@@ -62276,6 +62194,88 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "開啟此表單後，Conduit 已切換到其他儀表板或設定檔，因此未建立專案。請重新開啟「新增專案」以在那裡建立。"
+          }
+        }
+      }
+    },
+    "New projects go to the profile named above, on the dashboard this form opened on. To make one in another profile, switch to it, then open New Project." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Neue Projekte gehören zum oben genannten Profil, auf dem Dashboard, auf dem dieses Formular geöffnet wurde. Für ein Projekt in einem anderen Profil wechsle dorthin und öffne dann „Neues Projekt“."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Los proyectos nuevos van al perfil indicado arriba, en el panel donde se abrió este formulario. Para crear uno en otro perfil, cambia a ese perfil y luego abre Nuevo proyecto."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Les nouveaux projets vont dans le profil indiqué ci-dessus, sur le tableau de bord où ce formulaire a été ouvert. Pour en créer un dans un autre profil, passez à celui-ci, puis ouvrez Nouveau projet."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Proyek baru masuk ke profil di atas, di dasbor tempat formulir ini dibuka. Untuk membuatnya di profil lain, beralihlah ke profil itu, lalu buka Proyek Baru."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "I nuovi progetti vanno nel profilo indicato sopra, sulla dashboard in cui è stato aperto questo modulo. Per crearne uno in un altro profilo, passa a quel profilo, poi apri Nuovo progetto."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "新しいプロジェクトは、このフォームを開いたダッシュボード上の、上に表示されたプロファイルに追加されます。別のプロファイルに作成するには、そのプロファイルに切り替えてから「新規プロジェクト」を開いてください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "새 프로젝트는 이 양식을 연 대시보드의, 위에 표시된 프로필에 만들어져요. 다른 프로필에 만들려면 그 프로필로 전환한 뒤 새 프로젝트를 여세요."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nowe projekty trafiają do profilu podanego powyżej, na pulpicie, na którym otwarto ten formularz. Aby utworzyć projekt w innym profilu, przełącz się na niego, a potem otwórz Nowy projekt."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Novos projetos vão para o perfil indicado acima, no painel em que este formulário foi aberto. Para criar um em outro perfil, troque para ele e depois abra Novo projeto."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Новые проекты попадают в профиль, указанный выше, на панели, где открыта эта форма. Чтобы создать проект в другом профиле, переключитесь на него, затем откройте «Новый проект»."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Yeni projeler, bu formun açıldığı panodaki yukarıda adı geçen profile eklenir. Başka bir profilde oluşturmak için o profile geç, sonra Yeni Proje’yi aç."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "新项目会归入上方所示的档案，位于打开此表单的仪表板上。要在其他档案中创建，请先切换到该档案，再打开“新建项目”。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "新專案會歸入上方所示的設定檔，位於開啟此表單的儀表板上。若要在其他設定檔中建立，請先切換到該設定檔，再開啟「新增專案」。"
           }
         }
       }

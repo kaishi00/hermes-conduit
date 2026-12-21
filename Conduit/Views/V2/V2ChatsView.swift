@@ -766,15 +766,10 @@ struct V2ChatsView: View {
         // before it commits, nothing switches.
         .onChange(of: showingProjects, initial: true) { _, projects in
             guard projects, let focus = appState.chatsFarProfileInEffect else { return }
-            let defaults = updates.defaults
-            // A face tapped on the strip meanwhile is the newer pick.
-            let pick = V2ProfileStrip.farPickGeneration
+            let stillWanted = Self.projectsSwitchStillWanted(defaults: updates.defaults)
             Task { @MainActor in
-                guard await appState.switchToFarProfileForProjects(stillShowsProjects: {
-                    V2ProfileStrip.farPickGeneration == pick
-                        && V2SessionsBarControls.resolve(defaults: defaults).presentation == .projects
-                }) else { return }
-                guard V2ProfileStrip.farPickGeneration == pick else { return }
+                guard await appState.switchToFarProfileForProjects(stillShowsProjects: stillWanted),
+                      stillWanted() else { return }
                 // Picked by the name its own list gives (issue 2646), as
                 // the strip's far tap does.
                 if !appState.profilesMatch(appState.activeProfile, focus.profile),
@@ -4332,5 +4327,19 @@ func withListToggle(animates: Bool, reduceMotion: Bool, _ change: () -> Void) {
         var transaction = Transaction()
         transaction.disablesAnimations = true
         withTransaction(transaction, change)
+    }
+}
+
+extension V2ChatsView {
+    /// Whether the switch Projects started over a far narrowing still
+    /// stands: Projects still shown, and no face tapped on any strip since
+    /// (the newer pick, `V2ProfileStrip.farPickGeneration`).
+    @MainActor
+    static func projectsSwitchStillWanted(defaults: UserDefaults) -> () -> Bool {
+        let pick = V2ProfileStrip.farPickGeneration
+        return {
+            V2ProfileStrip.farPickGeneration == pick
+                && V2SessionsBarControls.resolve(defaults: defaults).presentation == .projects
+        }
     }
 }

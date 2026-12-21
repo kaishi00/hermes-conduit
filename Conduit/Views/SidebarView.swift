@@ -2284,7 +2284,7 @@ struct ProjectCreateSheet: View {
                     // profile whose projects the list shows, so it shows
                     // there at once (issue 1661).
                     LabeledContent(AppLocalization.string("Profile"), value: appState.profileDisplayName(madeProjectProfile ?? openedOn?.profile ?? appState.activeProfile))
-                    Text(AppLocalization.string("New projects go to the profile in use. To make one in another profile, switch to it first.", table: .chat))
+                    Text(AppLocalization.string("New projects go to the profile named above, on the dashboard this form opened on. To make one in another profile, switch to it, then open New Project.", table: .chat))
                         .scaledFont(.footnote)
                         .foregroundStyle(.secondary)
                 }
