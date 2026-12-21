@@ -694,6 +694,26 @@ extension SidebarLayoutTests {
         appState.combinedDashboardChats[far] = CombinedDashboardChats(
             bridge: ObjectIdentifier(farHeld.bridge), profiles: ["default"], sessions: [chat], at: Date())
         let farScope = AppState.dashboardPreferenceBucket(far)
+        let screenScope = AppState.dashboardPreferenceBucket(appState.dashboardIDOnScreen)
+
+        // No visible stars is not an empty sync store. Only the far dashboard
+        // keeps the unstar, until its host acknowledges that exact change.
+        func assertFarUnstar(line: UInt = #line) throws {
+            let saved = SessionStars(defaults: appState.defaults, scope: farScope)
+            XCTAssertEqual(appState.farSessionStarsByDashboard[far], saved, line: line)
+            XCTAssertTrue(saved.idsByProfile.isEmpty, line: line)
+            XCTAssertFalse(saved.isStarred(screenChat, profile: "DEFAULT"), line: line)
+            XCTAssertNil(appState.defaults.object(forKey: SessionStars.storageKey(scope: farScope)), line: line)
+            let records = saved.sharedChatStarRecords(for: "default")
+            let unstar = try XCTUnwrap(records[screenChat.id], line: line)
+            XCTAssertFalse(unstar.starred, line: line)
+            XCTAssertGreaterThan(unstar.updatedAt, 0, line: line)
+            var expected = SessionStars()
+            expected.applySharedChatStarRecords([screenChat.id: unstar], profile: "Default")
+            XCTAssertEqual(saved, expected, "only the original profile's unstar survives", line: line)
+            XCTAssertEqual(appState.sessionStars, SessionStars(), line: line)
+            XCTAssertEqual(SessionStars(defaults: appState.defaults, scope: screenScope), SessionStars(), line: line)
+        }
 
         // Its star: this phone's, under its dashboard.
         XCTAssertFalse(appState.isSessionStarred(chat))
@@ -713,14 +733,16 @@ extension SidebarLayoutTests {
         XCTAssertTrue(appState.isSessionStarred(chat))
         appState.toggleSessionStarred(chat)
         XCTAssertFalse(appState.isSessionStarred(chat))
-        XCTAssertEqual(SessionStars(defaults: appState.defaults, scope: farScope), SessionStars())
+        try assertFarUnstar()
         // Deleted there: its star goes from its own dashboard's, however
         // its profile is spelled, and the screen's stars stay.
         appState.toggleSessionStarred(chat)
         XCTAssertTrue(appState.isSessionStarred(chat))
+        XCTAssertTrue(SessionStars(defaults: appState.defaults, scope: farScope).isStarred(screenChat, profile: "default"))
+        XCTAssertNil(appState.defaults.object(forKey: SessionStars.tombstoneStorageKey(scope: farScope)))
         appState.dropFarSessionStar(screenChat, profile: "DEFAULT", in: far)
         XCTAssertFalse(appState.isSessionStarred(chat))
-        XCTAssertEqual(SessionStars(defaults: appState.defaults, scope: farScope), SessionStars())
+        try assertFarUnstar()
         XCTAssertEqual(appState.sessionStars, SessionStars())
         // Out of the group (issue 3252): only the copy read for its rows
         // goes; its stars stay on this phone for when it's back.
