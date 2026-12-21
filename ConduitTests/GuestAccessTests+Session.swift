@@ -852,6 +852,47 @@ extension GuestAccessTests {
         XCTAssertEqual(store.all.map(\.ownerInbox), [access.ownerInbox])
     }
 
+    /// A delayed session write from the previous fixture must not replace the new fixture's
+    /// unreadable record. A different device ID makes accidental replacement observable.
+    @MainActor
+    func testLateGuestWriteStaysOnItsOriginalKeychain() async throws {
+        let suite = "GuestAccessTests.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        addTeardownBlock { defaults.removePersistentDomain(forName: suite) }
+        let priorBackend = InMemoryKeychainBackend()
+        KeychainHelper.useBackendForTesting(priorBackend)
+        let (prior, _, _, _) = try sessionFixture(defaults: defaults)
+        defer { prior.stop() }
+
+        let backend = InMemoryKeychainBackend()
+        KeychainHelper.useBackendForTesting(backend)
+        addTeardownBlock { KeychainHelper.useBackendForTesting(InMemoryKeychainBackend()) }
+        let old = try Self.access()
+        let current = GuestAccess(
+            ownerInbox: old.ownerInbox, ownerName: old.ownerName, mailbox: old.mailbox, ownerSign: old.ownerSign,
+            ownerSeal: old.ownerSeal, keys: old.keys, deviceID: "dev_current", laneToken: old.laneToken,
+            pendingJoin: nil, sendToken: old.sendToken, guestID: old.guestID, guestName: old.guestName,
+            bots: old.bots, cursor: 0, openTurns: [])
+        let (session, mailbox, store, _) = try sessionFixture(access: current, defaults: defaults)
+        defer { session.stop() }
+        mailbox.advanceOnSend = 10
+        backend.unreadableAccounts = [KeychainHelper.guestAccessKey]
+        store.reload()
+        XCTAssertTrue(store.unreadable)
+        let left = await session.leave()
+        XCTAssertFalse(left)
+        XCTAssertTrue(prior.update { $0.cursor = 42 })
+        backend.unreadableAccounts = []
+        guard case .data(let bytes) = KeychainHelper.readGuestAccess() else {
+            return XCTFail("The current record should remain until the healing read")
+        }
+        let records = try JSONDecoder().decode([GuestAccess].self, from: bytes)
+        XCTAssertEqual(records.map(\.deviceID), [current.deviceID])
+        store.reload()
+        XCTAssertTrue(store.all.isEmpty)
+        XCTAssertTrue(GuestAccessStore(defaults: defaults).all.isEmpty)
+    }
+
     /// Leave reports failure while the store is unreadable and removes the record once it reads again.
     @MainActor
     func testLeaveReportsFailureWhileTheStoreIsUnreadableAndRemovesWhenItHeals() async throws {
@@ -877,8 +918,18 @@ extension GuestAccessTests {
         XCTAssertFalse(left)
         XCTAssertEqual(store.access(ownerInbox: access.ownerInbox)?.deviceID, access.deviceID)
         backend.unreadableAccounts = []
+        guard case .data(let bytes) = KeychainHelper.readGuestAccess() else {
+            return XCTFail("Failed Leave lost its saved record before recovery")
+        }
+        let beforeHeal = try JSONDecoder().decode([GuestAccess].self, from: bytes)
+        XCTAssertEqual(beforeHeal.map(\.deviceID), [access.deviceID])
         store.reload()
         XCTAssertFalse(store.unreadable)
+        XCTAssertTrue(store.all.isEmpty)
+        XCTAssertFalse(backend.hasAccount(KeychainHelper.guestAccessKey))
+        XCTAssertTrue(GuestAccessStore(defaults: defaults).all.isEmpty)
+        // The reader can finish a cursor update before GuestApp observes the removal and stops it.
+        XCTAssertFalse(session.update { $0.cursor += 1 })
         XCTAssertTrue(store.all.isEmpty)
         XCTAssertTrue(GuestAccessStore(defaults: defaults).all.isEmpty)
     }
