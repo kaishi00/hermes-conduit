@@ -42421,88 +42421,6 @@
         }
       }
     },
-    "%1$@ can do what %2$@'s permissions allow, on your Hermes and your keys. Either way, everything stays on your computer, where you can read it." : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%1$@ kann tun, was die Berechtigungen von %2$@ erlauben, auf deinem Hermes und mit deinen Schlüsseln. So oder so bleibt alles auf deinem Computer, wo du es lesen kannst."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%1$@ puede hacer lo que permitan los permisos de %2$@, en tu Hermes y con tus claves. En cualquier caso, todo se queda en tu computadora, donde puedes leerlo."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%1$@ peut faire ce que les autorisations de %2$@ permettent, sur votre Hermes et avec vos clés. Dans les deux cas, tout reste sur votre ordinateur, où vous pouvez le lire."
-          }
-        },
-        "id" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%1$@ bisa melakukan apa yang diizinkan oleh izin %2$@, di Hermes Anda dan dengan kunci Anda. Bagaimanapun, semuanya tetap di komputer Anda, tempat Anda bisa membacanya."
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%1$@ può fare ciò che i permessi di %2$@ consentono, sul tuo Hermes e con le tue chiavi. In ogni caso tutto resta sul tuo computer, dove puoi leggerlo."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%1$@は、%2$@の権限で許されていることを、あなたのHermesとあなたのキーで行えます。どちらの場合も、すべてはあなたのコンピュータに残り、そこで読むことができます。"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%1$@은(는) %2$@의 권한이 허용하는 일을 내 Hermes와 내 키로 할 수 있어요. 어느 쪽이든 모든 것은 내 컴퓨터에 남고, 거기서 읽을 수 있어요."
-          }
-        },
-        "pl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%1$@ może robić to, na co pozwalają uprawnienia %2$@, na Twoim Hermesie i z Twoimi kluczami. Tak czy inaczej wszystko zostaje na Twoim komputerze, gdzie możesz to przeczytać."
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%1$@ pode fazer o que as permissões de %2$@ permitem, no seu Hermes e com as suas chaves. De qualquer forma, tudo fica no seu computador, onde você pode ler."
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%1$@ может делать то, что позволяют права %2$@, на вашем Hermes и с вашими ключами. В любом случае всё остаётся на вашем компьютере, где вы можете это прочитать."
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%1$@, %2$@ izinlerinin verdiği her şeyi sizin Hermes'inizde ve anahtarlarınızla yapabilir. Her iki durumda da her şey bilgisayarınızda kalır, orada okuyabilirsiniz."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%1$@ 可以在你的 Hermes 上、用你的密钥做 %2$@ 的权限允许的事。无论哪种方式，一切都留在你的电脑上，你可以在那里查看。"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%1$@ 可以在你的 Hermes 上、用你的金鑰做 %2$@ 的權限允許的事。無論哪種方式，一切都留在你的電腦上，你可以在那裡查看。"
-          }
-        }
-      }
-    },
     "Guest" : {
       "localizations" : {
         "de" : {
@@ -44823,88 +44741,6 @@
                 }
               }
             }
-          }
-        }
-      }
-    },
-    "These bots run on %1$@'s computer, so %2$@ can read anything you send them, even in a private chat." : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Diese Bots laufen auf dem Computer von %1$@, also kann %2$@ alles lesen, was du ihnen sendest, auch in einem privaten Chat."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Estos bots se ejecutan en la computadora de %1$@, así que %2$@ puede leer todo lo que les envíes, incluso en un chat privado."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ces bots tournent sur l'ordinateur de %1$@, donc %2$@ peut lire tout ce que vous leur envoyez, même dans une discussion privée."
-          }
-        },
-        "id" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Bot ini berjalan di komputer %1$@, jadi %2$@ bisa membaca apa pun yang Anda kirim ke bot, bahkan di obrolan pribadi."
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Questi bot girano sul computer di %1$@, quindi %2$@ può leggere tutto ciò che invii loro, anche in una chat privata."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "これらのボットは%1$@のコンピュータで動いているため、%2$@はプライベートチャットも含め、あなたが送ったものをすべて読めます。"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "이 봇들은 %1$@의 컴퓨터에서 실행되므로, %2$@은(는) 비공개 채팅을 포함해 내가 보내는 모든 것을 읽을 수 있어요."
-          }
-        },
-        "pl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Te boty działają na komputerze użytkownika %1$@, więc %2$@ może przeczytać wszystko, co im wyślesz, nawet w prywatnym czacie."
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Estes bots rodam no computador de %1$@, então %2$@ pode ler tudo o que você enviar para eles, mesmo em uma conversa privada."
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Эти боты работают на компьютере пользователя %1$@, поэтому %2$@ может прочитать всё, что вы им отправляете, даже в личном чате."
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Bu botlar %1$@ adlı kişinin bilgisayarında çalışır, bu yüzden %2$@ onlara gönderdiğiniz her şeyi, özel bir sohbette bile okuyabilir."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "这些机器人运行在 %1$@ 的电脑上，因此 %2$@ 可以读取你发送给它们的任何内容，即使在私密聊天中也是如此。"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "這些機器人在 %1$@ 的電腦上執行，因此 %2$@ 可以讀取你傳送給它們的任何內容，即使在私密聊天中也是如此。"
           }
         }
       }
@@ -47447,6 +47283,416 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "未共享機器人"
+          }
+        }
+      }
+    },
+    "Only join if you trust who runs Hermes." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tritt nur bei, wenn du der Person vertraust, die Hermes betreibt."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Únete solo si confías en quien ejecuta Hermes."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ne rejoignez que si vous faites confiance à la personne qui gère Hermes."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gabung hanya jika Anda memercayai orang yang menjalankan Hermes."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Unisciti solo se ti fidi di chi gestisce Hermes."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hermes を動かしている人を信頼できる場合だけ参加してください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hermes를 운영하는 사람을 신뢰할 때만 참여하세요."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dołącz tylko wtedy, gdy ufasz osobie, która uruchamia Hermes."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Entre apenas se você confiar em quem executa o Hermes."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Присоединяйтесь, только если доверяете тому, кто запускает Hermes."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Yalnızca Hermes'i çalıştıran kişiye güveniyorsanız katılın."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "只有在你信任运行 Hermes 的人时才加入。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "只有在你信任執行 Hermes 的人時才加入。"
+          }
+        }
+      }
+    },
+    "Guest Access is for family members who trust each other. Private keeps your chats out of the host's chat list in Conduit. The host administrator can still read messages and files their machine processes. If the host uses a hosted AI model, its provider may also process what you send." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Der Gastzugang ist für Familienmitglieder, die einander vertrauen. Privat hält deine Chats aus der Chatliste des Gastgebers in Conduit heraus. Wer den Host verwaltet, kann Nachrichten und Dateien, die dessen Maschine verarbeitet, trotzdem lesen. Nutzt der Host ein gehostetes KI-Modell, kann dessen Anbieter auch verarbeiten, was du sendest."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "El acceso de invitado es para familiares que confían entre sí. Privado mantiene tus chats fuera de la lista de chats del anfitrión en Conduit. La persona que administra el host aún puede leer los mensajes y archivos que procesa su máquina. Si el host usa un modelo de IA alojado, su proveedor también puede procesar lo que envías."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "L'accès invité est destiné aux membres de la famille qui se font confiance. Privé garde vos discussions hors de la liste de discussions de l'hôte dans Conduit. La personne qui administre l'hôte peut toujours lire les messages et fichiers que sa machine traite. Si l'hôte utilise un modèle d'IA hébergé, son fournisseur peut aussi traiter ce que vous envoyez."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Akses tamu untuk anggota keluarga yang saling memercayai. Pribadi menjaga obrolan Anda tetap di luar daftar obrolan pemilik host di Conduit. Administrator host tetap dapat membaca pesan dan file yang diproses mesinnya. Jika host menggunakan model AI yang dihosting, penyedianya juga dapat memproses apa yang Anda kirim."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "L'accesso ospite è per i familiari che si fidano l'uno dell'altro. Privato tiene le tue chat fuori dall'elenco chat dell'host in Conduit. Chi amministra l'host può comunque leggere messaggi e file che la sua macchina elabora. Se l'host usa un modello IA ospitato, anche il suo fornitore può elaborare ciò che invii."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ゲストアクセスは、互いに信頼し合う家族向けです。プライベートでは、あなたのチャットは Conduit のホストのチャット一覧に表示されません。ホストの管理者は、そのマシンが処理するメッセージやファイルを引き続き読むことができます。ホストがホスト型 AI モデルを使っている場合、そのプロバイダーもあなたが送る内容を処理することがあります。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "게스트 액세스는 서로 신뢰하는 가족을 위한 기능입니다. 비공개 채팅은 Conduit의 호스트 채팅 목록에 표시되지 않습니다. 호스트 관리자는 해당 컴퓨터가 처리하는 메시지와 파일을 여전히 읽을 수 있습니다. 호스트가 호스팅된 AI 모델을 사용하는 경우, 해당 제공업체도 회원님이 보내는 내용을 처리할 수 있습니다."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dostęp gościa jest dla członków rodziny, którzy sobie ufają. Prywatne czaty pozostają poza listą czatów gospodarza w Conduit. Osoba zarządzająca hostem nadal może czytać wiadomości i pliki przetwarzane przez jej komputer. Jeśli host korzysta z hostowanego modelu AI, jego dostawca może również przetwarzać to, co wysyłasz."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O acesso de convidado é para familiares que confiam uns nos outros. Privado mantém suas conversas fora da lista de conversas do host no Conduit. A pessoa que administra o host ainda pode ler mensagens e arquivos que a máquina dela processa. Se o host usar um modelo de IA hospedado, o provedor também pode processar o que você envia."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Гостевой доступ предназначен для членов семьи, которые доверяют друг другу. Приватное скрывает ваши чаты из списка чатов хозяина в Conduit. Администратор хоста всё равно может читать сообщения и файлы, которые обрабатывает его машина. Если хост использует размещённую ИИ-модель, её провайдер тоже может обрабатывать то, что вы отправляете."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Misafir erişimi birbirine güvenen aile üyeleri içindir. Özel, sohbetlerinizi Conduit'te hostun sohbet listesinin dışında tutar. Host yöneticisi, makinesinin işlediği mesajları ve dosyaları yine de okuyabilir. Host, barındırılan bir yapay zeka modeli kullanıyorsa sağlayıcısı da gönderdiklerinizi işleyebilir."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "访客访问适用于互相信任的家庭成员。私密聊天不会出现在 Conduit 中主机的聊天列表里。主机管理员仍可读取其机器处理的消息和文件。如果主机使用托管 AI 模型，其提供商也可能处理你发送的内容。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "訪客存取適用於互相信任的家庭成員。私密聊天不會出現在 Conduit 中主機的聊天清單裡。主機管理員仍可讀取其機器處理的訊息和檔案。如果主機使用託管 AI 模型，其供應商也可能處理你傳送的內容。"
+          }
+        }
+      }
+    },
+    "Guest Access is for family members who trust each other. You can still read messages and files your Hermes processes, even in Private chats. If your Hermes uses a hosted AI model, its provider may also process what %@ sends." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Der Gastzugang ist für Familienmitglieder, die einander vertrauen. Du kannst Nachrichten und Dateien, die dein Hermes verarbeitet, weiterhin lesen, auch in privaten Chats. Nutzt dein Hermes ein gehostetes KI-Modell, kann dessen Anbieter auch verarbeiten, was %1$@ sendet."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "El acceso de invitado es para familiares que confían entre sí. Puedes seguir leyendo los mensajes y archivos que procesa tu Hermes, incluso en chats privados. Si tu Hermes usa un modelo de IA alojado, su proveedor también puede procesar lo que envía %1$@."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "L'accès invité est destiné aux membres de la famille qui se font confiance. Vous pouvez toujours lire les messages et fichiers que votre Hermes traite, même dans les discussions privées. Si votre Hermes utilise un modèle d'IA hébergé, son fournisseur peut aussi traiter ce que %1$@ envoie."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Akses tamu untuk anggota keluarga yang saling memercayai. Anda tetap dapat membaca pesan dan file yang diproses Hermes Anda, bahkan di obrolan Pribadi. Jika Hermes Anda menggunakan model AI yang dihosting, penyedianya juga dapat memproses apa yang dikirim %1$@."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "L'accesso ospite è per i familiari che si fidano l'uno dell'altro. Puoi comunque leggere messaggi e file che il tuo Hermes elabora, anche nelle chat Private. Se il tuo Hermes usa un modello IA ospitato, anche il suo fornitore può elaborare ciò che invia %1$@."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ゲストアクセスは、互いに信頼し合う家族向けです。あなたの Hermes が処理するメッセージやファイルは、プライベートチャットでも引き続き読むことができます。あなたの Hermes がホスト型 AI モデルを使っている場合、そのプロバイダーも %1$@ が送る内容を処理することがあります。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "게스트 액세스는 서로 신뢰하는 가족을 위한 기능입니다. 내 Hermes가 처리하는 메시지와 파일은 비공개 채팅에서도 여전히 읽을 수 있습니다. 내 Hermes가 호스팅된 AI 모델을 사용하는 경우, 해당 제공업체도 %1$@이(가) 보내는 내용을 처리할 수 있습니다."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dostęp gościa jest dla członków rodziny, którzy sobie ufają. Nadal możesz czytać wiadomości i pliki przetwarzane przez Twój Hermes, nawet na czatach prywatnych. Jeśli Twój Hermes korzysta z hostowanego modelu AI, jego dostawca może również przetwarzać to, co wysyła %1$@."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O acesso de convidado é para familiares que confiam uns nos outros. Você ainda pode ler mensagens e arquivos que o seu Hermes processa, mesmo em conversas privadas. Se o seu Hermes usar um modelo de IA hospedado, o provedor também pode processar o que %1$@ envia."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Гостевой доступ предназначен для членов семьи, которые доверяют друг другу. Вы по-прежнему можете читать сообщения и файлы, которые обрабатывает ваш Hermes, даже в приватных чатах. Если ваш Hermes использует размещённую ИИ-модель, её провайдер тоже может обрабатывать то, что отправляет %1$@."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Misafir erişimi birbirine güvenen aile üyeleri içindir. Hermes'inizin işlediği mesajları ve dosyaları özel sohbetlerde bile yine okuyabilirsiniz. Hermes'iniz barındırılan bir yapay zeka modeli kullanıyorsa sağlayıcısı %1$@ kişisinin gönderdiklerini de işleyebilir."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "访客访问适用于互相信任的家庭成员。即使是在私密聊天中，你仍可读取你的 Hermes 处理的消息和文件。如果你的 Hermes 使用托管 AI 模型，其提供商也可能处理 %1$@ 发送的内容。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "訪客存取適用於互相信任的家庭成員。即使是在私密聊天中，你仍可讀取你的 Hermes 處理的訊息和檔案。如果你的 Hermes 使用託管 AI 模型，其供應商也可能處理 %1$@ 傳送的內容。"
+          }
+        }
+      }
+    },
+    "%1$@ can do what %2$@'s permissions allow, on your Hermes and your keys." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ kann tun, was die Berechtigungen von %2$@ erlauben, auf deinem Hermes und mit deinen Schlüsseln."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ puede hacer lo que permitan los permisos de %2$@, en tu Hermes y con tus claves."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ peut faire ce que les autorisations de %2$@ permettent, sur votre Hermes et avec vos clés."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ bisa melakukan apa yang diizinkan oleh izin %2$@, di Hermes Anda dan dengan kunci Anda."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ può fare ciò che i permessi di %2$@ consentono, sul tuo Hermes e con le tue chiavi."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@は、%2$@の権限で許されていることを、あなたのHermesとあなたのキーで行えます。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@은(는) %2$@의 권한이 허용하는 일을 내 Hermes와 내 키로 할 수 있어요."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ może robić to, na co pozwalają uprawnienia %2$@, na Twoim Hermesie i z Twoimi kluczami."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ pode fazer o que as permissões de %2$@ permitem, no seu Hermes e com as suas chaves."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ может делать то, что позволяют права %2$@, на вашем Hermes и с вашими ключами."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@, %2$@ izinlerinin verdiği her şeyi sizin Hermes'inizde ve anahtarlarınızla yapabilir."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ 可以在你的 Hermes 上、用你的密钥做 %2$@ 的权限允许的事。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ 可以在你的 Hermes 上、用你的金鑰做 %2$@ 的權限允許的事。"
+          }
+        }
+      }
+    },
+    "%1$@ can do what these bots' permissions allow, on your Hermes and your keys." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ kann tun, was die Berechtigungen dieser Bots erlauben, auf deinem Hermes und mit deinen Schlüsseln."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ puede hacer lo que permitan los permisos de estos bots, en tu Hermes y con tus claves."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ peut faire ce que les autorisations de ces bots permettent, sur votre Hermes et avec vos clés."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ bisa melakukan apa yang diizinkan oleh izin bot-bot ini, di Hermes Anda dan dengan kunci Anda."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ può fare ciò che i permessi di questi bot consentono, sul tuo Hermes e con le tue chiavi."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@は、これらのボットの権限で許されていることを、あなたのHermesとあなたのキーで行えます。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@은(는) 이 봇들의 권한이 허용하는 일을 내 Hermes와 내 키로 할 수 있어요."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ może robić to, na co pozwalają uprawnienia tych botów, na Twoim Hermesie i z Twoimi kluczami."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ pode fazer o que as permissões desses bots permitem, no seu Hermes e com as suas chaves."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ может делать то, что позволяют права этих ботов, на вашем Hermes и с вашими ключами."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@, bu botların izinlerinin verdiği her şeyi sizin Hermes'inizde ve anahtarlarınızla yapabilir."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ 可以在你的 Hermes 上、用你的密钥做这些机器人的权限允许的事。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ 可以在你的 Hermes 上、用你的金鑰做這些機器人的權限允許的事。"
           }
         }
       }

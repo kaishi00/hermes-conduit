@@ -297,6 +297,7 @@ extension GuestAccessTests {
             XCTAssertTrue(model.read(linked.text))
             guard case .card(let invite) = model.phase else { return XCTFail("no card for \(prefix)") }
             XCTAssertEqual(invite.invite, "inv_abc123")
+            XCTAssertTrue(app.store.all.isEmpty, "an opened invite waits for Join; it never auto-accepts")
             // Tapped again while its card is up, that card stays (no second Join).
             XCTAssertTrue(app.openLink(try XCTUnwrap(URL(string: prefix + payload))))
             XCTAssertEqual(app.linkedInvite, linked)
