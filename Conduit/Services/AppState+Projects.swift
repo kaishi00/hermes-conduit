@@ -188,7 +188,10 @@ extension AppState {
         // Checked again on Hermes' list as it is now: another device may
         // have made the same project since the list was read, and Hermes
         // would take a second one. A list that didn't come in checks nothing.
-        guard await loadProjects(using: client, profile: profile) else {
+        let listed = await loadProjects(using: client, profile: profile)
+        // A switch that landed meanwhile says so, rather than a failed read.
+        if let scope, projectCreateScopeMoved(scope) { return .failed(Self.projectCreateScopeMovedMessage) }
+        guard listed else {
             return .failed(AppLocalization.string("Couldn’t check Hermes’ projects. Try again."))
         }
         guard profile == activeProfile, dashboard == activeDashboardID, self.client === client else {

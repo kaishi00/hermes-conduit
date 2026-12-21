@@ -418,13 +418,14 @@ extension AppState {
     /// it. False when no narrowing is in effect, or the switch didn't
     /// land on it (another pick, All or a switch replaced it meanwhile, or
     /// `stillShowsProjects` says Projects was left before it committed:
-    /// the narrowing then stays, for Sessions). During a call nothing
-    /// switches and nothing is said: Projects keeps listing the dashboard
+    /// the narrowing then stays, for Sessions). During any call (one that
+    /// would go on across the switch included) nothing switches and
+    /// nothing is said: Projects keeps listing the dashboard
     /// on screen's, as it did before, since showing it opens no chat.
     @discardableResult
     func switchToFarProfileForProjects(stillShowsProjects: @escaping () -> Bool = { true }) async -> Bool {
         guard let focus = chatsFarProfileInEffect,
-              !isCallEndingDashboardSwitch(to: focus.dashboardID) else { return false }
+              !isVoiceCallInProgress else { return false }
         return await switchForCombinedProfile(
             in: focus.dashboardID,
             profile: focus.profile,
@@ -608,8 +609,9 @@ extension AppState {
     /// `endingTheCall`: the caller already ended its own conversation for
     /// the switch (CarPlay's agent list, whose idle voice screen counts as
     /// a call), so nothing is refused over it. `quietDuringCall`: a switch
-    /// nobody tapped for (Projects shown over a far narrowing) that a call
-    /// started meanwhile stops without the alert.
+    /// nobody tapped for (Projects shown over a far narrowing) doesn't
+    /// happen under any call, one that would go on across it included,
+    /// and stops without the alert when a call starts meanwhile.
     func switchForCombinedProfile(
         in dashboardID: UUID,
         profile: String? = nil,
@@ -626,7 +628,7 @@ extension AppState {
             // A call may have started while the list was read. A switch
             // nobody tapped for (`quietDuringCall`: Projects shown) just
             // doesn't happen, with no alert about opening a chat.
-            if quietDuringCall, !endingTheCall, isCallEndingDashboardSwitch(to: dashboardID) { return false }
+            if quietDuringCall, !endingTheCall, isVoiceCallInProgress { return false }
             guard endingTheCall || !refusesCombinedSwitchDuringCall(to: dashboardID) else { return false }
             // The switch resumes on the picked profile, not first on the
             // one it last used there (Eric, 2026-11-16).
