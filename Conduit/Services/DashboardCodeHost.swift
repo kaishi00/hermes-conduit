@@ -7,10 +7,10 @@ extension AppState {
         guard actingOnRuntimeOnScreen, farChat == nil, activeRoomSurface == nil,
               !showLogin, !isProfileSwitching, !chatScreenAwaitsAnotherChat,
               let id = activeDashboardID, let saved = savedDashboardRegistry.dashboard(with: id),
-              let session = activeSessionId, !session.isEmpty, let folder = chatWorkspaceFolder,
-              folder.utf8.elementsEqual(runtime.cwd.utf8)
+              let session = activeSessionId, !session.isEmpty
         else { return nil }
-        return CodeWorkspace(dashboard: id, baseURL: saved.normalizedURL, profile: workspaceProfile, folder: folder)
+        // CodeWorkspace validates the absolute path. Trimming it could select a different shell.
+        return CodeWorkspace(dashboard: id, baseURL: saved.normalizedURL, profile: workspaceProfile, folder: runtime.cwd)
     }
     /// UI ownership survives a temporary chat-opening fence or disconnect.
     /// A new dashboard, address, selected profile, account, or the sign-in

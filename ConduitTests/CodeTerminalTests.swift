@@ -117,6 +117,14 @@ final class CodeTerminalTests: XCTestCase {
         XCTAssertNotEqual(try one.listPath(), try two.listPath())
     }
 
+    func testTrailingSpaceBelongsToTheWorkspace() throws {
+        let spaced = try XCTUnwrap(CodeWorkspace(dashboard: folder.dashboard, baseURL: folder.baseURL,
+                                                 profile: folder.profile, folder: folder.folder + " "))
+        XCTAssertNotEqual(spaced, folder)
+        XCTAssertNotEqual(spaced.shortcutKey, folder.shortcutKey)
+        XCTAssertEqual(try spaced.listPath(), try folder.listPath() + "%20")
+    }
+
     func testDiscoveryDistinguishesUnavailableFromConnectionFailure() {
         guard case .unavailable = CodeResumeDiscoveryStatus(failure: CodeFailure.unavailable) else {
             return XCTFail("A connected host can decline terminals")
