@@ -603,6 +603,35 @@ extension GuestAccessTests {
         await model.loadEarlier()
         XCTAssertEqual(model.messages.map(\.id), [1, 2])
         XCTAssertEqual(model.turns.map(\.wordsOnPage), [true])
+
+        // The owner's clock runs behind the send and the newest page itself is earlier than it:
+        // the turn's dated row is still in expanded history.
+        let behind = GuestOpenTurn(turn: "t_behind", chat: "c_1", bot: "furina", text: "Hi", lastContiguous: -1,
+                                   sentAt: clock.now, retryOf: nil)
+        var behindPage = 0
+        let (behindSession, behindMailbox, _, _) = try sessionFixture(respond: { opened in
+            guard opened.kind == "guest.page" else { return [] }
+            behindPage += 1
+            if behindPage == 1 {
+                return Self.ok(opened, .obj(["messages": .array([
+                    .obj(["id": .int(2), "role": .string("assistant"), "text": .string("Newer"), "at": .int(sentAt - 2)]),
+                ]), "more": .bool(true)]))
+            }
+            return Self.ok(opened, .obj(["messages": .array([
+                .obj(["id": .int(1), "role": .string("user"), "text": .string("Hi"), "at": .int(sentAt - 3)]),
+            ]), "more": .bool(false)]))
+        }, openTurns: [behind])
+        behindSession.start()
+        defer { behindSession.stop() }
+        behindSession.handle(try behindMailbox.sealedForGuest(kind: "guest.failed", body: .obj([
+            "turn": .string("t_behind"), "n": .int(0), "code": .string("turn_failed"),
+        ]), link: "dev_owner", seq: 90))
+        let behindModel = GuestChatModel(session: behindSession, bot: GuestBot(id: "furina", name: "Furina"), chat: "c_1",
+                                         now: { clock.now })
+        await behindModel.load()
+        await behindModel.loadEarlier()
+        XCTAssertEqual(behindModel.messages.map(\.id), [1, 2])
+        XCTAssertEqual(behindModel.turns.map(\.wordsOnPage), [true])
     }
 
     /// A finished turn in the page's newest second is left to the page when its row is only in expanded history.
@@ -791,6 +820,47 @@ extension GuestAccessTests {
         XCTAssertEqual(model.messages.map(\.id), [1, 2])
         clock.advance(3)
         XCTAssertTrue(await model.send("Yes"))
+        await model.load()
+        XCTAssertEqual(model.turns.map(\.wordsOnPage), [false])
+        let visible = { () -> Int in
+            model.messages.filter { $0.role == "user" }.count + model.turns.filter { !$0.wordsOnPage }.count
+        }
+        XCTAssertEqual(visible(), 2)
+    }
+
+    /// A page read started before a send can't hide it with the old row it returns after the send.
+    @MainActor
+    func testAPageReadStartedBeforeASendDoesNotHideItWhenTheOldRowReturns() async throws {
+        let clock = GuestTestClock()
+        let base = Int(clock.now.timeIntervalSince1970)
+        clock.advance(2)
+        let (session, mailbox, _, _) = try sessionFixture(respond: { opened in
+            if opened.kind == "guest.send" { return Self.acceptOnly(opened) }
+            return []
+        }, requestWait: 5)
+        session.start()
+        defer { session.stop() }
+        let model = GuestChatModel(session: session, bot: GuestBot(id: "furina", name: "Furina"), chat: "c_1", now: { clock.now })
+        let loading = Task { await model.load() }
+        try await waitUntil { mailbox.kinds.contains("guest.page") }
+        let pageRequest = try XCTUnwrap(mailbox.sent.first { $0.opened.kind == "guest.page" }?.opened)
+        clock.advance(1)
+        XCTAssertTrue(await model.send("Yes"))
+        clock.advance(1)
+        let oldRows: GuestJSON = .obj(["messages": .array([
+            .obj(["id": .int(1), "role": .string("user"), "text": .string("Yes"), "at": .int(base)]),
+            .obj(["id": .int(2), "role": .string("assistant"), "text": .string("Old reply"), "at": .int(base + 1)]),
+        ]), "more": .bool(true)])
+        try mailbox.deliver(kind: "guest.reply", body: .obj([
+            "req": pageRequest.body["req"] ?? .null, "ok": .bool(true), "data": oldRows,
+        ]), link: pageRequest.link)
+        await loading.value
+        XCTAssertEqual(model.messages.map(\.id), [1, 2])
+        XCTAssertEqual(model.turns.map(\.wordsOnPage), [false])
+        // A later read started after the send, returning the same already-seen row, still can't claim it.
+        mailbox.respond = { opened in
+            opened.kind == "guest.page" ? Self.ok(opened, oldRows) : []
+        }
         await model.load()
         XCTAssertEqual(model.turns.map(\.wordsOnPage), [false])
         let visible = { () -> Int in

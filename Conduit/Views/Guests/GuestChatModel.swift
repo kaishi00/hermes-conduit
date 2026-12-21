@@ -144,12 +144,13 @@ final class GuestChatModel: ObservableObject {
             let sent = Int(sentAt.timeIntervalSince1970)
             let grace = Int(Self.pageClockGrace)
             let latest = min(sent + grace, notAfter.map { Int($0.timeIntervalSince1970) } ?? sent + grace)
-            func consume(newest: Bool) -> PageCopy? {
+            func consume(newest: Bool, datedOnly: Bool = false) -> PageCopy? {
                 guard let index = copies.firstIndex(where: { copy in
                     guard copy.newest == newest else { return false }
                     guard claimedRows[copy.id] == nil || claimedRows[copy.id] == turn else { return false }
                     let matches = copy.key == key || (voiceFiles != nil && copy.voiceKey == voiceFiles.map { Self.filesKey($0) })
                     guard matches else { return false }
+                    if datedOnly, copy.at == .distantPast { return false }
                     // A dated row outside the grace window can't be this turn's message; a row first
                     // seen before the turn was sent was already on screen and can't be either.
                     if copy.at != .distantPast {
@@ -165,7 +166,10 @@ final class GuestChatModel: ObservableObject {
                 if let copy = consume(newest: false) { return copy }
                 return consume(newest: true)
             }
-            return consume(newest: true)
+            if let copy = consume(newest: true) { return copy }
+            // A turn sent after the page's newest second can still have its dated row in expanded history
+            // when the owner's clock runs behind; undated legacy rows don't get that grace.
+            return consume(newest: false, datedOnly: true)
         }
         let result: [Turn] = rows.compactMap { sent in
             let turn = Turn(id: sent.turn, text: sent.text, sentAt: sent.sentAt, files: sent.files ?? [], voice: sent.voice,
@@ -263,12 +267,15 @@ final class GuestChatModel: ObservableObject {
         loadingPage = true
         defer { loadingPage = false }
         lastRefresh = now()
+        let readAt = now()
+        // Turns present when this read starts: a turn sent while it is in flight waits for the next read.
+        let readTurns = Set(session.sentTurns(inChat: chat, bot: bot.id, including: newChatTurn).map(\.turn))
         readCloses = closedTurns
         do {
             let page = try await session.page(chat: chat)
             guard self.chat == chat, !Task.isCancelled else { return }
-            merge(page, before: nil)
-            pageTurns = Set(session.sentTurns(inChat: chat, bot: bot.id, including: newChatTurn).map(\.turn))
+            merge(page, before: nil, seenAt: readAt)
+            pageTurns = readTurns
             // Finished turns the page now holds needn't be kept for a relaunch; failed or lost ones stay for Retry.
             let shown = Set(turns.map(\.id))
             for sent in session.sentTurns(inChat: chat, bot: bot.id)
@@ -284,10 +291,11 @@ final class GuestChatModel: ObservableObject {
         guard !loadingPage, let chat, let before = cursor ?? messages.first?.id, earlier.contains(before) else { return }
         loadingPage = true
         defer { loadingPage = false }
+        let readAt = now()
         do {
             let page = try await session.page(chat: chat, before: before)
             guard self.chat == chat, earlier.contains(before), !Task.isCancelled else { return }
-            merge(page, before: before)
+            merge(page, before: before, seenAt: readAt)
         } catch let error as GuestRequestError {
             if self.chat == chat, !Task.isCancelled { take(error) }
         } catch {}
@@ -295,7 +303,7 @@ final class GuestChatModel: ObservableObject {
 
     /// Replace only the answered range. A disjoint refresh leaves a load button at
     /// the gap, not a jump in history or a discarded older page (desktop#2230).
-    private func merge(_ page: GuestPage, before: Int?) {
+    private func merge(_ page: GuestPage, before: Int?, seenAt: Date) {
         var seen = Set<Int>()
         let incoming = page.messages.filter { row in
             if let before, row.id >= before { return false }
@@ -303,7 +311,6 @@ final class GuestChatModel: ObservableObject {
         }.sorted { $0.id < $1.id }
         let first = incoming.first?.id
         guard !page.more || first != nil else { return }
-        let seenAt = now()
         for row in incoming where firstSeen[row.id] == nil { firstSeen[row.id] = seenAt }
         if before == nil { latestIDs = seen }
         let older = page.more ? messages.filter { $0.id < (first ?? Int.min) } : []
