@@ -894,28 +894,68 @@ final class SharedChatSyncTests: XCTestCase {
     }
 
     func testAnEmptySaveWaitsOnlyForTheCollapsedSubmission() {
-        let words = ComposerDraft(text: "sent", attachments: [])
-        let next = ComposerDraft(text: "typed after", attachments: [])
-        // The field a send collapsed: still empty, baseline unchanged since.
-        XCTAssertTrue(ComposerBar.defersEmptySave(awaitingSubmission: true, draftIsEmpty: true,
-                                                  loaded: words, collapsedBaseline: words))
-        XCTAssertTrue(ComposerBar.defersEmptySave(awaitingSubmission: true, draftIsEmpty: true,
-                                                  loaded: nil, collapsedBaseline: nil))
-        // Words saved here since (the baseline moved on) and then deleted: that delete saves.
-        XCTAssertFalse(ComposerBar.defersEmptySave(awaitingSubmission: true, draftIsEmpty: true,
-                                                   loaded: next, collapsedBaseline: words))
-        XCTAssertFalse(ComposerBar.defersEmptySave(awaitingSubmission: true, draftIsEmpty: false,
-                                                   loaded: words, collapsedBaseline: words))
-        XCTAssertFalse(ComposerBar.defersEmptySave(awaitingSubmission: false, draftIsEmpty: true,
-                                                   loaded: words, collapsedBaseline: words))
-        // What that delete saves: the stored words go and the clear is recorded.
         let dashboard = UUID()
         let store = ComposerDraftStore(capacity: 12, now: { 100 })
         let key = makeKey(dashboard, "chat-1")
-        store.save(next, for: key)
-        store.save(.empty, for: key)
+        let words = ComposerDraft(text: "sent", attachments: [])
+        var collapse = ComposerBar.CollapsedSubmission()
+        func save(_ draft: ComposerDraft) {
+            if !collapse.defersEmptySave(draft) { store.save(draft, for: key) }
+        }
+        save(words)
+        let bucket = store.submissionBucket(for: key)
+        let first = collapse.begin()
+        save(.empty)
+        XCTAssertEqual(store.peek(key), words)
+        save(ComposerDraft(text: "typed after", attachments: []))
+        XCTAssertEqual(store.peek(key).text, "typed after")
+        save(words)
+        XCTAssertEqual(store.peek(key), words)
+        save(.empty)
         XCTAssertFalse(store.hasDraft(for: key))
+        store.removeDraft(for: bucket)
+        collapse.finish(first)
         XCTAssertEqual(store.sharedChatDraftRecords(dashboardID: dashboard, profile: "default")["chat-1"]?.cleared, true)
+    }
+
+    func testRetypingIdenticalWordsDuringSendTakesANewGeneration() {
+        let dashboard = UUID()
+        let store = ComposerDraftStore(capacity: 12, now: { 100 })
+        let key = makeKey(dashboard)
+        let words = ComposerDraft(text: "again", attachments: [])
+        store.save(words, for: key)
+        let original = store.submissionBucket(for: key)
+        var collapse = ComposerBar.CollapsedSubmission()
+        let id = collapse.begin()
+        XCTAssertFalse(collapse.isRetyped(.empty))
+        let retyped = collapse.isRetyped(words)
+        XCTAssertFalse(collapse.defersEmptySave(words))
+        if retyped { store.save(words, for: key) }
+        store.removeDraft(for: original)
+        collapse.finish(id)
+        XCTAssertEqual(store.peek(key), words)
+        XCTAssertEqual(store.sharedChatDraftRecords(dashboardID: dashboard, profile: "default")["chat-1"]?.text, "again")
+    }
+
+    func testLoadingIdenticalWordsInAnotherChatEndsCollapseAndOlderCompletionCannotEndANewerOne() {
+        let dashboard = UUID()
+        let store = ComposerDraftStore(capacity: 12, now: { 100 })
+        let first = makeKey(dashboard, "a"), second = makeKey(dashboard, "b")
+        let same = ComposerDraft(text: "same", attachments: [])
+        store.save(same, for: first)
+        store.save(same, for: second)
+        var collapse = ComposerBar.CollapsedSubmission()
+        let pending = collapse.begin()
+        XCTAssertTrue(collapse.defersEmptySave(.empty))
+        collapse.reset() // loadDraft for b
+        if !collapse.defersEmptySave(.empty) { store.save(.empty, for: second) }
+        XCTAssertFalse(store.hasDraft(for: second))
+        XCTAssertEqual(store.peek(first), same)
+        let next = collapse.begin()
+        collapse.finish(pending)
+        XCTAssertTrue(collapse.defersEmptySave(.empty))
+        collapse.finish(next)
+        XCTAssertFalse(collapse.defersEmptySave(.empty))
     }
 
     func testSameChatHandoffKeepsTimestampOwnerAndStagedFiles() {

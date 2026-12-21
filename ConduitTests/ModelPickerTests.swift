@@ -470,6 +470,57 @@ final class ModelPickerTests: XCTestCase {
         XCTAssertNil(state.newChatModelDraft)
     }
 
+    @MainActor
+    func testOnlyTheJustCreatedChatDisplaysItsChoiceUntilRuntimeArrives() throws {
+        let suite = "ModelPickerTests.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let state = AppState(defaults: defaults, loadSavedConnection: false)
+        let dashboard = UUID()
+        state.savedDashboardRegistry.activeDashboardID = dashboard
+        state.activeProfile = "work"
+        func chip() -> String { ComposerInputs(state, chat: state).composerModel }
+        XCTAssertTrue(state.stageNewChatModel("picked", provider: "custom"))
+        let pick = try XCTUnwrap(state.newChatModelDraft)
+        XCTAssertTrue(state.stageNewChatModel("next draft", provider: "other"))
+        state.consumeNewChatModel(pick)
+        state.activeSessionId = "created"
+        state.runtime.model = ""
+        state.shownChat.newChatOpenedSessionID = "created"
+        XCTAssertNil(state.composerModelChoice, "A live chat with no pick cannot borrow a new draft")
+        state.shownChat.newChatModelChoice = pick
+        XCTAssertEqual(chip(), "picked")
+        XCTAssertEqual(state.composerModelChoice?.provider, "custom")
+        state.runtime.model = "server"
+        XCTAssertNil(state.composerModelChoice)
+        XCTAssertEqual(chip(), "server")
+        state.runtime.model = ""
+        state.activeProfile = "other"
+        XCTAssertNil(state.composerModelChoice)
+        state.activeProfile = "work"
+        state.savedDashboardRegistry.activeDashboardID = UUID()
+        state.activeProfile = "work"
+        XCTAssertNil(state.composerModelChoice)
+        state.savedDashboardRegistry.activeDashboardID = dashboard
+        state.activeProfile = "work"
+        state.shownChat.newChatOpenedSessionID = "unrelated"
+        state.shownChat.newChatModelChoice = pick
+        XCTAssertNil(state.composerModelChoice)
+    }
+
+    func testRuntimeSelectionReplacesTheProvisionalRowWithoutUnlockingAnUnansweredCatalog() {
+        var catalog = KeptModelCatalog()
+        catalog.showKept([], display: modelProvidersIncludingCurrentSelection([], model: "picked", provider: "anthropic"))
+        XCTAssertEqual(catalog.providers.first?.models.first?.id, "picked")
+        catalog.readFailed()
+        let route = ModelPickerSelection(model: "server", provider: "other")
+        catalog.showRuntimeSelection(route)
+        XCTAssertEqual(catalog.providers, modelProvidersIncludingCurrentSelection([], model: "server", provider: "other"))
+        XCTAssertNil(catalog.listed)
+        XCTAssertFalse(catalog.answered)
+        XCTAssertTrue(catalog.failed)
+    }
+
     func testPreSessionPickIsRecognizedAgainstAnEmptyRuntime() {
         let selection = ModelPickerSelection(model: "qwen4-test", provider: "coder")
         XCTAssertTrue(modelPickerShouldSwitch(

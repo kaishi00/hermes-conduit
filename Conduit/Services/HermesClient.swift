@@ -1465,6 +1465,17 @@ final class HermesClient: ObservableObject {
     /// shapes for the same verbs, so each request is built for the one
     /// this socket reached (#1618).
     private(set) var speaksSessionAuthority = false
+    /// Whether this socket's `gateway.ready` has been read. A create that
+    /// must carry its `request_id` waits for it before choosing the server's
+    /// shape (#5019); the gateway writes it first on every new socket.
+    private var hasReadGatewayReady = false
+    /// Creates waiting for this socket's `gateway.ready`, by waiter id, with
+    /// the deadline that ends a wait on a host that sends none.
+    private struct GatewayReadyWaiter {
+        let continuation: CheckedContinuation<Result<Void, Error>, Never>
+        let deadline: Task<Void, Never>
+    }
+    private var gatewayReadyWaiters: [UUID: GatewayReadyWaiter] = [:]
     /// The gateway pushes `sessions.changed` when a stored chat moves, from
     /// any process, and says so in its `gateway.ready` (`change_events:
     /// true`, every Hermes since July 2026). The Chats list then reads the
@@ -1758,6 +1769,7 @@ final class HermesClient: ObservableObject {
         deferredWindowOwnedDeclines = []
         speaksSessionAuthority = false
         sendsChangeEvents = false
+        hasReadGatewayReady = false
         executionGenerations = [:]
         sessionRevisions = [:]
         authorityPrompts = [:]
@@ -1867,6 +1879,7 @@ final class HermesClient: ObservableObject {
         // The same socket, so the same server and the same fences.
         speaksSessionAuthority = predecessor.speaksSessionAuthority
         sendsChangeEvents = predecessor.sendsChangeEvents
+        hasReadGatewayReady = predecessor.hasReadGatewayReady
         // What this gateway refused, it refuses on this socket too, so no send pays the refused round trip
         // again after a profile switch (issue 3538).
         gatewayRefusesQueueVerbProfile = predecessor.gatewayRefusesQueueVerbProfile
@@ -2283,6 +2296,7 @@ final class HermesClient: ObservableObject {
         // a receive error, so leaving it installed would let `rpc`
         // re-issue against it and hang until its own timeout.
         self.socket = nil
+        hasReadGatewayReady = false
         if !closedIntentionally {
             onDisconnected?()
         }
@@ -2371,6 +2385,7 @@ final class HermesClient: ObservableObject {
                 let ready = eventObject?["payload"]?.objectValue
                 speaksSessionAuthority = ready?["session_authority"]?.boolValue == true
                 sendsChangeEvents = ready?["change_events"]?.boolValue == true
+                noteGatewayReady()
                 advertiseClientCapabilities()
             case "request.cancel":
                 // Bookkeeping only: the request is closed whatever the
@@ -2716,16 +2731,62 @@ final class HermesClient: ObservableObject {
         transport = nil
         isConnected = false
         failAllPendingRequests(with: HermesError.connectionClosed)
+        hasReadGatewayReady = false
     }
 
     private func failAllPendingRequests(with error: Error) {
         // The socket is gone, and its frames with it.
         requestsBeingWritten.removeAll()
+        resolveGatewayReadyWaiters(.failure(error))
         for (_, request) in pending {
             request.timer?.invalidate()
             request.continuation.resume(throwing: error)
         }
         pending.removeAll()
+    }
+
+    private func noteGatewayReady() {
+        hasReadGatewayReady = true
+        resolveGatewayReadyWaiters(.success(()))
+    }
+
+    private func resolveGatewayReadyWaiters(_ result: Result<Void, Error>) {
+        for id in Array(gatewayReadyWaiters.keys) {
+            finishGatewayReadyWaiter(id, with: result)
+        }
+    }
+
+    private func finishGatewayReadyWaiter(_ id: UUID, with result: Result<Void, Error>) {
+        guard let waiter = gatewayReadyWaiters.removeValue(forKey: id) else { return }
+        waiter.deadline.cancel()
+        waiter.continuation.resume(returning: result)
+    }
+
+    /// Waits for this socket's `gateway.ready` so a create that needs the
+    /// server's shape (its `request_id`) is built for the right one (#5019).
+    /// A drop fails the wait; a host that never sends the ready times out.
+    private func waitForGatewayReady(timeout: TimeInterval = requestTimeout) async -> Result<Void, Error> {
+        if hasReadGatewayReady { return .success(()) }
+        guard socket != nil, isConnected else { return .failure(HermesError.notConnected) }
+        let id = UUID()
+        return await withTaskCancellationHandler(operation: {
+            await withCheckedContinuation { (continuation: CheckedContinuation<Result<Void, Error>, Never>) in
+                guard !Task.isCancelled else {
+                    continuation.resume(returning: .failure(CancellationError()))
+                    return
+                }
+                let deadline = Task { [weak self] in
+                    try? await Task.sleep(for: .seconds(timeout))
+                    guard !Task.isCancelled else { return }
+                    self?.finishGatewayReadyWaiter(id, with: .failure(HermesError.timeout("gateway.ready")))
+                }
+                gatewayReadyWaiters[id] = GatewayReadyWaiter(continuation: continuation, deadline: deadline)
+            }
+        }, onCancel: { [weak self] in
+            Task { @MainActor [weak self] in
+                self?.finishGatewayReadyWaiter(id, with: .failure(CancellationError()))
+            }
+        })
     }
 
     // MARK: - RPC
@@ -2924,7 +2985,12 @@ final class HermesClient: ObservableObject {
     /// the dashboard's shape; the authority refuses that shape before it
     /// runs anything (an unknown key, a missing id, a verb it doesn't
     /// have), so a refusal that came back once the socket proved to be the
-    /// authority's goes again, once, in the authority's shape.
+    /// authority's goes again, once, in the authority's shape. The one
+    /// exception is `session.create`: since hermes-agent 6147d02961 the
+    /// authority takes the dashboard's create frame (`cols`, `source:
+    /// desktop`) as a create of its own. A create that must carry its
+    /// `request_id` therefore waits for `gateway.ready` before it is built
+    /// (see `createSession`) rather than relying on a refusal to reshape it.
     private func shapedRPC(
         timeout: TimeInterval = requestTimeout,
         _ build: (_ authority: Bool) throws -> GatewayRequest
@@ -3985,6 +4051,10 @@ final class HermesClient: ObservableObject {
     /// `requestID` is the create's own identity, for the session authority:
     /// the same create sent again (its connection dropped before the
     /// answer) lands on the chat the first one made, never a second one.
+    /// The dashboard's closed create contract has no `request_id` (upstream
+    /// `SessionCreateParams`), so only the authority's shape carries it;
+    /// `createSession` waits for `gateway.ready` before building an identified
+    /// create so an early New Chat is not built in the dashboard's shape.
     nonisolated static func createParams(_ params: [String: Any], authority: Bool, requestID: String? = nil) -> [String: Any] {
         guard authority else {
             return params.merging(["cols": 96, "source": "desktop"]) { mine, _ in mine }
@@ -3999,7 +4069,21 @@ final class HermesClient: ObservableObject {
 
     /// `inProfile` creates the session in another profile on the same
     /// gateway (a voice job addressed to a bot); nil uses the client's own.
-    func createSession(model: String? = nil, provider: String? = nil, reasoningEffort: String? = nil, fast: Bool? = nil, cwd: String? = nil, inProfile: String? = nil, requestID: String? = nil) async throws -> (sessionId: String, storedSessionId: String?, profile: String?) {
+    func createSession(model: String? = nil, provider: String? = nil, reasoningEffort: String? = nil, fast: Bool? = nil, cwd: String? = nil, inProfile: String? = nil, requestID: String? = nil,
+                       stillCurrent: @MainActor () -> Bool = { true }) async throws -> (sessionId: String, storedSessionId: String?, profile: String?) {
+        // A create that names its request_id is only deduplicated by the
+        // session authority, and an early dashboard-shaped create is now
+        // taken by the authority without learning the id (#5019). The
+        // socket's gateway.ready comes first and names the server, so wait
+        // for it before building the frame.
+        if requestID != nil, !hasReadGatewayReady {
+            guard let original = socket else { throw HermesError.notConnected }
+            try await waitForGatewayReady().get()
+            try Task.checkCancellation()
+            guard socket === original, hasReadGatewayReady else { throw HermesError.connectionClosed }
+            // Navigation can supersede an approved retry during this wait.
+            guard stillCurrent() else { throw CancellationError() }
+        }
         var params: [String: Any] = [:]
         // Keep this explicit instead of relying solely on the generic RPC
         // scope. Hermes Desktop does the same: a global gateway can otherwise

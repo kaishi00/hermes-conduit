@@ -2031,6 +2031,14 @@ final class AppState: ObservableObject {
         if showsPendingNewChat, let id = widgetLaunchCoordinator.pendingModelDraftID {
             return currentModelDraft(id: id)
         }
+        // session.create cleared the previous runtime. Until session.info,
+        // only the choice consumed by this exact chat can stand in for it.
+        if case .live(let id) = composerChatOnScreen, farChat == nil,
+           shownChat.newChatOpenedSessionID == id, chatRuntimeState.model.isEmpty,
+           let choice = shownChat.newChatModelChoice,
+           choice.owner.dashboard == activeDashboardID, choice.owner.profile == activeProfile {
+            return choice
+        }
         return newChatModelDraft
     }
 
