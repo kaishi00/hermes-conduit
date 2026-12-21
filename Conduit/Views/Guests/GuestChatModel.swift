@@ -229,6 +229,9 @@ final class GuestChatModel: ObservableObject {
         }
         var awaiting = Set<String>()
         var replyClaims = claimedReplies
+        for (row, owner) in session.usedReplies(chat: chat, bot: bot.id) where replyClaims[row] == nil {
+            replyClaims[row] = owner
+        }
         let result: [Turn] = rows.compactMap { sent in
             let turn = Turn(id: sent.turn, text: sent.text, sentAt: sent.sentAt, files: sent.files ?? [], voice: sent.voice,
                             retried: retried.contains(sent.turn))
@@ -374,6 +377,8 @@ final class GuestChatModel: ObservableObject {
                         for candidate in straddledCopies {
                             if let reply = straddledReplyID(after: candidate.element, text: text) {
                                 replyClaims[reply] = sent.turn
+                                session.recordUsedReply(row: reply, chat: chat == "new" ? sent.chat : chat,
+                                                        bot: bot.id, turn: sent.turn)
                                 matchedCopy = candidate.element
                                 copies.remove(at: candidate.offset)
                                 matchedRows[sent.turn] = candidate.element.id
@@ -400,6 +405,8 @@ final class GuestChatModel: ObservableObject {
             if let copy = matchedCopy {
                 if let reply = normalReplyID(after: copy) {
                     replyClaims[reply] = sent.turn
+                    session.recordUsedReply(row: reply, chat: chat == "new" ? sent.chat : chat,
+                                            bot: bot.id, turn: sent.turn)
                     return nil
                 }
                 awaiting.insert(sent.turn)

@@ -1987,6 +1987,52 @@ extension GuestAccessTests {
         XCTAssertEqual(model.messages.map(\.id), [1, 2])
     }
 
+    /// A consumed reply row cannot retire a second saved answer after a relaunch.
+    @MainActor
+    func testAConsumedReplyRowCannotRetireASecondSavedAnswerAfterReopen() async throws {
+        let base = 1_797_600_000
+        let baseDate = Date(timeIntervalSince1970: TimeInterval(base))
+        let old = GuestOpenTurn(turn: "t_old", chat: "c_1", bot: "furina", text: "Yes", lastContiguous: -1,
+                                sentAt: baseDate, retryOf: nil)
+        let newer = GuestOpenTurn(turn: "t_new", chat: "c_1", bot: "furina", text: "Yes", lastContiguous: -1,
+                                  sentAt: baseDate.addingTimeInterval(3), retryOf: nil)
+        let page: GuestJSON = .obj(["messages": .array([
+            .obj(["id": .int(1), "role": .string("user"), "text": .string("Yes"), "at": .int(base)]),
+            .obj(["id": .int(2), "role": .string("user"), "text": .string("Yes"), "at": .int(base + 3)]),
+            .obj(["id": .int(3), "role": .string("assistant"), "text": .string("Same answer"), "at": .int(base + 4)]),
+        ]), "more": .bool(false)])
+        let (session, mailbox, store, clock) = try sessionFixture(respond: { opened in
+            guard opened.kind == "guest.page" else { return [] }
+            return Self.ok(opened, page)
+        }, openTurns: [old, newer])
+        session.start()
+        defer { session.stop() }
+        for turn in ["t_old", "t_new"] {
+            session.handle(try mailbox.sealedForGuest(kind: "guest.done", body: .obj([
+                "turn": .string(turn), "n": .int(0), "part": .int(0), "parts": .int(1),
+                "text": .string("Same answer"), "usage": .obj([:]),
+            ]), link: "dev_owner", seq: 90))
+        }
+        clock.advance(4.2)
+        let model = GuestChatModel(session: session, bot: GuestBot(id: "furina", name: "Furina"), chat: "c_1", now: { clock.now })
+        await model.load()
+        XCTAssertEqual(session.usedReplies(chat: "c_1", bot: "furina")[3], "t_old")
+        XCTAssertEqual(session.transcripts["t_new"]?.text, "Same answer")
+        XCTAssertEqual(store.all.first?.keptTurns?.map(\.open.turn), ["t_new"])
+        let saved = try XCTUnwrap(store.all.first)
+        let relaunched = GuestSession(access: saved, store: store, mailbox: mailbox, now: { clock.now })
+        relaunched.start()
+        defer { relaunched.stop() }
+        let reopened = GuestChatModel(session: relaunched, bot: GuestBot(id: "furina", name: "Furina"), chat: "c_1",
+                                      now: { clock.now })
+        clock.advance(0.2)
+        await reopened.load()
+        XCTAssertEqual(reopened.turns.map(\.id), ["t_new"])
+        XCTAssertEqual(reopened.turns.map(\.wordsOnPage), [true])
+        XCTAssertEqual(relaunched.transcripts["t_new"]?.text, "Same answer")
+        XCTAssertEqual(store.all.first?.keptTurns?.map(\.open.turn), ["t_new"])
+    }
+
     /// An accept that lands after the send stopped waiting still names the new chat, so the
     /// conversation stays one chat.
     @MainActor
