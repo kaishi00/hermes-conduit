@@ -60,6 +60,14 @@ class PageSearchSourceContractTests(unittest.TestCase):
             with self.subTest(page=page):
                 self.assertIn(".pageSearchable(", (ROOT / page).read_text())
 
+    def test_code_shortcut_bare_search_is_inside_its_sheet(self):
+        source = (ROOT / "Conduit/Views/V2/CodeTab.swift").read_text()
+        start = source.index("private struct CodeCommandSheet: View {")
+        end = source.index("\n}", start)
+        call = '.searchable(text: $query, prompt: AppLocalization.string("Search shortcuts"))'
+        self.assertEqual(source.count(call), 1)
+        self.assertTrue(start < source.index(call) < end, "Search shortcuts belongs to CodeCommandSheet")
+
     def test_only_screens_without_the_tabs_search_bare(self):
         found = {}
         for path in sorted((ROOT / "Conduit").rglob("*.swift")):

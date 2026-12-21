@@ -1439,7 +1439,9 @@ extension CodeTerminalTests {
         let next = try XCTUnwrap(host.sockets.last)
         await settle { !next.sent.isEmpty }
         XCTAssertEqual(next.sent.count, 1)
-        XCTAssertTrue(next.sent.first?.contains("tmux ls") == true)
+        let message = try XCTUnwrap(next.sent.first)
+        let payload = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(message.utf8)) as? [String: String])
+        XCTAssertEqual(payload["data"], "\u{1b}[200~tmux ls\u{1b}[201~")
         model.activate(false)
     }
 }
