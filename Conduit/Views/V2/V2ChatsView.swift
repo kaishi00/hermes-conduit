@@ -774,7 +774,9 @@ struct V2ChatsView: View {
         // profile's project would open over the incoming one's list.
         // The layout is in the key too: an iPhone split in landscape that
         // turns back to one column opens it then. Nothing opens under a
-        // sheet (Show in All, Archived…): the page would wait under it.
+        // sheet (Show in All, Archived…): the page would wait under it, and
+        // a sheet's dismissal isn't observed here, so that visit opens
+        // nothing more (FEATURE_MAP Open gaps).
         .onChange(of: onlyProject.map { "\(onlyProjectScope)|\($0.listID)|\(visibility.isShown)|\(onlyProjectSwitching)|\(onlyProjectOnPhoneUnsplit)" }, initial: true) { _, key in
             guard key != nil, let project = onlyProject,
                   onlyProjectOpening.opens(
