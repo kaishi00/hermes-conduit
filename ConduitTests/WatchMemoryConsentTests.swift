@@ -316,6 +316,42 @@ final class WatchMemoryConsentTests: XCTestCase {
         XCTAssertFalse(WatchCallMemory.isLegacy([:]))
     }
 
+    func testWatchMemoryRecognizesBothShippedAndScoped03231() async throws {
+        // 213bd5c1 shipped before #1850; 29b14c3c added the scope before the
+        // version bumped. Same version, different runtime capabilities.
+        for scoped in [false, true] {
+            let (app, held) = fixture(.geminiLive)
+            defer { held.shutdown() }
+            let permission = try XCTUnwrap(WatchCallMemory(app: app, owner: app.watchDirectConnection(chosen: "work"),
+                                                          mode: .geminiLive, start: app.watchMemoryStart))
+            let load = Task { await permission.load() }
+            try await held.answer(["ok": true, "available": true, "context": "SYNTHETIC_WATCH_FACT", "recall": true],
+                                  toPathEnding: GeminiLiveTokenClient.memoryContextPath)
+            _ = await load.value
+            let ticket = try XCTUnwrap(permission.ticket)
+            let caps = ["memory", "watch-tools"] + (scoped ? ["watch-memory-v1"] : [])
+            let negotiate = Task { await permission.negotiate() }
+            try await held.answer(["ok": true, "version": "0.323.1", "loaded_version": "0.323.1", "capabilities": caps],
+                                  toPathEnding: NotifierPluginStatus.path)
+            await negotiate.value
+            if scoped {
+                XCTAssertEqual(permission.register(), ticket)
+                permission.accepted(nil) // no echo after a Watch-only veto
+                XCTAssertNil(permission.handoffTicket)
+            } else {
+                XCTAssertEqual(permission.handoffTicket, ticket)
+                XCTAssertTrue(permission.canRecall)
+            }
+            let note = await permission.read(ticket: ticket, query: nil)
+            XCTAssertEqual(note?.contains("SYNTHETIC_WATCH_FACT") == true, !scoped)
+            if scoped { continue } // Denied scope was already exercised above.
+            set(false, .geminiLive, on: app)
+            set(true, .geminiLive, on: app)
+            let stale = await permission.read(ticket: ticket, query: nil)
+            XCTAssertNil(stale)
+        }
+    }
+
     func testMissingOrMismatchedWatchScopeNeverDowngradesToPhone() async throws {
         let scope = try XCTUnwrap(UUID(uuidString: "abcdef01-2345-4678-9abc-0123456789ab"))
         XCTAssertFalse(WatchCallMemory.isLegacy(["ok": true, "capabilities": ["memory"]]))

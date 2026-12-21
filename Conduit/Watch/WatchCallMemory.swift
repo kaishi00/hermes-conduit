@@ -87,7 +87,8 @@ final class WatchCallMemory {
         guard WatchMemoryRead.flag(report["ok"]),
               case .reported(let version?, let capabilities) = NotifierPluginStatus.state(from: report),
               capabilities.contains("memory"), !capabilities.contains("watch-memory-v1") else { return false }
-        // 0.323.0 (notifier 5304e0af) still has the unscoped grant.
+        // 0.323.1 shipped unscoped (213bd5c1). The later #1850 merge
+        // advertised v1 before the bump, so capability always wins above.
         // Files can update before the dashboard restarts. Its loaded routes
         // decide; a missing report or an explicitly unknown runtime cannot.
         let running: String
@@ -100,7 +101,7 @@ final class WatchCallMemory {
         let parts = running.split(separator: ".", omittingEmptySubsequences: false)
         guard parts.count == 3, parts.allSatisfy({ !$0.isEmpty && $0.allSatisfy { $0.isASCII && $0.isNumber } }),
               !NotifierPluginStatus.isOlder(running, than: "0.4.0") else { return false }
-        return !NotifierPluginStatus.isOlder("0.323.0", than: running)
+        return !NotifierPluginStatus.isOlder("0.323.1", than: running)
     }
 
     func negotiate() async {
