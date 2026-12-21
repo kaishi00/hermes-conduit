@@ -46630,6 +46630,826 @@
           }
         }
       }
+    },
+    "Missing from this Hermes" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nicht mehr auf diesem Hermes"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ya no está en este Hermes"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "N’est plus sur cet Hermes"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tidak ada lagi di Hermes ini"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Non è più su questo Hermes"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "この Hermes にありません"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 Hermes에 없습니다"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nie ma go już na tym Hermesie"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Não está mais neste Hermes"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Больше нет в этом Hermes"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu Hermes'te artık yok"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此 Hermes 上已不存在"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此 Hermes 上已不存在"
+          }
+        }
+      }
+    },
+    "%@ (missing)" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ (fehlt)"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ (falta)"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ (manquant)"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ (hilang)"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ (mancante)"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@（見つかりません）"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@(없음)"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ (brak)"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ (ausente)"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ (отсутствует)"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ (eksik)"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@（缺失）"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@（缺失）"
+          }
+        }
+      }
+    },
+    "This guest only has missing bots. Add a bot that's ready to share, save, then remove the missing bot — or revoke this guest." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dieser Gast hat nur fehlende Bots. Füge einen Bot hinzu, der zum Teilen bereit ist, speichere und entferne dann den fehlenden Bot – oder widerrufe diesen Gast."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Este invitado solo tiene bots que faltan. Añade un bot listo para compartir, guarda y luego elimina el bot que falta, o revoca a este invitado."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cet invité n’a que des bots manquants. Ajoutez un bot prêt à être partagé, enregistrez, puis retirez le bot manquant — ou révoquez cet invité."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tamu ini hanya memiliki bot yang hilang. Tambahkan bot yang siap dibagikan, simpan, lalu hapus bot yang hilang — atau cabut akses tamu ini."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Questo ospite ha solo bot mancanti. Aggiungi un bot pronto da condividere, salva, poi rimuovi il bot mancante — oppure revoca questo ospite."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このゲストには見つからないボットしかありません。共有できる準備ができたボットを追加して保存し、見つからないボットを削除するか、このゲストを取り消してください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 게스트에게는 없는 봇만 있습니다. 공유할 준비가 된 봇을 추가하고 저장한 다음, 없는 봇을 제거하거나 이 게스트를 취소하세요."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ten gość ma tylko brakujące boty. Dodaj bota gotowego do udostępnienia, zapisz, a następnie usuń brakującego bota — lub odwołaj tego gościa."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Este convidado só tem bots ausentes. Adicione um bot pronto para compartilhar, salve e depois remova o bot ausente — ou revogue este convidado."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "У этого гостя только отсутствующие боты. Добавьте готового к публикации бота, сохраните, затем удалите отсутствующего бота — или отзовите доступ гостя."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu konuğun yalnızca eksik botları var. Paylaşıma hazır bir bot ekleyip kaydedin, ardından eksik botu kaldırın — ya da bu konuğun erişimini iptal edin."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "这位访客只有已缺失的机器人。请添加一个可共享的机器人并保存，然后移除缺失的机器人，或撤销这位访客。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "這位訪客只有已缺失的機器人。請新增一個可分享的機器人並儲存，然後移除缺失的機器人，或撤銷這位訪客。"
+          }
+        }
+      }
+    },
+    "Missing bots are no longer on this Hermes. Remove them or add a ready replacement first." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Fehlende Bots sind nicht mehr auf diesem Hermes. Entferne sie oder füge zuerst einen bereiten Ersatz hinzu."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Los bots que faltan ya no están en este Hermes. Elimínalos o añade primero un reemplazo listo."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Les bots manquants ne sont plus sur cet Hermes. Retirez-les ou ajoutez d’abord un remplaçant prêt."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bot yang hilang tidak ada lagi di Hermes ini. Hapus bot tersebut atau tambahkan pengganti yang siap terlebih dahulu."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "I bot mancanti non sono più su questo Hermes. Rimuovili o aggiungi prima un sostituto pronto."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "見つからないボットはこの Hermes にありません。削除するか、先に準備ができた代わりのボットを追加してください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "없는 봇은 이 Hermes에 더 이상 없습니다. 제거하거나 준비된 대체 봇을 먼저 추가하세요."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Brakujących botów nie ma już na tym Hermesie. Usuń je lub najpierw dodaj gotowego zastępcę."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Os bots ausentes não estão mais neste Hermes. Remova-os ou adicione primeiro um substituto pronto."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Отсутствующих ботов больше нет в этом Hermes. Удалите их или сначала добавьте готовую замену."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Eksik botlar artık bu Hermes'te yok. Bunları kaldırın ya da önce hazır bir yedek ekleyin."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "缺失的机器人已不在该 Hermes 上。请将其移除，或先添加一个可用的替代机器人。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "缺失的機器人已不在該 Hermes 上。請將其移除，或先新增一個可用的替代機器人。"
+          }
+        }
+      }
+    },
+    "Remove or replace the missing bots in the guest's settings before inviting another device." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Entferne oder ersetze die fehlenden Bots in den Einstellungen des Gasts, bevor du ein weiteres Gerät einlädst."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Elimina o reemplaza los bots que faltan en los ajustes del invitado antes de invitar a otro dispositivo."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Retirez ou remplacez les bots manquants dans les réglages de l’invité avant d’inviter un autre appareil."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hapus atau ganti bot yang hilang di pengaturan tamu sebelum mengundang perangkat lain."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Rimuovi o sostituisci i bot mancanti nelle impostazioni dell’ospite prima di invitare un altro dispositivo."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "別のデバイスを招待する前に、ゲストの設定で見つからないボットを削除または置き換えてください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "다른 기기를 초대하기 전에 게스트 설정에서 없는 봇을 제거하거나 교체하세요."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Przed zaproszeniem kolejnego urządzenia usuń lub zastąp brakujące boty w ustawieniach gościa."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Remova ou substitua os bots ausentes nas configurações do convidado antes de convidar outro dispositivo."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Удалите или замените отсутствующих ботов в настройках гостя, прежде чем приглашать другое устройство."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Başka bir cihazı davet etmeden önce eksik botları konuğun ayarlarından kaldırın veya değiştirin."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在邀请另一台设备前，请在访客设置中移除或替换缺失的机器人。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在邀請另一台裝置前，請在訪客設定中移除或替換缺失的機器人。"
+          }
+        }
+      }
+    },
+    "One of this guest's bots is no longer on this Hermes. Remove or replace it in the guest's settings, then try again." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Einer der Bots dieses Gasts ist nicht mehr auf diesem Hermes. Entferne oder ersetze ihn in den Einstellungen des Gasts und versuche es dann erneut."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Uno de los bots de este invitado ya no está en este Hermes. Elimínalo o reemplázalo en los ajustes del invitado y vuelve a intentarlo."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "L’un des bots de cet invité n’est plus sur cet Hermes. Retirez-le ou remplacez-le dans les réglages de l’invité, puis réessayez."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Salah satu bot tamu ini tidak ada lagi di Hermes ini. Hapus atau ganti di pengaturan tamu, lalu coba lagi."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Uno dei bot di questo ospite non è più su questo Hermes. Rimuovilo o sostituiscilo nelle impostazioni dell’ospite, poi riprova."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このゲストのボットの 1 つがこの Hermes にありません。ゲストの設定で削除または置き換えてから、もう一度お試しください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 게스트의 봇 중 하나가 이 Hermes에 더 이상 없습니다. 게스트 설정에서 제거하거나 교체한 후 다시 시도하세요."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Jednego z botów tego gościa nie ma już na tym Hermesie. Usuń go lub zastąp w ustawieniach gościa, a następnie spróbuj ponownie."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Um dos bots deste convidado não está mais neste Hermes. Remova-o ou substitua-o nas configurações do convidado e tente novamente."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Одного из ботов этого гостя больше нет в этом Hermes. Удалите или замените его в настройках гостя, затем повторите попытку."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu konuğun botlarından biri artık bu Hermes'te yok. Konuğun ayarlarından kaldırın veya değiştirin, ardından tekrar deneyin."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "这位访客的其中一个机器人已不在该 Hermes 上。请在访客设置中移除或替换它，然后重试。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "這位訪客的其中一個機器人已不在該 Hermes 上。請在訪客設定中移除或替換它，然後重試。"
+          }
+        }
+      }
+    },
+    "This bot is no longer available. Ask the owner to remove or replace it, or send you a fresh invite." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dieser Bot ist nicht mehr verfügbar. Bitte den Besitzer, ihn zu entfernen oder zu ersetzen oder dir eine neue Einladung zu schicken."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Este bot ya no está disponible. Pide a quien lo comparte que lo elimine o lo reemplace, o que te envíe una invitación nueva."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ce bot n’est plus disponible. Demandez à son propriétaire de le retirer ou de le remplacer, ou de vous envoyer une nouvelle invitation."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bot ini tidak lagi tersedia. Minta pemiliknya menghapus atau menggantinya, atau mengirimi Anda undangan baru."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Questo bot non è più disponibile. Chiedi a chi lo condivide di rimuoverlo o sostituirlo, oppure di inviarti un nuovo invito."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このボットは利用できなくなりました。共有している人に、削除または置き換え、または新しい招待を送るよう頼んでください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 봇은 더 이상 사용할 수 없습니다. 공유한 사람에게 제거하거나 교체하거나 새 초대를 보내 달라고 요청하세요."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ten bot nie jest już dostępny. Poproś właściciela o jego usunięcie lub zastąpienie albo o wysłanie nowego zaproszenia."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Este bot não está mais disponível. Peça a quem o compartilha que o remova ou substitua, ou que envie um novo convite."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Этот бот больше недоступен. Попросите владельца удалить или заменить его либо прислать новое приглашение."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu bot artık kullanılamıyor. Paylaşan kişiden kaldırmasını veya değiştirmesini ya da yeni bir davet göndermesini isteyin."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此机器人已不可用。请让分享者移除或替换它，或向您发送新的邀请。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此機器人已不可用。請讓分享者移除或替換它，或傳送新的邀請給您。"
+          }
+        }
+      }
+    },
+    "Ask %@ to remove or replace the missing bot, or send you a fresh invite." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bitte %@, den fehlenden Bot zu entfernen oder zu ersetzen oder dir eine neue Einladung zu schicken."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pide a %@ que elimine o reemplace el bot que falta, o que te envíe una invitación nueva."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Demandez à %@ de retirer ou de remplacer le bot manquant, ou de vous envoyer une nouvelle invitation."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Minta %@ menghapus atau mengganti bot yang hilang, atau mengirimi Anda undangan baru."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chiedi a %@ di rimuovere o sostituire il bot mancante, oppure di inviarti un nuovo invito."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ に、見つからないボットを削除または置き換えるか、新しい招待を送るよう頼んでください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@에게 없는 봇을 제거하거나 교체하거나 새 초대를 보내 달라고 요청하세요."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Poproś %@ o usunięcie lub zastąpienie brakującego bota albo o wysłanie nowego zaproszenia."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Peça a %@ que remova ou substitua o bot ausente, ou que envie um novo convite."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Попросите %@ удалить или заменить отсутствующего бота либо прислать новое приглашение."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ kişisinden eksik botu kaldırmasını veya değiştirmesini ya da yeni bir davet göndermesini isteyin."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "请让 %@ 移除或替换缺失的机器人，或向您发送新的邀请。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "請讓 %@ 移除或替換缺失的機器人，或傳送新的邀請給您。"
+          }
+        }
+      }
+    },
+    "No bots are shared with you right now. Ask %@ to share a bot with you, or send a fresh invite." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Derzeit werden keine Bots mit dir geteilt. Bitte %@, einen Bot mit dir zu teilen oder dir eine neue Einladung zu schicken."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ahora mismo no se comparte ningún bot contigo. Pide a %@ que comparta un bot contigo o que te envíe una invitación nueva."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aucun bot n’est partagé avec vous pour le moment. Demandez à %@ de partager un bot avec vous ou de vous envoyer une nouvelle invitation."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Saat ini tidak ada bot yang dibagikan kepada Anda. Minta %@ membagikan bot kepada Anda atau mengirim undangan baru."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Al momento nessun bot è condiviso con te. Chiedi a %@ di condividere un bot con te o di inviarti un nuovo invito."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "現在、共有されているボットはありません。%@ にボットの共有や新しい招待を送るよう頼んでください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "현재 공유된 봇이 없습니다. %@에게 봇을 공유하거나 새 초대를 보내 달라고 요청하세요."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Obecnie żaden bot nie jest z Tobą udostępniany. Poproś %@ o udostępnienie bota lub wysłanie nowego zaproszenia."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nenhum bot está compartilhado com você agora. Peça a %@ que compartilhe um bot com você ou envie um novo convite."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Сейчас с вами не делятся ни одним ботом. Попросите %@ поделиться ботом или прислать новое приглашение."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Şu anda sizinle paylaşılan bir bot yok. %@ kişisinden sizinle bir bot paylaşmasını veya yeni bir davet göndermesini isteyin."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "目前没有与您共享的机器人。请让 %@ 与您共享一个机器人，或向您发送新的邀请。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "目前沒有與您共享的機器人。請讓 %@ 與您共享一個機器人，或傳送新的邀請給您。"
+          }
+        }
+      }
+    },
+    "No bots shared" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Keine Bots geteilt"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No hay bots compartidos"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aucun bot partagé"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tidak ada bot dibagikan"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nessun bot condiviso"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "共有されているボットはありません"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "공유된 봇 없음"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Brak udostępnionych botów"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nenhum bot compartilhado"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Нет общих ботов"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Paylaşılan bot yok"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "未共享机器人"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "未共享機器人"
+          }
+        }
+      }
     }
   },
   "version" : "1.0"

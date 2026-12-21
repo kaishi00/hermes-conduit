@@ -23,6 +23,9 @@ final class OwnerGuestsModel: ObservableObject {
     /// A Revoke or Remove device the guest's running reply held up: Try again.
     @Published private(set) var stillStopping: [String: String] = [:]
     @Published private(set) var working: Set<String> = []
+    /// Bumped after a grant conflict reload so the editor drops a stale draft and the
+    /// owner reviews the host's current bots explicitly.
+    @Published private(set) var grantReloaded: [String: Int] = [:]
     /// What a "still stopping" notice's Try again repeats: the revoke, or the device removal, it came from.
     enum StoppingAgain: Equatable {
         case revoke(deletePrivateChats: Bool)
@@ -82,10 +85,19 @@ final class OwnerGuestsModel: ObservableObject {
     }
 
     func setBots(_ id: String, _ bots: [String]) async {
+        await setBots(id, bots, expectedGrantRevision: confirmed[id]?.grantRevision)
+    }
+
+    /// `expectedGrantRevision` is the guest's revision when the owner started the bot
+    /// draft. If the confirmed grant moved since then, refuse instead of rebasing the
+    /// stale draft onto the newer grant.
+    func setBots(_ id: String, _ bots: [String], expectedGrantRevision: String?) async {
         guard !bots.isEmpty else { return }
         // The editor already shows the draft. Don't show it as granted on other
         // surfaces (such as Invite another device) before the check and PATCH land.
-        await change(id, "bots", { _ in }) { try await self.sendBots(id, bots) }
+        await change(id, "bots", { _ in }) {
+            try await self.sendBots(id, bots, expectedGrantRevision: expectedGrantRevision)
+        }
     }
 
     func setDailyLimit(_ id: String, _ limit: Int?) async {
@@ -144,25 +156,106 @@ final class OwnerGuestsModel: ObservableObject {
 
     /// Runs inside the per-guest queue, after earlier PATCHes have either landed
     /// or rolled back. Never treat an optimistic addition as an existing grant.
-    private func sendBots(_ id: String, _ bots: [String]) async throws -> OwnerGuest {
-        guard let previous = confirmed[id]?.bots else { throw GuestsError(code: "unknown_guest") }
+    private func sendBots(_ id: String, _ bots: [String], expectedGrantRevision: String?) async throws -> OwnerGuest {
+        guard let previousGuest = confirmed[id] else { throw GuestsError(code: "unknown_guest") }
+        guard previousGuest.grantRevision == expectedGrantRevision else {
+            let conflict = await rejectChangedGrant(id)
+            throw conflict
+        }
+        let previous = previousGuest.bots
         let additions = bots.filter { !previous.contains($0) }
+        // A known missing bot can't be regranted (including a same-key replacement).
+        if additions.contains(where: { previousGuest.staleBotIDs.contains($0) }) {
+            throw GuestsError(code: "stale_bot")
+        }
         if !additions.isEmpty {
-            guard await checks.check(additions), confirmed[id]?.bots == previous else {
+            guard await checks.check(additions) else {
+                throw GuestsError(code: "bot_not_ready")
+            }
+            guard let current = confirmed[id], current.bots == previous, current.grantRevision == expectedGrantRevision else {
+                if let current = confirmed[id], current.grantRevision != expectedGrantRevision {
+                    let conflict = await rejectChangedGrant(id)
+                    throw conflict
+                }
                 throw GuestsError(code: "bot_not_ready")
             }
         }
+        guard let current = confirmed[id] else { throw GuestsError(code: "unknown_guest") }
+        guard current.grantRevision == expectedGrantRevision else {
+            let conflict = await rejectChangedGrant(id)
+            throw conflict
+        }
         do {
-            return try await client.update(id, bots: bots)
+            return try await client.update(id, bots: bots, grantRevision: previousGuest.grantRevision)
         } catch {
-            if !additions.isEmpty, GuestsError.from(error)?.code == "bot_not_ready" {
-                await checks.check(additions)
+            if let code = GuestsError.from(error)?.code {
+                switch code {
+                case "grant_changed", "stale_bot":
+                    // Reload the host's row; never rebase or retry the stale draft.
+                    grantReloaded[id, default: 0] += 1
+                    await reloadGuest(id)
+                case "bot_not_ready" where !additions.isEmpty:
+                    await checks.check(additions)
+                default:
+                    break
+                }
             }
             throw error
         }
     }
 
+    /// Refuses a draft whose confirmed grant moved before it was sent.
+    private func rejectChangedGrant(_ id: String) async -> GuestsError {
+        grantReloaded[id, default: 0] += 1
+        await reloadGuest(id)
+        return GuestsError(code: "grant_changed")
+    }
+
+    /// Re-reads one guest after a grant conflict so the owner reviews the host's current row.
+    private func reloadGuest(_ id: String) async {
+        guard let list = try? await client.list(),
+              let row = list.guests.first(where: { $0.id == id && !$0.revoked }) else { return }
+        confirmed[id] = row
+        versions[id, default: 0] += 1
+    }
+
     // MARK: - Copy
+
+    /// A missing bot's owner-facing label: its ID is shown explicitly, never mapped by name.
+    static func missingBotName(_ id: String) -> String {
+        String(format: AppLocalization.string("%@ (missing)", table: .rooms), id)
+    }
+
+    static func botDisplayName(_ id: String, bots: [GuestBot], stale: Set<String>) -> String {
+        if stale.contains(id) { return missingBotName(id) }
+        return bots.first { $0.id == id }?.name ?? id
+    }
+
+    /// Guidance for authoritative missing bots; nil for an older plugin or none missing.
+    static func staleGuidance(_ guest: OwnerGuest) -> String? {
+        guard let staleBots = guest.staleBots, !staleBots.isEmpty else { return nil }
+        let stale = Set(staleBots)
+        if !guest.bots.isEmpty, guest.bots.allSatisfy({ stale.contains($0) }) {
+            return AppLocalization.string(
+                "This guest only has missing bots. Add a bot that's ready to share, save, then remove the missing bot — or revoke this guest.",
+                table: .rooms)
+        }
+        return AppLocalization.string(
+            "Missing bots are no longer on this Hermes. Remove them or add a ready replacement first.", table: .rooms)
+    }
+
+    static var staleDeviceInviteMessage: String {
+        AppLocalization.string("Remove or replace the missing bots in the guest's settings before inviting another device.", table: .rooms)
+    }
+
+    /// The ordered grant draft after a toggle. A known missing bot can be removed
+    /// from the current grant, but never selected again as a replacement.
+    static func draftBots(ids: [String], current: [String], stale: Set<String>) -> [String] {
+        let selected = Set(ids)
+        let blocked = stale.subtracting(Set(current))
+        let allowed = selected.subtracting(blocked)
+        return current.filter(allowed.contains) + ids.filter { allowed.contains($0) && !current.contains($0) }
+    }
 
     static func commandsCaption(_ name: String) -> String {
         String(format: AppLocalization.string(

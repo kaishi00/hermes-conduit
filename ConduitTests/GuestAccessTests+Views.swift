@@ -56,6 +56,9 @@ extension GuestAccessTests {
         XCTAssertEqual(GuestJoinModel.message(.unknown, owner: "Eric"), "This invite isn't valid anymore. Ask Eric for a new one.")
         XCTAssertEqual(GuestJoinModel.message(.alreadyJoined, owner: "Eric"),
                        "This device already joined. Open Settings to see who's sharing with you.")
+        XCTAssertEqual(GuestJoinModel.message(.staleBot, owner: "Eric"),
+                       "Ask Eric to remove or replace the missing bot, or send you a fresh invite.")
+        XCTAssertEqual(GuestJoinError(code: "stale_bot"), .staleBot)
         for error in [GuestJoinError.unavailable, .unreachable, .timedOut] {
             XCTAssertEqual(GuestJoinModel.message(error, owner: "Eric"),
                            "Couldn't reach Eric's Hermes. Check your connection and try again.")
@@ -256,6 +259,17 @@ extension GuestAccessTests {
             XCTAssertEqual(GuestChatModel.refusal(code, bot: "Furina"),
                            "Furina isn't set up for sharing yet. Ask whoever shared it to open Settings > Multiplayer, pick Furina and tap Set up.")
         }
+        // A stale bot asks for removal/replacement or a fresh invite, never setup or a login reset.
+        XCTAssertEqual(GuestChatModel.refusal("stale_bot", bot: "Furina"),
+                       "This bot is no longer available. Ask the owner to remove or replace it, or send you a fresh invite.")
+        let (staleModel, staleSession, _, _) = try chatFixture(respond: { opened in
+            [("guest.reply", .obj(["req": opened.body["req"] ?? .null, "ok": .bool(false), "code": .string("stale_bot")]))]
+        })
+        defer { staleSession.stop() }
+        await staleModel.send("Hi")
+        XCTAssertEqual(staleModel.notice,
+                       "This bot is no longer available. Ask the owner to remove or replace it, or send you a fresh invite.")
+        XCTAssertTrue(staleModel.turns.isEmpty)
         let (model, session, _, _) = try chatFixture(respond: { opened in
             [("guest.reply", .obj(["req": opened.body["req"] ?? .null, "ok": .bool(false), "code": .string("busy")]))]
         })
@@ -311,6 +325,14 @@ extension GuestAccessTests {
         XCTAssertEqual(GuestChatRowView.startedBy(owner, owner: "Eric"), "Eric started this")
         XCTAssertEqual(GuestChatRowView.startedBy(mine, owner: "Eric"), "You started this")
         XCTAssertEqual(GuestChatRowView.startedBy(other, owner: "Eric"), "Ana started this")
+    }
+
+    @MainActor
+    func testGuestSettingsShowsWhenNoBotsAreShared() throws {
+        var access = try Self.access()
+        XCTAssertEqual(GuestSettingsView.botsLine(access), "Furina")
+        access.bots = []
+        XCTAssertEqual(GuestSettingsView.botsLine(access), "No bots shared")
     }
 
     @MainActor
