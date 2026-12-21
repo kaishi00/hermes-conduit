@@ -5,6 +5,7 @@ import XCTest
 
 private final class NativeOAuthURLProtocolStub: URLProtocol {
     static var handler: ((URLRequest) throws -> (Int, [String: Any]))?
+    static var rawResponse: ((URLRequest) -> (Int, [String: String], Data))?
     /// The `Location` a response to this request carries, for a redirect.
     static var location: ((URLRequest) -> String?)?
 
@@ -13,18 +14,24 @@ private final class NativeOAuthURLProtocolStub: URLProtocol {
 
     override func startLoading() {
         do {
-            guard let handler = Self.handler else { throw URLError(.badServerResponse) }
-            let (status, body) = try handler(request)
+            let (status, headers, data): (Int, [String: String], Data)
+            if let rawResponse = Self.rawResponse {
+                (status, headers, data) = rawResponse(request)
+            } else {
+                guard let handler = Self.handler else { throw URLError(.badServerResponse) }
+                let (code, body) = try handler(request)
+                (status, headers, data) = (code, ["Content-Type": "application/json"], try JSONSerialization.data(withJSONObject: body))
+            }
             guard let url = request.url,
                   let response = HTTPURLResponse(
                 url: url,
                 statusCode: status,
                 httpVersion: "HTTP/1.1",
-                headerFields: ["Content-Type": "application/json"]
+                headerFields: headers
                     .merging(Self.location?(request).map { ["Location": $0] } ?? [:]) { $1 }
             ) else { throw URLError(.badURL) }
             client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
-            client?.urlProtocol(self, didLoad: try JSONSerialization.data(withJSONObject: body))
+            client?.urlProtocol(self, didLoad: data)
             client?.urlProtocolDidFinishLoading(self)
         } catch {
             client?.urlProtocol(self, didFailWithError: error)
@@ -639,6 +646,49 @@ final class NativeOAuthTests: XCTestCase {
         try await Task.sleep(for: .milliseconds(200))
 
         XCTAssertNil(KeychainHelper.loadNativeOAuthTokens(dashboardID: dashboardID))
+    }
+
+    @MainActor
+    func testLivePageHTMLThroughNativeSignIn() async throws {
+        let session = NativeOAuthSession(tokens: tokens(), dashboardID: UUID(), client: makeClient())
+        defer {
+            NativeOAuthURLProtocolStub.rawResponse = nil
+            session.invalidate()
+        }
+        let pages = PagesClient(profile: "work") { path, method, body in
+            try await session.requestJSON(path: path, method: method, body: body)
+        }
+        let minimal = "<h1>Grüße</h1><p>Test</p>"
+        let board = "<style>p{color:red}</style><p>Board</p><script>var n=2;</script>"
+        NativeOAuthURLProtocolStub.rawResponse = { request in
+            let pinned = request.url?.query == "v=1&profile=work"
+            return (200, ["Content-Type": "text/html; charset=utf-8", "X-Conduit-Page-Version": pinned ? "1" : "2"],
+                    Data((pinned ? minimal : board).utf8))
+        }
+        let current = try await pages.html("board-1")
+        let first = try await pages.html("board-1", version: 1)
+        XCTAssertEqual(current, board)
+        XCTAssertEqual(first, minimal)
+
+        do {
+            _ = try await session.requestJSON(path: PagesClient.path + "/board-1/data/html")
+            XCTFail("A storage key named html must still require JSON")
+        } catch {
+            XCTAssertEqual((error as NSError).domain, NSCocoaErrorDomain)
+        }
+        NativeOAuthURLProtocolStub.rawResponse = { _ in
+            (200, ["Content-Type": "text/html"], Data("<p>Sign in</p>".utf8))
+        }
+        do {
+            _ = try await pages.html("board-1")
+            XCTFail("A proxy login must not become page content")
+        } catch {
+            XCTAssertEqual((error as NSError).domain, NSCocoaErrorDomain)
+        }
+        NativeOAuthURLProtocolStub.rawResponse = nil
+        NativeOAuthURLProtocolStub.handler = { _ in (200, ["html": minimal]) }
+        let wrapped = try await pages.html("board-1")
+        XCTAssertEqual(wrapped, minimal)
     }
 
     @MainActor
