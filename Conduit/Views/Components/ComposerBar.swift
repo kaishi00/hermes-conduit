@@ -109,13 +109,7 @@ struct ComposerBar: View {
     /// The draft as the field loaded it: an untouched field never overwrites
     /// a newer copy the host applied (or puts back a cleared one).
     @State private var loadedDraftContent: ComposerDraft?
-    /// Direct sends from this composer waiting on `submitComposer`; a lifecycle
-    /// save of the emptied field waits for the result instead of clearing early.
-    @State private var submissionsAwaitingResult = 0
-    /// The field's loaded baseline when the latest direct send collapsed it: a
-    /// lifecycle save waits for that result only while the field is still the
-    /// collapsed field, its baseline unchanged since.
-    @State private var collapsedSubmissionBaseline: ComposerDraft?
+    @State private var collapsedSubmission = CollapsedSubmission()
     /// The stored id of the chat the field's words were loaded for: saved
     /// with them, though Hermes hands their key's runtime id on while the
     /// field stays mounted (#2794 review).
@@ -2324,10 +2318,11 @@ struct ComposerBar: View {
         let submittedDraftContent = ComposerDraft(text: text, attachments: attachments, replyReference: replyReference)
         rotateAttachmentGeneration()
         collapseSubmittedDraft(clearingReply: submittedReply != nil, keepingFocus: wasTyping, fromFullEditor: fromFullEditor)
+        // Unlike submittedDraftContent, capture what the collapse left in the
+        // field (including a reply kept for the next message), not what we sent.
         let submittedBaseline = ComposerDraft(text: text, attachments: attachments, replyReference: replyReference)
         let baselineAtCollapse = loadedDraftContent
-        submissionsAwaitingResult &+= 1
-        collapsedSubmissionBaseline = baselineAtCollapse
+        let collapseID = collapsedSubmission.begin()
 
         switch submittedAction {
         case .send: Haptics.medium()
@@ -2337,7 +2332,7 @@ struct ComposerBar: View {
         }
 
         Task {
-            defer { if submissionsAwaitingResult > 0 { submissionsAwaitingResult -= 1 } }
+            defer { collapsedSubmission.finish(collapseID) }
             let didSubmit = await SendTrace.$sending.withValue(tap) {
                 let didSubmit = await chat.submitComposer(
                     text: outboundText,
@@ -2387,7 +2382,7 @@ struct ComposerBar: View {
             // this send didn't clear. Capture the collapse's state (not any
             // next message typed during the await) so that new message saves,
             // but keep a baseline a lifecycle save advanced meanwhile.
-            if loadedDraftContent == baselineAtCollapse { loadedDraftContent = submittedBaseline }
+            if collapsedSubmission.current == collapseID { loadedDraftContent = submittedBaseline }
             // A prefill the reply asked for (a slash command's) goes in
             // here if its update hasn't put it in yet.
             applyPendingPrefill()
@@ -3356,17 +3351,31 @@ struct ComposerBar: View {
         return !hasDraft || clearsSubmittedDraft(stored: stored, submitted: submitted, baseline: baseline)
     }
 
-    /// Whether a lifecycle save of the field waits for a direct send's result
-    /// instead of saving: only the still-empty field that send collapsed, its
-    /// loaded baseline unchanged since. Once words were saved here since (the
-    /// baseline moved on), an empty save is the person's own delete and goes.
-    nonisolated static func defersEmptySave(
-        awaitingSubmission: Bool,
-        draftIsEmpty: Bool,
-        loaded: ComposerDraft?,
-        collapsedBaseline: ComposerDraft?
-    ) -> Bool {
-        awaitingSubmission && draftIsEmpty && loaded == collapsedBaseline
+    /// Only the most recent collapse can own this field. Saving new words
+    /// ends that ownership even if a later save restores the same text.
+    struct CollapsedSubmission {
+        private(set) var current: UUID?
+
+        mutating func begin() -> UUID {
+            let id = UUID()
+            current = id
+            return id
+        }
+
+        mutating func finish(_ id: UUID) {
+            if current == id { reset() }
+        }
+
+        mutating func reset() { current = nil }
+
+        func isRetyped(_ draft: ComposerDraft) -> Bool {
+            current != nil && !draft.text.isEmpty
+        }
+
+        mutating func defersEmptySave(_ draft: ComposerDraft) -> Bool {
+            if !draft.isEmpty { reset() }
+            return current != nil
+        }
     }
 
     /// What a same-chat handoff did to the store, for the field to show.
@@ -3418,14 +3427,12 @@ struct ComposerBar: View {
         // lifecycle save of that still-empty field must not publish a clear
         // before the send lands. Words saved here since belong to the person
         // (an empty save then is their delete), so only the collapsed field waits.
-        if Self.defersEmptySave(
-            awaitingSubmission: submissionsAwaitingResult > 0,
-            draftIsEmpty: draft.isEmpty,
-            loaded: loadedDraftContent,
-            collapsedBaseline: collapsedSubmissionBaseline
-        ) { return }
+        // Retyping the submitted words is a new edit too. Give it its own
+        // store generation instead of skipping the save as unchanged.
+        let retyped = collapsedSubmission.isRetyped(draft)
+        if collapsedSubmission.defersEmptySave(draft) { return }
         let owner = loadedDraftOwner ?? chat.composerDraftOwner(for: key)
-        if key == loadedDraftKey, let loaded = loadedDraftContent, sameSyncedContent(loaded, draft) {
+        if !retyped, key == loadedDraftKey, let loaded = loadedDraftContent, sameSyncedContent(loaded, draft) {
             // The shared words haven't changed since loading: leave a newer
             // host copy (or clear) alone. A local attachment change updates
             // only the kept attachments without restamping stale words, and
@@ -3499,11 +3506,13 @@ struct ComposerBar: View {
         // Take the store's attachments only if the field hasn't staged its
         // own change since loading; the baseline becomes what the store keeps.
         if attachments == loaded.attachments { attachments = draft.attachments }
+        collapsedSubmission.reset()
         loadedDraftContent = draft
         loadedDraftOwner = draftStore.owner(of: key) ?? chat.composerDraftOwner(for: key)
     }
 
     private func loadDraft(for key: ComposerDraftKey) {
+        collapsedSubmission.reset()
         // Saved for another chat under the id this one opens by (Hermes
         // handed the runtime id on), or under one a lookup below could take
         // for this chat's: it goes back under its own chat's durable id
@@ -3592,6 +3601,7 @@ struct ComposerBar: View {
                 draftStore.discardDraft(for: loadedDraftKey)
                 self.loadedDraftContent = field
             }
+            collapsedSubmission.reset()
             self.loadedDraftKey = destinationKey
             applyPendingPrefill()
             return

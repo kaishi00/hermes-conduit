@@ -315,6 +315,87 @@ final class SavedDashboardRegistryTests: XCTestCase {
         XCTAssertEqual(SavedDashboardRegistryStore.setAsideRecords().count, 1)
     }
 
+    private let ticketPrefix = "hermes-conduit.connection.v1."
+    private let cookiePrefix = "hermes-conduit.dashboard-cookies.v1."
+    private let legacyCookies = Data("synthetic-mirror".utf8)
+
+    private func migrateRefusing(_ prefixes: Set<String>) throws -> UUID {
+        KeychainHelper.saveConnection(HermesConnection(baseUrl: legacyURL, ticket: "old-ticket"))
+        KeychainHelper.saveDashboardCookies(legacyCookies)
+        backend.failingAccountPrefixes = prefixes
+        let registry = SavedDashboardMigrator.loadRegistry(defaults: defaults)
+        XCTAssertEqual(SavedDashboardRegistryStore.load(), registry)
+        return track(try XCTUnwrap(registry.activeDashboardID))
+    }
+
+    func testRefusedTicketSurvivesRepeatedLaunchAndRecovers() throws {
+        let id = try migrateRefusing([ticketPrefix])
+        XCTAssertNil(KeychainHelper.loadConnection(dashboardID: id))
+        XCTAssertEqual(KeychainHelper.loadConnection()?.ticket, "old-ticket")
+        XCTAssertEqual(KeychainHelper.loadDashboardCookies(dashboardID: id), legacyCookies)
+        XCTAssertNil(KeychainHelper.loadDashboardCookies())
+        _ = SavedDashboardMigrator.loadRegistry(defaults: defaults)
+        XCTAssertEqual(KeychainHelper.loadConnection()?.ticket, "old-ticket")
+
+        backend.failingAccountPrefixes = []
+        let recovered = SavedDashboardMigrator.loadRegistry(defaults: defaults)
+        XCTAssertEqual(recovered.activeDashboardID, id)
+        XCTAssertNil(recovered.dashboard(with: id)?.pendingLegacySession)
+        XCTAssertEqual(KeychainHelper.loadConnection(dashboardID: id)?.ticket, "old-ticket")
+        XCTAssertNil(KeychainHelper.loadConnection())
+    }
+
+    func testRefusedCookiesRetryOnlyForTheOriginalDashboard() throws {
+        let id = try migrateRefusing([cookiePrefix])
+        XCTAssertNil(KeychainHelper.loadDashboardCookies(dashboardID: id))
+        XCTAssertEqual(KeychainHelper.loadDashboardCookies(), legacyCookies)
+        XCTAssertEqual(KeychainHelper.loadConnection(dashboardID: id)?.ticket, "old-ticket")
+        XCTAssertNil(KeychainHelper.loadConnection())
+        let other = track(UUID())
+        var registry = try XCTUnwrap(SavedDashboardRegistryStore.load())
+        registry.dashboards.append(SavedDashboard(id: other, label: "Other", normalizedURL: "https://other.example.com"))
+        registry.activeDashboardID = other
+        XCTAssertTrue(SavedDashboardRegistryStore.save(registry))
+        KeychainHelper.clearConnection(dashboardID: other)
+        _ = SavedDashboardMigrator.loadRegistry(defaults: defaults)
+        XCTAssertEqual(KeychainHelper.loadDashboardCookies(), legacyCookies)
+
+        backend.failingAccountPrefixes = []
+        _ = SavedDashboardMigrator.loadRegistry(defaults: defaults)
+        XCTAssertEqual(KeychainHelper.loadDashboardCookies(dashboardID: id), legacyCookies)
+        XCTAssertNil(KeychainHelper.loadDashboardCookies(dashboardID: other))
+        XCTAssertNil(KeychainHelper.loadDashboardCookies())
+    }
+
+    func testSessionRetryDoesNotReplaceNewerOrUnreadableRecords() throws {
+        let id = try migrateRefusing([ticketPrefix, cookiePrefix])
+        backend.failingAccountPrefixes = []
+        let fresh = HermesConnection(baseUrl: legacyURL, ticket: "new-ticket")
+        XCTAssertTrue(KeychainHelper.saveConnection(fresh, dashboardID: id))
+        backend.unreadableAccounts = [ticketPrefix + id.uuidString]
+        _ = SavedDashboardMigrator.loadRegistry(defaults: defaults)
+        XCTAssertEqual(KeychainHelper.loadConnection()?.ticket, "old-ticket")
+        XCTAssertNil(KeychainHelper.loadDashboardCookies())
+        XCTAssertEqual(KeychainHelper.loadDashboardCookies(dashboardID: id), legacyCookies)
+        backend.unreadableAccounts = []
+        _ = SavedDashboardMigrator.loadRegistry(defaults: defaults)
+        XCTAssertEqual(KeychainHelper.loadConnection(dashboardID: id), fresh)
+        XCTAssertNil(KeychainHelper.loadConnection())
+    }
+
+    func testAMovedDashboardDoesNotInheritTheOldSession() throws {
+        let id = try migrateRefusing([ticketPrefix, cookiePrefix])
+        var registry = try XCTUnwrap(SavedDashboardRegistryStore.load())
+        registry.dashboards[0].normalizedURL = "https://other.example.com"
+        XCTAssertTrue(SavedDashboardRegistryStore.save(registry))
+        backend.failingAccountPrefixes = []
+        _ = SavedDashboardMigrator.loadRegistry(defaults: defaults)
+        XCTAssertNil(KeychainHelper.loadConnection(dashboardID: id))
+        XCTAssertNil(KeychainHelper.loadDashboardCookies(dashboardID: id))
+        XCTAssertNil(KeychainHelper.loadConnection())
+        XCTAssertNil(KeychainHelper.loadDashboardCookies())
+    }
+
     func testAMigrationThatCantBeSavedKeepsTheOldRecords() {
         KeychainHelper.saveConnection(HermesConnection(baseUrl: legacyURL, ticket: "legacy"))
         KeychainHelper.saveCredentials(legacyCredentials)
@@ -325,6 +406,8 @@ final class SavedDashboardRegistryTests: XCTestCase {
         if let id = registry.activeDashboardID { track(id) }
 
         XCTAssertNil(KeychainHelper.loadDashboardRegistryData())
+        XCTAssertEqual(registry.dashboards.first?.pendingLegacySession?.ticket, true,
+                       "An uncommitted row must still be able to cancel its global source on sign-out")
         XCTAssertEqual(KeychainHelper.loadCredentials(), legacyCredentials, "Kept for the next launch to migrate again")
         XCTAssertEqual(KeychainHelper.loadConnection()?.ticket, "legacy")
     }

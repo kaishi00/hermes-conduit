@@ -190,7 +190,7 @@ struct PeopleSettingsPage: View {
                 }
                 // Hermes peers in rooms this Hermes hosts, marked as yours here (notifier#1644).
                 if appState.canMarkOwnPeers {
-                    OwnPeersSection()
+                    OwnPeersSection(appState: appState)
                 }
             }
             // People this Hermes shares bots with, on a plugin that keeps guests (notifier#1771).
@@ -773,38 +773,162 @@ struct LinkAsksSection: View {
     }
 }
 
+/// Your other Hermes' marks and ordering, apart from the view (issue 4790):
+/// one read or save at a time, the save holding the switches, and reads that
+/// can't put an older mark back over a saved one.
+@MainActor
+final class OwnPeersModel: ObservableObject {
+    struct Loaded: Equatable {
+        let key: String
+        var peers: [RoomOwnPeer]
+    }
+
+    @Published private(set) var loaded: Loaded?
+    @Published private(set) var loadError: String?
+    @Published private(set) var actionError: String?
+    /// The peer a change is saving: one at a time.
+    @Published private(set) var changingID: String?
+
+    /// The dashboard on screen now: a read or save that comes back for
+    /// another one leaves that one alone.
+    private let dashboardKey: @MainActor () -> String
+    /// The Hermes the row came from. It is taken when a request is made, so a
+    /// dashboard switch before its task runs can't send it to another Hermes.
+    private let linksClient: @MainActor () -> RoomLinksClient
+    /// A saved mark, or the recovery that finds it saved, reads the open
+    /// room's people again (issue 4795).
+    private let refreshPeople: @MainActor () async -> Void
+
+    /// Bumped by each read and each saved mark, so a read that started before
+    /// a mark was saved can't put the old mark back.
+    private var generation = 0
+    /// The save holding the switches; one a dashboard switch let go of leaves the hold alone.
+    private var changingSave: UUID?
+
+    init(
+        key: @escaping @MainActor () -> String,
+        client: @escaping @MainActor () -> RoomLinksClient,
+        refreshPeople: @escaping @MainActor () async -> Void = {}
+    ) {
+        dashboardKey = key
+        linksClient = client
+        self.refreshPeople = refreshPeople
+    }
+
+    /// The marks read for `key`, once they're in.
+    func shown(for key: String) -> [RoomOwnPeer]? {
+        loaded?.key == key ? loaded?.peers : nil
+    }
+
+    func load(_ key: String) async {
+        loadError = nil
+        if loaded?.key != key {
+            actionError = nil
+            // A save still out for the last dashboard doesn't hold this one's switches.
+            changingID = nil
+            changingSave = nil
+        }
+        generation += 1
+        let started = generation
+        let client = linksClient()
+        do {
+            let peers = try await client.ownPeers()
+            guard key == dashboardKey(), started == generation else { return }
+            loaded = Loaded(key: key, peers: peers)
+        } catch {
+            // A read older than a saved mark or a newer read leaves what they show alone.
+            guard !(error is CancellationError), !Task.isCancelled, key == dashboardKey(), started == generation else { return }
+            peopleLogger.notice("Own peers not read: \(LogRedaction.message(error), privacy: .public)")
+            loadError = AppLocalization.string("Could not read your other Hermes: \(RoomLinksClient.message(for: error))", table: .rooms)
+        }
+    }
+
+    /// Sends a mark and returns its task, or nil when a save is already on its
+    /// way or the switch already shows `own`.
+    @discardableResult
+    func change(_ peer: RoomOwnPeer, to own: Bool) -> Task<Void, Never>? {
+        guard changingID == nil, own != peer.own else { return nil }
+        let key = dashboardKey()
+        // The client of the Hermes this row came from, taken now: a dashboard switch before the task runs
+        // can't send the mark to another Hermes.
+        let client = linksClient()
+        let save = UUID()
+        changingID = peer.id
+        changingSave = save
+        actionError = nil
+        return Task { @MainActor in
+            // Only this save frees the switches: one a dashboard switch let go of leaves a newer save's hold alone.
+            defer { if self.changingSave == save { self.changingID = nil; self.changingSave = nil } }
+            do {
+                let marked = try await client.setOwnPeer(peer.id, own: own)
+                // A save a dashboard switch let go of may land after a newer one: read what the plugin keeps.
+                guard self.changingSave == save else {
+                    if key == self.dashboardKey() { await self.load(key) }
+                    Task { @MainActor in await self.refreshPeople() }
+                    return
+                }
+                guard key == self.dashboardKey(), let loaded = self.loaded, loaded.key == key else { return }
+                self.generation += 1
+                self.loaded = Loaded(key: key, peers: loaded.peers.map {
+                    $0.id == peer.id ? RoomOwnPeer(id: $0.id, handles: $0.handles, rooms: $0.rooms, own: marked) : $0
+                })
+                Haptics.selection()
+                // A room open meanwhile reads who's yours again: its owner chips and Group Info follow the mark (issue 4795).
+                Task { @MainActor in await self.refreshPeople() }
+            } catch {
+                guard !(error is CancellationError), key == self.dashboardKey() else { return }
+                guard self.changingSave == save else {
+                    await self.load(key)
+                    Task { @MainActor in await self.refreshPeople() }
+                    return
+                }
+                Haptics.error()
+                peopleLogger.notice("Own peer not changed: \(LogRedaction.message(error), privacy: .public)")
+                self.actionError = AppLocalization.string("Could not change \(peer.name): \(RoomLinksClient.message(for: error))", table: .rooms)
+                // The mark may have been saved before the answer was lost: show what the plugin keeps now.
+                await self.load(key)
+                // The re-read shows the mark saved after all: the error no longer holds, unless a newer save owns it now.
+                if self.changingSave == save, let loaded = self.loaded, loaded.key == key,
+                   loaded.peers.first(where: { $0.id == peer.id })?.own == own {
+                    self.actionError = nil
+                    Task { @MainActor in await self.refreshPeople() }
+                }
+            }
+        }
+    }
+}
+
 /// Settings > Multiplayer's Your other Hermes (notifier#1644): the Hermes peers
 /// (Hermes' own peering, not Links) in rooms this Hermes hosts, each marked as
 /// yours or not. A room of only your own Hermes runs here without your room
 /// rules. The marks are this Hermes' alone (Eric, 2026-12-17): another Hermes
 /// keeps its own. Hidden while there are none.
 struct OwnPeersSection: View {
-    @EnvironmentObject private var appState: AppState
+    @ObservedObject private var appState: AppState
+    @StateObject private var model: OwnPeersModel
 
-    @State private var loaded: (key: String, peers: [RoomOwnPeer])?
-    @State private var loadError: String?
-    @State private var actionError: String?
-    /// The peer a change is saving: one at a time.
-    @State private var changingID: String?
-    /// The save holding the switches; one a dashboard switch let go of leaves the hold alone.
-    @State private var changingSave: UUID?
-    /// Bumped by each read and each saved mark, so a read that started before
-    /// a mark was saved can't put the old mark back.
-    @State private var generation = 0
+    init(appState: AppState) {
+        _appState = ObservedObject(wrappedValue: appState)
+        _model = StateObject(wrappedValue: OwnPeersModel(
+            key: { appState.activeDashboardID?.uuidString ?? "" },
+            client: { appState.roomLinksClient },
+            refreshPeople: { await appState.refreshActiveRoomPeople() }
+        ))
+    }
 
     private var key: String { appState.activeDashboardID?.uuidString ?? "" }
 
-    private var shown: [RoomOwnPeer]? { loaded?.key == key ? loaded?.peers : nil }
+    private var shown: [RoomOwnPeer]? { model.shown(for: key) }
 
     var body: some View {
         Group {
-            if let shown, shown.isEmpty, loadError == nil {
+            if let shown, shown.isEmpty, model.loadError == nil {
                 EmptyView()
             } else {
                 section
             }
         }
-        .task(id: key) { if appState.canLinkRooms { await load(key) } }
+        .task(id: key) { if appState.canLinkRooms { await model.load(key) } }
     }
 
     private var section: some View {
@@ -816,19 +940,19 @@ struct OwnPeersSection: View {
                 ForEach(shown) { peer in
                     peerRow(peer)
                 }
-            } else if loadError == nil {
+            } else if model.loadError == nil {
                 ProgressView()
                     .frame(maxWidth: .infinity)
             }
-            if let loadError {
+            if let loadError = model.loadError {
                 Label(loadError, systemImage: "exclamationmark.triangle.fill")
                     .scaledFont(.footnote)
                     .foregroundStyle(.orange)
-                Button(AppLocalization.string("Try again")) { Task { await load(key) } }
+                Button(AppLocalization.string("Try again")) { Task { await model.load(key) } }
                     .buttonStyle(.settings)
-                    .disabled(changingID != nil)
+                    .disabled(model.changingID != nil)
             }
-            if let actionError {
+            if let actionError = model.actionError {
                 Label(actionError, systemImage: "exclamationmark.triangle.fill")
                     .scaledFont(.footnote)
                     .foregroundStyle(.orange)
@@ -842,7 +966,7 @@ struct OwnPeersSection: View {
                 HStack(spacing: 6) {
                     Text(verbatim: peer.name)
                         .scaledFont(.subheadline.weight(.semibold))
-                    if changingID == peer.id {
+                    if model.changingID == peer.id {
                         ProgressView()
                             .controlSize(.small)
                     }
@@ -854,79 +978,13 @@ struct OwnPeersSection: View {
                 }
             }
         }
-        .disabled(changingID != nil)
+        .disabled(model.changingID != nil)
         // VoiceOver reads the switch's state; the hint says what turning it on does.
         .accessibilityHint(peer.own ? Text(verbatim: "") : Text(AppLocalization.string("Marks this Hermes as yours", table: .rooms)))
     }
 
-    private func load(_ key: String) async {
-        loadError = nil
-        if loaded?.key != key {
-            actionError = nil
-            // A save still out for the last dashboard doesn't hold this one's switches.
-            changingID = nil
-            changingSave = nil
-        }
-        generation += 1
-        let started = generation
-        do {
-            let peers = try await appState.roomLinksClient.ownPeers()
-            guard key == self.key, started == generation else { return }
-            loaded = (key, peers)
-        } catch {
-            // A read older than a saved mark or a newer read leaves what they show alone.
-            guard !(error is CancellationError), !Task.isCancelled, key == self.key, started == generation else { return }
-            peopleLogger.notice("Own peers not read: \(LogRedaction.message(error), privacy: .public)")
-            loadError = AppLocalization.string("Could not read your other Hermes: \(RoomLinksClient.message(for: error))", table: .rooms)
-        }
-    }
-
     private func change(_ peer: RoomOwnPeer, to own: Bool) {
-        guard changingID == nil, own != peer.own else { return }
-        let key = key
-        // The client of the Hermes this row came from, taken now: a dashboard switch before the task runs
-        // can't send the mark to another Hermes.
-        let client = appState.roomLinksClient
-        let save = UUID()
-        changingID = peer.id
-        changingSave = save
-        actionError = nil
-        Task {
-            // Only this save frees the switches: one a dashboard switch let go of leaves a newer save's hold alone.
-            defer { if changingSave == save { changingID = nil; changingSave = nil } }
-            do {
-                let marked = try await client.setOwnPeer(peer.id, own: own)
-                // A save a dashboard switch let go of may land after a newer one: read what the plugin keeps.
-                guard changingSave == save else {
-                    if key == self.key { await load(key) }
-                    Task { await appState.refreshActiveRoomPeople() }
-                    return
-                }
-                guard key == self.key, let loaded, loaded.key == key else { return }
-                generation += 1
-                self.loaded = (key, loaded.peers.map { $0.id == peer.id ? RoomOwnPeer(id: $0.id, handles: $0.handles, rooms: $0.rooms, own: marked) : $0 })
-                Haptics.selection()
-                // A room open meanwhile reads who's yours again: its owner chips and Group Info follow the mark (issue 4795).
-                Task { await appState.refreshActiveRoomPeople() }
-            } catch {
-                guard !(error is CancellationError), key == self.key else { return }
-                guard changingSave == save else {
-                    await load(key)
-                    Task { await appState.refreshActiveRoomPeople() }
-                    return
-                }
-                Haptics.error()
-                peopleLogger.notice("Own peer not changed: \(LogRedaction.message(error), privacy: .public)")
-                actionError = AppLocalization.string("Could not change \(peer.name): \(RoomLinksClient.message(for: error))", table: .rooms)
-                // The mark may have been saved before the answer was lost: show what the plugin keeps now.
-                await load(key)
-                // The re-read shows the mark saved after all: the error no longer holds, unless a newer save owns it now.
-                if changingSave == save, let loaded, loaded.key == key, loaded.peers.first(where: { $0.id == peer.id })?.own == own {
-                    actionError = nil
-                    Task { await appState.refreshActiveRoomPeople() }
-                }
-            }
-        }
+        model.change(peer, to: own)
     }
 }
 

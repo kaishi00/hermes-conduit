@@ -772,6 +772,8 @@ extension AppState {
         activeRoomOwnHermes = nil
         activeRoomLooksReadAt = nil
         activeRoomPeopleRetries = 0
+        roomRosterRetriesLeft = 0
+        roomFailedGapCursor = nil
         activeRoomPeopleReadFailed = false
         activeRoomPostAttribution = .none
         activeRoomCopyPost = nil
@@ -1193,6 +1195,8 @@ extension AppState {
         activeRoomOwnHermes = nil
         activeRoomLooksReadAt = nil
         activeRoomPeopleRetries = 0
+        roomRosterRetriesLeft = 0
+        roomFailedGapCursor = nil
         activeRoomPeopleReadFailed = false
         activeRoomPostAttribution = .none
         activeRoomCopyPost = nil
@@ -1341,9 +1345,8 @@ extension AppState {
                 // Gap detected (the replay's own flag, or a poll event that
                 // jumped past unseen events): resync from the room's
                 // authoritative cursor instead of rendering a hole. The
-                // resync refreshes driver status itself, and reads the
-                // people for a roster change in the tail it takes.
-                await resyncActiveRoom(epoch: epoch)
+                // bounded tail may no longer contain this roster event.
+                await resyncActiveRoom(epoch: epoch, rosterChanged: fresh.contains { $0.kind == "room.members_changed" })
                 return
             }
             if !fresh.isEmpty {
@@ -1380,7 +1383,7 @@ extension AppState {
                     // Its first linked person came with this change: the
                     // log's roster change was let go as unlinked, so read
                     // who's who now.
-                    if !wasLinked, hasLinkedPeople(room) { await refreshActiveRoomPeople() }
+                    if !wasLinked, hasLinkedPeople(room) { rereadActiveRoomPeopleForPosts([], rosterChanged: true) }
                 }
                 sweepRoomApprovalAnswers()
             }
@@ -1545,9 +1548,11 @@ extension AppState {
     /// Rebuild the open room's transcript from the room's authoritative
     /// cursor (groups.state + a bounded fresh tail). Used after a detected
     /// gap, and after a send whose accepted event skipped unseen events.
-    private func resyncActiveRoom(epoch: Int) async {
+    private func resyncActiveRoom(epoch: Int, rosterChanged: Bool = false) async {
         guard let client, let surface = activeRoomSurface, groupRoomEpoch == epoch else { return }
-        var bringsFirstLinked = false
+        // Don't mistake a just-accepted send (or an older local message)
+        // for an unnamed post. Still inspect events skipped before the send.
+        let seen = Set(activeRoomReplay.events.map(\.seq))
         do {
             let (state, driver) = try await groupsState(client, roomID: surface.room.roomID)
             guard groupRoomEpoch == epoch, let surface = activeRoomSurface,
@@ -1562,7 +1567,7 @@ extension AppState {
             if !(surface.copy == nil && surface.room.revision > state.revision) {
                 activeRoomSurface = GroupRoomSurface(dashboardID: surface.dashboardID, room: state)
             }
-            bringsFirstLinked = !hasLinkedPeople(surface.room) && hasLinkedPeople(activeRoomSurface?.room ?? state)
+            let bringsFirstLinked = !hasLinkedPeople(surface.room) && hasLinkedPeople(activeRoomSurface?.room ?? state)
             activeRoomDriverStatus = driver
             var fresh = GroupRoomReplay(roomID: state.roomID)
             let window = min(GroupRoomReplay.tailWindow, groupCapabilities?.maxLogLimit ?? 500)
@@ -1574,22 +1579,25 @@ extension AppState {
             activeRoomReplay = fresh
             activeRoomLogRead = state.roomID
             settlePendingRoomSend(from: fresh.events)
-            // What was missed (a poll's gap or a send that skipped events)
-            // may hold a roster change or a post nobody here can name yet:
-            // the tail goes to the one-at-a-time reread once it's in, as a
-            // poll's fresh events do. Its first linked person reads the
-            // people even when the tail asks for no read.
-            rereadActiveRoomPeopleForPosts(fresh.events)
-            if bringsFirstLinked, !activeRoomPeopleRereading {
-                Task { await self.readActiveRoomPeople(epoch: epoch) }
-            }
+            roomFailedGapCursor = nil
+            rereadActiveRoomPeopleForPosts(fresh.events.filter { !seen.contains($0.seq) },
+                                           rosterChanged: rosterChanged || bringsFirstLinked)
         } catch {
-            // The room is taken already: its people are read even when the
-            // tail isn't, since the next resync sees it linked.
-            if bringsFirstLinked, groupRoomEpoch == epoch { Task { await self.readActiveRoomPeople(epoch: epoch) } }
-            // A failed resync keeps the current transcript; the next poll's
-            // gap flag retries.
+            // A later page may skip the missing roster change entirely.
+            // Also covers a first linked person adopted before the tail failed.
+            guard groupRoomEpoch == epoch else { return }
+            refreshPeopleForFailedGap()
         }
+    }
+
+    /// Multiple polls can hit the same hole. Only the first starts a new
+    /// retry budget; subsequent polls can spend it but not refill it.
+    private func refreshPeopleForFailedGap() {
+        guard let surface = activeRoomSurface, surface.copy != nil || hasLinkedPeople(surface.room) else { return }
+        let cursor = activeRoomReplay.cursor
+        let newGap = roomFailedGapCursor != cursor
+        roomFailedGapCursor = cursor
+        rereadActiveRoomPeopleForPosts([], rosterChanged: newGap)
     }
 
     /// Stop the open room's queued or running work (`groups.stop`).
@@ -1824,6 +1832,7 @@ extension AppState {
             return
         }
         activeRoomPeopleReadFailed = false
+        if !activeRoomPeopleRereadWanted { roomRosterRetriesLeft = 0 }
         let people = RoomPeople.people(response)
         if people != activeRoomPeople { activeRoomPeople = people }
         let home = (response["home"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -1849,11 +1858,14 @@ extension AppState {
     /// (`room.members_changed`), which changes whose agents are in it and
     /// whether every Hermes there is yours (issue 4795). One read at a
     /// time, and one asked for meanwhile runs after it.
-    private func rereadActiveRoomPeopleForPosts(_ events: [GroupEvent]) {
+    private func rereadActiveRoomPeopleForPosts(_ events: [GroupEvent], rosterChanged: Bool = false) {
         guard let surface = activeRoomSurface else { return }
         let attribution = activeRoomPostAttribution
-        if events.contains(where: { $0.kind == "room.members_changed" }) {
+        if rosterChanged || events.contains(where: { $0.kind == "room.members_changed" }) {
             guard surface.copy != nil || hasLinkedPeople(surface.room) else { return }
+            roomRosterRetriesLeft = Self.roomCopyNameReadLimit
+        } else if activeRoomPeopleReadFailed, roomRosterRetriesLeft > 0, !activeRoomPeopleRereading {
+            roomRosterRetriesLeft -= 1
         } else if surface.copy != nil {
             // Each tick until it's known, a few times a visit.
             guard attribution.you == nil, activeRoomPeopleReadFailed, activeRoomPeopleRetries < Self.roomCopyNameReadLimit,
@@ -1875,7 +1887,12 @@ extension AppState {
         Task {
             repeat {
                 self.activeRoomPeopleRereadWanted = false
-                await self.readActiveRoomPeople(epoch: self.groupRoomEpoch)
+                // A queued request can be for a different dashboard than
+                // the one whose task is finishing. Re-enter its own scope.
+                guard let id = self.activeRoomSurface?.dashboardID, let runtime = self.runtime(for: id) else { break }
+                await self.actAcrossAwaits(onRuntime: runtime) {
+                    await self.readActiveRoomPeople(epoch: self.groupRoomEpoch)
+                }
             } while self.activeRoomPeopleRereadWanted
             self.activeRoomPeopleRereading = false
         }
@@ -2062,6 +2079,8 @@ extension AppState {
         activeRoomLooksReadAt = nil
         activeRoomCopyApprovalsReadAt = nil
         activeRoomPeopleRetries = 0
+        roomRosterRetriesLeft = 0
+        roomFailedGapCursor = nil
         activeRoomPeopleReadFailed = false
         // Its events say whose each post is; the people read names yours.
         activeRoomPostAttribution = RoomPostAttribution(isCopy: true, you: nil, posts: [:])
@@ -2146,16 +2165,27 @@ extension AppState {
             let fresh = page.events.filter { $0.roomID == copy.roomID && $0.seq > activeRoomReplay.cursor }
             if activeRoomReplay.hasGap || activeRoomReplay.pageSkipsAhead(page) {
                 let window = GroupRoomReplay.tailWindow
-                let tail = try await client.log(
-                    roomID: copy.roomID, sinceSeq: max(0, page.latestSeq - window), limit: window)
+                let tail: GroupLogPage
+                do {
+                    tail = try await client.log(
+                        roomID: copy.roomID, sinceSeq: max(0, page.latestSeq - window), limit: window)
+                } catch {
+                    if groupRoomEpoch == epoch { refreshPeopleForFailedGap() }
+                    throw error
+                }
                 guard groupRoomEpoch == epoch else { return }
                 var replay = GroupRoomReplay(roomID: copy.roomID)
                 replay.adoptInitialTail(page: tail)
+                let cursor = activeRoomReplay.cursor
+                roomFailedGapCursor = nil
                 activeRoomReplay = replay
-            } else if !fresh.isEmpty {
-                activeRoomReplay.adopt(page: page)
+                rereadActiveRoomPeopleForPosts(fresh, rosterChanged: replay.events.contains {
+                    $0.seq > cursor && $0.kind == "room.members_changed"
+                })
+            } else {
+                if !fresh.isEmpty { activeRoomReplay.adopt(page: page) }
+                rereadActiveRoomPeopleForPosts(fresh)
             }
-            rereadActiveRoomPeopleForPosts(fresh)
             readActiveRoomLooksIfDue()
             await refreshActiveRoomCopyPost(epoch: epoch)
             if fresh.isEmpty || activeRoomReplay.cursor >= page.latestSeq {

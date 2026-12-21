@@ -428,7 +428,7 @@ extension AppState {
             await connect(with: HermesConnection(baseUrl: baseURL, ticket: ticket), profile: activeProfile)
             if isConnected {
                 clearSavedPassword(dashboardID: dashboardID)
-                KeychainHelper.clearDashboardCookies(dashboardID: dashboardID)
+                clearDashboardCookiesIncludingLegacy(dashboardID)
             }
         } catch is CancellationError {
             if restoreOwnsFlow(switchGeneration) {
@@ -983,11 +983,11 @@ extension AppState {
             )
             guard candidateConnected else { return false }
             clearSavedPassword(dashboardID: dashboardID)
-            KeychainHelper.clearDashboardCookies(dashboardID: dashboardID)
+            clearDashboardCookiesIncludingLegacy(dashboardID)
             return true
         }
         clearSavedPassword(dashboardID: dashboardID)
-        KeychainHelper.clearDashboardCookies(dashboardID: dashboardID)
+        clearDashboardCookiesIncludingLegacy(dashboardID)
         return true
     }
 
@@ -1124,7 +1124,7 @@ extension AppState {
             rememberDashboardURL(baseURL)
             if let dashboardID = resolveDashboardID(forURL: baseURL, registerIfMissing: false) {
                 clearSavedPassword(dashboardID: dashboardID)
-                KeychainHelper.clearDashboardCookies(dashboardID: dashboardID)
+                clearDashboardCookiesIncludingLegacy(dashboardID)
             }
         }
     }
@@ -1233,6 +1233,7 @@ extension AppState {
                 dashboardID: dashboardID,
                 baseURL: connection?.baseUrl ?? savedDashboardRegistry.dashboard(with: dashboardID)?.normalizedURL
             )
+            cancelLegacySessionRetry(for: dashboardID)
             KeychainHelper.clearConnection(dashboardID: dashboardID)
             forgetLocationHostPass(dashboardID: dashboardID)
             keepUsernameForNextSignIn(dashboardID: dashboardID)

@@ -53,6 +53,14 @@ struct SavedDashboard: Codable, Equatable, Identifiable {
     /// as one (issues 2741, 2761). Registries saved before it decode
     /// without one.
     var hermesID: String?
+    /// Committed with the row only on a refused migration copy. The cookie
+    /// bytes have no dashboard identity: never guess from the active row.
+    struct PendingLegacySession: Codable, Equatable {
+        let url: String
+        var ticket: Bool
+        var cookies: Bool
+    }
+    var pendingLegacySession: PendingLegacySession?
 
     var isCombined: Bool { combined == true }
     var isNamed: Bool { named == true }
@@ -705,6 +713,15 @@ enum SavedDashboardMigrator {
         case .absent, .registry:
             break
         }
+        defer {
+            // A refused delete or an uncertain read keeps the veto for the
+            // next launch. Only confirmed absence retires it.
+            for key in [cancelledSessionKey, cancelledCookiesKey] where defaults.bool(forKey: key) {
+                if KeychainHelper.legacySessionIsAbsent(cookiesOnly: key == cancelledCookiesKey) {
+                    defaults.removeObject(forKey: key)
+                }
+            }
+        }
         // An empty registry beside an old password is an upgrade that ran on
         // a locked phone with only that password saved, which it couldn't
         // read: migrate again now that it can.
@@ -715,7 +732,7 @@ enum SavedDashboardMigrator {
            !(read.dashboards.isEmpty && !legacyMayBelongElsewhere(stored)
              && KeychainHelper.loadCredentials() != nil) {
             // What an earlier build set aside and this one can read is back.
-            let existing = SavedDashboardRegistryStore.restoringSetAside(into: read)
+            var existing = SavedDashboardRegistryStore.restoringSetAside(into: read)
             // The password record is adoptLeftoverCredentials' to retire:
             // still unreadable, it waits for a load that can read it. While
             // dashboards are set aside, or still in the main record when
@@ -727,12 +744,26 @@ enum SavedDashboardMigrator {
             // The old ticket, cookies and Cloudflare token may be a set-aside
             // dashboard's too: they wait with the password (issue 4710).
             let cloudflareMayGo = adoptLeftoverCloudflare(into: existing)
-            if !keeping, !LegacyDashboardReader.read(defaults: defaults).isEmpty {
-                LegacyDashboardReader.retireLegacy(keepingCredentials: true, keepingCloudflare: !cloudflareMayGo)
+            if !keeping {
+                let pending = retryLegacySession(in: &existing, defaults: defaults)
+                if !LegacyDashboardReader.read(defaults: defaults).isEmpty {
+                    LegacyDashboardReader.retireLegacy(
+                        keepingCredentials: true, keepingCloudflare: !cloudflareMayGo, pending: pending
+                    )
+                }
             }
             return existing
         }
-        let legacy = LegacyDashboardReader.read(defaults: defaults)
+        var legacy = LegacyDashboardReader.read(defaults: defaults)
+        // An initial registry write may itself have failed. The next
+        // migration would allocate a new UUID, but the veto belongs to the
+        // single legacy source, not to its intended destination.
+        let sessionCancelled = defaults.bool(forKey: cancelledSessionKey)
+        if sessionCancelled || defaults.bool(forKey: cancelledCookiesKey) {
+            if sessionCancelled { legacy.connection = nil }
+            legacy.cookieMirror = nil
+            KeychainHelper.retireLegacySession(keepingTicket: !sessionCancelled, keepingCookies: false)
+        }
         let outcome = SavedDashboardMigration.outcome(
             legacy: legacy,
             existingRegistry: nil,
@@ -767,8 +798,9 @@ enum SavedDashboardMigrator {
         legacy: LegacyDashboardState,
         defaults: UserDefaults
     ) -> SavedDashboardRegistry {
+        var copiedTicket = true
         if let connection = legacy.connection, plan.writesConnection {
-            KeychainHelper.saveConnection(connection, dashboardID: plan.dashboardID)
+            copiedTicket = KeychainHelper.saveConnection(connection, dashboardID: plan.dashboardID)
         }
         // A copy the Keychain refused keeps its old record (issue 4972): the
         // password waits for adoptLeftoverCredentials, the Cloudflare token
@@ -777,8 +809,9 @@ enum SavedDashboardMigrator {
         if let credentials = legacy.credentials, plan.writesCredentials {
             copiedCredentials = KeychainHelper.saveCredentials(credentials, dashboardID: plan.dashboardID)
         }
+        var copiedCookies = true
         if let cookies = legacy.cookieMirror, plan.writesCookies {
-            KeychainHelper.saveDashboardCookies(cookies, dashboardID: plan.dashboardID)
+            copiedCookies = KeychainHelper.saveDashboardCookies(cookies, dashboardID: plan.dashboardID)
         }
         var copiedCloudflare = true
         if let cloudflare = legacy.cloudflare, plan.writesCloudflare {
@@ -797,18 +830,31 @@ enum SavedDashboardMigrator {
         if plan.relabelsServerIdentity {
             defaults.set(plan.dashboardID.uuidString, forKey: AppState.chatResumeServerIdentityKey)
         }
-        let dashboard = SavedDashboard(
+        var dashboard = SavedDashboard(
             id: plan.dashboardID,
             label: plan.label,
             normalizedURL: plan.normalizedURL
         )
+        if !copiedTicket || !copiedCookies {
+            dashboard.pendingLegacySession = .init(url: plan.normalizedURL, ticket: !copiedTicket, cookies: !copiedCookies)
+        }
         let registry = SavedDashboardRegistry(
             activeDashboardID: plan.dashboardID,
             dashboards: [dashboard]
         )
         // Not saved (a record there it can't set aside): the legacy records
         // stay for the next launch to migrate again.
-        guard SavedDashboardRegistryStore.save(registry) else { return registry }
+        guard SavedDashboardRegistryStore.save(registry) else {
+            // Until commit even copies that landed have live global sources.
+            // An explicit sign-out must be able to cancel those as well.
+            var unsaved = registry
+            if plan.writesConnection || plan.writesCookies {
+                unsaved.dashboards[0].pendingLegacySession = .init(
+                    url: plan.normalizedURL, ticket: plan.writesConnection, cookies: plan.writesCookies
+                )
+            }
+            return unsaved
+        }
         if plan.retiresLegacy {
             // A password not read here may only be unreadable: earlier
             // builds saved it readable only while unlocked, and a call can
@@ -816,10 +862,40 @@ enum SavedDashboardMigrator {
             // reads it (adoptLeftoverCredentials).
             LegacyDashboardReader.retireLegacy(
                 keepingCredentials: legacy.credentials == nil || !copiedCredentials,
-                keepingCloudflare: !copiedCloudflare
+                keepingCloudflare: !copiedCloudflare, pending: dashboard.pendingLegacySession
             )
         }
         return registry
+    }
+
+    // A sign-out can meet both a refused registry save and a refused
+    // delete. A nonsecret veto survives that launch; it can only prevent a
+    // retry, never authorize one. There is only one legacy session.
+    static let cancelledSessionKey = "conduit.cancelledLegacySession"
+    static let cancelledCookiesKey = "conduit.cancelledLegacyCookies"
+
+    /// The one migration owner may no longer be active. A removed or moved
+    /// dashboard never gives its former session to a replacement (#5024).
+    private static func retryLegacySession(
+        in registry: inout SavedDashboardRegistry, defaults: UserDefaults
+    ) -> SavedDashboard.PendingLegacySession? {
+        guard let index = registry.dashboards.firstIndex(where: { $0.pendingLegacySession != nil }),
+              var pending = registry.dashboards[index].pendingLegacySession else { return nil }
+        let dashboard = registry.dashboards[index]
+        if !defaults.bool(forKey: cancelledSessionKey),
+           SavedDashboardAddress.isSameListener(pending.url, dashboard.normalizedURL) {
+            if defaults.bool(forKey: cancelledCookiesKey) { pending.cookies = false }
+            KeychainHelper.retryLegacySession(&pending, dashboardID: dashboard.id)
+        } else {
+            pending.ticket = false
+            pending.cookies = false
+        }
+        let remaining = pending.ticket || pending.cookies ? pending : nil
+        if remaining != dashboard.pendingLegacySession {
+            registry.dashboards[index].pendingLegacySession = remaining
+            SavedDashboardRegistryStore.save(registry)
+        }
+        return remaining
     }
 
     /// Whether the legacy records may belong to a dashboard this build
@@ -905,8 +981,11 @@ enum LegacyDashboardReader {
     /// Deletes the legacy global records. The installation-wide push
     /// registration is deliberately untouched: push pairing is per-device,
     /// not per-dashboard.
-    static func retireLegacy(keepingCredentials: Bool = false, keepingCloudflare: Bool = false) {
-        KeychainHelper.clearConnection()
+    static func retireLegacy(
+        keepingCredentials: Bool = false, keepingCloudflare: Bool = false,
+        pending: SavedDashboard.PendingLegacySession? = nil
+    ) {
+        KeychainHelper.retireLegacySession(keepingTicket: pending?.ticket == true, keepingCookies: pending?.cookies == true)
         if !keepingCredentials {
             KeychainHelper.clearCredentials()
         }

@@ -306,6 +306,13 @@ struct KeptModelCatalog: Equatable {
         loaded = true
     }
 
+    // Replace the provisional folded row without claiming a catalog read
+    // succeeded, unlocking picks or losing a failed-refresh notice.
+    mutating func showRuntimeSelection(_ route: ModelPickerSelection) {
+        providers = modelProvidersIncludingCurrentSelection(listed ?? [], model: route.model, provider: route.provider)
+        loaded = listed != nil || !providers.isEmpty
+    }
+
     mutating func readStarted() {
         failed = false
     }
@@ -539,6 +546,20 @@ struct ModelPickerView: View {
         .onChange(of: appState.composerDraftKeyOnScreen) { _, owner in
             guard pickerStillOwnsChat else { dismiss(); return }
             pickerOwner = owner
+        }
+        .onChange(of: runtimeSelection) { previous, route in
+            // session.info may arrive while the picker is already open.
+            guard previous.model.isEmpty || previous.provider.isEmpty,
+                  pickerStillOwnsChat, switchingRow == nil, switchedRow == nil,
+                  let created = appState.shownChat.newChatOpenedSessionID,
+                  appState.activeSessionId == created, appState.shownChat.newChatModelChoice != nil,
+                  !route.model.isEmpty else { return }
+            let matches = searchMatches
+            let held = matches.indices.contains(highlightedMatch) ? matches[highlightedMatch].id : nil
+            catalog.showRuntimeSelection(route)
+            selectedModel = route.model
+            selectedProvider = route.provider
+            if let held { highlightedMatch = searchMatches.firstIndex { $0.id == held } ?? 0 }
         }
         .onChange(of: searchQuery) { _, _ in highlightedMatch = 0 }
         // Edit can hide the highlighted match.
@@ -1170,6 +1191,11 @@ struct ModelPickerView: View {
                 )
             }
         }
+    }
+
+    private var runtimeSelection: ModelPickerSelection {
+        let runtime = appState.chatRuntimeState
+        return ModelPickerSelection(model: runtime.model, provider: runtime.provider)
     }
 
     // As for the sheet's presentation in AppState, a confirmed runtime

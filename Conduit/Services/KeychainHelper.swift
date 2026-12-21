@@ -447,9 +447,10 @@ enum KeychainHelper {
         "\(base).\(dashboardID.uuidString)"
     }
 
-    static func saveConnection(_ conn: HermesConnection, dashboardID: UUID) {
-        guard let data = try? JSONEncoder().encode(conn) else { return }
-        save(data, account: scopedAccount(key, dashboardID: dashboardID))
+    @discardableResult
+    static func saveConnection(_ conn: HermesConnection, dashboardID: UUID) -> Bool {
+        guard let data = try? JSONEncoder().encode(conn) else { return false }
+        return save(data, account: scopedAccount(key, dashboardID: dashboardID))
     }
 
     static func loadConnection(dashboardID: UUID) -> HermesConnection? {
@@ -491,7 +492,8 @@ enum KeychainHelper {
         delete(account: scopedAccount(nativeOAuthTokensKey, dashboardID: dashboardID))
     }
 
-    static func saveDashboardCookies(_ data: Data, dashboardID: UUID) {
+    @discardableResult
+    static func saveDashboardCookies(_ data: Data, dashboardID: UUID) -> Bool {
         save(data, account: scopedAccount(dashboardCookieKey, dashboardID: dashboardID))
     }
 
@@ -636,8 +638,41 @@ enum KeychainHelper {
     }
 
     static func clearConnection() {
-        delete(account: key)
-        delete(account: dashboardCookieKey)
+        retireLegacySession(keepingTicket: false, keepingCookies: false)
+    }
+
+    static func retireLegacySession(keepingTicket: Bool, keepingCookies: Bool) {
+        if !keepingTicket { delete(account: key) }
+        if !keepingCookies { delete(account: dashboardCookieKey) }
+    }
+
+    static func legacySessionIsAbsent(cookiesOnly: Bool) -> Bool {
+        (cookiesOnly || backend.status(for: legacyQuery(account: key)) == errSecItemNotFound)
+            && backend.status(for: legacyQuery(account: dashboardCookieKey)) == errSecItemNotFound
+    }
+
+    /// Only fill a missing slot. A read error isn't absence and a newer
+    /// scoped session wins even if it arrived between the check and insert.
+    static func retryLegacySession(_ pending: inout SavedDashboard.PendingLegacySession, dashboardID: UUID) {
+        func stillPending(_ base: String) -> Bool {
+            let target = scopedAccount(base, dashboardID: dashboardID)
+            // Omitting service matches both the current service and the
+            // historical account-only item that load(account:) also reads.
+            switch backend.status(for: legacyQuery(account: target)) {
+            case errSecSuccess: return false
+            case errSecItemNotFound: break
+            default: return true
+            }
+            guard let data = load(account: base) else {
+                return backend.status(for: legacyQuery(account: base)) != errSecItemNotFound
+            }
+            var insert = scopedQuery(account: target)
+            insert[kSecValueData as String] = data
+            insert[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
+            return backend.add(insert) != errSecSuccess
+        }
+        if pending.ticket { pending.ticket = stillPending(key) }
+        if pending.cookies { pending.cookies = stillPending(dashboardCookieKey) }
     }
 
     private static func delete(account: String) {

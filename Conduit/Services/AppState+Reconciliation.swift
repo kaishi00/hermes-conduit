@@ -2968,9 +2968,21 @@ extension AppState {
                 // read-back may bind it a new runtime id): a chat opened
                 // while the create was out is the user going elsewhere.
                 let leftSessionID = activeSessionId.map(durableComposerSessionID)
+                // An identified create can suspend for this socket's first frame.
+                // Recheck the same ownership before it writes, not just on reply.
+                @MainActor func ownsCreate() -> Bool {
+                    self.client === client && token == shownChat.reconciliationToken
+                        && activeDashboardID == dashboardID && profile == activeProfile
+                        && widgetLease?.isCurrent != false
+                        && chatViewportTransitionIsCurrent(requiredViewportTransitionGeneration)
+                        && automaticChatResumeWorkIsCurrent(automaticWorkToken, syncOperationID: automaticSyncOperationID)
+                        && modelDraft == modelDraft.flatMap({ currentModelDraft(id: $0.id) })
+                        && leftSessionID == activeSessionId.map(durableComposerSessionID)
+                }
                 do {
                     created = try await client.createSession(
-                        model: modelDraft?.model, provider: modelDraft?.provider, cwd: cwd, requestID: requestID
+                        model: modelDraft?.model, provider: modelDraft?.provider, cwd: cwd, requestID: requestID,
+                        stillCurrent: ownsCreate
                     )
                 } catch let dropped where survivesReconnect && Self.connectionDropped(dropped) {
                     // The socket dropped with the create out (a host restart,
@@ -2994,7 +3006,8 @@ extension AppState {
                     token = beginReconciliation()
                     turnState = .synchronizing
                     created = try await next.createSession(
-                        model: modelDraft?.model, provider: modelDraft?.provider, cwd: cwd, requestID: requestID
+                        model: modelDraft?.model, provider: modelDraft?.provider, cwd: cwd, requestID: requestID,
+                        stillCurrent: { ownsCreate() && self.newSessionCreationsInFlight == 1 }
                     )
                 }
             }
@@ -3184,6 +3197,11 @@ extension AppState {
                 return nil
             }
             turnState = .idle
+            if error is CancellationError {
+                settleReconciliation(token, automaticSyncOperationID: automaticSyncOperationID)
+                chatResumeCoordinator.abandonPendingAutomaticSync(ownedBy: automaticSyncOperationID)
+                return nil
+            }
             chatSyncErrorMessage = AppLocalization.string("Failed to create session: \(UserFacingError.message(for: error))")
             settleReconciliation(token, automaticSyncOperationID: automaticSyncOperationID)
             chatResumeCoordinator.abandonPendingAutomaticSync(ownedBy: automaticSyncOperationID)

@@ -110,6 +110,197 @@ extension GroupChatModelsTests {
         XCTAssertFalse(kuro.isPeer)
     }
 
+    private func auditEvent(_ seq: Int, _ kind: String = "room.members_changed") -> GroupEvent {
+        GroupEvent(roomID: "conduit-5", seq: seq, eventID: "audit:\(seq)", kind: kind,
+                   actor: GroupActor(kind: "user", id: "eric", profile: nil, displayName: nil, connectionID: nil),
+                   authorityEpoch: 1, payload: [:], createdAt: 0)
+    }
+
+    private func auditRoom(revision: Int, linked: Bool = true) -> GroupRoom {
+        let room = leaveOwnRoom
+        return GroupRoom(roomID: room.roomID, name: room.name,
+                         members: linked ? room.members : [room.members[0]],
+                         authorityGatewayID: "gw-a", authorityEpoch: 1, revision: revision,
+                         createdAt: 0, updatedAt: 0, disbandedAt: nil, latestSeq: 0)
+    }
+
+    @MainActor
+    func testGapReadsPeopleOnceEvenWhenOnlyTheDiscardedPageChangedMembers() async throws {
+        let routes = CopiesRoutes(copies: [])
+        routes.people = leaveOwnPeople(laifu: "in")
+        let app = try await leaveAppState(routes, room: leaveOwnRoom)
+        await app.openGroupRoom(leaveOwnRoom)
+        defer { app.closeGroupRoom() }
+        await copiesWait("opening people", until: { app.activeRoomPeople["m-laifu"] != nil })
+        let before = routes.peopleReads.count
+        routes.ownEvents = [auditEvent(3)]
+        routes.tail = [auditEvent(4, "room.updated")]
+        routes.people = ["ok": false]
+        await app.pollActiveRoomNow(epoch: app.groupRoomEpoch)
+        await copiesWait("failed roster read", until: { !app.activeRoomPeopleRereading })
+        XCTAssertEqual(app.activeRoomReplay.cursor, 4)
+        XCTAssertEqual(routes.peopleReads.count, before + 1)
+        XCTAssertTrue(app.activeRoomPeopleReadFailed)
+        routes.ownEvents = []
+        routes.people = leaveOwnPeople(laifu: "removed")
+        await app.pollActiveRoomNow(epoch: app.groupRoomEpoch)
+        await copiesWait("retry", until: { !app.activeRoomPeopleRereading })
+        XCTAssertEqual(routes.peopleReads.count, before + 2)
+        XCTAssertFalse(app.activeRoomPeopleReadFailed)
+        await app.pollActiveRoomNow(epoch: app.groupRoomEpoch)
+        XCTAssertFalse(app.activeRoomPeopleRereading)
+        XCTAssertEqual(routes.peopleReads.count, before + 2)
+    }
+
+    @MainActor
+    func testFirstLinkedPersonInGapOrSendReadsOnceEvenWithoutRosterEvent() async throws {
+        for send in [false, true] {
+            let routes = CopiesRoutes(copies: [])
+            let local = auditRoom(revision: 1, linked: false)
+            let app = try await leaveAppState(routes, room: local)
+            await app.openGroupRoom(local)
+            defer { app.closeGroupRoom() }
+            routes.ownState = auditRoom(revision: 2)
+            routes.people = leaveOwnPeople(laifu: "in")
+            let event = auditEvent(3, send ? "message.user" : "room.updated")
+            routes.ownEvents = [event]
+            if send {
+                routes.sent = event
+                await app.sendGroupRoomMessage("hello")
+            } else {
+                await app.pollActiveRoomNow(epoch: app.groupRoomEpoch)
+            }
+            await copiesWait("first linked person", until: { !app.activeRoomPeopleRereading })
+            XCTAssertEqual(app.activeRoomPeople["m-laifu"]?.owner, "Mona")
+            XCTAssertEqual(routes.peopleReads.count, 1)
+            XCTAssertEqual(app.activeRoomReplay.cursor, 3)
+            routes.sent = auditEvent(6, "message.user")
+            routes.ownEvents = [event, auditEvent(6, "message.user")]
+            await app.sendGroupRoomMessage("again")
+            XCTAssertEqual(app.activeRoomReplay.cursor, 6)
+            XCTAssertFalse(app.activeRoomPeopleRereading)
+            XCTAssertEqual(routes.peopleReads.count, 1, "our own message is not a missing attribution")
+            routes.sent = auditEvent(9, "message.user")
+            routes.ownEvents = [auditEvent(8), auditEvent(9, "message.user")]
+            await app.sendGroupRoomMessage("third")
+            await copiesWait("send tail roster", until: { !app.activeRoomPeopleRereading })
+            XCTAssertEqual(routes.peopleReads.count, 2)
+        }
+    }
+
+    @MainActor
+    func testFirstLinkQueuesBehindPreviousVisitsReadEvenWhenTailFails() async throws {
+        let routes = CopiesRoutes(copies: [])
+        routes.people = leaveOwnPeople(laifu: "in")
+        let app = try await leaveAppState(routes, room: leaveOwnRoom)
+        await app.openGroupRoom(leaveOwnRoom)
+        defer { app.closeGroupRoom() }
+        await copiesWait("opening people", until: { app.activeRoomPeople["m-laifu"] != nil })
+        var held: CheckedContinuation<Void, Never>?
+        routes.holdPeople = { await withCheckedContinuation { held = $0 } }
+        routes.ownEvents = [auditEvent(1)]
+        await app.pollActiveRoomNow(epoch: app.groupRoomEpoch)
+        await copiesWait("previous read", until: { held != nil })
+        routes.holdPeople = nil
+        let before = routes.peopleReads.count
+        routes.ownEvents = []
+        let local = auditRoom(revision: 2, linked: false)
+        routes.ownState = local
+        await app.openGroupRoom(local)
+        routes.ownState = auditRoom(revision: 3)
+        routes.ownEvents = [auditEvent(5, "room.updated")]
+        routes.failTail = true
+        await app.pollActiveRoomNow(epoch: app.groupRoomEpoch)
+        XCTAssertTrue(app.activeRoomPeopleRereadWanted)
+        XCTAssertEqual(routes.peopleReads.count, before)
+        held?.resume()
+        await copiesWait("queued read", until: { !app.activeRoomPeopleRereading })
+        XCTAssertEqual(routes.peopleReads.count, before + 1)
+        XCTAssertEqual(app.activeRoomPeople["m-laifu"]?.owner, "Mona")
+    }
+
+    @MainActor
+    func testFailedGapTailKeepsRosterRefreshEvenIfNextPageOmitsIt() async throws {
+        let routes = CopiesRoutes(copies: [])
+        routes.people = leaveOwnPeople(laifu: "in")
+        let app = try await leaveAppState(routes, room: leaveOwnRoom)
+        await app.openGroupRoom(leaveOwnRoom)
+        defer { app.closeGroupRoom() }
+        await copiesWait("opening people", until: { app.activeRoomPeople["m-laifu"] != nil })
+        let before = routes.peopleReads.count
+        routes.ownEvents = [auditEvent(3)]
+        routes.failTail = true
+        await app.pollActiveRoomNow(epoch: app.groupRoomEpoch)
+        await copiesWait("roster despite lost tail", until: { !app.activeRoomPeopleRereading })
+        await app.pollActiveRoomNow(epoch: app.groupRoomEpoch)
+        XCTAssertFalse(app.activeRoomPeopleRereading, "the same failed gap must not restart a successful read")
+        routes.failTail = false
+        routes.ownEvents = []
+        await app.pollActiveRoomNow(epoch: app.groupRoomEpoch)
+        XCTAssertEqual(routes.peopleReads.count, before + 1)
+    }
+
+    @MainActor
+    func testNewerMembersAnswerSurvivesOpenAndGapStateReads() async throws {
+        let routes = CopiesRoutes(copies: [])
+        let app = try await leaveAppState(routes, room: leaveOwnRoom)
+        defer { app.closeGroupRoom() }
+        let second = auditRoom(revision: 2)
+        routes.duringStateRead = { [weak app] in app?.adoptChangedRoom(second) }
+        await app.openGroupRoom(leaveOwnRoom)
+        XCTAssertEqual(app.activeRoomSurface?.room, second)
+        let third = auditRoom(revision: 3)
+        routes.duringStateRead = { [weak app] in app?.adoptChangedRoom(third) }
+        routes.ownEvents = [auditEvent(3)]
+        await app.pollActiveRoomNow(epoch: app.groupRoomEpoch)
+        XCTAssertEqual(app.activeRoomSurface?.room, third)
+    }
+
+    @MainActor
+    func testFarMembersAnswerUpdatesHostedRoomButNotItsNamesakeCopy() throws {
+        let app = try copiesAppState(CopiesRoutes(copies: []))
+        copiesConnect(app)
+        let far = UUID()
+        let connection = HermesConnection(baseUrl: "https://far.example", ticket: "test")
+        let kept = KeptDashboardRuntime(
+            client: HermesClient(connection: connection, profile: "default"),
+            bridge: DashboardTicketBridge(baseURL: connection.baseUrl, dashboardID: far),
+            connection: connection, keptAt: Date())
+        app.keptDashboardRuntimes[far] = kept
+        defer { app.activeRoomSurface = nil; app.keptDashboardRuntimes[far] = nil }
+        let changed = auditRoom(revision: 2)
+        kept.runtime.groupRooms = [leaveOwnRoom]
+        app.activeRoomSurface = AppState.GroupRoomSurface(dashboardID: far, room: leaveOwnRoom)
+        XCTAssertTrue(app.farRoomRuntime === kept.runtime)
+        XCTAssertNotEqual(app.activeDashboardID, far)
+        app.adoptChangedRoom(changed, onRuntime: kept.runtime, dashboardID: far)
+        XCTAssertEqual(app.activeRoomSurface?.room, changed)
+        XCTAssertEqual(kept.runtime.groupRooms, [changed])
+        let copy = try XCTUnwrap(RoomCopiesClient.copy(copiesCopy(room: changed.roomID)))
+        let surface = AppState.GroupRoomSurface(dashboardID: far, room: leaveOwnRoom, copy: copy)
+        app.activeRoomSurface = surface
+        app.adoptChangedRoom(changed, onRuntime: kept.runtime, dashboardID: far)
+        XCTAssertEqual(app.activeRoomSurface, surface)
+    }
+
+    @MainActor
+    func testFormerAndOutMemberQuoteKeepsThreadWithoutRecipient() throws {
+        let app = try copiesAppState(CopiesRoutes(copies: []))
+        app.activeRoomSurface = AppState.GroupRoomSurface(dashboardID: UUID(), room: leaveOwnRoom)
+        var former = leaveOwnRoom.members[0]
+        former.isFormer = true
+        var out = leaveOwnRoom.members[1]
+        out.out = .left
+        for member in [former, out] {
+            app.roomQuoteRequest = nil
+            let bubble = GroupMemberBubble(member: member, name: "Author", text: "hello", members: [member],
+                                           timestamp: nil, roomEventID: "post", roomThreadID: "thread")
+            bubble.quoteButton(text: "hello").quote(in: app)
+            guard case .reply(let reply)? = app.roomQuoteRequest?.content else { return XCTFail("missing reply") }
+            XCTAssertEqual(reply.threadID, "thread")
+            XCTAssertNil(app.roomRecipientRequest)
+        }
+    }
     @MainActor
     func testARosterChangeInTheLogReadsThePeopleAgain() async throws {
         // Issue 4795: a room.members_changed a poll brings reads who's in
