@@ -12046,7 +12046,7 @@ An upgrade from one global sign-in to saved dashboards moves the old ticket and 
 **Open gaps**
 - None known. A session already deleted by an earlier upgrade cannot be recovered from the missing records.
 
-**Checked:** 2026-12-21, issue #5166 (Remove Dashboard after refused legacy deletes); 2026-12-20, #5116 (issue 5024: preserve refused session copies alongside #4978 and #4987's password and Cloudflare protection).
+**Checked:** 2026-12-21, #5203 (issue 5166: Remove Dashboard after refused legacy deletes); 2026-12-20, #5116 (issue 5024: preserve refused session copies alongside #4978 and #4987's password and Cloudflare protection).
 
 ## Another saved dashboard's address
 
