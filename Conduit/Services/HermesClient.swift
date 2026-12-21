@@ -4358,7 +4358,8 @@ final class HermesClient: ObservableObject {
         voiceTurn: Bool = false,
         queued: Bool = false,
         hidden: Bool = false,
-        titlePreview: String? = nil
+        titlePreview: String? = nil,
+        receipt: PromptReceipt? = nil
     ) async throws -> PromptSubmissionOutcome {
         var params: [String: Any] = [
             "session_id": sessionId,
@@ -4387,17 +4388,22 @@ final class HermesClient: ObservableObject {
         // admission again, never a second copy. Any other send is new.
         // Only within a few minutes: a later send of the same words is the
         // user meaning them again, never the lost one.
-        let unanswered = Self.unansweredSubmissions[sessionId]
-        // A voiceTurn reaching this boundary is a new capture or explicitly admitted action.
-        // Never collapse an intentional repeat into an unanswered earlier capture. The retry
-        // loop below still uses the same ID for every attempt of this particular admission.
-        let reuses = !voiceTurn && !hidden && unanswered.map {
-            $0.text == text && Date().timeIntervalSince($0.at) < Self.unansweredSubmissionWindow
-        } == true
-        let submissionID = reuses ? unanswered!.id : UUID().uuidString.lowercased()
-        if !hidden {
-            Self.unansweredSubmissions[sessionId] = (text: text, id: submissionID, at: reuses ? unanswered!.at : Date())
-            Self.admittedAdmissions.removeValue(forKey: sessionId)
+        let key = RetryKey(server: connection.baseUrl, profile: sessionProfile(for: sessionId) ?? profile,
+                           session: sessionId)
+        let paths = Self.authorityStagedImages[sessionId]?.compactMap { $0["path"] } ?? []
+        let now = Date()
+        Self.unansweredSubmissions = Self.unansweredSubmissions.filter {
+            now.timeIntervalSince($0.value.at) < Self.unansweredSubmissionWindow
+        }
+        // Only the very next unchanged send can be an implicit retry. Once
+        // the user sends something else, repeating earlier words is new.
+        let prior = Self.unansweredSubmissions[key]
+        let reuses = !hidden && !voiceTurn && prior?.text == text && prior?.stagedPaths == paths
+        let submissionID = reuses ? prior!.id : UUID().uuidString.lowercased()
+        if !hidden && !reuses {
+            Self.unansweredSubmissions[key] = voiceTurn ? nil : UnansweredPrompt(
+                id: submissionID, at: now, text: text, stagedPaths: paths
+            )
         }
         // The chat's staged images go with its next message, as the
         // dashboard sends its own held ones; a hidden turn isn't the
@@ -4426,6 +4432,7 @@ final class HermesClient: ObservableObject {
                     var shaped = current
                     if authority {
                         shaped["submission_id"] = submissionID
+                        receipt?.submissionID = submissionID
                         if !stagedImages.isEmpty { shaped["attachments"] = stagedImages }
                     }
                     return GatewayRequest(method: "prompt.submit", params: shaped)
@@ -4459,33 +4466,25 @@ final class HermesClient: ObservableObject {
                 do {
                     _ = try await socketHolder.resumeSessionObject(sessionId, omitMessages: true)
                 } catch {
-                    if !hidden, Self.unansweredSubmissions[sessionId]?.id == submissionID {
-                        Self.unansweredSubmissions.removeValue(forKey: sessionId)
-                    }
+                    Self.forgetUnansweredSubmission(submissionID, for: sessionId)
                     throw refusal
                 }
             } catch let error as RpcError {
                 // Refused: Hermes admitted nothing under that id.
-                if !hidden, Self.unansweredSubmissions[sessionId]?.id == submissionID {
-                    Self.unansweredSubmissions.removeValue(forKey: sessionId)
-                }
+                Self.forgetUnansweredSubmission(submissionID, for: sessionId)
                 throw error
             }
         }
         let result = answer ?? AnyCodable.null
-        if !hidden, Self.unansweredSubmissions[sessionId]?.id == submissionID {
-            Self.unansweredSubmissions.removeValue(forKey: sessionId)
-        }
+        Self.forgetUnansweredSubmission(submissionID, for: sessionId)
         // `hermes dashboard` hands a send into a turn the gateway runs to
         // the gateway's queue and names the admission (`forwarded`); its
         // other sends start here, with none (Eric, 2026-11-27).
         let forwarded = result.objectValue?["forwarded"]?.boolValue == true
         if !hidden, sentToAuthority || speaksSessionAuthority || forwarded,
            let admission = result.objectValue?["admission_id"]?.stringValue, !admission.isEmpty {
-            Self.admittedAdmissions[sessionId] = admission
+            receipt?.admissionID = admission
             SubmissionReceipts.current?.note(admission)
-        } else if !hidden, !(sentToAuthority || speaksSessionAuthority) {
-            Self.admittedAdmissions.removeValue(forKey: sessionId)
         }
         // Read by the server that answered: a send built before the ready was
         // read but taken by the authority is still its admission receipt.
@@ -4559,28 +4558,18 @@ final class HermesClient: ObservableObject {
         return QueuedPrompt.list(from: object["pending"])
     }
 
-    /// The submission id of the chat's last send whose reply never came
-    /// back (a timeout, a dropped socket), while it may still be resent as
-    /// the same message: what its row in the chat's queue is named by.
-    static func unansweredSubmissionID(for sessionId: String) -> String? {
-        unansweredSubmissions[sessionId]?.id
+    /// Owned by one invocation, including its internal retries. Never infer a
+    /// send's identity from the last call in a chat: replies can cross.
+    @MainActor final class PromptReceipt {
+        fileprivate(set) var submissionID: String?
+        fileprivate(set) var admissionID: String?
     }
 
-    /// The lost send's admission was settled (discarded, withdrawn): the
-    /// same words sent again are a new message, not that admission again.
     static func forgetUnansweredSubmission(_ submissionID: String, for sessionId: String) {
-        guard unansweredSubmissions[sessionId]?.id == submissionID else { return }
-        unansweredSubmissions.removeValue(forKey: sessionId)
+        if let key = unansweredSubmissions.first(where: { $0.key.session == sessionId && $0.value.id == submissionID })?.key {
+            unansweredSubmissions.removeValue(forKey: key)
+        }
     }
-
-    /// The admission id of the chat's last send the authority admitted,
-    /// from its receipt: what its row in the chat's queue, and its turn's
-    /// `message.start`, name.
-    static func admittedAdmissionID(for sessionId: String) -> String? {
-        admittedAdmissions[sessionId]
-    }
-
-    @MainActor private static var admittedAdmissions: [String: String] = [:]
 
     /// Scoped like any chat request: another profile's chat (a Bot Chat)
     /// is found only under its own profile, and without it Hermes answers
@@ -6099,13 +6088,23 @@ final class HermesClient: ObservableObject {
     /// `prompt.submit`'s `attachments` names them. Shared by every client,
     /// like the dashboard's own list, so a reconnect between staging and
     /// sending keeps them.
-    /// Per chat, the last send whose reply never came back (a timeout, a
-    /// dropped socket) or that hasn't answered yet: its words and the
-    /// `submission_id` it went with. A refusal or a receipt clears it.
-    @MainActor private static var unansweredSubmissions: [String: (text: String, id: String, at: Date)] = [:]
+    @MainActor private static var authorityStagedImages: [String: [[String: String]]] = [:]
+
+    /// The immediate retry hint is separate from each request’s proof of delivery.
+    private struct RetryKey: Hashable {
+        let server: String
+        let profile: String?
+        let session: String
+    }
+    private struct UnansweredPrompt {
+        let id: String
+        let at: Date
+        let text: String
+        let stagedPaths: [String]
+    }
+    @MainActor private static var unansweredSubmissions: [RetryKey: UnansweredPrompt] = [:]
     /// How long after an unanswered send the same words still count as it.
     static let unansweredSubmissionWindow: TimeInterval = 5 * 60
-    @MainActor private static var authorityStagedImages: [String: [[String: String]]] = [:]
 
     /// Takes back an image staged with `attachImage` before any prompt
     /// used it. On the authority nothing holds it but the next prompt.

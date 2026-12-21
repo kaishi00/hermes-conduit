@@ -716,6 +716,104 @@ final class AuthorityQueueAppStateTests: XCTestCase {
         }
     }
 
+    func testLateReceiptsDoNotEvictTheNextPendingQueueMapping() {
+        let app = makeAppState()
+        app.activeSessionId = "sess-q"
+        for index in 0..<31 {
+            let id = "old-\(index)"
+            app.noteQueuedTurnStarted(sessionID: "sess-q", admissionID: id)
+            app.noteOwnSend(admissionID: id, rowID: id)
+        }
+        XCTAssertTrue(app.shownChat.ownSendRowIDs.isEmpty)
+        app.messages = ["a", "b"].map { ChatMessage(id: $0, role: .user, content: $0, timestamp: "1") }
+        app.noteOwnSend(admissionID: "a", rowID: "a")
+        app.noteOwnSend(admissionID: "b", rowID: "b")
+        app.adoptOwnQueuedSends([QueuedPrompt(admissionID: "a", text: "a", status: .queued)])
+        XCTAssertEqual(app.messages.map(\.id), ["b"])
+        XCTAssertEqual(app.shownChat.queuedSendRows["a"]?.content, "a")
+    }
+
+    func testCompactionOutlastingTheRunningFlagDoesNotConfirmALostSend() async throws {
+        var operations = ChatResumeLifecycleOperations()
+        var attempts = 0
+        var reads = 0
+        operations.sendPrompt = { _, _, _ in
+            attempts += 1
+            throw HermesError.timeout("prompt.submit")
+        }
+        operations.probeActiveSessions = { _ in
+            [LiveSessionStatus(runtimeSessionId: "sess-q", storedSessionId: "sess-q", status: "working")]
+        }
+        operations.persistedTranscript = { _, _, _ in
+            reads += 1
+            return .payload(["messages": [["id": "old", "role": "user", "content": "before"]],
+                             "pagination": ["limit": 120, "offset": 0, "order": "latest", "returned": 1]])
+        }
+        operations.loadCatalog = { _, _ in throw URLError(.networkConnectionLost) }
+        let app = makeQueueAppState(operations: operations).appState
+        let socket = ClarifyFakeSocket()
+        socket.refusesEveryRequest = true
+        let client = try await installAuthorityClient(app, socket: socket, transport: ClarifyFakeTransport())
+        defer { client.disconnect() }
+        app.activeSessionId = "sess-q"
+        app.sessions = [Self.session("sess-q")]
+        app.messages = [ChatMessage(id: "old", role: .user, content: "before", timestamp: "1")]
+        app.shownChat.durablePersistedRowIDs = ["old"]
+        app.turnState = .idle
+        app.compressingSessionIDs.insert("sess-q")
+        let sent = await app.sendMessage("middle")
+        XCTAssertFalse(sent, "the composer must restore the unconfirmed words")
+        XCTAssertGreaterThanOrEqual(reads, 1)
+        XCTAssertEqual(attempts, 1)
+    }
+
+    func testThreeFollowUpsStayVisibleUntilTheirOwnQueuePush() async throws {
+        let app = makeQueueAppState().appState
+        let socket = ClarifyFakeSocket()
+        let transport = ClarifyFakeTransport()
+        let client = try await installAuthorityClient(app, socket: socket, transport: transport)
+        defer { client.disconnect() }
+        app.activeSessionId = "sess-q"
+        app.sessions = [Self.session("sess-q")]
+        app.turnState = .running
+        app.compressingSessionIDs.insert("sess-q")
+        let started = ClarifyGate()
+        client.onEvent = { event in
+            if case .messageStart = event { started.signal() }
+        }
+        socket.deliver(#"{"jsonrpc":"2.0","method":"event","params":{"type":"message.start","session_id":"sess-q","execution_generation":2,"admission_id":"old"}}"#)
+        try await started.wait("the earlier turn")
+        let words = ["first", "middle", "last"]
+        var rows: [QueuedPrompt] = []
+        for (index, text) in words.enumerated() {
+            let sent = ClarifyGate()
+            socket.onSend = { sent.signal() }
+            let send = Task { @MainActor in await app.sendMessage(text, queued: true) }
+            try await sent.wait("the queued send")
+            let frame = try requestFrame(socket, at: index)
+            XCTAssertEqual(frame["method"] as? String, "prompt.submit")
+            let params = try XCTUnwrap(frame["params"] as? [String: Any])
+            XCTAssertEqual(params["text"] as? String, text)
+            XCTAssertEqual(params["queued"] as? Bool, true)
+            let admission = "a-\(index)"
+            let input = try XCTUnwrap(params["submission_id"] as? String)
+            rows.append(QueuedPrompt(admissionID: admission, inputID: input, text: text, status: .queued, sequence: index + 1))
+            try deliverResult(on: socket, to: frame, result: ["admission_id": admission, "status": "queued"])
+            let accepted = await send.value
+            XCTAssertTrue(accepted)
+        }
+        XCTAssertEqual(app.messages.map(\.content), words, "receipts alone must not hide any bubble")
+        let running = SessionRuntimeSnapshot(object: ["running": .bool(true)])
+        app.applyAuthorityQueue(running, rows: Array(rows.prefix(1)), for: "sess-q")
+        XCTAssertEqual(app.messages.map(\.content), ["middle", "last"])
+        app.applyAuthorityQueue(running, rows: rows, for: "sess-q")
+        XCTAssertTrue(app.messages.isEmpty)
+        XCTAssertEqual(app.authorityQueue.queued.map(\.text), words)
+        for row in rows { app.noteQueuedTurnStarted(sessionID: "sess-q", admissionID: row.admissionID) }
+        XCTAssertEqual(app.messages.map(\.content), words)
+        XCTAssertEqual(socket.sentTexts.count, 3)
+    }
+
     private static func batchSnapshot(_ rows: [(String, String, Int?)], automated: Set<String> = []) -> SessionRuntimeSnapshot {
         SessionRuntimeSnapshot(object: [
             "running": .bool(true),

@@ -449,6 +449,40 @@ final class VoiceMessageLockTests: XCTestCase {
     /// A send that fails once it started, its chat still on screen, says it
     /// may already be in the chat rather than to try again: the request may
     /// have reached Hermes with only its answer lost (issue 4318).
+    func testBusyAfterALostVoiceReceiptKeepsTheRecordingWithoutReplay() async throws {
+        let rig = Rig()
+        defer { rig.recorder.cancel() }
+        let harness = makeHarness()
+        openChat("chat-a", in: harness)
+        await harness.appState.startVoiceMessage(recorder: rig.recorder)
+        rig.feed(seconds: 1)
+        let stopped = await rig.recorder.stop()
+        let recording = try XCTUnwrap(stopped)
+        let socket = ClarifyFakeSocket()
+        let transport = ClarifyFakeTransport()
+        transport.nextSocket = { socket }
+        socket.refusesEveryRequest = true
+        let connection = try XCTUnwrap(harness.appState.connection)
+        let client = HermesClient(connection: connection, profile: "default", transportFactory: { transport })
+        harness.appState.client = client
+        let connect = Task { try await client.connect() }
+        transport.open(socket)
+        try await connect.value
+        defer { client.disconnect() }
+        harness.transport.busyAfterDrop = true
+        let sent = await harness.appState.sendRecordedVoiceMessage(recorder: rig.recorder)
+        XCTAssertFalse(sent)
+        XCTAssertEqual(harness.transport.attempts, 1)
+        XCTAssertEqual(harness.transport.busyProbes, 1)
+        XCTAssertEqual(rig.recorder.errorMessage, VoiceMessageRecorder.mayAlreadyBeInTheChatNote)
+        XCTAssertEqual(rig.recorder.recording?.url, recording.url)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: recording.url.path))
+        let reopened = KeptVoiceMessageStore(directory: rig.store.directory)
+        let saved = try XCTUnwrap(reopened.messages().first)
+        XCTAssertEqual(saved.fileName, recording.url.lastPathComponent)
+        XCTAssertTrue(saved.sendStarted)
+    }
+
     func testASendThatFailsOnScreenAfterItStartedSaysItMayAlreadyBeThere() async throws {
         let rig = Rig()
         let harness = makeHarness()
@@ -859,11 +893,18 @@ final class VoiceMessageLockTests: XCTestCase {
         let transport = TestTransport()
         var operations = ChatResumeLifecycleOperations(
             sendPrompt: { _, sessionID, text in
+                transport.attempts += 1
+                if transport.busyAfterDrop { throw HermesError.timeout("prompt.submit") }
                 if transport.refusesPrompts { throw URLError(.networkConnectionLost) }
                 transport.prompts.append((sessionID, text))
                 return .accepted
             }
         )
+        operations.probeActiveSessions = { _ in
+            guard transport.busyAfterDrop else { return [] }
+            transport.busyProbes += 1
+            return [LiveSessionStatus(runtimeSessionId: "chat-a", storedSessionId: "chat-a", status: "working")]
+        }
         operations.sendQueuedPrompt = { _, sessionID, text in
             transport.queuedPrompts.append(sessionID)
             transport.prompts.append((sessionID, text))
@@ -933,6 +974,9 @@ private final class TestTransport {
     var queuedPrompts: [String] = []
     /// Hermes refuses every prompt, as a dropped connection would.
     var refusesPrompts = false
+    var busyAfterDrop = false
+    var attempts = 0
+    var busyProbes = 0
     /// Every upload fails, before any prompt goes.
     var refusesUploads = false
     /// Holds each upload, once it is asked for, until it opens.

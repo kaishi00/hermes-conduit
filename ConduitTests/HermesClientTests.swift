@@ -2661,6 +2661,45 @@ final class HermesClientTests: XCTestCase {
         _ = try await awaitResult(of: next, "a new capture")
     }
 
+    func testOverlappingFollowUpsKeepTheirOwnReceiptsAndLaterRepeatsAreFresh() async throws {
+        let (client, socket) = try await authorityClient()
+        defer { client.disconnect() }
+        let session = "compress-\(UUID().uuidString)"
+        let first = HermesClient.PromptReceipt()
+        let middle = HermesClient.PromptReceipt()
+        let last = HermesClient.PromptReceipt()
+        let start = socket.sentTexts.count
+        let one = Task { try await client.sendPrompt(session, text: "first", queued: true, receipt: first) }
+        await waitForSends(start + 1, on: socket)
+        socket.failsNextSend = URLError(.networkConnectionLost)
+        do {
+            _ = try await client.sendPrompt(session, text: "middle", queued: true, receipt: middle)
+            XCTFail("The middle send lost its reply")
+        } catch {}
+        let middleFrame = try sentFrame(socket, at: start + 1)
+        let missing = try XCTUnwrap((middleFrame["params"] as? [String: Any])?["submission_id"] as? String)
+        let three = Task { try await client.sendPrompt(session, text: "last", queued: true, receipt: last) }
+        let third = try await answerRequest(on: socket, after: start + 2, method: "prompt.submit",
+                                            result: ["admission_id": "third", "status": "queued"])
+        _ = try await awaitResult(of: three, "third receipt")
+        let initial = try await answerRequest(on: socket, after: start, method: "prompt.submit",
+                                              result: ["admission_id": "first", "status": "queued"])
+        _ = try await awaitResult(of: one, "first receipt")
+        XCTAssertEqual(first.admissionID, "first")
+        XCTAssertEqual(last.admissionID, "third")
+        XCTAssertNil(middle.admissionID)
+        XCTAssertEqual(middle.submissionID, missing)
+        XCTAssertEqual(first.submissionID, initial["submission_id"] as? String)
+        XCTAssertEqual(last.submissionID, third["submission_id"] as? String)
+        XCTAssertEqual(Set([first.submissionID, middle.submissionID, last.submissionID].compactMap { $0 }).count, 3)
+        XCTAssertEqual(socket.sentTexts.count, start + 3, "no automatic replay")
+        let retry = Task { try await client.sendPrompt(session, text: "middle", queued: true) }
+        let repeated = try await answerRequest(on: socket, after: start + 3, method: "prompt.submit",
+                                               result: ["admission_id": "second", "status": "queued"])
+        XCTAssertNotEqual(try XCTUnwrap(repeated["submission_id"] as? String), missing)
+        _ = try await awaitResult(of: retry, "new send after intervening words")
+    }
+
     func testAuthorityResendAfterAnUnansweredSendKeepsItsSubmissionID() async throws {
         let (client, socket) = try await authorityClient()
         socket.failsNextSend = URLError(.networkConnectionLost)

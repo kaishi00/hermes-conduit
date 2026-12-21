@@ -129,11 +129,6 @@ extension AppState {
     /// turn running there (its receipt says `forwarded`): the bubble waits
     /// in the dock until its turn starts, as on the gateway's own listener,
     /// where the plugin's reads keep it (Eric, 2026-11-27).
-    func holdForwardedSend(rowID: String, text: String, sessionID: String) {
-        guard let admissionID = HermesClient.admittedAdmissionID(for: sessionID) else { return }
-        holdForwardedSend(admissionID: admissionID, rowID: rowID, text: text, sessionID: sessionID)
-    }
-
     func holdForwardedSend(admissionID: String, rowID: String, text: String, sessionID: String) {
         guard let chatID = activeSessionId,
               chatID == sessionID || knownSessionIDs(for: sessionID).contains(chatID),

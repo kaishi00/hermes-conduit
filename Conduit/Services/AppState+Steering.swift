@@ -374,7 +374,13 @@ extension AppState {
 
     /// A send the authority admitted as a new turn, with its bubble.
     func noteOwnSend(admissionID: String, rowID: String) {
-        if shownChat.ownSendRowIDs.count >= 32 { shownChat.ownSendRowIDs.removeAll() }
+        // A start can beat its receipt. Do not accumulate those stale IDs,
+        // or evict a different send whose queue update is still on its way.
+        guard !shownChat.startedAdmissionIDs.contains(admissionID) else { return }
+        if shownChat.ownSendRowIDs.count >= 32 {
+            let visible = Set(messages.map(\.id))
+            shownChat.ownSendRowIDs = shownChat.ownSendRowIDs.filter { visible.contains($0.value) }
+        }
         shownChat.ownSendRowIDs[admissionID] = rowID
     }
 
@@ -601,9 +607,8 @@ extension AppState {
     /// A send the authority queued behind the running turn: its bubble
     /// leaves the transcript for the dock above the composer, where it can
     /// be cancelled, edited or sent now, and comes back when its turn starts.
-    func moveQueuedSendToDock(rowID: String, sessionID: String) {
-        guard let admissionID = HermesClient.admittedAdmissionID(for: sessionID),
-              !shownChat.startedAdmissionIDs.contains(admissionID),
+    func moveQueuedSendToDock(rowID: String, admissionID: String) {
+        guard !shownChat.startedAdmissionIDs.contains(admissionID),
               let index = messages.firstIndex(where: { $0.id == rowID }) else { return }
         holdQueuedSendRow(messages.remove(at: index), admissionID: admissionID)
         cachePresentationOnScreen()
