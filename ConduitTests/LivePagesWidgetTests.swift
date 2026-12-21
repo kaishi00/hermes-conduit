@@ -346,7 +346,13 @@ extension LivePagesWidgetTests {
     }
 
     @MainActor
-    private func widgetApp() throws -> WidgetApp {
+    private func widgetApp(keychain: InMemoryKeychainBackend = InMemoryKeychainBackend()) throws -> WidgetApp {
+        // Dashboard moves and removals persist the registry independently of
+        // the defaults suite. The unsigned simulator cannot use the real Keychain.
+        let previous = KeychainHelper.backend
+        KeychainHelper.useBackendForTesting(keychain)
+        addTeardownBlock { KeychainHelper.useBackendForTesting(previous) }
+
         let suite = "LivePagesWidgetTests.\(UUID().uuidString)"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
@@ -709,14 +715,33 @@ extension LivePagesWidgetTests {
     /// From #5014's review: a removed dashboard's host count goes with it.
     @MainActor
     func testARemovedDashboardsHostCountGoesWithIt() throws {
-        let app = try widgetApp()
+        let keychain = InMemoryKeychainBackend()
+        let app = try widgetApp(keychain: keychain)
         let appState = app.appState
+        XCTAssertTrue(SavedDashboardRegistryStore.save(appState.savedDashboardRegistry))
         appState.noteLivePagesWidgetHostMoved(dashboardID: app.other.id)
         appState.noteLivePagesWidgetHostMoved(dashboardID: app.home.id)
         XCTAssertEqual(appState.livePagesWidgetHost(for: app.other.id), 1)
-        appState.removeDashboard(app.other.id)
+
+        // A refused save must not retire a pin's host identity. Exercise the
+        // same removal again when the registry can actually be written.
+        keychain.failingAccounts = [KeychainHelper.dashboardRegistryAccount]
+        XCTAssertFalse(appState.removeDashboard(app.other.id))
+        XCTAssertTrue(appState.savedDashboardsUnsaved)
+        XCTAssertNotNil(appState.savedDashboardRegistry.dashboard(with: app.other.id))
+        XCTAssertNotNil(SavedDashboardRegistryStore.load()?.dashboard(with: app.other.id))
+        XCTAssertEqual(appState.livePagesWidgetHost(for: app.other.id), 1)
+        XCTAssertEqual(appState.livePagesWidgetHost(for: app.home.id), 1)
+
+        keychain.failingAccounts = []
+        XCTAssertTrue(appState.removeDashboard(app.other.id))
+        XCTAssertFalse(appState.savedDashboardsUnsaved)
+        XCTAssertEqual(appState.savedDashboardRegistry.dashboards.map(\.id), [app.home.id])
+        let saved = try XCTUnwrap(SavedDashboardRegistryStore.load())
+        XCTAssertEqual(saved.dashboards.map(\.id), [app.home.id])
         XCTAssertEqual(appState.livePagesWidgetHost(for: app.other.id), 0)
         XCTAssertEqual(appState.livePagesWidgetHost(for: app.home.id), 1, "another dashboard's count stays")
+        XCTAssertNil(appState.defaults.dictionary(forKey: AppState.livePagesWidgetHostsKey)?[app.other.id.uuidString])
     }
 
     /// An earlier host's listing left in the file (its removal failed) is
