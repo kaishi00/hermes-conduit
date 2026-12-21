@@ -494,6 +494,7 @@ final class OfflineChatCacheTests: XCTestCase {
             read.fulfill()
         }
         XCTAssertNil(answered, "The file is read on the store's queue, not on the caller")
+        store.removeRows(ids: ["slash-notice-other"], identities: ["other"], dashboardID: UUID(), profile: "other", bot: nil)
         wait(for: [read], timeout: 5)
         XCTAssertEqual(answered??.messages.map(\.id), ["m"])
 
@@ -8176,6 +8177,143 @@ final class OfflineChatCacheTests: XCTestCase {
             dashboardID: dashboard,
             profile: profile
         )
+    }
+
+    /// Issue 4299: a notice arriving or changing rewrites the chat's saved
+    /// offline copy, not only the saved note list, so an offline reopen
+    /// shows the notice and its latest text.
+    func testANoticeArrivesAndChangesInTheOfflineCopy() throws {
+        let store = makeStore()
+        let (state, _, dashboard) = makeAppState(store: store)
+        state.sessions = [session("chat-a")]
+        state.isConnected = true
+        state.setActiveSessionState(id: "chat-a")
+        state.messages = [ChatMessage(id: "row-1", role: .user, content: "Hi", timestamp: "1")]
+
+        state.handleStreamEvent(.notice(sessionId: "chat-a", notice: HermesNotice(
+            key: "credits.usage", id: nil, text: "• used $10", level: .info, detail: nil)))
+        store.waitForPendingWrites()
+        var saved = try XCTUnwrap(store.loadTranscript("chat-a", dashboardID: dashboard, profile: state.activeProfile))
+        XCTAssertEqual(saved.messages.map(\.content), ["Hi", "• used $10"])
+        XCTAssertEqual(saved.messages.last?.id, "slash-notice-chat-a-credits.usage")
+        XCTAssertEqual(saved.messages.last?.role, .system)
+
+        state.handleStreamEvent(.notice(sessionId: "chat-a", notice: HermesNotice(
+            key: "credits.usage", id: nil, text: "⚠ used $18", level: .warn, detail: "Resets Thursday")))
+        store.waitForPendingWrites()
+        saved = try XCTUnwrap(store.loadTranscript("chat-a", dashboardID: dashboard, profile: state.activeProfile))
+        XCTAssertEqual(saved.messages.map(\.content), ["Hi", "⚠ used $18"])
+        XCTAssertEqual(saved.messages.last?.rawContent, "Resets Thursday")
+        XCTAssertEqual(HermesNotice.level(displayKind: saved.messages.last?.displayKind), .warn)
+
+        // A partial reconnect transcript cannot replace the saved chat.
+        // The old row must migrate, not disappear with its runtime alias.
+        state.turnState = .synchronizing
+        state.conversationIdentityIndex.recordAuthoritative(
+            runtimeID: "chat-a", durableID: "stored-a", profile: state.activeProfile, source: .activeList
+        )
+        state.applyHermesNotice(HermesNotice(key: "credits.usage", id: nil, text: "Paused", level: .error, detail: nil),
+                                sessionId: "chat-a")
+        store.waitForPendingWrites()
+        saved = try XCTUnwrap(store.loadTranscript("chat-a", dashboardID: dashboard, profile: state.activeProfile))
+        XCTAssertEqual(saved.messages.map(\.content), ["Hi", "Paused"])
+        XCTAssertEqual(saved.messages.last?.id, "slash-notice-stored-a-credits.usage")
+
+        // The list still names only the runtime id. A later offscreen
+        // clear must follow the confirmed mapping in reverse as well.
+        state.setActiveSessionState(id: "chat-b")
+        state.messages = []
+        state.clearHermesNotice(key: "credits.usage", sessionId: "stored-a")
+        saved = try XCTUnwrap(store.loadTranscript("chat-a", dashboardID: dashboard, profile: state.activeProfile))
+        XCTAssertEqual(saved.messages.map(\.id), ["row-1"])
+    }
+
+    func testClearingANoticeDoesNotFollowAnotherChatsOwnIDAsAnAlias() throws {
+        let store = makeStore()
+        let (state, _, dashboard) = makeAppState(store: store)
+        state.isConnected = true
+        for (chat, key) in [("a", "b-c"), ("a-b", "c")] {
+            state.sessions = [session("a"), session("a-b")]
+            state.setActiveSessionState(id: chat)
+            state.messages = [ChatMessage(id: "row", role: .user, content: "Hi", timestamp: "1")]
+            state.applyHermesNotice(HermesNotice(key: key, id: nil, text: chat, level: .warn, detail: nil), sessionId: chat)
+        }
+        store.waitForPendingWrites()
+        var other = session("a-b")
+        other.alternateIds = ["a"]
+        state.sessions = [session("a"), other]
+        state.setActiveSessionState(id: "third")
+        state.messages = []
+        state.clearHermesNotice(key: "c", sessionId: "a-b")
+        let first = try XCTUnwrap(store.loadTranscript("a", dashboardID: dashboard, profile: state.activeProfile))
+        let second = try XCTUnwrap(store.loadTranscript("a-b", dashboardID: dashboard, profile: state.activeProfile))
+        XCTAssertEqual(first.messages.map(\.content), ["Hi", "a"])
+        XCTAssertEqual(second.messages.map(\.content), ["Hi"])
+    }
+
+    /// Issue 4299: clearing a notice from another chat rewrites that chat's
+    /// saved offline copy too, so an offline reopen doesn't draw it again.
+    func testClearingANoticeFromAnotherChatRewritesItsOfflineCopy() async throws {
+        let store = makeStore(writesAsynchronously: true)
+        let (state, _, dashboard) = makeAppState(store: store)
+        state.sessions = [session("chat-a"), session("chat-b")]
+        state.isConnected = true
+        state.setActiveSessionState(id: "chat-a")
+        state.messages = [ChatMessage(id: "row-1", role: .user, content: "Hi", timestamp: "1")]
+        state.handleStreamEvent(.notice(sessionId: "chat-a", notice: HermesNotice(
+            key: "credits.depleted", id: nil, text: "✕ Credit access paused", level: .error, detail: nil)))
+        store.waitForPendingWrites()
+        XCTAssertNotNil(store.loadTranscript("chat-a", dashboardID: dashboard, profile: state.activeProfile)?
+            .messages.first { $0.id == "slash-notice-chat-a-credits.depleted" })
+
+        let followed = ChatState()
+        followed.messages = state.messages
+        state.setActiveSessionState(id: "chat-b")
+        state.messages = [ChatMessage(id: "row-2", role: .user, content: "Other", timestamp: "2")]
+        state.backgroundChats = [BackgroundChat(sessionIDs: ["chat-a"], durableSessionID: "chat-a", title: "A",
+                                                dashboardID: dashboard, profile: state.activeProfile,
+                                                isBotChat: false, state: followed)]
+        state.handleStreamEvent(.noticeClear(sessionId: "chat-a", key: "credits.depleted", everyChat: false))
+        XCTAssertEqual(followed.messages.map(\.id), ["row-1"], "a later completion must not save the cleared note again")
+        let saved = try XCTUnwrap(store.loadTranscript("chat-a", dashboardID: dashboard, profile: state.activeProfile))
+        XCTAssertEqual(saved.messages.map(\.id), ["row-1"])
+        XCTAssertTrue(state.cachedLocalNoteRowsForTesting("chat-a").isEmpty)
+        XCTAssertEqual(state.messages.map(\.id), ["row-2"], "the chat on screen is untouched")
+    }
+
+    func testClearingABotNoticeRetiresAQueuedReadButPreservesACopiedBot() async throws {
+        let store = makeStore(writesAsynchronously: true)
+        let (state, _, dashboard) = makeAppState(store: store)
+        let note = HermesNotice(key: "credits.depleted", id: nil, text: "Paused", level: .error, detail: nil)
+        let id = AppState.noticeRowID(note, chat: "shared")
+        let rows = [ChatMessage(id: "row-1", role: .user, content: "Hi", timestamp: "1"),
+                    ChatMessage(id: id, role: .system, content: note.text, timestamp: "2", displayKind: note.displayKind)]
+        for bot in ["atlas", "scout"] {
+            state.persistLocalNote(LocalChatNoteRecord(id: id, profile: state.activeProfile, sessionId: "shared",
+                timestamp: "2", content: note.text, displayKind: note.displayKind, dashboardID: dashboard, noticeBot: bot))
+            state.keepBotChatCopy(of: rows, bot: bot, dashboardID: dashboard, sessionIDs: ["shared"], openAs: "shared", title: bot)
+        }
+        state.noteBotChatSessionForTesting("shared", profile: "scout")
+        state.clearHermesNotice(key: "credits.depleted", sessionId: "shared")
+        XCTAssertEqual(state.localNotes(where: { $0.id == id }).count, 2, "offscreen, a registry handoff cannot authorize a clear")
+        state.noteBotChatSessionForTesting("shared", profile: "atlas")
+        state.activeSessionId = "shared"
+        state.messages = rows
+        let late: [SavedBotChatCopy] = await withCheckedContinuation { continuation in
+            store.readBotChatCopies(dashboardID: dashboard) { copies in continuation.resume(returning: copies) }
+            // Finish disk work but hold delivery on this same main actor until
+            // after the clear. Startup must retry rather than losing Scout.
+            store.waitForPendingWrites()
+            XCTAssertEqual(store.loadBotChatCopy(dashboardID: dashboard, bot: "atlas")?.transcript.messages.count, 2)
+            state.clearHermesNotice(key: "credits.depleted", sessionId: "shared")
+        }
+        XCTAssertEqual(late.first { $0.bot == "atlas" }?.transcript.messages.map(\.id), ["row-1"])
+        XCTAssertEqual(late.first { $0.bot == "scout" }?.transcript.messages.map(\.id), ["row-1", id])
+        XCTAssertEqual(state.localNotes(where: { $0.id == id }).compactMap(\.noticeBot), ["scout"])
+        for bot in ["atlas", "scout"] {
+            let key = AppState.keptBotChatCopyKey(dashboardID: dashboard, bot: bot)
+            XCTAssertEqual(state.keptBotChatCopies[key]?.transcript.messages.count, bot == "atlas" ? 1 : 2)
+        }
     }
 
     private func seedCopy(_ store: OfflineChatCacheStore, dashboard: UUID) {

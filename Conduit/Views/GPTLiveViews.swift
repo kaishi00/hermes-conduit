@@ -200,7 +200,7 @@ struct GPTLiveSettingsSection: View {
                         model.setMemory(requested)
                     }
                 ))
-                Text("GPT-Live gets what your Hermes agent remembers about you. That memory is sent to OpenAI with the conversation. Applies to the next conversation.")
+                Text("GPT-Live sends Hermes memory to OpenAI. Turning this on takes effect on your next new call, not when reconnecting. Turning it off stops searches immediately.")
                     .scaledFont(.caption)
                     .foregroundStyle(.secondary)
                 Toggle("Use Hermes personality", isOn: Binding(

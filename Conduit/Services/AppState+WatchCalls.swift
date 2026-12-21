@@ -454,7 +454,7 @@ extension AppState {
     /// gives, with the reply read from the call's chat. Nil for any other
     /// Watch call. The call tells the user how the job went, so no voice
     /// conversation announces it again.
-    private func watchHermesCallOpening(for target: ConduitNotificationTarget?) async -> HermesCallOpening? {
+    func watchHermesCallOpening(for target: ConduitNotificationTarget?) async -> HermesCallOpening? {
         guard let target, let call = target.call else { return nil }
         voiceBackgroundJobSupervisor.noteCallAnswered(sessionIDs: call.sessionIDs)
         var result: String?

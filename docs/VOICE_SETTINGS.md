@@ -234,6 +234,19 @@ The call keeps that source when you switch profiles in the UI. If the Dashboard
 signs in again during the same call, new reads use the renewed connection and
 old replies are dropped.
 
+Turning on memory during an iPhone or iPad call takes effect on your next
+new call. A reconnect continues the same call. Transcript events can arrive
+late, even several turns at a time, so a switch cannot safely separate old
+speech from new. Turning memory off stops searches immediately, discards
+pending results and removes memory from unsent briefing text without changing
+the call rules or language. It cannot retract facts already sent. Turning it
+back on does not restore memory for the rest of this call.
+
+On iPhone, iPad and desktop, resuming a saved call after hang-up opens a new
+microphone session. The model receives the saved conversation as history,
+but only new speech can trigger a memory search. Reconnecting an active
+call or retrying on its call sheet does not grant new permission.
+
 Reads are optional context and never hold the voice conversation. Conduit
 keeps the user's fragments together when the assistant speaks mid-turn. With GA
 events, a question can continue across assistant speech until the user's own
@@ -272,8 +285,20 @@ Queued context is not confirmation that the model used it. GPT-Live cannot be
 reliably paused before every answer, so a late lookup may help a later part of
 the conversation rather than its first words.
 
-Watch GPT-Live and desktop automatic recall are not connected in this phone
-change. Gemini, Qwen and Grok retain their existing model-triggered recall.
+On desktop, choose **Settings → Voice → GPT-Live → Use Hermes memory** for
+this dashboard and profile. **Off** shares no memory. **At start only** keeps
+the previous startup behavior. **Automatic** also uses new speech to search
+Hermes memory during a call and sends matching facts to OpenAI. An existing
+startup preference never opts you into those searches.
+
+Switching away from Automatic stops searches and discards pending results;
+it cannot retract context already sent. Switching to Automatic, including
+turning it back on, starts searches only on the next new call. A reconnect
+resets the reference but never grants permission. Changes for another profile
+do not affect this call.
+
+Watch GPT-Live does not schedule automatic transcript searches. Gemini,
+Qwen and Grok retain their existing model-triggered recall.
 Apple device audio, ASR accuracy and actual model memory use require separate
 validation; portable coordinator tests do not establish those outcomes.
 

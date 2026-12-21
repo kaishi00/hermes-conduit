@@ -322,6 +322,17 @@ struct LocalChatNoteRecord: Codable, Identifiable, Equatable {
     var displayKind: String? = nil
     /// A Hermes notice's longer explanation.
     var detail: String? = nil
+    /// The dashboard whose chat saved a notice: its clear only takes its
+    /// own records (issue 4299). Nil on older records and command notes.
+    var dashboardID: UUID? = nil
+    /// Captured when the row arrived. A copied bot can share the same chat ID.
+    var noticeBot: String? = nil
+
+    /// Pre-scope records were shown to the matching chat regardless of its
+    /// bot. Accept the same record for update and removal, not just display.
+    func matchesNoticeOwner(_ bot: String?) -> Bool {
+        noticeBot == bot || (dashboardID == nil && noticeBot == nil)
+    }
 }
 
 struct ClarifyChoice: Codable, Equatable, Identifiable {
@@ -888,6 +899,8 @@ struct ChatMessage: Identifiable, Equatable {
     /// can project a note; its source, when known, is NOT its own address.
     struct HistoryCommentary: Codable, Equatable {
         let sourceRowId: Int?
+        /// The source as displayed, including opaque or positional IDs. Never a reaction address.
+        var sourceTranscriptID: String? = nil
     }
     var historyCommentary: HistoryCommentary? = nil
     /// Saved commentary reads like assistant text but isn't a reply row.

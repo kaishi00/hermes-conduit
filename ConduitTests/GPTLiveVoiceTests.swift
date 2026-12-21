@@ -27,6 +27,7 @@ final class FakeGPTLiveClient: GPTLiveSessionProviding {
     private(set) var histories: [[[String: Any]]] = []
     private(set) var voices: [String?] = []
     private(set) var briefings: [String?] = []
+    var onSessionRequest: (() -> Void)?
     private(set) var greetings: [String?] = []
     private(set) var callOpenings: [Bool] = []
 
@@ -35,6 +36,7 @@ final class FakeGPTLiveClient: GPTLiveSessionProviding {
     func createSession(offer: String, history: [[String: Any]], voice: String?, briefing: String?, greeting: String?, callOpening: Bool) async throws -> GPTLiveSessionAnswer {
         offers.append(offer)
         briefings.append(briefing)
+        onSessionRequest?()
         greetings.append(greeting)
         callOpenings.append(callOpening)
         voices.append(voice)
@@ -51,6 +53,7 @@ final class FakeGPTLivePeer: GPTLivePeer {
     var onConnected: (@MainActor () -> Void)?
     var onAudioPaused: (@MainActor (Bool) -> Void)?
     var offerError: Error?
+    var beforeOfferReturns: (() -> Void)?
     var channelOpen = true
     /// Sends fail once this many have gone out (nil: never).
     var sendsBeforeFailure: Int?
@@ -64,6 +67,7 @@ final class FakeGPTLivePeer: GPTLivePeer {
     func makeOffer() async throws -> String {
         microphoneEnabledAtOffer = microphoneEnabled
         if let offerError { throw offerError }
+        beforeOfferReturns?()
         return "v=0 offer"
     }
 
@@ -488,6 +492,40 @@ extension HermesVoiceGatewayTimeoutTests {
         }
         XCTAssertEqual(session.state, .dropped)
         XCTAssertTrue(peer.closed)
+    }
+
+    func testGPTLiveOfferAndReconnectKeepRulesButDropRevokedMemory() async throws {
+        let app = AppState(defaults: makeScratchDefaults("GPTOfferConsent"), loadSavedConnection: false)
+        app.activeProfile = "work"
+        for duringPost in [false, true] {
+            app.setGPTLiveMemoryEnabled(true)
+            app.gptLiveMemoryContext = GeminiLiveMemoryContext(text: "PRIVATE_TEST_FACT", canRecall: true)
+            XCTAssertTrue(app.gptLiveBriefing().contains("PRIVATE_TEST_FACT"))
+            let client = FakeGPTLiveClient()
+            let peer = FakeGPTLivePeer()
+            if duringPost {
+                client.answerResult = .success(GPTLiveSessionAnswer(sessionID: "rtc_1", sdp: "v=0 answer",
+                    briefingApplied: true, briefingRest: "PRIVATE_TEST_FACT"))
+                client.onSessionRequest = { app.setGPTLiveMemoryEnabled(false) }
+            } else {
+                peer.beforeOfferReturns = { app.setGPTLiveMemoryEnabled(false) }
+            }
+            let session = GPTLiveSession(client: client, currentBriefing: { app.currentGPTLiveBriefing },
+                                         makePeer: { peer }, holdsAudio: duringPost)
+            session.start()
+            defer { session.stop() }
+            await settle()
+            let posted = try XCTUnwrap(client.briefings.first ?? nil)
+            XCTAssertEqual(posted.contains("PRIVATE_TEST_FACT"), duringPost)
+            let next = try XCTUnwrap(duringPost ? session.briefingRest : posted)
+            XCTAssertFalse(next.contains("PRIVATE_TEST_FACT"))
+            XCTAssertTrue(next.contains(GPTLiveConversationController.jobApprovalRule))
+            XCTAssertTrue(next.hasSuffix(LiveVoiceLanguage.rule(language: LiveVoiceLanguage.current)))
+            let ga = app.gptLiveBriefing(dialect: .ga)
+            XCTAssertFalse(ga.contains("PRIVATE_TEST_FACT"))
+            XCTAssertTrue(ga.contains(GPTLiveConversationController.jobApprovalRule))
+            XCTAssertTrue(ga.hasSuffix(LiveVoiceLanguage.rule(language: LiveVoiceLanguage.current)))
+        }
     }
 
     func testGPTLiveSessionOffersTheBriefingAndVoiceAndKeepsWhatTheHostAnswered() async {

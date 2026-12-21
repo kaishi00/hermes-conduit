@@ -1809,7 +1809,8 @@ final class GPTLiveConversationController: ObservableObject {
                 // Frameless can finish with an empty transcript. That is no
                 // speech, so it neither counts as the user speaking (and so
                 // releases an earlier call's job notices) nor asks for them.
-                if !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                // Local speech and notices do not depend on permission to recall.
+                if !(wholeTurn ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                     hasUserSpoken = true
                     if endRequestedAt == nil, deferredJobNoticeCheck {
                         deferredJobNoticeCheck = false
@@ -2742,8 +2743,8 @@ final class GPTLiveConversationController: ObservableObject {
     /// Memory was turned off in Settings during the call (issue 4179): what
     /// the call queued so far is no longer a reference a follow-up may
     /// send, even when it is turned back on before the user's next words.
-    /// The call keeps its memory session, so recall goes on if it is. The
-    /// words of a turn under way stay for Conduit's own reading of it
+    /// AppState keeps the gate closed until a fresh call. The words
+    /// of a turn under way stay for Conduit's own reading of it
     /// (`turnWords`); only the recall reference is emptied.
     func invalidateAutomaticMemory() {
         guard memoryLookup != nil else { return }

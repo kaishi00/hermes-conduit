@@ -478,6 +478,23 @@ extension AppState {
         return engine != .localLive || usesLocalLiveAgent(profile: profile)
     }
 
+    func phoneHermesCallOpening(for call: HermesCallRequest, thread: VoiceThreadTarget?) -> HermesCallOpening {
+        // Every id the chat is known by, so a spoken answer finds its cards
+        // there and nowhere else.
+        let chatIDs = activeSessionId.map { hermesCallChatIDs(for: $0) } ?? []
+        return HermesCallOpening(
+            kind: call.kind,
+            title: call.title ?? thread?.title,
+            result: thread.flatMap { latestReplyMessageInOpenChat($0) }.flatMap {
+                $0.isAssistantReply ? $0.content : nil
+            },
+            reason: call.reason,
+            sessionIDs: call.sessionIDs + chatIDs.subtracting(call.sessionIDs).sorted(),
+            ringID: call.id.isEmpty ? "hermes-call" : call.id,
+            scheduled: call.scheduled
+        )
+    }
+
     /// `answerHermesCall` in the scope it runs in: the dashboard on screen,
     /// or `farOwner`'s, whose runtime the voice's open runs on across its
     /// awaits and holds from its start.
@@ -494,20 +511,7 @@ extension AppState {
         // announces it again.
         voiceBackgroundJobSupervisor.noteCallAnswered(sessionIDs: call.sessionIDs)
         let thread = liveVoiceThreadForOpenChat()
-        // Every id the chat is known by, so a spoken answer finds its cards
-        // there and nowhere else.
-        let chatIDs = activeSessionId.map { hermesCallChatIDs(for: $0) } ?? []
-        let opening = HermesCallOpening(
-            kind: call.kind,
-            title: call.title ?? thread?.title,
-            result: thread.flatMap { latestReplyMessageInOpenChat($0) }.flatMap {
-                $0.isAssistantReply ? $0.content : nil
-            },
-            reason: call.reason,
-            sessionIDs: call.sessionIDs + chatIDs.subtracting(call.sessionIDs).sorted(),
-            ringID: call.id.isEmpty ? "hermes-call" : call.id,
-            scheduled: call.scheduled
-        )
+        let opening = phoneHermesCallOpening(for: call, thread: thread)
         let profile = activeProfile
         let intent = PendingVoiceIntent(profile: profile, startsFreshConversation: false, source: .hermesCall)
         // Classic talks in the chat it opens in, and a scheduled run's chat

@@ -165,9 +165,8 @@ extension AppState {
         loadVoiceProfilePreferences(profile: activeProfile).gptLiveMemory ?? false
     }
 
-    /// Applies from the next GPT-Live conversation. Turning it off during
-    /// one also drops what that call queued, at once, so a follow-up after
-    /// it is turned back on names no turn from before (issue 4179).
+    /// Enabling takes effect on a new call. Revocation also fences reads
+    /// already in flight, even if the setting is turned back on immediately.
     func setGPTLiveMemoryEnabled(_ enabled: Bool) {
         var preferences = loadVoiceProfilePreferences(profile: activeProfile)
         let stored: Bool? = enabled ? true : nil
@@ -177,9 +176,7 @@ extension AppState {
         saveVoiceProfilePreferences(preferences, profile: activeProfile)
         // Only the call this preference is for: one that runs as another bot,
         // or on another dashboard, keeps what it queued.
-        if !enabled, gptLiveControllerCreated, gptLiveController.isActive, callProfileOffScreen == nil {
-            gptLiveController.invalidateAutomaticMemory()
-        }
+        if !enabled, callProfileOffScreen == nil { revokeGPTLiveMemory() }
     }
 
     /// Whether GPT-Live speaks as the profile's SOUL.md persona. Off until
@@ -235,8 +232,19 @@ extension AppState {
             self?.gptLiveCallBilling ?? .subscription
         }, request: { [weak self] path, method, body, timeout in
             // The call's own dashboard's, which may not be the one on screen.
-            guard let bridge = self?.callBridge else { throw DashboardTicketBridgeError.notReady }
-            return try await bridge.requestJSON(path: path, method: method, body: body, timeoutMilliseconds: timeout)
+            guard let self, let bridge = self.callBridge else { throw DashboardTicketBridgeError.notReady }
+            guard method == "POST", body?["briefing"] != nil else {
+                return try await bridge.requestJSON(path: path, method: method, body: body, timeoutMilliseconds: timeout)
+            }
+            let revision = self.gptLiveMemoryRevision
+            guard let binding = GPTLiveAutomaticMemoryBinding(self) else { throw CancellationError() }
+            return try await bridge.requestJSON(path: path, method: method, body: body,
+                                                timeoutMilliseconds: timeout, readsOnly: false,
+                                                beforeSend: { [weak self] in
+                try Task.checkCancellation()
+                guard let self, binding.matchesCall(self) else { throw CancellationError() }
+                guard self.gptLiveMemoryRevision == revision else { throw GPTLiveSession.UnsentBriefingChanged() }
+            })
         })
     }
 
@@ -252,7 +260,7 @@ extension AppState {
     func gptLiveBriefing(dialect: GPTLiveProtocol.Dialect? = nil) -> String {
         let resolvedDialect = dialect ?? (gptLiveCallBilling == .api ? .ga : .frameless)
         return GPTLiveConversationController.briefing(
-            memory: gptLiveMemoryContext,
+            memory: callVoicePreferences.gptLiveMemory == true ? gptLiveMemoryContext : nil,
             personality: gptLivePersonality,
             answerLength: liveCallStyle.answerLength,
             followedBy: (liveVoiceResumeContext?.summaryInstructionBlock ?? "")
@@ -369,7 +377,6 @@ extension AppState {
     /// between conversations, nor once nothing presents one.
     private func dropGPTLiveHostContext() {
         invalidateGPTLiveMemorySetup()
-        gptLiveMemoryContext = nil
         gptLiveWebLookUps = false
         gptLivePersonality = nil
     }

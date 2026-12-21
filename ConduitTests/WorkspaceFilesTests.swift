@@ -590,6 +590,47 @@ extension HermesVoiceGatewayTimeoutTests {
         XCTAssertFalse(AppState.folderHasProjectIdea([]))
     }
 
+    /// Issue 4255: after a dateless save the draft takes the saved words as
+    /// its baseline before the forced reload, so text typed back to the
+    /// pre-save words is still a change, and only the draft the save
+    /// started from takes the recovered date. A draft discarded and
+    /// reopened meanwhile keeps its own baseline.
+    func testADatelessSaveRebasesOnlyTheDraftItStartedFrom() {
+        let path = "/w/notes.md"
+        let readAt = Date(timeIntervalSince1970: 100)
+        let recoveredAt = Date(timeIntervalSince1970: 200)
+        var draft = WorkspaceFileDraft(text: "saved words", original: "pre-save words",
+                                       readAt: readAt, resolvedPath: path)
+        let startedID = draft.id
+        let confirmation = draft
+        // Typed back to the file's pre-save words while the save and its
+        // reload waited: rebasing on the host's saved text keeps it changed.
+        draft.text = "pre-save words"
+        XCTAssertNotEqual(draft, confirmation, "a Replace confirmation cannot authorize edited words")
+        let rebased = draft.acceptingSavedText("saved words", startedBy: startedID, readAt: readAt)
+        XCTAssertEqual(rebased?.text, "pre-save words")
+        XCTAssertEqual(rebased?.original, "saved words")
+        XCTAssertEqual(rebased?.changed, true, "typed-back words are still the user's change during recovery")
+        let recovered = rebased?.acceptingSavedText("saved words", startedBy: startedID, readAt: recoveredAt)
+        XCTAssertEqual(recovered?.readAt, recoveredAt)
+        XCTAssertEqual(recovered?.id, startedID)
+        XCTAssertEqual(recovered?.text, "pre-save words")
+
+        // Discarded and reopened while the save or its reload waited: the
+        // old save's baseline and recovered date never apply to it.
+        let reopened = WorkspaceFileDraft(text: "new draft", original: "pre-save words",
+                                          readAt: readAt, resolvedPath: path)
+        XCTAssertNotEqual(reopened.id, startedID)
+        XCTAssertNotEqual(WorkspaceFileDraft(text: confirmation.text, original: confirmation.original,
+                                             readAt: readAt, resolvedPath: path), confirmation,
+                          "reopening the same words also retires a Replace confirmation")
+        XCTAssertNil(reopened.acceptingSavedText("saved words", startedBy: startedID, readAt: recoveredAt))
+        XCTAssertNil(reopened.acceptingSavedText("saved words", startedBy: startedID, readAt: readAt))
+        XCTAssertEqual(reopened.original, "pre-save words")
+        XCTAssertEqual(reopened.readAt, readAt)
+        XCTAssertEqual(reopened.changed, true)
+    }
+
     func testAFailedCreateFindsTheProjectHermesMadeAnyway() {
         let old = ProjectSummary(id: "p_1", title: "Atlas", primaryPath: "/home/me/old", isHome: false, sessionCount: 0, previewSessions: [])
         let other = ProjectSummary(id: "p_2", title: "Atlas", primaryPath: "/home/me/elsewhere", isHome: false, sessionCount: 0, previewSessions: [])

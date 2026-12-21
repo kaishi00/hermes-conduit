@@ -160,6 +160,17 @@ struct OfflineCachedTranscript: Codable, Equatable {
     let title: String
     let savedAt: Date
     let messages: [OfflineCachedMessage]
+
+    func removingRows(_ ids: Set<String>, replacement: OfflineCachedMessage?) -> Self? {
+        guard let first = messages.firstIndex(where: { ids.contains($0.id) }) else { return nil }
+        var remaining = messages.filter { !ids.contains($0.id) }
+        // During synchronization we cannot save the whole live transcript.
+        // Migrate the saved notice in place rather than deleting the warning.
+        if let replacement, !remaining.contains(where: { $0.id == replacement.id }) {
+            remaining.insert(replacement, at: first)
+        }
+        return Self(sessionID: sessionID, title: title, savedAt: savedAt, messages: remaining)
+    }
 }
 
 /// A Bot Chat's copy as it was left (`AppState.keepBotChatCopy`), in a file
@@ -539,6 +550,7 @@ final class OfflineChatCacheStore {
     /// in flight across one keeps nothing (#1525).
     var removals: Int { memoryLock.withLock { removalCount } }
     private var removalCount = 0
+    @MainActor private var rowRevision = 0
     #if DEBUG
     /// Tests only: when set, a read's answer waits here on the main thread
     /// until the test hands it on, so a test can act between a read's
@@ -670,13 +682,19 @@ final class OfflineChatCacheStore {
             return
         }
         let removalsBefore = removals
+        let revision = rowRevision
         ioQueue.async { [self] in
             let transcript = loadTranscript(sessionID, dashboardID: dashboardID, profile: profile)
             // Weighed on the main queue, after any removal the main thread
             // made while the file was read.
             DispatchQueue.main.async { [self] in
                 let answer: @MainActor () -> Void = { [self] in
-                    completion(removals == removalsBefore ? transcript : nil)
+                    guard removals == removalsBefore else { return completion(nil) }
+                    if revision != rowRevision {
+                        readTranscript(sessionID, dashboardID: dashboardID, profile: profile, completion: completion)
+                    } else {
+                        completion(transcript)
+                    }
                 }
                 #if DEBUG
                 if readAnswersHeldForTesting != nil {
@@ -918,6 +936,71 @@ final class OfflineChatCacheStore {
               fileManager.fileExists(atPath: url.path) else { return nil }
         keep(kept.transcript, bytes: kept.bytes, at: url)
         return entry
+    }
+
+    /// Drops rows from a saved conversation's copy under any of the chat's
+    /// `identities` (the notice cleared from another chat, issue 4299):
+    /// the file and its index entry are rewritten so an offline open doesn't
+    /// draw the cleared note again.
+    @MainActor
+    func removeRows(
+        ids: Set<String>,
+        replacement: OfflineCachedMessage? = nil,
+        identities: Set<String>,
+        dashboardID: UUID,
+        profile: String,
+        bot: String?
+    ) {
+        guard !ids.isEmpty, !identities.isEmpty else { return }
+        // Retire pre-clear reads without treating a row edit as a whole
+        // dashboard wipe: startup still needs the unaffected bot copies.
+        rowRevision &+= 1
+        performAndWait {
+            if let bot {
+                guard let copy = loadBotChatCopy(dashboardID: dashboardID, bot: bot),
+                      let transcript = copy.transcript.removingRows(ids, replacement: replacement) else { return }
+                let updated = SavedBotChatCopy(bot: bot, sessionIDs: copy.sessionIDs, transcript: transcript)
+                let url = botChatCopyFileURL(dashboardID: dashboardID, bot: bot)
+                guard let data = try? JSONEncoder().encode(updated), write(data, to: url) else { return }
+                memoryLock.withLock { keptBotChatCopyFiles[url] = updated }
+            } else {
+                removeRowsNow(ids: ids, replacement: replacement, identities: identities, dashboardID: dashboardID, profile: profile)
+            }
+        }
+    }
+
+    private func removeRowsNow(
+        ids: Set<String>,
+        replacement: OfflineCachedMessage?,
+        identities: Set<String>,
+        dashboardID: UUID,
+        profile: String
+    ) {
+        var snapshot = load(dashboardID: dashboardID, profile: profile)
+        var targets = identities
+        if let snapshot {
+            // An alternate id may itself own a different saved transcript.
+            // Only an otherwise unclaimed, unambiguous alias can route a clear.
+            let owned = Set(snapshot.sessions.map(\.id))
+            for alias in identities.subtracting(owned) {
+                let matches = snapshot.sessions.filter { $0.aliases.contains(alias) }
+                if matches.count == 1, let row = matches.first { targets.insert(row.id) }
+            }
+        }
+        var indexChanged = false
+        for sessionID in targets {
+            guard let updated = loadTranscript(sessionID, dashboardID: dashboardID, profile: profile)?.removingRows(ids, replacement: replacement) else { continue }
+            guard let bytes = write(updated, dashboardID: dashboardID, profile: profile) else { continue }
+            if var current = snapshot, let index = current.transcripts.firstIndex(where: { $0.sessionID == sessionID }) {
+                current.transcripts[index] = OfflineCachedTranscriptEntry(updated, bytes: bytes)
+                snapshot = current
+                indexChanged = true
+            }
+        }
+        if indexChanged, let snapshot {
+            _ = write(snapshot, dashboardID: dashboardID, profile: profile)
+        }
+
     }
 
     /// A deleted conversation leaves the scope: its saved rows under any of
@@ -1230,10 +1313,16 @@ final class OfflineChatCacheStore {
             return
         }
         let removalsBefore = removals
+        let revision = rowRevision
         ioQueue.async { [self] in
             let copies = loadBotChatCopies(dashboardID: dashboardID)
             DispatchQueue.main.async { [self] in
-                completion(removals == removalsBefore ? copies : [])
+                guard removals == removalsBefore else { return completion([]) }
+                if revision != rowRevision {
+                    readBotChatCopies(dashboardID: dashboardID, completion: completion)
+                } else {
+                    completion(copies)
+                }
             }
         }
     }

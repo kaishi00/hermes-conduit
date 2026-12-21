@@ -60967,84 +60967,84 @@
         }
       }
     },
-    "GPT-Live gets what your Hermes agent remembers about you. That memory is sent to OpenAI with the conversation. Applies to the next conversation." : {
+    "GPT-Live sends Hermes memory to OpenAI. Turning this on takes effect on your next new call, not when reconnecting. Turning it off stops searches immediately." : {
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "GPT-Live erhält, was dein Hermes-Agent über dich weiß. Dieses Gedächtnis wird mit der Unterhaltung an OpenAI gesendet. Gilt ab der nächsten Unterhaltung."
+            "value" : "GPT-Live sendet Hermes-Erinnerungen an OpenAI. Das Einschalten gilt erst für den nächsten neuen Anruf, nicht bei einer erneuten Verbindung. Ausschalten stoppt die Suche sofort."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "GPT-Live recibe lo que tu agente Hermes recuerda de ti. Esa memoria se envía a OpenAI con la conversación. Se aplica a la próxima conversación."
+            "value" : "GPT-Live envía la memoria de Hermes a OpenAI. La activación se aplica a la próxima llamada nueva, no al reconectar. Al desactivarla, las búsquedas se detienen de inmediato."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "GPT-Live reçoit ce que votre agent Hermes sait de vous. Cette mémoire est envoyée à OpenAI avec la conversation. S'applique à la prochaine conversation."
+            "value" : "GPT-Live envoie la mémoire d’Hermes à OpenAI. L’activation prend effet au prochain appel, pas à la reconnexion. La désactivation arrête immédiatement les recherches."
           }
         },
         "id" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "GPT-Live menerima apa yang diingat agen Hermes Anda tentang Anda. Memori tersebut dikirim ke OpenAI bersama percakapan. Berlaku mulai percakapan berikutnya."
+            "value" : "GPT-Live mengirim memori Hermes ke OpenAI. Jika diaktifkan, fitur ini berlaku pada panggilan baru berikutnya, bukan saat tersambung kembali. Menonaktifkannya langsung menghentikan pencarian."
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "GPT-Live riceve ciò che il tuo agente Hermes ricorda di te. Questa memoria viene inviata a OpenAI con la conversazione. Vale dalla prossima conversazione."
+            "value" : "GPT-Live invia la memoria di Hermes a OpenAI. L’attivazione vale dalla prossima nuova chiamata, non alla riconnessione. La disattivazione interrompe subito le ricerche."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "GPT-Liveは、Hermesエージェントが記憶しているあなたの情報を受け取ります。そのメモリは会話とともにOpenAIに送信されます。次回の会話から適用されます。"
+            "value" : "GPT-Live は Hermes のメモリを OpenAI に送信します。オンにすると次の新しい通話から有効になります。再接続時には有効になりません。オフにすると検索が直ちに停止します。"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "GPT-Live는 Hermes 에이전트가 사용자에 대해 기억하는 내용을 받아요. 이 메모리는 대화와 함께 OpenAI로 전송돼요. 다음 대화부터 적용돼요."
+            "value" : "GPT-Live는 Hermes 메모리를 OpenAI에 보냅니다. 켜면 다음 새 통화부터 적용되며 재연결 시에는 적용되지 않습니다. 끄면 검색이 즉시 중지됩니다."
           }
         },
         "pl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "GPT-Live otrzymuje to, co Twój agent Hermes pamięta o Tobie. Ta pamięć jest wysyłana do OpenAI razem z rozmową. Obowiązuje od następnej rozmowy."
+            "value" : "GPT-Live wysyła pamięć Hermes do OpenAI. Włączenie działa od następnej nowej rozmowy, nie przy ponownym połączeniu. Wyłączenie natychmiast zatrzymuje wyszukiwanie."
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "O GPT-Live recebe o que seu agente Hermes lembra sobre você. Essa memória é enviada à OpenAI com a conversa. Vale a partir da próxima conversa."
+            "value" : "O GPT-Live envia a memória do Hermes à OpenAI. A ativação só vale na próxima chamada nova, não ao reconectar. Desativar interrompe as buscas imediatamente."
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "GPT-Live получает то, что ваш агент Hermes помнит о вас. Эта память отправляется в OpenAI вместе с разговором. Действует со следующего разговора."
+            "value" : "GPT-Live отправляет память Hermes в OpenAI. Включение действует со следующего нового звонка, а не при переподключении. При отключении поиск прекращается сразу."
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "GPT-Live, Hermes ajanınızın sizinle ilgili hatırladıklarını alır. Bu bellek konuşmayla birlikte OpenAI'a gönderilir. Sonraki konuşmada geçerli olur."
+            "value" : "GPT-Live, Hermes belleğini OpenAI’a gönderir. Açtığınızda yeniden bağlanırken değil, bir sonraki yeni aramada etkinleşir. Kapattığınızda aramalar hemen durur."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "GPT-Live 会获得你的 Hermes 智能体记住的关于你的内容。这些记忆会随对话发送给 OpenAI。从下一次对话开始生效。"
+            "value" : "GPT-Live 会将 Hermes 的记忆发送给 OpenAI。开启后从下次新通话起生效，重新连接时不会生效。关闭后立即停止搜索。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "GPT-Live 會取得 Hermes 代理程式記得的關於你的內容。這些記憶會隨對話傳送給 OpenAI。下次對話起生效。"
+            "value" : "GPT-Live 會將 Hermes 的記憶傳送給 OpenAI。開啟後從下次新通話起生效，重新連線時不會生效。關閉後立即停止搜尋。"
           }
         }
       }

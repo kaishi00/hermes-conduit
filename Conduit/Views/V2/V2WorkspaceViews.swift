@@ -1277,6 +1277,37 @@ enum WorkspaceFileKind: Equatable {
     }
 }
 
+/// A file being edited in the Folder tab's sheet: its text, the text it
+/// started from, and the date the file had then, which a save checks
+/// (issue 1438: one per tab). Each draft keeps its own identity so a save
+/// that finishes after the draft was discarded and reopened only touches
+/// the draft it started from.
+struct WorkspaceFileDraft: Equatable {
+    let id: UUID
+    var text: String
+    let original: String
+    let readAt: Date?
+    let resolvedPath: String
+
+    init(id: UUID = UUID(), text: String, original: String, readAt: Date?, resolvedPath: String) {
+        self.id = id
+        self.text = text
+        self.original = original
+        self.readAt = readAt
+        self.resolvedPath = resolvedPath
+    }
+
+    var changed: Bool { text != original }
+
+    /// Rebases this draft on the text the host took, keeping its own words
+    /// and identity. Nil when `startedID` is another draft (the one the save
+    /// started from was discarded and replaced while it waited).
+    func acceptingSavedText(_ savedText: String, startedBy startedID: UUID, readAt: Date?) -> WorkspaceFileDraft? {
+        guard id == startedID else { return nil }
+        return WorkspaceFileDraft(id: id, text: text, original: savedText, readAt: readAt, resolvedPath: resolvedPath)
+    }
+}
+
 /// A text file from the Folder tab: Markdown drawn (or its source), any
 /// other text with line numbers, scrolled to a search match's line. A file
 /// in the open folder can be edited when the plugin can save it; a save
@@ -1288,26 +1319,16 @@ struct WorkspaceFileSheet: View {
     @ObservedObject var explorer: WorkspaceExplorer
     let entry: WorkspaceEntry
 
-    /// A file being edited: its text, the text it started from, and the
-    /// date the file had then, which a save checks (issue 1438: one per tab).
-    private struct Draft {
-        var text: String
-        let original: String
-        let readAt: Date?
-        let resolvedPath: String
-        var changed: Bool { text != original }
-    }
-
     @State private var showsSource = false
     /// A Markdown file's pictures, which a tapped one pages through.
     @State private var imageGallery = ImageGallerySource()
-    @State private var drafts: [String: Draft] = [:]
+    @State private var drafts: [String: WorkspaceFileDraft] = [:]
     @State private var saving = false
     @State private var configToReplace: WorkspaceEntry?
     @State private var revealedConfig: ConfigFileIdentity?
     /// The file whose save the host refused as changed since it was read:
     /// Replace It saves this one, whichever tab shows now.
-    @State private var conflicted: WorkspaceEntry?
+    @State private var conflicted: (file: WorkspaceEntry, draft: WorkspaceFileDraft)?
     /// The tab whose changes Cancel or its close button would discard.
     @State private var discarding: WorkspaceEntry?
     /// Done with changes in tabs: discard them all?
@@ -1421,7 +1442,7 @@ struct WorkspaceFileSheet: View {
             Button(AppLocalization.string("Replace It", table: .chat), role: .destructive) {
                 guard let file = configToReplace else { return }
                 configToReplace = nil
-                Task { await save(file, force: false) }
+                Task { await save(file) }
             }
             Button(AppLocalization.string("Keep Editing", table: .chat), role: .cancel) { configToReplace = nil }
         } message: {
@@ -1431,9 +1452,9 @@ struct WorkspaceFileSheet: View {
             get: { conflicted != nil }, set: { if !$0 { conflicted = nil } }
         )) {
             Button(AppLocalization.string("Replace It", table: .chat), role: .destructive) {
-                guard let file = conflicted else { return }
+                guard let conflict = conflicted else { return }
                 conflicted = nil
-                Task { await save(file, force: true) }
+                Task { await save(conflict.file, replacing: conflict.draft) }
             }
             Button(AppLocalization.string("Keep Editing", table: .chat), role: .cancel) { conflicted = nil }
         } message: {
@@ -1490,8 +1511,8 @@ struct WorkspaceFileSheet: View {
         } else {
             if !preview.binary, !preview.truncated, let resolvedPath = preview.resolvedPath,
                WorkspaceDocumentPolicy.canEditOriginal(at: resolvedPath) {
-                drafts[viewed.path] = Draft(text: preview.text, original: preview.text, readAt: viewed.modified,
-                                           resolvedPath: resolvedPath)
+                drafts[viewed.path] = WorkspaceFileDraft(text: preview.text, original: preview.text, readAt: viewed.modified,
+                                                         resolvedPath: resolvedPath)
             } else {
                 drafts[viewed.path] = nil
             }
@@ -1630,7 +1651,7 @@ struct WorkspaceFileSheet: View {
                             configToReplace = shown
                         } else {
                             let file = shown
-                            Task { await save(file, force: false) }
+                            Task { await save(file) }
                         }
                     }
                     .disabled(drafts[shown.path]?.changed != true)
@@ -1668,9 +1689,9 @@ struct WorkspaceFileSheet: View {
                         changedOnHost.remove(shown.path)
                         // A file opened from search has no date of its own:
                         // its folder's listing gives the one the save checks.
-                        drafts[shown.path] = Draft(text: preview.text, original: preview.text,
-                                                   readAt: shown.modified ?? explorer.listed(shown.path)?.modified,
-                                                   resolvedPath: resolvedPath)
+                        drafts[shown.path] = WorkspaceFileDraft(text: preview.text, original: preview.text,
+                                                                readAt: shown.modified ?? explorer.listed(shown.path)?.modified,
+                                                                resolvedPath: resolvedPath)
                     }
                 }
             }
@@ -1764,8 +1785,11 @@ struct WorkspaceFileSheet: View {
         }
     }
 
-    private func save(_ file: WorkspaceEntry, force: Bool) async {
+    private func save(_ file: WorkspaceEntry, replacing confirmed: WorkspaceFileDraft? = nil) async {
         guard !saving, let edited = drafts[file.path] else { return }
+        // A replacement authorizes only the exact draft that encountered the conflict.
+        if let confirmed, confirmed != edited { return }
+        let force = confirmed != nil
         guard let startedScope = explorer.scope, let owner = explorer.runtimeOwner() else {
             failure = AppLocalization.string("Couldn't save the file. Try again.")
             return
@@ -1776,6 +1800,7 @@ struct WorkspaceFileSheet: View {
             return
         }
         let text = edited.text
+        let startedDraftID = edited.id
         saving = true
         defer { saving = false }
         var saved: WorkspaceEntry?
@@ -1795,58 +1820,84 @@ struct WorkspaceFileSheet: View {
             guard WorkspaceDocumentPolicy.matchesEditableTarget(resolvedPath, expected: edited.resolvedPath) else {
                 throw DashboardTicketBridgeError.requestFailed(AppLocalization.string("This file couldn't be opened for editing.", table: .chat))
             }
+            guard drafts[file.path]?.id == startedDraftID, !force || drafts[file.path] == edited else {
+                throw CancellationError()
+            }
             saved = try await client.save(root: root, path: file.path, content: text, readAt: force ? nil : edited.readAt)
             took = true
         }
         if let error {
+            guard !(error is CancellationError), drafts[file.path]?.id == startedDraftID else { return }
             if case DashboardTicketBridgeError.http(status: 409, _) = error {
-                conflicted = file
+                guard explorer.scope == startedScope, explorer.far == startedFar else { return }
+                if drafts[file.path] == edited {
+                    conflicted = (file, edited)
+                } else {
+                    // New words need a fresh Save, not the old Replace question.
+                    changedOnHost.insert(file.path)
+                    failure = AppLocalization.string("Couldn't save the file. Try again.")
+                }
             } else {
                 failure = UserFacingError.message(for: error)
             }
             return
         }
         guard took else {
+            guard drafts[file.path]?.id == startedDraftID else { return }
             failure = AppLocalization.string("Couldn't save the file. Try again.")
             return
         }
         guard explorer.scope == startedScope, explorer.far == startedFar else {
             // Text typed while the save ran stays a draft: the host took
-            // only what was sent.
-            if drafts[file.path]?.text == text { drafts[file.path] = nil }
+            // only what was sent. A draft discarded and reopened meanwhile
+            // is its own, even when it holds the same words.
+            if let current = drafts[file.path], current.id == startedDraftID, current.text == text {
+                drafts[file.path] = nil
+            }
             return
         }
         // Still this folder's file, even if its connection dropped as the
         // save landed: the tab shows what the host took.
         explorer.saved(saved ?? file, text: text)
+        guard let current = drafts[file.path], current.id == startedDraftID else { return }
         changedOnHost.remove(file.path)
-        if drafts[file.path].map({ $0.text != text }) == true {
+        if current.text != text {
             var readAt = WorkspaceDocumentPolicy.versionAfterSave(path: file.path, resolvedPath: edited.resolvedPath,
                                                                  readAt: edited.readAt, savedAt: saved?.modified)
+            let dateless = saved?.modified == nil
+            if dateless {
+                // Until the host's date is known again the draft keeps the
+                // one it had (when it had one), so the next save asks before
+                // replacing an edit made there meanwhile.
+                readAt = edited.readAt
+            }
+            guard let rebased = current.acceptingSavedText(text, startedBy: startedDraftID, readAt: readAt) else { return }
+            // Rebase before the forced reload below: words typed back to the
+            // pre-save text stay this draft's own change while it waits,
+            // rather than reading as unchanged and taking the host's text.
+            drafts[file.path] = rebased
             // The host took the save without saying the file's date: the
             // file is read again (its folder's date first), and that date is
             // the draft's while the text is still what was saved, so the next
             // save isn't refused over this one (issue 4074).
             var recovered = false
-            if saved?.modified == nil {
-                // Until the host's date is known again the draft keeps the
-                // one it had (when it had one), so the next save asks before
-                // replacing an edit made there meanwhile.
-                readAt = edited.readAt
-                if explorer.viewed?.path == file.path {
-                    await explorer.reloadViewed(force: true)
-                    if explorer.scope == startedScope, explorer.far == startedFar, explorer.viewed?.path == file.path,
-                       explorer.reloadError == nil, let preview = explorer.preview, !preview.binary, !preview.truncated,
-                       let listed = WorkspaceDocumentPolicy.versionAfterDatelessSave(
-                           listed: explorer.viewed?.modified, textNow: preview.text, saved: text) {
-                        readAt = listed
-                        recovered = true
-                    }
+            if dateless, explorer.viewed?.path == file.path {
+                await explorer.reloadViewed(force: true)
+                if explorer.scope == startedScope, explorer.far == startedFar, explorer.viewed?.path == file.path,
+                   explorer.reloadError == nil, let preview = explorer.preview, !preview.binary, !preview.truncated,
+                   let listed = WorkspaceDocumentPolicy.versionAfterDatelessSave(
+                       listed: explorer.viewed?.modified, textNow: preview.text, saved: text) {
+                    readAt = listed
+                    recovered = true
                 }
             }
-            guard let typedNow = drafts[file.path]?.text else { return }
-            drafts[file.path] = Draft(text: typedNow, original: text, readAt: readAt, resolvedPath: edited.resolvedPath)
-            if recovered { changedOnHost.remove(file.path) }
+            // Only the draft this save started from takes its recovered
+            // baseline: one discarded and reopened during the reload keeps
+            // its own.
+            guard let still = drafts[file.path],
+                  let finalDraft = still.acceptingSavedText(text, startedBy: startedDraftID, readAt: readAt) else { return }
+            drafts[file.path] = finalDraft.changed ? finalDraft : nil
+            if recovered || !finalDraft.changed { changedOnHost.remove(file.path) }
         } else {
             drafts[file.path] = nil
         }
