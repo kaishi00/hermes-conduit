@@ -933,23 +933,15 @@ struct LoginHeader: View {
 
     @ObservedObject var appLanguage = AppLanguageStore.shared
     @EnvironmentObject private var appState: AppState
-    @Environment(\.colorScheme) private var colorScheme
     let style: Style
 
     var body: some View {
         let iconSize: CGFloat = style == .firstLaunch ? 84 : 64
         VStack(spacing: style == .firstLaunch ? 14 : 12) {
-            Image(iconAssetName)
-                .resizable()
-                .scaledToFill()
-                .frame(width: iconSize, height: iconSize)
-                .clipShape(RoundedRectangle(cornerRadius: iconSize * 0.24, style: .continuous))
-                .overlay {
-                    RoundedRectangle(cornerRadius: iconSize * 0.24, style: .continuous)
-                        .strokeBorder(Color.conduitAccent.opacity(0.28), lineWidth: 1)
-                }
-                .shadow(color: .black.opacity(0.18), radius: 5, y: 4)
-                .accessibilityHidden(true)
+            ConduitAppIconArtwork(
+                assetName: appState.appIconChoice.previewAssetName,
+                size: iconSize
+            )
             VStack(spacing: 4) {
                 switch style {
                 case .firstLaunch:
@@ -971,17 +963,6 @@ struct LoginHeader: View {
             .accessibilityAddTraits(.isHeader)
         }
         .frame(maxWidth: .infinity)
-    }
-
-    private var iconAssetName: String {
-        switch appState.themePreference {
-        case .light:
-            return AppIconChoice.light.previewAssetName
-        case .dark:
-            return AppIconChoice.dark.previewAssetName
-        case .system:
-            return colorScheme == .dark ? AppIconChoice.dark.previewAssetName : AppIconChoice.light.previewAssetName
-        }
     }
 }
 
