@@ -4656,6 +4656,24 @@ final class StallingLiveSocket: GeminiLiveSocket {
 
 @MainActor
 extension HermesVoiceGatewayTimeoutTests {
+    func testWatchConsentRecheckedBehindStalledAudioWithoutDroppingTheNextTurn() async {
+        let socket = StallingLiveSocket()
+        let writer = LiveVoiceSocketWriter(socket: socket)
+        var permitted = true
+        var cancelled = false
+        var sent = false
+        writer.enqueue(["audio"], isAudio: true) { _ in }
+        await settle(until: { socket.isStalled })
+        writer.enqueue(.texts(["PRIVATE"]), isAudio: false, permitted: { permitted }) { cancelled = $0 is CancellationError }
+        writer.enqueue(["next turn"], isAudio: false) { sent = $0 == nil }
+        permitted = false
+        socket.release()
+        await settle(until: { sent })
+        XCTAssertTrue(cancelled)
+        XCTAssertTrue(sent)
+        XCTAssertEqual(socket.sent, ["audio", "next turn"])
+    }
+
     func testLiveVoiceSocketWriterKeepsOrderAndBoundsAudioOnAStalledSocket() async {
         let socket = StallingLiveSocket()
         let writer = LiveVoiceSocketWriter(socket: socket, maxQueuedAudio: 2)

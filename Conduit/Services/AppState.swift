@@ -163,6 +163,7 @@ final class AppState: ObservableObject {
         set {
             let oldValue = shownRuntime.isConnected
             shownRuntime.isConnected = newValue
+            if newValue && !oldValue { watchMemoryOutbox.flush() }
             guard actingOnRuntimeOnScreen else {
                 // A far chat's waiting message goes once its own dashboard
                 // connects: this covers a flip written through here in its
@@ -474,6 +475,7 @@ final class AppState: ObservableObject {
         get { shownRuntime.dashboardTicketBridge }
         set {
             shownRuntime.dashboardTicketBridge = newValue
+            if newValue != nil { watchMemoryOutbox.flush() }
             // A new sign-in: the next forced one asks this bridge.
             if newValue != nil, let dashboardID = activeDashboardID { forcedSignInWasNative[dashboardID] = nil }
             // Signed out: dictation words stop going to that Hermes.
@@ -4272,8 +4274,9 @@ final class AppState: ObservableObject {
     let defaults: UserDefaults
     /// Each profile's Voice preferences as last decoded, beside the stored
     /// bytes they came from (`loadVoiceProfilePreferences`).
-    var watchMemoryStart = WatchMemoryStart()
     var decodedVoicePreferences: [String: (data: Data, preferences: VoiceProfilePreferences)] = [:]
+    var watchMemoryStart = WatchMemoryStart()
+    lazy var watchMemoryOutbox = WatchMemoryOutbox(self)
     let activeSessionTitlesByProfileKey = "conduit.activeSessionTitlesByProfile.v1"
     let pinnedSessionIDsByProfileKey = "conduit.pinnedSessionIdsByProfile.v1"
     let pinnedRepliesByProfileKey = "conduit.pinnedRepliesByProfile.v1"

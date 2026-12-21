@@ -98,6 +98,8 @@ enum WatchVoiceWire {
         /// The other profiles the host runs this call's jobs on; a job for
         /// any other goes through the iPhone.
         var hostJobProfiles: [String]? = nil
+        /// Only present when the host echoed this call's scope AND tool.
+        var memoryScope: UUID? = nil
     }
 
     /// One of the user's profiles as a job may name it: the profile
@@ -357,8 +359,10 @@ enum WatchVoiceWire {
         /// iPhone's dashboard); nil for the hands-free profile, as from an
         /// older Watch.
         case directStart(callID: UInt32, version: Int, ring: String? = nil, provider: DirectLiveProvider? = nil, profile: String? = nil)
-        /// Optional, live phone reads only. A nil query asks for the startup
-        /// note for this connection, not an automatic transcript lookup.
+        /// One-way per-call veto. Either device can send it. Never enables.
+        case memoryOff(ticket: UUID)
+        /// For confirmed legacy plugins only. Nil query asks for a note.
+        case memoryFailed(callID: UInt32, ticket: UUID)
         case memoryRead(callID: UInt32, ticket: UUID, query: String?)
         case memoryReply(callID: UInt32, ticket: UUID, text: String?)
         /// A new single-use token for the call's next connection.

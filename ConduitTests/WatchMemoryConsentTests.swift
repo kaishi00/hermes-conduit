@@ -30,6 +30,21 @@ final class WatchMemoryConsentTests: XCTestCase {
         return (app, held)
     }
 
+    private func useLegacyHost(_ memory: WatchCallMemory, _ held: HeldDashboardRequests) async {
+        let original = held.bridge.loadWithoutPageForTesting
+        defer { held.bridge.loadWithoutPageForTesting = original }
+        held.bridge.loadWithoutPageForTesting = { request in
+            let url = try XCTUnwrap(request.url)
+            XCTAssertEqual(url.path, NotifierPluginStatus.path)
+            let report: [String: Any] = ["ok": true, "version": "0.322.1", "capabilities": ["memory"]]
+            return (try JSONSerialization.data(withJSONObject: report),
+                    HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: nil)!)
+        }
+        await memory.negotiate()
+        XCTAssertNotNil(memory.handoffTicket)
+        XCTAssertNil(memory.register())
+    }
+
     // Exercise the phone's real prepare functions. Only the dashboard is fake.
     // The Watch reuses the packed setup on every socket, including a rejoin.
     private func replay(_ mode: LiveVoiceModeName, duringSetup: Bool) async throws {
@@ -80,6 +95,7 @@ final class WatchMemoryConsentTests: XCTestCase {
         if !duringSetup {
             let allowed = try XCTUnwrap(access)
             let ticket = try XCTUnwrap(allowed.ticket)
+            await useLegacyHost(allowed, held)
             let note = await allowed.read(ticket: ticket, query: nil)
             XCTAssertTrue(note?.contains("SYNTHETIC_WATCH_FACT") == true)
             XCTAssertEqual(allowed.canRecall, mode != .gptLive)
@@ -129,6 +145,7 @@ final class WatchMemoryConsentTests: XCTestCase {
             app.saveVoiceProfilePreferences(other, profile: "other")
             app.saveVoiceProfilePreferences(VoiceProfilePreferences(), profile: "other")
             XCTAssertEqual(permission.ticket, ticket)
+            await useLegacyHost(permission, held)
             let fresh = await permission.read(ticket: ticket, query: nil)
             XCTAssertTrue(fresh?.contains("NEW_CALL_FACT") == true)
             let wrong = await permission.read(ticket: UUID(), query: nil)
@@ -157,6 +174,7 @@ final class WatchMemoryConsentTests: XCTestCase {
                                       toPathEnding: GeminiLiveTokenClient.memoryContextPath)
                 _ = await loading.value
                 let ticket = try XCTUnwrap(memory.ticket)
+                await useLegacyHost(memory, held)
                 let valid = Task { await memory.read(ticket: ticket, query: "New question") }
                 try await held.answer(["ok": true, "available": true, "results": "NEW_RESULT"],
                                       toPathEnding: GeminiLiveTokenClient.memoryRecallPath)
@@ -233,6 +251,142 @@ final class WatchMemoryConsentTests: XCTestCase {
         XCTAssertNil(read.text(.memoryReply(callID: 13, ticket: read.ticket, text: "STALE"), current: read))
         let request = WatchVoiceWire.Message.memoryRead(callID: 12, ticket: read.ticket, query: nil)
         XCTAssertEqual(WatchVoiceWire.decode(WatchVoiceWire.encode(request)), request)
+    }
+
+    func testRepeatedWatchStartReusesTheOriginalScopeAndAdmission() async throws {
+        let (app, held) = fixture(.geminiLive)
+        defer { held.shutdown() }
+        let owner = app.watchDirectConnection(chosen: "work")
+        var admissions = WatchMemoryAdmissions()
+        let first = admissions.start(42, snapshot: app.watchMemoryStart, known: false, ended: false)
+        let ticket = try XCTUnwrap(first.scope)
+        for known in [false, true] {
+            let start = admissions.start(42, snapshot: app.watchMemoryStart, known: known, ended: false)
+            let memory = try XCTUnwrap(WatchCallMemory(app: app, owner: owner, mode: .geminiLive, start: start))
+            let task = Task { await memory.load() }
+            try await held.answer(["ok": true, "available": true, "context": "SAME_CALL"], toPathEnding: GeminiLiveTokenClient.memoryContextPath)
+            _ = await task.value
+            XCTAssertEqual(memory.register(), ticket)
+            memory.accepted(ticket)
+            XCTAssertEqual(memory.handoffTicket, ticket)
+        }
+        var cold = WatchMemoryAdmissions()
+        XCTAssertTrue(cold.start(42, snapshot: app.watchMemoryStart, known: true, ended: false).denied)
+        let other = admissions.start(43, snapshot: app.watchMemoryStart, known: false, ended: false)
+        XCTAssertNotEqual(other.scope, ticket)
+        set(false, .geminiLive, on: app)
+        set(true, .geminiLive, on: app)
+        let repeated = admissions.start(43, snapshot: app.watchMemoryStart, known: true, ended: false)
+        XCTAssertNil(WatchCallMemory(app: app, owner: owner, mode: .geminiLive, start: repeated))
+    }
+
+    func testMissingOrMismatchedWatchScopeNeverDowngradesToPhone() async throws {
+        let scope = try XCTUnwrap(UUID(uuidString: "abcdef01-2345-4678-9abc-0123456789ab"))
+        XCTAssertFalse(WatchCallMemory.isLegacy(["ok": true, "capabilities": ["memory"]]))
+        XCTAssertFalse(WatchCallMemory.isLegacy(["ok": true, "version": "0.322.1", "capabilities": ["memory", "watch-memory-v1"]]))
+        XCTAssertFalse(WatchCallMemory.isLegacy(["ok": true, "version": "unknown", "capabilities": ["memory"]]))
+        for mode in modes {
+            let (app, held) = fixture(mode)
+            defer { held.shutdown() }
+            var start = app.watchMemoryStart
+            start.scope = scope
+            let owner = app.watchDirectConnection(chosen: "work")
+            let permission = try XCTUnwrap(WatchCallMemory(app: app, owner: owner, mode: mode, start: start))
+            let loading = Task { await permission.load() }
+            try await held.answer(["ok": true, "available": true, "recall": true, "context": "OLD"],
+                                  toPathEnding: GeminiLiveTokenClient.memoryContextPath)
+            _ = await loading.value
+            let negotiate = Task { await permission.negotiate() }
+            try await held.answer(["ok": true, "version": "0.322.1", "capabilities": ["memory", "watch-memory-v1"]],
+                                  toPathEnding: NotifierPluginStatus.path)
+            await negotiate.value
+            XCTAssertNil(permission.handoffTicket)
+            XCTAssertEqual(permission.register(), scope)
+            // Synthetic grant subset from notifier #1850, plus transport fields.
+            var reply: [String: Any] = ["ok": true, "grant_id": "id", "max_calls": 12, "relay_url": "https://example.com",
+                "key": "synthetic", "watch_key": "synthetic", "tools": ["web_search", "watch_memory"],
+                "memory_scope": "abcdef01-2345-4678-9abc-0123456789ab"]
+            let client = WatchToolGrantClient(request: { _, _, body, _ in
+                XCTAssertEqual(body?["tools"] as? [String], ["web_search"])
+                XCTAssertEqual(body?["memory_scope"] as? String, scope.uuidString.lowercased())
+                XCTAssertEqual(body?["memory_recall"] as? Bool, mode != .gptLive)
+                return reply
+            })
+            func grant() async throws -> WatchVoiceWire.DirectToolGrant {
+                try await client.grant(tools: ["web_search", "recall_memory"], profile: "work",
+                                       memoryScope: scope, memoryRecall: permission.canRecall)
+            }
+            let accepted = try await grant()
+            XCTAssertEqual(accepted.memoryScope, scope)
+            permission.accepted(accepted.memoryScope)
+            XCTAssertEqual(permission.handoffTicket, scope)
+            let phone = await permission.read(ticket: scope, query: nil)
+            XCTAssertNil(phone)
+            reply["memory_scope"] = UUID().uuidString.lowercased()
+            let mismatched = try await grant()
+            XCTAssertNil(mismatched.memoryScope)
+            reply["tools"] = ["web_search"]
+            reply["memory_scope"] = scope.uuidString.lowercased()
+            let missingTool = try await grant()
+            XCTAssertNil(missingTool.memoryScope)
+            // notifier#1850: exact stale_renewal subset, retaining only the
+            // ordinary synthetic transport fields of the previous fixture.
+            let renewal = Data(#"{"ok":true,"tools":["web_search"]}"#.utf8)
+            reply.removeValue(forKey: "memory_scope")
+            reply.merge(try XCTUnwrap(JSONSerialization.jsonObject(with: renewal) as? [String: Any])) { _, latest in latest }
+            let denied = try await grant()
+            XCTAssertEqual(denied.tools, ["web_search"])
+            XCTAssertNil(denied.memoryScope)
+            permission.accepted(denied.memoryScope)
+            permission.accepted(accepted.memoryScope)
+            XCTAssertNil(permission.handoffTicket)
+            let stale = await permission.read(ticket: scope, query: nil)
+            XCTAssertNil(stale)
+            XCTAssertTrue(WatchMemoryOutbox(app).known(scope))
+            let cold = try XCTUnwrap(WatchCallMemory(app: app, owner: owner, mode: mode, start: start))
+            await cold.negotiate()
+            XCTAssertNil(cold.handoffTicket)
+            XCTAssertEqual(held.sent.count, 2)
+        }
+    }
+
+    func testDisconnectedWatchOffWaitsForOriginalDashboardAcknowledgement() async throws {
+        let (app, held) = fixture(.geminiLive)
+        defer { held.shutdown() }
+        let scope = try XCTUnwrap(UUID(uuidString: "abcdef01-2345-4678-9abc-0123456789ab"))
+        var start = app.watchMemoryStart
+        start.scope = scope
+        let permission = try XCTUnwrap(WatchCallMemory(app: app, owner: app.watchDirectConnection(chosen: "work"),
+                                                      mode: .geminiLive, start: start))
+        let loading = Task { await permission.load() }
+        try await held.answer(["ok": true, "available": true, "context": "OLD"], toPathEnding: GeminiLiveTokenClient.memoryContextPath)
+        _ = await loading.value
+        XCTAssertEqual(permission.register(), scope)
+        app.dashboardTicketBridge = nil
+        set(false, .geminiLive, on: app)
+        set(true, .geminiLive, on: app)
+        permission.accepted(scope)
+        XCTAssertNil(permission.handoffTicket)
+        XCTAssertTrue(app.watchMemorySyncPending(.geminiLive))
+        XCTAssertFalse(app.watchMemorySyncPending(.gptLive))
+        XCTAssertTrue(WatchMemoryOutbox(app).denied(scope))
+        let original = app.connection
+        app.connection = HermesConnection(baseUrl: "https://other.example.com", ticket: "other")
+        app.dashboardTicketBridge = held.bridge
+        XCTAssertEqual(held.sent.count, 1)
+        app.connection = original
+        app.watchMemoryOutbox.flush()
+        try await held.waitForRequests(1, method: "POST")
+        let sent = try XCTUnwrap(held.requests(method: "POST").first)
+        XCTAssertEqual(sent.path, "/api/plugins/conduit_push/watch-tools/memory-off")
+        XCTAssertTrue(sent.query?.contains("profile=work") == true)
+        let body = try JSONSerialization.jsonObject(with: XCTUnwrap(sent.body)) as? [String: String]
+        XCTAssertEqual(body, ["memory_scope": scope.uuidString.lowercased()])
+        try await held.answer(["ok": true, "memory_scope": "abcdef01-2345-4678-9abc-0123456789ab", "revoked": true], toMethod: "POST")
+        for _ in 0..<100 where app.watchMemorySyncPending(.geminiLive) { try await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertFalse(app.watchMemorySyncPending(.geminiLive))
+        XCTAssertNil(permission.handoffTicket)
+        XCTAssertTrue(WatchMemoryOutbox(app).denied(scope))
     }
 
     func testRevocationDuringWatchPreparationDiscardsLateFacts() async throws {

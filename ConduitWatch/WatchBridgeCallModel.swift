@@ -344,6 +344,7 @@ final class WatchBridgeCallModel: ObservableObject {
         // The id the start sent through the relay named.
         self.answer = answer
         if let answer { callID = answer.callID }
+        link.prepareMemory(callID)
         phase = .preparing
         let id = callID
         guard await WatchAudio.requestPermission() else {
@@ -620,6 +621,7 @@ final class WatchBridgeCallModel: ObservableObject {
         voice = session.voice
         endPhrases = session.endPhrases ?? []
         relay = relayClient
+        link.admitMemory(callID, ticket: memoryTicket, relay: relayClient)
         note("bridgeSession", [
             "afterTapMs": Int((now - callStartedAt) * 1000),
             "requests": sessionRequests,
@@ -2290,6 +2292,7 @@ final class WatchBridgeCallModel: ObservableObject {
 
     private func finish(_ reason: String?) {
         guard isActive else { return }
+        link.endMemory(callID)
         timers.forEach { $0.invalidate() }
         timers = []
         cancelFlushTimer()

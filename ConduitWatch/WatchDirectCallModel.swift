@@ -425,7 +425,9 @@ final class WatchDirectCallModel: ObservableObject {
     /// The call's lookups through the push relay while the iPhone can't be
     /// reached (WatchToolRelayClient). Nil without a grant, or once it
     /// ended; the iPhone's path then takes every call.
-    private var toolRelay: WatchToolRelayClient?
+    private var toolRelay: WatchToolRelayClient? {
+        didSet { link.renewMemory(callID, relay: toolRelay) }
+    }
     /// A Grok session that fails this close to its grant's end doesn't
     /// rejoin: the relay closes the bridge at the deadline anyway.
     static let grantEndMargin: TimeInterval = 5
@@ -558,6 +560,7 @@ final class WatchDirectCallModel: ObservableObject {
         // The id the start sent through the relay named.
         self.answer = answer
         if let answer { callID = answer.callID }
+        if engine != .localLive { link.prepareMemory(callID) }
         phase = .preparing
         // Before the audio session, to see what activating it changes.
         startPathMonitor()
@@ -844,6 +847,7 @@ final class WatchDirectCallModel: ObservableObject {
             toolRelay = WatchToolRelayClient(grant)
             if toolRelay?.hasJobs == true { jobsGrant = toolRelay }
         }
+        link.admitMemory(callID, ticket: memoryTicket, relay: toolRelay)
         WatchCallLog.shared.note("directSession", [
             "afterTapMs": Int((now - callStartedAt) * 1000),
             "requests": sessionRequests,
@@ -915,6 +919,7 @@ final class WatchDirectCallModel: ObservableObject {
         // (renewGrantIfDue skips Grok calls).
         hadToolGrant = true
         toolRelay = relay
+        link.admitMemory(callID, ticket: memoryTicket, relay: relay)
         if relay.hasJobs { jobsGrant = relay }
         WatchCallLog.shared.note("directSession", [
             "engine": "grok",
@@ -1147,7 +1152,11 @@ final class WatchDirectCallModel: ObservableObject {
             if let read = memoryRead {
                 link.readMemory(read, current: { [weak self] in self?.memoryRead }) { [weak self] text in
                     guard let text, !text.isEmpty else { return }
-                    self?.session?.send(.contextNote(text))
+                    guard let self else { return }
+                    let admitted = self.link.dispatchGate(read)
+                    self.session?.sendPrivate(.contextNote(text), permitted: { [weak self] in
+                        admitted() && self?.memoryRead == read
+                    }, onFailure: nil)
                 }
             }
             // A later reconnect may ask the relay once again.
@@ -1811,18 +1820,28 @@ final class WatchDirectCallModel: ObservableObject {
         if modelTurnActive { toolCallsSpokenFor.insert(call.id) }
         let generation = liveGeneration
         if call.name == WatchToolAnswer.recallMemory {
-            // A job may be queued for wrist-up. A private lookup never is:
-            // fail the tool locally if the iPhone cannot confirm consent.
+            // Never put a private answer in a reconnect or wrist-up queue.
+            var backendFailed = false
             let respond: (String?) -> Void = { [weak self] text in
-                let result = text.map { ["results": $0] } ?? ["error": "Hermes memory is not available"]
-                self?.session?.send(.toolResponse(id: call.id, name: call.name, result: result, scheduling: .whenIdle))
+                guard let self, self.liveGeneration == generation, let session = self.session, session.isReady else { return }
+                self.awaitingAnswerSince = self.now
+                if self.replyOwedSince == nil { self.replyOwedSince = self.now }
+                let denied = LiveVoiceClientMessage.toolResponse(id: call.id, name: call.name,
+                    result: ["error": backendFailed ? "The memory backend failed" : "Hermes memory is not available"], scheduling: .whenIdle)
+                guard let text, let read = self.memoryRead else { session.send(denied); return }
+                let admitted = self.link.dispatchGate(read)
+                session.sendPrivate(.toolResponse(id: call.id, name: call.name, result: ["results": text], scheduling: .whenIdle),
+                    permitted: { [weak self] in admitted() && self?.memoryRead == read }, onFailure: { [weak self] in
+                        guard let self, self.memoryRead == read, !admitted() else { return }
+                        self.session?.send(denied)
+                    })
             }
             guard let read = memoryRead, let query = WatchToolAnswer.query(name: call.name, arguments: call.arguments) else {
                 respond(nil)
                 return
             }
             guard pendingMemoryTools.insert(call.id).inserted else { return }
-            link.readMemory(read, query: query, current: { [weak self] in self?.memoryRead }) { [weak self] text in
+            link.readMemory(read, query: query, failed: { backendFailed = true }, current: { [weak self] in self?.memoryRead }) { [weak self] text in
                 guard let self, self.pendingMemoryTools.remove(call.id) != nil else { return }
                 respond(text)
             }
@@ -3119,7 +3138,7 @@ final class WatchDirectCallModel: ObservableObject {
         // The model owes an answer: to the user's turn (until it counts as
         // unanswered), to a tool it called and is waiting on, or to what
         // just went to it. A text turn sent meanwhile would take its place.
-        if awaitingReplySince != nil { return false }
+        if awaitingReplySince != nil || !pendingMemoryTools.isEmpty { return false }
         if let oldest = toolsInFlight.compactMap({ toolCalledAt[$0] }).min(), at - oldest < Self.toolHoldLimit { return false }
         if let sent = awaitingAnswerSince, at - sent < Self.replyWait { return false }
         if let spoke = lastUserSpeechAt, at - spoke < Self.userQuietInterval { return false }
@@ -3768,6 +3787,7 @@ final class WatchDirectCallModel: ObservableObject {
 
     private func finish(_ reason: String?) {
         guard isActive else { return }
+        link.endMemory(callID)
         timers.forEach { $0.invalidate() }
         timers = []
         cancelFlushTimer()

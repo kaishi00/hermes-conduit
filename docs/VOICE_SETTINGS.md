@@ -297,13 +297,20 @@ turning it back on, starts searches only on the next new call. A reconnect
 resets the reference but never grants permission. Changes for another profile
 do not affect this call.
 
-On Apple Watch, each new live call uses its bot's memory switch on your iPhone.
-Turning it off stops further sharing; turning it back on takes effect on the
-next new call, not a reconnect. Already delivered facts cannot be withdrawn.
-Each connection asks the phone for a separate memory note when ready. If it
-cannot reach the phone, the call continues without that note. Gemini, Qwen
-and Grok can also ask the phone for a memory lookup during the call; a relay
-grant alone cannot authorize one. Watch GPT-Live does not search transcripts.
+On Apple Watch, Gemini, Qwen, Grok and GPT-Live use the bot’s memory setting
+when a new call starts. The iPhone still helps start the call. With a notifier
+that supports Watch memory controls, the Watch then gets fresh context over
+Wi-Fi or cellular without needing the phone nearby. Gemini, Qwen and Grok
+can also look up memories. Watch GPT-Live does not search transcripts. Local
+Live has no memory note and still uses the previous call link.
+
+Tap the brain on the Watch to stop sharing immediately for this call only.
+Turning memory off on your iPhone stops sharing there immediately. If either
+device is offline, a pending change can take time to reach the other device.
+Turning it back on applies to the next new call, not a reconnect. Facts already
+sent can’t be withdrawn. Audio and jobs continue. With a confirmed older plugin,
+memory requires a reachable phone; an unconfirmed or denied permission skips
+memory rather than stopping the call.
 Update the Watch and iPhone apps together for this version of the call link.
 Apple device audio, ASR accuracy and actual model memory use require separate
 validation; portable coordinator tests do not establish those outcomes.

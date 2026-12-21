@@ -1790,8 +1790,9 @@ extension AppState {
     func saveVoiceProfilePreferences(_ preferences: VoiceProfilePreferences, profile: String) {
         guard let data = try? JSONEncoder().encode(preferences) else { return }
         let key = voicePreferencesKey(profile: profile)
-        watchMemoryStart.record(loadVoiceProfilePreferences(profile: profile), preferences, key: key)
+        let disabled = watchMemoryStart.record(loadVoiceProfilePreferences(profile: profile), preferences, key: key)
         defaults.set(data, forKey: key)
+        for owner in disabled { watchMemoryOutbox.disable(key: owner) }
     }
 
     /// The active profile's Voice preferences as stored, for the

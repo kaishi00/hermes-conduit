@@ -742,7 +742,7 @@ agent turn's own recall wait briefly so both do not contend for a remote
 reranker (issue 5032).
 
 **Siblings:** Gemini Live · Qwen Live · Grok Live · GPT-Live (phone/iPad and desktop startup facts plus transcript-driven automatic recall,
-no function tool) · the Apple Watch's calls (the phone authorizes a private note on each ready connection; direct-mode recall requires the phone too) · CarPlay and a call from Hermes (the phone's call) ·
+no function tool) · the Apple Watch's calls (phone-assisted start, then independent memory over Wi-Fi or cellular with notifier#1850) · CarPlay and a call from Hermes (the phone's call) ·
 Local Live's agent mode (a gap, below) · Local Live, Hermes turns, and Classic
 (not needed: Hermes answers with its own memory) · the notifier's memory routes ·
 Settings captions · docs/VOICE_SETTINGS.md · notifier/README.md (Memory for voice)
@@ -757,14 +757,14 @@ Settings captions · docs/VOICE_SETTINGS.md · notifier/README.md (Memory for vo
 - Phone automatic recall: `Conduit/Voice/GPTLive/GPTLiveMemoryCoordinator.swift` (debounce, revisions, limits and whole byte-bounded reference), `Conduit/Voice/GPTLive/GPTLiveConversationController.swift` (transcripts, session lifecycle and quiet single-append delivery), `Conduit/Services/AppState.swift` (GPTLiveAutomaticMemoryBinding: actual dashboard, initiating profile consent, called bot profile and captured bridge)
 - GA input boundaries: `Conduit/Voice/GPTLive/GPTLiveSession.swift` (user quiet timer), `Conduit/Voice/GPTLive/GPTLiveProtocol.swift` (TurnAssembler) and `ConduitTests/GPTLiveTurnAssemblerTests.swift`
 - Reading it at the start: `Conduit/Services/AppState+GeminiQwenLive.swift` (Gemini, Qwen), `Conduit/Services/AppState.swift` (GPT-Live, Grok), `Conduit/Services/AppState+WatchCalls.swift` (the Watch's calls)
-- Watch: `Conduit/Watch/WatchCallMemory.swift` (per-call permission, checked before and after reads), `Conduit/Watch/WatchDirectBroker.swift` (handoff and replies), `Shared/WatchVoice/WatchVoiceWire.swift`, `Shared/WatchVoice/WatchDirectWire.swift` (connection-bound notes), `ConduitWatch/WatchLink.swift`, `ConduitWatch/WatchDirectCallModel.swift`, `ConduitWatch/WatchBridgeCallModel.swift` and `ConduitTests/WatchMemoryConsentTests.swift`.
+- Watch: `Conduit/Watch/WatchCallMemory.swift` (admission), `Conduit/Watch/WatchMemoryOutbox.swift` (pending phone revocation), `Shared/WatchVoice/WatchMemoryRelay.swift` and `notifier/dashboard/api/watch_tools.py` (revocable scope), `ConduitWatch/WatchCallView.swift` (per-call opt-out), `Conduit/Watch/WatchDirectBroker.swift` (handoff and replies), `Shared/WatchVoice/WatchVoiceWire.swift`, `Shared/WatchVoice/WatchDirectWire.swift` (connection-bound notes), `ConduitWatch/WatchLink.swift`, `ConduitWatch/WatchDirectCallModel.swift`, `ConduitWatch/WatchBridgeCallModel.swift` and `ConduitTests/WatchMemoryConsentTests.swift`.
 - Instructions and the recall tool: `Conduit/Voice/GeminiLive/GeminiLiveConversationController.swift`, `Conduit/Voice/GeminiLive/GeminiLiveToolBridge.swift` (recall_memory), `Conduit/Voice/GPTLive/GPTLiveConversationController.swift` (briefing)
 - The switches: `Conduit/Views/GeminiLiveViews.swift`, `Conduit/Views/GrokLiveViews.swift`, `Conduit/Views/GPTLiveViews.swift`
 - Tests: `ConduitTests/GeminiLiveVoiceTests.swift` (testGeminiLiveMemoryClientReadsTheProfilesContextAndRecall, testGeminiLiveMemoryShapesTheInstructionsAndTools, testGeminiLiveMemoryPreferenceIsOffUntilTurnedOn), `ConduitTests/GPTLiveVoiceTests.swift` (testALongMemoryIsCutSoTheBriefingFitsAndTheRulesStayWhole), `notifier/tests/test_memory.py`, `ConduitTests/GPTLiveMemoryCoordinatorTests.swift`, `ConduitTests/GPTLiveAutomaticMemoryIntegrationTests.swift`
 
 **Rulings**
 
-- Watch calls: opt in before a new call. Switching off invalidates the current call immediately, even across a quick re-enable, retry or rejoin. Never put private notes in the reusable setup, keepalive, job grant or a later answer queue. Gemini, Qwen and Grok can recall only with a live check by the owning phone. The phone and Watch must agree on call-link version 5.
+- Watch calls: opt in before a new call. The Watch’s Off button cuts off sharing immediately for this call. A phone settings change applies locally at once and propagates via the server or paired link; show pending while unsynced. No quick re-enable, retry or rejoin can reopen permission. Never put memory facts in reusable setup, keepalives, grants or retry queues. Gemini, Qwen and Grok support lookups; GPT gets context only. Require call-link v5 for those modes; Local Live has no memory note and still sends v4.
 
 - Ask-first mode commands, including polite requests, stay out of GPT-Live automatic recall. Only the delegation marker switches mode; an ordinary question remains searchable.
 
@@ -778,7 +778,7 @@ Settings captions · docs/VOICE_SETTINGS.md · notifier/README.md (Memory for vo
 
 **Open gaps**
 - GPT-Live has no function recall tool. Automatic reads add bounded reference context but cannot pause generation or prove it was used before the first answer.
-- Watch GPT-Live does not schedule automatic transcript recall. The Watch cannot establish current phone permission from a disconnected relay grant: if the phone cannot answer, skip the optional note and lookup, not the call or jobs. A provider may already have received context before permission changed.
+- Watch GPT-Live does not schedule automatic transcript recall. Call setup still involves the iPhone. A scoped grant permits independent memory without a reachable phone. A confirmed older plugin needs a live phone for memory; a denied or unclear grant allows no fallback. An offline device cannot instantly notify another. Material already sent cannot be retracted. Revoking memory leaves audio and original-grant job receipts intact.
 - An older provider whose complete recall block exceeds the single-append byte budget is omitted; the optional bounded provider capability can select complete source evidence instead.
 - Native Apple build/XCTest, real phone audio and model utilization for the proposed automatic path still need validation.
 - Local Live's agent mode has no memory switch: its fast model gets no Hermes memory.
@@ -793,7 +793,7 @@ and how they reach the model within what the session allows.
 
 **Siblings:** the iPhone's calls, CarPlay and calls from Hermes (the briefing
 travels with the session request) · the Apple Watch (the phone builds its
-memory-free briefing; the host starts the session, then the Watch asks the phone for a separate private note) ·
+memory-free briefing; the host starts the session, then the Watch requests a separately authorized memory note) ·
 the notifier's session route, on its own Codex exchange and on Hermes' ·
 GPT-Live on the API key (not changed: gpt-live-1 reads its instructions) ·
 the fallback when a host doesn't take it (context appends after the start) ·
@@ -815,7 +815,7 @@ the notifier README's session route and CHANGELOG.md
 
 **Rulings**
 
-- On Watch, the host only receives a memory-free start. The GA instruction fallback and the host’s partial remainder therefore carry no startup facts. On each ready connection the Watch requests a fresh authorization from the phone and drops late notes belonging to another connection. See `ConduitTests/WatchMemoryConsentTests.swift`.
+- On Watch, the host only receives a memory-free start. The GA instruction fallback and the host’s partial remainder therefore carry no startup memory facts. On each ready connection the Watch requests fresh context and authorization using the call’s scope, and drops late notes belonging to another connection. See `ConduitTests/WatchMemoryConsentTests.swift`.
 
 - When memory permission changes after a partial seed, only reuse a remainder proven to match safe instructions. The host can seed Language with the prefix or leave it last. Otherwise send the newly built closing rules without repeating the persona or sending revoked memory.
 - Before sending the startup or reconnect offer, build the briefing with the current permission. If a partial reply would bring back revoked memory, rebuild the remaining instructions from the current settings instead. Keep the call rules and language, including on GA. This cannot recall facts already sent (issue 4255, desktop#2253).
