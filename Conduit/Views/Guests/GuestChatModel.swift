@@ -268,7 +268,7 @@ final class GuestChatModel: ObservableObject {
                     if row.id != previousID + 1 { sawGap = true }
                     if row.role == "user" { sawUser = true }
                     if row.role == "assistant", !sawUser, !sawGap, !row.truncated, row.text == text,
-                       canUseReply(row.id), let seen = seenByRow[row.id], seen >= sentAt {
+                       canUseReply(row.id), let seen = seenByRow[row.id], seen >= sent.sentAt {
                         return row.id
                     }
                     previousID = row.id
@@ -354,7 +354,7 @@ final class GuestChatModel: ObservableObject {
                 if !matched, let straddled = copies.enumerated().first(where: { pair in
                     let copy = pair.element
                     guard matchesCopy(copy), straddledRows.contains(copy.id), copy.at != .distantPast,
-                          let seen = seenByRow[copy.id], seen < sentAt,
+                          let seen = seenByRow[copy.id], seen < sent.sentAt,
                           claimedByRow[copy.id] == nil || claimedByRow[copy.id] == sent.turn else { return false }
                     let at = Int(copy.at.timeIntervalSince1970)
                     return at >= sentSecond - grace && at <= sentSecond + grace
