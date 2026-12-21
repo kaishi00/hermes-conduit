@@ -729,7 +729,7 @@ struct V2ProfileStrip: View {
     }
 
     /// Counts far picks across every strip (Chats, Tasks, Settings).
-    @MainActor private static var farPickGeneration = 0
+    @MainActor private(set) static var farPickGeneration = 0
 
     /// Another combined dashboard's profile: its picture, dimmed as an
     /// unselected chip, with the dashboard's badge and what waits there. On

@@ -767,10 +767,14 @@ struct V2ChatsView: View {
         .onChange(of: showingProjects, initial: true) { _, projects in
             guard projects, let focus = appState.chatsFarProfileInEffect else { return }
             let defaults = updates.defaults
+            // A face tapped on the strip meanwhile is the newer pick.
+            let pick = V2ProfileStrip.farPickGeneration
             Task { @MainActor in
                 guard await appState.switchToFarProfileForProjects(stillShowsProjects: {
-                    V2SessionsBarControls.resolve(defaults: defaults).presentation == .projects
+                    V2ProfileStrip.farPickGeneration == pick
+                        && V2SessionsBarControls.resolve(defaults: defaults).presentation == .projects
                 }) else { return }
+                guard V2ProfileStrip.farPickGeneration == pick else { return }
                 // Picked by the name its own list gives (issue 2646), as
                 // the strip's far tap does.
                 if !appState.profilesMatch(appState.activeProfile, focus.profile),
