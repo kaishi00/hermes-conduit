@@ -43,6 +43,8 @@ struct MinimisedLiveVoiceBar: View {
             GeminiLiveBarContent(controller: appState.qwenLiveController, jobs: appState.voiceBackgroundJobSupervisor, name: AppLocalization.string("Qwen Live"))
         case .grokLive?:
             GeminiLiveBarContent(controller: appState.grokLiveController, jobs: appState.voiceBackgroundJobSupervisor, name: "Grok Live")
+        case .gradiumLive?:
+            GeminiLiveBarContent(controller: appState.gradiumLiveController, jobs: appState.voiceBackgroundJobSupervisor, name: AppLocalization.string("Interpreter"))
         case .localLive?:
             GeminiLiveBarContent(controller: appState.localLiveController, jobs: appState.voiceBackgroundJobSupervisor, name: AppLocalization.string("Local Live"))
         case .gptLive?:

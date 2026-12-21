@@ -185,6 +185,11 @@ struct VoiceProfilePreferences: Codable, Equatable {
     var grokLiveMemory: Bool? = nil
     /// Whether Grok Live speaks as the profile's SOUL.md persona. Nil is off.
     var grokLivePersonality: Bool? = nil
+    /// Opt-in Interpreter voice mode: live speech-to-speech translation
+    /// through the host's Gradium key (off by default; older blobs decode
+    /// off). Unlike the agent live modes it has no Hermes turns or tools:
+    /// Gradium translates, Hermes only relays. Never on with another mode.
+    var gradiumLiveEnabled: Bool = false
     /// Whether Local Live's fast model (agent mode) speaks as the profile's
     /// SOUL.md persona (issue 583). Nil is off.
     var localLivePersonality: Bool? = nil
@@ -304,6 +309,7 @@ struct VoiceProfilePreferences: Codable, Equatable {
         gptLiveAPIHermesCalls = (try? container.decodeIfPresent(Bool.self, forKey: .gptLiveAPIHermesCalls)) ?? nil
         gptLiveAPIMaxMinutes = (try? container.decodeIfPresent(Int.self, forKey: .gptLiveAPIMaxMinutes)) ?? nil
         grokLiveEnabled = (try? container.decodeIfPresent(Bool.self, forKey: .grokLiveEnabled)) ?? false
+        gradiumLiveEnabled = (try? container.decodeIfPresent(Bool.self, forKey: .gradiumLiveEnabled)) ?? false
         grokLiveMemory = (try? container.decodeIfPresent(Bool.self, forKey: .grokLiveMemory)) ?? nil
         grokLivePersonality = (try? container.decodeIfPresent(Bool.self, forKey: .grokLivePersonality)) ?? nil
         localLiveEnabled = (try? container.decodeIfPresent(Bool.self, forKey: .localLiveEnabled)) ?? false

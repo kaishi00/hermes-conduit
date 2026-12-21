@@ -41,6 +41,7 @@ extension AppState {
         case .qwenLive: if isQwenLiveActive { closeQwenLiveConversation() }
         case .gptLive: if isGPTLiveActive { closeGPTLiveConversation() }
         case .grokLive: if isGrokLiveActive { closeGrokLiveConversation() }
+        case .gradiumLive: if isGradiumLiveActive { closeGradiumLiveConversation() }
         case .localLive: break
         }
         WatchVoiceLink.shared.direct.consentWithdrawn(for: mode)
@@ -52,6 +53,7 @@ extension AppState {
         case .qwenLive: return showQwenLiveSheet
         case .gptLive: return showGPTLiveSheet
         case .grokLive: return showGrokLiveSheet
+        case .gradiumLive: return showGradiumLiveSheet
         case .localLive: return showLocalLiveSheet
         }
     }

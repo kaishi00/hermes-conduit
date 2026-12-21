@@ -196,6 +196,7 @@ extension AppState {
             closeQwenLiveConversation()
             closeGPTLiveConversation()
             closeGrokLiveConversation()
+            closeGradiumLiveConversation()
             closeLocalLiveConversation()
         } else {
             closeGeminiLiveConversation()
@@ -221,6 +222,7 @@ extension AppState {
             closeGeminiLiveConversation()
             closeGPTLiveConversation()
             closeGrokLiveConversation()
+            closeGradiumLiveConversation()
             closeLocalLiveConversation()
         } else {
             closeQwenLiveConversation()
@@ -369,6 +371,7 @@ extension AppState {
         stopQwenLiveConversation()
         stopGPTLiveConversation()
         stopGrokLiveConversation()
+        stopGradiumLiveConversation()
         stopLocalLiveConversation()
         showSidebar = false
         if minimisedLiveVoice == .geminiLive { minimisedLiveVoice = nil }
@@ -403,6 +406,7 @@ extension AppState {
         stopQwenLiveConversation()
         stopGPTLiveConversation()
         stopGrokLiveConversation()
+        stopGradiumLiveConversation()
         stopLocalLiveConversation()
         guard !geminiLiveController.isActive else { return }
         handBackEndedCallJobsNow()
@@ -487,6 +491,7 @@ extension AppState {
         stopGeminiLiveConversation()
         stopGPTLiveConversation()
         stopGrokLiveConversation()
+        stopGradiumLiveConversation()
         stopLocalLiveConversation()
         showSidebar = false
         if minimisedLiveVoice == .qwenLive { minimisedLiveVoice = nil }
@@ -521,6 +526,7 @@ extension AppState {
         stopGeminiLiveConversation()
         stopGPTLiveConversation()
         stopGrokLiveConversation()
+        stopGradiumLiveConversation()
         stopLocalLiveConversation()
         guard !qwenLiveController.isActive else { return }
         handBackEndedCallJobsNow()

@@ -261,6 +261,7 @@ extension AppState {
         // The Watch's GPT-Live is the subscription's, whatever the phone uses.
         case .gptLive: return (try? await makeGPTLiveClient { profile }.availability(billing: .subscription))?.isAvailable
         case .grokLive: return (try? await makeGrokLiveClient { profile }.availability())?.isAvailable
+        case .gradiumLive: return (try? await makeGradiumLiveClient { profile }.availability())?.isAvailable
         // The phone's Local Live check: the host's speech server and key.
         case .localLive: return (try? await makeLocalLiveClient { profile }.status())?.available
         }
@@ -353,6 +354,7 @@ extension AppState {
         case .qwenLive: return ["qwen-live"]
         case .gptLive: return ["gpt-live", "watch-audio"]
         case .grokLive: return ["grok-live", "watch-audio"]
+        case .gradiumLive: return ["gradium-s2s", "watch-audio"]
         case .localLive: return ["local-live", "watch-audio", "watch-local-live"]
         }
     }

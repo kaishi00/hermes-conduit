@@ -295,6 +295,7 @@ extension AppState {
             case .qwenLive?: return AppLocalization.string("Qwen Live")
             case .gptLive?: return AppLocalization.string("GPT-Live")
             case .grokLive?: return AppLocalization.string("Grok Live")
+            case .gradiumLive?: return AppLocalization.string("Interpreter")
             case .localLive?: return AppLocalization.string("Local Live")
             case nil: return AppLocalization.string("Voice call")
             }
@@ -619,6 +620,7 @@ extension AppState {
         case .qwenLive: transcript = qwenLiveController.transcriptChanges
         case .gptLive: transcript = gptLiveController.transcriptChanges
         case .grokLive: transcript = grokLiveController.transcriptChanges
+        case .gradiumLive: transcript = gradiumLiveController.transcriptChanges
         case .localLive: transcript = localLiveController.transcriptChanges
         }
         // Read on the next turn, after the change has landed. The
@@ -679,6 +681,7 @@ extension AppState {
         case .qwenLive: return qwenLiveControllerCreated ? qwenLiveController.transcript : []
         case .gptLive: return gptLiveControllerCreated ? gptLiveController.transcript : []
         case .grokLive: return grokLiveControllerCreated ? grokLiveController.transcript : []
+        case .gradiumLive: return gradiumLiveControllerCreated ? gradiumLiveController.transcript : []
         case .localLive: return localLiveControllerCreated ? localLiveController.transcript : []
         }
     }
@@ -698,6 +701,9 @@ extension AppState {
         case .grokLive:
             guard grokLiveControllerCreated else { return }
             recorder.capture(grokLiveController.transcript, unsettled: grokLiveController.unsettledTranscriptEntryIDs)
+        case .gradiumLive:
+            guard gradiumLiveControllerCreated else { return }
+            recorder.capture(gradiumLiveController.transcript, unsettled: gradiumLiveController.unsettledTranscriptEntryIDs)
         case .localLive:
             guard localLiveControllerCreated else { return }
             recorder.capture(localLiveController.transcript, unsettled: localLiveController.unsettledTranscriptEntryIDs)
@@ -1292,6 +1298,7 @@ extension AppState {
         if isGeminiLiveActive || showGeminiLiveSheet || minimisedLiveVoice == .geminiLive { closeGeminiLiveConversation() }
         if isGPTLiveActive || showGPTLiveSheet || minimisedLiveVoice == .gptLive { closeGPTLiveConversation() }
         if isGrokLiveActive || showGrokLiveSheet || minimisedLiveVoice == .grokLive { closeGrokLiveConversation() }
+        if isGradiumLiveActive || showGradiumLiveSheet || minimisedLiveVoice == .gradiumLive { closeGradiumLiveConversation() }
         if isLocalLiveActive || showLocalLiveSheet || minimisedLiveVoice == .localLive { closeLocalLiveConversation() }
     }
 
@@ -1413,6 +1420,7 @@ extension AppState {
         case .qwenLive: showQwenLiveSheet = true
         case .gptLive: showGPTLiveSheet = true
         case .grokLive: showGrokLiveSheet = true
+        case .gradiumLive: showGradiumLiveSheet = true
         case .localLive: showLocalLiveSheet = true
         }
     }
@@ -1512,6 +1520,7 @@ extension AppState {
         case .qwenLive: showQwenLiveSheet = true
         case .gptLive: showGPTLiveSheet = true
         case .grokLive: showGrokLiveSheet = true
+        case .gradiumLive: showGradiumLiveSheet = true
         case .localLive: showLocalLiveSheet = true
         }
         minimisedLiveVoice = nil
@@ -1529,6 +1538,7 @@ extension AppState {
         case .qwenLive: return isQwenLiveActive
         case .gptLive: return isGPTLiveActive
         case .grokLive: return isGrokLiveActive
+        case .gradiumLive: return isGradiumLiveActive
         case .localLive: return isLocalLiveActive
         }
     }
@@ -2171,6 +2181,7 @@ extension AppState {
         case .qwenLive: closeQwenLiveConversation()
         case .gptLive: closeGPTLiveConversation()
         case .grokLive: closeGrokLiveConversation()
+        case .gradiumLive: closeGradiumLiveConversation()
         case .localLive: closeLocalLiveConversation()
         }
     }
@@ -2261,6 +2272,7 @@ extension AppState {
         case .qwenLive: started = openQwenLiveConversation(attachingTo: thread)
         case .geminiLive: started = openGeminiLiveConversation(attachingTo: thread)
         case .grokLive: started = openGrokLiveConversation(attachingTo: thread)
+        case .gradiumLive: started = openGradiumLiveConversation(attachingTo: thread)
         case .gptLive, .localLive, nil: started = openGPTLiveConversation(attachingTo: thread)
         }
         // Starting the call took it; a call already running didn't, and a

@@ -158,6 +158,8 @@ targets:
       # The iPhone's Grok Live session, which a Watch call to Grok runs
       # through the host's audio bridge.
       - path: Shared/GrokLive
+      # The iPhone's Interpreter (Gradium S2S) session.
+      - path: Shared/GradiumLive
       # The iPhone's Local Live session, which a Watch call to the user's
       # own speech server runs through the host's audio bridge.
       - path: Shared/LocalLive

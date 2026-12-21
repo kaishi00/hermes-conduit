@@ -317,6 +317,10 @@ enum GeminiLiveProtocol {
         case toolCallCancellation([String])
         case goAway(timeLeft: TimeInterval?)
         case resumptionUpdate(handle: String?, resumable: Bool)
+        /// The session's own server refused or failed the call (a provider
+        /// whose frames name the failure, like Gradium's `error`), so the
+        /// controller ends it with that message rather than hanging.
+        case failed(String)
     }
 
     /// One server frame can carry several events (e.g. audio plus a

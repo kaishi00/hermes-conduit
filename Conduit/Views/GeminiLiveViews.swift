@@ -280,6 +280,7 @@ struct GeminiLiveVoiceSheet: View {
         case gemini
         case qwen
         case grok
+        case gradium
         case local
 
         var title: String {
@@ -287,6 +288,7 @@ struct GeminiLiveVoiceSheet: View {
             case .gemini: return "Gemini Live"
             case .qwen: return AppLocalization.string("Qwen Live")
             case .grok: return "Grok Live"
+            case .gradium: return AppLocalization.string("Interpreter")
             case .local: return AppLocalization.string("Local Live")
             }
         }
@@ -296,6 +298,7 @@ struct GeminiLiveVoiceSheet: View {
             case .gemini: return .geminiLive
             case .qwen: return .qwenLive
             case .grok: return .grokLive
+            case .gradium: return .gradiumLive
             case .local: return .localLive
             }
         }
@@ -395,6 +398,7 @@ struct GeminiLiveVoiceSheet: View {
         case .gemini: return AppLocalization.string("Gemini: \(text)", table: .voice)
         case .qwen: return AppLocalization.string("Qwen: \(text)", table: .voice)
         case .grok: return AppLocalization.string("Grok: \(text)", table: .voice)
+        case .gradium: return AppLocalization.string("Interpreter: \(text)", table: .voice)
         // Hermes writes a Local Live call's replies; the server only speaks them.
         case .local: return AppLocalization.string("Hermes: \(text)")
         }
@@ -408,6 +412,7 @@ struct GeminiLiveVoiceSheet: View {
             case .gemini: return AppLocalization.string("Connecting to Gemini Live…", table: .voice)
             case .qwen: return AppLocalization.string("Connecting to Qwen Live…", table: .voice)
             case .grok: return AppLocalization.string("Connecting to Grok Live…", table: .voice)
+            case .gradium: return AppLocalization.string("Connecting to the Interpreter…", table: .voice)
             case .local: return AppLocalization.string("Connecting to your speech server…", table: .voice)
             }
         case .reconnecting: return AppLocalization.string("Reconnecting…")

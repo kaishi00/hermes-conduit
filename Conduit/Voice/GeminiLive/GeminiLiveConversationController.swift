@@ -1296,6 +1296,10 @@ final class GeminiLiveConversationController: ObservableObject {
             } catch {
                 output.interrupt()
             }
+        case .failed(let message):
+            // The session's server named the failure (Interpreter's
+            // `error` frame): end the call with those words.
+            failConversation(message)
         case .outputTranscription(let text):
             guard !suppressingModelTurn, !audioPaused else { return }
             backgroundInactivityWatchdog.recordActivity()
@@ -2060,6 +2064,24 @@ final class GeminiLiveConversationController: ObservableObject {
         old.onConnectionReplaced = nil
         old.onFreshSession = nil
         old.stop()
+    }
+
+    /// Ends the call with the session's own failure words (an `error`
+    /// frame): the same teardown a connection failure takes, minus the
+    /// job bookkeeping Interpreter never queued.
+    private func failConversation(_ message: String) {
+        cancelGap()
+        clearAudioPause()
+        stopInput()
+        output.stop()
+        retireSession()
+        idleFlushTask?.cancel()
+        idleFlushTask = nil
+        tools.returnUnsent(pendingTextTurns)
+        pendingTextTurns = []
+        respokenJobIDs = []
+        returnHeldOutcomes()
+        if endRequestedAt == nil { phase = .failed(PluginUpdateAsk.reason(message) ?? message) }
     }
 
     private func stopInput() {

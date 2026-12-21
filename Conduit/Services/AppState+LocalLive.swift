@@ -176,6 +176,7 @@ extension AppState {
             closeGeminiLiveConversation()
             closeGPTLiveConversation()
             closeGrokLiveConversation()
+            closeGradiumLiveConversation()
         } else {
             closeLocalLiveConversation()
         }
@@ -223,6 +224,7 @@ extension AppState {
         stopGeminiLiveConversation()
         stopGPTLiveConversation()
         stopGrokLiveConversation()
+        stopGradiumLiveConversation()
         showSidebar = false
         if minimisedLiveVoice == .localLive { minimisedLiveVoice = nil }
         showLocalLiveSheet = true

@@ -335,7 +335,7 @@ struct MainView: View {
 
     private var isVoiceConversationShown: Bool {
         appState.showVoiceSheet || appState.showQwenLiveSheet || appState.showGeminiLiveSheet || appState.showGPTLiveSheet
-            || appState.showGrokLiveSheet || appState.showLocalLiveSheet
+            || appState.showGrokLiveSheet || appState.showGradiumLiveSheet || appState.showLocalLiveSheet
     }
 
     var body: some View {
@@ -438,7 +438,7 @@ struct MainView: View {
                 keepScreenAwake,
                 appState.showVoiceSheet,
                 appState.showQwenLiveSheet || appState.showGeminiLiveSheet || appState.showGPTLiveSheet || appState.showGrokLiveSheet
-                    || appState.showLocalLiveSheet
+                    || appState.showGradiumLiveSheet || appState.showLocalLiveSheet
             ],
             initial: true
         ) { _, state in
@@ -503,6 +503,21 @@ struct MainView: View {
                 waitsToStart: appState.waitingCall?.engine == .grokLive,
                 onClose: appState.closeGrokLiveConversation,
                 onRetry: { Task { await appState.grokLiveController.start() } }
+            )
+            .safeAreaInset(edge: .top, spacing: 0) { callTopBanners }
+            .overlay(alignment: .bottom) { presentedConfirmOverlay(inCall: true) }
+            .presentationDetents([.large])
+            .presentationDragIndicator(.visible)
+        }
+        .sheet(isPresented: $appState.showGradiumLiveSheet, onDismiss: { appState.liveVoiceSheetDismissed(.gradiumLive) }) {
+            GeminiLiveVoiceSheet(
+                controller: appState.gradiumLiveController,
+                jobs: appState.voiceBackgroundJobSupervisor,
+                appState: appState,
+                engine: .gradium,
+                waitsToStart: appState.waitingCall?.engine == .gradiumLive,
+                onClose: appState.closeGradiumLiveConversation,
+                onRetry: { Task { await appState.gradiumLiveController.start() } }
             )
             .safeAreaInset(edge: .top, spacing: 0) { callTopBanners }
             .overlay(alignment: .bottom) { presentedConfirmOverlay(inCall: true) }
@@ -700,7 +715,7 @@ struct MainView: View {
         let otherSheetUp = appState.showModelPicker || appState.showContextSheet || appState.showWorkspaceSheet
             || appState.showGatewaySheet || appState.showAgentsSheet || appState.showVoiceSheet
             || appState.showQwenLiveSheet || appState.showGeminiLiveSheet || appState.showGrokLiveSheet || appState.showGPTLiveSheet
-            || appState.showLocalLiveSheet
+            || appState.showGradiumLiveSheet || appState.showLocalLiveSheet
         guard !otherSheetUp else { return }
         // A host without calls (or not heard from yet) has no such page:
         // Settings opens at its start.

@@ -58,6 +58,7 @@ extension AppState {
             closeQwenLiveConversation()
             closeGeminiLiveConversation()
             closeGrokLiveConversation()
+            closeGradiumLiveConversation()
             closeLocalLiveConversation()
         } else {
             closeGPTLiveConversation()
@@ -286,6 +287,7 @@ extension AppState {
         stopQwenLiveConversation()
         stopGeminiLiveConversation()
         stopGrokLiveConversation()
+        stopGradiumLiveConversation()
         stopLocalLiveConversation()
         showSidebar = false
         if minimisedLiveVoice == .gptLive { minimisedLiveVoice = nil }
@@ -320,6 +322,7 @@ extension AppState {
         stopQwenLiveConversation()
         stopGeminiLiveConversation()
         stopGrokLiveConversation()
+        stopGradiumLiveConversation()
         stopLocalLiveConversation()
         guard !gptLiveController.isActive else { return }
         handBackEndedCallJobsNow()

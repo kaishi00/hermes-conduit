@@ -17,6 +17,9 @@ enum LiveVoiceModeName: Equatable {
     case qwenLive
     case gptLive
     case grokLive
+    /// Interpreter (Gradium S2S translation), not an agent: the host's
+    /// Gradium key hears the caller and speaks the translation back.
+    case gradiumLive
     /// Local Live in agent mode: the host's fast model calls the tools.
     case localLive
 
@@ -26,6 +29,7 @@ enum LiveVoiceModeName: Equatable {
         case .qwenLive: return AppLocalization.string("Qwen Live")
         case .gptLive: return "GPT-Live"
         case .grokLive: return "Grok Live"
+        case .gradiumLive: return AppLocalization.string("Interpreter")
         case .localLive: return AppLocalization.string("Local Live")
         }
     }
@@ -37,6 +41,7 @@ enum LiveVoiceModeName: Equatable {
         case .qwenLive: return "qwen-live"
         case .gptLive: return "gpt-live"
         case .grokLive: return "grok-live"
+        case .gradiumLive: return "gradium-live"
         case .localLive: return "local-live"
         }
     }
@@ -48,12 +53,13 @@ enum LiveVoiceModeName: Equatable {
         case .qwenLive: return "Alibaba Cloud"
         case .gptLive: return "OpenAI"
         case .grokLive: return "xAI"
+        case .gradiumLive: return "Gradium"
         // Whichever model the user set their Hermes host to run for it.
         case .localLive: return AppLocalization.string("your Hermes host's model", table: .voice)
         }
     }
 
-    static let all: [LiveVoiceModeName] = [.geminiLive, .qwenLive, .gptLive, .grokLive, .localLive]
+    static let all: [LiveVoiceModeName] = [.geminiLive, .qwenLive, .gptLive, .grokLive, .gradiumLive, .localLive]
 }
 
 /// What a live voice mode's host check found wrong, kept by the live
@@ -106,6 +112,19 @@ enum LiveVoiceHostIssue: Equatable {
         }
     }
 
+    init?(_ availability: GradiumLiveAvailability) {
+        switch availability {
+        case .available: return nil
+        case .pluginMissing: self = .pluginMissing
+        case .unavailable(let reason):
+            if let reason, DashboardTicketBridgeError.isPluginOffDetail(reason) {
+                self = .pluginOff(reason)
+            } else {
+                self = .notSetUp
+            }
+        }
+    }
+
     /// The host issue behind an availability check that threw, if it was one.
     init?(error: any Error) {
         switch error {
@@ -113,6 +132,7 @@ enum LiveVoiceHostIssue: Equatable {
         case GeminiLiveTokenError.providerUnavailable(let availability, _): self.init(availability)
         case GPTLiveClientError.unavailable(let availability): self.init(availability)
         case GrokLiveClientError.unavailable(let availability): self.init(availability)
+        case GradiumLiveClientError.unavailable(let availability): self.init(availability)
         case LocalLiveClientError.pluginOff(let remedy):
             self = .pluginOff(remedy)
         case LocalLiveClientError.unavailable(let reason):

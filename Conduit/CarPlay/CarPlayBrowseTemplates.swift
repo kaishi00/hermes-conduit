@@ -255,6 +255,7 @@ extension CarPlayVoiceMode {
         case .qwenLive: return "waveform.circle.fill"
         case .gptLive: return "waveform"
         case .grokLive: return "bolt.fill"
+        case .gradiumLive: return "person.2.wave.2.fill"
         case .localLive: return "server.rack"
         }
     }
@@ -266,6 +267,7 @@ extension CarPlayVoiceMode {
         case .qwenLive: return AppLocalization.string("Qwen Live")
         case .gptLive: return AppLocalization.string("GPT-Live")
         case .grokLive: return AppLocalization.string("Grok Live")
+        case .gradiumLive: return AppLocalization.string("Interpreter")
         case .localLive: return AppLocalization.string("Local Live")
         }
     }
@@ -278,6 +280,7 @@ extension CarPlayVoiceMode {
         case .qwenLive: return .qwen
         case .gptLive: return .gpt
         case .grokLive: return .grok
+        case .gradiumLive: return .gradium
         case .localLive: return .local
         }
     }

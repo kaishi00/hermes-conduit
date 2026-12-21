@@ -260,6 +260,7 @@ extension AppState {
             case .qwenLive: return openQwenLiveConversation(attachingTo: thread)
             case .gptLive: return openGPTLiveConversation(attachingTo: thread)
             case .grokLive: return openGrokLiveConversation(attachingTo: thread)
+            case .gradiumLive: return openGradiumLiveConversation(attachingTo: thread)
             case .localLive: return openLocalLiveConversation(attachingTo: thread)
             }
         }
@@ -418,6 +419,7 @@ extension AppState {
         stopGeminiLiveConversation()
         stopGPTLiveConversation()
         stopGrokLiveConversation()
+        stopGradiumLiveConversation()
         stopLocalLiveConversation()
     }
 

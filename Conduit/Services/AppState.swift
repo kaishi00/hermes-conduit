@@ -2747,6 +2747,68 @@ final class AppState: ObservableObject {
         return controller
     }()
 
+    // MARK: Interpreter voice mode
+
+    /// Presents the Interpreter sheet. Separate from the other voice
+    /// sheets: no two voice modes run at once.
+    @Published var showGradiumLiveSheet = false
+
+    /// Interpreter's relay socket and status on the Hermes host (the
+    /// conduit_push plugin), through whichever dashboard bridge is
+    /// current at call time.
+    lazy var gradiumLiveClient = makeGradiumLiveClient { [weak self] in
+        self?.voiceCallSpeakerProfile ?? "default"
+    }
+
+    /// Built on first use only, like Grok Live's.
+    var gradiumLiveControllerCreated = false
+
+    /// Interpreter runs on Gemini Live's conversation controller: only
+    /// the session (Gradium's frames over the host's relay) differs.
+    /// There are no instructions, tools or memory: Gradium translates
+    /// and Hermes only relays, so nothing here is sent to a chat.
+    lazy var gradiumLiveController: GeminiLiveConversationController = {
+        gradiumLiveControllerCreated = true
+        let client = gradiumLiveClient
+        let audio = makeLiveVoiceAudio(outputSampleRate: GradiumLiveProtocol.outputSampleRate)
+        let controller = GeminiLiveConversationController(
+            makeSession: {
+                let session = GradiumLiveSession(client: client)
+                session.onTrace = { LiveCallTrace.shared.note($0) }
+                return session
+            },
+            availability: {
+                let status = try await client.availability()
+                guard case .available = status else {
+                    throw GradiumLiveClientError.unavailable(status)
+                }
+                // The controller's availability is Gemini-shaped; the
+                // model name is only read for the trace/name.
+                return .available(model: "Interpreter")
+            },
+            // Fails closed: without the app state, the stored answer decides.
+            missingConsent: { [weak self] in self?.requestLiveVoiceConsentIfMissing(.gradiumLive) ?? LiveVoiceProviderConsent.missing(.gradiumLive) },
+            // No tools: Interpreter's turns are translations, never jobs.
+            tools: GeminiLiveToolBridge(supervisor: self.voiceBackgroundJobSupervisor, webSearch: nil, memory: nil, holdsJobCalls: false),
+            input: audio.input,
+            output: audio.output,
+            // The same "End conversation" phrases as the other voice modes.
+            endConversationPhrases: { [weak self] in
+                guard let self else { return [] }
+                return self.loadCallVoicePreferences(profile: self.voiceCallProfile).resolvedSpokenEndConversationPhrases
+            },
+            openingPrompt: { nil },
+            // Gradium's text frames are finished translated segments.
+            restoresDroppedSpaces: false
+        )
+        // A hands-free goodbye closes the sheet like the Close button.
+        controller.onEndConversation = { [weak self] in self?.closeGradiumLiveConversation() }
+        controller.startsMuted = { [weak self] in self?.hermesCallStartsMuted ?? false }
+        controller.traceName = "Interpreter"
+        controller.setBackgroundInactivityGuarded(shouldGuardBackgroundVoiceInactivity)
+        return controller
+    }()
+
     // MARK: Local Live voice mode
 
     /// Presents the Local Live sheet. Separate from the other voice sheets:

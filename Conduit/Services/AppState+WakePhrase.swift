@@ -421,6 +421,7 @@ extension AppState {
         if qwenLiveControllerCreated { qwenLiveController.setBackgroundInactivityGuarded(guarded) }
         if gptLiveControllerCreated { gptLiveController.setBackgroundInactivityGuarded(guarded) }
         if grokLiveControllerCreated { grokLiveController.setBackgroundInactivityGuarded(guarded) }
+        if gradiumLiveControllerCreated { gradiumLiveController.setBackgroundInactivityGuarded(guarded) }
         if localLiveControllerCreated { localLiveController.setBackgroundInactivityGuarded(guarded) }
     }
 }

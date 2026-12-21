@@ -700,6 +700,7 @@ extension AppState {
             stopGeminiLiveConversation()
             stopGPTLiveConversation()
             stopGrokLiveConversation()
+        stopGradiumLiveConversation()
             stopLocalLiveConversation()
         }
         showVoiceSheet = false

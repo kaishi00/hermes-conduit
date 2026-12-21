@@ -57,6 +57,7 @@ enum VoiceCallEngine: String, Equatable, Codable {
     case qwenLive = "qwen-live"
     case gptLive = "gpt-live"
     case grokLive = "grok-live"
+    case gradiumLive = "gradium-live"
     case localLive = "local-live"
 }
 

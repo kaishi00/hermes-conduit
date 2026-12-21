@@ -289,6 +289,7 @@ extension AppState {
                 stopGeminiLiveConversation()
                 stopGPTLiveConversation()
                 stopGrokLiveConversation()
+                stopGradiumLiveConversation()
                 stopLocalLiveConversation()
                 retireVoiceBackgroundJobs()
             }
@@ -696,6 +697,7 @@ extension AppState {
             stopGeminiLiveConversation()
             stopGPTLiveConversation()
             stopGrokLiveConversation()
+            stopGradiumLiveConversation()
             stopLocalLiveConversation()
             retireVoiceBackgroundJobs()
         }

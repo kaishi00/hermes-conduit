@@ -6,6 +6,7 @@ struct LiveVoiceSetupSheet: View {
         case qwen
         case gpt
         case grok
+        case gradium
 
         var checkTitle: String {
             switch self {
@@ -13,6 +14,7 @@ struct LiveVoiceSetupSheet: View {
             case .qwen: AppLocalization.string("Check Qwen Live", table: .voice)
             case .gpt: AppLocalization.string("Check GPT-Live", table: .voice)
             case .grok: AppLocalization.string("Check Grok Live", table: .voice)
+            case .gradium: AppLocalization.string("Check Interpreter", table: .voice)
             }
         }
     }
@@ -136,6 +138,22 @@ struct LiveVoiceSetupSheet: View {
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
+        case .gradium:
+            VStack(alignment: .leading, spacing: 6) {
+                Text(AppLocalization.string("Interpreter needs a Gradium API key on your Hermes server. Get a free key at gradium.ai/api and add it:", table: .voice))
+                    .scaledFont(.subheadline)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                NotificationSetupCommand(
+                    step: 2,
+                    title: AppLocalization.string("Add your Gradium key", table: .voice),
+                    command: "echo 'GRADIUM_API_KEY=your_key' >> ~/.hermes/.env"
+                )
+                Text(AppLocalization.string("The key stays on your Hermes server. The free plan covers about 22 minutes of translation a month (15 credits a second); after that a paid plan is needed.", table: .voice))
+                    .scaledFont(.subheadline)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
         }
     }
 }
@@ -151,6 +169,7 @@ struct LiveVoiceSetupLink: View {
         case .qwen: AppLocalization.string("Set up Qwen Live", table: .voice)
         case .gpt: AppLocalization.string("Set up GPT-Live", table: .voice)
         case .grok: AppLocalization.string("Set up Grok Live", table: .voice)
+        case .gradium: AppLocalization.string("Set up Interpreter", table: .voice)
         }
     }
 

@@ -32,6 +32,7 @@ struct VoiceSettingsRoute: View {
     let qwenLive: GeminiLiveSettingsModel?
     let gptLive: GPTLiveSettingsModel?
     let grokLive: GrokLiveSettingsModel?
+    let gradiumLive: GradiumLiveSettingsModel?
     let localLive: LocalLiveSettingsModel?
     let liveStyle: LiveVoiceStyleSettingsModel?
     let voiceJobs: VoiceJobModelSettingsModel?
@@ -78,6 +79,7 @@ struct VoiceSettingsRoute: View {
         qwenLive: GeminiLiveSettingsModel? = nil,
         gptLive: GPTLiveSettingsModel? = nil,
         grokLive: GrokLiveSettingsModel? = nil,
+        gradiumLive: GradiumLiveSettingsModel? = nil,
         localLive: LocalLiveSettingsModel? = nil,
         liveStyle: LiveVoiceStyleSettingsModel? = nil,
         voiceJobs: VoiceJobModelSettingsModel? = nil,
@@ -97,6 +99,7 @@ struct VoiceSettingsRoute: View {
         self.qwenLive = qwenLive
         self.gptLive = gptLive
         self.grokLive = grokLive
+        self.gradiumLive = gradiumLive
         self.localLive = localLive
         self.liveStyle = liveStyle
         self.voiceJobs = voiceJobs
@@ -250,6 +253,7 @@ struct VoiceSettingsView: View {
     var qwenLive: GeminiLiveSettingsModel?
     var gptLive: GPTLiveSettingsModel?
     var grokLive: GrokLiveSettingsModel?
+    var gradiumLive: GradiumLiveSettingsModel?
     var localLive: LocalLiveSettingsModel?
     var liveStyle: LiveVoiceStyleSettingsModel?
     var voiceJobs: VoiceJobModelSettingsModel?
@@ -308,6 +312,7 @@ struct VoiceSettingsView: View {
         qwenLive: GeminiLiveSettingsModel? = nil,
         gptLive: GPTLiveSettingsModel? = nil,
         grokLive: GrokLiveSettingsModel? = nil,
+        gradiumLive: GradiumLiveSettingsModel? = nil,
         localLive: LocalLiveSettingsModel? = nil,
         liveStyle: LiveVoiceStyleSettingsModel? = nil,
         voiceJobs: VoiceJobModelSettingsModel? = nil,
@@ -325,6 +330,7 @@ struct VoiceSettingsView: View {
         self.qwenLive = qwenLive
         self.gptLive = gptLive
         self.grokLive = grokLive
+        self.gradiumLive = gradiumLive
         self.localLive = localLive
         self.liveStyle = liveStyle
         self.voiceJobs = voiceJobs
@@ -850,13 +856,15 @@ struct VoiceSettingsView: View {
         // Local Live without agent mode is Classic's hands-free option.
         if qwenLive?.enabled == true { return .qwen }
         return Self.mode(gemini: geminiLive?.enabled == true, gpt: gptLive?.enabled == true, grok: grokLive?.enabled == true,
+                  gradium: gradiumLive?.enabled == true,
                   local: localLive?.enabled == true && localLive?.agent == true)
     }
 
-    private static func mode(gemini: Bool, gpt: Bool, grok: Bool, local: Bool) -> VoiceMode {
+    private static func mode(gemini: Bool, gpt: Bool, grok: Bool, gradium: Bool, local: Bool) -> VoiceMode {
         if gemini { return .gemini }
         if gpt { return .gpt }
         if grok { return .grok }
+        if gradium { return .gradium }
         if local { return .local }
         return .classic
     }
@@ -869,6 +877,7 @@ struct VoiceSettingsView: View {
             case .qwen: return qwenLive != nil
             case .gpt: return gptLive != nil
             case .grok: return grokLive != nil
+            case .gradium: return gradiumLive != nil
             case .local: return localLive != nil
             }
         }
@@ -920,6 +929,11 @@ struct VoiceSettingsView: View {
             if let grokLive {
                 GrokLiveSettingsSection(model: grokLive, showsModeToggle: false)
                 liveModeKey(Self.xAIKeys, note: AppLocalization.string("Not needed when your Hermes server is signed in with SuperGrok.", table: .voice))
+            }
+        case .gradium:
+            if let gradiumLive {
+                GradiumLiveSettingsSection(model: gradiumLive, showsModeToggle: false)
+                liveModeKey(["GRADIUM_API_KEY"], note: AppLocalization.string("Interpreter needs a Gradium key on your Hermes server. The free plan covers about 22 minutes a month.", table: .voice))
             }
         case .local:
             if let localLive {
@@ -1644,11 +1658,13 @@ struct VoiceSettingsView: View {
             geminiLive?.setEnabled(false)
             gptLive?.setEnabled(false)
             grokLive?.setEnabled(false)
+            gradiumLive?.setEnabled(false)
             localLive?.setEnabled(false)
         case .gemini: geminiLive?.setEnabled(true)
         case .qwen: qwenLive?.setEnabled(true)
         case .gpt: gptLive?.setEnabled(true)
         case .grok: grokLive?.setEnabled(true)
+        case .gradium: gradiumLive?.setEnabled(true)
         case .local:
             localLive?.setAgent(true)
             localLive?.setEnabled(true)
@@ -2670,6 +2686,8 @@ private extension VoiceModeChoice {
             return AppLocalization.string("A real-time conversation with Grok through your Hermes server's SuperGrok sign-in that hands the work to Hermes. Needs the Hermes notifier plugin.", table: .voice)
         case .local:
             return AppLocalization.string("A real-time conversation through a speech server you run, with a fast model of your choosing that hands the work to Hermes. Needs the Hermes notifier plugin.", table: .voice)
+        case .gradium:
+            return AppLocalization.string("Live translation: speak in one language and hear it in another, through your Hermes server's Gradium key. Nothing goes to Hermes itself. Needs the Hermes notifier plugin and GRADIUM_API_KEY on your server.", table: .voice)
         }
     }
 }

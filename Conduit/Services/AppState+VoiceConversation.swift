@@ -756,6 +756,7 @@ extension AppState {
         if preferences.qwenLiveEnabled { return .qwenLive }
         if preferences.gptLiveEnabled { return .gptLive }
         if preferences.grokLiveEnabled { return .grokLive }
+        if preferences.gradiumLiveEnabled { return .gradiumLive }
         if preferences.localLiveEnabled { return .localLive }
         return nil
     }
@@ -902,6 +903,7 @@ extension AppState {
         case .qwenLive: openQwenLiveConversation(attachingTo: home == nil ? thread : nil)
         case .gptLive: openGPTLiveConversation(attachingTo: home == nil ? thread : nil)
         case .grokLive: openGrokLiveConversation(attachingTo: home == nil ? thread : nil)
+        case .gradiumLive: openGradiumLiveConversation(attachingTo: home == nil ? thread : nil)
         case .localLive: openLocalLiveConversation(attachingTo: home == nil ? thread : nil)
         case nil:
             // Classic voice talks in the open chat: the call's chat opens
@@ -953,11 +955,13 @@ extension AppState {
             setGeminiLiveEnabled(false)
             setGPTLiveEnabled(false)
             setGrokLiveEnabled(false)
+            setGradiumLiveEnabled(false)
             setLocalLiveEnabled(false)
         case .gemini: setGeminiLiveEnabled(true)
         case .qwen: setQwenLiveEnabled(true)
         case .gpt: setGPTLiveEnabled(true)
         case .grok: setGrokLiveEnabled(true)
+        case .gradium: setGradiumLiveEnabled(true)
         case .local:
             setLocalLiveAgent(true)
             setLocalLiveEnabled(true)
@@ -1049,6 +1053,7 @@ extension AppState {
             case .qwenLive: return openQwenLiveConversation(attachingTo: attached, initialCaptureAuthorization: initialCaptureAuthorization)
             case .gptLive: return openGPTLiveConversation(attachingTo: attached, initialCaptureAuthorization: initialCaptureAuthorization)
             case .grokLive: return openGrokLiveConversation(attachingTo: attached, initialCaptureAuthorization: initialCaptureAuthorization)
+            case .gradiumLive: return openGradiumLiveConversation(attachingTo: attached, initialCaptureAuthorization: initialCaptureAuthorization)
             case .localLive: return openLocalLiveConversation(attachingTo: attached, initialCaptureAuthorization: initialCaptureAuthorization)
             }
         }
@@ -1170,6 +1175,7 @@ extension AppState {
         stopGeminiLiveConversation()
         stopGPTLiveConversation()
         stopGrokLiveConversation()
+        stopGradiumLiveConversation()
         stopLocalLiveConversation()
         // A live call just ended off its profile hands its jobs back now,
         // before this conversation starts any of its own.

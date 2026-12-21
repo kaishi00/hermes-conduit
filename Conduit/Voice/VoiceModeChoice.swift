@@ -10,7 +10,7 @@
 import Foundation
 
 enum VoiceModeChoice: String, CaseIterable, Identifiable {
-    case classic, gemini, qwen, gpt, grok, local
+    case classic, gemini, qwen, gpt, grok, local, gradium
 
     var id: String { rawValue }
 
@@ -22,6 +22,7 @@ enum VoiceModeChoice: String, CaseIterable, Identifiable {
         case .gpt: return AppLocalization.string("GPT-Live")
         case .grok: return AppLocalization.string("Grok Live")
         case .local: return AppLocalization.string("Local")
+        case .gradium: return AppLocalization.string("Interpreter")
         }
     }
 
@@ -34,6 +35,7 @@ enum VoiceModeChoice: String, CaseIterable, Identifiable {
         case .gpt: return .gptLive
         case .grok: return .grokLive
         case .local: return .localLive
+        case .gradium: return .gradiumLive
         }
     }
 
@@ -47,6 +49,7 @@ enum VoiceModeChoice: String, CaseIterable, Identifiable {
         case .gptLive: self = .gpt
         case .grokLive: self = .grok
         case .localLive: self = localAgent ? .local : .classic
+        case .gradiumLive: self = .gradium
         }
     }
 }

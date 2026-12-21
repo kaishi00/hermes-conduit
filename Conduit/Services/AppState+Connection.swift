@@ -1241,6 +1241,7 @@ extension AppState {
             stopGeminiLiveConversation()
             stopGPTLiveConversation()
             stopGrokLiveConversation()
+        stopGradiumLiveConversation()
             stopLocalLiveConversation()
         }
         messageReadAloudController.stop()

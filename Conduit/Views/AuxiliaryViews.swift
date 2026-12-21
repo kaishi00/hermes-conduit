@@ -806,6 +806,23 @@ struct SettingsView: View {
                         keptStatus: appState.keptLiveVoiceStatus(.grokLive),
                         keepStatus: appState.liveVoiceStatusKeeper(.grokLive)
                     ),
+                    gradiumLive: GradiumLiveSettingsModel(
+                        enabled: appState.isGradiumLiveEnabled,
+                        setEnabled: { appState.setGradiumLiveEnabled($0) },
+                        checkAvailability: {
+                            do {
+                                let status = try await appState.gradiumLiveClient.availability()
+                                await MainActor.run { appState.noteWatchCallVoice(.gradiumLive, ready: status.isAvailable) }
+                                return .success(status)
+                            } catch {
+                                return .failure(error)
+                            }
+                        },
+                        saveCalls: appState.voiceCallSavingEnabled,
+                        setSaveCalls: { appState.setVoiceCallSavingEnabled($0) },
+                        keptStatus: appState.keptLiveVoiceStatus(.gradiumLive),
+                        keepStatus: appState.liveVoiceStatusKeeper(.gradiumLive)
+                    ),
                     localLive: LocalLiveSettingsModel(
                         enabled: appState.isLocalLiveEnabled,
                         setEnabled: { appState.setLocalLiveEnabled($0) },

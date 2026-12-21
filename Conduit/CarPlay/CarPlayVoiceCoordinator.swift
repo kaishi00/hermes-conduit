@@ -67,6 +67,7 @@ enum CarPlayVoiceMode: Equatable {
     case qwenLive
     case gptLive
     case grokLive
+    case gradiumLive
     /// Live > Local (agent mode), and Classic's hands-free option on the
     /// speech server, which runs on the same controller as on the phone.
     case localLive
@@ -79,6 +80,7 @@ enum CarPlayVoiceMode: Equatable {
         case .qwen: self = .qwenLive
         case .gpt: self = .gptLive
         case .grok: self = .grokLive
+        case .gradium: self = .gradiumLive
         case .local: self = .localLive
         }
     }
@@ -89,6 +91,7 @@ enum CarPlayVoiceMode: Equatable {
         if appState.isQwenLiveEnabled { return .qwenLive }
         if appState.isGPTLiveEnabled { return .gptLive }
         if appState.isGrokLiveEnabled { return .grokLive }
+        if appState.isGradiumLiveEnabled { return .gradiumLive }
         // A call from Hermes on the hands-free option opens classic voice,
         // which says why Hermes called: the car follows it until it ends,
         // even if agent mode is turned on meanwhile.
@@ -111,6 +114,7 @@ enum CarPlayLiveVoiceMode: Equatable {
     case qwenLive
     case gptLive
     case grokLive
+    case gradiumLive
     case localLive
 
     /// The live mode for a profile's Voice mode; nil for classic.
@@ -121,6 +125,7 @@ enum CarPlayLiveVoiceMode: Equatable {
         case .qwenLive: self = .qwenLive
         case .gptLive: self = .gptLive
         case .grokLive: self = .grokLive
+        case .gradiumLive: self = .gradiumLive
         case .localLive: self = .localLive
         }
     }
@@ -131,6 +136,7 @@ enum CarPlayLiveVoiceMode: Equatable {
         case .qwenLive: return .qwenLive
         case .gptLive: return .gptLive
         case .grokLive: return .grokLive
+        case .gradiumLive: return .gradiumLive
         case .localLive: return .localLive
         }
     }
@@ -593,6 +599,7 @@ final class CarPlayVoiceCoordinator {
         case .geminiLive: appState.geminiLiveController.interruptSpeaking()
         case .qwenLive: appState.qwenLiveController.interruptSpeaking()
         case .grokLive: appState.grokLiveController.interruptSpeaking()
+        case .gradiumLive: appState.gradiumLiveController.interruptSpeaking()
         case .localLive: appState.localLiveController.interruptSpeaking()
         case .gptLive: break
         }
@@ -870,6 +877,8 @@ final class CarPlayVoiceCoordinator {
         case .gptLive: beginObservingGPTLive(appState.gptLiveController)
         // Grok Live runs on Gemini Live's controller, so its phases map the same.
         case .grokLive: beginObservingGeminiLive(appState.grokLiveController)
+        // So does Interpreter.
+        case .gradiumLive: beginObservingGeminiLive(appState.gradiumLiveController)
         // So does Local Live.
         case .localLive: beginObservingGeminiLive(appState.localLiveController)
         }
@@ -885,6 +894,7 @@ final class CarPlayVoiceCoordinator {
         case .qwenLive: muted = appState.qwenLiveController.$isMicrophoneMuted.eraseToAnyPublisher()
         case .gptLive: muted = appState.gptLiveController.$isMicrophoneMuted.eraseToAnyPublisher()
         case .grokLive: muted = appState.grokLiveController.$isMicrophoneMuted.eraseToAnyPublisher()
+        case .gradiumLive: muted = appState.gradiumLiveController.$isMicrophoneMuted.eraseToAnyPublisher()
         case .localLive: muted = appState.localLiveController.$isMicrophoneMuted.eraseToAnyPublisher()
         }
         controlsObservation?.cancel()
@@ -1108,6 +1118,10 @@ final class CarPlayVoiceCoordinator {
         case .grokLive:
             return consentIssue(appState.grokLiveController.awaitingConsent)
                 ?? liveIssue(appState.grokLiveController.hostIssue, .grokLive)
+                ?? (isMicrophoneDenied ? .microphoneDenied : nil)
+        case .gradiumLive:
+            return consentIssue(appState.gradiumLiveController.awaitingConsent)
+                ?? liveIssue(appState.gradiumLiveController.hostIssue, .gradiumLive)
                 ?? (isMicrophoneDenied ? .microphoneDenied : nil)
         // Local Live never asks for consent: the speech server is the user's own.
         case .localLive:
@@ -2238,6 +2252,14 @@ final class CarPlayVoiceCoordinator {
             case .nothing: break
             }
             return
+        case .gradiumLive:
+            let gradium = appState.gradiumLiveController
+            switch CarPlayGeminiLiveListenAction.forPhase(gradium.phase) {
+            case .start: await establishLiveVoice(.gradiumLive, appState: appState, generation: generation, attachingTo: thread)
+            case .interrupt: gradium.interruptSpeaking()
+            case .nothing: break
+            }
+            return
         case .localLive:
             let local = appState.localLiveController
             switch CarPlayGeminiLiveListenAction.forPhase(local.phase) {
@@ -2364,6 +2386,9 @@ final class CarPlayVoiceCoordinator {
         case .grokLive:
             let grok = appState.grokLiveController
             grok.setMicrophoneMuted(!grok.isMicrophoneMuted)
+        case .gradiumLive:
+            let gradium = appState.gradiumLiveController
+            gradium.setMicrophoneMuted(!gradium.isMicrophoneMuted)
         case .localLive:
             let local = appState.localLiveController
             local.setMicrophoneMuted(!local.isMicrophoneMuted)
@@ -2392,6 +2417,8 @@ final class CarPlayVoiceCoordinator {
             }
         case .grokLive:
             return Self.canTakeNotice(appState.grokLiveController.phase)
+        case .gradiumLive:
+            return Self.canTakeNotice(appState.gradiumLiveController.phase)
         case .localLive:
             return Self.canTakeNotice(appState.localLiveController.phase)
         }
@@ -2421,6 +2448,7 @@ final class CarPlayVoiceCoordinator {
             case .qwenLive: appState.closeQwenLiveConversation()
             case .gptLive: appState.closeGPTLiveConversation()
             case .grokLive: appState.closeGrokLiveConversation()
+            case .gradiumLive: appState.closeGradiumLiveConversation()
             case .localLive: appState.closeLocalLiveConversation()
             }
         }
@@ -2486,6 +2514,7 @@ final class CarPlayVoiceCoordinator {
         case .qwenLive: return appState.qwenLiveController.isActive
         case .gptLive: return appState.gptLiveController.isActive
         case .grokLive: return appState.grokLiveController.isActive
+        case .gradiumLive: return appState.gradiumLiveController.isActive
         case .localLive: return appState.isLocalLiveActive
         }
     }
@@ -2544,6 +2573,14 @@ final class CarPlayVoiceCoordinator {
                 return
             }
             await establishLiveVoice(.grokLive, appState: appState, generation: generation)
+            return
+        case .gradiumLive:
+            let gradium = appState.gradiumLiveController
+            guard !gradium.isActive else {
+                gradium.setMicrophoneMuted(false)
+                return
+            }
+            await establishLiveVoice(.gradiumLive, appState: appState, generation: generation)
             return
         case .localLive:
             let local = appState.localLiveController
@@ -2621,6 +2658,11 @@ final class CarPlayVoiceCoordinator {
             if !isCurrent(generation) || !isConnected {
                 appState.releaseCarPlayGrokLive()
             }
+        case .gradiumLive:
+            await appState.startGradiumLiveForCarPlay(attachingTo: attached)
+            if !isCurrent(generation) || !isConnected {
+                appState.releaseCarPlayGradiumLive()
+            }
         case .localLive:
             await appState.startLocalLiveForCarPlay(attachingTo: attached)
             if !isCurrent(generation) || !isConnected {
@@ -2653,6 +2695,7 @@ final class CarPlayVoiceCoordinator {
         case .qwenLive: return appState.qwenLiveController.phase == .idle
         case .gptLive: return appState.gptLiveController.phase == .idle
         case .grokLive: return appState.grokLiveController.phase == .idle
+        case .gradiumLive: return appState.gradiumLiveController.phase == .idle
         case .localLive: return appState.localLiveController.phase == .idle
         }
     }

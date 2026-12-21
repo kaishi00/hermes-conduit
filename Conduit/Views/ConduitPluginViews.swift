@@ -37,7 +37,7 @@ enum NotifierPluginSummary {
 /// The features Conduit uses from the plugin, by capability id, and what
 /// the user calls them.
 enum NotifierPluginFeature: CaseIterable {
-    case chatTakeover, savedCalls, liveVoiceContext, geminiLive, qwenLive, gptLive, grokLive
+    case chatTakeover, savedCalls, liveVoiceContext, geminiLive, qwenLive, gptLive, grokLive, gradiumLive
     case encryptedNotifications, pairing, hermesCalls, agentSettings, healthSync, updates
 
     /// Every capability id the feature needs.
@@ -50,6 +50,7 @@ enum NotifierPluginFeature: CaseIterable {
         case .qwenLive: return ["qwen-live"]
         case .gptLive: return ["gpt-live"]
         case .grokLive: return ["grok-live"]
+        case .gradiumLive: return ["gradium-s2s"]
         case .encryptedNotifications: return ["e2e-notifications"]
         case .pairing: return ["pairing"]
         case .hermesCalls: return ["hermes-calls"]
@@ -69,6 +70,7 @@ enum NotifierPluginFeature: CaseIterable {
         case .qwenLive: return AppLocalization.string("Qwen Live")
         case .gptLive: return AppLocalization.string("GPT-Live")
         case .grokLive: return AppLocalization.string("Grok Live")
+        case .gradiumLive: return AppLocalization.string("Interpreter")
         case .encryptedNotifications: return AppLocalization.string("Encrypted notifications", table: .notifications)
         case .pairing: return AppLocalization.string("Pairing from Conduit", table: .notifications)
         case .hermesCalls: return AppLocalization.string("Calls from Hermes")

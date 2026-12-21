@@ -195,6 +195,7 @@ extension AppState {
         stopGeminiLiveConversation()
         stopGPTLiveConversation()
         stopGrokLiveConversation()
+        stopGradiumLiveConversation()
         stopLocalLiveConversation()
         handBackEndedCallJobsNow()
     }
