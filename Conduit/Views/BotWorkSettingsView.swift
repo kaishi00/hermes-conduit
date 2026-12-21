@@ -284,7 +284,6 @@ struct BotWorkSettingsView: View {
         var new = old
         new.watchBudget = budget
         Haptics.light()
-        settings = new
         Task { await save(new, from: old) }
     }
 
@@ -292,7 +291,10 @@ struct BotWorkSettingsView: View {
         guard let old = settings, !isSaving,
               let new = Self.customBudgetSettings(from: old, reads: customBudgetReads, wakeups: customBudgetWakeups) else { return }
         Haptics.light()
-        settings = new
+        // Keep a draft separate from the committed pair, even when the
+        // picker already displayed Custom before either stepper moved.
+        // A failed Apply must not trigger the budget observer and reset it.
+        editingCustomBudget = true
         Task {
             if await save(new, from: old) {
                 editingCustomBudget = false

@@ -1634,11 +1634,11 @@ extension BotModeTests {
 
         let old = try XCTUnwrap(BotWorkSettings(response: [
             "ok": true, "policy": "lookups", "max_running": 2, "coordination": "ask",
-            "watch_budget": ["reads": 30, "wakeups": 12],
+            "watch_budget": ["reads": 44, "wakeups": 19],
         ]))
         let budget = try XCTUnwrap(BotWorkSettings.WatchBudget(reads: 45, wakeups: 20))
-        var new = old
-        new.watchBudget = budget
+        XCTAssertEqual(old.watchBudget?.preset, .custom)
+        let new = try XCTUnwrap(BotWorkSettingsView.customBudgetSettings(from: old, reads: 45, wakeups: 20))
 
         // A deliberate change sends the exact full pair.
         let saveTask = Task { await appState.saveBotWorkSettings(new, from: old, profile: "furina") }
@@ -1650,10 +1650,11 @@ extension BotModeTests {
         // A stale answer (the old pair) is refused rather than treated as saved.
         try await held.answer([
             "ok": true, "policy": "lookups", "max_running": 2, "coordination": "ask",
-            "watch_budget": ["reads": 30, "wakeups": 12],
+            "watch_budget": ["reads": 44, "wakeups": 19],
         ])
         let stale = await saveTask.value
         XCTAssertNil(stale)
+        XCTAssertEqual(BotWorkSettingsView.customBudgetSettings(from: old, reads: 45, wakeups: 20), new)
 
         // A legacy answer with no pair is refused too, then a retry succeeds.
         let legacyTask = Task { await appState.saveBotWorkSettings(new, from: old, profile: "furina") }
