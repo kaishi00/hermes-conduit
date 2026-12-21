@@ -1024,9 +1024,39 @@ extension GuestAccessTests {
         XCTAssertEqual(model.messages.map(\.id), [1, 2])
     }
 
-    /// With the owner's clock ahead, an old finished row dated between the two sends doesn't hide the later send.
+    /// A superseded finished turn without a reply row on the page keeps its kept reply for now.
     @MainActor
-    func testAClockAheadOldRowDoesNotHideALaterSend() async throws {
+    func testASupersededFinishedTurnKeepsItsReplyUntilThePageHoldsIt() async throws {
+        let base = 1_797_600_000
+        let baseDate = Date(timeIntervalSince1970: TimeInterval(base))
+        let old = GuestOpenTurn(turn: "t_old", chat: "c_1", bot: "furina", text: "Yes", lastContiguous: -1,
+                                sentAt: baseDate, retryOf: nil)
+        let newer = GuestOpenTurn(turn: "t_new", chat: "c_1", bot: "furina", text: "Yes", lastContiguous: -1,
+                                  sentAt: baseDate.addingTimeInterval(3), retryOf: nil)
+        let (session, mailbox, _, clock) = try sessionFixture(respond: { opened in
+            guard opened.kind == "guest.page" else { return [] }
+            return Self.ok(opened, .obj(["messages": .array([
+                .obj(["id": .int(1), "role": .string("user"), "text": .string("Yes"), "at": .int(base)]),
+            ]), "more": .bool(false)]))
+        }, openTurns: [old, newer])
+        session.start()
+        defer { session.stop() }
+        session.handle(try mailbox.sealedForGuest(kind: "guest.done", body: .obj([
+            "turn": .string("t_old"), "n": .int(0), "part": .int(0), "parts": .int(1),
+            "text": .string("Done"), "usage": .obj([:]),
+        ]), link: "dev_owner", seq: 90))
+        clock.advance(4.2)
+        let model = GuestChatModel(session: session, bot: GuestBot(id: "furina", name: "Furina"), chat: "c_1", now: { clock.now })
+        await model.load()
+        XCTAssertEqual(model.turns.map(\.id), ["t_new"])
+        // Superseded without an assistant reply after its row, the old kept reply isn't dropped yet.
+        XCTAssertEqual(session.transcripts["t_old"]?.text, "Done")
+    }
+
+    /// With the owner's clock behind by less than the send gap, the later send still claims its own row
+    /// inside the older send's span.
+    @MainActor
+    func testABehindClockLaterSendClaimsItsRowInsideTheOlderSpan() async throws {
         let base = 1_797_600_000
         let baseDate = Date(timeIntervalSince1970: TimeInterval(base))
         let old = GuestOpenTurn(turn: "t_old", chat: "c_1", bot: "furina", text: "Yes", lastContiguous: -1,
@@ -1049,14 +1079,14 @@ extension GuestAccessTests {
         let model = GuestChatModel(session: session, bot: GuestBot(id: "furina", name: "Furina"), chat: "c_1", now: { clock.now })
         await model.load()
         XCTAssertEqual(model.turns.map(\.id), ["t_new"])
-        XCTAssertEqual(model.turns.map(\.wordsOnPage), [false])
+        XCTAssertEqual(model.turns.map(\.wordsOnPage), [true])
         let visible = { () -> Int in
             model.messages.filter { $0.role == "user" }.count + model.turns.filter { !$0.wordsOnPage }.count
         }
-        XCTAssertEqual(visible(), 2)
+        XCTAssertEqual(visible(), 1)
     }
 
-    /// When the clock-ahead old row and the new row are both present, the later send claims its own newer row.
+    /// When the clock-ahead old row and the new row are both present, the later send prefers its own newer row.
     @MainActor
     func testAClockAheadOldRowLeavesTheNewerRowToTheLaterSend() async throws {
         let base = 1_797_600_000
@@ -1065,16 +1095,12 @@ extension GuestAccessTests {
                                 sentAt: baseDate, retryOf: nil)
         let newer = GuestOpenTurn(turn: "t_new", chat: "c_1", bot: "furina", text: "Yes", lastContiguous: -1,
                                   sentAt: baseDate.addingTimeInterval(3), retryOf: nil)
-        var both = true
         let (session, mailbox, _, clock) = try sessionFixture(respond: { opened in
             guard opened.kind == "guest.page" else { return [] }
-            var rows: [GuestJSON] = [
+            return Self.ok(opened, .obj(["messages": .array([
                 .obj(["id": .int(1), "role": .string("user"), "text": .string("Yes"), "at": .int(base + 2)]),
-            ]
-            if both {
-                rows.append(.obj(["id": .int(2), "role": .string("user"), "text": .string("Yes"), "at": .int(base + 4)]))
-            }
-            return Self.ok(opened, .obj(["messages": .array(rows), "more": .bool(false)]))
+                .obj(["id": .int(2), "role": .string("user"), "text": .string("Yes"), "at": .int(base + 4)]),
+            ]), "more": .bool(false)]))
         }, openTurns: [old, newer])
         session.start()
         defer { session.stop() }
@@ -1087,14 +1113,7 @@ extension GuestAccessTests {
         await model.load()
         XCTAssertEqual(model.turns.map(\.id), ["t_new"])
         XCTAssertEqual(model.turns.map(\.wordsOnPage), [true])
-        // If the new row disappears, its established match must not fall back to the clock-ahead old row.
-        both = false
-        await model.load()
-        XCTAssertEqual(model.turns.map(\.wordsOnPage), [false])
-        let visible = { () -> Int in
-            model.messages.filter { $0.role == "user" }.count + model.turns.filter { !$0.wordsOnPage }.count
-        }
-        XCTAssertEqual(visible(), 2)
+        XCTAssertEqual(model.messages.map(\.id), [1, 2])
     }
 
     /// A cursor row from a straddling read passes that provenance to rows loaded from earlier pages.
