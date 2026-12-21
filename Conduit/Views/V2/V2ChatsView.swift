@@ -761,26 +761,22 @@ struct V2ChatsView: View {
             updates.coalesces = beside
         }
         // Chats left for another tab: a switch Projects asked for stops.
+        // Back on Chats with Projects still shown over a far narrowing, it
+        // starts again, so Projects lists that face's dashboard.
         .onChange(of: shell.isTabActive) { _, active in
-            if !active { Self.projectsLeftGeneration += 1 }
+            if active {
+                switchToFarProfileForProjects()
+            } else {
+                Self.projectsLeftGeneration += 1
+            }
         }
         // Projects shown while Chats is narrowed to another dashboard's
         // profile: switch there, so the projects listed are the selected
         // face's, not the dashboard on screen's under it. Back to Sessions,
-        // or to another tab, before it commits, nothing switches.
+        // or to another tab, before it commits, nothing switches; shown
+        // while Chats is on another tab, it waits for Chats to show.
         .onChange(of: showingProjects, initial: true) { _, projects in
-            guard projects, let focus = appState.chatsFarProfileInEffect else { return }
-            let stillWanted = Self.projectsSwitchStillWanted(defaults: updates.defaults)
-            Task { @MainActor in
-                guard await appState.switchToFarProfileForProjects(stillShowsProjects: stillWanted),
-                      stillWanted() else { return }
-                // Picked by the name its own list gives (issue 2646), as
-                // the strip's far tap does.
-                if !appState.profilesMatch(appState.activeProfile, focus.profile),
-                   let listed = appState.profiles.first(where: { appState.profilesMatch($0, focus.profile) }) {
-                    shell.pickProfile(listed)
-                }
-            }
+            if projects { switchToFarProfileForProjects() }
         }
         // Projects hidden, from the Settings tap or from a preference another
         // device or window wrote: clear the stored page once it's seen, so
@@ -4335,6 +4331,24 @@ func withListToggle(animates: Bool, reduceMotion: Bool, _ change: () -> Void) {
 }
 
 extension V2ChatsView {
+    /// The switch Projects asks for over a far narrowing, on the Chats tab
+    /// only (see `projectsSwitchStillWanted`).
+    private func switchToFarProfileForProjects() {
+        guard showingProjects, shell.isTabActive,
+              let focus = appState.chatsFarProfileInEffect else { return }
+        let stillWanted = Self.projectsSwitchStillWanted(defaults: updates.defaults)
+        Task { @MainActor in
+            guard await appState.switchToFarProfileForProjects(stillShowsProjects: stillWanted),
+                  stillWanted() else { return }
+            // Picked by the name its own list gives (issue 2646), as
+            // the strip's far tap does.
+            if !appState.profilesMatch(appState.activeProfile, focus.profile),
+               let listed = appState.profiles.first(where: { appState.profilesMatch($0, focus.profile) }) {
+                shell.pickProfile(listed)
+            }
+        }
+    }
+
     /// Counts the times Chats was left for another tab (Tasks, Settings,
     /// any): a switch Projects asked for stops, as on going back to
     /// Sessions, since it was asked for Projects only.
