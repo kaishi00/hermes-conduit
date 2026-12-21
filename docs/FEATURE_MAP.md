@@ -1443,7 +1443,7 @@ the server refuses, rather than showing that section's own error (look at
 - A long translation of "Not available on this account" is cut in Places' rows.
 - A refused Approvals & safety or Advanced is learned from the profile config read they share with Edit profile, so all five grey together.
 
-**Checked:** 2026-12-21, #PRNUM (added).
+**Checked:** 2026-12-21, #5194 (added).
 
 ## Search on a page under the tabs
 
