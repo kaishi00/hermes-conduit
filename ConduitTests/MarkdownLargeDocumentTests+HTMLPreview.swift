@@ -526,5 +526,52 @@ extension MarkdownLargeDocumentTests {
             let page = "<template>\(prefix)\(blocks)</template><html><head>"
             XCTAssertEqual(HTMLTagScan(page).head, page.endIndex, "prefix: \(prefix)")
         }
+        let nested = "<!doctype html><template><template>\(blocks)</template></template><html><head>"
+        XCTAssertEqual(HTMLTagScan(nested).head, nested.endIndex, "nested templates")
+    }
+
+    // #5174 with desktop#2292: template floors compare source offsets, so a
+    // foreign ancestor closed inside a template cannot leave a stale length
+    // that keeps a later template-local element open.
+    func testHTMLPreview_TemplateFloorUsesSourceOffsetsAfterForeignAncestorClose() {
+        for prefix in ["", "<!doctype html>"] {
+            for count in [1, 2] {
+                let sample = prefix + "<svg><foreignObject><div>" + String(repeating: "<template>", count: count) +
+                    "</svg><span></span>" + String(repeating: "</template>", count: count) +
+                    "<svg></span><![CDATA[x > <head>]]></svg><html><head>"
+                XCTAssertEqual(HTMLTagScan(sample).head, sample.endIndex, "prefix: \(prefix) count: \(count)")
+            }
+        }
+    }
+
+    // #5174 with desktop#2292: without a doctype a table leaves an open <p>
+    // open, so the CDATA stays a bogus comment and the script string stays
+    // text. With a doctype the table closes the <p>; WebKit follows the spec
+    // and reads CDATA at the SVG integration point as text, unlike Electron/
+    // Chromium (desktop#2292 uses a bounded validation pass for that platform).
+    func testHTMLPreview_QuirksModeTableLeavesParagraphOpen() throws {
+        let sample = "<svg><foreignObject><p><table></table><![CDATA[x ><script>var s = \"]]></foreignObject></svg><head>\";</script></foreignObject></svg><html><head></head><body>x</body></html>"
+        let tailHead = try XCTUnwrap(sample.range(of: "<html><head>", options: .backwards)).upperBound
+        XCTAssertEqual(HTMLTagScan(sample).head, tailHead,
+                       "without a doctype the paragraph stays open and the script string stays text")
+        let standard = "<!--before--><!doctype html>" + sample
+        let firstHead = try XCTUnwrap(standard.range(of: "<head>")).upperBound
+        XCTAssertEqual(HTMLTagScan(standard).head, firstHead,
+                       "WebKit/spec: the CDATA at the integration point is text, so the head after </svg> is a tag")
+        let block = standard.replacingOccurrences(of: "<table></table>", with: "<div></div>")
+        let blockHead = try XCTUnwrap(block.range(of: "<head>")).upperBound
+        XCTAssertEqual(HTMLTagScan(block).head, blockHead, "WebKit/spec: a div closes the paragraph")
+        let blockQuirks = sample.replacingOccurrences(of: "<table></table>", with: "<div></div>")
+        let blockQuirksHead = try XCTUnwrap(blockQuirks.range(of: "<head>")).upperBound
+        XCTAssertEqual(HTMLTagScan(blockQuirks).head, blockQuirksHead,
+                       "WebKit/spec: a div closes the paragraph without a doctype too")
+        let page = HTMLPreviewPage.framed(sample, theme: HTMLPreviewTheme(light: true), presentation: .inline)
+        guard let realHead = page.range(of: "<html><head>", options: .backwards),
+              let viewport = page.range(of: "<meta name=\"viewport\"") else {
+            XCTFail(page)
+            return
+        }
+        XCTAssertEqual(viewport.lowerBound, realHead.upperBound, "the prelude follows the real <head>: \(page)")
+        XCTAssertTrue(page.hasSuffix("</script></body></html>"), "the height script goes before the real body end: \(page)")
     }
 }
