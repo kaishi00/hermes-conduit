@@ -177,8 +177,14 @@ extension GuestAccessTests {
                        "One Furina for both of you. Mei sees all your chats with Furina, including every past one, and you see theirs.")
         XCTAssertEqual(ShareWithGuestModel.modeText(.privateChats, guest: model.guestName, bot: "Furina"),
                        "Mei starts fresh with their own chats. Your chats with Furina stay yours, and you don't see theirs in Conduit.")
+        XCTAssertEqual(ShareWithGuestModel.modeText(.shared, guest: model.guestName, bot: "these bots", multiple: true),
+                       "Mei can see all your chats with these bots, including past ones. You can see theirs too.")
         XCTAssertEqual(ShareWithGuestModel.permissionsNote(guest: "Mei", bot: "Furina"),
-                       "Mei can do what Furina's permissions allow, on your Hermes and your keys. Either way, everything stays on your computer, where you can read it.")
+                       "Mei can do what Furina's permissions allow, on your Hermes and your keys.")
+        XCTAssertEqual(ShareWithGuestModel.permissionsNote(guest: "Mei", bot: "these bots", multiple: true),
+                       "Mei can do what these bots' permissions allow, on your Hermes and your keys.")
+        XCTAssertEqual(ShareWithGuestModel.riskNote(guest: "Mei"),
+                       "Guest Access is for family members who trust each other. You can still read messages and files your Hermes processes, even in Private chats. If your Hermes uses a hosted AI model, its provider may also process what Mei sends.")
         model.add(GuestBot(id: "zhongli", name: "Zhongli"))
         XCTAssertEqual(model.bots.map(\.id), ["furina", "zhongli"])
         XCTAssertTrue(model.addableBots.isEmpty)
