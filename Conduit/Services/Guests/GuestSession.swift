@@ -832,6 +832,29 @@ final class GuestSession: ObservableObject {
         access.keptTurns = Array(all.suffix(100))
     }
 
+    /// The reply rows already attributed to a finished turn in this chat, by row id and owner.
+    func usedReplies(chat: String?, bot: String) -> [Int: String] {
+        guard let chat, chat != "new", let rows = access.usedReplyRows?["\(bot)\u{1F}\(chat)"] else { return [:] }
+        var claims: [Int: String] = [:]
+        for (row, turn) in rows {
+            if let id = Int(row) { claims[id] = turn }
+        }
+        return claims
+    }
+
+    /// Keep a consumed reply row across relaunches so one saved answer retires only once.
+    func recordUsedReply(row: Int, chat: String?, bot: String, turn: String) {
+        guard let chat, chat != "new" else { return }
+        let key = "\(bot)\u{1F}\(chat)"
+        var all = access.usedReplyRows ?? [:]
+        var rows = all[key] ?? [:]
+        guard rows[String(row)] == nil else { return }
+        rows[String(row)] = turn
+        all[key] = rows
+        access.usedReplyRows = all
+        persist()
+    }
+
     /// The page holds this finished turn: it no longer needs keeping for a relaunch.
     func dropKept(_ turn: String) {
         guard let kept = access.keptTurns, kept.contains(where: { $0.open.turn == turn }) else { return }
