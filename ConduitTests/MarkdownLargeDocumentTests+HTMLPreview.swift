@@ -441,4 +441,90 @@ extension MarkdownLargeDocumentTests {
         XCTAssertNotNil(headPopped.head)
         XCTAssertNil(headPopped.bodyClose)
     }
+
+    // #5133 with desktop#2292: `</template>` restores the parser's template
+    // scope, and HTML start tags apply the parser's implied closes before
+    // they go in. The 15 samples are desktop's; the phone keeps its script
+    // placement before a template's plaintext and outside a template's body end.
+    func testHTMLPreview_ClosesTemplateContentAndImpliedHTMLAncestors() {
+        let tail = "<html><head></head><body>x</body></html>"
+        let samples = [
+            // `</template>` closes the SVG and integration points opened inside its content, so the head after it is found.
+            "<template><svg><foreignObject><div>x</template>",
+            "<template><template><svg><foreignObject><div>x</template></template>",
+            // An end tag of an HTML element opened inside a template still breaks out of that template's SVG.
+            "<template><span><svg></span><script>var s = \"<head></body>\";</script></template>",
+            // An end tag inside the template does not close an HTML element of the outer document, so the CDATA
+            // (with its fake </template> and <head>) stays text.
+            "<div><template><svg></div><![CDATA[y > </template><html><head>]]></svg></template></div>",
+            // The implied closes also run inside a template, so its CDATA keeps its fake </template> and <head> as text.
+            "<template><svg><foreignObject><p><div></div><![CDATA[y > </template><html><head>]]></foreignObject></svg></template>",
+            // An HTML element still open inside a template makes the CDATA a bogus comment, so its </template> closes it.
+            "<template><svg><foreignObject><div><![CDATA[y > </template>]]></div></foreignObject></svg>",
+            // An end tag inside a template cannot close an HTML element of the outer document; a later </span> in SVG
+            // still breaks out, so the script after it is raw text and its <head> is no tag.
+            "<span><template></span></template><svg></span><script>var s = \"<head></body>\";</script>",
+            // A block start implicitly closes an open <p>, so the CDATA after the closed div is text and its <head> fake.
+            "<svg><foreignObject><p><div></div><![CDATA[y > </foreignObject></svg><head>]]></foreignObject></svg>",
+            // A foreign ancestor closed while the template is open leaves the stack shallower than the frame's entry
+            // depth; the later </template> must not extend the nesting stack into holes the next tag scan crashes on.
+            "<svg><foreignObject><template></svg></template>",
+            "<svg><foreignObject><template></foreignObject></template>",
+            // A list item and a term close their predecessor and an open <p> the same way.
+            "<svg><foreignObject><p><li></li><![CDATA[y > </foreignObject></svg><head>]]></li></foreignObject></svg>",
+            "<svg><foreignObject><p><dt></dt><div></div><![CDATA[y > </foreignObject></svg><head>]]></dt></foreignObject></svg>",
+            "<svg><foreignObject><p><dd></dd><div></div><![CDATA[y > </foreignObject></svg><head>]]></dd></foreignObject></svg>",
+            "<svg><foreignObject><dd><dd></dd><![CDATA[y > </foreignObject></svg><head>]]></dd></foreignObject></svg>",
+            "<svg><foreignObject><li><li></li><![CDATA[y > </foreignObject></svg><head>]]></li></foreignObject></svg>",
+        ]
+        for sample in samples {
+            let document = "<!doctype html>" + sample + tail
+            let scan = HTMLTagScan(document)
+            let expectedHead = document.range(of: "<html><head>", options: .backwards)!.upperBound
+            let expectedBody = document.range(of: "</body>", options: .backwards)!.lowerBound
+            XCTAssertEqual(scan.head, expectedHead, "the prelude follows the real <head>: \(sample)")
+            XCTAssertEqual(scan.bodyClose, expectedBody, "the height script goes before the real body end: \(sample)")
+            let page = HTMLPreviewPage.framed(document, theme: HTMLPreviewTheme(light: true), presentation: .inline)
+            XCTAssertTrue(page.contains(sample), "the sample stays as written: \(page)")
+            guard let realHead = page.range(of: "<html><head>", options: .backwards),
+                  let viewport = page.range(of: "<meta name=\"viewport\"") else {
+                XCTFail(page)
+                continue
+            }
+            XCTAssertEqual(viewport.lowerBound, realHead.upperBound, "the prelude follows the real <head>: \(page)")
+            XCTAssertTrue(page.hasSuffix("</script></body></html>"), "the height script goes before the real body end: \(page)")
+        }
+        // The phone's placement stays: scripts go before the enclosing template's plaintext, and a body end inside
+        // a template's content is the template's.
+        let templatePlain = "<!doctype html><template><plaintext>x"
+        let plainScan = HTMLTagScan(templatePlain)
+        guard let insertion = plainScan.plaintext else {
+            XCTFail("plaintext inside a template has no insertion point")
+            return
+        }
+        XCTAssertTrue(templatePlain[insertion...].hasPrefix("<template>"), "scripts go before the template, not inside its plaintext")
+        let templated = HTMLTagScan("<!doctype html><template></body></template><plaintext>x")
+        XCTAssertNil(templated.bodyClose)
+        XCTAssertNotNil(templated.plaintext)
+    }
+
+    // #5133 with desktop#2292: the implied list walk stops at a special
+    // <search>, so its <dd> stays open like the parser's and the fake <head>
+    // in the CDATA is a real tag the scanner finds.
+    func testHTMLPreview_ImpliedListWalkStopsAtASpecialSearch() {
+        let sample = "<svg><foreignObject><dd><search><dd></dd><![CDATA[y > </foreignObject></svg><head>]]></dd></foreignObject></svg>"
+        let html = "<!doctype html>\(sample)<html><head></head><body>x</body></html>"
+        let firstHead = html.range(of: "<head>")!
+        XCTAssertEqual(HTMLTagScan(html).head, firstHead.upperBound)
+    }
+
+    // #5133 with desktop#2292: bounded lookups keep deep blocks fast, both
+    // without a paragraph and with one beyond a button boundary.
+    func testHTMLPreview_DeepBlocksStayBoundedWithoutOrBeyondAButtonBoundary() {
+        let blocks = String(repeating: "<div>", count: 40000)
+        for prefix in ["", "<p><button>"] {
+            let page = "<template>\(prefix)\(blocks)</template><html><head>"
+            XCTAssertEqual(HTMLTagScan(page).head, page.endIndex, "prefix: \(prefix)")
+        }
+    }
 }
