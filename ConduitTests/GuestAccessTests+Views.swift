@@ -535,11 +535,11 @@ extension GuestAccessTests {
     /// A page row 3 s behind the guest's clock still matches a stuck turn; beyond the grace it doesn't.
     @MainActor
     func testAStuckTurnMatchesAPageRowWithinTheClockGrace() async throws {
-        let clock = GuestTestClock()
-        let sentAt = Int(clock.now.timeIntervalSince1970)
+        let sentAt = 1_797_600_000
+        let sent = Date(timeIntervalSince1970: TimeInterval(sentAt))
         let open = GuestOpenTurn(turn: "t_stuck", chat: "c_1", bot: "furina", text: "Hi", lastContiguous: -1,
-                                 sentAt: clock.now, retryOf: nil)
-        let (session, mailbox, _, _) = try sessionFixture(respond: { opened in
+                                 sentAt: sent, retryOf: nil)
+        let (session, mailbox, _, clock) = try sessionFixture(respond: { opened in
             guard opened.kind == "guest.page" else { return [] }
             return Self.ok(opened, .obj(["messages": .array([
                 .obj(["id": .int(1), "role": .string("user"), "text": .string("Hi"), "at": .int(sentAt - 3)]),
@@ -556,8 +556,8 @@ extension GuestAccessTests {
         XCTAssertEqual(model.turns.map(\.wordsOnPage), [true])
 
         let late = GuestOpenTurn(turn: "t_late", chat: "c_1", bot: "furina", text: "Hi", lastContiguous: -1,
-                                 sentAt: clock.now, retryOf: nil)
-        let (lateSession, lateMailbox, _, _) = try sessionFixture(respond: { opened in
+                                 sentAt: sent, retryOf: nil)
+        let (lateSession, lateMailbox, _, lateClock) = try sessionFixture(respond: { opened in
             guard opened.kind == "guest.page" else { return [] }
             return Self.ok(opened, .obj(["messages": .array([
                 .obj(["id": .int(1), "role": .string("user"), "text": .string("Hi"), "at": .int(sentAt - 6)]),
@@ -570,7 +570,7 @@ extension GuestAccessTests {
             "turn": .string("t_late"), "n": .int(0), "code": .string("turn_failed"),
         ]), link: "dev_owner", seq: 90))
         let lateModel = GuestChatModel(session: lateSession, bot: GuestBot(id: "furina", name: "Furina"), chat: "c_1",
-                                       now: { clock.now })
+                                       now: { lateClock.now })
         await lateModel.load()
         XCTAssertEqual(lateModel.turns.map(\.wordsOnPage), [false])
     }
@@ -578,11 +578,11 @@ extension GuestAccessTests {
     /// Rows kept from earlier pages come from the owner's clock too: the grace reaches a retained copy.
     @MainActor
     func testAStuckTurnMatchesARetainedRowWithinTheClockGrace() async throws {
-        let clock = GuestTestClock()
-        let sentAt = Int(clock.now.timeIntervalSince1970)
+        let sentAt = 1_797_600_000
+        let sent = Date(timeIntervalSince1970: TimeInterval(sentAt))
         let open = GuestOpenTurn(turn: "t_stuck", chat: "c_1", bot: "furina", text: "Hi", lastContiguous: -1,
-                                 sentAt: clock.now, retryOf: nil)
-        let (session, mailbox, _, _) = try sessionFixture(respond: { opened in
+                                 sentAt: sent, retryOf: nil)
+        let (session, mailbox, _, clock) = try sessionFixture(respond: { opened in
             guard opened.kind == "guest.page" else { return [] }
             if opened.body["before"] != nil {
                 return Self.ok(opened, .obj(["messages": .array([
@@ -607,9 +607,9 @@ extension GuestAccessTests {
         // The owner's clock runs behind the send and the newest page itself is earlier than it:
         // the turn's dated row is still in expanded history.
         let behind = GuestOpenTurn(turn: "t_behind", chat: "c_1", bot: "furina", text: "Hi", lastContiguous: -1,
-                                   sentAt: clock.now, retryOf: nil)
+                                   sentAt: sent, retryOf: nil)
         var behindPage = 0
-        let (behindSession, behindMailbox, _, _) = try sessionFixture(respond: { opened in
+        let (behindSession, behindMailbox, _, behindClock) = try sessionFixture(respond: { opened in
             guard opened.kind == "guest.page" else { return [] }
             behindPage += 1
             if behindPage == 1 {
@@ -627,7 +627,7 @@ extension GuestAccessTests {
             "turn": .string("t_behind"), "n": .int(0), "code": .string("turn_failed"),
         ]), link: "dev_owner", seq: 90))
         let behindModel = GuestChatModel(session: behindSession, bot: GuestBot(id: "furina", name: "Furina"), chat: "c_1",
-                                         now: { clock.now })
+                                         now: { behindClock.now })
         await behindModel.load()
         await behindModel.loadEarlier()
         XCTAssertEqual(behindModel.messages.map(\.id), [1, 2])
@@ -637,12 +637,12 @@ extension GuestAccessTests {
     /// A finished turn in the page's newest second is left to the page when its row is only in expanded history.
     @MainActor
     func testAFinishedTurnInTheNewestSecondFindsItsRetainedCopy() async throws {
-        let clock = GuestTestClock()
-        let newest = Int(clock.now.timeIntervalSince1970)
+        let newest = 1_797_600_000
+        let sent = Date(timeIntervalSince1970: TimeInterval(newest))
         let open = GuestOpenTurn(turn: "t_done", chat: "c_1", bot: "furina", text: "Hi", lastContiguous: -1,
-                                 sentAt: clock.now, retryOf: nil)
+                                 sentAt: sent, retryOf: nil)
         var page = 0
-        let (session, mailbox, _, _) = try sessionFixture(respond: { opened in
+        let (session, mailbox, _, clock) = try sessionFixture(respond: { opened in
             guard opened.kind == "guest.page" else { return [] }
             page += 1
             if page == 1 {
@@ -670,11 +670,11 @@ extension GuestAccessTests {
     /// A finished turn in the page's newest second stays drawn when the page hasn't got its copy yet.
     @MainActor
     func testAFinishedTurnInTheNewestSecondStaysDrawnWithoutACopy() async throws {
-        let clock = GuestTestClock()
-        let newest = Int(clock.now.timeIntervalSince1970)
+        let newest = 1_797_600_000
+        let sent = Date(timeIntervalSince1970: TimeInterval(newest))
         let open = GuestOpenTurn(turn: "t_done", chat: "c_1", bot: "furina", text: "Hi", lastContiguous: -1,
-                                 sentAt: clock.now, retryOf: nil)
-        let (session, mailbox, _, _) = try sessionFixture(respond: { opened in
+                                 sentAt: sent, retryOf: nil)
+        let (session, mailbox, _, clock) = try sessionFixture(respond: { opened in
             guard opened.kind == "guest.page" else { return [] }
             return Self.ok(opened, .obj(["messages": .array([
                 .obj(["id": .int(2), "role": .string("assistant"), "text": .string("Newer"), "at": .int(newest)]),
@@ -695,13 +695,13 @@ extension GuestAccessTests {
     /// A finished old turn consumes only its own earlier copy; a later same-text send stays drawn.
     @MainActor
     func testAFinishedOldTurnDoesNotLendItsCopyToALaterSend() async throws {
-        let clock = GuestTestClock()
-        let base = Int(clock.now.timeIntervalSince1970)
+        let base = 1_797_600_000
+        let baseDate = Date(timeIntervalSince1970: TimeInterval(base))
         let old = GuestOpenTurn(turn: "t_old", chat: "c_1", bot: "furina", text: "Yes", lastContiguous: -1,
-                                sentAt: clock.now, retryOf: nil)
+                                sentAt: baseDate, retryOf: nil)
         let newer = GuestOpenTurn(turn: "t_new", chat: "c_1", bot: "furina", text: "Yes", lastContiguous: -1,
-                                  sentAt: clock.now.addingTimeInterval(3), retryOf: nil)
-        let (session, mailbox, _, _) = try sessionFixture(respond: { opened in
+                                  sentAt: baseDate.addingTimeInterval(3), retryOf: nil)
+        let (session, mailbox, _, clock) = try sessionFixture(respond: { opened in
             guard opened.kind == "guest.page" else { return [] }
             return Self.ok(opened, .obj(["messages": .array([
                 .obj(["id": .int(1), "role": .string("user"), "text": .string("Yes"), "at": .int(base)]),
@@ -724,13 +724,13 @@ extension GuestAccessTests {
     /// A dropped old finished turn doesn't consume a later same-text turn's page row within the grace.
     @MainActor
     func testADroppedFinishedOldTurnDoesNotConsumeALaterTurnsRow() async throws {
-        let clock = GuestTestClock()
-        let base = Int(clock.now.timeIntervalSince1970)
+        let base = 1_797_600_000
+        let baseDate = Date(timeIntervalSince1970: TimeInterval(base))
         let old = GuestOpenTurn(turn: "t_old", chat: "c_1", bot: "furina", text: "Yes", lastContiguous: -1,
-                                sentAt: clock.now, retryOf: nil)
+                                sentAt: baseDate, retryOf: nil)
         let newer = GuestOpenTurn(turn: "t_new", chat: "c_1", bot: "furina", text: "Yes", lastContiguous: -1,
-                                  sentAt: clock.now.addingTimeInterval(3), retryOf: nil)
-        let (session, mailbox, _, _) = try sessionFixture(respond: { opened in
+                                  sentAt: baseDate.addingTimeInterval(3), retryOf: nil)
+        let (session, mailbox, _, clock) = try sessionFixture(respond: { opened in
             guard opened.kind == "guest.page" else { return [] }
             return Self.ok(opened, .obj(["messages": .array([
                 .obj(["id": .int(1), "role": .string("user"), "text": .string("Yes"), "at": .int(base + 3)]),
@@ -754,10 +754,9 @@ extension GuestAccessTests {
     /// the owner's clock later puts that turn's own row in the same earlier second.
     @MainActor
     func testARereadRowSeenBeforeASendDoesNotHideTheNewTurn() async throws {
-        let clock = GuestTestClock()
-        let base = Int(clock.now.timeIntervalSince1970)
+        let base = 1_797_600_000
         var page = 0
-        let (model, session, mailbox, _) = try chatFixture(respond: { opened in
+        let (model, session, mailbox, clock) = try chatFixture(respond: { opened in
             guard opened.kind == "guest.page" else { return Self.acceptOnly(opened) }
             page += 1
             var rows: [GuestJSON] = [
@@ -795,11 +794,11 @@ extension GuestAccessTests {
     /// A finished turn's already visible row isn't lent to a later same-text send when the owner clock is ahead.
     @MainActor
     func testAVisibleFinishedRowIsNotLentToALaterSend() async throws {
-        let clock = GuestTestClock()
-        let base = Int(clock.now.timeIntervalSince1970)
+        let base = 1_797_600_000
+        let baseDate = Date(timeIntervalSince1970: TimeInterval(base))
         let open = GuestOpenTurn(turn: "t_first", chat: "c_1", bot: "furina", text: "Yes", lastContiguous: -1,
-                                 sentAt: clock.now, retryOf: nil)
-        let (session, mailbox, _, _) = try sessionFixture(respond: { opened in
+                                 sentAt: baseDate, retryOf: nil)
+        let (session, mailbox, _, clock) = try sessionFixture(respond: { opened in
             if opened.kind == "guest.send" { return Self.acceptOnly(opened) }
             guard opened.kind == "guest.page" else { return [] }
             return Self.ok(opened, .obj(["messages": .array([
@@ -819,7 +818,8 @@ extension GuestAccessTests {
         XCTAssertTrue(model.turns.isEmpty)
         XCTAssertEqual(model.messages.map(\.id), [1, 2])
         clock.advance(3)
-        XCTAssertTrue(await model.send("Yes"))
+        let sent = await model.send("Yes")
+        XCTAssertTrue(sent)
         await model.load()
         XCTAssertEqual(model.turns.map(\.wordsOnPage), [false])
         let visible = { () -> Int in
@@ -831,21 +831,21 @@ extension GuestAccessTests {
     /// A page read started before a send can't hide it with the old row it returns after the send.
     @MainActor
     func testAPageReadStartedBeforeASendDoesNotHideItWhenTheOldRowReturns() async throws {
-        let clock = GuestTestClock()
-        let base = Int(clock.now.timeIntervalSince1970)
-        clock.advance(2)
-        let (session, mailbox, _, _) = try sessionFixture(respond: { opened in
+        let base = 1_797_600_000
+        let (session, mailbox, _, clock) = try sessionFixture(respond: { opened in
             if opened.kind == "guest.send" { return Self.acceptOnly(opened) }
             return []
         }, requestWait: 5)
         session.start()
         defer { session.stop() }
         let model = GuestChatModel(session: session, bot: GuestBot(id: "furina", name: "Furina"), chat: "c_1", now: { clock.now })
+        clock.advance(2)
         let loading = Task { await model.load() }
         try await waitUntil { mailbox.kinds.contains("guest.page") }
         let pageRequest = try XCTUnwrap(mailbox.sent.first { $0.opened.kind == "guest.page" }?.opened)
         clock.advance(1)
-        XCTAssertTrue(await model.send("Yes"))
+        let sent = await model.send("Yes")
+        XCTAssertTrue(sent)
         clock.advance(1)
         let oldRows: GuestJSON = .obj(["messages": .array([
             .obj(["id": .int(1), "role": .string("user"), "text": .string("Yes"), "at": .int(base)]),
