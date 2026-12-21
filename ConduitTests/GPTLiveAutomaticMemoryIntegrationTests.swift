@@ -520,6 +520,10 @@ final class GPTLiveAutomaticMemoryIntegrationTests: XCTestCase {
 
     func testEnablingMemoryThroughSettingsMidTurnExcludesEarlierWords() async throws {
         try await withSettingsCall { app, h, held in
+            // This test measures consent, not WebKit scheduling. The held bridge
+            // already supplies its session cookie; keep real beforeSend checks.
+            held.bridge.webKitCookiesForTesting = { _ in [] }
+            defer { held.bridge.webKitCookiesForTesting = nil }
             await h.controller.start()
             defer { h.controller.stop() }
             h.session.becomeReady()
