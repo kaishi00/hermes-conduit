@@ -4141,6 +4141,8 @@ private struct AppearanceSettingsDetail: View {
                                     .clipShape(RoundedRectangle(cornerRadius: 15, style: .continuous))
                                 HStack(spacing: 4) {
                                     Text(choice.title)
+                                        .multilineTextAlignment(.center)
+                                        .fixedSize(horizontal: false, vertical: true)
                                     if appState.appIconChoice == choice {
                                         Image(systemName: "checkmark.circle.fill")
                                     }
@@ -4161,7 +4163,9 @@ private struct AppearanceSettingsDetail: View {
                         }
                         .buttonStyle(.plain)
                         .disabled(isChangingIcon)
-                        .accessibilityLabel("Use \(choice.title.lowercased()) app icon")
+                        .accessibilityIdentifier("appearance.appIcon.\(choice.rawValue)")
+                        .accessibilityLabel("Use \(choice == .mark ? choice.title : choice.title.lowercased()) app icon")
+                        .accessibilityAddTraits(appState.appIconChoice == choice ? .isSelected : [])
                     }
                 }
             }
