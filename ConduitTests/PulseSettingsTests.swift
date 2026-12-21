@@ -201,13 +201,36 @@ final class PulseSettingsTests: XCTestCase {
     }
 
     func testOnlyAStoppedPulseWithHermesTooOldAsksToUpdateHermes() throws {
+        let previousLanguage = UserDefaults.standard.object(forKey: AppLanguageStore.defaultsKey)
+        UserDefaults.standard.set("en", forKey: AppLanguageStore.defaultsKey)
+        defer { UserDefaults.standard.set(previousLanguage, forKey: AppLanguageStore.defaultsKey) }
         let older = try XCTUnwrap(PulseState(json: ["enabled": true, "running": false]))
         XCTAssertEqual(older.hostProblem, "")  // a plugin before 0.127.6: the restart hint
         XCTAssertFalse(older.hermesTooOld)
+        XCTAssertEqual(older.stoppedMessage, "The dashboard isn't running Pulse. Restart it after updating the plugin.")
         let running = try XCTUnwrap(PulseState(json: ["enabled": true, "running": true, "host_problem": "hermes_too_old"]))
         XCTAssertFalse(running.hermesTooOld)
         let tooOld = try XCTUnwrap(PulseState(json: ["enabled": true, "running": false, "host_problem": "hermes_too_old"]))
         XCTAssertTrue(tooOld.hermesTooOld)
+        XCTAssertEqual(tooOld.stoppedMessage, "This Hermes is too old to run Pulse. Update Hermes, then restart the dashboard.")
+    }
+
+    /// Notifier #1808: a stale tick under plugins.isolation: host sends a
+    /// human-readable host_problem, shown verbatim like the desktop does.
+    func testAHumanReadableHostProblemIsShownVerbatim() throws {
+        let previousLanguage = UserDefaults.standard.object(forKey: AppLanguageStore.defaultsKey)
+        UserDefaults.standard.set("en", forKey: AppLanguageStore.defaultsKey)
+        defer { UserDefaults.standard.set(previousLanguage, forKey: AppLanguageStore.defaultsKey) }
+        let message = "Pulse ticked 2 hours ago. Plugins run in Hermes' host process, so a stale Pulse may have been isolated from the dashboard."
+        let stale = try XCTUnwrap(PulseState(json: [
+            "enabled": true, "running": false, "host_problem": message
+        ]))
+        XCTAssertEqual(stale.hostProblem, message)
+        XCTAssertFalse(stale.hermesTooOld)
+        XCTAssertEqual(stale.stoppedMessage, message)
+        // An empty host_problem keeps the older plugin's restart hint.
+        let empty = try XCTUnwrap(PulseState(json: ["enabled": true, "running": false, "host_problem": ""]))
+        XCTAssertEqual(empty.stoppedMessage, "The dashboard isn't running Pulse. Restart it after updating the plugin.")
     }
 
     func testStateDecodesThePluginsPayload() throws {
