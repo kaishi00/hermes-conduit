@@ -699,7 +699,7 @@ struct CodeTerminalPage: View {
                     Button { session.choose(last) } label: {
                         VStack(alignment: .leading) {
                             Label(AppLocalization.string("Resume last terminal"), systemImage: "play.fill")
-                            Text(verbatim: last.title).font(.subheadline).foregroundStyle(.secondary)
+                            Text(verbatim: last.title).scaledFont(.subheadline).foregroundStyle(.secondary)
                         }
                     }
                     .keyboardShortcut("t", modifiers: [.command, .shift])
@@ -1164,8 +1164,8 @@ private struct CodeCommandSheet: View {
                 }
                 ForEach((saved + CodeCommand.presets).filter(matches)) { item in
                     VStack(alignment: .leading, spacing: 8) {
-                        Text(verbatim: item.name).font(.headline)
-                        if item.name != item.text { Text(verbatim: item.text).font(.body.monospaced()) }
+                        Text(verbatim: item.name).scaledFont(.headline)
+                        if item.name != item.text { Text(verbatim: item.text).scaledFont(.body.monospaced()) }
                         HStack {
                             Button(AppLocalization.string("Copy")) {
                                 UIPasteboard.general.setItems([["public.utf8-plain-text": item.text]], options: [.localOnly: true])
@@ -1234,7 +1234,7 @@ private struct CodeCommandEditor: View {
                 Section {
                     TextField(AppLocalization.string("Command name"), text: $item.name)
                     TextField(AppLocalization.string("Command"), text: $item.text, axis: .vertical)
-                        .font(.body.monospaced()).textInputAutocapitalization(.never)
+                        .scaledFont(.body.monospaced()).textInputAutocapitalization(.never)
                     if !item.text.isEmpty && !CodeCommand(name: "x", text: item.text).valid {
                         Text(AppLocalization.string("Use one line without control characters."))
                     }
