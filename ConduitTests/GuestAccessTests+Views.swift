@@ -1033,10 +1033,54 @@ extension GuestAccessTests {
                                 sentAt: baseDate, retryOf: nil)
         let newer = GuestOpenTurn(turn: "t_new", chat: "c_1", bot: "furina", text: "Yes", lastContiguous: -1,
                                   sentAt: baseDate.addingTimeInterval(3), retryOf: nil)
+        var withReply = false
+        let (session, mailbox, _, clock) = try sessionFixture(respond: { opened in
+            guard opened.kind == "guest.page" else { return [] }
+            var rows: [GuestJSON] = [
+                .obj(["id": .int(1), "role": .string("user"), "text": .string("Yes"), "at": .int(base)]),
+            ]
+            if withReply {
+                rows.append(.obj(["id": .int(2), "role": .string("assistant"), "text": .string("Done"), "at": .int(base)]))
+            }
+            rows.append(.obj(["id": .int(3), "role": .string("user"), "text": .string("Yes"), "at": .int(base + 3)]))
+            return Self.ok(opened, .obj(["messages": .array(rows), "more": .bool(false)]))
+        }, openTurns: [old, newer])
+        session.start()
+        defer { session.stop() }
+        session.handle(try mailbox.sealedForGuest(kind: "guest.done", body: .obj([
+            "turn": .string("t_old"), "n": .int(0), "part": .int(0), "parts": .int(1),
+            "text": .string("Done"), "usage": .obj([:]),
+        ]), link: "dev_owner", seq: 90))
+        clock.advance(4.2)
+        let model = GuestChatModel(session: session, bot: GuestBot(id: "furina", name: "Furina"), chat: "c_1", now: { clock.now })
+        await model.load()
+        XCTAssertEqual(model.turns.map(\.id), ["t_new"])
+        XCTAssertEqual(model.turns.map(\.wordsOnPage), [true])
+        // Superseded without an assistant reply after its row, the old kept reply isn't dropped yet.
+        XCTAssertEqual(session.transcripts["t_old"]?.text, "Done")
+        // Once the page holds the old turn's reply, it is dropped and its kept reply removed.
+        withReply = true
+        await model.load()
+        XCTAssertNil(session.transcripts["t_old"])
+        XCTAssertEqual(model.messages.map(\.id), [1, 2, 3])
+        XCTAssertEqual(model.turns.map(\.wordsOnPage), [true])
+    }
+
+    /// A later send's assistant reply doesn't stand in for an older finished turn's absent reply.
+    @MainActor
+    func testALaterSendsReplyDoesNotHideAnOlderTurnsKeptReply() async throws {
+        let base = 1_797_600_000
+        let baseDate = Date(timeIntervalSince1970: TimeInterval(base))
+        let old = GuestOpenTurn(turn: "t_old", chat: "c_1", bot: "furina", text: "Yes", lastContiguous: -1,
+                                sentAt: baseDate, retryOf: nil)
+        let newer = GuestOpenTurn(turn: "t_new", chat: "c_1", bot: "furina", text: "Yes", lastContiguous: -1,
+                                  sentAt: baseDate.addingTimeInterval(3), retryOf: nil)
         let (session, mailbox, _, clock) = try sessionFixture(respond: { opened in
             guard opened.kind == "guest.page" else { return [] }
             return Self.ok(opened, .obj(["messages": .array([
                 .obj(["id": .int(1), "role": .string("user"), "text": .string("Yes"), "at": .int(base)]),
+                .obj(["id": .int(2), "role": .string("user"), "text": .string("Yes"), "at": .int(base + 3)]),
+                .obj(["id": .int(3), "role": .string("assistant"), "text": .string("Later reply"), "at": .int(base + 4)]),
             ]), "more": .bool(false)]))
         }, openTurns: [old, newer])
         session.start()
@@ -1049,8 +1093,47 @@ extension GuestAccessTests {
         let model = GuestChatModel(session: session, bot: GuestBot(id: "furina", name: "Furina"), chat: "c_1", now: { clock.now })
         await model.load()
         XCTAssertEqual(model.turns.map(\.id), ["t_new"])
-        // Superseded without an assistant reply after its row, the old kept reply isn't dropped yet.
+        // The assistant row follows the later user row, so it isn't the older turn's reply.
         XCTAssertEqual(session.transcripts["t_old"]?.text, "Done")
+    }
+
+    /// A finished turn already closed when a read starts gets bounded automatic rereads until its reply lands.
+    @MainActor
+    func testARetainedFinishedReplyIsRereadWhileThePageLacksIt() async throws {
+        let base = 1_797_600_000
+        let baseDate = Date(timeIntervalSince1970: TimeInterval(base))
+        let open = GuestOpenTurn(turn: "t_done", chat: "c_1", bot: "furina", text: "Hi", lastContiguous: -1,
+                                 sentAt: baseDate, retryOf: nil)
+        var withReply = false
+        let (session, mailbox, _, clock) = try sessionFixture(respond: { opened in
+            guard opened.kind == "guest.page" else { return [] }
+            var rows: [GuestJSON] = [
+                .obj(["id": .int(1), "role": .string("user"), "text": .string("Hi"), "at": .int(base - 3)]),
+            ]
+            if withReply {
+                rows.append(.obj(["id": .int(2), "role": .string("assistant"), "text": .string("Saved reply"), "at": .int(base)]))
+            }
+            return Self.ok(opened, .obj(["messages": .array(rows), "more": .bool(false)]))
+        }, openTurns: [open])
+        session.start()
+        defer { session.stop() }
+        session.handle(try mailbox.sealedForGuest(kind: "guest.done", body: .obj([
+            "turn": .string("t_done"), "n": .int(0), "part": .int(0), "parts": .int(1),
+            "text": .string("Saved reply"), "usage": .obj([:]),
+        ]), link: "dev_owner", seq: 90))
+        let model = GuestChatModel(session: session, bot: GuestBot(id: "furina", name: "Furina"), chat: "c_1", now: { clock.now })
+        await model.load()
+        XCTAssertEqual(model.turns.map(\.wordsOnPage), [true])
+        XCTAssertEqual(session.transcripts["t_done"]?.text, "Saved reply")
+        await model.tick()
+        XCTAssertEqual(session.transcripts["t_done"]?.text, "Saved reply")
+        await model.tick()
+        XCTAssertEqual(session.transcripts["t_done"]?.text, "Saved reply")
+        withReply = true
+        await model.tick()
+        XCTAssertTrue(model.turns.isEmpty)
+        XCTAssertNil(session.transcripts["t_done"])
+        XCTAssertEqual(model.messages.map(\.id), [1, 2])
     }
 
     /// With the owner's clock behind by less than the send gap, the later send still claims its own row
@@ -1095,12 +1178,16 @@ extension GuestAccessTests {
                                 sentAt: baseDate, retryOf: nil)
         let newer = GuestOpenTurn(turn: "t_new", chat: "c_1", bot: "furina", text: "Yes", lastContiguous: -1,
                                   sentAt: baseDate.addingTimeInterval(3), retryOf: nil)
+        var both = true
         let (session, mailbox, _, clock) = try sessionFixture(respond: { opened in
             guard opened.kind == "guest.page" else { return [] }
-            return Self.ok(opened, .obj(["messages": .array([
+            var rows: [GuestJSON] = [
                 .obj(["id": .int(1), "role": .string("user"), "text": .string("Yes"), "at": .int(base + 2)]),
-                .obj(["id": .int(2), "role": .string("user"), "text": .string("Yes"), "at": .int(base + 4)]),
-            ]), "more": .bool(false)]))
+            ]
+            if both {
+                rows.append(.obj(["id": .int(2), "role": .string("user"), "text": .string("Yes"), "at": .int(base + 4)]))
+            }
+            return Self.ok(opened, .obj(["messages": .array(rows), "more": .bool(false)]))
         }, openTurns: [old, newer])
         session.start()
         defer { session.stop() }
@@ -1114,6 +1201,11 @@ extension GuestAccessTests {
         XCTAssertEqual(model.turns.map(\.id), ["t_new"])
         XCTAssertEqual(model.turns.map(\.wordsOnPage), [true])
         XCTAssertEqual(model.messages.map(\.id), [1, 2])
+        // When the established newer row disappears, the next read falls back to the older row in the span.
+        both = false
+        await model.load()
+        XCTAssertEqual(model.turns.map(\.wordsOnPage), [true])
+        XCTAssertEqual(model.messages.map(\.id), [1])
     }
 
     /// A cursor row from a straddling read passes that provenance to rows loaded from earlier pages.

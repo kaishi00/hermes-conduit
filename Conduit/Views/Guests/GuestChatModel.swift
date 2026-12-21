@@ -19,6 +19,8 @@ final class GuestChatModel: ObservableObject {
     /// Page rows use the owner's clock and this device's turns its own: a copy this
     /// many seconds before or after a send still matches it.
     static let pageClockGrace: TimeInterval = 5
+    /// Follow-up reads after a finished turn is kept because the page lacks its reply yet.
+    private static let replyRereadLimit = 5
 
     /// What one of this device's replies shows under the message.
     enum Reply: Equatable {
@@ -85,6 +87,8 @@ final class GuestChatModel: ObservableObject {
     private var claimedRows: [Int: String] = [:]
     /// Finished turns superseded without the page holding a replied copy yet; their kept replies stay.
     private var awaitingReply: Set<String> = []
+    /// Bounded automatic rereads while `awaitingReply` waits for the page's reply row.
+    private var awaitingRetries: [String: Int] = [:]
 
     private struct PageCopy {
         let id: Int
@@ -133,9 +137,12 @@ final class GuestChatModel: ObservableObject {
     /// before it was sent, unless the row was already established for the turn. A row first returned
     /// by a read that straddled a send may match on a later read when its owner timestamp isn't
     /// earlier than the send; earlier pages take their cursor row's first-seen time. A finished turn
-    /// yields a page copy first seen after a later same-text send within its grace to that send, and
-    /// a finished turn matched to a grace copy without a reply after it stays drawn and kept until
-    /// the page holds its reply.
+    /// keeps its own at-or-before-send copy with a reply after it, and otherwise yields a page copy
+    /// first seen after a later same-text send within its grace to that send; the later send prefers
+    /// a copy outside the span between the two sends and the copy nearest its own clock. A finished
+    /// turn matched to a grace copy without a reply after it stays drawn and kept until the page
+    /// holds its reply; a superseded finished turn without a replied copy on the page keeps its reply
+    /// too, and the tick rereads a bounded number of times while waiting for that reply.
     var turns: [Turn] {
         let retried = Set(session.sentTurns.values.compactMap(\.retryOf))
         let rows = session.sentTurns(inChat: chat, bot: bot.id, including: newChatTurn)
@@ -216,6 +223,8 @@ final class GuestChatModel: ObservableObject {
         let result: [Turn] = rows.compactMap { sent in
             let turn = Turn(id: sent.turn, text: sent.text, sentAt: sent.sentAt, files: sent.files ?? [], voice: sent.voice,
                             retried: retried.contains(sent.turn))
+            let pageMessages = messages
+            let seenByRow = firstSeen
             let files = (sent.files ?? []).map(\.name) + [sent.voice?.name].compactMap { $0 }
             let key = Self.pageKey(sent.text, files: files)
             let voiceFiles = sent.voice != nil ? files : nil
@@ -229,7 +238,9 @@ final class GuestChatModel: ObservableObject {
             let finished: Bool
             if case .done = session.transcripts[sent.turn]?.state { finished = true } else { finished = false }
             let hasReplyAfter: (PageCopy) -> Bool = { copy in
-                self.messages.contains { $0.role == "assistant" && $0.id > copy.id }
+                // A reply belongs to this row only when no later user row comes before the next reply.
+                guard let reply = pageMessages.first(where: { $0.role == "assistant" && $0.id > copy.id }) else { return false }
+                return !pageMessages.contains { $0.role == "user" && $0.id > copy.id && $0.id < reply.id }
             }
             // Its own page copy at or before the send with a reply after it is kept for this turn even when
             // a later same-text send exists; without it, a newer copy first seen after the later send is
@@ -237,7 +248,7 @@ final class GuestChatModel: ObservableObject {
             func reservesOwnCopy() -> Bool {
                 copies.contains { copy in
                     guard copy.newest, matchesCopy(copy), hasReplyAfter(copy), copy.at != .distantPast,
-                          let seen = self.firstSeen[copy.id], seen >= sent.sentAt else { return false }
+                          let seen = seenByRow[copy.id], seen >= sent.sentAt else { return false }
                     let at = Int(copy.at.timeIntervalSince1970)
                     return at >= sentSecond - grace && at <= sentSecond
                 }
@@ -247,7 +258,7 @@ final class GuestChatModel: ObservableObject {
             if finished, matchedRows[sent.turn] == nil, !reservesOwnCopy(), let next = nextSame[sent.turn] {
                 for copy in copies where copy.newest && matchesCopy(copy) &&
                     !(copy.at == .distantPast) && abs(copy.at.timeIntervalSince(next)) <= Self.pageClockGrace {
-                    guard let seen = self.firstSeen[copy.id], seen >= next else { continue }
+                    guard let seen = seenByRow[copy.id], seen >= next else { continue }
                     superseded = true
                     if hasReplyAfter(copy) { yieldedReply = true }
                 }
@@ -268,6 +279,12 @@ final class GuestChatModel: ObservableObject {
                 matchedRows.removeValue(forKey: sent.turn)
                 let between: (older: Date, newer: Date)? = previousSame[sent.turn].flatMap { previous -> (older: Date, newer: Date)? in
                     previous < sent.sentAt ? (older: previous, newer: sent.sentAt) : nil
+                }
+                // Among equally eligible copies, prefer the one nearest this send's own clock.
+                copies.sort { lhs, rhs in
+                    let left = lhs.at == .distantPast ? TimeInterval.infinity : abs(lhs.at.timeIntervalSince(sent.sentAt))
+                    let right = rhs.at == .distantPast ? TimeInterval.infinity : abs(rhs.at.timeIntervalSince(sent.sentAt))
+                    return left < right
                 }
                 // A done turn prefers retained rows first; a non-done turn does once it is no later than the page.
                 if pageTurns.contains(sent.turn),
@@ -297,6 +314,7 @@ final class GuestChatModel: ObservableObject {
             // so keep the turn and its kept reply drawn until a later load sees that reply.
             if matched {
                 if let copy = matchedCopy, Int(copy.at.timeIntervalSince1970) != sentSecond, !hasReplyAfter(copy) {
+                    awaiting.insert(sent.turn)
                     var kept = turn
                     kept.wordsOnPage = true
                     return kept
@@ -309,6 +327,9 @@ final class GuestChatModel: ObservableObject {
         let rowIDs = Set(messages.map(\.id))
         claimedRows = claimedRows.filter { rowIDs.contains($0.key) || live.contains($0.value) }
         awaitingReply = awaiting
+        var retries: [String: Int] = [:]
+        for turn in awaiting { retries[turn] = awaitingRetries[turn] ?? Self.replyRereadLimit }
+        awaitingRetries = retries
         return result
     }
 
@@ -380,6 +401,7 @@ final class GuestChatModel: ObservableObject {
         guard !loadingPage, let chat, let before = cursor ?? messages.first?.id, earlier.contains(before) else { return }
         loadingPage = true
         defer { loadingPage = false }
+        for (turn, remaining) in awaitingRetries where remaining > 0 { awaitingRetries[turn] = remaining - 1 }
         let readAt = now()
         // Earlier rows existed by the time their cursor row was first seen, even if this read is later;
         // a straddled cursor keeps that provenance for its earlier rows.
@@ -432,7 +454,9 @@ final class GuestChatModel: ObservableObject {
         followLateAccept()
         if !closed, session.refusedTurns.contains(where: { session.isRefusedTurn($0, inChat: chat, bot: bot.id) }) { closed = true }
         // A reply that finished is read back from the page, so the chat shows what the owner keeps.
-        if shouldRefresh(at: now()) || !closedTurns.isSubset(of: readCloses) { await load() }
+        if shouldRefresh(at: now()) || !closedTurns.isSubset(of: readCloses) || awaitingRetries.values.contains(where: { $0 > 0 }) {
+            await load()
+        }
         // A quiet reply turns into "taking a moment" with time alone, so the view is told to look again.
         if turns.contains(where: { session.transcripts[$0.id]?.state.isClosed != true }) { objectWillChange.send() }
     }
