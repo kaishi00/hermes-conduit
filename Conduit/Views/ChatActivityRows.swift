@@ -686,6 +686,10 @@ struct ChatStepGroup: Equatable {
     var turnKey: String? = nil
     /// That message's words, seeding the worked section’s stable fold key.
     var turnPrompt: String? = nil
+    /// The occurrence of this turn's prompt among turns with the same prompt.
+    var turnOrdinal: Int? = nil
+    /// This worked section's ordinal among worked sections in its turn.
+    var sectionOrdinal: Int? = nil
     var turnStartAt: String? = nil
     var turnEndAt: String? = nil
     /// Hermes' own turn duration in seconds (`_turnDuration`), when sent.
@@ -697,17 +701,16 @@ struct ChatStepGroup: Equatable {
     /// Where the run's summary is kept (ChatStepSummaries).
     var summaryKey: String? { ChatStepSummaries.key(toolIDs: members.map(\.toolID)) }
 
-    /// The section's stable identity when no distinct tool call names it: its
-    /// settled words seeded by the turn's prompt, the same live and in history
-    /// and local to this section.
+    /// The section's stable identity when it has no distinct tool call name:
+    /// its turn's prompt occurrence, its ordinal among the turn's worked
+    /// sections, and its first settled note or thought. Those stay the same
+    /// live and in history, and distinguish sections with identical words.
     var sectionKey: String? {
-        var parts: [String] = []
-        for member in members where member.kind != .tool && !member.words.isEmpty {
-            parts.append((member.kind == .thinking ? "thought:" : "note:") + member.words)
-        }
-        guard !parts.isEmpty else { return nil }
+        guard let first = members.first(where: { $0.kind != .tool && !$0.words.isEmpty }) else { return nil }
         let seed = (turnPrompt ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-        let words = ([seed] + parts).joined(separator: "\u{0}")
+        let firstWords = (first.kind == .thinking ? "thought:" : "note:") + first.words
+        let words = [seed, String(turnOrdinal ?? 1), String(sectionOrdinal ?? 0), firstWords]
+            .joined(separator: "\u{0}")
         return "\(words.utf8.count):\(Self.stableHash(words))"
     }
 

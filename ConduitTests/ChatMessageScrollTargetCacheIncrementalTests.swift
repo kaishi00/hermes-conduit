@@ -76,6 +76,49 @@ final class ChatMessageScrollTargetCacheIncrementalTests: XCTestCase {
         XCTAssertEqual(cache.targets, full.targets)
     }
 
+    func testTurnsAndSectionsWithIdenticalWordsGetDistinctKeys() throws {
+        func note(_ id: String) -> ChatMessage {
+            var message = message(id, "Checking")
+            message.isLiveCommentary = true
+            return message
+        }
+        let firstTurn = [
+            message("u1", "Continue", role: .user), note("n1"),
+            message("a1", "Done"), message("u2", "Continue", role: .user), note("n2")
+        ]
+        let acrossTurns = prime(firstTurn).targets.compactMap(\.step?.group)
+        XCTAssertEqual(acrossTurns.map(\.turnOrdinal), [1, 2])
+        XCTAssertEqual(acrossTurns.map(\.sectionOrdinal), [0, 0])
+        XCTAssertNotEqual(acrossTurns[0].sectionKey, acrossTurns[1].sectionKey)
+
+        let oneTurn = [
+            message("u1", "Continue", role: .user), note("n1"),
+            message("a1", "Done"), note("n2")
+        ]
+        let sections = prime(oneTurn).targets.compactMap(\.step?.group)
+        XCTAssertEqual(sections.map(\.turnOrdinal), [1, 1])
+        XCTAssertEqual(sections.map(\.sectionOrdinal), [0, 1])
+        XCTAssertNotEqual(sections[0].sectionKey, sections[1].sectionKey)
+    }
+
+    func testClarifyCarrierSuppliesDurationToTheWorkedSection() throws {
+        let messages = MessageNormalizer.normalizeMessages([
+            .object(["id": .number(1), "role": .string("user"), "content": .string("Check the build")]),
+            .object([
+                "id": .number(2), "role": .string("assistant"), "content": .string(""),
+                "_turnDuration": .number(72),
+                "tool_calls": .array([
+                    .object(["id": .string("call_clarify_123456"), "name": .string("clarify")]),
+                    .object(["id": .string("call_search_123456"), "name": .string("search")])
+                ])
+            ])
+        ])
+        let cache = prime(messages)
+        let group = try XCTUnwrap(cache.targets.compactMap(\.step?.group).first)
+        XCTAssertEqual(group.turnDuration, 72, "the duration on the excluded clarify carrier reaches the search group")
+        XCTAssertEqual(group.members.map(\.kind), [.tool])
+    }
+
     // MARK: - Incremental work bounds (counters)
 
     func testAppendHashesOnlyTheAppendedMessage() {

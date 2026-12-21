@@ -237,8 +237,13 @@ extension AppState {
         case "user": messageRole = .user
         default: return
         }
-        guard let index = messages.lastIndex(where: { $0.role == messageRole }) else { return }
-        guard messages[index].rowId == nil, !messages[index].isProgressNote else { return }
+        // A live progress note has no answer address and must not hand an
+        // agent's reaction to an older reply. A saved note has no address of
+        // its own either, but it is history the reply may still be behind.
+        if messages.last(where: { $0.role == messageRole })?.isLiveCommentary == true { return }
+        guard let index = messages.lastIndex(where: {
+            $0.role == messageRole && $0.rowId == nil && !$0.isProgressNote
+        }) else { return }
         messages[index].rowId = rowId
         paintAgentReactions(reactions, at: index)
     }

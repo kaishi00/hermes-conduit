@@ -429,12 +429,14 @@ extension ChatScrollStateTests {
         let live = ChatStepGroup(
             members: [ChatStepGroupMember(liveNote("interim-1", "Checking")),
                       ChatStepGroupMember(liveNote("interim-2", "Still checking"))],
-            isTrailing: false, turnKey: "local-1", turnPrompt: "Check the build"
+            isTrailing: false, turnKey: "local-1", turnPrompt: "Check the build",
+            turnOrdinal: 1, sectionOrdinal: 0
         )
         let history = ChatStepGroup(
             members: [ChatStepGroupMember(historyNote("msg-1-commentary-0", "Checking")),
                       ChatStepGroupMember(historyNote("msg-1-commentary-1", "Still checking"))],
-            isTrailing: false, turnKey: "42", turnPrompt: "Check the build"
+            isTrailing: false, turnKey: "42", turnPrompt: "Check the build",
+            turnOrdinal: 1, sectionOrdinal: 0
         )
         let first = ChatRowDisclosure(memory: memory)
         first.currentConversation = { self.conversation("a") }
@@ -455,12 +457,15 @@ extension ChatScrollStateTests {
         }
         let first = ChatStepGroup(
             members: [ChatStepGroupMember(note("interim-1", "Checking"))],
-            isTrailing: false, turnKey: "u1", turnPrompt: "Check the build"
+            isTrailing: false, turnKey: "u1", turnPrompt: "Check the build",
+            turnOrdinal: 1, sectionOrdinal: 0
         )
         let second = ChatStepGroup(
-            members: [ChatStepGroupMember(note("interim-2", "Still checking"))],
-            isTrailing: false, turnKey: "u1", turnPrompt: "Check the build"
+            members: [ChatStepGroupMember(note("interim-2", "Checking"))],
+            isTrailing: false, turnKey: "u1", turnPrompt: "Check the build",
+            turnOrdinal: 1, sectionOrdinal: 1
         )
+        XCTAssertNotEqual(first.sectionKey, second.sectionKey, "the section ordinal separates identical words in one turn")
         let disclosure = ChatRowDisclosure(memory: memory)
         disclosure.currentConversation = { self.conversation("a") }
         disclosure.willToggleGroup(first, to: false)
@@ -468,5 +473,80 @@ extension ChatScrollStateTests {
         again.currentConversation = { self.conversation("a") }
         XCTAssertFalse(again.isGroupExpanded(first, default: true))
         XCTAssertTrue(again.isGroupExpanded(second, default: true), "another section in the turn keeps its own choice")
+    }
+
+    @MainActor
+    func testTwoTurnsWithTheSamePromptAndWordsKeepIndependentChoices() {
+        let memory = ChatRowDisclosureMemory()
+        func note(_ id: String) -> ChatMessage {
+            var message = ChatMessage(id: id, role: .assistant, content: "Checking", timestamp: "now")
+            message.isLiveCommentary = true
+            return message
+        }
+        let first = ChatStepGroup(
+            members: [ChatStepGroupMember(note("interim-1"))],
+            isTrailing: false, turnKey: "u1", turnPrompt: "Continue",
+            turnOrdinal: 1, sectionOrdinal: 0
+        )
+        let second = ChatStepGroup(
+            members: [ChatStepGroupMember(note("interim-2"))],
+            isTrailing: false, turnKey: "u2", turnPrompt: "Continue",
+            turnOrdinal: 2, sectionOrdinal: 0
+        )
+        XCTAssertNotEqual(first.sectionKey, second.sectionKey, "the turn occurrence separates repeated prompts")
+        let disclosure = ChatRowDisclosure(memory: memory)
+        disclosure.currentConversation = { self.conversation("a") }
+        disclosure.willToggleGroup(first, to: false)
+        let again = ChatRowDisclosure(memory: memory)
+        again.currentConversation = { self.conversation("a") }
+        XCTAssertFalse(again.isGroupExpanded(first, default: true))
+        XCTAssertTrue(again.isGroupExpanded(second, default: true), "another turn with the same prompt keeps its own choice")
+    }
+
+    @MainActor
+    func testSectionKeepsItsLatestChoiceAcrossGrowthToolJoinAndShrink() {
+        let memory = ChatRowDisclosureMemory()
+        func note(_ id: String) -> ChatMessage {
+            var message = ChatMessage(id: id, role: .assistant, content: "Checking", timestamp: "now")
+            message.isLiveCommentary = true
+            return message
+        }
+        func call(_ id: String) -> ChatMessage {
+            ChatMessage(id: "tool-\(id)", role: .tool, content: "", timestamp: "now",
+                        tool: ToolActivity(id: id, name: "web_search", input: nil, output: nil, status: .complete))
+        }
+        let initial = ChatStepGroup(
+            members: [ChatStepGroupMember(note("interim-a"))],
+            isTrailing: false, turnKey: "local-1", turnPrompt: "Check",
+            turnOrdinal: 1, sectionOrdinal: 0
+        )
+        let grown = ChatStepGroup(
+            members: [ChatStepGroupMember(note("interim-a")), ChatStepGroupMember(note("interim-b"))],
+            isTrailing: false, turnKey: "local-1", turnPrompt: "Check",
+            turnOrdinal: 1, sectionOrdinal: 0
+        )
+        let withTool = ChatStepGroup(
+            members: [ChatStepGroupMember(note("history-a")), ChatStepGroupMember(call("call_abcdef123456"))],
+            isTrailing: false, turnKey: "42", turnPrompt: "Check",
+            turnOrdinal: 1, sectionOrdinal: 0
+        )
+        let shrunk = ChatStepGroup(
+            members: [ChatStepGroupMember(note("history-b"))],
+            isTrailing: false, turnKey: "42", turnPrompt: "Check",
+            turnOrdinal: 1, sectionOrdinal: 0
+        )
+        XCTAssertEqual(initial.sectionKey, grown.sectionKey, "growing keeps the section identity")
+        XCTAssertEqual(initial.sectionKey, withTool.sectionKey, "a joined tool keeps the section alias")
+        XCTAssertEqual(initial.sectionKey, shrunk.sectionKey, "the first settled words stay when the tail shrinks")
+        let disclosure = ChatRowDisclosure(memory: memory)
+        disclosure.currentConversation = { self.conversation("a") }
+        disclosure.willToggleGroup(initial, to: false)
+        let again = ChatRowDisclosure(memory: memory)
+        again.currentConversation = { self.conversation("a") }
+        XCTAssertFalse(again.isGroupExpanded(withTool, default: true), "a tool joining after live ids give way finds the old choice")
+        again.willToggleGroup(withTool, to: true)
+        let later = ChatRowDisclosure(memory: memory)
+        later.currentConversation = { self.conversation("a") }
+        XCTAssertTrue(later.isGroupExpanded(shrunk, default: false), "the latest explicit choice survives the preview leaving")
     }
 }
