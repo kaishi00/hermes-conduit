@@ -1,8 +1,13 @@
 import Foundation
 
 enum AppIconChoice: String, CaseIterable, Identifiable {
+    case mark
     case dark
     case light
+
+    init(alternateIconName: String?) {
+        self = Self.allCases.first { $0.alternateIconName == alternateIconName } ?? .mark
+    }
 
     var id: Self { self }
 
@@ -10,14 +15,23 @@ enum AppIconChoice: String, CaseIterable, Identifiable {
         switch self {
         case .dark: return AppLocalization.string("Dark")
         case .light: return AppLocalization.string("Light")
+        case .mark: return AppLocalization.string("Conduit Mark")
         }
     }
 
     var alternateIconName: String? {
-        self == .light ? "Light" : nil
+        switch self {
+        case .dark: return "Dark"
+        case .light: return "Light"
+        case .mark: return nil
+        }
     }
 
     var previewAssetName: String {
-        self == .light ? "AppIconLightPreview" : "AppIconPreview"
+        switch self {
+        case .dark: return "AppIconPreview"
+        case .light: return "AppIconLightPreview"
+        case .mark: return "AppIconMarkPreview"
+        }
     }
 }
