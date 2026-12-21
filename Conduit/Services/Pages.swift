@@ -168,6 +168,17 @@ struct PagesClient {
         answer["ok"] as? Bool ?? true
     }
 
+    /// The only Pages endpoint whose successful response can be raw HTML.
+    static func isHTMLRoute(_ route: String, serving version: Int) -> Bool {
+        guard let parts = URLComponents(string: route) else { return false }
+        for item in parts.queryItems ?? [] where item.name == "v" {
+            guard item.value == String(version) else { return false }
+        }
+        let resource = parts.percentEncodedPath
+        guard resource.hasPrefix(path + "/"), resource.hasSuffix("/html") else { return false }
+        return isPageID(String(resource.dropFirst(path.count + 1).dropLast("/html".count)))
+    }
+
     /// The host's page ids: a slug and a suffix, `[a-z0-9-]{3,64}`.
     static func isPageID(_ id: String) -> Bool {
         id.range(of: #"^[a-z0-9-]{3,64}$"#, options: .regularExpression) != nil
