@@ -55,6 +55,7 @@ final class OwnerGuestsModel: ObservableObject {
         latestRead += 1
         let read = latestRead
         let seen = versions
+        let edits = generation
         let privacyRead = privacyState?.beginGuestPrivateRead(on: client.dashboardID)
         defer { loaded = true }
         do {
@@ -69,6 +70,9 @@ final class OwnerGuestsModel: ObservableObject {
             var rows = list.guests.filter { !$0.revoked }.compactMap { row -> OwnerGuest? in
                 guard versions[row.id] == seen[row.id] else { return guest(row.id) }
                 confirmed[row.id] = row
+                // Keep the optimistic display of a queued edit, but roll back to
+                // the server's current grant if that edit fails.
+                if edits[row.id] != generation[row.id], sending[row.id] != nil { return guest(row.id) }
                 return row
             }
             // A partial read may add usable rows, but omission is not proof of removal.
@@ -322,7 +326,6 @@ final class OwnerGuestsModel: ObservableObject {
         generation[id] = mine
         let errorMine = (errorGeneration[id]?[setting] ?? 0) + 1
         errorGeneration[id, default: [:]][setting] = errorMine
-        versions[id, default: 0] += 1
         let previous = sending[id]
         let task = Task { @MainActor [weak self] in
             await previous?.value

@@ -324,10 +324,18 @@ extension AppState {
     }
 
     func refreshGuestPrivateSessions() async {
-        guard canShareWithGuests, let read = beginGuestPrivateRead(on: activeDashboardID) else { return }
-        // Private chat IDs are independent of the management rows' display fields.
-        guard let list = try? await guestsClient.list(requireCompleteGuests: false), let ids = list.privateSessions else { return }
-        acceptGuestPrivateSessions(ids, for: read)
+        guard canShareWithGuests else { return }
+        _ = await readGuestExclusions(using: guestsClient)
+    }
+
+    /// True only when this request or a newer one supplied the exclusions. A cached
+    /// Settings result predating a newly fetched catalog cannot authorize publication.
+    func readGuestExclusions(using client: GuestsClient) async -> Bool {
+        guard let read = beginGuestPrivateRead(on: client.dashboardID) else { return false }
+        if let list = try? await client.list(requireCompleteGuests: false), let ids = list.privateSessions {
+            acceptGuestPrivateSessions(ids, for: read)
+        }
+        return activeDashboardID == read.dashboard && (guestPrivateAppliedGeneration[read.dashboard] ?? 0) >= read.generation
     }
 
     /// With a chat list read: a Private guest's new chat leaves the list without waiting for a

@@ -835,6 +835,71 @@ extension GuestAccessTests {
         await model.load()
         state.acceptGuestPrivateSessions(["first", "second", "third"], for: chats)
         XCTAssertEqual(state.guestPrivateSessions[id], ["first", "second", "third"])
+
+        // A Settings snapshot, including a non-nil empty set, predates a new All Profiles catalog.
+        let empty = GuestsClient(dashboardID: id) { _, _, _, _ in ["guests": [], "private_sessions": [String]()] }
+        let cleared = await state.readGuestExclusions(using: empty)
+        XCTAssertTrue(cleared)
+        XCTAssertEqual(state.guestPrivateSessions[id], [])
+        let failed = await state.readGuestExclusions(using: client)
+        XCTAssertFalse(failed, "do not publish a new catalog using an old Settings snapshot")
+        offline.value = false
+        let fresh = await state.readGuestExclusions(using: client)
+        XCTAssertTrue(fresh)
+        XCTAssertEqual(state.guestPrivateSessions[id], ["first"])
+
+        // An incomplete field never means an authoritative empty exclusion set.
+        var reply: [String: Any] = ["guests": [], "private_sessions": ["second"]]
+        let variable = GuestsClient(dashboardID: id) { _, _, _, _ in reply }
+        let settings = OwnerGuestsModel(client: variable)
+        settings.privacyState = state
+        await settings.load()
+        for field in [nil, "malformed"] as [String?] {
+            reply["private_sessions"] = field
+            await settings.load()
+            XCTAssertEqual(settings.privateSessions, ["second"])
+            XCTAssertEqual(state.guestPrivateSessions[id], ["second"])
+            let ready = await state.readGuestExclusions(using: variable)
+            XCTAssertFalse(ready)
+        }
+        reply["private_sessions"] = [String]()
+        await settings.load()
+        XCTAssertEqual(settings.privateSessions, [])
+        XCTAssertEqual(state.guestPrivateSessions[id], [])
+    }
+
+    @MainActor
+    func testQueuedLimitFailureRollsBackToRecoveredGrant() async throws {
+        let gate = GuestToggle(false)
+        let waiting = GuestToggle(false)
+        var reads = 0
+        let client = GuestsClient { _, method, body, _ in
+            if method == "PATCH" {
+                if body?["bots"] != nil { throw GuestsRouteStub.refusal("grant_changed", status: 409) }
+                XCTAssertEqual(body?["cap_per_day"] as? Int, 10)
+                throw DashboardTicketBridgeError.notReady
+            }
+            reads += 1
+            if reads == 1 {
+                return ["guests": [Self.ownerGuestRow(bots: ["laifu", "kumo"], stale: [], revision: "r1")]]
+            }
+            waiting.value = true
+            while !gate.value { try await Task.sleep(nanoseconds: 10_000_000) }
+            return ["guests": [Self.ownerGuestRow(bots: ["laifu"], stale: [], revision: "r2")]]
+        }
+        let model = OwnerGuestsModel(client: client)
+        await model.load()
+        let bots = Task { await model.setBots("g_mei", ["laifu"], expectedGrantRevision: "r1") }
+        defer { bots.cancel() }
+        try await waitUntil { waiting.value }
+        let limit = Task { await model.setDailyLimit("g_mei", 10) }
+        try await waitUntil { model.guest("g_mei")?.capPerDay == 10 }
+        gate.value = true
+        await bots.value
+        await limit.value
+        XCTAssertEqual(model.guest("g_mei")?.bots, ["laifu"])
+        XCTAssertEqual(model.guest("g_mei")?.grantRevision, "r2")
+        XCTAssertNil(model.guest("g_mei")?.capPerDay)
     }
 
     @MainActor
