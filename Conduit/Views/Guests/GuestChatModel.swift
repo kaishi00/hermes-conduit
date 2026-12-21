@@ -257,12 +257,20 @@ final class GuestChatModel: ObservableObject {
             }
             var superseded = false
             var yieldedReply = false
+            let hasOwnWindowCopy = copies.contains { copy in
+                guard copy.newest, matchesCopy(copy), copy.at != .distantPast,
+                      let seen = seenByRow[copy.id], seen >= sent.sentAt else { return false }
+                let at = Int(copy.at.timeIntervalSince1970)
+                return at >= sentSecond - grace && at <= sentSecond
+            }
             if finished, matchedRows[sent.turn] == nil, let next = nextSame[sent.turn], !reservesOwnCopy() {
                 for copy in copies where copy.newest && matchesCopy(copy) &&
                     !(copy.at == .distantPast) && abs(copy.at.timeIntervalSince(next)) <= Self.pageClockGrace {
                     guard let seen = seenByRow[copy.id], seen >= next else { continue }
                     superseded = true
-                    if hasReplyAfter(copy), claimedByRow[copy.id] == nil || claimedByRow[copy.id] == sent.turn {
+                    // A superseding copy's reply stands in only when the old turn has no own-window copy.
+                    if hasReplyAfter(copy), !hasOwnWindowCopy,
+                       claimedByRow[copy.id] == nil || claimedByRow[copy.id] == sent.turn {
                         yieldedReply = true
                     }
                 }
