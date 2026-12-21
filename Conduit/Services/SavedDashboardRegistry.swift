@@ -94,19 +94,40 @@ struct SavedDashboardRegistry: Codable, Equatable {
     var dashboards: [SavedDashboard]
     // In the same Keychain write as removal, never in preferences. An empty
     // registry with a removal is not a locked upgrade waiting for a password.
-    var removedLegacyAddresses: [String]?
+    struct LegacyRemoval: Codable, Equatable {
+        let address: String
+        var otherOwners: Set<UUID>
+    }
+    var removedLegacyAddresses: [LegacyRemoval]?
 
+    // A fresh registration cannot turn a vetoed legacy source into its own.
+    // An original dashboard on the other scheme (including one restored
+    // from set-aside storage) can still claim its own records.
     func removedLegacyOwner(of address: String) -> Bool {
         guard let removedLegacyAddresses else { return false }
         let url = (try? ConnectionURLPolicy.normalizedBaseURL(address))
             ?? address.trimmingCharacters(in: .whitespacesAndNewlines)
-        if removedLegacyAddresses.contains(where: { $0 == url || SavedDashboardAddress.isSameListener($0, url) }) {
-            return true
+        let owner = dashboardID(atNormalizedURL: url)
+        return removedLegacyAddresses.contains { removal in
+            if removal.address == url || SavedDashboardAddress.isSameListener(removal.address, url) { return true }
+            guard SavedDashboardAddress.differsOnlyByScheme(removal.address, url) else { return false }
+            return owner.map { !removal.otherOwners.contains($0) } ?? true
         }
-        // Don't displace an existing, distinct owner on the other scheme.
-        return dashboard(atNormalizedURL: url) == nil && removedLegacyAddresses.contains {
-            SavedDashboardAddress.differsOnlyByScheme($0, url)
-        }
+    }
+
+    mutating func rememberLegacyRemoval(_ url: String) {
+        var removals = removedLegacyAddresses ?? []
+        guard !removals.contains(where: { $0.address == url }) else { return }
+        let owners = dashboards.filter { SavedDashboardAddress.differsOnlyByScheme($0.normalizedURL, url) }
+        removals.append(LegacyRemoval(address: url, otherOwners: Set(owners.map(\.id))))
+        removedLegacyAddresses = removals
+    }
+
+    mutating func retainLegacyRemovals(from stored: SavedDashboardRegistry?) {
+        guard let saved = stored?.removedLegacyAddresses else { return }
+        var removals = removedLegacyAddresses ?? []
+        for item in saved where !removals.contains(where: { $0.address == item.address }) { removals.append(item) }
+        removedLegacyAddresses = removals
     }
 
     init(activeDashboardID: UUID? = nil, dashboards: [SavedDashboard] = []) {
@@ -411,6 +432,12 @@ enum SavedDashboardRegistryStore {
                     if !moves.contains(where: { $0.from == dashboard.id }) { moves.append((dashboard.id, kept.id, record)) }
                 } else {
                     merged.dashboards.append(dashboard)
+                    if var removals = merged.removedLegacyAddresses {
+                        for i in removals.indices where SavedDashboardAddress.differsOnlyByScheme(removals[i].address, dashboard.normalizedURL) {
+                            removals[i].otherOwners.insert(dashboard.id)
+                        }
+                        merged.removedLegacyAddresses = removals
+                    }
                 }
             }
             switch stored {
@@ -539,7 +566,7 @@ enum SavedDashboardRegistryStore {
         var schemaVersion: Int
         var activeDashboardID: UUID?
         var dashboards: [SavedDashboard] = []
-        var removedLegacyAddresses: [String]?
+        var removedLegacyAddresses: [SavedDashboardRegistry.LegacyRemoval]?
         var unreadableIndices: [Int] = []
 
         private enum CodingKeys: String, CodingKey { case schemaVersion, activeDashboardID, dashboards, removedLegacyAddresses }
@@ -553,7 +580,7 @@ enum SavedDashboardRegistryStore {
             let container = try decoder.container(keyedBy: CodingKeys.self)
             schemaVersion = try container.decode(Int.self, forKey: .schemaVersion)
             activeDashboardID = try? container.decodeIfPresent(UUID.self, forKey: .activeDashboardID)
-            removedLegacyAddresses = try container.decodeIfPresent([String].self, forKey: .removedLegacyAddresses)
+            removedLegacyAddresses = try container.decodeIfPresent([SavedDashboardRegistry.LegacyRemoval].self, forKey: .removedLegacyAddresses)
             var entries = try container.nestedUnkeyedContainer(forKey: .dashboards)
             while !entries.isAtEnd {
                 let index = entries.currentIndex
@@ -572,7 +599,8 @@ enum SavedDashboardRegistryStore {
     /// written over.
     @discardableResult
     static func save(_ registry: SavedDashboardRegistry) -> Bool {
-        switch read() {
+        let stored = read()
+        switch stored {
         case .unreadable(let record):
             guard setAside(record) else { return false }
         case .partly(_, let rest):
@@ -581,6 +609,12 @@ enum SavedDashboardRegistryStore {
             guard KeychainHelper.dashboardRegistryIsAbsent else { return false }
         case .registry:
             break
+        }
+        // A save from a locked launch may race ahead of foreground recovery.
+        var registry = registry
+        if stored.registry?.removedLegacyAddresses != nil,
+           !KeychainHelper.legacySignInRecordsAbsent || !KeychainHelper.legacySessionIsAbsent(cookiesOnly: false) {
+            registry.retainLegacyRemovals(from: stored.registry)
         }
         guard let data = try? JSONEncoder().encode(registry) else { return false }
         return KeychainHelper.saveDashboardRegistryData(data)
@@ -943,6 +977,7 @@ enum SavedDashboardMigrator {
     static func adoptLeftoverCredentials(into registry: SavedDashboardRegistry, keepingUnmatched: Bool = false) {
         guard let credentials = KeychainHelper.loadCredentials() else { return }
         if registry.removedLegacyOwner(of: credentials.baseURL) {
+            guard !keepingUnmatched else { return }
             KeychainHelper.clearCredentials()
             return
         }
@@ -988,6 +1023,7 @@ enum SavedDashboardMigrator {
         let keepUnmatched = registry.removedLegacyAddresses != nil
         guard let record = KeychainHelper.loadCloudflareKeychainRecord() else { return !keepUnmatched }
         if registry.removedLegacyOwner(of: record.origin) {
+            guard !legacyMayBelongElsewhere() else { return false }
             KeychainHelper.clearCloudflareAccess()
             return true
         }

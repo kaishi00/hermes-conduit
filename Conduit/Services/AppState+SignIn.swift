@@ -376,14 +376,22 @@ extension AppState {
                 adoptLegacyProfilePreferences(into: primary)
                 // The phone-wide lists go to the dashboard it opens, as at launch.
                 adoptLegacyDashboardLists(into: stored.activeDashboardID ?? primary)
-                savedDashboardRegistry = stored
+            }
+            // A recovered empty list can still carry a committed removal.
+            savedDashboardRegistry = stored
+            if !stored.dashboards.isEmpty {
                 // Launch ordered the cached profiles with no dashboard's order.
                 profiles = orderedProfiles(profiles)
             }
         } else {
-            SavedDashboardMigrator.adoptLeftoverCredentials(into: savedDashboardRegistry, keepingUnmatched: SavedDashboardMigrator.legacyMayBelongElsewhere())
-            // Only password and Cloudflare adoption here; ticket and cookie cleanup runs at launch.
-            _ = SavedDashboardMigrator.adoptLeftoverCloudflare(into: savedDashboardRegistry)
+            let stored = SavedDashboardRegistryStore.read()
+            // Uncertain registry reads defer legacy adoption, not a scoped sign-in.
+            if stored.registry != nil || KeychainHelper.dashboardRegistryIsAbsent {
+                savedDashboardRegistry.retainLegacyRemovals(from: stored.registry)
+                SavedDashboardMigrator.adoptLeftoverCredentials(into: savedDashboardRegistry, keepingUnmatched: SavedDashboardMigrator.legacyMayBelongElsewhere(stored))
+                // Only password and Cloudflare adoption here; ticket and cookie cleanup runs at launch.
+                _ = SavedDashboardMigrator.adoptLeftoverCloudflare(into: savedDashboardRegistry)
+            }
         }
         // Nothing saved to sign in with (an off-screen switch to a dashboard
         // with no reusable auth): the sign-in card keeps its explanation.

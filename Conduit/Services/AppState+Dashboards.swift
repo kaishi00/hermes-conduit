@@ -1332,10 +1332,10 @@ extension AppState {
     func removeDashboard(_ id: UUID) -> Bool {
         guard let removed = savedDashboardRegistry.dashboard(with: id) else { return false }
         var removal = Self.registry(savedDashboardRegistry, removing: id)
-        if removed.pendingLegacySession != nil || !KeychainHelper.legacySignInRecordsAbsent {
-            var addresses = removal.removedLegacyAddresses ?? []
-            if !addresses.contains(removed.normalizedURL) { addresses.append(removed.normalizedURL) }
-            removal.removedLegacyAddresses = addresses
+        removal.retainLegacyRemovals(from: SavedDashboardRegistryStore.load())
+        if removed.pendingLegacySession != nil || !KeychainHelper.legacySignInRecordsAbsent
+            || !KeychainHelper.legacySessionIsAbsent(cookiesOnly: false) {
+            removal.rememberLegacyRemoval(removed.normalizedURL)
         }
         guard let forgottenAside = SavedDashboardRegistryStore.forgetSetAside(id, normalizedURL: removed.normalizedURL),
               SavedDashboardRegistryStore.save(removal) else {
