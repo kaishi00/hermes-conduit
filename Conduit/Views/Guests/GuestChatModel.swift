@@ -82,9 +82,10 @@ final class GuestChatModel: ObservableObject {
     /// When each page row first arrived in a response, by this device's clock: a reply can
     /// arrive in a response to a read issued before the send; only its first arrival counts.
     private var firstReceived: [Int: Date] = [:]
-    /// Rows first returned by a page read that straddled a send: their own owner timestamp
-    /// can still be the sent turn's row, unlike a row already on screen before the send.
-    private var straddledRows: Set<Int> = Set()
+    /// Rows first returned by a page read that straddled a send, with the turns whose send
+    /// that read straddled: their owner timestamp can still be that turn's row, unlike a row
+    /// already on screen before the send, and never another later send's row.
+    private var straddledRows: [Int: Set<String>] = [:]
     /// Copies already matched to a turn, by row id: kept while the row or turn remains
     /// so a later match can never take a row another turn already owned.
     private var claimedRows: [Int: String] = [:]
@@ -361,7 +362,8 @@ final class GuestChatModel: ObservableObject {
                 if !matched {
                     let straddledCopies = copies.enumerated().filter { pair in
                         let copy = pair.element
-                        guard matchesCopy(copy), straddledRows.contains(copy.id), copy.at != .distantPast,
+                        guard matchesCopy(copy), straddledRows[copy.id]?.contains(sent.turn) == true,
+                              copy.at != .distantPast,
                               let seen = seenByRow[copy.id], seen < sent.sentAt,
                               claimedByRow[copy.id] == nil || claimedByRow[copy.id] == sent.turn else { return false }
                         let at = Int(copy.at.timeIntervalSince1970)
@@ -479,7 +481,8 @@ final class GuestChatModel: ObservableObject {
             guard self.chat == chat, !Task.isCancelled else { return }
             let receivedAt = now()
             let nowTurns = Set(session.sentTurns(inChat: chat, bot: bot.id, including: newChatTurn).map(\.turn))
-            merge(page, before: nil, seenAt: readAt, receivedAt: receivedAt, straddled: !nowTurns.isSubset(of: readTurns))
+            let straddledSends = nowTurns.subtracting(readTurns)
+            merge(page, before: nil, seenAt: readAt, receivedAt: receivedAt, straddled: straddledSends)
             pageTurns = readTurns
             // Finished turns the page now holds needn't be kept for a relaunch; failed or lost ones stay for Retry.
             let shown = Set(turns.map(\.id))
@@ -501,7 +504,7 @@ final class GuestChatModel: ObservableObject {
         // Earlier rows existed by the time their cursor row was first seen, even if this read is later;
         // a straddled cursor keeps that provenance for its earlier rows.
         let seenAt = min(readAt, firstSeen[before] ?? readAt)
-        let cursorStraddled = straddledRows.contains(before)
+        let cursorStraddled = straddledRows[before] ?? []
         do {
             let page = try await session.page(chat: chat, before: before)
             guard self.chat == chat, earlier.contains(before), !Task.isCancelled else { return }
@@ -513,7 +516,7 @@ final class GuestChatModel: ObservableObject {
 
     /// Replace only the answered range. A disjoint refresh leaves a load button at
     /// the gap, not a jump in history or a discarded older page (desktop#2230).
-    private func merge(_ page: GuestPage, before: Int?, seenAt: Date, receivedAt: Date, straddled: Bool) {
+    private func merge(_ page: GuestPage, before: Int?, seenAt: Date, receivedAt: Date, straddled: Set<String>) {
         var seen = Set<Int>()
         let incoming = page.messages.filter { row in
             if let before, row.id >= before { return false }
@@ -524,7 +527,7 @@ final class GuestChatModel: ObservableObject {
         for row in incoming where firstSeen[row.id] == nil {
             firstSeen[row.id] = seenAt
             firstReceived[row.id] = receivedAt
-            if straddled { straddledRows.insert(row.id) }
+            if !straddled.isEmpty { straddledRows[row.id, default: []].formUnion(straddled) }
         }
         if before == nil { latestIDs = seen }
         let older = page.more ? messages.filter { $0.id < (first ?? Int.min) } : []
