@@ -95,7 +95,8 @@ struct GuestOwnerSection: View {
                     opened.wrappedValue = GuestChatOpen(ownerInbox: session.access.ownerInbox, bot: chosen, chat: nil, classic: true)
                     openedNew = true
                 } label: {
-                    Label(String(format: AppLocalization.string("Call %@", table: .voice), chosen.name), systemImage: "phone")
+                    Label(AppLocalization.string("Call ${profile}").replacingOccurrences(of: "${profile}", with: chosen.name),
+                          systemImage: "phone")
                 }
                 .accessibilityIdentifier("guest.classic")
                 ForEach(chats) { row in

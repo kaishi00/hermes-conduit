@@ -590,9 +590,13 @@ final class GuestChatModel: ObservableObject {
         guard await delivery.value != nil else { throw CancellationError() }
         for await reply in replies {
             try Task.checkCancellation()
-            guard case .done = reply.state, session.isLive, !closed else { break }
+            guard session.isLive, !closed else { break }
             followLateAccept()
-            return reply.text
+            switch reply.state {
+            case .done: return reply.text
+            case .failed(code: "stopped", tools: _): return "" // Stop skips readback, not a microphone error.
+            default: throw CancellationError()
+            }
         }
         throw CancellationError()
     }

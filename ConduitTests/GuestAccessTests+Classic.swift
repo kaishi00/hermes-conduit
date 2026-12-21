@@ -32,6 +32,22 @@ extension GuestAccessTests {
     }
 
     @MainActor
+    func testClassicStoppedTurnSkipsReadbackAndKeepsTheChat() async throws {
+        let (session, _, _, _) = try sessionFixture(respond: { opened in
+            guard opened.kind == "guest.classic", let turn = opened.body["turn"] else { return [] }
+            return Self.ok(opened, .obj(["turn": turn, "chat": .string("c_stopped")]))
+                + [("guest.failed", .obj(["turn": turn, "n": .int(0), "code": .string("stopped")]))]
+        })
+        session.start()
+        defer { session.stop() }
+        let model = GuestChatModel(session: session, bot: GuestBot(id: "furina", name: "Furina"), chat: nil)
+        let reply = try await model.classicReply("Dinner?", marker: String(repeating: "a", count: 64))
+        XCTAssertTrue(reply.isEmpty)
+        XCTAssertEqual(model.chat, "c_stopped")
+        XCTAssertNil(model.runningTurn)
+    }
+
+    @MainActor
     func testClassicNeedsGuestCredentialsBeforePosting() async throws {
         var access = try Self.access()
         access.sendToken = nil

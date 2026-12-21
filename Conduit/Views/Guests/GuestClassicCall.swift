@@ -4,6 +4,7 @@ import SwiftUI
 /// Only a final transcription leaves the device; only a reconciled reply is spoken.
 @MainActor
 final class GuestClassicCall: ObservableObject {
+    private enum CallError: Error { case speechPermissionDenied }
     enum Phase { case ready, connecting, listening, muted, waiting, speaking, failed }
     @Published private(set) var phase: Phase = .ready
     private var marker: String?
@@ -22,12 +23,14 @@ final class GuestClassicCall: ObservableObject {
                 let binding = try await model.session.classicGrant(bot: model.bot.id)
                 try Task.checkCancellation()
                 marker = binding
-                guard await recognition.requestPermission() else { throw CancellationError() }
+                guard await recognition.requestPermission() else { throw CallError.speechPermissionDenied }
                 try Task.checkCancellation()
                 monitor = Task {
                     do {
                         while true {
                             try await Task.sleep(for: .seconds(10))
+                            // A missing receipt already retries in GuestSession. Never
+                            // extend capture beyond that on an unverified grant.
                             try await check(model)
                         }
                     } catch { if !Task.isCancelled { end(failed: true) } }
@@ -117,7 +120,13 @@ final class GuestClassicCall: ObservableObject {
         var began = Date()
         for await event in mic.events {
             try Task.checkCancellation()
-            guard case let .level(level, date, generation) = event else { throw CancellationError() }
+            // AVAudioCaptureService repairs an engine after a route change. Only
+            // an actual interruption of the current generation stops capture.
+            if case .routeChanged = event { continue }
+            if case .interrupted(let generation) = event, generation == mic.captureGeneration {
+                throw CancellationError()
+            }
+            guard case let .level(level, date, generation) = event else { continue }
             guard generation == mic.captureGeneration else { continue }
             if detector.observe(level, at: date) != .none { lastSpeech = date }
             if let lastSpeech {

@@ -43,7 +43,7 @@ struct GuestChatView: View {
                                             send: sendFollowUp)
                         }
                         ForEach(model.turns) { turn in
-                            GuestTurnRow(model: model, turn: turn, questionAnswer: $questionAnswer)
+                            GuestTurnRow(model: model, turn: turn, questionAnswer: $questionAnswer, classic: classic)
                                 .id(turn.id)
                         }
                         if let notice = model.notice {
@@ -165,6 +165,12 @@ struct GuestTurnRow: View {
     @ObservedObject var model: GuestChatModel
     let turn: GuestChatModel.Turn
     @Binding var questionAnswer: String
+    let classic: Bool
+
+    private var retryTitle: String {
+        model.session.sentTurns[turn.id]?.classic == nil ? AppLocalization.string("Retry")
+            : AppLocalization.string("Retry as text", table: .rooms)
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -220,7 +226,7 @@ struct GuestTurnRow: View {
             if !text.isEmpty { MarkdownText(source: text) }
             if !files.isEmpty { GuestFilesView(files: files, downloads: model.downloads) }
             if let cards {
-                GuestCardsView(cards: cards, chat: model.chat ?? "new", canSend: model.runningTurn == nil && !model.sending) { text in
+                GuestCardsView(cards: cards, chat: model.chat ?? "new", canSend: !classic && model.runningTurn == nil && !model.sending) { text in
                     Task { await model.send(text: text, uploads: [], voice: nil) }
                 }
             }
@@ -231,8 +237,8 @@ struct GuestTurnRow: View {
                 ForEach(tools, id: \.self) { line in
                     Text(verbatim: line).scaledFont(.footnote).foregroundStyle(.secondary)
                 }
-                if !turn.retried {
-                    Button(AppLocalization.string("Retry")) { Task { await model.retry(turn.id) } }
+                if !classic && !turn.retried {
+                    Button(retryTitle) { Task { await model.retry(turn.id) } }
                         .scaledFont(.footnote)
                         .accessibilityIdentifier("guest.retry")
                 }
@@ -241,8 +247,8 @@ struct GuestTurnRow: View {
             if !text.isEmpty { MarkdownText(source: text) }
             VStack(alignment: .leading, spacing: 4) {
                 Text(verbatim: GuestChatModel.notSent).scaledFont(.footnote.weight(.semibold))
-                if !turn.retried {
-                    Button(AppLocalization.string("Retry")) { Task { await model.retry(turn.id) } }
+                if !classic && !turn.retried {
+                    Button(retryTitle) { Task { await model.retry(turn.id) } }
                         .scaledFont(.footnote)
                         .accessibilityIdentifier("guest.retry")
                 }
