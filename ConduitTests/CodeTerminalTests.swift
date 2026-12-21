@@ -1524,6 +1524,16 @@ extension CodeTerminalTests {
         XCTAssertFalse(restored.missingSessions)
         XCTAssertEqual(host.sockets.count, 2)
         restored.activate(false)
+
+        // Back to Chat Terminal must reconcile the retained page too.
+        folderPage.activate(true)
+        await settle { folderPage.phase == .choosing }
+        XCTAssertNil(folderPage.selected)
+        XCTAssertTrue(folderPage.tabs.isEmpty)
+        folderPage.switchTab(row.id)
+        XCTAssertNil(folderPage.selected)
+        XCTAssertEqual(host.sockets.count, 2)
+        folderPage.activate(false)
     }
 
     @MainActor

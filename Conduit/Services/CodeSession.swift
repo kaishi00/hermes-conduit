@@ -162,6 +162,20 @@ final class CodeSession: ObservableObject {
                 } ?? CodeShortcuts()
                 if shortcuts != saved { shortcuts = saved }
             }
+            // The resumed viewer can hide a tab while its folder page is
+            // parked. Reconcile before resume() can open another socket.
+            if folderPage {
+                let removed = tabs.filter(hidden)
+                if !removed.isEmpty {
+                    if let selected, hidden(selected) { park() }
+                    tabs.removeAll { row in removed.contains(row) }
+                    for row in removed {
+                        parked[row.id] = nil
+                        discardBuffer?(row.id)
+                    }
+                    saveTabs()
+                }
+            }
             if endRefusedAway {
                 endRefusedAway = false
                 actionError = .end
@@ -211,7 +225,7 @@ final class CodeSession: ObservableObject {
 
     func switchTab(_ id: String) {
         guard visible, host.current, selected?.id != id, !updating,
-              let row = tabs.first(where: { $0.id == id }) else { return }
+              let row = tabs.first(where: { $0.id == id }), !folderPage || !hidden(row) else { return }
         park()
         select(row)
         if cursor.exited {
