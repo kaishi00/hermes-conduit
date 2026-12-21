@@ -520,7 +520,7 @@ final class StreamEventParserTests: XCTestCase {
         let event = parse(#"""
         {"type": "session.usage", "session_id": "s1", "payload": {"usage": {"model": "m", "input": 900, "output": 40, "context_used": 45000, "context_max": 100000, "context_percent": 45, "context_source": "provider_usage"}}}
         """#)
-        guard case .usageTick(let sessionId, let context?, let promptCache, _) = event else {
+        guard case .usageTick(let sessionId, let context?, let promptCache) = event else {
             return XCTFail("Expected usageTick, got \(String(describing: event))")
         }
         XCTAssertEqual(sessionId, "s1")
@@ -534,7 +534,7 @@ final class StreamEventParserTests: XCTestCase {
     func testSessionUsageWithoutContextFieldsIsIgnored() {
         // A complete view (with `calls`) still says the prompt cache's
         // window is unknown, but leaves the meter alone.
-        guard case .usageTick(_, nil, .unknown, _) = parse(#"""
+        guard case .usageTick(_, nil, .unknown) = parse(#"""
         {"type": "session.usage", "session_id": "s1", "payload": {"usage": {"model": "m", "input": 0, "output": 0, "calls": 0}}}
         """#) else { return XCTFail("Expected a usage tick with no context") }
         XCTAssertNil(parse(#"""
@@ -545,12 +545,12 @@ final class StreamEventParserTests: XCTestCase {
     /// hermes-agent#161103: each tick, and each idle keep-alive's, carries
     /// the prompt cache's deadline, top level and in the usage view.
     func testSessionUsageCarriesThePromptCacheDeadline() {
-        guard case .usageTick(_, let context?, .until(let at), _) = parse(#"""
+        guard case .usageTick(_, let context?, .until(let at)) = parse(#"""
         {"type": "session.usage", "session_id": "s1", "payload": {"prompt_cache_warm_until": 1700000300.5, "usage": {"calls": 2, "context_used": 10, "context_max": 100, "cache_warm_until": 1700000300.5}}}
         """#) else { return XCTFail("Expected a usage tick with a deadline") }
         XCTAssertEqual(at, 1_700_000_300.5)
         XCTAssertEqual(context.max, 100)
-        guard case .usageTick(_, nil, .until(1_700_000_400), _) = parse(#"""
+        guard case .usageTick(_, nil, .until(1_700_000_400)) = parse(#"""
         {"type": "session.usage", "session_id": "s1", "payload": {"usage": {"calls": 2, "cache_warm_until": 1700000400}}}
         """#) else { return XCTFail("Expected the usage view's deadline") }
     }
@@ -558,26 +558,10 @@ final class StreamEventParserTests: XCTestCase {
     /// A model switch, compaction or /new: Hermes sends the deadline alone, as
     /// 0, and the cache reads cold at once.
     func testABareColdFrameTurnsThePromptCacheCold() {
-        guard case .usageTick(let sessionId, nil, .until(0), _) = parse(#"""
+        guard case .usageTick(let sessionId, nil, .until(0)) = parse(#"""
         {"type": "session.usage", "session_id": "s1", "payload": {"prompt_cache_warm_until": 0.0}}
         """#) else { return XCTFail("Expected a cold usage tick") }
         XCTAssertEqual(sessionId, "s1")
-    }
-
-    /// Hermes' rolling speed rides the usage tick: a tick carrying only it
-    /// still lands, and a tick with none leaves the last speed standing.
-    func testSessionUsageCarriesTheRollingSpeed() {
-        guard case .usageTick(_, _, _, let averageTps?) = parse(#"""
-        {"type": "session.usage", "session_id": "s1", "payload": {"usage": {"calls": 2, "avg_tps": 42.5}}}
-        """#) else { return XCTFail("Expected a usage tick with a speed") }
-        XCTAssertEqual(averageTps, 42.5, accuracy: 0.001)
-        guard case .usageTick(_, _, _, let counterTps?) = parse(#"""
-        {"type": "session.usage", "session_id": "s1", "payload": {"tokens_per_s": 61.2, "usage": {"calls": 2}}}
-        """#) else { return XCTFail("Expected a usage tick with the frame's counter") }
-        XCTAssertEqual(counterTps, 61.2, accuracy: 0.001)
-        XCTAssertNil(parse(#"""
-        {"type": "session.usage", "session_id": "s1", "payload": {"usage": {"avg_tps": 0}}}
-        """#))
     }
 
     @MainActor

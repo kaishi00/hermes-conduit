@@ -98,9 +98,6 @@ struct TranscriptWorkingLine: Equatable {
     var isThinking = false
     /// When the turn began, for the timer.
     var startedAt: Date?
-    /// Hermes' rolling tokens per second on the usage ticks, for the right
-    /// side of the line while the model writes; nil shows only the timer.
-    var averageTps: Double?
     /// Another device is getting this chat's reply.
     var repliesElsewhere = false
 }

@@ -234,8 +234,7 @@ struct ChatView: View {
             // Its input, so a Tool Search batch names what it runs.
             toolInput: tool?.input,
             toolTitle: tool.flatMap(runningToolTitle(for:)),
-            startedAt: scan.startedAt,
-            averageTps: appState.chatRuntimeState.averageTps
+            startedAt: scan.startedAt
         )
     }
 
@@ -522,9 +521,6 @@ struct ChatView: View {
     /// Settings > Chat's Long replies switch, so the scroller hears a
     /// change while the chat is open (its reply room).
     @AppStorage(ChatReplyStartPreference.key) private var stopsAtReplyStart = ChatReplyStartPreference.defaultOn
-    /// Settings > Chat > Show reply speed: the working line's live speed
-    /// shows with the reply rows' speeds, behind the same switch.
-    @AppStorage(ReplySpeeds.preferenceKey) private var replySpeedShown = false
     /// The chat text style (typeface), stored and injected beside the size.
     @AppStorage(ChatTypography.fontStylePreferenceKey) private var chatFontStyleRaw = ChatFontStyle.standard.rawValue
 
@@ -832,8 +828,6 @@ struct ChatView: View {
                 currentToolTitle: line.toolTitle,
                 isThinking: line.isThinking,
                 startedAt: line.startedAt,
-                averageTps: line.averageTps,
-                showsSpeed: replySpeedShown,
                 repliesElsewhere: line.repliesElsewhere
             )
         case .awaitingAgents(let count):

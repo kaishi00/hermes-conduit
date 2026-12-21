@@ -427,6 +427,12 @@ extension HermesClientTests {
         XCTAssertEqual(last?.input, 100)
         XCTAssertEqual(last?.output, 85)
         XCTAssertEqual(last?.cacheHitPercent, 95)
+        XCTAssertEqual(LastTurn(response: ["output_tokens": 85])?.output, 85)
+        XCTAssertEqual(LastTurn(response: ["reasoning_tokens": 9])?.reasoning, 9)
+        XCTAssertEqual(LastTurn(response: ["ttft_s": 0.025])?.ttftSeconds, 0.025)
+        XCTAssertEqual(LastTurn(response: ["cache_read_tokens": 6, "cache_write_tokens": 4, "input_tokens": 2])?.cacheHitPercent, 50)
+        XCTAssertEqual(LastTurn(response: ["cache_read_tokens": Int.max, "input_tokens": Int.max])?.cacheHitPercent, 50)
+        XCTAssertNil(LastTurn(response: ["tokens_per_s": true, "ttft_s": -1, "input_tokens": false, "reasoning_tokens": Double.nan]))
         // No kept turn, or nothing measured in it: no last turn to show.
         XCTAssertNil(SessionUsage(response: ["input_tokens": 1]).lastTurn)
         XCTAssertNil(SessionUsage(response: ["last_turn": NSNull()]).lastTurn)

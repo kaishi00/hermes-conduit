@@ -451,11 +451,6 @@ struct ChatWorkingLine: View {
     let isThinking: Bool
     /// When the turn began; nil hides the timer.
     var startedAt: Date?
-    /// Hermes' rolling tokens per second while the model writes, at the
-    /// right beside the timer; nil hides it. Shown only while Settings >
-    /// Chat > Show reply speed is on, as the reply rows' speeds are.
-    var averageTps: Double? = nil
-    var showsSpeed = false
     /// Another device is getting the reply (it took the chat's stream).
     var repliesElsewhere = false
     @Environment(\.chatRowState) private var rowState
@@ -506,29 +501,6 @@ struct ChatWorkingLine: View {
                 .foregroundStyle(.secondary)
                 .monospacedDigit()
         }
-    }
-
-    /// Hermes' rolling speed beside the timer while the model writes: its
-    /// own figure (the chat's last ten calls), never a character estimate.
-    /// Hidden while another device replies, a tool runs, or none was reported.
-    @ViewBuilder
-    private var speed: some View {
-        if showsSpeed, !repliesElsewhere, currentToolName == nil, let averageTps, averageTps.isFinite, averageTps > 0 {
-            Text(verbatim: ReplySpeeds.label(averageTps))
-                .scaledFont(.caption.weight(.medium))
-                .foregroundStyle(.secondary)
-                .monospacedDigit()
-                .accessibilityLabel(ReplySpeeds.spokenLabel(averageTps))
-        }
-    }
-
-    /// The right side of the line: the speed, then the timer.
-    private var trailing: some View {
-        HStack(spacing: 6) {
-            speed
-            timer
-        }
-        .fixedSize()
     }
 
     var body: some View {
@@ -593,13 +565,13 @@ struct ChatWorkingLine: View {
             // Under the words, not squeezed beside them.
             VStack(alignment: .leading, spacing: 6) {
                 line
-                trailing
+                timer
             }
         } else {
             HStack(spacing: 9) {
                 line
                 Spacer(minLength: 8)
-                trailing
+                timer.fixedSize()
             }
         }
     }

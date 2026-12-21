@@ -148,7 +148,7 @@ extension AppState {
             updated.contextIsBaseline = false
             setFollowedRuntime(updated)
         // Its prompt cache isn't kept: the pane shows no cache state.
-        case .usageTick(_, let context?, _, _):
+        case .usageTick(_, let context?, _):
             var updated = shownChat.followedRuntime
             updated.contextPercent = normalizedContextPercent(context.percent, used: context.used, max: context.max)
             updated.contextUsed = context.used

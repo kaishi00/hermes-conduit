@@ -102,7 +102,7 @@ struct SessionUsageSection: View {
     /// count: half a percent and up rounds up.
     private func percent(_ part: Int, of whole: Int) -> String {
         guard whole > 0 else { return "—" }
-        let value = min(100, (part * 100 + whole / 2) / whole)
+        let value = Int((Double(part) / Double(whole) * 100).rounded())
         return value.formatted(.number.locale(AppLocalization.formattingLocale)) + "%"
     }
 
@@ -111,10 +111,7 @@ struct SessionUsageSection: View {
     /// prompt came from cache.
     @ViewBuilder
     private func lastTurn(_ last: LastTurn) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text(AppLocalization.string("Last turn", table: .settings))
-                .scaledFont(.footnote.weight(.semibold))
-                .foregroundStyle(.secondary)
+        DisclosureGroup {
             LazyVGrid(columns: [GridItem(.adaptive(minimum: 96), spacing: 8)], alignment: .leading, spacing: 8) {
                 if let rate = last.tokensPerSecond {
                     UsageTile(label: AppLocalization.string("Speed"), value: ReplySpeeds.label(rate))
@@ -122,20 +119,28 @@ struct SessionUsageSection: View {
                 if let ttft = last.ttftSeconds {
                     UsageTile(label: AppLocalization.string("First token", table: .settings), value: seconds(ttft))
                 }
-                if last.prompt > 0 {
-                    if last.cacheRead > 0 {
-                        UsageTile(label: AppLocalization.string("Cache hit", table: .settings), value: percent(last.cacheRead, of: last.prompt))
-                    }
-                    if last.cacheRead > 0 {
-                        UsageTile(label: AppLocalization.string("Cache reads", table: .settings), value: tokens(last.cacheRead))
-                    }
-                    if last.cacheWrite > 0 {
-                        UsageTile(label: AppLocalization.string("Cache writes", table: .settings), value: tokens(last.cacheWrite))
-                    }
+                if let hit = last.cacheHitPercent {
+                    UsageTile(label: AppLocalization.string("Cache hit", table: .settings), value: count(hit) + "%")
+                }
+                if last.cacheRead > 0 {
+                    UsageTile(label: AppLocalization.string("Cache reads", table: .settings), value: tokens(last.cacheRead))
+                }
+                if last.cacheWrite > 0 {
+                    UsageTile(label: AppLocalization.string("Cache writes", table: .settings), value: tokens(last.cacheWrite))
+                }
+                if last.input > 0 {
                     UsageTile(label: AppLocalization.string("Input"), value: tokens(last.input))
+                }
+                if last.output > 0 {
                     UsageTile(label: AppLocalization.string("Output"), value: tokens(last.output))
                 }
+                if last.reasoning > 0 {
+                    UsageTile(label: AppLocalization.string("Reasoning"), value: tokens(last.reasoning))
+                }
             }
+        } label: {
+            Text(AppLocalization.string("Last reply", table: .settings))
+                .scaledFont(.footnote.weight(.semibold))
         }
     }
 
@@ -144,9 +149,9 @@ struct SessionUsageSection: View {
     private func seconds(_ value: Double) -> String {
         let locale = AppLocalization.formattingLocale
         let amount = value < 10
-            ? value.formatted(.number.precision(.fractionLength(1)).locale(locale))
+            ? value.formatted(.number.precision(.fractionLength(1...3)).locale(locale))
             : value.formatted(.number.precision(.fractionLength(0)).locale(locale))
-        return "\(amount)s"
+        return AppLocalization.string("\(amount) s", table: .settings)
     }
 
     private func count(_ value: Int) -> String {

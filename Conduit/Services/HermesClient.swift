@@ -483,10 +483,9 @@ enum StreamEvent {
     case approvalWithdrawn(sessionId: String, requestId: String, reason: String)
     case contextUpdate(sessionId: String, percent: Double, used: Int, max: Int)
     /// `session.usage`: Hermes' usage tick, on each model call and each idle
-    /// keep-alive. Its context window when it knows one, what it says
-    /// about the prompt cache's deadline (PromptCache.swift), and its
-    /// rolling tokens per second (`avg_tps`), nil in a tick that carries none.
-    case usageTick(sessionId: String, context: ContextReading?, promptCache: PromptCacheReading, averageTps: Double? = nil)
+    /// keep-alive. Its context window when it knows one, and what it says
+    /// about the prompt cache's deadline (PromptCache.swift).
+    case usageTick(sessionId: String, context: ContextReading?, promptCache: PromptCacheReading)
     case cwdUpdate(sessionId: String, cwd: String)
     case modelUpdate(sessionId: String, model: String, provider: String)
     case agentCount(sessionId: String, count: Int)

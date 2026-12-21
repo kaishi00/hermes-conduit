@@ -2317,10 +2317,6 @@ struct RuntimeState: Equatable {
     /// Until when the open chat's prompt cache is warm (epoch seconds, 0
     /// cold); nil while unknown (PromptCache.swift).
     var promptCacheWarmUntil: Double? = nil
-    /// Hermes' rolling tokens per second (`avg_tps` on each `session.usage`
-    /// tick: the chat's last ten calls, first-token wait in), for the working
-    /// line while a turn runs; nil while Hermes has reported none.
-    var averageTps: Double? = nil
     var cwd: String = ""
     var fast: Bool = false
     /// The tier behind `fast`: "priority", "ultrafast", "auto", "cold", or

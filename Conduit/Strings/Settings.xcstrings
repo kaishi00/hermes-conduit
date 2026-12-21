@@ -49589,84 +49589,84 @@
         }
       }
     },
-    "Last turn" : {
+    "Last reply" : {
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Letzte Runde"
+            "value" : "Letzte Antwort"
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Último turno"
+            "value" : "Última respuesta"
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Dernier tour"
+            "value" : "Dernière réponse"
           }
         },
         "id" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Giliran terakhir"
+            "value" : "Balasan terakhir"
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ultimo turno"
+            "value" : "Ultima risposta"
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "最後のターン"
+            "value" : "直近の返信"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "마지막 턴"
+            "value" : "최근 답변"
           }
         },
         "pl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ostatnia tura"
+            "value" : "Ostatnia odpowiedź"
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Último turno"
+            "value" : "Última respuesta"
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Последний ход"
+            "value" : "Последний ответ"
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Son tur"
+            "value" : "Son yanıt"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "上一轮"
+            "value" : "上一条回复"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "上一輪"
+            "value" : "上一則回覆"
           }
         }
       }

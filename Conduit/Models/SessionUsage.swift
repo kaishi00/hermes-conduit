@@ -92,6 +92,8 @@ struct LastTurn: Equatable {
     var cacheRead = 0
     var cacheWrite = 0
 
+    var reasoning = 0
+
     /// The prompt the turn was sent: billed uncached, served from cache and
     /// written to it.
     var prompt: Int { input + cacheRead + cacheWrite }
@@ -100,7 +102,7 @@ struct LastTurn: Equatable {
     /// nothing was cached or reported.
     var cacheHitPercent: Int? {
         guard prompt > 0, cacheRead > 0 else { return nil }
-        return min(100, (cacheRead * 100 + prompt / 2) / prompt)
+        return Int((Double(cacheRead) / Double(prompt) * 100).rounded())
     }
 
     init?(response: [String: Any]) {
@@ -112,12 +114,18 @@ struct LastTurn: Equatable {
         }
         tokensPerSecond = rate("tokens_per_s")
         ttftSeconds = rate("ttft_s")
-        input = UsageReport.int(response["input_tokens"])
-        output = UsageReport.int(response["output_tokens"])
-        cacheRead = UsageReport.int(response["cache_read_tokens"])
-        cacheWrite = UsageReport.int(response["cache_write_tokens"])
+        func count(_ key: String) -> Int {
+            guard let number = response[key] as? NSNumber,
+                  CFGetTypeID(number) != CFBooleanGetTypeID() else { return 0 }
+            return UsageReport.int(number)
+        }
+        input = count("input_tokens")
+        output = count("output_tokens")
+        cacheRead = count("cache_read_tokens")
+        cacheWrite = count("cache_write_tokens")
+        reasoning = count("reasoning_tokens")
         // Nothing measured at all: no turn to show.
-        guard tokensPerSecond != nil || ttftSeconds != nil || prompt > 0 || output > 0 else { return nil }
+        guard tokensPerSecond != nil || ttftSeconds != nil || prompt > 0 || output > 0 || reasoning > 0 else { return nil }
     }
 
     init() {}

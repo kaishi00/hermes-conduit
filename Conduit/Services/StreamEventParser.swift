@@ -243,20 +243,14 @@ enum StreamEventParser {
             // model switch, compaction or /new sends alone, as 0.
             let promptCache = PromptCacheReading(frame: payload)
             var context: ContextReading?
-            var averageTps: Double?
-            if let usage = payload?["usage"]?.objectValue {
-                if let max = usage["context_max"]?.intValue, max > 0 {
-                    let used = usage["context_used"]?.intValue ?? 0
-                    let percent = usage["context_percent"]?.doubleValue ?? (Double(used) / Double(max) * 100)
-                    context = ContextReading(percent: percent, used: used, max: max)
-                }
-                // Hermes' rolling speed, in the usage or as the frame's own
-                // counter (`tokens_per_s`); a place that reports neither has none.
-                let rate = usage["avg_tps"]?.doubleValue ?? payload?["tokens_per_s"]?.doubleValue
-                if let rate, rate.isFinite, rate > 0 { averageTps = rate }
+            if let usage = payload?["usage"]?.objectValue,
+               let max = usage["context_max"]?.intValue, max > 0 {
+                let used = usage["context_used"]?.intValue ?? 0
+                let percent = usage["context_percent"]?.doubleValue ?? (Double(used) / Double(max) * 100)
+                context = ContextReading(percent: percent, used: used, max: max)
             }
-            guard context != nil || promptCache != .unchanged || averageTps != nil else { return nil }
-            return .usageTick(sessionId: sessionId, context: context, promptCache: promptCache, averageTps: averageTps)
+            guard context != nil || promptCache != .unchanged else { return nil }
+            return .usageTick(sessionId: sessionId, context: context, promptCache: promptCache)
 
         case "session.control.update":
             guard !sessionId.isEmpty, let snapshot = SessionControlSnapshot(obj["payload"]) else { return nil }
