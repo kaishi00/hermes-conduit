@@ -211,52 +211,49 @@ enum KeychainHelper {
         case unreadable
     }
 
-    @discardableResult
-    static func saveGuestAccess(_ data: Data) -> Bool {
-        save(data, account: guestAccessKey, accessibility: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly)
-    }
-
-    static func readGuestAccess() -> GuestAccessRead {
-        if let data = load(account: guestAccessKey) { return .data(data) }
-        for query in [scopedQuery(account: guestAccessKey), legacyQuery(account: guestAccessKey)]
-        where backend.status(for: query) != errSecItemNotFound {
-            return .unreadable
-        }
-        return .empty
-    }
-
-    /// Whether the saved guest record is gone.
-    @discardableResult
-    static func clearGuestAccess() -> Bool {
-        delete(account: guestAccessKey)
-        return [scopedQuery(account: guestAccessKey), legacyQuery(account: guestAccessKey)]
-            .allSatisfy { backend.status(for: $0) == errSecItemNotFound }
-    }
-
-    /// Stopped-sharing notices whose guest record is already gone, kept in the
-    /// Keychain until GuestApp consumes them (never in UserDefaults).
+    /// Notices whose guest record is gone, kept until GuestApp consumes them.
     static let guestPendingNoticesKey = "hermes-conduit.guest-pending-notices.v1"
 
-    @discardableResult
-    static func saveGuestPendingNotices(_ data: Data) -> Bool {
-        save(data, account: guestPendingNoticesKey, accessibility: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly)
-    }
+    /// Bind reads, writes and deletes to the same backend for the lifetime of a guest store.
+    /// A late mailbox completion must not follow a test backend swap into the next store.
+    struct GuestStorage {
+        private let backend = KeychainHelper.backend
 
-    static func readGuestPendingNotices() -> GuestAccessRead {
-        if let data = load(account: guestPendingNoticesKey) { return .data(data) }
-        for query in [scopedQuery(account: guestPendingNoticesKey), legacyQuery(account: guestPendingNoticesKey)]
-        where backend.status(for: query) != errSecItemNotFound {
-            return .unreadable
+        private func queries(_ account: String) -> [[String: Any]] {
+            [KeychainHelper.scopedQuery(account: account), KeychainHelper.legacyQuery(account: account)]
         }
-        return .empty
+
+        private func read(_ account: String) -> GuestAccessRead {
+            let keys = queries(account)
+            for query in keys {
+                if let data = backend.data(for: query) { return .data(data) }
+            }
+            return keys.allSatisfy { backend.status(for: $0) == errSecItemNotFound } ? .empty : .unreadable
+        }
+
+        private func clear(_ account: String) -> Bool {
+            let keys = queries(account)
+            for query in keys { backend.delete(query) }
+            return keys.allSatisfy { backend.status(for: $0) == errSecItemNotFound }
+        }
+
+        func readAccess() -> GuestAccessRead { read(KeychainHelper.guestAccessKey) }
+        func saveAccess(_ data: Data) -> Bool {
+            KeychainHelper.save(data, account: KeychainHelper.guestAccessKey, backend: backend)
+        }
+        func clearAccess() -> Bool { clear(KeychainHelper.guestAccessKey) }
+        func readNotices() -> GuestAccessRead { read(KeychainHelper.guestPendingNoticesKey) }
+        @discardableResult func saveNotices(_ data: Data) -> Bool {
+            KeychainHelper.save(data, account: KeychainHelper.guestPendingNoticesKey, backend: backend)
+        }
+        @discardableResult func clearNotices() -> Bool { clear(KeychainHelper.guestPendingNoticesKey) }
     }
 
     @discardableResult
-    static func clearGuestPendingNotices() -> Bool {
-        delete(account: guestPendingNoticesKey)
-        return [scopedQuery(account: guestPendingNoticesKey), legacyQuery(account: guestPendingNoticesKey)]
-            .allSatisfy { backend.status(for: $0) == errSecItemNotFound }
-    }
+    static func saveGuestAccess(_ data: Data) -> Bool { GuestStorage().saveAccess(data) }
+    static func readGuestAccess() -> GuestAccessRead { GuestStorage().readAccess() }
+    @discardableResult
+    static func clearGuestAccess() -> Bool { GuestStorage().clearAccess() }
 
     static func loadCustomHeaders() -> [String: [CustomHeader]] {
         guard let data = load(account: customHeadersKey),
@@ -610,7 +607,8 @@ enum KeychainHelper {
     private static func save(
         _ data: Data,
         account: String,
-        accessibility: CFString = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
+        accessibility: CFString = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly,
+        backend: Backend = KeychainHelper.backend
     ) -> Bool {
         let query = scopedQuery(account: account)
         // Accessibility belongs to a Keychain item at creation. Including it
