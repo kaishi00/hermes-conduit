@@ -120,10 +120,22 @@ struct PulseState: Equatable {
     var running = false
     var staleBuild = false
     /// Why the dashboard can't run Pulse while it isn't running: "hermes_too_old"
-    /// (notifier 0.127.6), or empty, the restart hint.
+    /// (notifier 0.127.6), another human-readable message from the plugin, or
+    /// empty, the restart hint.
     var hostProblem = ""
     /// Settings > Pulse says to update Hermes rather than restart the dashboard.
     var hermesTooOld: Bool { enabled && !running && hostProblem == "hermes_too_old" }
+    /// What Settings > Pulse says while Pulse is on but isn't running:
+    /// hermes_too_old keeps its update-Hermes sentence, any other nonempty
+    /// host_problem is shown in the plugin's own words (as the desktop does),
+    /// and an older plugin that names none gets the restart hint.
+    var stoppedMessage: String {
+        if hermesTooOld {
+            return AppLocalization.string("This Hermes is too old to run Pulse. Update Hermes, then restart the dashboard.")
+        }
+        if !hostProblem.isEmpty { return hostProblem }
+        return AppLocalization.string("The dashboard isn't running Pulse. Restart it after updating the plugin.")
+    }
     var homeChat: PulseHomeChat?
     var homeProblem = ""
     /// The profile Pulse runs in, whose chats it reads (0.126.2); nil from
