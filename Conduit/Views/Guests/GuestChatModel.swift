@@ -143,8 +143,10 @@ final class GuestChatModel: ObservableObject {
     /// before it was sent. A history read initiated before the send, or earlier pages bound to its
     /// cursor, never proves ownership on repeated reads whatever the owner clock; a fresh eligible
     /// own copy first seen on a post-send newest read can match. A straddled row reconciles only
-    /// with the completed turn's nonempty exact reply newly observed after that row on a post-send
-    /// read with no intervening user or gap, and a distinct post-send row wins over it. A finished
+    /// on a later post-send newest read, with the completed turn's nonempty exact reply first
+    /// received at or after the send (even if the read began before it) on the newest page after
+    /// that row, with no intervening user, gap, other matching reply or claimant; a distinct
+    /// post-send row wins over it. A finished
     /// turn keeps its own page or retained copy with an attributed reply, and otherwise yields a
     /// page copy first seen after a later same-text send within its grace to that send. A turn
     /// prefers a copy outside that later send's span and not assignable to a later same-text turn,
@@ -231,6 +233,7 @@ final class GuestChatModel: ObservableObject {
             let pageMessages = messages
             let seenByRow = firstSeen
             let returnedByRow = firstReceived
+            let latestSet = latestIDs
             let claimedByRow = claimedRows
             let files = (sent.files ?? []).map(\.name) + [sent.voice?.name].compactMap { $0 }
             let key = Self.pageKey(sent.text, files: files)
@@ -255,15 +258,18 @@ final class GuestChatModel: ObservableObject {
                 if let text = replyText, !text.isEmpty {
                     return later.first(where: { $0.role == "assistant" && !$0.truncated && $0.text == text && canUseReply($0.id) })?.id
                 }
-                if let reply = later.first(where: { $0.role == "assistant" && !$0.truncated }) {
+                if let reply = later.first(where: {
+                    $0.role == "assistant" && !$0.truncated && canUseReply($0.id)
+                }) {
                     let blocked = later.contains { $0.role == "user" && $0.id < reply.id }
-                    if !blocked, canUseReply(reply.id) { return reply.id }
+                    if !blocked { return reply.id }
                 }
                 return nil
             }
             // A straddled row reconciles only with its completed turn's nonempty exact reply,
-            // first received on a post-send newest read after the row with no intervening user
-            // or gap, no other matching reply, and no prior claimant.
+            // first received at or after the send on the newest page (even if that read began
+            // before the send), with no intervening user or gap, no other matching reply, and no
+            // prior claimant.
             func straddledReplyID(after copy: PageCopy, text: String) -> Int? {
                 let later = pageMessages.filter { $0.id > copy.id }.sorted { $0.id < $1.id }
                 let matching = later.filter { $0.role == "assistant" && !$0.truncated && $0.text == text }
@@ -271,7 +277,7 @@ final class GuestChatModel: ObservableObject {
                 if later.contains(where: { $0.role == "user" && $0.id < row.id }) { return nil }
                 let beforeReply = later.filter { $0.id < row.id }
                 if row.id - copy.id - 1 != beforeReply.count { return nil }
-                guard latestIDs.contains(row.id), canUseReply(row.id),
+                guard latestSet.contains(row.id), canUseReply(row.id),
                       let received = returnedByRow[row.id], received >= sent.sentAt else { return nil }
                 return row.id
             }
@@ -285,8 +291,7 @@ final class GuestChatModel: ObservableObject {
                           let seen = seenByRow[copy.id], seen >= sent.sentAt else { continue }
                     let at = Int(copy.at.timeIntervalSince1970)
                     guard at >= sentSecond - grace, at <= sentSecond else { continue }
-                    if let reply = normalReplyID(after: copy) {
-                        replyClaims[reply] = sent.turn
+                    if normalReplyID(after: copy) != nil {
                         return true
                     }
                 }
