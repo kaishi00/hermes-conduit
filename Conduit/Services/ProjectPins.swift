@@ -1,5 +1,36 @@
 import Foundation
 
+/// The page owns queued file work, not an individual, recyclable List row.
+/// Polling replaces prior reads without interrupting the user's uploads.
+@MainActor
+final class ProjectPinActivity {
+    struct Board: Hashable {
+        let dashboard: UUID?
+        let folder: String
+        let profile: String
+    }
+
+    private(set) var lifetime = UUID()
+    private var latest: UUID?
+
+    func beginRead() -> UUID {
+        let token = UUID()
+        latest = token
+        return token
+    }
+
+    func accepts(_ token: UUID) -> Bool { latest == token && !Task.isCancelled }
+
+    func canContinue(_ batch: UUID, board: Board, dashboard: UUID?, connected: Bool) -> Bool {
+        batch == lifetime && board.dashboard == dashboard && connected && !Task.isCancelled
+    }
+
+    func invalidate() {
+        latest = nil
+        lifetime = UUID()
+    }
+}
+
 /// One item on a project's pinboard: a note, a file or a link.
 struct ProjectPin: Identifiable, Equatable {
     enum Kind: String {

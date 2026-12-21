@@ -3,6 +3,42 @@ import XCTest
 
 /// The project pinboard's client (FEATURE_MAP "Project pinboard").
 final class ProjectPinsTests: XCTestCase {
+    @MainActor
+    func testNewestReadOwnsRowsAndErrorsWithoutStoppingUploads() async {
+        let activity = ProjectPinActivity()
+        let batch = activity.lifetime
+        let poll = activity.beginRead()
+        let afterWrite = activity.beginRead()
+        XCTAssertTrue(activity.accepts(afterWrite))
+        XCTAssertFalse(activity.accepts(poll))
+        XCTAssertEqual(batch, activity.lifetime)
+        let cancelled = Task { @MainActor in
+            withUnsafeCurrentTask { $0?.cancel() }
+            return activity.accepts(afterWrite)
+        }
+        let accepted = await cancelled.value
+        XCTAssertFalse(accepted)
+    }
+
+    @MainActor
+    func testLeavingOrReconnectingStopsQueuedPinsButAllowsFreshRead() async {
+        let activity = ProjectPinActivity()
+        let board = ProjectPinActivity.Board(dashboard: UUID(), folder: "/game", profile: "work")
+        let batch = activity.lifetime
+        let pending = activity.beginRead()
+        XCTAssertTrue(activity.canContinue(batch, board: board, dashboard: board.dashboard, connected: true))
+        XCTAssertFalse(activity.canContinue(batch, board: board, dashboard: UUID(), connected: true))
+        XCTAssertFalse(activity.canContinue(batch, board: board, dashboard: board.dashboard, connected: false))
+        activity.invalidate()
+        XCTAssertFalse(activity.accepts(pending))
+        let reconnected = activity.beginRead()
+        XCTAssertFalse(activity.canContinue(batch, board: board, dashboard: board.dashboard, connected: true))
+        XCTAssertTrue(activity.canContinue(activity.lifetime, board: board, dashboard: board.dashboard, connected: true))
+        let afterLateWrite = activity.beginRead()
+        XCTAssertFalse(activity.accepts(reconnected))
+        XCTAssertTrue(activity.accepts(afterLateWrite))
+    }
+
     func testTheBoardIsReadDroppingRowsItCannotUse() throws {
         let pins = try ProjectPinsClient.parse([
             "ok": true,

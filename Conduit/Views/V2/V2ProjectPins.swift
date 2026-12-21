@@ -19,10 +19,16 @@ import UniformTypeIdentifiers
 
 struct V2ProjectPins: View {
     let appState: AppState
-    let folder: String
-    let profile: String
+    let board: ProjectPinActivity.Board
+    let activity: ProjectPinActivity
+    private var folder: String { board.folder }
+    private var profile: String { board.profile }
     /// Changes when the page is pulled to refresh or reads itself again: the board is read again too.
-    var refresh = 0
+    @Binding var refresh: Int
+
+    private func active(_ lifetime: UUID) -> Bool {
+        activity.canContinue(lifetime, board: board, dashboard: appState.activeDashboardID, connected: appState.isConnected)
+    }
 
     @State private var pins: [ProjectPin]?
     @State private var failure: String?
@@ -73,25 +79,29 @@ struct V2ProjectPins: View {
         }
         .fileImporter(isPresented: $importingFile, allowedContentTypes: [.item], allowsMultipleSelection: true) { result in
             guard case .success(let urls) = result else { return }
-            Task { await pinFiles(urls) }
+            let lifetime = activity.lifetime
+            Task { await pinFiles(urls, lifetime: lifetime) }
         }
         .fullScreenCover(isPresented: $takingPhoto) {
             CameraCapture { image in
                 guard let data = image.jpegData(compressionQuality: 0.85) else { return }
-                Task { await pinData(data, name: Self.photoName("jpg")) }
+                let lifetime = activity.lifetime
+                Task { await pinData(data, name: Self.photoName("jpg"), lifetime: lifetime) }
             }
             .ignoresSafeArea()
         }
         .onChange(of: photo) { _, item in
             guard let item else { return }
             photo = nil
+            let lifetime = activity.lifetime
             Task {
                 guard let data = try? await item.loadTransferable(type: Data.self) else {
+                    guard active(lifetime) else { return }
                     failure = AppLocalization.string("This file couldn't be opened.")
                     return
                 }
                 let ext = item.supportedContentTypes.first?.preferredFilenameExtension ?? "jpg"
-                await pinData(data, name: Self.photoName(ext))
+                await pinData(data, name: Self.photoName(ext), lifetime: lifetime)
             }
         }
         .confirmationDialog(
@@ -178,13 +188,17 @@ struct V2ProjectPins: View {
 
     /// Reads the board; a change's failure stays shown through the read that follows it.
     private func reload(keeping kept: String? = nil) async {
-        guard appState.isConnected else { return }
+        let lifetime = activity.lifetime
+        guard active(lifetime) else { return }
+        let token = activity.beginRead()
         do {
-            pins = try await client.list(folder: folder, profile: profile)
+            let rows = try await client.list(folder: folder, profile: profile)
+            guard activity.accepts(token), active(lifetime) else { return }
+            pins = rows
             failure = kept
         } catch {
             // A read the next one replaced (a refresh, the 20 s tick) says nothing.
-            if Task.isCancelled || error is CancellationError { return }
+            guard activity.accepts(token), active(lifetime), !(error is CancellationError) else { return }
             failure = kept ?? Self.failureText(error)
         }
     }
@@ -193,6 +207,8 @@ struct V2ProjectPins: View {
     /// when it was made, else what went wrong.
     @discardableResult
     private func change(_ step: () async throws -> Void) async -> String? {
+        let lifetime = activity.lifetime
+        guard active(lifetime) else { return Self.failureText(DashboardTicketBridgeError.notReady) }
         busy = true
         defer { busy = false }
         var problem: String?
@@ -201,7 +217,13 @@ struct V2ProjectPins: View {
         } catch {
             problem = Self.failureText(error)
         }
-        await reload(keeping: problem)
+        // A write may have reached the server during a reconnect. Ask the
+        // current section to read again, but never resume the old queue.
+        if lifetime == activity.lifetime {
+            await reload(keeping: problem)
+        } else if appState.activeDashboardID == board.dashboard {
+            refresh += 1
+        }
         return problem
     }
 
@@ -215,8 +237,9 @@ struct V2ProjectPins: View {
         return await change { try await client.add(body, folder: folder, profile: profile) }
     }
 
-    private func pinFiles(_ urls: [URL]) async {
+    private func pinFiles(_ urls: [URL], lifetime: UUID) async {
         for url in urls {
+            guard active(lifetime) else { return }
             // Its size first, inside the file's access scope: a file past the
             // host's limit (or one whose size can't be told) is never read.
             let read = await Task.detached(priority: .userInitiated) { () -> (tooLarge: Bool, data: Data?) in
@@ -227,6 +250,7 @@ struct V2ProjectPins: View {
                 guard size <= ProjectPinsClient.maxFileBytes else { return (true, nil) }
                 return (false, try? Data(contentsOf: url))
             }.value
+            guard active(lifetime) else { return }
             if read.tooLarge {
                 failure = AppLocalization.string("Too large to open on this phone")
                 return
@@ -235,17 +259,19 @@ struct V2ProjectPins: View {
                 failure = AppLocalization.string("This file couldn't be opened.")
                 return
             }
-            guard await pinData(data, name: url.lastPathComponent) else { return }
+            guard await pinData(data, name: url.lastPathComponent, lifetime: lifetime) else { return }
         }
     }
 
     @discardableResult
-    private func pinData(_ data: Data, name: String) async -> Bool {
+    private func pinData(_ data: Data, name: String, lifetime: UUID) async -> Bool {
+        guard active(lifetime) else { return false }
         guard data.count <= ProjectPinsClient.maxFileBytes else {
             failure = AppLocalization.string("Too large to open on this phone")
             return false
         }
         let encoded = await Task.detached(priority: .userInitiated) { data.base64EncodedString() }.value
+        guard active(lifetime) else { return false }
         let body: [String: Any] = ["kind": "file", "name": name, "data": encoded, "by": Self.pinnedBy]
         return await change { try await client.add(body, folder: folder, profile: profile) } == nil
     }
