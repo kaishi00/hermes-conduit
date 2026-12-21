@@ -71,6 +71,7 @@ extension AppState {
             shownBot.projectsRead = (profile, ObjectIdentifier(client), Date())
             supportsProjects = true
             projectsLoadFailed = false
+            projectsLastReadFailed = false
             return true
         } catch {
             guard generation == shownBot.projectsRequestGeneration,
@@ -80,11 +81,13 @@ extension AppState {
             if UserFacingError.isCancellation(error) { return false }
             guard isProjectsUnavailable(error) else {
                 projectsLoadFailed = projects.isEmpty
+                projectsLastReadFailed = true
                 return false
             }
             projects = []
             supportsProjects = false
             projectsLoadFailed = false
+            projectsLastReadFailed = false
             return false
         }
     }

@@ -10409,15 +10409,16 @@ any pushed page's) · README.md (not needed: it names no list behavior)
 **Desktop app:** not applicable: the Projects pane sits beside the chat, so a one-project list costs no extra step.
 
 **Code**
-- `Conduit/Views/V2/V2ChatsView.swift` (onlyProject, onlyProjectScope, openedOnlyProjectFor and the onChange that opens it), `Conduit/Views/V2/V2Shell.swift` (V2ShellContext.openOnlyProject: pushed only on Chats with nothing pushed yet)
+- `Conduit/Views/V2/V2ChatsView.swift` (onlyProject, onlyProjectScope, onlyProjectSwitching, the onChanges that open it, and V2OnlyProjectOpening: the project that may open and the once-per-scope latch), `Conduit/Views/V2/V2Shell.swift` (V2ShellContext.openOnlyProject: pushed only on Chats with nothing pushed yet), `Conduit/Services/AppState+Projects.swift` (projectsLastReadFailed)
+- Tests: `ConduitTests/SidebarLayoutTests+V2OnlyProject.swift`
 
 **Rulings**
-- Only while Projects shows on the iPhone with nothing over it, connected, its list loaded and not searching, and exactly one project listed. Once for each time Projects shows on a dashboard and profile (All on or off counts as its own list): Back leaves the list on screen, and it opens by itself again only when Projects is shown anew or lists another dashboard's or profile's projects (Michel, 2026-12-21).
+- Only while Projects shows on the iPhone (the phone idiom, not split; an iPad or Mac window in one column doesn't) with nothing over it, connected, not searching, no profile switch under way, and exactly one project listed from Hermes' newest read (not the saved list's seed, nor rows a failed refresh kept; under All, no listed profile's read failed). Once for each time Projects shows on a dashboard and profile (All on or off counts as its own list): Back leaves the list on screen, and it opens by itself again only when Projects is shown anew or lists another dashboard's or profile's projects (Michel, 2026-12-21).
 
 **Open gaps**
 - The project's page has no New Project of its own: Back to the list, whose heading has it.
 
-**Checked:** 2026-12-21, #5176 (new entry).
+**Checked:** 2026-12-21, #5176 (new entry; review: iPhone idiom only, latch reset on another scope, no opening mid-switch or from a seeded or failed read).
 
 ## Pinned chats order
 

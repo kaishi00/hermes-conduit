@@ -115,6 +115,9 @@ final class BotState: ObservableObject {
     /// having projects (a dropped or timed-out request), so an empty list
     /// isn't "no projects".
     @Published var projectsLoadFailed = false
+    /// The newest projects read failed (a dropped or timed-out request),
+    /// rows kept or not; cleared by the next read that comes in.
+    @Published var projectsLastReadFailed = false
     /// The projects as last read: for which profile, through which client,
     /// and when. A catalog read that changed nothing reads them again only
     /// past `projectsRereadInterval` (issue 2357).

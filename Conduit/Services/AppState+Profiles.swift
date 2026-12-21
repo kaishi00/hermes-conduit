@@ -317,6 +317,7 @@ extension AppState {
             supportsProjects = false
             projectsLoading = false
             projectsLoadFailed = false
+            projectsLastReadFailed = false
             resetSlashCatalog()
             restoreActiveSessionState(for: target)
             restorePinnedSessions(for: target)
@@ -722,6 +723,7 @@ extension AppState {
         supportsProjects = false
         projectsLoading = false
         projectsLoadFailed = false
+        projectsLastReadFailed = false
         resetSlashCatalog()
         messages = []
         persistedTranscriptWindow = nil

@@ -370,9 +370,9 @@ struct V2ChatsView: View {
     /// list on every write to the defaults while it is covered.
     private var pairedComputer: Bool { updates.defaults.bool(forKey: OtherAppOffer.pairedComputerKey) }
     @State private var searchText = ""
-    /// The Projects scope (`onlyProjectScope`) whose only project was last
-    /// opened by itself; nil once Projects goes.
-    @State private var openedOnlyProjectFor: String?
+    /// Whose only project Projects last opened by itself
+    /// (`V2OnlyProjectOpening`).
+    @State private var onlyProjectOpening = V2OnlyProjectOpening()
     /// New chat in as a searching sheet, with more bots than its menu holds.
     @State private var showsNewChatInPicker = false
     /// The nest tree the list last showed, reused while its inputs stand
@@ -761,15 +761,25 @@ struct V2ChatsView: View {
         .onChange(of: shell.hasChatBeside, initial: true) { _, beside in
             updates.coalesces = beside
         }
-        // The only project opens by itself, once for each time Projects
-        // shows it (`onlyProject`).
         .onChange(of: showingProjects) { _, projects in
-            if !projects { openedOnlyProjectFor = nil }
+            if !projects { onlyProjectOpening.projectsHidden() }
         }
-        .onChange(of: onlyProject.map { "\(onlyProjectScope)|\($0.listID)|\(visibility.isShown)" }, initial: true) { _, key in
-            guard key != nil, let project = onlyProject, visibility.isShown, !shell.isSplit,
-                  openedOnlyProjectFor != onlyProjectScope else { return }
-            openedOnlyProjectFor = onlyProjectScope
+        .onChange(of: onlyProjectScope) { _, scope in
+            onlyProjectOpening.scopeChanged(to: scope)
+        }
+        // The only project opens by itself, once for each time Projects
+        // shows it on a dashboard and profile (`onlyProject`,
+        // `V2OnlyProjectOpening`). Not while a profile switch is under
+        // way: All turns off before the profile changes, and the outgoing
+        // profile's project would open over the incoming one's list.
+        .onChange(of: onlyProject.map { "\(onlyProjectScope)|\($0.listID)|\(visibility.isShown)|\(onlyProjectSwitching)" }, initial: true) { _, key in
+            guard key != nil, let project = onlyProject,
+                  onlyProjectOpening.opens(
+                      scope: onlyProjectScope,
+                      isShown: visibility.isShown,
+                      onPhoneUnsplit: UIDevice.current.userInterfaceIdiom == .phone && !shell.isSplit,
+                      switching: onlyProjectSwitching
+                  ) else { return }
             shell.openOnlyProject(project)
         }
         // Projects hidden, from the Settings tap or from a preference another
@@ -2972,11 +2982,14 @@ struct V2ChatsView: View {
     /// tap on its only row each time (Michel, 2026-12-21). Back from it,
     /// the list stays, with New Project in its heading.
     private var onlyProject: ProjectSummary? {
-        guard showingProjects, !isSearching else { return nil }
-        let loading = appState.isAllProfilesChatsOn ? appState.allProfilesProjectsLoading : appState.projectsLoading
-        guard !loading, appState.isConnected else { return nil }
-        let projects = shownProjects
-        return projects.count == 1 ? projects.first : nil
+        guard showingProjects, !isSearching, appState.isConnected else { return nil }
+        let all = appState.isAllProfilesChatsOn
+        return V2OnlyProjectOpening.project(
+            in: shownProjects,
+            loading: all ? appState.allProfilesProjectsLoading : appState.projectsLoading,
+            readFromHermes: !appState.projectsSeededFromSavedList && !appState.projectsLastReadFailed
+                && !(all && appState.allProfilesProjectsLoadFailed)
+        )
     }
 
     /// Whose Projects the only project was opened for, so a pop back to
@@ -2984,6 +2997,11 @@ struct V2ChatsView: View {
     /// another dashboard's or profile's projects.
     private var onlyProjectScope: String {
         "\(appState.activeDashboardID?.uuidString ?? "")|\(appState.activeProfile)|\(appState.isAllProfilesChatsOn)"
+    }
+
+    /// A profile switch under way, picked on the strip or in AppState.
+    private var onlyProjectSwitching: Bool {
+        appState.isProfileSwitching || shell.isPickingProfile
     }
 
     private var displayedProjects: [ProjectSummary] {
@@ -4340,5 +4358,42 @@ func withListToggle(animates: Bool, reduceMotion: Bool, _ change: () -> Void) {
         var transaction = Transaction()
         transaction.disablesAnimations = true
         withTransaction(transaction, change)
+    }
+}
+
+/// Projects opening its only project by itself (FEATURE_MAP "The only
+/// project opening by itself"): which project may open, and the latch that
+/// opens it once for each time Projects shows a dashboard's and profile's
+/// list. Back to the list leaves it there; Projects shown anew, or another
+/// dashboard's or profile's list (All on or off counts as its own), opens
+/// it again.
+struct V2OnlyProjectOpening: Equatable {
+    /// The scope whose only project was opened last; nil once Projects
+    /// goes or lists another scope.
+    private(set) var openedFor: String?
+
+    /// The one project listed, once Hermes' list is in: not loading, not
+    /// the saved list's seed, and the newest read didn't fail (a failed
+    /// refresh keeps its rows).
+    static func project(in projects: [ProjectSummary], loading: Bool, readFromHermes: Bool) -> ProjectSummary? {
+        guard !loading, readFromHermes, projects.count == 1 else { return nil }
+        return projects.first
+    }
+
+    mutating func projectsHidden() { openedFor = nil }
+
+    /// Another scope listed: its only project, and this one's on coming
+    /// back to it, open again.
+    mutating func scopeChanged(to scope: String) {
+        if openedFor != scope { openedFor = nil }
+    }
+
+    /// Whether the only project opens now: Projects on screen on an
+    /// unsplit iPhone, no profile switch under way, and not opened yet for
+    /// this scope. Records the scope when it does.
+    mutating func opens(scope: String, isShown: Bool, onPhoneUnsplit: Bool, switching: Bool) -> Bool {
+        guard isShown, onPhoneUnsplit, !switching, openedFor != scope else { return false }
+        openedFor = scope
+        return true
     }
 }

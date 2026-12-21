@@ -892,6 +892,7 @@ extension AppState {
         supportsProjects = false
         projectsLoading = false
         projectsLoadFailed = false
+        projectsLastReadFailed = false
         profiles = []
         clearPendingDecisionRestorationGuard()
         activeSessionId = nil
