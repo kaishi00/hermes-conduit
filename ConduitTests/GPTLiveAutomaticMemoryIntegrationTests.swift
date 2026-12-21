@@ -188,6 +188,24 @@ final class GPTLiveAutomaticMemoryIntegrationTests: XCTestCase {
         XCTAssertEqual(queries, ["Am I allergic to peanuts?"])
     }
 
+    func testAskFirstSpeechSkipsRecallWithoutSuppressingOrdinaryQuestions() async throws {
+        var queries: [String] = []
+        let h = Harness { query, _, _, _ in queries.append(query); return "" }
+        await h.controller.start()
+        defer { h.controller.stop() }
+        h.session.becomeReady()
+        for control in ["Hermes, could you please ask me first?", "check with me before sending things to Hermes",
+                        "stop checking", "Would you please stop asking me?", "send directly", "Mode: ask first"] {
+            h.session.onEvent?(.turnDone(role: "user", transcript: control))
+            await drain()
+            XCTAssertTrue(queries.isEmpty)
+        }
+        let question = "What did I say that upset him?"
+        h.session.onEvent?(.turnDone(role: "user", transcript: question))
+        try await settle { !queries.isEmpty }
+        XCTAssertEqual(queries, [question])
+    }
+
     func testReadBackWaitsForClassificationAndStaysOutOfMemoryRecall() async throws {
         var queries: [String] = []
         let h = Harness { query, _, _, _ in queries.append(query); return "" }

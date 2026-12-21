@@ -494,6 +494,34 @@ extension HermesVoiceGatewayTimeoutTests {
         XCTAssertTrue(peer.closed)
     }
 
+    func testPartialBriefingAfterRevocationKeepsOnlyProvenClosingText() async throws {
+        let app = AppState(defaults: makeScratchDefaults("GPTPartialConsent"), loadSavedConnection: false)
+        app.activeProfile = "work"
+        for seededLanguage in [false, true] {
+            app.setGPTLiveMemoryEnabled(true)
+            app.gptLivePersonality = "SEEDED_PERSONA"
+            app.gptLiveMemoryContext = GeminiLiveMemoryContext(text: "PRIVATE_TEST_FACT", canRecall: true)
+            let closing = app.currentGPTLiveBriefing.closing
+            let language = try XCTUnwrap(closing.range(of: "\nLanguage: ", options: .backwards))
+            let rest = seededLanguage
+                ? String(closing[..<language.lowerBound].suffix(24)).trimmingCharacters(in: .whitespacesAndNewlines)
+                : String(closing[language.lowerBound...])
+            XCTAssertFalse(rest.isEmpty)
+            let client = FakeGPTLiveClient()
+            client.answerResult = .success(GPTLiveSessionAnswer(sessionID: "rtc_1", sdp: "v=0 answer",
+                briefingApplied: true, briefingRest: rest))
+            client.onSessionRequest = { app.setGPTLiveMemoryEnabled(false) }
+            let peer = FakeGPTLivePeer()
+            let session = GPTLiveSession(client: client, currentBriefing: { app.currentGPTLiveBriefing }, makePeer: { peer })
+            session.start()
+            defer { session.stop() }
+            await settle(until: { !peer.acceptedAnswers.isEmpty })
+            let posted = try XCTUnwrap(client.briefings.first ?? nil)
+            XCTAssertTrue(posted.contains("PRIVATE_TEST_FACT"))
+            XCTAssertEqual(session.briefingRest, rest)
+        }
+    }
+
     func testGPTLiveOfferAndReconnectKeepRulesButDropRevokedMemory() async throws {
         let app = AppState(defaults: makeScratchDefaults("GPTOfferConsent"), loadSavedConnection: false)
         app.activeProfile = "work"

@@ -258,12 +258,14 @@ extension AppState {
     /// the context a host that doesn't take briefings gets, so both fit the
     /// plugin's size limit the same way.
     func gptLiveBriefing(dialect: GPTLiveProtocol.Dialect? = nil) -> String {
+        gptLiveBriefingParts(dialect: dialect).text
+    }
+
+    // Keep the part after memory separate at construction. Never find its
+    // boundary by parsing model-facing text, which can itself contain tags.
+    func gptLiveBriefingParts(dialect: GPTLiveProtocol.Dialect? = nil) -> (text: String, closing: String) {
         let resolvedDialect = dialect ?? (gptLiveCallBilling == .api ? .ga : .frameless)
-        return GPTLiveConversationController.briefing(
-            memory: callVoicePreferences.gptLiveMemory == true ? gptLiveMemoryContext : nil,
-            personality: gptLivePersonality,
-            answerLength: liveCallStyle.answerLength,
-            followedBy: (liveVoiceResumeContext?.summaryInstructionBlock ?? "")
+        let tail = (liveVoiceResumeContext?.summaryInstructionBlock ?? "")
                 + liveHermesCallInstructions(delegation: true)
                 + liveAskedQuestionsInstructions()
                 + livePresentedConfirmsInstructions(mode: .gptLive)
@@ -281,7 +283,15 @@ extension AppState {
                 + (voiceBackgroundJobSupervisor.liveThread != nil
                     ? "\n[When Conduit says it will handle a question in the chat this call is attached to, do not delegate its answer as a chat message or say it was sent before Conduit confirms. If Conduit reports no clear choice, ask again.]"
                     : "")
+        let vocabulary = DictationVocabulary.liveCallNote()
+        let language = LiveVoiceLanguage.current
+        let text = GPTLiveConversationController.briefing(
+            memory: callVoicePreferences.gptLiveMemory == true ? gptLiveMemoryContext : nil,
+            personality: gptLivePersonality,
+            answerLength: liveCallStyle.answerLength,
+            language: language, vocabulary: vocabulary, followedBy: tail
         )
+        return (text, tail + vocabulary + LiveVoiceLanguage.rule(language: language))
     }
 
     /// Opens GPT-Live instead of the other voice modes, which (with Read

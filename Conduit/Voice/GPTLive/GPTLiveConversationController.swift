@@ -2785,7 +2785,12 @@ final class GPTLiveConversationController: ObservableObject {
     /// turn's text came only from its fragments: hanging up, a read-back,
     /// and background job status or cancel.
     private func staysLocal(_ text: String) -> Bool {
-        if Self.isReadBack(text) { return true }
+        if Self.isReadBack(text) || GPTLiveDelegationBridge.modeMarker(in: text) != nil { return true }
+        // Only filter optional recall. A spoken guess must never change
+        // delegation policy in place of the model's Mode marker.
+        let words = text.lowercased().split(whereSeparator: { $0.isWhitespace || $0.isPunctuation }).joined(separator: " ")
+        let askFirst = #"^(?:(?:please|hermes|can you|could you|would you|will you) ){0,2}(?:please )?(?:from now on |always )?(?:ask me first\b|check with me before\b|stop checking(?: please)?$|stop asking(?: me)?(?: please)?$|send directly\b)"#
+        if words.range(of: askFirst, options: .regularExpression) != nil { return true }
         if VoiceSpokenCommands.asksToEndCall(text, endPhrases: activeEndPhrases) { return true }
         switch VoiceBackgroundJobCommands.parse(text) {
         case .status?, .cancelAll?: return true

@@ -2660,8 +2660,9 @@ final class AppState: ObservableObject {
         didSet { gptLiveMemoryRevision = UUID() }
     }
 
-    var currentGPTLiveBriefing: (text: String, revision: UUID) {
-        (gptLiveBriefing(), gptLiveMemoryRevision)
+    var currentGPTLiveBriefing: GPTLiveSession.Briefing {
+        let parts = gptLiveBriefingParts()
+        return (parts.text, parts.closing, gptLiveMemoryRevision)
     }
     fileprivate var gptLiveMemorySetup = UUID()
     private var gptLiveAutomaticMemoryBinding: GPTLiveAutomaticMemoryBinding?
@@ -2779,7 +2780,7 @@ final class AppState: ObservableObject {
                     history: history ?? seed?.gptLiveHistory ?? [],
                     voice: self?.gptLiveCallVoice,
                     currentBriefing: { [weak self] in
-                        self?.currentGPTLiveBriefing ?? (GPTLiveConversationController.briefing(), UUID())
+                        self?.currentGPTLiveBriefing ?? (GPTLiveConversationController.briefing(), "", UUID())
                     },
                     // A call Hermes made opens with its brief instead (#449),
                     // spoken first rather than waiting for the user (#544).
