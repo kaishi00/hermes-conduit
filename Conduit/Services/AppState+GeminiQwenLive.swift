@@ -67,6 +67,7 @@ extension AppState {
 
     /// Applies from the next Gemini Live conversation.
     func setGeminiLiveMemoryEnabled(_ enabled: Bool) {
+        if !enabled, connection == nil { disableOfflineWatchMemory(.geminiLive) }
         var preferences = loadVoiceProfilePreferences(profile: activeProfile)
         let stored: Bool? = enabled ? true : nil
         guard preferences.geminiLiveMemory != stored else { return }
@@ -130,6 +131,7 @@ extension AppState {
 
     /// Applies from the next Qwen Live conversation.
     func setQwenLiveMemoryEnabled(_ enabled: Bool) {
+        if !enabled, connection == nil { disableOfflineWatchMemory(.qwenLive) }
         var preferences = loadVoiceProfilePreferences(profile: activeProfile)
         let stored: Bool? = enabled ? true : nil
         guard preferences.qwenLiveMemory != stored else { return }

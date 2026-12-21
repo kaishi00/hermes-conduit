@@ -168,6 +168,7 @@ extension AppState {
     /// Enabling takes effect on a new call. Revocation also fences reads
     /// already in flight, even if the setting is turned back on immediately.
     func setGPTLiveMemoryEnabled(_ enabled: Bool) {
+        if !enabled, connection == nil { disableOfflineWatchMemory(.gptLive) }
         var preferences = loadVoiceProfilePreferences(profile: activeProfile)
         let stored: Bool? = enabled ? true : nil
         guard preferences.gptLiveMemory != stored else { return }

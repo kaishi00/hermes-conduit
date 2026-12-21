@@ -16,6 +16,7 @@ struct GrokLiveSettingsModel {
     var checkAvailability: () async -> Result<GrokLiveAvailability, Error>
     var memory: Bool = false
     var setMemory: (Bool) -> Void = { _ in }
+    var watchMemoryPending: Bool = false
     var personality: Bool = false
     var setPersonality: (Bool) -> Void = { _ in }
     /// Save calls to the Hermes host's session history (Sessions > Voice).
@@ -107,6 +108,11 @@ struct GrokLiveSettingsSection: View {
                 Text("Grok Live gets what your Hermes agent remembers about you. That memory is sent to xAI with the conversation. Applies to the next conversation.")
                     .scaledFont(.caption)
                     .foregroundStyle(.secondary)
+                if model.watchMemoryPending {
+                    Text(AppLocalization.string("Turning off memory for a Watch call is pending sync.", table: .voice))
+                        .scaledFont(.caption)
+                        .foregroundStyle(.secondary)
+                }
                 Toggle("Use Hermes personality", isOn: Binding(
                     get: { personality },
                     set: { requested in

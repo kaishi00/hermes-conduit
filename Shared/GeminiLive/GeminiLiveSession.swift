@@ -466,6 +466,15 @@ final class GeminiLiveSession {
     }
 
     func send(_ message: LiveVoiceClientMessage, onSent: (@MainActor () -> Void)?, onFailure: (@MainActor () -> Void)?) {
+        send(message, permitted: nil, onSent: onSent, onFailure: onFailure)
+    }
+
+    func sendPrivate(_ message: LiveVoiceClientMessage, permitted: @escaping @MainActor () -> Bool, onFailure: (@MainActor () -> Void)?) {
+        send(message, permitted: permitted, onSent: nil, onFailure: onFailure)
+    }
+
+    private func send(_ message: LiveVoiceClientMessage, permitted: (@MainActor () -> Bool)?,
+                      onSent: (@MainActor () -> Void)?, onFailure: (@MainActor () -> Void)?) {
         guard state == .ready, let socket else {
             onFailure?()
             return
@@ -482,7 +491,7 @@ final class GeminiLiveSession {
             return
         }
         let id = connectionID
-        let queued = socketWriter(for: socket).enqueue(payload, isAudio: message.isAudio) { [weak self] error in
+        let queued = socketWriter(for: socket).enqueue(payload, isAudio: message.isAudio, permitted: permitted) { [weak self] error in
             guard let error else {
                 onSent?()
                 return

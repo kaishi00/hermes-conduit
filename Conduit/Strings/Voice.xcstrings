@@ -56134,6 +56134,88 @@
           }
         }
       }
+    },
+    "Turning off memory for a Watch call is pending sync." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Das Ausschalten des Gedächtnisses für einen Watch-Anruf wartet auf die Synchronisierung."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Está pendiente sincronizar la desactivación de la memoria para una llamada del Watch."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La désactivation de la mémoire pour un appel sur la Watch est en attente de synchronisation."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Penonaktifan memori untuk panggilan Watch menunggu sinkronisasi."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La disattivazione della memoria per una chiamata su Watch è in attesa di sincronizzazione."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Watchでの通話のメモリをオフにする変更は同期待ちです。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Watch 통화의 메모리 끄기 설정이 동기화 대기 중입니다."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wyłączenie pamięci dla połączenia na zegarku Watch czeka na synchronizację."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A desativação da memória para uma chamada no Watch aguarda sincronização."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Отключение памяти для звонка на Watch ожидает синхронизации."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Watch aramasında belleğin kapatılması eşitleme bekliyor."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "关闭 Watch 通话记忆的操作正在等待同步。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "關閉 Watch 通話記憶的操作正在等待同步。"
+          }
+        }
+      }
     }
   },
   "version" : "1.0"
