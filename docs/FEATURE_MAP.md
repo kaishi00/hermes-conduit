@@ -8020,7 +8020,7 @@ skill picker (not needed: it lists installed skills) · Watch, CarPlay and
 group rooms (not needed: no settings) · the notifier (not needed: Hermes'
 own routes) · Plugin catalog: browse and install (the plugins half of the
 marketplace) · its search field (done: under the title, see Search on a page
-under the tabs) · Check for Updates in the Skills tab's options (done, #2364: Hermes' `/api/skills/hub/updates`, the hub skills a source has a newer version of, listed above the installed skills, then Update Hub Skills) · Text: the page's captions and README.md's Skills & tools line
+under the tabs) · Check for Updates in the Skills tab's options (done, #2364: Hermes' `/api/skills/hub/updates`, the hub skills a source has a newer version of, listed above the installed skills, then Update Hub Skills) · Check for Updates for all on Skills & tools (done: one toolbar check runs the hub skills and plugins checks, then a sheet lists what has an update with Select All or one by one and Apply Updates; hub skills update together in Hermes' one run, plugins one by one; Hermes core and the Conduit plugin keep their own checks) · Text: the page's captions and README.md's Skills & tools line
 (done)
 
 **Desktop app:** has it: the Skill Hub (`desktop/src/renderer/src/components/SkillHub.tsx`, desktop#24).
@@ -8030,6 +8030,7 @@ under the tabs) · Check for Updates in the Skills tab's options (done, #2364: H
 - Store: `Conduit/Services/CapabilitiesStore.swift` (loadSkillHub, searchSkillHub, scanHubSkill, installSkill(identifier:name:), which keeps the catalog's name so Remove clears the badge, removeHubSkill, updateHubSkills, isMissingRoute, KeptRoute.skillHub)
 - Views: `Conduit/Views/Capabilities/SkillHubViews.swift` (SkillHubEntryRow, SkillHubBrowsePage, HubSkillDetailPage, SkillHubStyle), `Conduit/Views/Capabilities/CapabilitySkillsTab.swift` (the Skill Hub section, Update Hub Skills, CapabilitySkillDetailPage's Remove Skill)
 - Update check: `Conduit/Models/SkillHub.swift` (HubSkillUpdate, HubSkillUpdatesState), `Conduit/Services/CapabilitiesStore.swift` (checkHubSkillUpdates, hubSkillUpdates), `Conduit/Views/Capabilities/CapabilitySkillsTab.swift` (Check for Updates, HubSkillUpdatesCard)
+- Check for Updates for all: `Conduit/Services/CapabilitiesStore.swift` (checkAllPluginUpdates, applyPluginUpdate, pluginCheck, PluginUpdateCheckRow, PluginCheckUpdatesState, CapabilityApplyOutcome), `Conduit/Services/HermesClient.swift` (managePlugins' check timeout), `Conduit/Views/CapabilitiesView.swift` (the toolbar check), `Conduit/Views/Capabilities/CapabilityUpdateViews.swift` (CapabilityUpdateSheet, CapabilityUpdateApplier, CapabilityUpdateItems)
 - Tests: `ConduitTests/SkillHubTests.swift`, `ConduitTests/GatewayRestartTests+HermesUpdate.swift` (testHubSkillUpdateRowsKeepTheirName)
 
 **Rulings**
@@ -8039,12 +8040,13 @@ under the tabs) · Check for Updates in the Skills tab's options (done, #2364: H
 - The Skills tab leads with the Skill Hub, above the installed skills, as Apps leads Connectors (Eric, 2026-11-08, #2024).
 - A Hermes without the hub's routes shows that it has none rather than an error; a read that fails keeps what's shown (#1999).
 - Check for Updates runs only when asked: Hermes asks every source, which can take a minute or two, so it waits up to 120 s and is never read as the tab opens or kept. Update Hub Skills leaves the list empty, and the tab switching dashboard or profile clears it (2026-11-13, #2364).
+- Check for Updates for all (Skills & tools' toolbar check) runs the hub skills check and `plugins.manage check` together and opens one sheet listing what has an update, each selectable with Select All or per item, then Apply Updates runs the selection: hub skills go through Hermes' one update run (so they update together, as the sheet says), plugins one by one through their page's Update (a plugin needing a review only its page gives ends saying so). A plugin check Hermes can't run says to update Hermes; neither check is kept. Hermes core (Settings > Connection) and the Conduit plugin (Settings > Conduit plugin) keep their own checks. Desktop app: gap, no check for all in Skills & tools (per-item checks only)
 
 **Open gaps**
 - The hub's taps (adding a GitHub repository as a source, Desktop's Sources) aren't on the page.
 - A skill the scan would have Hermes ask about installs with Hermes' `--yes`, as Desktop's Install does; the page shows the findings first.
 
-**Checked:** 2026-12-02, #3732 (the Settings page is named Skills & tools now, stage 2b of the Settings map); 2026-11-13, #2364 (Check for Updates lists the hub skills with newer versions; the official catalog, a skill's page and Kanban unchanged; README needed no change); 2026-11-11, #2180 (the search field sits under the title, not behind the tab bar); 2026-11-08, #2024 (the hub leads the Skills tab); 2026-11-08, #2011 (README's Capabilities line, shared, also names each plugin's own settings); 2026-11-08, #2009 (the plugin catalog named as a sibling; wording); 2026-11-08, #1999 (the page, the scan, install, remove and update)
+**Checked:** 2026-12-21, PR (Check for Updates for all on Skills & tools: hub skills and plugins checked together, one sheet with Select All or per item, then Apply Updates; Desktop app gap recorded above); 2026-12-02, #3732 (the Settings page is named Skills & tools now, stage 2b of the Settings map); 2026-11-13, #2364 (Check for Updates lists the hub skills with newer versions; the official catalog, a skill's page and Kanban unchanged; README needed no change); 2026-11-11, #2180 (the search field sits under the title, not behind the tab bar); 2026-11-08, #2024 (the hub leads the Skills tab); 2026-11-08, #2011 (README's Capabilities line, shared, also names each plugin's own settings); 2026-11-08, #2009 (the plugin catalog named as a sibling; wording); 2026-11-08, #1999 (the page, the scan, install, remove and update)
 
 ## Plugin catalog: browse and install
 

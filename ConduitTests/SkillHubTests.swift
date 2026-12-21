@@ -139,6 +139,75 @@ final class SkillHubTests: XCTestCase {
         XCTAssertNotNil(store.skillHubError)
         XCTAssertFalse(store.skillHubMissing)
     }
+
+    // MARK: - Check for Updates (all)
+
+    func testPluginCheckRowsKeepTheirVerdict() {
+        let rows: [Any] = [
+            ["name": "weather", "class": "catalog", "current": "1.0", "latest": "1.1", "update_available": true],
+            ["name": "notes", "class": "git", "update_available": false],
+            ["name": "broken", "class": "git", "update_available": true, "needs_fixing": "corrupt install"],
+            ["name": "mystery", "class": "pip", "update_available": NSNull()],
+            ["class": "git", "update_available": true],
+            "not a row"
+        ]
+        let checks = rows.compactMap(PluginUpdateCheckRow.init)
+        XCTAssertEqual(checks.map(\.name), ["weather", "notes", "broken"], "a row that could not tell, unnamed or not a row is dropped")
+        XCTAssertTrue(checks[0].hasUpdate)
+        XCTAssertFalse(checks[1].hasUpdate)
+        XCTAssertFalse(checks[2].hasUpdate, "needs fixing has no update to run from here")
+    }
+
+    func testThePluginCheckReadsEveryPluginAndRefreshesTheList() async {
+        let requester = SkillHubRequester(responses: [
+            "plugins.manage check": [
+                "check_results": [
+                    ["name": "weather", "update_available": true],
+                    ["name": "notes", "update_available": false]
+                ],
+                "plugins": [
+                    ["name": "weather", "version": "1.0", "description": "", "source": "user", "runtime_status": "enabled", "can_remove": true, "can_update_git": true, "path": "plugins/weather"],
+                    ["name": "notes", "version": "2.0", "description": "", "source": "bundled", "runtime_status": "enabled", "can_remove": false, "can_update_git": false]
+                ]
+            ]
+        ])
+        let store = CapabilitiesStore()
+        store.configure(requester: requester, profile: "default", plugins: requester.manage)
+        await store.checkAllPluginUpdates()
+        XCTAssertEqual(store.pluginCheck, .found([
+            PluginUpdateCheckRow(["name": "weather", "update_available": true])!,
+            PluginUpdateCheckRow(["name": "notes", "update_available": false])!
+        ]))
+        XCTAssertEqual(store.plugins.map(\.name), ["weather"], "the refreshed list replaces the installed rows, bundled ones the tab hides out")
+        XCTAssertEqual(requester.paths, ["plugins.manage check"])
+    }
+
+    func testAPluginCheckAHermesWithoutTheActionSaysSo() async {
+        let requester = SkillHubRequester(responses: [:])
+        requester.failure = RpcError(code: HermesClient.methodNotFoundCode, message: "method not found")
+        let store = CapabilitiesStore()
+        store.configure(requester: requester, profile: "default", plugins: requester.manage)
+        await store.checkAllPluginUpdates()
+        guard case .failed(let reason) = store.pluginCheck else { return XCTFail("expected a failure, got \(String(describing: store.pluginCheck))") }
+        XCTAssertFalse(reason.isEmpty)
+    }
+
+    func testTheUpdateSheetListsOnlyWhatHasAnUpdate() {
+        let installed = [AgentPluginRow(
+            name: "weather", version: "1.0", description: "", source: "user",
+            runtimeStatus: "enabled", canRemove: true, canUpdateGit: true, path: "plugins/weather",
+            authRequired: false, authCommand: nil
+        )]
+        let state: PluginCheckUpdatesState = .found([
+            PluginUpdateCheckRow(["name": "weather", "update_available": true])!,
+            PluginUpdateCheckRow(["name": "gone", "update_available": true])!,
+            PluginUpdateCheckRow(["name": "notes", "update_available": false])!
+        ])
+        let items = CapabilityUpdateItems.plugins(state, installed: installed)
+        XCTAssertEqual(items.map(\.name), ["weather", "gone"])
+        XCTAssertTrue(items[0].canApply)
+        XCTAssertFalse(items[1].canApply, "a plugin the installed list doesn't have has no update to run")
+    }
 }
 
 private final class SkillHubRequester: DashboardJSONRequester {
@@ -148,6 +217,17 @@ private final class SkillHubRequester: DashboardJSONRequester {
 
     init(responses: [String: [String: Any]]) {
         self.responses = responses
+    }
+
+    /// Hermes' plugin actions (`plugins.manage`), answered as the route
+    /// `plugins.manage <action>` and recorded in `paths`.
+    var manage: CapabilitiesStore.PluginManager {
+        { action, profile, params in
+            var params = params
+            params["action"] = action
+            params["profile"] = profile
+            return try await self.requestJSON(path: "plugins.manage \(action)", method: "RPC", body: params, timeoutMilliseconds: 0, maxResponseBytes: 0)
+        }
     }
 
     func requestJSON(path: String, method: String, body: [String: Any]?, timeoutMilliseconds: Int, maxResponseBytes: Int) async throws -> [String: Any] {

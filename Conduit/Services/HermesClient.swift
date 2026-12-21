@@ -5403,7 +5403,7 @@ final class HermesClient: ObservableObject {
         var params = params
         params["action"] = action
         params["profile"] = profile
-        let timeout: TimeInterval = action == "install" || action == "update" ? 180 : action == "list" ? Self.requestTimeout : 60
+        let timeout: TimeInterval = action == "install" || action == "update" ? 180 : action == "check" ? 120 : action == "list" ? Self.requestTimeout : 60
         let result = try await rpc("plugins.manage", params: params, timeout: timeout)
         guard let object = result.anyValue as? [String: Any] else { throw HermesError.invalidResponse }
         return object
