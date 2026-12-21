@@ -73,6 +73,38 @@ final class ProjectPinsTests: XCTestCase {
         await activity.read(board, client: client) { _, error in XCTAssertNil(error) }
     }
 
+    @MainActor
+    func testUploadQueueSurvivesRereadsButNotReconnectDuringSuccessfulFirstWrite() async {
+        let activity = ProjectPinActivity()
+        let files = [URL(fileURLWithPath: "/one"), URL(fileURLWithPath: "/two")]
+        let board = ProjectPinActivity.Board(dashboard: UUID(), folder: "/game", profile: "work")
+        var sent: [URL] = []
+        var refreshes = 0
+        await activity.upload(files, lifetime: activity.lifetime) { file in
+            sent.append(file)
+            _ = activity.beginRead() // A newly mounted List asks for the same board.
+            return true
+        }
+        XCTAssertEqual(sent, files)
+        sent.removeAll()
+        await activity.upload(files, lifetime: activity.lifetime) { file in
+            let error = await activity.write(board, step: {
+                sent.append(file)
+                activity.invalidate()
+                _ = activity.beginRead() // Reconnect reads before the HTTP success.
+            }, refresh: { refreshes += 1 })
+            return error == nil
+        }
+        XCTAssertEqual(sent, [files[0]])
+        XCTAssertEqual(refreshes, 1)
+
+        let cancelled = await activity.write(board, step: { throw CancellationError() }, refresh: { refreshes += 1 })
+        XCTAssertNotNil(cancelled) // Do not treat a vetoed upload as success.
+        XCTAssertEqual(refreshes, 1)
+        let client = ProjectPinsClient { _, _, _ in ["ok": true, "items": []] }
+        await activity.read(board, client: client) { _, error in XCTAssertNil(error) }
+    }
+
     func testTheBoardIsReadDroppingRowsItCannotUse() throws {
         let pins = try ProjectPinsClient.parse([
             "ok": true,

@@ -262,7 +262,7 @@ struct V2ProjectPage: View {
             pinActivity.invalidate()
             pinsRefresh += 1
         }
-        .onChange(of: listGeneration) { _, _ in pinActivity.invalidate() }
+        // Scroll recovery rebuilds the List, not the board. Keep its upload queue.
         // V2ShownUpdates can fold a quick drop and reconnect into one draw.
         .onReceive(appState.isConnectedValues.removeDuplicates().dropFirst()) { connected in
             if connected { pinsRefresh += 1 } else { pinActivity.invalidate() }

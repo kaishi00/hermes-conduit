@@ -39,6 +39,9 @@ final class ProjectPinActivity {
         var problem: String?
         do {
             try await step()
+        } catch is CancellationError {
+            // Stop the caller without replaying a retired action as a host refusal.
+            return Self.failureText(CancellationError())
         } catch {
             problem = Self.failureText(error)
         }
@@ -62,6 +65,15 @@ final class ProjectPinActivity {
 
     func canContinue(_ batch: UUID, board: Board, dashboard: UUID?, connected: Bool) -> Bool {
         batch == lifetime && board.dashboard == dashboard && connected && !Task.isCancelled
+    }
+
+    /// Read one file at a time. A List rebuild keeps this page-owned queue;
+    /// navigation and disconnect retire it, even if the first write succeeds.
+    func upload(_ urls: [URL], lifetime batch: UUID, pin: @MainActor (URL) async -> Bool) async {
+        for url in urls {
+            guard batch == lifetime, !Task.isCancelled else { return }
+            guard await pin(url) else { return }
+        }
     }
 
     func invalidate() {

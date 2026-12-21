@@ -223,8 +223,8 @@ struct V2ProjectPins: View {
     }
 
     private func pinFiles(_ urls: [URL], lifetime: UUID) async {
-        for url in urls {
-            guard active(lifetime) else { return }
+        await activity.upload(urls, lifetime: lifetime) { url in
+            guard active(lifetime) else { return false }
             // Its size first, inside the file's access scope: a file past the
             // host's limit (or one whose size can't be told) is never read.
             let read = await Task.detached(priority: .userInitiated) { () -> (tooLarge: Bool, data: Data?) in
@@ -235,16 +235,16 @@ struct V2ProjectPins: View {
                 guard size <= ProjectPinsClient.maxFileBytes else { return (true, nil) }
                 return (false, try? Data(contentsOf: url))
             }.value
-            guard active(lifetime) else { return }
+            guard active(lifetime) else { return false }
             if read.tooLarge {
                 failure = AppLocalization.string("Too large to open on this phone")
-                return
+                return false
             }
             guard let data = read.data else {
                 failure = AppLocalization.string("This file couldn't be opened.")
-                return
+                return false
             }
-            guard await pinData(data, name: url.lastPathComponent, lifetime: lifetime) else { return }
+            return await pinData(data, name: url.lastPathComponent, lifetime: lifetime)
         }
     }
 
