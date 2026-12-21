@@ -459,7 +459,6 @@ extension AppState {
     /// conversation announces it again.
     func watchHermesCallOpening(for target: ConduitNotificationTarget?) async -> HermesCallOpening? {
         guard let target, let call = target.call else { return nil }
-        voiceBackgroundJobSupervisor.noteCallAnswered(sessionIDs: call.sessionIDs)
         var result: String?
         // Read on the dashboard in use only: another's chat isn't there.
         if target.dashboardID == nil || target.dashboardID == activeDashboardID {
@@ -470,6 +469,10 @@ extension AppState {
                 profile: target.profile.map { profilesMatch($0, activeProfile) } == true ? nil : target.profile
             )).settled.text
         }
+        voiceBackgroundJobSupervisor.noteCallAnswered(
+            sessionIDs: call.sessionIDs,
+            delivered: call.waitsOnUser || result != nil
+        )
         return HermesCallOpening(kind: call.kind, title: call.title, result: result, reason: call.reason, sessionIDs: call.sessionIDs)
     }
 

@@ -46,6 +46,7 @@ struct OfflineCachedMessage: Codable, Equatable {
     let rowId: Int?
     let historyCommentary: ChatMessage.HistoryCommentary?
     let isLiveCommentary: Bool?
+    let turnDuration: TimeInterval?
     /// A finished-agents notice's results (issue 1553). Rows saved before
     /// it was kept have none and show the plain notice.
     let delegationReport: DelegationReport?
@@ -71,6 +72,7 @@ struct OfflineCachedMessage: Codable, Equatable {
         rowId = message.rowId
         historyCommentary = message.historyCommentary
         isLiveCommentary = message.isLiveCommentary ? true : nil
+        turnDuration = message.turnDuration
         delegationReport = message.delegationReport
     }
 
@@ -94,6 +96,7 @@ struct OfflineCachedMessage: Codable, Equatable {
         message.historyCommentary = historyCommentary
         message.isLiveCommentary = isLiveCommentary ?? false
         message.stepDuration = stepDuration
+        message.turnDuration = turnDuration
         message.delegationReport = delegationReport
         return message
     }

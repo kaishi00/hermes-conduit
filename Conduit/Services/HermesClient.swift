@@ -7426,6 +7426,7 @@ enum MessageNormalizer {
                 continue
             }
 
+            let retainedBefore = messages.count
             if let reasoning, !reasoning.isEmpty, !isDuplicateReasoning(reasoning, content) {
                 messages.append(ChatMessage(
                     id: "\(id)-reasoning",
@@ -7499,15 +7500,21 @@ enum MessageNormalizer {
             // Keep intentionally empty user rows (they can carry a locally
             // cached image attachment) and tool-only assistant rows, but omit
             // an assistant row that has no visible content of its own.
-            if !content.isEmpty || (role != .assistant && tools.isEmpty) {
+            let keptBase = !content.isEmpty || (role != .assistant && tools.isEmpty)
+            if keptBase {
                 messages.append(base)
+            } else if turnDuration != nil, tools.isEmpty, messages.count > retainedBefore {
+                messages[messages.count - 1].turnDuration = turnDuration
             }
 
             for (toolIndex, tool) in tools.enumerated() {
-                let callRow = ChatMessage(
+                var callRow = ChatMessage(
                     id: "\(id)-tool-\(toolIndex)", role: .tool, content: "",
                     timestamp: base.timestamp, author: base.author, tool: tool
                 )
+                if !keptBase, toolIndex == 0, turnDuration != nil {
+                    callRow.turnDuration = turnDuration
+                }
                 messages.append(callRow)
                 if let toolId = tool.id { callsById[toolId] = callRow }
             }

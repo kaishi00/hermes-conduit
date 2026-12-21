@@ -642,6 +642,8 @@ struct ChatStepGroupMember: Equatable {
     let toolName: String?
     /// The tool call's own id, the same live and in history.
     let toolID: String?
+    /// Settled words for progress notes and thinking, empty for tools.
+    let words: String
     /// The run's card changes with it (placement equality re-renders the
     /// rows when a step settles).
     let running: Bool
@@ -660,6 +662,7 @@ struct ChatStepGroupMember: Equatable {
         thoughtKeys = kind == .thinking ? ChatRowDisclosure.thoughtKeys(id: message.id, content: message.content) : []
         toolName = kind == .tool ? message.tool?.name : nil
         toolID = kind == .tool ? message.tool?.id : nil
+        words = kind == .tool ? "" : message.content.trimmingCharacters(in: .whitespacesAndNewlines)
         running = kind == .tool && message.tool?.status == .running
         timestamp = message.timestamp
         duration = message.tool?.duration ?? message.stepDuration
@@ -679,8 +682,10 @@ struct ChatStepGroup: Equatable {
     /// mean the turn may still add to it; a history window can end on a
     /// finished run too.
     let isTrailing: Bool
-    /// The user row that started the turn, the same live and in history.
+    /// The user row that started the turn, for its elapsed timing.
     var turnKey: String? = nil
+    /// That message's words, seeding the worked section’s stable fold key.
+    var turnPrompt: String? = nil
     var turnStartAt: String? = nil
     var turnEndAt: String? = nil
     /// Hermes' own turn duration in seconds (`_turnDuration`), when sent.
@@ -691,6 +696,29 @@ struct ChatStepGroup: Equatable {
 
     /// Where the run's summary is kept (ChatStepSummaries).
     var summaryKey: String? { ChatStepSummaries.key(toolIDs: members.map(\.toolID)) }
+
+    /// The section's stable identity when no distinct tool call names it: its
+    /// settled words seeded by the turn's prompt, the same live and in history
+    /// and local to this section.
+    var sectionKey: String? {
+        var parts: [String] = []
+        for member in members where member.kind != .tool && !member.words.isEmpty {
+            parts.append((member.kind == .thinking ? "thought:" : "note:") + member.words)
+        }
+        guard !parts.isEmpty else { return nil }
+        let seed = (turnPrompt ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        let words = ([seed] + parts).joined(separator: "\u{0}")
+        return "\(words.utf8.count):\(Self.stableHash(words))"
+    }
+
+    private static func stableHash(_ value: String) -> UInt64 {
+        var hash: UInt64 = 1_469_598_103_934_665_603
+        for byte in value.utf8 {
+            hash ^= UInt64(byte)
+            hash = hash &* 1_099_511_628_211
+        }
+        return hash
+    }
 
     static func isStep(_ message: ChatMessage) -> Bool {
         switch message.role {
@@ -915,6 +943,7 @@ enum ChatStepTiming {
 struct ChatStepRow: View {
     let message: ChatMessage
     let placement: ChatStepPlacement
+    var gatewayResolver: GatewayMediaDataURLResolver? = nil
     @Environment(\.chatRowState) private var rowState
     @Environment(\.chatRowDisclosure) private var disclosure
     @Environment(\.chatRowActions) private var actions
@@ -927,6 +956,7 @@ struct ChatStepRow: View {
                 message: message,
                 placement: placement,
                 disclosure: disclosure,
+                gatewayResolver: gatewayResolver,
                 toggles: disclosure.groupToggles,
                 profileShowsReasoning: preferences.showReasoning,
                 offersShowThinking: preferences.offersShowThinking,
@@ -940,7 +970,7 @@ struct ChatStepRow: View {
                 } : nil
             )
         } else {
-            ChatStepRowBody.single(message)
+            ChatStepRowBody.single(message, gatewayResolver: gatewayResolver)
         }
     }
 }
@@ -949,6 +979,7 @@ struct ChatStepRow: View {
 /// while it worked, drawn as text rather than a reply bubble.
 private struct ChatProgressNoteRow: View {
     let message: ChatMessage
+    var gatewayResolver: GatewayMediaDataURLResolver? = nil
 
     var body: some View {
         HStack(alignment: .top, spacing: ChatStepStyle.iconGap) {
@@ -957,7 +988,12 @@ private struct ChatProgressNoteRow: View {
                 .foregroundStyle(.secondary)
                 .frame(width: ChatStepStyle.iconSize, height: ChatStepStyle.iconSize)
                 .accessibilityHidden(true)
-            MarkdownText(source: message.content)
+            MarkdownText(
+                source: message.content,
+                gatewayMediaDataURL: gatewayResolver.map { resolver in
+                    { path in await resolver.dataURL(for: path) }
+                }
+            )
                 .frame(maxWidth: .infinity, alignment: .leading)
         }
         .padding(.horizontal, ChatStepStyle.rowHorizontalPadding)
@@ -970,6 +1006,7 @@ private struct ChatStepRowBody: View {
     let message: ChatMessage
     let placement: ChatStepPlacement
     let disclosure: ChatRowDisclosure
+    var gatewayResolver: GatewayMediaDataURLResolver? = nil
     @ObservedObject var toggles: ChatStepGroupToggles
     /// Settings > Chat's Thinking is Show.
     let profileShowsReasoning: Bool
@@ -989,14 +1026,20 @@ private struct ChatStepRowBody: View {
     var explain: (() -> Void)?
 
     @ViewBuilder
-    static func single(_ message: ChatMessage, grouped: Bool = false, thinkingShown: Bool = false, live: Bool = false) -> some View {
+    static func single(
+        _ message: ChatMessage,
+        grouped: Bool = false,
+        thinkingShown: Bool = false,
+        live: Bool = false,
+        gatewayResolver: GatewayMediaDataURLResolver? = nil
+    ) -> some View {
         switch message.role {
         case .reasoning:
             ThinkingCard(message: message, grouped: grouped, shownAnyway: thinkingShown, live: live)
         case .tool:
             ToolCard(message: message, grouped: grouped)
         default:
-            ChatProgressNoteRow(message: message)
+            ChatProgressNoteRow(message: message, gatewayResolver: gatewayResolver)
         }
     }
 
@@ -1044,7 +1087,7 @@ private struct ChatStepRowBody: View {
                             toggle: { toggle(group, to: false) }
                         )
                     }
-                    Self.single(message, grouped: true, thinkingShown: thinkingShown, live: live)
+                    Self.single(message, grouped: true, thinkingShown: thinkingShown, live: live, gatewayResolver: gatewayResolver)
                 }
                 .background {
                     ChatStepSegmentShape(roundsTop: isFirst, roundsBottom: isLast)

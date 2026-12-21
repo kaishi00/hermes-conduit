@@ -216,6 +216,20 @@ extension MessageNormalizerTests {
         XCTAssertEqual(app.messages, [note, live], "A newest save resolved to the hidden source, not the live row")
     }
 
+    func testAnAgentReactionDoesNotBorrowAnOlderReplyIDThroughALiveProgressNote() {
+        let app = makeReactionAppState()
+        let older = ChatMessage(id: "older", role: .assistant, content: "Earlier reply", timestamp: "1")
+        var note = ChatMessage(id: "live-note", role: .assistant, content: "Checking", timestamp: "2")
+        note.isLiveCommentary = true
+        app.messages = [older, note]
+        let thumbs = [MessageReaction(emoji: "👍", author: "agent", at: nil)]
+
+        app.applyAgentReaction(rowId: 44, reactions: thumbs, role: "assistant")
+
+        XCTAssertEqual(app.messages.map(\.rowId), [nil, nil], "the live note's reaction cannot be assigned to the older reply")
+        XCTAssertEqual(app.messages.map(\.reactions), [[], []])
+    }
+
     func testHistoryCommentaryLeavesReactionsOnTheAnswerAndPreservesLegacyFallback() throws {
         let app = makeReactionAppState()
         app.messages = MessageNormalizer.normalizeMessages(rows(#"""

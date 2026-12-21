@@ -199,7 +199,7 @@ final class ChatRowDisclosure {
     }
 
     private static func runKey(_ group: ChatStepGroup) -> String {
-        group.summaryKey.map { "call:" + $0 } ?? group.turnKey.map { "turn:" + $0 } ?? group.id
+        group.summaryKey.map { "call:" + $0 } ?? group.sectionKey.map { "section:" + $0 } ?? group.id
     }
     private static func thinkingKeys(_ group: ChatStepGroup) -> [String] {
         [group.summaryKey.map { "thinking:call:" + $0 }, thinkingKey(group.id)].compactMap { $0 }
@@ -211,7 +211,7 @@ final class ChatRowDisclosure {
     private static func groupKey(_ id: String) -> String { "steps:" + id }
     private static func groupKeys(_ group: ChatStepGroup) -> [String] {
         [group.summaryKey.map { "steps:call:" + $0 },
-         group.turnKey.map { "steps:turn:" + $0 },
+         group.summaryKey == nil ? group.sectionKey.map { "steps:section:" + $0 } : nil,
          groupKey(group.id)].compactMap { $0 }
     }
     private static func thinkingKey(_ id: String) -> String { "thinking:" + id }

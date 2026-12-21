@@ -237,9 +237,8 @@ extension AppState {
         case "user": messageRole = .user
         default: return
         }
-        guard let index = messages.lastIndex(where: {
-            $0.role == messageRole && $0.rowId == nil && !$0.isProgressNote
-        }) else { return }
+        guard let index = messages.lastIndex(where: { $0.role == messageRole }) else { return }
+        guard messages[index].rowId == nil, !messages[index].isProgressNote else { return }
         messages[index].rowId = rowId
         paintAgentReactions(reactions, at: index)
     }

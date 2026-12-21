@@ -251,10 +251,14 @@ struct ChatMessageScrollTargetCache: Equatable {
     /// that reaches it: a change at the end can grow that run, settle its
     /// steps, or end it.
     private mutating func placeSteps(from index: Int) {
-        var start = min(index, targets.count)
-        while start > 0, targets[start - 1].isWork {
-            start -= 1
+        let changed = min(index, targets.count)
+        // Recompute the turn that reaches the changed row: final timing or a
+        // settled step after a steer or approval updates earlier worked groups.
+        var boundary = changed - 1
+        while boundary >= 0, !targets[boundary].message.startsATurn {
+            boundary -= 1
         }
+        let start = boundary + 1
         var i = start
         var runAbove: ChatStepGroup?
         while i < targets.count {
@@ -271,9 +275,11 @@ struct ChatMessageScrollTargetCache: Equatable {
                 end += 1
             }
             var turnKey: String?
+            var turnPrompt: String?
             var turnStartAt: String?
             for k in stride(from: i - 1, through: 0, by: -1) where targets[k].message.startsATurn {
                 turnKey = targets[k].id
+                turnPrompt = targets[k].message.content.trimmingCharacters(in: .whitespacesAndNewlines)
                 turnStartAt = targets[k].message.timestamp
                 break
             }
@@ -293,6 +299,7 @@ struct ChatMessageScrollTargetCache: Equatable {
                 members: targets[i..<end].map { ChatStepGroupMember($0.message) },
                 isTrailing: end == targets.count,
                 turnKey: turnKey,
+                turnPrompt: turnPrompt,
                 turnStartAt: turnStartAt,
                 turnEndAt: turnEndAt,
                 turnDuration: turnDuration

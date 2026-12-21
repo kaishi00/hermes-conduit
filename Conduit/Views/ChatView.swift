@@ -1732,7 +1732,7 @@ struct MessageBubble: View, Equatable {
             }
         case .assistant:
             if message.isProgressNote, let step {
-                ChatStepRow(message: message, placement: step)
+                ChatStepRow(message: message, placement: step, gatewayResolver: gatewayResolver)
             } else if hasGoneLineBoard || !rowState.placedFollowUps(in: message.id).isEmpty {
                 // The boards its ::conduit-board lines name draw inside the
                 // reply, where the lines are (SettledAssistantMessageContent,
@@ -1754,7 +1754,7 @@ struct MessageBubble: View, Equatable {
             }
         case .reasoning:
             if let step {
-                ChatStepRow(message: message, placement: step)
+                ChatStepRow(message: message, placement: step, gatewayResolver: gatewayResolver)
             } else {
                 ThinkingCard(message: message)
             }
@@ -1772,7 +1772,7 @@ struct MessageBubble: View, Equatable {
                 // whatever the tool-progress setting.
                 ChatBoardView(board: board, rowID: message.id, followUps: true)
             } else if let step {
-                ChatStepRow(message: message, placement: step)
+                ChatStepRow(message: message, placement: step, gatewayResolver: gatewayResolver)
             } else {
                 ToolCard(message: message)
             }

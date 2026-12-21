@@ -62,6 +62,38 @@ final class MessageNormalizerTests: XCTestCase {
         XCTAssertEqual(messages.last?.tool?.output, "result")
     }
 
+    func testHistoryCarrierKeepsTurnDurationWhenItsEmptyBaseIsOmitted() throws {
+        let reasoningOnly = MessageNormalizer.normalizeMessages([
+            .object([
+                "id": .string("r"), "role": .string("assistant"), "content": .string(""),
+                "reasoning": .string("private"), "display_reasoning": .string("private"),
+                "display_commentary": .array([]), "_turnDuration": .number(72)
+            ])
+        ])
+        XCTAssertEqual(reasoningOnly.map(\.role), [.reasoning])
+        XCTAssertEqual(reasoningOnly.first?.turnDuration, 72)
+
+        let toolsOnly = MessageNormalizer.normalizeMessages([
+            .object([
+                "id": .string("t"), "role": .string("assistant"), "content": .string(""),
+                "tool_calls": .array([.object(["id": .string("call-1"), "name": .string("search")])]),
+                "_turnDuration": .number(72)
+            ])
+        ])
+        XCTAssertEqual(toolsOnly.map(\.role), [.tool])
+        XCTAssertEqual(toolsOnly.first?.turnDuration, 72)
+    }
+
+    func testOfflineCacheRoundTripsTurnDuration() throws {
+        var note = ChatMessage(id: "n", role: .assistant, content: "Checking", timestamp: "1")
+        note.isLiveCommentary = true
+        note.turnDuration = 72
+        let cached = try XCTUnwrap(OfflineCachedMessage(note))
+        let decoded = try JSONDecoder().decode(OfflineCachedMessage.self, from: JSONEncoder().encode(cached))
+        XCTAssertEqual(decoded.chatMessage.turnDuration, 72)
+        XCTAssertTrue(decoded.chatMessage.isLiveCommentary)
+    }
+
     func testHistoryEmptyAndMalformedProjectionsNeverFallBackOrPromoteSidecars() {
         for projection in [AnyCodable.string(""), .null, .object(["text": .string("bad")])] {
             let messages = MessageNormalizer.normalizeMessages([

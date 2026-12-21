@@ -51,6 +51,31 @@ final class ChatMessageScrollTargetCacheIncrementalTests: XCTestCase {
         return cache
     }
 
+    func testReplyAfterSteerRefreshesEarlierGroupsTiming() {
+        let user = message("u", "Check the build", role: .user)
+        var note = message("n", "Checking")
+        note.isLiveCommentary = true
+        let tool = ChatMessage(
+            id: "t", role: .tool, content: "", timestamp: "2026-01-01T00:00:01Z",
+            tool: ToolActivity(id: "call-1", name: "search", input: nil, output: "ok", status: .complete)
+        )
+        let steer = ChatMessage(
+            id: "s", role: .user, content: "Also check the logs", timestamp: "2026-01-01T00:00:02Z",
+            displayKind: ChatMessage.steerDisplayKind
+        )
+        var reply = message("r", "Done")
+        reply.turnDuration = 72
+        var cache = ChatMessageScrollTargetCache()
+        _ = cache.update(for: [user, note, tool, steer])
+        let change = cache.update(for: [user, note, tool, steer, reply])
+        XCTAssertEqual(change, .semanticsChanged)
+        let group = cache.targets.compactMap(\.step?.group).first
+        XCTAssertEqual(group?.turnDuration, 72)
+        var full = ChatMessageScrollTargetCache()
+        _ = full.update(for: [user, note, tool, steer, reply])
+        XCTAssertEqual(cache.targets, full.targets)
+    }
+
     // MARK: - Incremental work bounds (counters)
 
     func testAppendHashesOnlyTheAppendedMessage() {

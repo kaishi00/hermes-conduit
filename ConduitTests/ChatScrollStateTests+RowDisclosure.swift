@@ -429,12 +429,12 @@ extension ChatScrollStateTests {
         let live = ChatStepGroup(
             members: [ChatStepGroupMember(liveNote("interim-1", "Checking")),
                       ChatStepGroupMember(liveNote("interim-2", "Still checking"))],
-            isTrailing: false, turnKey: "u1"
+            isTrailing: false, turnKey: "local-1", turnPrompt: "Check the build"
         )
         let history = ChatStepGroup(
             members: [ChatStepGroupMember(historyNote("msg-1-commentary-0", "Checking")),
                       ChatStepGroupMember(historyNote("msg-1-commentary-1", "Still checking"))],
-            isTrailing: false, turnKey: "u1"
+            isTrailing: false, turnKey: "42", turnPrompt: "Check the build"
         )
         let first = ChatRowDisclosure(memory: memory)
         first.currentConversation = { self.conversation("a") }
@@ -442,6 +442,31 @@ extension ChatScrollStateTests {
         first.willToggleGroup(live, to: false)
         let again = ChatRowDisclosure(memory: memory)
         again.currentConversation = { self.conversation("a") }
-        XCTAssertFalse(again.isGroupExpanded(history, default: true), "the turn key keeps the pick after live ids give way to history")
+        XCTAssertFalse(again.isGroupExpanded(history, default: true), "the section key keeps the pick after live ids give way to history")
+    }
+
+    @MainActor
+    func testTwoProgressNoteSectionsInOneTurnKeepIndependentChoices() {
+        let memory = ChatRowDisclosureMemory()
+        func note(_ id: String, _ text: String) -> ChatMessage {
+            var message = ChatMessage(id: id, role: .assistant, content: text, timestamp: "now")
+            message.isLiveCommentary = true
+            return message
+        }
+        let first = ChatStepGroup(
+            members: [ChatStepGroupMember(note("interim-1", "Checking"))],
+            isTrailing: false, turnKey: "u1", turnPrompt: "Check the build"
+        )
+        let second = ChatStepGroup(
+            members: [ChatStepGroupMember(note("interim-2", "Still checking"))],
+            isTrailing: false, turnKey: "u1", turnPrompt: "Check the build"
+        )
+        let disclosure = ChatRowDisclosure(memory: memory)
+        disclosure.currentConversation = { self.conversation("a") }
+        disclosure.willToggleGroup(first, to: false)
+        let again = ChatRowDisclosure(memory: memory)
+        again.currentConversation = { self.conversation("a") }
+        XCTAssertFalse(again.isGroupExpanded(first, default: true))
+        XCTAssertTrue(again.isGroupExpanded(second, default: true), "another section in the turn keeps its own choice")
     }
 }

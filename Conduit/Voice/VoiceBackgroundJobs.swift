@@ -1554,8 +1554,10 @@ final class VoiceBackgroundJobSupervisor: ObservableObject, VoiceBackgroundJobHa
     }
 
     /// Answering Hermes' call told the user how these sessions' jobs went:
-    /// no voice conversation announces them again.
-    func noteCallAnswered(sessionIDs: [String]) {
+    /// no voice conversation announces them again. A call that opened without
+    /// the job's result (`delivered: false`) leaves its notice to be delivered.
+    func noteCallAnswered(sessionIDs: [String], delivered: Bool = true) {
+        guard delivered else { return }
         for index in jobs.indices where sessionIDs.contains(where: { jobs[index].owns(sessionID: $0) }) {
             jobs[index].calledAbout = true
             if !jobs[index].status.isActive { jobs[index].outcomeDelivered = true }
