@@ -99,13 +99,14 @@ struct HTMLTagScan {
         "template", "title",
     ]
     /// HTML start tags whose "in body" rules close an open `<p>` in button
-    /// scope before they go in (a block start, a heading, a table). `li` and
-    /// `dd`/`dt` close their own predecessor too, in `closeImplied`.
+    /// scope before they go in (a block start, a heading). `li` and
+    /// `dd`/`dt` close their own predecessor too, in `closeImplied`; `table`
+    /// does this only outside quirks mode (see `standardsMode`).
     private static let pClose: Set<String> = [
         "address", "article", "aside", "blockquote", "center", "details", "dialog", "dir", "div", "dl",
         "fieldset", "figcaption", "figure", "footer", "form", "h1", "h2", "h3", "h4", "h5", "h6",
         "header", "hgroup", "hr", "listing", "main", "menu", "nav", "ol", "p", "plaintext", "pre",
-        "search", "section", "summary", "table", "ul", "xmp",
+        "search", "section", "summary", "ul", "xmp",
     ]
     /// HTML elements that stop the parser's "in scope" search for an open
     /// `<p>` (the list is "in scope" plus button).
@@ -130,18 +131,26 @@ struct HTMLTagScan {
         func index(_ offset: Int) -> String.Index {
             document.utf8.index(document.utf8.startIndex, offsetBy: offset)
         }
-        // Open HTML templates: the nesting depth and openHTML length at entry,
-        // so `</template>` restores both and elements inside a template stay
-        // out of reach of the outer document (the parser scopes them to the
-        // template). Each frame keeps the template's start, for placing
-        // scripts before inert template content that holds a `<plaintext>`.
+        // Standards mode for the table-triggered paragraph close: a leading
+        // doctype puts the page outside quirks mode. This is an approximation:
+        // leadingDoctypeEnd reads any leading doctype as standards, while the
+        // parser's quirks mode also includes legacy doctypes.
+        let standardsMode = Self.leadingDoctypeEnd(in: document) != nil
+        // Open HTML templates: the nesting depth and source start offset at
+        // entry, so `</template>` restores both and elements inside a template
+        // stay out of reach of the outer document (the parser scopes them to
+        // the template). The start offset also places scripts before inert
+        // template content that holds a `<plaintext>`.
         struct TemplateFrame {
             let depth: Int
-            let openHTMLLength: Int
             let start: Int
         }
         var templates: [TemplateFrame] = []
-        func templateFloor() -> Int { templates.last?.openHTMLLength ?? 0 }
+        // The innermost open template's source offset, or -1 with none. Compare
+        // source offsets, not open-HTML stack lengths: a foreign ancestor can
+        // be closed from inside a template and shrink the stack below an entry
+        // length, while offsets stay valid for the surviving elements.
+        func templateFloor() -> Int { templates.last?.start ?? -1 }
         // The open SVG, MathML and integration-point elements, innermost
         // last, each with the space its content is read in ("svg", "math"
         // or "html").
@@ -150,10 +159,10 @@ struct HTMLTagScan {
         // none never searches it.
         var nested: [String: Int] = [:]
         // HTML elements open outside SVG and MathML, oldest first, with the
-        // nesting depth they belong to.
+        // nesting depth they belong to and the start tag's source offset.
         // Link same-name ancestors so unmatched closes and repeated head
         // checks don't walk a deeply nested document for every tag.
-        var openHTML: [(name: String, depth: Int, previous: Int?)] = []
+        var openHTML: [(name: String, depth: Int, start: Int, previous: Int?)] = []
         var lastHTML: [String: Int] = [:]
         func dropLastHTML() {
             let entry = openHTML.removeLast()
@@ -168,12 +177,12 @@ struct HTMLTagScan {
             (nesting.lastIndex(where: { $0.space == "html" }) ?? -1) + 1
         }
         func closeHTML(_ name: String, at depth: Int) {
-            if let open = lastHTML[name], open >= templateFloor(), openHTML[open].depth == depth {
+            if let open = lastHTML[name], openHTML[open].start >= templateFloor(), openHTML[open].depth == depth {
                 while openHTML.count > open { dropLastHTML() }
             }
         }
         func hasOpenHTML(_ name: String) -> Bool {
-            if let open = lastHTML[name], open >= templateFloor() { return true }
+            if let open = lastHTML[name], openHTML[open].start >= templateFloor() { return true }
             return false
         }
         // The parser's implied closes: a start tag drops the open element it
@@ -185,7 +194,7 @@ struct HTMLTagScan {
         func closeImplied(_ names: [String], at depth: Int, stop: Set<String>) {
             var target = -1
             for name in names { target = max(target, lastHTML[name] ?? -1) }
-            if target < templateFloor() || openHTML[target].depth != depth { return }
+            if target < 0 || openHTML[target].start < templateFloor() || openHTML[target].depth != depth { return }
             for boundary in stop where (lastHTML[boundary] ?? -1) > target { return }
             while openHTML.count > target { dropLastHTML() }
         }
@@ -209,6 +218,9 @@ struct HTMLTagScan {
             // In SVG or MathML a CDATA section is text up to its `]]>`.
             // The integration point itself is still foreign; only an HTML
             // child above it switches CDATA to bogus-comment tokenization.
+            // WebKit keeps this reading directly under an SVG integration
+            // point too; Electron/Chromium read that CDATA as a bogus comment
+            // (desktop#2292 validates its insertion point for its platform).
             if !nesting.isEmpty, openHTML.last?.depth != nesting.count, page.starts(with: "<![CDATA[", at: at) {
                 guard let end = page.firstIndex(of: "]]>", from: at + 9) else { break }
                 at = end + 3
@@ -259,14 +271,16 @@ struct HTMLTagScan {
                     // HTML ignores the self-closing flag on <template/>; a
                     // foreign <template> is not an HTML template.
                     if !foreignBefore {
-                        templates.append(TemplateFrame(depth: nesting.count, openHTMLLength: openHTML.count, start: at))
+                        templates.append(TemplateFrame(depth: nesting.count, start: at))
                     }
                 } else if let frame = templates.popLast() {
                     // `</template>` closes the parser's template scope
                     // wherever it stands: everything opened inside the
                     // template goes, including SVG/MathML ancestors and their
-                    // HTML integration points.
-                    while openHTML.count > frame.openHTMLLength { dropLastHTML() }
+                    // HTML integration points. Compare start offsets so a
+                    // stack shrunk by a foreign ancestor close cannot leave a
+                    // stale length that keeps template-local elements open.
+                    while let top = openHTML.last, top.start >= frame.start { dropLastHTML() }
                     // Closing a foreign ancestor while the template was open
                     // can leave the stack shallower than the frame's entry
                     // depth; restoring must never extend `nesting` past its
@@ -311,12 +325,13 @@ struct HTMLTagScan {
                     } else if name == "dd" || name == "dt" {
                         closeImplied(["dd", "dt"], at: depth, stop: Self.specialStop)
                     }
-                    if Self.pClose.contains(name) || name == "li" || name == "dd" || name == "dt" {
+                    if Self.pClose.contains(name) || (name == "table" && standardsMode) ||
+                        name == "li" || name == "dd" || name == "dt" {
                         closeImplied(["p"], at: depth, stop: Self.buttonScope)
                     }
                     if !Self.void.contains(name), !Self.foreign.contains(name), !Self.rawText.contains(name) {
                         let previous = lastHTML.updateValue(openHTML.count, forKey: name)
-                        openHTML.append((name, depth, previous))
+                        openHTML.append((name, depth, at, previous))
                     }
                 }
             }
