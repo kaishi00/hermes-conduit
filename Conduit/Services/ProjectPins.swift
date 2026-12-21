@@ -12,6 +12,45 @@ final class ProjectPinActivity {
 
     private(set) var lifetime = UUID()
     private var latest: UUID?
+    private var writeFailure: (board: Board, message: String)?
+
+    // A failed write belongs to its board, not to the first (possibly
+    // superseded) GET after it. Consume it only when a read actually lands.
+    func read(_ board: Board, client: ProjectPinsClient,
+              publish: ([ProjectPin]?, String?) -> Void) async {
+        guard !Task.isCancelled else { return }
+        let token = beginRead()
+        let rows: [ProjectPin]?
+        var problem: String?
+        do {
+            rows = try await client.list(folder: board.folder, profile: board.profile)
+        } catch {
+            if error is CancellationError { return }
+            rows = nil
+            problem = Self.failureText(error)
+        }
+        guard accepts(token) else { return }
+        if writeFailure?.board == board { problem = writeFailure?.message }
+        publish(rows, problem)
+        if writeFailure?.board == board { writeFailure = nil }
+    }
+
+    func write(_ board: Board, step: @MainActor () async throws -> Void, refresh: () -> Void) async -> String? {
+        var problem: String?
+        do {
+            try await step()
+        } catch {
+            problem = Self.failureText(error)
+        }
+        latest = nil
+        if let problem { writeFailure = (board, problem) }
+        refresh()
+        return problem
+    }
+
+    static func failureText(_ error: Error) -> String {
+        AppLocalization.string("Couldn’t update the pinboard: \(error.localizedDescription)")
+    }
 
     func beginRead() -> UUID {
         let token = UUID()

@@ -8,6 +8,7 @@
 //  on a thread line. New chat here starts in the project's folder.
 //
 
+import Combine
 import SwiftUI
 
 struct V2ProjectPage: View {
@@ -262,8 +263,9 @@ struct V2ProjectPage: View {
             pinsRefresh += 1
         }
         .onChange(of: listGeneration) { _, _ in pinActivity.invalidate() }
-        .onChange(of: appState.isConnected) { _, connected in
-            if !connected { pinActivity.invalidate() }
+        // V2ShownUpdates can fold a quick drop and reconnect into one draw.
+        .onReceive(appState.isConnectedValues.removeDuplicates().dropFirst()) { connected in
+            if connected { pinsRefresh += 1 } else { pinActivity.invalidate() }
         }
         .onChange(of: pageShows) { _, shown in
             if !shown { pinActivity.invalidate() }

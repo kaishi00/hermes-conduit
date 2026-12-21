@@ -39,6 +39,40 @@ final class ProjectPinsTests: XCTestCase {
         XCTAssertTrue(activity.accepts(afterLateWrite))
     }
 
+    @MainActor
+    func testLateWriteRetiresQueueRefreshesReplacementAndKeepsErrorThroughOverlappingReads() async {
+        let activity = ProjectPinActivity()
+        let board = ProjectPinActivity.Board(dashboard: UUID(), folder: "/game", profile: "work")
+        let lifetime = activity.lifetime
+        var writes = 0
+        var refreshes = 0
+        var results: [String] = []
+        let client = ProjectPinsClient { _, _, _ in
+            ["ok": true, "items": [["id": "new", "title": "Current", "kind": "note"]]]
+        }
+        let slow = ProjectPinsClient { _, _, _ in
+            // Hold this response until the post-write read has published.
+            for _ in 0..<2 {
+                guard activity.canContinue(lifetime, board: board, dashboard: board.dashboard, connected: true) else { break }
+                _ = await activity.write(board, step: {
+                    writes += 1
+                    activity.invalidate()
+                    throw ProjectPinsClient.Failure.malformed
+                }, refresh: { refreshes += 1 })
+            }
+            await activity.read(board, client: client) { rows, error in
+                results.append(rows?.first?.title ?? "missing")
+                XCTAssertNotNil(error)
+            }
+            return ["ok": true, "items": []]
+        }
+        await activity.read(board, client: slow) { _, _ in results.append("stale") }
+        XCTAssertEqual(results, ["Current"])
+        XCTAssertEqual(writes, 1)
+        XCTAssertEqual(refreshes, 1)
+        await activity.read(board, client: client) { _, error in XCTAssertNil(error) }
+    }
+
     func testTheBoardIsReadDroppingRowsItCannotUse() throws {
         let pins = try ProjectPinsClient.parse([
             "ok": true,

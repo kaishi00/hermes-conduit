@@ -41,7 +41,13 @@ struct V2ProjectPins: View {
     @State private var opening: String?
     @Environment(\.openURL) private var openURL
 
-    private var client: ProjectPinsClient { appState.projectPinsClient }
+    private var client: ProjectPinsClient {
+        let lifetime = activity.lifetime
+        return appState.projectPinsClient { [weak appState, activity, board] in
+            guard let appState, activity.canContinue(lifetime, board: board, dashboard: appState.activeDashboardID,
+                                                     connected: appState.isConnected) else { throw CancellationError() }
+        }
+    }
 
     var body: some View {
         Group {
@@ -186,45 +192,24 @@ struct V2ProjectPins: View {
 
     // MARK: - Reading and changing
 
-    /// Reads the board; a change's failure stays shown through the read that follows it.
-    private func reload(keeping kept: String? = nil) async {
+    private func reload() async {
         let lifetime = activity.lifetime
         guard active(lifetime) else { return }
-        let token = activity.beginRead()
-        do {
-            let rows = try await client.list(folder: folder, profile: profile)
-            guard activity.accepts(token), active(lifetime) else { return }
-            pins = rows
-            failure = kept
-        } catch {
-            // A read the next one replaced (a refresh, the 20 s tick) says nothing.
-            guard activity.accepts(token), active(lifetime), !(error is CancellationError) else { return }
-            failure = kept ?? Self.failureText(error)
+        await activity.read(board, client: client) { rows, problem in
+            guard active(lifetime) else { return }
+            if let rows { pins = rows }
+            failure = problem
         }
     }
 
-    /// Runs one change, then reads the board again whatever happened; nil
-    /// when it was made, else what went wrong.
+    /// Trigger a read on the currently mounted section, including if a
+    /// reconnect replaced the section while this HTTP write was pending.
     @discardableResult
-    private func change(_ step: () async throws -> Void) async -> String? {
-        let lifetime = activity.lifetime
-        guard active(lifetime) else { return Self.failureText(DashboardTicketBridgeError.notReady) }
+    private func change(_ step: @MainActor () async throws -> Void) async -> String? {
+        guard active(activity.lifetime) else { return ProjectPinActivity.failureText(DashboardTicketBridgeError.notReady) }
         busy = true
         defer { busy = false }
-        var problem: String?
-        do {
-            try await step()
-        } catch {
-            problem = Self.failureText(error)
-        }
-        // A write may have reached the server during a reconnect. Ask the
-        // current section to read again, but never resume the old queue.
-        if lifetime == activity.lifetime {
-            await reload(keeping: problem)
-        } else if appState.activeDashboardID == board.dashboard {
-            refresh += 1
-        }
-        return problem
+        return await activity.write(board, step: step) { refresh += 1 }
     }
 
     private func save(_ draft: PinDraft, fields: [String: Any]) async -> String? {
@@ -313,9 +298,6 @@ struct V2ProjectPins: View {
         return "Photo \(formatter.string(from: now)).\(ext)"
     }
 
-    private static func failureText(_ error: Error) -> String {
-        AppLocalization.string("Couldn’t update the pinboard: \(error.localizedDescription)")
-    }
 }
 
 /// A note or a link being pinned or edited.
