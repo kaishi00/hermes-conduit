@@ -370,6 +370,9 @@ struct V2ChatsView: View {
     /// list on every write to the defaults while it is covered.
     private var pairedComputer: Bool { updates.defaults.bool(forKey: OtherAppOffer.pairedComputerKey) }
     @State private var searchText = ""
+    /// The Projects scope (`onlyProjectScope`) whose only project was last
+    /// opened by itself; nil once Projects goes.
+    @State private var openedOnlyProjectFor: String?
     /// New chat in as a searching sheet, with more bots than its menu holds.
     @State private var showsNewChatInPicker = false
     /// The nest tree the list last showed, reused while its inputs stand
@@ -757,6 +760,17 @@ struct V2ChatsView: View {
         .background { searchCommand }
         .onChange(of: shell.hasChatBeside, initial: true) { _, beside in
             updates.coalesces = beside
+        }
+        // The only project opens by itself, once for each time Projects
+        // shows it (`onlyProject`).
+        .onChange(of: showingProjects) { _, projects in
+            if !projects { openedOnlyProjectFor = nil }
+        }
+        .onChange(of: onlyProject.map { "\(onlyProjectScope)|\($0.listID)|\(visibility.isShown)" }, initial: true) { _, key in
+            guard key != nil, let project = onlyProject, visibility.isShown, !shell.isSplit,
+                  openedOnlyProjectFor != onlyProjectScope else { return }
+            openedOnlyProjectFor = onlyProjectScope
+            shell.openOnlyProject(project)
         }
         // Projects hidden, from the Settings tap or from a preference another
         // device or window wrote: clear the stored page once it's seen, so
@@ -2952,6 +2966,25 @@ struct V2ChatsView: View {
     }
 
     // MARK: - Projects
+
+    /// Projects listing one project and nothing else to pick (Home alone,
+    /// usually): the page Projects opens by itself, so the list isn't a
+    /// tap on its only row each time (Michel, 2026-12-21). Back from it,
+    /// the list stays, with New Project in its heading.
+    private var onlyProject: ProjectSummary? {
+        guard showingProjects, !isSearching else { return nil }
+        let loading = appState.isAllProfilesChatsOn ? appState.allProfilesProjectsLoading : appState.projectsLoading
+        guard !loading, appState.isConnected else { return nil }
+        let projects = shownProjects
+        return projects.count == 1 ? projects.first : nil
+    }
+
+    /// Whose Projects the only project was opened for, so a pop back to
+    /// the list leaves it there until Projects shows again or lists
+    /// another dashboard's or profile's projects.
+    private var onlyProjectScope: String {
+        "\(appState.activeDashboardID?.uuidString ?? "")|\(appState.activeProfile)|\(appState.isAllProfilesChatsOn)"
+    }
 
     private var displayedProjects: [ProjectSummary] {
         let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines)

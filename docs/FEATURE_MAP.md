@@ -10390,6 +10390,35 @@ Settings caption (not needed: it names no list's order)
 
 **Checked:** 2026-12-19, #5046 (drafts and stars sync across devices through /chats/sync; #4370 first-sync order merge; open chat/workstream selection and terminal/bench layout stay device-local; mid-call voice handoff ruled out; #3848 verified fixed); 2026-12-05, #4021 (new entry; desktop#1362).
 
+## The only project opening by itself
+
+Chats › Projects listing one project (Home alone, usually) opens its page by
+itself, so the list isn't a tap on its only row each time; back from the
+page, the list stays, with New Project in its heading (Michel, 2026-12-21,
+flipping between two bots that each have only Home).
+
+**Siblings:** the V2 Projects list on the iPhone · the iPad and Mac list
+(not needed: split, the page sits beside the chat and the list stays a
+column, so nothing opens by itself) · Projects under All (the merged list:
+one row opens the same way) · a profile or dashboard switch landing on
+Projects (each one's only project opens) · the classic drawer's Projects
+list (not needed: a list in a drawer, nothing pushed) · New project (the
+list's heading, reached by Back) · VoiceOver (the page's title is read as
+any pushed page's) · README.md (not needed: it names no list behavior)
+
+**Desktop app:** not applicable: the Projects pane sits beside the chat, so a one-project list costs no extra step.
+
+**Code**
+- `Conduit/Views/V2/V2ChatsView.swift` (onlyProject, onlyProjectScope, openedOnlyProjectFor and the onChange that opens it), `Conduit/Views/V2/V2Shell.swift` (V2ShellContext.openOnlyProject: pushed only on Chats with nothing pushed yet)
+
+**Rulings**
+- Only while Projects shows on the iPhone with nothing over it, connected, its list loaded and not searching, and exactly one project listed. Once for each time Projects shows on a dashboard and profile (All on or off counts as its own list): Back leaves the list on screen, and it opens by itself again only when Projects is shown anew or lists another dashboard's or profile's projects (Michel, 2026-12-21).
+
+**Open gaps**
+- The project's page has no New Project of its own: Back to the list, whose heading has it.
+
+**Checked:** 2026-12-21, #5176 (new entry).
+
 ## Pinned chats order
 
 The Pinned section in the order the person sets (issue 1354): a pinned chat
