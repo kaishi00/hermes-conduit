@@ -760,10 +760,14 @@ struct V2ChatsView: View {
         .onChange(of: shell.hasChatBeside, initial: true) { _, beside in
             updates.coalesces = beside
         }
+        // Chats left for another tab: a switch Projects asked for stops.
+        .onChange(of: shell.isTabActive) { _, active in
+            if !active { Self.projectsLeftGeneration += 1 }
+        }
         // Projects shown while Chats is narrowed to another dashboard's
         // profile: switch there, so the projects listed are the selected
-        // face's, not the dashboard on screen's under it. Back to Sessions
-        // before it commits, nothing switches.
+        // face's, not the dashboard on screen's under it. Back to Sessions,
+        // or to another tab, before it commits, nothing switches.
         .onChange(of: showingProjects, initial: true) { _, projects in
             guard projects, let focus = appState.chatsFarProfileInEffect else { return }
             let stillWanted = Self.projectsSwitchStillWanted(defaults: updates.defaults)
@@ -4331,14 +4335,21 @@ func withListToggle(animates: Bool, reduceMotion: Bool, _ change: () -> Void) {
 }
 
 extension V2ChatsView {
+    /// Counts the times Chats was left for another tab (Tasks, Settings,
+    /// any): a switch Projects asked for stops, as on going back to
+    /// Sessions, since it was asked for Projects only.
+    @MainActor static var projectsLeftGeneration = 0
+
     /// Whether the switch Projects started over a far narrowing still
-    /// stands: Projects still shown, and no face tapped on any strip since
-    /// (the newer pick, `V2ProfileStrip.farPickGeneration`).
+    /// stands: Projects still shown on the Chats tab, and no pick on any
+    /// strip since (the newer pick, `V2ProfileStrip.farPickGeneration`).
     @MainActor
     static func projectsSwitchStillWanted(defaults: UserDefaults) -> () -> Bool {
         let pick = V2ProfileStrip.farPickGeneration
+        let left = projectsLeftGeneration
         return {
             V2ProfileStrip.farPickGeneration == pick
+                && projectsLeftGeneration == left
                 && V2SessionsBarControls.resolve(defaults: defaults).presentation == .projects
         }
     }

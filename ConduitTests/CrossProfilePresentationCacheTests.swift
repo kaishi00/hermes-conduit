@@ -4289,12 +4289,16 @@ extension CrossProfilePresentationCacheTests {
 
         XCTAssertTrue(appState.focusChatsOnFarProfile("atlas", in: mac.id))
         XCTAssertEqual(appState.activeDashboardID, vps.id, "Chats narrows in place")
+        // A switch that stops leaves the far dashboard's remembered profile
+        // as it was: it is written only as a quiet switch commits.
+        let rememberedBefore = appState.rememberedActiveProfile(for: mac.id)
         // Back to Sessions before it commits: nothing switches, and Chats
         // keeps its narrowing.
         let left = await appState.switchToFarProfileForProjects(stillShowsProjects: { false })
         XCTAssertFalse(left, "Projects left: no switch")
         XCTAssertEqual(appState.activeDashboardID, vps.id)
         XCTAssertNotNil(appState.chatsFarProfileInEffect, "Sessions keeps its narrowing")
+        XCTAssertEqual(appState.rememberedActiveProfile(for: mac.id), rememberedBefore, "Projects left")
         // A face tapped on any strip while it was pending is the newer
         // pick: nothing switches either (the view's own check).
         let barDefaults = makeScratchDefaults("ProjectsSwitchStillWanted")
@@ -4308,18 +4312,45 @@ extension CrossProfilePresentationCacheTests {
         XCTAssertFalse(superseded, "a newer pick: no switch")
         XCTAssertEqual(appState.activeDashboardID, vps.id)
         XCTAssertNotNil(appState.chatsFarProfileInEffect)
+        XCTAssertEqual(appState.rememberedActiveProfile(for: mac.id), rememberedBefore, "a newer pick")
+        // Chats left for another tab (Tasks, Settings) while it was
+        // pending: nothing switches, as on going back to Sessions.
+        let beforeTabLeft = V2ChatsView.projectsSwitchStillWanted(defaults: barDefaults)
+        XCTAssertTrue(beforeTabLeft(), "Projects shown on Chats")
+        V2ChatsView.projectsLeftGeneration += 1
+        XCTAssertFalse(beforeTabLeft(), "Chats left for another tab")
+        let tabLeft = await appState.switchToFarProfileForProjects(stillShowsProjects: beforeTabLeft)
+        XCTAssertFalse(tabLeft, "another tab: no switch")
+        XCTAssertEqual(appState.activeDashboardID, vps.id)
+        XCTAssertNotNil(appState.chatsFarProfileInEffect)
+        XCTAssertEqual(appState.rememberedActiveProfile(for: mac.id), rememberedBefore, "another tab")
         let sessionsAgain = V2ChatsView.projectsSwitchStillWanted(defaults: barDefaults)
         barDefaults.set("sessions", forKey: V2ChatsView.presentationKey)
         XCTAssertFalse(sessionsAgain(), "Projects left")
         // Under any call (a Watch call here) nothing switches, and the
         // far dashboard's remembered profile stays as it was.
-        let rememberedBefore = appState.rememberedActiveProfile(for: mac.id)
         appState.isWatchVoiceCallActive = true
         let underCall = await appState.switchToFarProfileForProjects()
         XCTAssertFalse(underCall, "a call: no switch")
         XCTAssertEqual(appState.activeDashboardID, vps.id)
         XCTAssertNotNil(appState.chatsFarProfileInEffect)
         XCTAssertEqual(appState.rememberedActiveProfile(for: mac.id), rememberedBefore)
+        appState.isWatchVoiceCallActive = false
+        // A call that opens as the switch commits (after the profile read
+        // and the checks before the hop) stops it there, and nothing is
+        // remembered for the far dashboard.
+        var asked = 0
+        let callAtCommit = await appState.switchToFarProfileForProjects(stillShowsProjects: { [weak appState] in
+            asked += 1
+            // The first ask is before the hop; the next is the commit's.
+            if asked == 2 { appState?.isWatchVoiceCallActive = true }
+            return true
+        })
+        XCTAssertEqual(asked, 2, "asked before the hop and as it commits")
+        XCTAssertFalse(callAtCommit, "a call opened as it commits: no switch")
+        XCTAssertEqual(appState.activeDashboardID, vps.id)
+        XCTAssertNotNil(appState.chatsFarProfileInEffect)
+        XCTAssertEqual(appState.rememberedActiveProfile(for: mac.id), rememberedBefore, "a call at the commit")
         appState.isWatchVoiceCallActive = false
         // A New Project form opened on the dashboard on screen, before the
         // switch lands.
