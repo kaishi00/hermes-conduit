@@ -66,6 +66,100 @@ struct V2PagesPage: View {
         }
     }
 }
+private struct LivePageTile: View {
+    let id: String
+    let title: String
+    let summary: String
+    let detail: String
+    let compact: Bool
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    var body: some View {
+        let seed = id.utf16.reduce(UInt32(0)) { ($0 &* 31) &+ UInt32($1) }
+        let tint = [Color.teal, .orange, .purple, .blue, .green][Int(seed % 5)]
+        let shape = RoundedRectangle(cornerRadius: 16, style: .continuous)
+        let large = typeSize.isAccessibilitySize
+        VStack(spacing: 0) {
+            if !compact {
+                // The cover uses only the id. Opening a page is what loads its HTML.
+                Canvas { context, size in
+                    context.scaleBy(x: size.width / 320, y: size.height / 104)
+                    if seed % 3 == 0 {
+                        for i in 0..<5 {
+                            let circle = CGRect(x: 30 + 41 * CGFloat(i), y: -18, width: 140, height: 140)
+                            context.fill(Path(ellipseIn: circle), with: .color(tint.opacity(0.21)))
+                        }
+                        context.fill(Path(ellipseIn: CGRect(x: 72, y: 24, width: 56, height: 56)), with: .color(.white.opacity(0.8)))
+                        return
+                    }
+                    if seed % 3 == 1 {
+                        for i in 0..<14 {
+                            let y = CGFloat(i) * 6
+                            var wave = Path()
+                            wave.move(to: CGPoint(x: -5, y: 15 + y))
+                            wave.addQuadCurve(to: CGPoint(x: 154, y: 9 + y), control: CGPoint(x: 68, y: y - 42))
+                            wave.addQuadCurve(to: CGPoint(x: 330, y: y - 4), control: CGPoint(x: 240, y: 60 + y))
+                            context.stroke(wave, with: .color(tint.opacity(0.65)), lineWidth: 1)
+                        }
+                        return
+                    }
+                    let sun = CGRect(x: 41 + CGFloat(seed % 185), y: 20, width: 48, height: 48)
+                    context.fill(Path(ellipseIn: sun), with: .color(.white.opacity(0.8)))
+                    func ridge(_ start: CGFloat, _ control: CGPoint, _ middle: CGPoint, _ end: CGFloat) -> Path {
+                        var path = Path()
+                        path.move(to: CGPoint(x: 0, y: start))
+                        path.addQuadCurve(to: middle, control: control)
+                        path.addQuadCurve(to: CGPoint(x: 320, y: end),
+                                          control: CGPoint(x: 2 * middle.x - control.x, y: 2 * middle.y - control.y))
+                        path.addLine(to: CGPoint(x: 320, y: 104))
+                        path.addLine(to: CGPoint(x: 0, y: 104))
+                        path.closeSubpath()
+                        return path
+                    }
+                    context.fill(ridge(78, .init(x: 52, y: 24), .init(x: 138, y: 65), 27), with: .color(tint.opacity(0.24)))
+                    context.fill(ridge(54, .init(x: 92, y: 115), .init(x: 192, y: 65), 74), with: .color(tint.opacity(0.42)))
+                    context.fill(ridge(102, .init(x: 74, y: 53), .init(x: 171, y: 83), 67), with: .color(tint.opacity(0.67)))
+                }
+                .frame(height: 104)
+                .background(tint.opacity(0.18))
+                .accessibilityHidden(true)
+            }
+            HStack(spacing: 12) {
+                if compact && !large {
+                    Image(systemName: "doc.text")
+                        .scaledFont(.title3)
+                        .foregroundStyle(tint)
+                        .frame(width: 40, height: 44)
+                        .background(tint.opacity(0.12), in: RoundedRectangle(cornerRadius: 10))
+                        .accessibilityHidden(true)
+                }
+                VStack(alignment: .leading, spacing: compact ? 4 : 6) {
+                    Text(verbatim: title)
+                        .scaledFont(.headline)
+                        .foregroundStyle(.primary)
+                        .lineLimit(large ? nil : 2)
+                    if !summary.isEmpty {
+                        Text(verbatim: summary)
+                            .scaledFont(.subheadline)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(large ? nil : (compact ? 1 : 2))
+                    }
+                    Text(verbatim: detail)
+                        .scaledFont(.caption)
+                        .foregroundStyle(.secondary)
+                        .padding(.top, compact ? 0 : 6)
+                }
+                .multilineTextAlignment(.leading)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .padding(compact ? 12 : 16)
+        }
+        .background(Color.primary.opacity(0.04))
+        .clipShape(shape)
+        .overlay { shape.strokeBorder(Color.primary.opacity(0.1)) }
+        .contentShape(shape)
+    }
+}
 
 /// The rows, or what stands in for them: the update notice, the loader, a
 /// failure with Try Again, the empty list. Read once it shows and whenever
@@ -81,6 +175,8 @@ struct PagesListContent: View {
     /// its overview.
     var sources: [PageSource]? = nil
 
+    @AppStorage("conduit.livePages.list") private var compact = false
+    @Environment(\.dynamicTypeSize) private var typeSize
     @State private var open: PageRow?
     @State private var deleting: PageRow?
     @State private var deleteFailed = false
@@ -179,9 +275,23 @@ struct PagesListContent: View {
                 symbol: "macwindow.badge.plus"
             )
         } else {
-            LazyVStack(spacing: 8) {
-                ForEach(shown) { row in
-                    self.row(row)
+            let columns = compact || typeSize.isAccessibilitySize
+                ? [GridItem(.flexible())]
+                : [GridItem(.adaptive(minimum: 254), spacing: 14, alignment: .top)]
+            VStack(alignment: .trailing, spacing: 12) {
+                Picker(selection: $compact) {
+                    Label(AppLocalization.string("Gallery view"), systemImage: "square.grid.2x2").tag(false)
+                    Label(AppLocalization.string("List view"), systemImage: "list.bullet").tag(true)
+                } label: {
+                    Text(AppLocalization.string("Live Pages"))
+                }
+                .labelStyle(.iconOnly)
+                .pickerStyle(.segmented)
+                .frame(width: 108)
+                LazyVGrid(columns: columns, spacing: compact ? 8 : 14) {
+                    ForEach(shown) { row in
+                        self.row(row)
+                    }
                 }
             }
             .padding(.top, 10)
@@ -202,39 +312,8 @@ struct PagesListContent: View {
         return Button {
             open = row
         } label: {
-            HStack(spacing: 12) {
-                Image(systemName: "macwindow")
-                    .scaledFont(.title3)
-                    .foregroundStyle(Color.conduitAccent)
-                    .frame(width: 40, height: 40)
-                    .background(Color.conduitAccent.opacity(0.12), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-                    .accessibilityHidden(true)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(verbatim: page.title)
-                        .scaledFont(.body.weight(.semibold))
-                        .foregroundStyle(.primary)
-                        .lineLimit(1)
-                    if !page.description.isEmpty {
-                        Text(verbatim: page.description)
-                            .scaledFont(.subheadline)
-                            .foregroundStyle(Color.primary.opacity(0.8))
-                            .lineLimit(2)
-                    }
-                    Text(verbatim: Self.detail(row))
-                        .scaledFont(.caption)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-            }
-            .padding(.horizontal, 12)
-            .padding(.vertical, 10)
-            .frame(minHeight: 60)
-            .background(Color.primary.opacity(0.055), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-            .overlay {
-                RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(Color.primary.opacity(0.08))
-            }
-            .contentShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+            LivePageTile(id: page.id, title: page.title, summary: page.description,
+                         detail: Self.detail(row), compact: compact)
         }
         .buttonStyle(PressableButtonStyle())
         .contextMenu {
