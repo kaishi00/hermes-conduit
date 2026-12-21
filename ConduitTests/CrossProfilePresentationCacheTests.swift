@@ -4269,6 +4269,36 @@ extension CrossProfilePresentationCacheTests {
         XCTAssertFalse(appState.focusChatsOnFarProfile("default", in: vps.id), "the one on screen is a profile pick")
     }
 
+    /// Projects lists the dashboard on screen's projects only: Chats
+    /// narrowed to another dashboard's profile switches there as Projects
+    /// shows, so the list is the selected face's (it showed the dashboard
+    /// under it, Michel 2026-12-21). With no narrowing nothing switches.
+    func testProjectsShownOverAFarProfileSwitchesToItsDashboard() async throws {
+        let operations = switchLifecycleOperations(workCatalog: []) { _ in [] }
+        let (appState, mac, vps, _, _) = try await combinedDashboards(operations: operations)
+        // Mac's Hermes lists the far profile: the switch carries its list.
+        appState.profiles = ["default", "atlas"]
+        await appState.switchDashboard(to: vps.id)
+        let kept = try XCTUnwrap(appState.runtime(for: mac.id), "Mac is kept")
+        kept.isConnected = true
+        appState.allProfilesChatsSettings[dashboard: vps.id].isOn = false
+
+        let none = await appState.switchToFarProfileForProjects()
+        XCTAssertFalse(none, "no far profile: Projects stays on the dashboard on screen")
+        XCTAssertEqual(appState.activeDashboardID, vps.id)
+
+        XCTAssertTrue(appState.focusChatsOnFarProfile("atlas", in: mac.id))
+        XCTAssertEqual(appState.activeDashboardID, vps.id, "Chats narrows in place")
+        let switched = await appState.switchToFarProfileForProjects()
+        XCTAssertTrue(switched)
+        XCTAssertEqual(appState.activeDashboardID, mac.id, "Projects lists the far dashboard's projects")
+        XCTAssertTrue(appState.profilesMatch(appState.activeProfile, "atlas"), "on the face's profile")
+        XCTAssertNil(appState.chatsFarProfileInEffect, "the narrowing ends with the switch")
+        XCTAssertFalse(appState.isAllProfilesChatsOn, "its All off, as a far pick leaves it")
+        appState.allProfilesChatsSettings[dashboard: vps.id] = AllProfilesChatsSettings.Dashboard()
+        appState.allProfilesChatsSettings[dashboard: mac.id] = AllProfilesChatsSettings.Dashboard()
+    }
+
     /// A far face on Tasks' strip shows that dashboard's profile in place:
     /// what Tasks reads and does runs on its kept runtime, its profile and
     /// a bot state of its own, so its jobs never land on the screen's bot,

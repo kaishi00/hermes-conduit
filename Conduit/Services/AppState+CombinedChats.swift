@@ -411,6 +411,22 @@ extension AppState {
         if chatsFarProfile != nil { chatsFarProfile = nil }
     }
 
+    /// Projects lists the dashboard on screen's projects alone, a project
+    /// opening through its connection: Chats narrowed to a far profile
+    /// switches to that dashboard and profile as Projects shows, so the
+    /// list is the selected face's rather than the dashboard left under
+    /// it. False when no narrowing is in effect, or the switch didn't
+    /// land on it (another pick, All or a switch replaced it meanwhile).
+    @discardableResult
+    func switchToFarProfileForProjects() async -> Bool {
+        guard let focus = chatsFarProfileInEffect else { return false }
+        return await switchForCombinedProfile(
+            in: focus.dashboardID,
+            profile: focus.profile,
+            stillWanted: { [weak self] in self?.chatsFarProfile == focus }
+        )
+    }
+
     /// Chats' New Chat while the list is narrowed to a far profile: the
     /// chat is made there and opened in place (`startFarNewChat`). One
     /// whose kept connection can't take it now switches there and starts

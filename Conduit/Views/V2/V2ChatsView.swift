@@ -740,7 +740,9 @@ struct V2ChatsView: View {
                         .onAppear { if !stacked { barUnstacked() } }
                 }
             }
-                .withAllProfilesChip()
+                // Projects lists the dashboard on screen's projects only:
+                // there a far face switches to its dashboard.
+                .withAllProfilesChip(farChatsInPlace: !showingProjects)
         }
         .safeAreaInset(edge: .bottom, spacing: 0) {
             V2ListCallBar()
@@ -757,6 +759,21 @@ struct V2ChatsView: View {
         .background { searchCommand }
         .onChange(of: shell.hasChatBeside, initial: true) { _, beside in
             updates.coalesces = beside
+        }
+        // Projects shown while Chats is narrowed to another dashboard's
+        // profile: switch there, so the projects listed are the selected
+        // face's, not the dashboard on screen's under it.
+        .onChange(of: showingProjects, initial: true) { _, projects in
+            guard projects, let focus = appState.chatsFarProfileInEffect else { return }
+            Task { @MainActor in
+                guard await appState.switchToFarProfileForProjects() else { return }
+                // Picked by the name its own list gives (issue 2646), as
+                // the strip's far tap does.
+                if !appState.profilesMatch(appState.activeProfile, focus.profile),
+                   let listed = appState.profiles.first(where: { appState.profilesMatch($0, focus.profile) }) {
+                    shell.pickProfile(listed)
+                }
+            }
         }
         // Projects hidden, from the Settings tap or from a preference another
         // device or window wrote: clear the stored page once it's seen, so
