@@ -3,6 +3,7 @@ import SwiftTerm
 
 struct CodeTab: View {
     @ObservedObject var appState: AppState
+    let chooseWorkspace: () -> Void
     @Environment(\.v2Shell) private var shell
     @State private var showingResume = false
     /// The host and profile the open picker was opened for: kept while a
@@ -43,7 +44,7 @@ struct CodeTab: View {
                     Spacer()
                     if scope != nil, appState.isConnected, supported {
                         Button { pickerScope = scope; showingResume = true } label: {
-                            Label(AppLocalization.string("Resume Terminal"), systemImage: "arrow.uturn.forward")
+                            Label(AppLocalization.string("Sessions"), systemImage: "rectangle.stack")
                         }
                         .disabled(busy)
                         .accessibilityIdentifier("code.resume")
@@ -115,6 +116,13 @@ struct CodeTab: View {
             Label(AppLocalization.string("Code", table: .chat), systemImage: "terminal")
         } description: {
             Text(AppLocalization.string("Open a chat with a working folder on this dashboard."))
+        } actions: {
+            Button(action: chooseWorkspace) {
+                Label(AppLocalization.string("New Session"), systemImage: "plus")
+            }
+            .buttonStyle(.borderedProminent)
+            .accessibilityHint(Text(AppLocalization.string("Open a chat with a working folder on this dashboard.")))
+            .accessibilityIdentifier("code.chooseWorkspace")
         }
     }
 
@@ -318,6 +326,19 @@ struct CodeTerminalPage: View {
     var body: some View {
         VStack(spacing: 0) {
             header
+            if session.selected != nil && watching {
+                HStack {
+                    Button { filter = ""; session.showPicker() } label: {
+                        Label(AppLocalization.string("Switch terminal"), systemImage: "rectangle.stack")
+                    }.accessibilityIdentifier("code.switch")
+                    Spacer()
+                    if mayCreate { newSession }
+                }
+                .scaledFont(.subheadline)
+                .padding(.horizontal)
+                .frame(minHeight: 44)
+                .disabled(session.updating || session.endPending)
+            }
             if !session.tabs.isEmpty { tabStrip }
             if !connected && session.selected == nil {
                 notice(AppLocalization.string("Disconnected"))
@@ -530,14 +551,7 @@ struct CodeTerminalPage: View {
                 .onChange(of: session.selected?.id, initial: true) { _, id in
                     if let id { scroll.scrollTo(id, anchor: .center) }
                 }
-                if session.selected != nil {
-                    Button { session.showPicker() } label: {
-                        Image(systemName: "plus").frame(width: 44, height: 44)
-                    }
-                    .disabled(!watching || session.updating)
-                    .accessibilityLabel(Text(AppLocalization.string("Switch terminal")))
-                    .accessibilityIdentifier("code.switch")
-                }
+
             }
         }
     }
@@ -690,6 +704,19 @@ struct CodeTerminalPage: View {
         }
     }
 
+    private var newSession: some View {
+        Button {
+            filter = ""
+            restoreKeyboard = true
+            session.newTerminal()
+        } label: {
+            Label(AppLocalization.string("New Session"), systemImage: "plus")
+        }
+        .disabled(!watching || session.updating)
+        .accessibilityHint(Text(AppLocalization.string("New Terminal")))
+        .accessibilityIdentifier("code.new")
+    }
+
     private var picker: some View {
         let visible = session.shells.filter { !session.hidden($0) }
         let recent = session.recentShells
@@ -705,10 +732,13 @@ struct CodeTerminalPage: View {
                     .keyboardShortcut("t", modifiers: [.command, .shift])
                     .accessibilityIdentifier("code.resume.last")
                 }
-                if mayCreate {
-                    Button { filter = ""; session.newTerminal() } label: {
-                        Label(AppLocalization.string("New Terminal"), systemImage: "plus")
-                    }.accessibilityIdentifier("code.new")
+                if mayCreate { newSession }
+                if session.missingSessions {
+                    Text(AppLocalization.string("Some sessions ended on the host. Open a new session to reconnect with tmux or Claude."))
+                        .foregroundStyle(.secondary)
+                } else if session.shells.isEmpty {
+                    Label(AppLocalization.string("No Running Terminals"), systemImage: "terminal")
+                        .foregroundStyle(.secondary)
                 }
                 commandsButton
             }

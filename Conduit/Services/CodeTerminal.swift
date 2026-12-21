@@ -285,6 +285,7 @@ struct CodeCommand: Identifiable, Codable, Equatable {
 
     static let presets = ["claude --resume", "claude --continue", "tmux ls", "tmux attach", "tmux attach -t "]
         .map { CodeCommand(name: $0, text: $0) }
+        + [CodeCommand(name: "tmux new-session -A -s <name>", text: "tmux new-session -A -s ")]
 
     var valid: Bool {
         CodeShell.validTitle(name) != nil && !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty

@@ -1718,7 +1718,10 @@ struct V2Shell: View {
                     .navigationDestination(for: V2Route.self) { destination($0, alone: canSplit).windowSideContent() }
             }
         case .code:
-            CodeTab(appState: appState)
+            CodeTab(appState: appState, chooseWorkspace: {
+                visitedTabs.insert(.chats)
+                selectTab(.chats)
+            })
                 .padding(.bottom, barClearance)
                 .windowSideContent()
         case .pages:

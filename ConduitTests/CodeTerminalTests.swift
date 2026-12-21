@@ -1430,7 +1430,7 @@ extension CodeTerminalTests {
         let socket = try XCTUnwrap(host.sockets.first)
         await settle { socket.sent.count == CodeCommand.presets.count }
         let sent = try socket.sent.map { try XCTUnwrap(JSONSerialization.jsonObject(with: Data($0.utf8)) as? [String: String])["data"] }
-        XCTAssertEqual(sent.compactMap { $0 }, ["claude --resume", "claude --continue", "tmux ls", "tmux attach", "tmux attach -t "])
+        XCTAssertEqual(sent.compactMap { $0 }, ["claude --resume", "claude --continue", "tmux ls", "tmux attach", "tmux attach -t ", "tmux new-session -A -s "])
         model.activate(false)
         model.activate(true)
         await settle { model.phase == .live }
@@ -1444,5 +1444,52 @@ extension CodeTerminalTests {
         XCTAssertEqual(payload["type"], "input")
         XCTAssertEqual(payload["data"], "\u{1b}[200~tmux ls\u{1b}[201~")
         model.activate(false)
+    }
+}
+
+extension CodeTerminalTests {
+    @MainActor
+    func testRestoreSurvivingTabsOnlyAfterListWithoutOpeningSockets() async throws {
+        let suite = "CodeRestore." + UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let host = ScratchHost()
+        let other = CodeShell(id: "t2", root: folder.folder, title: "Second", exited: false)
+        host.rows = [row, other]
+        let first = CodeSession(host: host, defaults: defaults)
+        first.activate(true)
+        await settle { first.phase == .choosing }
+        first.choose(other)
+        await settle { first.phase == .live }
+        first.newTerminal()
+        first.newTerminal()
+        await settle { first.phase == .live }
+        XCTAssertEqual(host.creations, 1)
+        XCTAssertEqual(first.tabs, [other, row])
+        first.moveTab(row.id, by: -1)
+        first.activate(false)
+        let next = CodeSession(host: host, defaults: defaults)
+        next.activate(true)
+        await settle { next.phase == .choosing }
+        XCTAssertEqual(next.tabs, [row, other])
+        XCTAssertNil(next.selected)
+        next.activate(false)
+        host.rows = [CodeShell(id: row.id, root: "/other", title: "Wrong", exited: false), other]
+        let partial = CodeSession(host: host, defaults: defaults)
+        partial.activate(true)
+        await settle { partial.phase == .choosing }
+        XCTAssertEqual(partial.tabs, [other])
+        XCTAssertTrue(partial.missingSessions)
+        partial.activate(false)
+        host.rows = []
+        let lost = CodeSession(host: host, defaults: defaults)
+        lost.activate(true)
+        await settle { lost.phase == .choosing }
+        XCTAssertTrue(lost.tabs.isEmpty)
+        XCTAssertTrue(lost.missingSessions)
+        XCTAssertEqual(host.sockets.count, 2)
+        XCTAssertEqual(host.creations, 1)
+        XCTAssertTrue(host.sockets.allSatisfy { $0.sent.isEmpty })
+        lost.activate(false)
     }
 }
