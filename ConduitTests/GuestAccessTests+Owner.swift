@@ -725,6 +725,47 @@ extension GuestAccessTests {
     }
 
     @MainActor
+    func testPartialOwnerListStillShowsGoodGuestsAndPrivateIDs() async {
+        let stub = GuestsRouteStub()
+        stub.answer = { _, _, _ in
+            ["guests": [Self.guestRow, ["id": "broken"]], "private_sessions": ["hidden"]]
+        }
+        let model = OwnerGuestsModel(client: stub.client)
+        await model.load()
+        XCTAssertEqual(model.guests.map(\.id), ["g_mei"])
+        XCTAssertEqual(model.privateSessions, ["hidden"])
+        XCTAssertNotNil(model.loadError)
+    }
+
+    @MainActor
+    func testNewerFailedReadDoesNotDiscardConflictRecovery() async throws {
+        let first = GuestToggle(true)
+        let waiting = GuestToggle(false)
+        let release = GuestToggle(false)
+        let client = GuestsClient { _, method, _, _ in
+            if method == "PATCH" { throw GuestsRouteStub.refusal("grant_changed", status: 409) }
+            if first.value {
+                first.value = false
+                return ["guests": [Self.ownerGuestRow(bots: ["furina", "ghost"], stale: ["ghost"], revision: "rev_1")]]
+            }
+            if waiting.value { throw DashboardTicketBridgeError.notReady }
+            waiting.value = true
+            while !release.value { try await Task.sleep(nanoseconds: 10_000_000) }
+            return ["guests": [Self.ownerGuestRow(bots: ["furina"], stale: [], revision: "rev_2")]]
+        }
+        let model = OwnerGuestsModel(client: client)
+        await model.load()
+        let edit = Task { await model.setBots("g_mei", ["furina"], expectedGrantRevision: "rev_1") }
+        defer { edit.cancel() }
+        try await waitUntil { waiting.value }
+        await model.load()
+        release.value = true
+        await edit.value
+        XCTAssertEqual(model.guest("g_mei")?.grantRevision, "rev_2")
+        XCTAssertNotNil(model.loadError)
+    }
+
+    @MainActor
     func testMalformedConflictReloadPreservesGuestUntilCompleteRetry() async throws {
         let stub = GuestsRouteStub()
         let first = Self.ownerGuestRow(bots: ["furina", "ghost"], stale: ["ghost"], revision: "rev_1")

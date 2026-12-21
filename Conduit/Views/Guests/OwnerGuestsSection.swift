@@ -50,11 +50,10 @@ struct OwnerGuestsSection: View {
             }
             .accessibilityIdentifier("multiplayer.share-with-guest")
         }
-        .task {
-            await model.load()
-            if model.loadError == nil, let dashboard = appState.activeDashboardID {
-                appState.guestPrivateSessions[dashboard] = model.privateSessions
-            }
+        .task { await model.load() }
+        .onReceive(model.$privateSessions) { ids in
+            guard let ids, let dashboard = model.client.dashboardID, dashboard == appState.activeDashboardID else { return }
+            appState.guestPrivateSessions[dashboard] = ids
         }
         .sheet(isPresented: $inviting, onDismiss: { Task { await model.load() } }) {
             ShareWithGuestSheet(model: ShareWithGuestModel(bot: nil, allBots: ownBots, client: model.client,

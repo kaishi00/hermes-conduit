@@ -54,6 +54,7 @@ struct OwnerGuest: Equatable, Identifiable, Sendable {
 
 struct GuestsList: Equatable, Sendable {
     let guests: [OwnerGuest]
+    let complete: Bool
     /// Private guest chats: left out of the owner's chat lists.
     let privateSessions: Set<String>
 }
@@ -174,7 +175,7 @@ struct GuestsClient {
         // A dropped row would look like a confirmed removal during conflict recovery.
         let guests = rows.compactMap(Self.guest)
         guard !requireCompleteGuests || guests.count == rows.count else { throw HermesError.invalidResponse }
-        return GuestsList(guests: guests,
+        return GuestsList(guests: guests, complete: guests.count == rows.count,
                           privateSessions: Set(response["private_sessions"] as? [String] ?? []))
     }
 
