@@ -147,8 +147,9 @@ final class GuestChatModel: ObservableObject {
     /// received at or after the send (even if the read began before it) on the newest page after
     /// that row, with no intervening user, gap, other matching reply or claimant; a distinct
     /// post-send row wins over it. A finished
-    /// turn keeps its own page or retained copy with an attributed reply, and otherwise yields a
-    /// page copy first seen after a later same-text send within its grace to that send. A turn
+    /// turn keeps its own page or retained copy at or before its send when any assistant row
+    /// follows it (its reply still needs attribution to retire), and otherwise yields a page
+    /// copy first seen after a later same-text send within its grace to that send. A turn
     /// prefers a copy outside that later send's span and not assignable to a later same-text turn,
     /// then the copy nearest its own clock. One assistant row never retires two answers. A finished
     /// turn without its attributed reply stays drawn with its kept reply (a superseded turn keeps
@@ -281,9 +282,9 @@ final class GuestChatModel: ObservableObject {
                       let received = returnedByRow[row.id], received >= sent.sentAt else { return nil }
                 return row.id
             }
-            // Its own page or retained copy at or before the send with a reply after it is kept for
-            // this turn even when a later same-text send exists; otherwise a copy first seen after
-            // that later send is reserved for it.
+            // Its own page or retained copy at or before the send with any assistant row after it
+            // (attributed or not) is kept for this turn even when a later same-text send exists;
+            // otherwise a copy first seen after that later send is reserved for it.
             func reservesOwnCopy() -> Bool {
                 for copy in copies {
                     guard matchesCopy(copy), copy.at != .distantPast,
