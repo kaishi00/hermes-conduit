@@ -220,10 +220,44 @@ protocol CodeSocket: AnyObject {
     func cancel()
 }
 
+/// Local ownership only. Never persist tokens, saved login hints or a
+/// workspace-only fallback. A browser session without a verified subject
+/// shares in-memory preferences only for the lifetime of this visit.
+@MainActor
+final class CodeVisit {
+    private let nonce = UUID().uuidString
+    let passwordOwner: String?
+    var shortcuts: [String: CodeShortcuts] = [:]
+    var commands: [String: [CodeCommand]] = [:]
+
+    init(passwordUser: String? = nil) {
+        passwordOwner = passwordUser.flatMap { Self.subject("password", $0) }
+    }
+
+    private static func subject(_ provider: String, _ user: String) -> String? {
+        guard !provider.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+              !user.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
+        return CodeShortcuts.digest(provider) + "." + CodeShortcuts.digest(user)
+    }
+
+    func owner(provider: String?, user: String?, agent: String?, loginHint: String?) -> String {
+        if let provider {
+            if let user, let subject = Self.subject(provider, user) {
+                return "oauth." + subject + "." + CodeShortcuts.digest(agent ?? "")
+            }
+        } else if let passwordOwner {
+            return "native." + passwordOwner
+        }
+        // A changed login hint can invalidate the view but never grants access.
+        return "visit." + nonce + "." + CodeShortcuts.digest(loginHint ?? "")
+    }
+}
+
 @MainActor
 protocol CodeHost: AnyObject {
     var workspace: CodeWorkspace { get }
     var shortcutAccount: String? { get }
+    var temporaryVisit: CodeVisit? { get }
     var current: Bool { get }
     var connectionIdentity: ObjectIdentifier? { get }
     func list() async throws -> [CodeShell]
@@ -238,8 +272,24 @@ protocol CodeHost: AnyObject {
 @MainActor
 extension CodeHost {
     var shortcutAccount: String? { nil }
+    var temporaryVisit: CodeVisit? { nil }
     var shortcutScope: String {
-        workspace.shortcutKey + (shortcutAccount.map { "." + CodeShortcuts.digest($0) } ?? "")
+        workspace.shortcutKey + (shortcutAccount.map { ".owner." + CodeShortcuts.digest($0) } ?? "")
+    }
+    func readCommands() throws -> [CodeCommand] {
+        guard current else { throw CodeFailure.changed }
+        if let temporaryVisit { return temporaryVisit.commands[shortcutScope] ?? [] }
+        return try CodeCommandStore(scope: shortcutScope).read()
+    }
+
+    func saveCommands(_ commands: [CodeCommand]) throws {
+        guard current else { throw CodeFailure.changed }
+        if let temporaryVisit {
+            guard commands.allSatisfy(\.valid) else { throw CodeFailure.invalid }
+            temporaryVisit.commands[shortcutScope] = commands
+        } else {
+            try CodeCommandStore(scope: shortcutScope).save(commands)
+        }
     }
     var endGate: CodeEndGate? { nil }
     var connectionIdentity: ObjectIdentifier? { nil }

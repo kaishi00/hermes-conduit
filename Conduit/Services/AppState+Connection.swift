@@ -462,7 +462,8 @@ extension AppState {
 
     func connect(
         with conn: HermesConnection, profile: String = "default", reusing keptClient: HermesClient? = nil,
-        showingKept keptLists: DashboardRuntime? = nil
+        showingKept keptLists: DashboardRuntime? = nil,
+        verifiedPasswordUser: String? = nil
     ) async {
         await connect(
             with: conn,
@@ -470,7 +471,8 @@ extension AppState {
             syncPurpose: .automaticReturn,
             cancelsResumeRestoration: true,
             reusing: keptClient,
-            showingKept: keptLists
+            showingKept: keptLists,
+            verifiedPasswordUser: verifiedPasswordUser
         )
     }
 
@@ -483,7 +485,8 @@ extension AppState {
         automaticReconnectOperationID: UUID? = nil,
         isRenewal: Bool = false,
         reusing keptClient: HermesClient? = nil,
-        showingKept keptLists: DashboardRuntime? = nil
+        showingKept keptLists: DashboardRuntime? = nil,
+        verifiedPasswordUser: String? = nil
     ) async {
         // A kept client this connect stops before taking up closes, rather
         // than staying open with nothing holding it.
@@ -544,6 +547,9 @@ extension AppState {
         cancelScheduledReconnect()
         isConnecting = true
         showLogin = false
+        // Only a successful native password exchange supplies the username.
+        // Never infer the current account from the saved sign-in form.
+        shownRuntime.codeVisit = CodeVisit(passwordUser: verifiedPasswordUser)
         connection = conn
         if activeProfile != profile {
             // Hard profile boundary for this forward transition: cancel the
@@ -1712,7 +1718,8 @@ extension AppState {
                             cancelsResumeRestoration: false,
                             automaticWorkToken: continuationAutomaticWorkToken,
                             automaticReconnectOperationID: automaticOperationID,
-                            isRenewal: true
+                            isRenewal: true,
+                            verifiedPasswordUser: credentials.username
                         )
                         guard refreshTransportContinuation() else { return }
                         return

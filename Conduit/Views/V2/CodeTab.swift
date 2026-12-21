@@ -1182,7 +1182,6 @@ private struct CodeCommandSheet: View {
     @State private var query = ""
     @State private var failed = false
     @State private var loaded = false
-    private var store: CodeCommandStore { CodeCommandStore(scope: session.host.shortcutScope) }
 
     var body: some View {
         NavigationStack {
@@ -1220,14 +1219,14 @@ private struct CodeCommandSheet: View {
             .toolbar { Button(AppLocalization.string("Done")) { dismiss() } }
         }
         .onAppear {
-            do { saved = try store.read(); loaded = true } catch { failed = true }
+            do { saved = try session.host.readCommands(); loaded = true } catch { failed = true }
         }
         .sheet(item: $draft) { item in
             CodeCommandEditor(initial: item, existing: saved.contains(item)) { value in
                 var next = saved
                 if let index = next.firstIndex(where: { $0.id == item.id }) { next.remove(at: index) }
                 if let value { next.insert(value, at: 0) }
-                try store.save(next)
+                try session.host.saveCommands(next)
                 saved = next
                 draft = nil
             }

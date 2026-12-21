@@ -48,6 +48,7 @@ private final class ScratchSocket: CodeSocket {
 private final class ScratchHost: CodeHost {
     let workspace = folder
     var shortcutAccount: String?
+    var temporaryVisit: CodeVisit?
     var current = true
     var connectionIdentity: ObjectIdentifier?
     var creations = 0
@@ -1565,5 +1566,56 @@ extension CodeTerminalTests {
             XCTAssertEqual(host.creations, create ? 1 : 0)
             restored.activate(false)
         }
+    }
+}
+
+extension CodeTerminalTests {
+    @MainActor
+    func testCodeOwnersIsolateGrantsAndUnverifiedVisits() async throws {
+        let visit = CodeVisit(passwordUser: "alice")
+        func owner(_ provider: String?, _ user: String?, _ agent: String? = nil) -> String {
+            visit.owner(provider: provider, user: user, agent: agent, loginHint: "same")
+        }
+        let oauth = owner("oauth", "alice")
+        XCTAssertNotEqual(oauth, owner("oauth", "bob"))
+        XCTAssertNotEqual(oauth, owner("another", "alice"))
+        XCTAssertNotEqual(oauth, owner("oauth", "alice", "agent"))
+        XCTAssertEqual(oauth, CodeVisit().owner(provider: "oauth", user: "alice", agent: nil, loginHint: nil))
+        let password = owner(nil, nil)
+        XCTAssertNotEqual(password, oauth)
+        XCTAssertEqual(password, CodeVisit(passwordUser: "alice").owner(provider: nil, user: nil, agent: nil, loginHint: nil))
+        XCTAssertNotEqual(password, CodeVisit(passwordUser: "bob").owner(provider: nil, user: nil, agent: nil, loginHint: nil))
+        XCTAssertTrue(owner("oauth", "").hasPrefix("visit."))
+        XCTAssertTrue(owner("session-token", nil).hasPrefix("visit."))
+        let anonymous = CodeVisit()
+        let account = anonymous.owner(provider: nil, user: nil, agent: nil, loginHint: "alice")
+        XCTAssertNotEqual(account, password)
+        XCTAssertNotEqual(account, CodeVisit().owner(provider: nil, user: nil, agent: nil, loginHint: "alice"))
+        let suite = "CodeVisit." + UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let host = ScratchHost()
+        host.shortcutAccount = account
+        host.temporaryVisit = anonymous
+        let session = CodeSession(host: host, defaults: defaults)
+        session.activate(true)
+        await settle { session.phase == .choosing }
+        session.choose(row)
+        await settle { session.phase == .live }
+        session.togglePin(row)
+        session.activate(false)
+        XCTAssertTrue(CodeSession(host: host, defaults: defaults).pinned(row))
+        XCTAssertNil(defaults.data(forKey: host.shortcutScope))
+        XCTAssertNil(defaults.stringArray(forKey: host.shortcutScope + ".openTabs"))
+        let command = CodeCommand(name: "List", text: "tmux ls")
+        try host.saveCommands([command])
+        XCTAssertEqual(try host.readCommands(), [command])
+        host.current = false
+        XCTAssertThrowsError(try host.readCommands())
+        XCTAssertThrowsError(try host.saveCommands([]))
+        host.current = true
+        host.temporaryVisit = CodeVisit()
+        XCTAssertTrue(try host.readCommands().isEmpty)
+        XCTAssertFalse(CodeSession(host: host, defaults: defaults).pinned(row))
     }
 }

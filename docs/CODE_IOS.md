@@ -33,6 +33,10 @@ Open **Code** or tap **Switch terminal** to see the terminal picker. Choose **Re
 - **Hide terminal** closes the local tab and skips it in the current folder’s picker. It remains available through **Sessions**. Open **Hidden terminals** and choose **Restore terminal** to bring it back.
 - **Forget shortcut** clears the saved pin, history and hidden status for that shell. A running shell can still appear in the host list.
 
+## Which shortcuts survive sign-in?
+
+Saved commands, tabs and pins belong to this dashboard, profile, folder and signed-in account. Native OAuth accounts with a provider and user ID and successful native password logins can reuse them after relaunch. When a login cannot identify the account (such as browser cookies or a deployment token), these preferences stay in memory for that visit only. Older shortcuts saved under a dashboard name alone are not imported. Recreate them under your own sign-in.
+
 ## Save a command
 
 In **Command shortcuts**, choose **Add shortcut**, give it a name and save a single line such as `tmux attach -t build`. Search by name or command, then use **Copy** or **Insert**. Insert types into the active terminal without pressing Return. Check the prompt and folder first. Save only commands you want stored on this device. Keep passwords and tokens out of shortcuts.

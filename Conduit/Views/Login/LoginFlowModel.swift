@@ -730,7 +730,8 @@ final class LoginFlowModel {
                 authenticated.commitCookies(dashboardID: dashboardID)
             }
             appState.prepareInteractiveSignIn(baseURL: target.baseURL)
-            await appState.connect(with: HermesConnection(baseUrl: target.baseURL, ticket: authenticated.ticket))
+            await appState.connect(with: HermesConnection(baseUrl: target.baseURL, ticket: authenticated.ticket),
+                                   verifiedPasswordUser: username)
             finishSignIn(at: target.baseURL)
         } catch is CancellationError {
             return

@@ -50,6 +50,7 @@ final class DashboardRuntime: ObservableObject {
     /// Moves on with each client, so callbacks queued by an earlier one
     /// are dropped.
     var clientEpoch = UUID()
+    @Published var codeVisit = CodeVisit()
     var connectedAt: Date?
 
     // MARK: Profile

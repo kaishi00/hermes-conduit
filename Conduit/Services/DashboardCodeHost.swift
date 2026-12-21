@@ -20,8 +20,17 @@ extension AppState {
         let profile = runtimeOnScreen.activeProfile
         guard !showLogin, let id = dashboardIDOnScreen,
               let saved = savedDashboardRegistry.dashboard(with: id), !profile.isEmpty else { return nil }
+        let bridge = runtimeOnScreen.dashboardTicketBridge
+        if let bridge {
+            guard !bridge.requestAuthorizer.isInvalidated, bridge.requestAuthorizer.dashboardID == id,
+                  bridge.requestAuthorizer.baseURL == saved.normalizedURL else { return nil }
+        }
+        let grant = bridge?.nativeOAuthSession?.currentTokens
+        let owner = runtimeOnScreen.codeVisit.owner(
+            provider: grant?.provider, user: grant?.isSessionToken == true ? nil : grant?.userID,
+            agent: grant?.cloudAgent, loginHint: saved.username)
         return CodeResumeScope(dashboard: id, baseURL: saved.normalizedURL,
-                               profile: profile, account: saved.username)
+                               profile: profile, account: owner)
     }
 
     /// The connection fence is stricter than UI ownership: pending
@@ -91,12 +100,15 @@ final class DashboardCodeHost: CodeHost {
     let workspace: CodeWorkspace
 
     let shortcutAccount: String?
+    let temporaryVisit: CodeVisit?
     private let resumeScope: CodeResumeScope?
 
     init(app: AppState, workspace: CodeWorkspace) {
         self.app = app
         self.workspace = workspace
-        shortcutAccount = app.codeResumeOwner?.account
+        let owner = app.codeResumeOwner?.account
+        shortcutAccount = owner
+        temporaryVisit = owner?.hasPrefix("visit.") == false ? nil : app.runtimeOnScreen.codeVisit
         resumeScope = nil
     }
 
@@ -104,11 +116,12 @@ final class DashboardCodeHost: CodeHost {
         self.app = app
         workspace = resume.workspace
         shortcutAccount = resume.scope.account
+        temporaryVisit = resume.scope.account?.hasPrefix("visit.") == false ? nil : app.runtimeOnScreen.codeVisit
         resumeScope = resume.scope
     }
 
     private var bridge: DashboardTicketBridge? {
-        guard let app, app.codeResumeOwner?.account == shortcutAccount else { return nil }
+        guard let app, let shortcutAccount, app.codeResumeOwner?.account == shortcutAccount else { return nil }
         if let resumeScope {
             guard app.codeResumeScope == resumeScope else { return nil }
         } else {

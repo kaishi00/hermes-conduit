@@ -97,7 +97,12 @@ final class CodeSession: ObservableObject {
     private let shortcutKey: String
     @Published private var shortcuts: CodeShortcuts {
         didSet {
-            guard shortcuts != oldValue, let defaults else { return }
+            guard shortcuts != oldValue else { return }
+            if let visit = host.temporaryVisit {
+                visit.shortcuts[shortcutKey] = shortcuts
+                return
+            }
+            guard let defaults else { return }
             if shortcuts == CodeShortcuts() { defaults.removeObject(forKey: shortcutKey) }
             else if let data = try? JSONEncoder().encode(shortcuts) { defaults.set(data, forKey: shortcutKey) }
         }
@@ -106,10 +111,10 @@ final class CodeSession: ObservableObject {
     init(host: CodeHost, resuming shell: CodeShell? = nil, defaults: UserDefaults? = nil) {
         folderPage = shell == nil
         self.host = host
-        self.defaults = defaults
+        self.defaults = host.temporaryVisit == nil ? defaults : nil
         let key = host.shortcutScope
         shortcutKey = key
-        shortcuts = defaults?.data(forKey: key).flatMap { try? JSONDecoder().decode(CodeShortcuts.self, from: $0) }
+        shortcuts = host.temporaryVisit?.shortcuts[key] ?? self.defaults?.data(forKey: key).flatMap { try? JSONDecoder().decode(CodeShortcuts.self, from: $0) }
             ?? CodeShortcuts()
         if let shell, shell.matches(host.workspace), !shell.exited { initialResume = shell }
     }
@@ -156,7 +161,9 @@ final class CodeSession: ObservableObject {
         if active {
             // A retained chat page can share a folder with Resume Terminal.
             // Pick up edits made there before recording another visit.
-            if let defaults {
+            if let visit = host.temporaryVisit {
+                shortcuts = visit.shortcuts[shortcutKey] ?? CodeShortcuts()
+            } else if let defaults {
                 let saved = defaults.data(forKey: shortcutKey).flatMap {
                     try? JSONDecoder().decode(CodeShortcuts.self, from: $0)
                 } ?? CodeShortcuts()
