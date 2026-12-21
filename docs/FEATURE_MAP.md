@@ -540,7 +540,7 @@ siblings) would need a Gradium session of their own.
 - Calls from Hermes (CallKit) never open Interpreter: it has no chat to answer in.
 - Desktop app: gap above.
 
-**Checked:** 2026-12-21, PR
+**Checked:** 2026-12-21, #5158 (the host relay is in the notifier change; this entry's notifier path is checked once that merges)
 
 ## Job results during calls
 
