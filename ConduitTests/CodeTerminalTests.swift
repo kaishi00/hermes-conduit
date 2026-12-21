@@ -1493,3 +1493,67 @@ extension CodeTerminalTests {
         lost.activate(false)
     }
 }
+
+extension CodeTerminalTests {
+    @MainActor
+    func testHiddenResumedShellIsNotMissingAfterRelaunch() async throws {
+        let suite = "CodeHidden." + UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let host = ScratchHost()
+        let folderPage = CodeSession(host: host, defaults: defaults)
+        folderPage.activate(true)
+        await settle { folderPage.phase == .choosing }
+        folderPage.choose(row)
+        await settle { folderPage.phase == .live }
+        folderPage.activate(false)
+
+        let resumed = CodeSession(host: host, resuming: row, defaults: defaults)
+        resumed.activate(true)
+        await settle { resumed.phase == .live }
+        resumed.toggleHidden(row)
+        await settle { resumed.phase == .choosing }
+        resumed.activate(false)
+
+        let restored = CodeSession(host: host, defaults: defaults)
+        restored.activate(true)
+        await settle { restored.phase == .choosing }
+        XCTAssertTrue(restored.tabs.isEmpty)
+        XCTAssertEqual(restored.shells, [row])
+        XCTAssertTrue(restored.hidden(row))
+        XCTAssertFalse(restored.missingSessions)
+        XCTAssertEqual(host.sockets.count, 2)
+        restored.activate(false)
+    }
+
+    @MainActor
+    func testValidatedTabsSurviveFailedSocketOpenWithoutRetryingCreate() async throws {
+        for create in [false, true] {
+            let suite = "CodeOpen." + UUID().uuidString
+            let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+            defer { defaults.removePersistentDomain(forName: suite) }
+            let host = ScratchHost()
+            host.failOpen = true
+            if create { host.rows = [] }
+            let first = CodeSession(host: host, defaults: defaults)
+            first.activate(true)
+            await settle { first.phase == .choosing }
+            if create { first.newTerminal() } else { first.choose(row) }
+            await settle { first.phase == .disconnected }
+            XCTAssertEqual(first.tabs, [row])
+            first.activate(false)
+
+            host.rows = [row]
+            host.failOpen = false
+            let restored = CodeSession(host: host, defaults: defaults)
+            restored.activate(true)
+            await settle { restored.phase == .choosing }
+            XCTAssertEqual(restored.tabs, [row])
+            XCTAssertTrue(restored.recentShells.isEmpty)
+            XCTAssertNil(restored.selected)
+            XCTAssertTrue(host.sockets.isEmpty)
+            XCTAssertEqual(host.creations, create ? 1 : 0)
+            restored.activate(false)
+        }
+    }
+}

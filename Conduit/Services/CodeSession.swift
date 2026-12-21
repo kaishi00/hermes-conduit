@@ -44,7 +44,10 @@ final class CodeSession: ObservableObject {
                 guard seen.insert(key).inserted else { return nil }
                 return rows.first { CodeShortcuts.digest($0.id) == key && !hidden($0) }
             }
-            missingSessions = saved.count > tabs.count
+            // Hidden tabs still exist on the host. Only a successful, scoped
+            // list that lacks a saved shell can establish that it is gone.
+            let running = Set(rows.map { CodeShortcuts.digest($0.id) })
+            missingSessions = saved.contains { !running.contains($0) }
         } else {
             // Keep existing local buffers available, including ended scrollback.
             tabs = tabs.map { tab in rows.first { $0.id == tab.id } ?? tab }
@@ -342,6 +345,8 @@ final class CodeSession: ObservableObject {
         guard visible, host.current, phase == .choosing, shells.contains(shell), !hidden(shell),
               shell.matches(host.workspace), !shell.exited else { return }
         select(shell)
+        // The listing already validated this tab. Only recency needs hello.
+        saveTabs()
         if cursor.exited {
             phase = .ended
             adoptEnd(for: shell)
@@ -381,6 +386,8 @@ final class CodeSession: ObservableObject {
                     guard self?.generation == visit else { return }
                     guard host.current, row.matches(host.workspace), !row.exited else { throw CodeFailure.invalid }
                     self?.select(row)
+                    // A failed socket open must not lose a successful creation.
+                    self?.saveTabs()
                 }
                 guard let shell = self?.selected else {
                     let rows = try await host.list().filter { !$0.exited && $0.matches(host.workspace) }
