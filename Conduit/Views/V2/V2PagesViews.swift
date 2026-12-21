@@ -175,7 +175,8 @@ struct PagesListContent: View {
     /// its overview.
     var sources: [PageSource]? = nil
 
-    @AppStorage("conduit.livePages.list") private var compact = false
+    @EnvironmentObject private var updates: V2ShownUpdates
+    private var compact: Bool { updates.compactPages }
     @Environment(\.dynamicTypeSize) private var typeSize
     @State private var open: PageRow?
     @State private var deleting: PageRow?
@@ -279,7 +280,7 @@ struct PagesListContent: View {
                 ? [GridItem(.flexible())]
                 : [GridItem(.adaptive(minimum: 254), spacing: 14, alignment: .top)]
             VStack(alignment: .trailing, spacing: 12) {
-                Picker(selection: $compact) {
+                Picker(selection: $updates.compactPages) {
                     Label(AppLocalization.string("Gallery view"), systemImage: "square.grid.2x2").tag(false)
                     Label(AppLocalization.string("List view"), systemImage: "list.bullet").tag(true)
                 } label: {
@@ -649,7 +650,9 @@ struct PagesBrowser: View {
     var body: some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 0) {
-                PagesListContent(appState: appState, model: model, query: query)
+                V2LiveUpdates(appState: appState) {
+                    PagesListContent(appState: appState, model: model, query: query)
+                }
             }
             .padding(.horizontal, 16)
             .padding(.bottom, 24)
@@ -741,7 +744,9 @@ private struct BotPagesBrowser: View {
     var body: some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 0) {
-                PagesListContent(appState: appState, model: model, query: "", sources: [source])
+                V2LiveUpdates(appState: appState) {
+                    PagesListContent(appState: appState, model: model, query: "", sources: [source])
+                }
             }
             .padding(.horizontal, 16)
             .padding(.bottom, 24)
