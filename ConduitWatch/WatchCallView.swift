@@ -240,6 +240,8 @@ struct WatchCallControls: View {
     private var hint: String? {
         switch call.phase {
         case .preparing: return String(localized: "Asking your iPhone to set up the call")
+        case .speaking where call.startUnconfirmed && currentLine == nil:
+            return String(localized: "Start unconfirmed") + "\n" + String(localized: "Tap to interrupt")
         case .speaking where call.startUnconfirmed, .listening where call.startUnconfirmed: return String(localized: "Start unconfirmed")
         case .speaking: return currentLine == nil ? String(localized: "Tap to interrupt") : nil
         case .lost: return String(localized: "Raise your wrist to reconnect")

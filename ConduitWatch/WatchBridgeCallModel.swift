@@ -1418,7 +1418,7 @@ final class WatchBridgeCallModel: ObservableObject {
                 answer(id, WatchBridgeDelegation.noRequest, channel: .speakable)
                 return
             }
-            startNewWork(for: id, request: request, ownWords: marker.rest, relay: relay)
+            startNewWork(for: id, request: request, userWords: userWords, ownWords: marker.rest, relay: relay)
             return
         }
         // "New job: check the weather": separate work, never the answer to
@@ -1438,22 +1438,22 @@ final class WatchBridgeCallModel: ObservableObject {
                 answer(id, WatchBridgeDelegation.noRequest, channel: .speakable)
                 return
             }
-            startNewWork(for: id, request: request, ownWords: rest, relay: relay)
+            startNewWork(for: id, request: request, userWords: userWords, ownWords: rest, relay: relay)
         case .probe(let spoken):
             answerCall(for: id, arguments: ["answer": spoken], relay: relay) { [weak self] spent in
                 // A goodbye or End while the host answered: no new work, as above.
                 guard let self, self.endRequestedAt == nil, self.goodbyeHeardAt == nil else { return }
                 // The probe's grant call (when it went) the job's budget never counted.
-                self.startNewWork(for: id, request: request, ownWords: ownWords, relay: relay, spentOnProbe: spent)
+                self.startNewWork(for: id, request: request, userWords: userWords, ownWords: ownWords, relay: relay, spentOnProbe: spent)
             }
         case .newWork:
-            startNewWork(for: id, request: request, ownWords: ownWords, relay: relay)
+            startNewWork(for: id, request: request, userWords: userWords, ownWords: ownWords, relay: relay)
         }
     }
 
     /// `spentOnProbe`: grant calls an `answer_call` probe the host took no
     /// answer from spent first, left out of the new job's budget.
-    private func startNewWork(for id: String, request: String, ownWords: String, relay: WatchToolRelayClient, spentOnProbe: Int = 0) {
+    private func startNewWork(for id: String, request: String, userWords: String, ownWords: String, relay: WatchToolRelayClient, spentOnProbe: Int = 0) {
         let tool = relay.hasJobs ? WatchJobAnswer.startJob : WatchToolAnswer.webSearch
         guard relay.tools.contains(tool) else {
             answer(id, WatchBridgeDelegation.notStarted("jobs from the Watch are off in Conduit's Watch settings."), channel: .speakable)
@@ -1480,7 +1480,7 @@ final class WatchBridgeCallModel: ObservableObject {
                 answer(id, WatchBridgeDelegation.notStarted(start.refusal), channel: .speakable)
                 return
             }
-            startJob(for: id, request: starts.begin(grant: relay.grantID, arguments: arguments), relay: relay)
+            startJob(for: id, request: starts.begin(grant: relay.grantID, spoken: userWords, arguments: arguments), relay: relay)
         } else {
             lookUp(for: id, query: WatchBridgeDelegation.clipped(ownWords, bytes: 300), relay: relay)
         }

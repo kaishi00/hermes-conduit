@@ -2129,7 +2129,7 @@ final class WatchDirectCallModel: ObservableObject {
         let sentAt = now
         toolsInFlight.insert(wire.id)
         jobCallsViaRelay += 1
-        let start = check ?? (isStart ? starts.begin(grant: relay.grantID, arguments: arguments) : nil)
+        let start = check ?? (isStart ? starts.begin(grant: relay.grantID, spoken: wire.userWords, arguments: arguments) : nil)
         Task { [weak self] in
             let outcome: WatchToolRelayClient.Outcome
             if let start { outcome = await relay.start(start) }

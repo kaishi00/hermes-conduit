@@ -1084,7 +1084,12 @@ extension HermesVoiceGatewayTimeoutTests {
         let relay = try XCTUnwrap(WatchToolRelayClient(grant, protocolClasses: [WatchToolRelayStubProtocol.self]))
         var starts = WatchJobStarts()
         for index in 1...3 {
-            let request = starts.begin(grant: relay.grantID, arguments: ["instructions": "Check \(index)"])
+            let spoken = "Check \(index)"
+            let wire = VoiceRequestWords.watchArguments(name: WatchJobAnswer.startJob,
+                                                       arguments: ["instructions": "Inspect build number \(index)"], said: spoken)
+            XCTAssertTrue(wire["instructions"]?.contains(VoiceRequestWords.marker) == true)
+            let arguments = try XCTUnwrap(WatchJobAnswer.arguments(name: WatchJobAnswer.startJob, wire))
+            let request = starts.begin(grant: relay.grantID, spoken: spoken, arguments: arguments)
             XCTAssertEqual(starts.reserved, index)
             let result = await relay.start(request)
             XCTAssertEqual(starts.finish(request, result), index == 3)
@@ -1095,6 +1100,9 @@ extension HermesVoiceGatewayTimeoutTests {
         XCTAssertTrue(starts.needsCheck("Could you try that again, please?"))
         XCTAssertTrue(starts.needsCheck("Check 3."))
         XCTAssertFalse(starts.needsCheck("Check a different project"))
+        XCTAssertFalse(starts.needsCheck("Check it again tomorrow at nine"))
+        XCTAssertFalse(starts.needsCheck("Retry a different build tomorrow"))
+        XCTAssertTrue(starts.needsCheck("Hermes, could you please retry it?"))
         XCTAssertNil(starts.retry(grant: "replacement"))
         for n in 1...5 {
             let retry = try XCTUnwrap(starts.retry(grant: relay.grantID))
@@ -1119,14 +1127,16 @@ extension HermesVoiceGatewayTimeoutTests {
 
     func testWatchRelay504IsNotHostAcceptanceAndRefusalReleasesSlot() throws {
         var starts = WatchJobStarts()
-        let a = starts.begin(grant: "one", arguments: [:])
+        let a = starts.begin(grant: "one", spoken: nil, arguments: [:])
         XCTAssertTrue(starts.needsCheck("try again"))
         XCTAssertNil(starts.retry(grant: "one"))
         XCTAssertTrue(starts.finish(a, .timedOut))
-        let b = starts.begin(grant: "one", arguments: [:])
+        let b = starts.begin(grant: "one", spoken: nil, arguments: [:])
         XCTAssertFalse(starts.finish(b, .answered(["ok": true, "status": "accepted", "job_id": "watch-1"])))
-        let c = starts.begin(grant: "one", arguments: [:])
+        let c = starts.begin(grant: "one", spoken: nil, arguments: [:])
         XCTAssertFalse(starts.finish(c, .answered(["ok": true, "status": "not_started"])))
+        XCTAssertTrue(WatchToolRelayClient.Outcome.answered(["ok": false, "status": 500, "detail": "host exception"]).startUnconfirmed)
+        XCTAssertFalse(WatchToolRelayClient.Outcome.answered(["ok": false, "status": 400, "detail": "bad input"]).startUnconfirmed)
         XCTAssertEqual(starts.started, 0)
         XCTAssertEqual(starts.accepted, 1)
         XCTAssertEqual(starts.uncertain, 1)
