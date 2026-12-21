@@ -32,6 +32,7 @@ struct SessionUsage: Equatable {
     var input = 0
     var output = 0
     var cacheRead = 0
+    var cacheWrite = 0
     var reasoning = 0
     var apiCalls = 0
     var toolCalls = 0
@@ -42,6 +43,10 @@ struct SessionUsage: Equatable {
     /// Nil when no call was priced (`unknown`).
     var costUSD: Double?
     var costStatus: CostStatus = .unknown
+    /// The newest turn the plugin kept (its `/sessions/usage` `last_turn`):
+    /// its speed, first-token wait and prompt/cache split. Nil before the
+    /// plugin kept a turn here, so an older plugin shows none of it.
+    var lastTurn: LastTurn?
 
     /// The route for one chat, without its profile, which the request adds
     /// (`DashboardPath.withProfile`).
@@ -54,6 +59,7 @@ struct SessionUsage: Equatable {
         input = UsageReport.int(response["input_tokens"])
         output = UsageReport.int(response["output_tokens"])
         cacheRead = UsageReport.int(response["cache_read_tokens"])
+        cacheWrite = UsageReport.int(response["cache_write_tokens"])
         reasoning = UsageReport.int(response["reasoning_tokens"])
         apiCalls = UsageReport.int(response["api_call_count"])
         toolCalls = UsageReport.int(response["tool_call_count"])
@@ -64,11 +70,54 @@ struct SessionUsage: Equatable {
             startedAt = Date(timeIntervalSince1970: started)
         }
         costStatus = (response["cost_status"] as? String).flatMap(CostStatus.init(rawValue:)) ?? .unknown
+        lastTurn = (response["last_turn"] as? [String: Any]).flatMap(LastTurn.init(response:))
         // A number only where Hermes priced something: an unknown cost stays
         // nil even if a host ever sends 0 with it.
         if costStatus != .unknown, let cost = response["cost_usd"] as? NSNumber, cost.doubleValue.isFinite {
             costUSD = cost.doubleValue
         }
+    }
+
+    init() {}
+}
+
+/// One turn's measured figures, as the plugin keeps them: the provider's own
+/// counts, never an estimate. A count the provider didn't report is 0, a
+/// wait it didn't time is nil, so each figure shows only when it was measured.
+struct LastTurn: Equatable {
+    var tokensPerSecond: Double?
+    var ttftSeconds: Double?
+    var input = 0
+    var output = 0
+    var cacheRead = 0
+    var cacheWrite = 0
+
+    /// The prompt the turn was sent: billed uncached, served from cache and
+    /// written to it.
+    var prompt: Int { input + cacheRead + cacheWrite }
+
+    /// Share of the prompt served from cache, as a whole percent; nil while
+    /// nothing was cached or reported.
+    var cacheHitPercent: Int? {
+        guard prompt > 0, cacheRead > 0 else { return nil }
+        return min(100, (cacheRead * 100 + prompt / 2) / prompt)
+    }
+
+    init?(response: [String: Any]) {
+        func rate(_ key: String) -> Double? {
+            guard let number = response[key] as? NSNumber,
+                  CFGetTypeID(number) != CFBooleanGetTypeID(),
+                  number.doubleValue.isFinite, number.doubleValue > 0 else { return nil }
+            return number.doubleValue
+        }
+        tokensPerSecond = rate("tokens_per_s")
+        ttftSeconds = rate("ttft_s")
+        input = UsageReport.int(response["input_tokens"])
+        output = UsageReport.int(response["output_tokens"])
+        cacheRead = UsageReport.int(response["cache_read_tokens"])
+        cacheWrite = UsageReport.int(response["cache_write_tokens"])
+        // Nothing measured at all: no turn to show.
+        guard tokensPerSecond != nil || ttftSeconds != nil || prompt > 0 || output > 0 else { return nil }
     }
 
     init() {}

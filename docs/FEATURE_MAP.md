@@ -6042,11 +6042,11 @@ section sits under Compress Now, see that entry)
 - Compression: `Conduit/Services/AppState+Compression.swift` (compressActiveSession's ring re-read after a terminal result and its already-running branch, isCompressionAlreadyRunning), `Conduit/Services/AppState+StreamEvents.swift` (applyStatusUpdate's `compacted` ring re-read), `Conduit/Views/Components/ComposerBar.swift` (compressingNotice)
 - Views: `Conduit/Views/SessionUsageViews.swift` (SessionUsageSection, SessionUsageSheet and its sessionUsageSheetsOpen count, which `Conduit/Services/AppState+ChatOnScreen.swift`'s clearShownChatNotifications reads: the sheet covers the chat, the persistent sidebar's too), `Conduit/Views/AuxiliaryViews.swift` (ContextSheet's compressCard, canCompress), `Conduit/Views/V2/V2ChatsView.swift` (V2SessionActions: a far row's menu and swipes), `Conduit/Views/SidebarView.swift` (SessionActionMenuItems' Usage Details and onUsageDetails; the drawer's and ProjectSessionsSheet's sessionPendingUsage, since the root can't present over a sheet), `Conduit/Views/RootView.swift` (the sessionUsageTarget sheet)
 - Route: `notifier/dashboard/api/session_usage.py` (chat_usage), `notifier/tests/test_session_usage.py`
-- Tests: `ConduitTests/AppStateSessionCompressTests.swift` (testHermesRefusingASecondCompressionReadsAsAlreadyRunning, testACompressionRunningElsewhereIsSaidAsInProgressNotFailed, testLegacyRoutesBusyRefusalIsSaidAsInProgress), `ConduitTests/HermesClientTests+Usage.swift` (testOneChatsUsageReadsThePluginsAnswer, testAnUnpricedChatHasNoCostRatherThanZero, testOneChatsUsageRouteNamesTheChat, testAUsage404SaysWhichOfItsThreeThingsItIs), `ConduitTests/OfflineChatCacheTests.swift` (testTheOpenChatsUsageAsksForItsStoredID)
+- Tests: `ConduitTests/AppStateSessionCompressTests.swift` (testHermesRefusingASecondCompressionReadsAsAlreadyRunning, testACompressionRunningElsewhereIsSaidAsInProgressNotFailed, testLegacyRoutesBusyRefusalIsSaidAsInProgress), `ConduitTests/HermesClientTests+Usage.swift` (testOneChatsUsageReadsThePluginsAnswer, testOneChatsUsageReadsItsLastTurnAndCacheWrites, testAnUnpricedChatHasNoCostRatherThanZero, testOneChatsUsageRouteNamesTheChat, testAUsage404SaysWhichOfItsThreeThingsItIs), `ConduitTests/OfflineChatCacheTests.swift` (testTheOpenChatsUsageAsksForItsStoredID)
 
 **Rulings**
 - In the Context sheet and the long-press menu, not a new icon in the composer or the reply row (Eric, 2026-11-18: "why not put it in the context ring on the composer?", then the long-press item too, and Compress Now "since we're messing with the context ring menu already").
-- Hermes' numbers only, never Conduit's own: no pricing tables on the phone and no count from the live `session.usage` tick, whose counters start again whenever Hermes reloads the chat's agent.
+- Hermes' numbers only, never Conduit's own: no pricing tables on the phone and no count from the live `session.usage` tick, whose counters start again whenever Hermes reloads the chat's agent. The card's Last turn figures are the plugin's kept turn beside those totals (its measured speed, first-token wait and prompt/cache split), and cache writes and reasoning join the session tiles when Hermes reported them (2026-12-21).
 - Cost follows each row's `cost_status`: billed, estimated (labelled Estimated cost), included in a plan, or not reported. A chat with no priced call says "Not reported by this host", never $0.00 (Hermes stores an unknown price as 0); one with some calls unpriced says "At least" its priced sum.
 - A branch is a chat of its own and isn't counted; a compression's continuation and a subagent run are.
 - Both faces ask for the id Hermes stores the chat under, which the plugin reads by: a listed row's `storedSessionId ?? id`; the open chat's runtime-to-durable binding, then a Bot Chat's registry row, then the row that owns the id. An id two rows carry is neither's and isn't asked about, the card saying it can't be told apart rather than that it failed (#2757, #2751 review); a chat not listed yet is asked by its open id (issue 2739, #2751).
@@ -6169,11 +6169,14 @@ head until desktop#1277) · the Settings switch on each, with its caption
 (done) · another combined dashboard's chat opened in place (done: read on its
 own runtime) · a Bot Chat (done: read by its stored id) · the notifier's hook,
 route, capability, CHANGELOG and contract notes (done) · the Context sheet and
-Usage Details (not needed: the chat's tokens and cost, unchanged; Eric picked
-the row) · README.md's chat features (done) · group rooms (not needed: a room's replies are other agents' turns,
+Usage Details (first not needed, Eric picked the row; now done: the card's
+Last turn tiles carry the newest turn's measured speed, see Chat usage and
+Compress Now) · README.md's chat features (done) · group rooms (not needed: a room's replies are other agents' turns,
 and Eric picked chats) · voice modes, the Watch and CarPlay (not needed: no
-reply row) · live while a reply streams (not done: providers report a call's
-tokens only at its end, and Conduit doesn't estimate them from text) · a
+reply row) · live while a reply streams (done, narrowly: the working line's
+right side shows Hermes' own rolling `avg_tps` from its usage ticks while the
+model writes, behind this same switch; Conduit still estimates nothing from
+text, and the figure is a rolling average, not this call's rate) · a
 saved copy of another chat on screen (not shown: the speeds read are the live
 chat's) · the chat kept beside on the phone (not needed: a chat kept beside
 reads nothing from its host, `ChatRowState.beside`, as with Pulse cards; the
@@ -6193,7 +6196,8 @@ Hermes' own provider and model are in the Model sheet)
 - Measure: `notifier/reply_speed.py` (call_measure, ReplySpeedStore, replies, provider_name), `notifier/__init__.py` (_post_api_request)
 - Route: `notifier/dashboard/api/session_usage.py` (chat_reply_speeds, `/sessions/reply-speeds`), `notifier/tests/test_reply_speed.py`
 - Phone: `Conduit/Models/ReplySpeeds.swift` (the answer, the label, the preference key), `Conduit/Services/AppState+ReplySpeeds.swift` (loadOpenChatReplySpeeds, replySpeedsOnScreen), `Conduit/Views/Components/ReplySpeedReader.swift` (reads as the chat opens and as each turn ends), `Conduit/Views/ChatRowState.swift` (replySpeed(for:), replyProviders(for:)), `Conduit/Views/ChatView.swift` (ReplyDetailsLabel, the row's labels), `Conduit/Views/AuxiliaryViews.swift` (ReplySpeedSettings)
-- Tests: `ConduitTests/ReplySpeedsTests.swift`
+- Live: `Conduit/Services/StreamEventParser.swift` (the tick's `avg_tps` / `tokens_per_s`), `Conduit/Models/Models.swift` (RuntimeState.averageTps), `Conduit/Views/TranscriptModel.swift` (TranscriptWorkingLine.averageTps), `Conduit/Views/ChatActivityRows.swift` (ChatWorkingLine's right-side speed, gated on this switch)
+- Tests: `ConduitTests/ReplySpeedsTests.swift`, `ConduitTests/StreamEventParserTests.swift` (testSessionUsageCarriesTheRollingSpeed)
 
 **Rulings**
 - In the reply row, as grey text behind a Settings switch that is off by default: seen without a tap by those who turn it on, no new icon in the row (Eric, 2026-11-27, #3414).
@@ -6205,6 +6209,7 @@ Hermes' own provider and model are in the Model sheet)
 - The newest turn's speed stands only until the next turn starts or a read fails; a failed read keeps the saved rows' speeds (`ReplySpeedReader.dropUnsaved()`), and a saved copy of another chat shows none (2026-11-27, #3437, issue 3419).
 
 - Show provider is its own switch, off by default, beside Show reply speed: either can be on without the other, and the reader asks the same route for both and keeps only what a switch on shows (`ReplySpeeds.keepOnly`). A turn names the distinct providers that served its calls in the order they first did, at most four, and a call without token counts still names its own, so a reply can show a provider and no speed. Only what the response names is shown: a direct provider's reply shows none (2026-12-19, #5011, notifier#1780).
+- Live, the working line at the right beside the timer shows Hermes' own rolling `avg_tps` from its `session.usage` ticks while the model writes, behind this same switch and hidden while a tool runs or another device replies; it is the chat's rolling average over its last calls, first-token wait in, never presented as this call's rate, and Conduit still counts no tokens from streamed text (2026-12-21, requested; recorded here as the live sibling this entry lacked).
 
 **Open gaps**
 - None known.

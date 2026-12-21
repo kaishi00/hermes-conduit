@@ -409,6 +409,30 @@ extension HermesClientTests {
         XCTAssertEqual(usage.costUSD ?? -1, 0.17, accuracy: 0.0001)
     }
 
+    func testOneChatsUsageReadsItsLastTurnAndCacheWrites() {
+        let usage = SessionUsage(response: [
+            "input_tokens": 1700, "output_tokens": 170, "cache_read_tokens": 3900, "cache_write_tokens": 250,
+            "reasoning_tokens": 12, "api_call_count": 9, "cost_status": "unknown",
+            "last_turn": [
+                "tokens_per_s": 42.5, "ttft_s": 0.4, "input_tokens": 100, "output_tokens": 85,
+                "cache_read_tokens": 1900, "cache_write_tokens": 0, "calls": 2,
+            ] as [String: Any],
+        ])
+        XCTAssertEqual(usage.cacheWrite, 250)
+        XCTAssertEqual(usage.reasoning, 12)
+        let last = usage.lastTurn
+        XCTAssertNotNil(last)
+        XCTAssertEqual(last?.tokensPerSecond ?? -1, 42.5, accuracy: 0.001)
+        XCTAssertEqual(last?.ttftSeconds ?? -1, 0.4, accuracy: 0.001)
+        XCTAssertEqual(last?.input, 100)
+        XCTAssertEqual(last?.output, 85)
+        XCTAssertEqual(last?.cacheHitPercent, 95)
+        // No kept turn, or nothing measured in it: no last turn to show.
+        XCTAssertNil(SessionUsage(response: ["input_tokens": 1]).lastTurn)
+        XCTAssertNil(SessionUsage(response: ["last_turn": NSNull()]).lastTurn)
+        XCTAssertNil(LastTurn(response: ["tokens_per_s": true, "ttft_s": 0, "input_tokens": 0]))
+    }
+
     func testAnUnpricedChatHasNoCostRatherThanZero() {
         // Hermes stores an unknown price as 0; the status is what says so.
         let unknown = SessionUsage(response: ["input_tokens": 10, "cost_usd": 0, "cost_status": "unknown"])

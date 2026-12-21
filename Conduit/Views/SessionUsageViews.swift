@@ -35,6 +35,16 @@ struct SessionUsageSection: View {
                     if usage.cacheRead > 0 {
                         UsageTile(label: AppLocalization.string("Cache reads", table: .settings), value: tokens(usage.cacheRead))
                     }
+                    if usage.cacheWrite > 0 {
+                        UsageTile(label: AppLocalization.string("Cache writes", table: .settings), value: tokens(usage.cacheWrite))
+                    }
+                    if usage.reasoning > 0 {
+                        UsageTile(label: AppLocalization.string("Reasoning"), value: tokens(usage.reasoning))
+                    }
+                    let prompt = usage.input + usage.cacheRead + usage.cacheWrite
+                    if prompt > 0, usage.cacheRead > 0 {
+                        UsageTile(label: AppLocalization.string("Cache hit", table: .settings), value: percent(usage.cacheRead, of: prompt))
+                    }
                     UsageTile(
                         label: usage.costStatus == .estimated
                             ? AppLocalization.string("Estimated cost", table: .settings)
@@ -46,6 +56,9 @@ struct SessionUsageSection: View {
                 }
                 if usage.compressions > 0 || usage.subagentRuns > 0 {
                     caption(AppLocalization.string("Includes the chat's compressions and the agents it started."))
+                }
+                if let last = usage.lastTurn {
+                    lastTurn(last)
                 }
             case .nothingYet:
                 caption(AppLocalization.string("Nothing has run in this chat yet."))
@@ -83,6 +96,57 @@ struct SessionUsageSection: View {
 
     private func tokens(_ value: Int) -> String {
         value.formatted(.number.locale(AppLocalization.formattingLocale))
+    }
+
+    /// A whole percent, so a cache's hit share reads the same beside either
+    /// count: half a percent and up rounds up.
+    private func percent(_ part: Int, of whole: Int) -> String {
+        guard whole > 0 else { return "—" }
+        let value = min(100, (part * 100 + whole / 2) / whole)
+        return value.formatted(.number.locale(AppLocalization.formattingLocale)) + "%"
+    }
+
+    /// The newest kept turn's figures, each only where the provider measured
+    /// it: its speed ("42 tok/s"), the wait for its first token, and what its
+    /// prompt came from cache.
+    @ViewBuilder
+    private func lastTurn(_ last: LastTurn) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(AppLocalization.string("Last turn", table: .settings))
+                .scaledFont(.footnote.weight(.semibold))
+                .foregroundStyle(.secondary)
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 96), spacing: 8)], alignment: .leading, spacing: 8) {
+                if let rate = last.tokensPerSecond {
+                    UsageTile(label: AppLocalization.string("Speed"), value: ReplySpeeds.label(rate))
+                }
+                if let ttft = last.ttftSeconds {
+                    UsageTile(label: AppLocalization.string("First token", table: .settings), value: seconds(ttft))
+                }
+                if last.prompt > 0 {
+                    if last.cacheRead > 0 {
+                        UsageTile(label: AppLocalization.string("Cache hit", table: .settings), value: percent(last.cacheRead, of: last.prompt))
+                    }
+                    if last.cacheRead > 0 {
+                        UsageTile(label: AppLocalization.string("Cache reads", table: .settings), value: tokens(last.cacheRead))
+                    }
+                    if last.cacheWrite > 0 {
+                        UsageTile(label: AppLocalization.string("Cache writes", table: .settings), value: tokens(last.cacheWrite))
+                    }
+                    UsageTile(label: AppLocalization.string("Input"), value: tokens(last.input))
+                    UsageTile(label: AppLocalization.string("Output"), value: tokens(last.output))
+                }
+            }
+        }
+    }
+
+    /// A wait in seconds: "0.4s", "2.5s", whole past ten. Hermes times the
+    /// first chunk in seconds; the tile keeps the unit it came in.
+    private func seconds(_ value: Double) -> String {
+        let locale = AppLocalization.formattingLocale
+        let amount = value < 10
+            ? value.formatted(.number.precision(.fractionLength(1)).locale(locale))
+            : value.formatted(.number.precision(.fractionLength(0)).locale(locale))
+        return "\(amount)s"
     }
 
     private func count(_ value: Int) -> String {
