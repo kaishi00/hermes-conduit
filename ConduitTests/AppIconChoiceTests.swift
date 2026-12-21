@@ -4,14 +4,15 @@ import XCTest
 
 final class AppIconChoiceTests: XCTestCase {
     func testRestoresSystemSelectionAndReturnsToPrimaryIcon() {
-        XCTAssertEqual(AppIconChoice.allCases, [.dark, .light, .mark])
-        XCTAssertNil(AppIconChoice.dark.alternateIconName)
+        XCTAssertEqual(AppIconChoice.allCases, [.mark, .dark, .light])
+        XCTAssertNil(AppIconChoice.mark.alternateIconName)
         XCTAssertEqual(AppIconChoice.light.alternateIconName, "Light")
-        XCTAssertEqual(AppIconChoice.mark.alternateIconName, "Mark")
+        XCTAssertEqual(AppIconChoice.dark.alternateIconName, "Dark")
+        XCTAssertEqual(AppIconChoice(alternateIconName: "Mark"), .mark)
         for choice in AppIconChoice.allCases {
             XCTAssertEqual(AppIconChoice(alternateIconName: choice.alternateIconName), choice)
         }
-        XCTAssertEqual(AppIconChoice(alternateIconName: "unknown"), .dark)
+        XCTAssertEqual(AppIconChoice(alternateIconName: "unknown"), .mark)
     }
 
     @MainActor

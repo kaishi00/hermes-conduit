@@ -3043,19 +3043,20 @@ Settings > Appearance > App icon changes this device's icon independently of its
 
 **Siblings:** iPhone and iPad Home Screen · Appearance picker and in-app previews · desktop windows, Dock and tray · Watch, CarPlay and widgets have no independent picker · notifier not involved
 
-**Desktop app:** has it (`desktop/src/renderer/src/components/AppearancePage.tsx`, `desktop/src/renderer/src/state/appIcon.ts`, `desktop/src/main/settings.ts`, `desktop/src/main/appIcon.ts`, `desktop/src/main/tray.ts`). The running Mac app changes the Dock icon, Windows and Linux the window and tray icons. The Mac menu bar keeps its monochrome template. Installer, executable and launcher shortcuts are build-time icons, not runtime settings.
+**Desktop app:** has it (desktop#2323; `desktop/src/renderer/src/components/AppearancePage.tsx`, `desktop/src/renderer/src/state/appIcon.ts`, `desktop/src/main/settings.ts`, `desktop/src/main/appIcon.ts`, `desktop/src/main/tray.ts`). The running Mac app changes the Dock icon, Windows and Linux the window and tray icons. The Mac menu bar keeps its monochrome template. Installer, executable and launcher shortcuts are build-time icons, not runtime settings.
 
 **Code**
 - Choices and restoration: `Conduit/Models/AppIconChoice.swift`, `Conduit/Services/AppState.swift`, `Conduit/Services/AppState+ProfileSettings.swift` (selectAppIcon).
 - Appearance and previews: `Conduit/Views/AuxiliaryViews.swift`, `Conduit/Views/ChatView.swift`. Registration and resources: `Conduit/Info.plist`, `project.yml`, `ConduitTests/AppIconChoiceTests.swift`.
+- Artwork: `artwork/Conduit-Mark-Icon.svg`, `Conduit/Resources/Assets.xcassets/AppIcon.appiconset/icon.png`, `ConduitWatch/Assets.xcassets/AppIcon.appiconset/icon.png`, `Conduit/Resources/Assets.xcassets/AppIconMarkPreview.imageset/icon-mark.png`. The Dark and Light Home Screen PNGs in `Conduit/Resources/AlternateIcons/` are separate from the picker previews. CarPlay has no separate icon asset. Migration: `README.md`.
 
 **Rulings**
-- Dark stays the default. Keep Light and add Conduit Mark (gold on black) as one optional icon, not a theme. iOS remembers the system selection; desktop saves it locally. Neither changes the login theme or app icon badge (Eric, 2026-12-21).
+- Conduit Mark (gold on black) is primary, including on Watch. Keep Dark and Light on iPhone, iPad and desktop. The previous iOS default and an explicit return to Dark both had no alternate name, so both become Mark. To restore Dark, choose Settings > Appearance > App icon > Dark. Light keeps its system name. Desktop preserves saved choices, including Dark. Neither changes the login theme or app icon badge (Eric, 2026-12-21).
 
 **Open gaps**
 - None on surfaces with runtime icon support.
 
-**Checked:** 2026-12-21, #5182 (Conduit Mark, picker previews and restoration).
+**Checked:** 2026-12-21, #5182 (Conduit Mark primary, Dark and Light alternatives, Watch, desktop#2323 and restoration).
 
 ## App icon badge
 

@@ -22,14 +22,14 @@
 				<key>UIPrerenderedIcon</key>
 				<false/>
 			</dict>
-			<key>Mark</key>
+			<key>Dark</key>
 			<dict>
 				<key>CFBundleIconFiles</key>
 				<array>
-					<string>icon-mark-120</string>
-					<string>icon-mark-152</string>
-					<string>icon-mark-167</string>
-					<string>icon-mark-180</string>
+					<string>icon-dark-120</string>
+					<string>icon-dark-152</string>
+					<string>icon-dark-167</string>
+					<string>icon-dark-180</string>
 				</array>
 				<key>UIPrerenderedIcon</key>
 				<false/>
@@ -52,12 +52,12 @@
 				<key>UIPrerenderedIcon</key>
 				<false/>
 			</dict>
-			<key>Mark</key>
+			<key>Dark</key>
 			<dict>
 				<key>CFBundleIconFiles</key>
 				<array>
-					<string>icon-mark-152</string>
-					<string>icon-mark-167</string>
+					<string>icon-dark-152</string>
+					<string>icon-dark-167</string>
 				</array>
 				<key>UIPrerenderedIcon</key>
 				<false/>
