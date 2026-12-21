@@ -4311,6 +4311,16 @@ extension CrossProfilePresentationCacheTests {
         let sessionsAgain = V2ChatsView.projectsSwitchStillWanted(defaults: barDefaults)
         barDefaults.set("sessions", forKey: V2ChatsView.presentationKey)
         XCTAssertFalse(sessionsAgain(), "Projects left")
+        // Under any call (a Watch call here) nothing switches, and the
+        // far dashboard's remembered profile stays as it was.
+        let rememberedBefore = appState.rememberedActiveProfile(for: mac.id)
+        appState.isWatchVoiceCallActive = true
+        let underCall = await appState.switchToFarProfileForProjects()
+        XCTAssertFalse(underCall, "a call: no switch")
+        XCTAssertEqual(appState.activeDashboardID, vps.id)
+        XCTAssertNotNil(appState.chatsFarProfileInEffect)
+        XCTAssertEqual(appState.rememberedActiveProfile(for: mac.id), rememberedBefore)
+        appState.isWatchVoiceCallActive = false
         // A New Project form opened on the dashboard on screen, before the
         // switch lands.
         let formScope = appState.projectCreateScope

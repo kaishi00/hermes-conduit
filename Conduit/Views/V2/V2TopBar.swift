@@ -728,7 +728,10 @@ struct V2ProfileStrip: View {
         return urls
     }
 
-    /// Counts far picks across every strip (Chats, Tasks, Settings).
+    /// Counts picks across every strip (Chats, Tasks, Settings): a far
+    /// face, one of this dashboard's, or All. A switch started for an
+    /// earlier pick (the strip's own far switch, or Projects' over a far
+    /// narrowing) stops before it commits.
     @MainActor static var farPickGeneration = 0
 
     /// Another combined dashboard's profile: its picture, dimmed as an
@@ -859,6 +862,8 @@ struct V2ProfileStrip: View {
             : nil
         let items = menuItems(profile, key: badge.map { CombinedBotsHomeOrder.key($0, profile) } ?? profile, order: order)
         return Button {
+            // The newer pick: a far switch still on its way stops.
+            Self.farPickGeneration += 1
             // While a switch runs, every chip is a pick the shell keeps for
             // when it ends (`V2QueuedProfilePick`), the one on screen too.
             let switching = appState.isProfileSwitching || shell.isPickingProfile
@@ -1011,7 +1016,8 @@ struct V2ProfileStrip: View {
         return Button {
             Haptics.selection()
             // The last tap wins: a profile kept for after a running switch
-            // no longer goes.
+            // no longer goes, nor a far switch still on its way.
+            Self.farPickGeneration += 1
             shell.dropQueuedProfilePick()
             if isSelected {
                 onChooseAll()

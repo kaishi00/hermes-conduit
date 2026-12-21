@@ -631,12 +631,25 @@ extension AppState {
             if quietDuringCall, !endingTheCall, isVoiceCallInProgress { return false }
             guard endingTheCall || !refusesCombinedSwitchDuringCall(to: dashboardID) else { return false }
             // The switch resumes on the picked profile, not first on the
-            // one it last used there (Eric, 2026-11-16).
-            rememberActiveProfile(profile, for: dashboardID)
+            // one it last used there (Eric, 2026-11-16). A quiet switch
+            // writes it only as it commits, so one that doesn't leaves the
+            // dashboard's remembered profile as it was.
+            if !quietDuringCall { rememberActiveProfile(profile, for: dashboardID) }
         }
         // Asked again as the switch commits, after its hop: a launch a newer
-        // one replaced in that window doesn't switch (issue 3088).
-        await switchDashboard(to: dashboardID, stillWanted: stillWanted)
+        // one replaced in that window doesn't switch (issue 3088). A quiet
+        // one also stops for a call that opened in that window.
+        let commits: () -> Bool
+        if quietDuringCall {
+            commits = { [weak self] in
+                guard let self, stillWanted(), endingTheCall || !self.isVoiceCallInProgress else { return false }
+                if let profile { self.rememberActiveProfile(profile, for: dashboardID) }
+                return true
+            }
+        } else {
+            commits = stillWanted
+        }
+        await switchDashboard(to: dashboardID, stillWanted: commits)
         guard activeDashboardID == dashboardID else { return false }
         // Its own list has the last word: the profile list read moves off a
         // profile it doesn't name, and its All stays as it was.
