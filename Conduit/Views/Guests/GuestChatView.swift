@@ -17,7 +17,10 @@ struct GuestChatView: View {
     @State private var draft = ""
     @State private var questionAnswer = ""
 
-    init(model: @autoclosure @escaping () -> GuestChatModel) {
+    @State private var classic: Bool
+
+    init(model: @autoclosure @escaping () -> GuestChatModel, classic: Bool = false) {
+        _classic = State(initialValue: classic)
         _model = StateObject(wrappedValue: model())
     }
 
@@ -57,7 +60,11 @@ struct GuestChatView: View {
                     if let last { withAnimation { proxy.scrollTo(last, anchor: .bottom) } }
                 }
             }
-            GuestComposer(model: model, draft: $draft)
+            if classic {
+                GuestClassicBar(model: model) { classic = false }
+            } else {
+                GuestComposer(model: model, draft: $draft)
+            }
         }
         .background(ConduitBackdrop())
         .toolbar {
@@ -102,7 +109,7 @@ struct GuestChatView: View {
     }
 
     /// A card's follow-up or button can go: no reply running and no send waiting.
-    private var canSendCards: Bool { model.runningTurn == nil && !model.sending }
+    private var canSendCards: Bool { !classic && model.runningTurn == nil && !model.sending }
 
     /// A card's follow-up or button: sent as the guest's own message.
     private func sendFollowUp(_ text: String) {
