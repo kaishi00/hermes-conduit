@@ -416,14 +416,19 @@ extension AppState {
     /// switches to that dashboard and profile as Projects shows, so the
     /// list is the selected face's rather than the dashboard left under
     /// it. False when no narrowing is in effect, or the switch didn't
-    /// land on it (another pick, All or a switch replaced it meanwhile).
+    /// land on it (another pick, All or a switch replaced it meanwhile, or
+    /// `stillShowsProjects` says Projects was left before it committed:
+    /// the narrowing then stays, for Sessions). During a call nothing
+    /// switches and nothing is said: Projects keeps listing the dashboard
+    /// on screen's, as it did before, since showing it opens no chat.
     @discardableResult
-    func switchToFarProfileForProjects() async -> Bool {
-        guard let focus = chatsFarProfileInEffect else { return false }
+    func switchToFarProfileForProjects(stillShowsProjects: @escaping () -> Bool = { true }) async -> Bool {
+        guard let focus = chatsFarProfileInEffect,
+              !isCallEndingDashboardSwitch(to: focus.dashboardID) else { return false }
         return await switchForCombinedProfile(
             in: focus.dashboardID,
             profile: focus.profile,
-            stillWanted: { [weak self] in self?.chatsFarProfile == focus }
+            stillWanted: { [weak self] in self?.chatsFarProfile == focus && stillShowsProjects() }
         )
     }
 

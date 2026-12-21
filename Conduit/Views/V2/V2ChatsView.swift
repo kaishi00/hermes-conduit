@@ -762,11 +762,15 @@ struct V2ChatsView: View {
         }
         // Projects shown while Chats is narrowed to another dashboard's
         // profile: switch there, so the projects listed are the selected
-        // face's, not the dashboard on screen's under it.
+        // face's, not the dashboard on screen's under it. Back to Sessions
+        // before it commits, nothing switches.
         .onChange(of: showingProjects, initial: true) { _, projects in
             guard projects, let focus = appState.chatsFarProfileInEffect else { return }
+            let defaults = updates.defaults
             Task { @MainActor in
-                guard await appState.switchToFarProfileForProjects() else { return }
+                guard await appState.switchToFarProfileForProjects(stillShowsProjects: {
+                    V2SessionsBarControls.resolve(defaults: defaults).presentation == .projects
+                }) else { return }
                 // Picked by the name its own list gives (issue 2646), as
                 // the strip's far tap does.
                 if !appState.profilesMatch(appState.activeProfile, focus.profile),

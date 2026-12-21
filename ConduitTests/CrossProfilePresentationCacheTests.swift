@@ -4289,6 +4289,12 @@ extension CrossProfilePresentationCacheTests {
 
         XCTAssertTrue(appState.focusChatsOnFarProfile("atlas", in: mac.id))
         XCTAssertEqual(appState.activeDashboardID, vps.id, "Chats narrows in place")
+        // Back to Sessions before it commits: nothing switches, and Chats
+        // keeps its narrowing.
+        let left = await appState.switchToFarProfileForProjects(stillShowsProjects: { false })
+        XCTAssertFalse(left, "Projects left: no switch")
+        XCTAssertEqual(appState.activeDashboardID, vps.id)
+        XCTAssertNotNil(appState.chatsFarProfileInEffect, "Sessions keeps its narrowing")
         let switched = await appState.switchToFarProfileForProjects()
         XCTAssertTrue(switched)
         XCTAssertEqual(appState.activeDashboardID, mac.id, "Projects lists the far dashboard's projects")
