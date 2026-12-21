@@ -772,13 +772,17 @@ struct V2ChatsView: View {
         // `V2OnlyProjectOpening`). Not while a profile switch is under
         // way: All turns off before the profile changes, and the outgoing
         // profile's project would open over the incoming one's list.
-        .onChange(of: onlyProject.map { "\(onlyProjectScope)|\($0.listID)|\(visibility.isShown)|\(onlyProjectSwitching)" }, initial: true) { _, key in
+        // The layout is in the key too: an iPhone split in landscape that
+        // turns back to one column opens it then. Nothing opens under a
+        // sheet (Show in All, Archived…): the page would wait under it.
+        .onChange(of: onlyProject.map { "\(onlyProjectScope)|\($0.listID)|\(visibility.isShown)|\(onlyProjectSwitching)|\(onlyProjectOnPhoneUnsplit)" }, initial: true) { _, key in
             guard key != nil, let project = onlyProject,
                   onlyProjectOpening.opens(
                       scope: onlyProjectScope,
                       isShown: visibility.isShown,
-                      onPhoneUnsplit: UIDevice.current.userInterfaceIdiom == .phone && !shell.isSplit,
-                      switching: onlyProjectSwitching
+                      onPhoneUnsplit: onlyProjectOnPhoneUnsplit,
+                      switching: onlyProjectSwitching,
+                      underASheet: SheetAboveAllHost.topPresenter()?.presentingViewController != nil
                   ) else { return }
             shell.openOnlyProject(project)
         }
@@ -2998,6 +3002,11 @@ struct V2ChatsView: View {
         "\(appState.activeDashboardID?.uuidString ?? "")|\(appState.activeProfile)|\(appState.isAllProfilesChatsOn)"
     }
 
+    /// The iPhone in one column: the only layout where it opens by itself.
+    private var onlyProjectOnPhoneUnsplit: Bool {
+        UIDevice.current.userInterfaceIdiom == .phone && !shell.isSplit
+    }
+
     /// A profile switch under way, picked on the strip or in AppState.
     private var onlyProjectSwitching: Bool {
         appState.isProfileSwitching || shell.isPickingProfile
@@ -4388,10 +4397,10 @@ struct V2OnlyProjectOpening: Equatable {
     }
 
     /// Whether the only project opens now: Projects on screen on an
-    /// unsplit iPhone, no profile switch under way, and not opened yet for
-    /// this scope. Records the scope when it does.
-    mutating func opens(scope: String, isShown: Bool, onPhoneUnsplit: Bool, switching: Bool) -> Bool {
-        guard isShown, onPhoneUnsplit, !switching, openedFor != scope else { return false }
+    /// unsplit iPhone, no sheet over it, no profile switch under way, and
+    /// not opened yet for this scope. Records the scope when it does.
+    mutating func opens(scope: String, isShown: Bool, onPhoneUnsplit: Bool, switching: Bool, underASheet: Bool = false) -> Bool {
+        guard isShown, onPhoneUnsplit, !switching, !underASheet, openedFor != scope else { return false }
         openedFor = scope
         return true
     }

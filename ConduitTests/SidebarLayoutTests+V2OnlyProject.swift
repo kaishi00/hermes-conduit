@@ -53,6 +53,7 @@ extension SidebarLayoutTests {
         XCTAssertFalse(latch.opens(scope: "a", isShown: false, onPhoneUnsplit: true, switching: false))
         XCTAssertFalse(latch.opens(scope: "a", isShown: true, onPhoneUnsplit: false, switching: false))
         XCTAssertFalse(latch.opens(scope: "a", isShown: true, onPhoneUnsplit: true, switching: true))
+        XCTAssertFalse(latch.opens(scope: "a", isShown: true, onPhoneUnsplit: true, switching: false, underASheet: true))
         // None of those used the visit up.
         XCTAssertNil(latch.openedFor)
         XCTAssertTrue(latch.opens(scope: "a", isShown: true, onPhoneUnsplit: true, switching: false))
