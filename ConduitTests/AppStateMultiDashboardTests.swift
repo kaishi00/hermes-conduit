@@ -1407,6 +1407,51 @@ final class AppStateMultiDashboardTests: XCTestCase {
         XCTAssertTrue(SavedDashboardMigrator.loadRegistry(defaults: defaults).dashboards.isEmpty)
     }
 
+    func testRemovedPasswordDoesNotDiscardAnotherListenersCloudflareToken() throws {
+        let (app, id) = try removalWithRefusedDeletes()
+        let other = "https://other.example.com"
+        KeychainHelper.saveCloudflareAccess(
+            try XCTUnwrap(CloudflareAccessCredentials.from(clientID: "other", clientSecret: "fixture")), origin: other
+        )
+        XCTAssertTrue(app.removeDashboard(id))
+        backend.failingDeletes = []
+        backend.failingAccountPrefixes = ["hermes-conduit.cloudflare-access.v1."]
+        XCTAssertTrue(SavedDashboardMigrator.loadRegistry(defaults: defaults).dashboards.isEmpty)
+        XCTAssertEqual(KeychainHelper.loadCloudflareKeychainRecord()?.origin, other)
+        backend.failingAccountPrefixes = []
+        let otherID = track(app.registerDashboard(forNormalizedURL: other))
+        app.retrySignInFromBackground()
+        XCTAssertEqual(KeychainHelper.loadCloudflareKeychainRecord(dashboardID: otherID)?.clientID, "other")
+    }
+
+    func testRemovalVetoIsInFirstCommittedRegistry() throws {
+        let (app, id) = try removalWithRefusedDeletes()
+        var first: Data?
+        backend.afterWrite = { account in
+            if account == KeychainHelper.dashboardRegistryAccount, first == nil {
+                first = KeychainHelper.loadDashboardRegistryData()
+            }
+        }
+        XCTAssertTrue(app.removeDashboard(id))
+        backend.afterWrite = nil
+        // Simulate interruption immediately after the list write, before
+        // cleanup or any new preferences have reached disk.
+        defaults.removePersistentDomain(forName: defaultsSuite)
+        XCTAssertTrue(KeychainHelper.saveDashboardRegistryData(try XCTUnwrap(first)))
+        XCTAssertTrue(SavedDashboardMigrator.loadRegistry(defaults: defaults).dashboards.isEmpty)
+    }
+
+    func testRemovedDashboardCannotMigrateBackOnItsFormerScheme() throws {
+        let (app, id) = try removalWithRefusedDeletes()
+        KeychainHelper.saveCredentials(DashboardCredentials(
+            baseURL: "http://mac.example.com", username: "fixture", password: "old", requiresFaceID: false
+        ))
+        XCTAssertTrue(app.removeDashboard(id))
+        backend.failingDeletes = []
+        XCTAssertTrue(SavedDashboardMigrator.loadRegistry(defaults: defaults).dashboards.isEmpty)
+        XCTAssertNil(KeychainHelper.loadCredentials())
+    }
+
     func testRemovalRetiresPendingSessionOnlyWhenTheListWasSaved() throws {
         let (app, id) = try appWithRefusedSession()
         backend.failingAccounts = [KeychainHelper.dashboardRegistryAccount]
