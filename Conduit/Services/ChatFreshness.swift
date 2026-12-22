@@ -26,8 +26,9 @@ enum ChatFreshness: Equatable {
     /// An authoritative read just proved the rows current.
     case upToDate
     /// A read that should have settled this failed or was skipped, so rows
-    /// may be behind Hermes.
-    case mayBeOutOfDate
+    /// may be behind Hermes. The one state that says so in words and offers
+    /// a retry.
+    case couldNotCheck
 
     struct Inputs: Equatable {
         /// The chat has at least one row to show.
@@ -42,6 +43,9 @@ enum ChatFreshness: Equatable {
         var isSynchronizing: Bool
         /// The rows on screen are a saved copy, while Hermes is reachable.
         var savedCopyOnScreen: Bool
+        /// A turn is running: its own working, thinking and streaming rows
+        /// already say Hermes is busy at the end of the transcript.
+        var liveTurnRunning: Bool
         /// `transcriptFreshnessIsStale`: a freshness read failed, or a
         /// resume was too large for the whole transcript.
         var isStale: Bool
@@ -54,6 +58,7 @@ enum ChatFreshness: Equatable {
             openFailed: Bool = false,
             isSynchronizing: Bool = false,
             savedCopyOnScreen: Bool = false,
+            liveTurnRunning: Bool = false,
             isStale: Bool = false,
             confirmedAt: Date? = nil
         ) {
@@ -62,20 +67,22 @@ enum ChatFreshness: Equatable {
             self.openFailed = openFailed
             self.isSynchronizing = isSynchronizing
             self.savedCopyOnScreen = savedCopyOnScreen
+            self.liveTurnRunning = liveTurnRunning
             self.isStale = isStale
             self.confirmedAt = confirmedAt
         }
     }
 
     /// How long "Up to date" stays after a confirmation.
-    static let confirmationLinger: TimeInterval = 4
+    static let confirmationLinger: TimeInterval = 3
 
     static func resolve(_ input: Inputs, now: Date = Date()) -> ChatFreshness {
         // A chat with nothing on screen has its own opening and empty
-        // states; a banner or an error already says what's wrong.
-        guard input.hasRows, !input.offlineBannerShown, !input.openFailed else { return .hidden }
+        // states; a banner or an error already says what's wrong, and a
+        // running turn draws its own working row at the transcript's end.
+        guard input.hasRows, !input.offlineBannerShown, !input.openFailed, !input.liveTurnRunning else { return .hidden }
         if input.isSynchronizing || input.savedCopyOnScreen { return .checking }
-        if input.isStale { return .mayBeOutOfDate }
+        if input.isStale { return .couldNotCheck }
         if let confirmedAt = input.confirmedAt {
             let age = now.timeIntervalSince(confirmedAt)
             // A confirmation stamped in the future is a clock step, not

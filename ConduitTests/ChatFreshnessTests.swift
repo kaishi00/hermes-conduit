@@ -32,19 +32,30 @@ final class ChatFreshnessTests: XCTestCase {
         XCTAssertEqual(resolve(input), .checking)
     }
 
+    func testARunningTurnSaysNothingBecauseItsOwnRowAtTheEndSpeaks() {
+        // The thinking, working and streaming rows already say Hermes is
+        // busy at the transcript's end; a glyph there would double them.
+        XCTAssertEqual(resolve(.init(hasRows: true, isSynchronizing: true, liveTurnRunning: true)), .hidden)
+        XCTAssertEqual(resolve(.init(hasRows: true, liveTurnRunning: true, isStale: true)), .hidden)
+        XCTAssertEqual(
+            resolve(.init(hasRows: true, liveTurnRunning: true, confirmedAt: now.addingTimeInterval(-1))),
+            .hidden
+        )
+    }
+
     func testTheOfflineBannerAndAnOpenErrorAreNotRepeated() {
         XCTAssertEqual(resolve(.init(hasRows: true, offlineBannerShown: true, savedCopyOnScreen: true)), .hidden)
         XCTAssertEqual(resolve(.init(hasRows: true, openFailed: true, isStale: true)), .hidden)
     }
 
-    func testAStaleChatThatIsNotBeingCheckedMayBeBehind() {
-        XCTAssertEqual(resolve(.init(hasRows: true, isStale: true)), .mayBeOutOfDate)
+    func testAStaleChatThatIsNotBeingCheckedCouldNotBeChecked() {
+        XCTAssertEqual(resolve(.init(hasRows: true, isStale: true)), .couldNotCheck)
     }
 
     func testStaleOutranksARecentConfirmation() {
         // A confirmation from before a failed read proves nothing now.
         let input = ChatFreshness.Inputs(hasRows: true, isStale: true, confirmedAt: now.addingTimeInterval(-1))
-        XCTAssertEqual(resolve(input), .mayBeOutOfDate)
+        XCTAssertEqual(resolve(input), .couldNotCheck)
     }
 
     func testAFreshConfirmationSaysUpToDateOnlyBriefly() {

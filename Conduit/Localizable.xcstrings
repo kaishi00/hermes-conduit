@@ -232246,84 +232246,84 @@
         }
       }
     },
-    "Messages may be out of date" : {
+    "Couldn’t check for new messages" : {
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Nachrichten sind möglicherweise veraltet"
+            "value" : "Neue Nachrichten konnten nicht abgerufen werden"
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Es posible que los mensajes no estén al día"
+            "value" : "No se pudieron comprobar los mensajes nuevos"
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Les messages ne sont peut-être pas à jour"
+            "value" : "Impossible de vérifier les nouveaux messages"
           }
         },
         "id" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Pesan mungkin sudah usang"
+            "value" : "Tidak dapat memeriksa pesan baru"
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "I messaggi potrebbero non essere aggiornati"
+            "value" : "Impossibile controllare i nuovi messaggi"
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "メッセージが最新でない可能性があります"
+            "value" : "新しいメッセージを確認できませんでした"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "메시지가 최신이 아닐 수 있습니다"
+            "value" : "새 메시지를 확인하지 못했습니다"
           }
         },
         "pl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Wiadomości mogą być nieaktualne"
+            "value" : "Nie udało się sprawdzić nowych wiadomości"
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "As mensagens podem estar desatualizadas"
+            "value" : "Não foi possível verificar novas mensagens"
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Сообщения могут быть устаревшими"
+            "value" : "Не удалось проверить новые сообщения"
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Mesajlar güncel olmayabilir"
+            "value" : "Yeni mesajlar denetlenemedi"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "消息可能不是最新的"
+            "value" : "无法检查新消息"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "訊息可能不是最新的"
+            "value" : "無法檢查新訊息"
           }
         }
       }

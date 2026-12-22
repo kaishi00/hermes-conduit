@@ -767,12 +767,6 @@ struct ChatView: View {
         .safeAreaInset(edge: .top, spacing: 0) {
             transcriptTopBar
                 .animation(.easeInOut(duration: 0.2), value: showsOfflineBanner)
-                // Whether these rows are the newest Hermes has. Floats just
-                // under the bar, so it never moves a row.
-                .overlay(alignment: .bottom) {
-                    ChatFreshnessLine(freshness: chatFreshness)
-                        .alignmentGuide(.bottom) { $0[.top] }
-                }
         }
         // Centered over the composer, so either thumb reaches it.
         .overlay(alignment: .bottom) {
@@ -784,6 +778,11 @@ struct ChatView: View {
                 jumpToLatest: { requestLatest(animated: true) },
                 followingChanged: {
                     scrollEventRouter.saveChatScrollPosition(for: renderedScrollSessionKey)
+                },
+                freshness: chatFreshness,
+                retryFreshness: {
+                    // The same open a tap on the chat makes.
+                    if let id = appState.activeSessionId { appState.requestOpenSession(id) }
                 }
             )
         }
@@ -1143,6 +1142,7 @@ struct ChatView: View {
             openFailed: appState.openChatOpenFailed,
             isSynchronizing: appState.liveChatIsOnItsWay || appState.reconciliation != nil,
             savedCopyOnScreen: showsOfflineCopy && !showsOfflineBanner,
+            liveTurnRunning: appState.turnState == .running,
             isStale: appState.transcriptFreshnessIsStale,
             confirmedAt: appState.chatTranscriptConfirmedAt
         ))
@@ -1424,6 +1424,11 @@ private struct ChatJumpControls: View {
     let jumpToQuestion: @MainActor (String) -> Void
     let jumpToLatest: @MainActor () -> Void
     let followingChanged: @MainActor () -> Void
+    /// Whether the rows are the newest Hermes has (ChatFreshness): a glyph
+    /// at the transcript's end, or a ring on the jump button while the end
+    /// is off screen.
+    var freshness: ChatFreshness = .hidden
+    var retryFreshness: @MainActor () -> Void = {}
 
     private var jumpIcon: String {
         switch pendingKind {
@@ -1487,6 +1492,7 @@ private struct ChatJumpControls: View {
                         Image(systemName: "arrow.down")
                             .font(.system(size: 15, weight: .bold))
                             .frame(width: 44, height: 44)
+                            .overlay { if freshness == .checking { ChatFreshnessRing() } }
                     }
                 }
                 .conduitGlassControl(
@@ -1505,6 +1511,11 @@ private struct ChatJumpControls: View {
                 ))
                 .padding(.horizontal, 18)
                 .padding(.bottom, 14)
+            } else {
+                // The end of the transcript is on screen: its glyph.
+                ChatFreshnessLine(freshness: freshness, retry: retryFreshness)
+                    .padding(.horizontal, 18)
+                    .padding(.bottom, 14)
             }
         }
         .onChange(of: inputs.isFollowingLatest) { _, _ in followingChanged() }

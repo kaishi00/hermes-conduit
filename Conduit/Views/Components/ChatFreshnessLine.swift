@@ -2,16 +2,27 @@
 //  ChatFreshnessLine.swift
 //  Conduit
 //
-//  A small capsule over the top of the open chat that says whether the
-//  rows on screen are the newest Hermes has: "Checking for new messages…"
-//  while a saved copy or a read is in flight, a brief "Messages are up to date" once an
-//  authoritative read proves it, and "May be out of date" when a read that
-//  should have settled it failed. It takes no taps and moves nothing: it
-//  floats over the transcript instead of taking room from it.
+//  The end of the open chat's transcript says whether its rows are the
+//  newest Hermes has, in a glyph rather than words:
+//
+//    checking       a dot breathing inside a still ring, in secondary grey
+//                   (not the working blue: that colour means a bot is
+//                   working, and nothing here is a bot)
+//    confirmed      a green check that pops in, holds, and fades away
+//    couldn't check a warning, the words and a Retry. A glyph can't say
+//                   this, and it stays until a check succeeds
 //
 //  What to say comes from ChatFreshness (pure, tested). This view only
-//  paces it: a check that finishes at once never flashes, and a
-//  confirmation leaves on its own.
+//  paces it: a check that finishes at once never shows, one that shows
+//  stays long enough to be seen, and a confirmation leaves on its own.
+//
+//  It floats over the transcript's bottom edge, so it moves no row. With
+//  the end of the transcript off screen, ChatJumpControls draws a ring on
+//  its jump-to-latest button instead (ChatFreshnessRing).
+//
+//  Under Reduce Motion, in Low Power Mode and while the phone runs hot the
+//  glyph holds still, as the orbs do (ConduitOrb.moves), and the checking
+//  state gains a short caption: a frozen icon alone says nothing.
 //
 
 import SwiftUI
@@ -19,85 +30,215 @@ import SwiftUI
 struct ChatFreshnessLine: View {
     /// `ChatFreshness.resolve` over the chat on screen's facts.
     let freshness: ChatFreshness
+    var retry: () -> Void = {}
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @ObservedObject private var devicePower = DevicePowerState.shared
     @State private var shown: ChatFreshness = .hidden
+    @State private var checkingShownAt: Date?
 
     /// A check shorter than this never shows: most opens settle inside it.
     static let checkingDelay: Duration = .milliseconds(600)
+    /// Once shown, the check stays at least this long, so it reads as a
+    /// check and not a flicker.
+    static let checkingMinimum: TimeInterval = 0.4
     static let hideDelay: Duration = .milliseconds(250)
+    /// How long the confirmation takes to fade away.
+    static let fadeOut: TimeInterval = 0.6
+
+    private var moves: Bool {
+        !reduceMotion && ConduitOrb.moves(
+            lowPowerMode: devicePower.isLowPowerModeEnabled,
+            thermalState: devicePower.thermalState
+        )
+    }
 
     var body: some View {
         ZStack {
-            if shown != .hidden {
-                HStack(spacing: 6) {
-                    leading(for: shown)
-                    Text(text(for: shown))
-                        .scaledFont(.caption.weight(.medium))
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                }
-                .padding(.horizontal, 12)
-                .padding(.vertical, 6)
-                .background(.regularMaterial, in: Capsule())
-                .dynamicTypeSize(...DynamicTypeSize.pinnedChromeCap)
-                .padding(.top, 6)
-                .transition(reduceMotion ? .opacity : .move(edge: .top).combined(with: .opacity))
-                .accessibilityElement(children: .combine)
-                .accessibilityAddTraits(shown == .checking ? .updatesFrequently : [])
-                .accessibilityIdentifier("chat.freshness")
+            switch shown {
+            case .hidden:
+                EmptyView()
+            case .checking:
+                checkingGlyph
+                    .transition(.opacity)
+            case .upToDate:
+                Image(systemName: "checkmark.circle")
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundStyle(Color.green)
+                    .padding(6)
+                    .background(.regularMaterial, in: Circle())
+                    .transition(reduceMotion ? .opacity : .scale(scale: 0.55).combined(with: .opacity))
+                    .accessibilityHidden(true)
+                    .accessibilityIdentifier("chat.freshness.confirmed")
+            case .couldNotCheck:
+                couldNotCheckPill
+                    .transition(.opacity)
             }
+        }
+        .task(id: freshness) { await settle(to: freshness) }
+        .onChange(of: shown) { _, now in announce(now) }
+    }
+
+    // MARK: - States
+
+    private var checkingGlyph: some View {
+        HStack(spacing: 6) {
+            FreshnessBreathingDot(moves: moves)
+            if !moves {
+                Text(AppLocalization.string("Checking…"))
+                    .scaledFont(.caption.weight(.medium))
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+            }
+        }
+        .padding(.horizontal, 7)
+        .padding(.vertical, 6)
+        .background(.regularMaterial, in: Capsule())
+        .dynamicTypeSize(...DynamicTypeSize.pinnedChromeCap)
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+        .accessibilityIdentifier("chat.freshness.checking")
+    }
+
+    private var couldNotCheckPill: some View {
+        HStack(spacing: 8) {
+            Image(systemName: "exclamationmark.triangle")
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(Color.orange)
+                .accessibilityHidden(true)
+            Text(AppLocalization.string("Couldn’t check for new messages"))
+                .scaledFont(.caption.weight(.medium))
+                .foregroundStyle(.secondary)
+                .lineLimit(2)
+            Button(action: retry) {
+                Text(AppLocalization.string("Retry"))
+                    .scaledFont(.caption.weight(.semibold))
+                    .padding(.horizontal, 6)
+                    .frame(minHeight: 32)
+            }
+            .buttonStyle(.plain)
+            .foregroundStyle(Color.conduitAccent)
+            .accessibilityIdentifier("chat.freshness.retry")
+        }
+        .padding(.leading, 12)
+        .padding(.trailing, 6)
+        .padding(.vertical, 2)
+        .background(.regularMaterial, in: Capsule())
+        .dynamicTypeSize(...DynamicTypeSize.pinnedChromeCap)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("chat.freshness.failed")
+    }
+
+    // MARK: - Pacing
+
+    private func settle(to target: ChatFreshness) async {
+        switch target {
+        case .hidden:
+            try? await Task.sleep(for: Self.hideDelay)
+            guard !Task.isCancelled else { return }
+            show(.hidden)
+        case .checking:
+            try? await Task.sleep(for: Self.checkingDelay)
+            guard !Task.isCancelled else { return }
+            show(.checking)
+        case .upToDate:
+            await holdCheckingBriefly()
+            guard !Task.isCancelled else { return }
+            show(.upToDate)
+            // Nothing re-resolves when the linger ends, so the fade is
+            // this task's: it ends with the task if the state moves on.
+            try? await Task.sleep(for: .seconds(ChatFreshness.confirmationLinger))
+            guard !Task.isCancelled else { return }
+            show(.hidden, fadeDuration: Self.fadeOut)
+        case .couldNotCheck:
+            await holdCheckingBriefly()
+            guard !Task.isCancelled else { return }
+            show(.couldNotCheck)
+        }
+    }
+
+    /// A check already showing stays its minimum, so a fast answer doesn't
+    /// turn it into a flicker.
+    private func holdCheckingBriefly() async {
+        guard shown == .checking, let since = checkingShownAt else { return }
+        let remaining = Self.checkingMinimum - Date().timeIntervalSince(since)
+        if remaining > 0 { try? await Task.sleep(for: .seconds(remaining)) }
+    }
+
+    private func show(_ next: ChatFreshness, fadeDuration: TimeInterval? = nil) {
+        guard shown != next else { return }
+        let animation = fadeDuration.map { Animation.easeOut(duration: $0) }
+            ?? ConduitMotion.ease(reduceMotion: reduceMotion)
+        withAnimation(animation) { shown = next }
+        checkingShownAt = next == .checking ? Date() : nil
+    }
+
+    /// The glyph is for eyes; VoiceOver hears each change once, not a
+    /// spinner.
+    private func announce(_ now: ChatFreshness) {
+        let text: String
+        switch now {
+        case .checking: text = AppLocalization.string("Checking for new messages…")
+        case .upToDate: text = AppLocalization.string("Messages are up to date")
+        case .couldNotCheck: text = AppLocalization.string("Couldn’t check for new messages")
+        case .hidden: return
+        }
+        AccessibilityNotification.Announcement(text).post()
+    }
+}
+
+/// A dot breathing inside a still ring. SwiftUI stops servicing the
+/// TimelineView off screen, as for the orbs.
+private struct FreshnessBreathingDot: View {
+    let moves: Bool
+    static let size: CGFloat = 14
+    static let period: Double = 1.2
+
+    var body: some View {
+        TimelineView(.animation(paused: !moves)) { context in
+            let phase = moves
+                ? 0.5 + 0.5 * sin(2 * .pi * context.date.timeIntervalSinceReferenceDate / Self.period)
+                : 1
+            ZStack {
+                Circle()
+                    .strokeBorder(Color.secondary.opacity(0.4), lineWidth: 1.5)
+                Circle()
+                    .fill(Color.secondary)
+                    .padding(3.5)
+                    .scaleEffect(0.55 + 0.45 * phase)
+                    .opacity(0.45 + 0.55 * phase)
+            }
+            .frame(width: Self.size, height: Self.size)
+        }
+    }
+}
+
+/// A ring turning around the jump-to-latest button while a check runs and
+/// the end of the transcript is off screen. Holds a still arc where motion
+/// stops.
+struct ChatFreshnessRing: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @ObservedObject private var devicePower = DevicePowerState.shared
+
+    private var moves: Bool {
+        !reduceMotion && ConduitOrb.moves(
+            lowPowerMode: devicePower.isLowPowerModeEnabled,
+            thermalState: devicePower.thermalState
+        )
+    }
+
+    var body: some View {
+        TimelineView(.animation(paused: !moves)) { context in
+            let turn = moves
+                ? context.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 1.4) / 1.4 * 360
+                : 0
+            Circle()
+                .trim(from: 0, to: 0.28)
+                .stroke(Color.secondary, style: StrokeStyle(lineWidth: 1.8, lineCap: .round))
+                .rotationEffect(.degrees(turn))
+                .padding(-3)
         }
         .allowsHitTesting(false)
-        .task(id: freshness) {
-            switch freshness {
-            case .hidden:
-                try? await Task.sleep(for: Self.hideDelay)
-                guard !Task.isCancelled else { return }
-                show(.hidden)
-            case .checking:
-                try? await Task.sleep(for: Self.checkingDelay)
-                guard !Task.isCancelled else { return }
-                show(.checking)
-            case .upToDate:
-                show(.upToDate)
-                try? await Task.sleep(for: .seconds(ChatFreshness.confirmationLinger))
-                guard !Task.isCancelled else { return }
-                show(.hidden)
-            case .mayBeOutOfDate:
-                show(.mayBeOutOfDate)
-            }
-        }
-    }
-
-    private func show(_ next: ChatFreshness) {
-        guard shown != next else { return }
-        withAnimation(ConduitMotion.ease(reduceMotion: reduceMotion)) { shown = next }
-    }
-
-    @ViewBuilder
-    private func leading(for state: ChatFreshness) -> some View {
-        switch state {
-        case .checking:
-            ProgressView().controlSize(.mini)
-        case .upToDate:
-            Image(systemName: "checkmark.circle")
-                .font(.caption.weight(.medium))
-                .foregroundStyle(.secondary)
-        case .mayBeOutOfDate:
-            Image(systemName: "exclamationmark.triangle")
-                .font(.caption.weight(.medium))
-                .foregroundStyle(.orange)
-        case .hidden:
-            EmptyView()
-        }
-    }
-
-    private func text(for state: ChatFreshness) -> String {
-        switch state {
-        case .checking: AppLocalization.string("Checking for new messages…")
-        case .upToDate: AppLocalization.string("Messages are up to date")
-        case .mayBeOutOfDate: AppLocalization.string("Messages may be out of date")
-        case .hidden: ""
-        }
+        .accessibilityHidden(true)
+        .accessibilityIdentifier("chat.freshness.ring")
     }
 }

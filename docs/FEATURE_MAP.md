@@ -14488,42 +14488,52 @@ or only its connection log.
 
 **Checked:** 2026-12-21, adde826 (not yet a pull request).
 
-## Open chat's freshness line
+## Open chat's freshness glyph
 
-A small capsule over the top of the open chat that says whether its rows
-are the newest Hermes has: "Checking for new messages…" while a saved copy
-is up (Hermes reachable) or a resume or read is in flight, "Messages are up
-to date" for four seconds once an authoritative read proves it, and
-"Messages may be out of date" when a read that should have settled it
-failed. It floats over the transcript, so it moves no row.
+A glyph at the end of the open chat's transcript says whether its rows are
+the newest Hermes has, in place of words: a dot breathing inside a still
+ring while a saved copy is up (Hermes reachable) or a resume or read is in
+flight; a green check that pops in and fades after three seconds once an
+authoritative read proves it; and, when a read that should have settled it
+failed, a warning with "Couldn't check for new messages" and a Retry that
+opens the chat again. It floats over the transcript's bottom edge, so it
+moves no row. With the end of the transcript off screen, a ring turns
+around the jump-to-latest button instead.
 
-**Siblings:** the offline banner (Hermes unreachable: it speaks, the capsule
+**Siblings:** the offline banner (Hermes unreachable: it speaks, the glyph
 stays out) · the saved copy's opening row and the opening row (an empty
-chat: they speak, the capsule stays out) · the Chats list "Updating…"
-capsule (the list's own staleness, not a chat's) · not needed: Bots Home,
-Watch, CarPlay and the widget (they open no transcript of their own), a
-Kept chat's composer · text: three new keys in Localizable.xcstrings,
-translated in every shipped language (drafted, native review pending)
+chat: they speak, the glyph stays out) · the running turn's thinking,
+working and streaming rows (they speak at the same spot, so the glyph stays
+out while a turn runs) · the jump-to-latest button (carries the ring) · the
+Chats list "Updating…" capsule (the list's own staleness, not a chat's) ·
+not needed: Bots Home, Watch, CarPlay and the widget (they open no
+transcript of their own), a Kept chat's composer · text: the glyph is
+wordless except the failure (one new key in Localizable.xcstrings,
+translated in every shipped language; drafted, native review pending), and
+its Reduce Motion caption reuses "Checking…"
 
 **Desktop app:** unchecked: look at whether desktop's transcript says a
 cached session is still loading, and whether its resume reads the stored
 message count.
 
 **Code**
-- What to say: `Conduit/Services/ChatFreshness.swift` (ChatFreshness, Inputs, resolve; checking outranks stale, stale outranks a confirmation, a confirmation lingers 4 s, a future stamp is ignored)
+- What to say: `Conduit/Services/ChatFreshness.swift` (ChatFreshness, Inputs, resolve; a running turn outranks all, checking outranks stale, stale outranks a confirmation, a confirmation lingers 3 s, a future stamp is ignored)
 - Facts: `Conduit/Services/AppState+ChatOpenTrace.swift` (noteChatTranscriptConfirmed), `Conduit/Services/AppState+Reconciliation.swift` (applyChatResume's landing), `Conduit/Services/AppState+TranscriptFreshness.swift` (the merge and the unchanged verdict; reset with the conversation), `Conduit/Services/AppState.swift` (chatTranscriptConfirmedAt; transcriptFreshnessIsStale now publishes when it changes)
-- The capsule: `Conduit/Views/Components/ChatFreshnessLine.swift` (a check under 0.6 s never shows, takes no taps); placed in `Conduit/Views/ChatView.swift` (an overlay under transcriptTopBar's inset, so it never resizes it)
+- The glyph: `Conduit/Views/Components/ChatFreshnessLine.swift` (ChatFreshnessLine, ChatFreshnessRing: a check under 0.6 s never shows, one that shows stays 0.4 s, holds still under Reduce Motion, Low Power Mode and heat like ConduitOrb); placed in `Conduit/Views/ChatView.swift` (ChatJumpControls draws it in the slot the jump button leaves)
 - Tests: `ConduitTests/ChatFreshnessTests.swift`
 
 **Rulings**
+- Breathing dot in secondary grey, not an orb and not the working blue: orbs mean a bot is working, and nothing here is a bot (2026-12-22).
 - It says "up to date" only for a moment after proof, then goes quiet: a line that stays on would promise what nobody is checking (2026-12-21).
 - Stale outranks a recent confirmation: a confirmation from before a failed read proves nothing now.
+- The failure alone has words and a tap target: an icon can't say what failed.
 
 **Open gaps**
 - It can't say how many messages are new: the resume's message count and the rows on screen count different things, so a number would be a guess.
-- A return to the app shows "Messages are up to date" after the freshness read but not "Checking" during it: that read doesn't set the synchronizing state.
+- A return to the app shows the check after the freshness read but not the dot during it: that read doesn't set the synchronizing state.
+- Retry opens the chat again (requestOpenSession); an open that finds the chat already settled may only read it. Whether that clears a stale flag is unproven.
 
-**Checked:** 2026-12-21, adde826 (not yet a pull request; Linux package tests for ChatFreshness, native Xcode tests pending).
+**Checked:** 2026-12-22, adde826 (not yet a pull request; Linux package tests for ChatFreshness, native Xcode tests pending).
 
 ## Chats list changes made elsewhere
 
