@@ -260,6 +260,7 @@ struct V2ProjectPage: View {
         .onDisappear { pinActivity.invalidate() }
         .onChange(of: pinBoard) { _, _ in
             pinActivity.invalidate()
+            pinActivity.beginFile()
             pinsRefresh += 1
         }
         // Scroll recovery rebuilds the List, not the board. Keep its upload queue.

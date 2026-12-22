@@ -79,7 +79,6 @@ struct V2ProjectPins: View {
             }
         }
         .task(id: "\(folder)|\(profile)|\(appState.isConnected)|\(refresh)") { await reload() }
-        .onChange(of: board) { activity.beginFile() }
         .sheet(item: $editing) { draft in
             V2ProjectPinEditor(draft: draft) { fields in
                 await save(draft, fields: fields)
