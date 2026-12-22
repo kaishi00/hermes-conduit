@@ -439,6 +439,7 @@ extension AppState {
     func closeGeminiLiveConversation() {
         // A call that kept its profile across a switch gives its jobs back.
         defer { callEndedOffItsProfile() }
+        let stillAwaitingConsent = geminiLiveControllerCreated && geminiLiveController.awaitingConsent == .geminiLive
         callOffWaitingCall(.geminiLive)
         // Before the call stops, while its transcript still reads (#449).
         finishHermesCallbacks(engine: .geminiLive)
@@ -448,6 +449,7 @@ extension AppState {
         voiceBackgroundJobSupervisor.detachLiveThread()
         dropGeminiLiveHostContext()
         if voiceCallRecorder?.engine == .geminiLive { finishVoiceCallRecording() }
+        clearConsentFallbackOnClose(for: .geminiLive, stillAwaitingConsent: stillAwaitingConsent)
     }
 
     /// Personal text (the host's memory and persona) isn't kept around
@@ -472,6 +474,7 @@ extension AppState {
             finishHermesCallbacks(engine: .geminiLive)
             // Not while another mode's call runs: it may be attached.
             if !isLiveVoiceCallActive { voiceBackgroundJobSupervisor.detachLiveThread() }
+            clearConsentFallbackOnClose(for: .geminiLive, stillAwaitingConsent: false)
             return
         }
         releaseWaitingCall(.geminiLive)
@@ -557,6 +560,7 @@ extension AppState {
     func closeQwenLiveConversation() {
         // A call that kept its profile across a switch gives its jobs back.
         defer { callEndedOffItsProfile() }
+        let stillAwaitingConsent = qwenLiveControllerCreated && qwenLiveController.awaitingConsent == .qwenLive
         callOffWaitingCall(.qwenLive)
         // Before the call stops, while its transcript still reads (#449).
         finishHermesCallbacks(engine: .qwenLive)
@@ -566,6 +570,7 @@ extension AppState {
         voiceBackgroundJobSupervisor.detachLiveThread()
         dropQwenLiveHostContext()
         if voiceCallRecorder?.engine == .qwenLive { finishVoiceCallRecording() }
+        clearConsentFallbackOnClose(for: .qwenLive, stillAwaitingConsent: stillAwaitingConsent)
     }
 
     /// Personal text (the host's memory and persona) isn't kept around
@@ -590,6 +595,7 @@ extension AppState {
             finishHermesCallbacks(engine: .qwenLive)
             // Not while another mode's call runs: it may be attached.
             if !isLiveVoiceCallActive { voiceBackgroundJobSupervisor.detachLiveThread() }
+            clearConsentFallbackOnClose(for: .qwenLive, stillAwaitingConsent: false)
             return
         }
         releaseWaitingCall(.qwenLive)

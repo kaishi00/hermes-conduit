@@ -5721,6 +5721,12 @@ final class AppState: ObservableObject {
     /// hands-free Local Live call moving to Local).
     var voiceModeSwitchDismissing: VoiceCallEngine?
 
+    /// The call mode a mode switch left behind when moving to a third-party
+    /// live provider that may stop on consent (#5185). Tapping "Not Now" on
+    /// that consent panel returns to this mode instead of ending the call;
+    /// allowing consent or closing the call clears it.
+    var voiceModeConsentFallback: VoiceModeConsentFallback?
+
     /// How long a call's request to Hermes waits for a dropped chat
     /// connection before it is reported as not sent (#1060). A seam for tests.
     var voiceRequestConnectionWait: Duration = .seconds(20)

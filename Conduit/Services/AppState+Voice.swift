@@ -2170,7 +2170,7 @@ extension AppState {
         return block
     }
 
-    private func closeLiveVoiceConversation(_ engine: VoiceCallEngine) {
+    func closeLiveVoiceConversation(_ engine: VoiceCallEngine) {
         switch engine {
         case .geminiLive: closeGeminiLiveConversation()
         case .qwenLive: closeQwenLiveConversation()
