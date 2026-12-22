@@ -1039,6 +1039,25 @@ final class AppStateSessionCompressTests: XCTestCase {
         }
     }
 
+    func testTapbackSettlesWhenCatalogFirstLearnsStoredID() async {
+        let harness = makeHarness()
+        installComposerClient(in: harness)
+        let app = harness.appState
+        app.sessions = [session("old")]
+        app.activeSessionId = "old"
+        app.messages = [ChatMessage(id: "a", role: .assistant, content: "Hi", timestamp: "1", rowId: 2)]
+        let learned = [session("old", storedID: "stored")]
+        app.messageReactionSender = { [weak app] _, _, _ in
+            guard let app else { throw HermesError.notConnected }
+            app.sessions = learned
+            app.conversationIdentityIndex.recordCatalogIdentity(learned, profile: app.activeProfile)
+            throw HermesError.notConnected
+        }
+        await app.react(to: "a", with: "👍")
+        XCTAssertTrue(app.messages.first?.reactions.isEmpty == true)
+        XCTAssertNotNil(app.errorMessage)
+    }
+
     func testTapbackDoesNotReplayNewestOrUncertainWrites() async {
         var resumes = 0
         let harness = makeHarness(lifecycleOperations: ChatResumeLifecycleOperations(

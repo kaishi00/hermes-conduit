@@ -92,19 +92,27 @@ extension AppState {
         let scope = botScopeProfile(forSessionIDs: [sessionId], workspaceProfile: activeProfile) ?? activeProfile
         // Freeze the stored identity before the first await. The index omits
         // self mappings and the catalog can still name the pre-resume runtime.
-        func durable(_ id: String) -> String {
-            if let known = conversationIdentityIndex.durableID(forRuntime: id, profile: scope) { return known }
-            let row = (sessions + cronSessions).first {
+        func listed(_ id: String) -> SessionSummary? {
+            (sessions + cronSessions).first {
                 ($0.id == id || $0.alternateIds.contains(id)) && sessionBelongsToProfile($0, profile: scope)
             }
-            return row?.storedSessionId ?? row?.id ?? id
         }
-        let captured = durable(sessionId)
+        func durable(_ id: String) -> String? {
+            conversationIdentityIndex.durableID(forRuntime: id, profile: scope) ?? listed(id)?.storedSessionId
+        }
+        var confirmed = durable(sessionId)
+        let original = listed(sessionId)?.id ?? sessionId
         func ownsReaction() -> Bool {
             guard composerSubmissionOwnershipIsCurrent(context), let active = activeSessionId,
                   (botScopeProfile(forSessionIDs: [active], workspaceProfile: activeProfile) ?? activeProfile) == scope,
-                  durable(active) == captured else { return false }
-            return active != runtime || isCurrentComposerSubmission(context)
+                  active != runtime || isCurrentComposerSubmission(context) else { return false }
+            // A runtime-only catalog row can learn its stored id during the
+            // write. Admit that first pairing, never replace a known binding.
+            if confirmed == nil, let row = listed(sessionId), row.id == original {
+                confirmed = row.storedSessionId
+            }
+            let owner = durable(active) ?? listed(active)?.id ?? active
+            return owner == (confirmed ?? original)
         }
         func missing(_ error: Error) -> Bool {
             guard let refusal = error as? RpcError else { return false }
