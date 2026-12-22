@@ -180,139 +180,22 @@ extension AppState {
             // would rethrow the RESUME failure instead.)
             let originalError = error
             guard HermesClient.isSessionNotFoundError(originalError) else { throw originalError }
-            // Recovery needs the durable stored id the conversation's
-            // identity anchors. A canonical Bot Chat has no catalog row
-            // (hidden, another profile): its anchor is the accepted scroll
-            // identity, and the recovery resume must ride the BOT profile —
-            // otherwise the re-resume would address the dashboard store and
-            // never find the session.
-            // Resolved like the resume's scope: the registry alone is empty
-            // after a relaunch or a server boundary.
-            let botScope = botScopeProfile(forSessionIDs: [sessionID], workspaceProfile: activeProfile)
-            let storedSessionID: String
-            let acceptedIDs: Set<String>
-            let recoveryProfile: String?
-            if let botScope {
-                let canonical = activeChatScrollSessionIdentity.canonicalSessionID ?? sessionID
-                storedSessionID = canonical
-                acceptedIDs = activeChatScrollSessionIdentity.equivalentSessionIDs
-                    .union([sessionID, canonical])
-                recoveryProfile = botScope
-            } else {
-                guard let catalogRow = (sessions + cronSessions).first(where: {
-                    $0.id == sessionID || $0.alternateIds.contains(sessionID)
-                }) else { throw originalError }
-                storedSessionID = catalogRow.storedSessionId ?? catalogRow.id
-                acceptedIDs = Set(
-                    [catalogRow.id, storedSessionID, sessionID] + catalogRow.alternateIds
-                )
-                recoveryProfile = nil
-            }
-            // Drift fence BEFORE the resume side effect: a resume mints a
-            // fresh runtime — never mint one for a submission the user has
-            // already abandoned.
-            guard isCurrentComposerSubmission(context) else { throw originalError }
-            let resumed: SessionResumeResult
-            do {
-                resumed = try await openChatResumeSession(
-                    storedSessionID,
-                    using: client,
-                    compact: true,
-                    profile: recoveryProfile
-                )
-            } catch {
-                // Resume failure: surface the ORIGINAL compression error
-                // (upstream Desktop rethrows it too).
-                throw originalError
-            }
-            let recoveredSessionID = resumed.sessionId
-            // A blank runtime id cannot be rebound or retried.
-            guard !recoveredSessionID.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
-                throw originalError
-            }
-            // Identity admission — the same gate the resume reconciliation
-            // runs: the recovered runtime must belong to the stored
-            // conversation this recovery intended. A contradictory durable
-            // claim or a runtime positively owned by another catalog row is
-            // rejected without rebind or retry.
-            // Accept everything the conversation's identity positively
-            // anchors — the same seeding breadth the resume reconciliation
-            // uses.
-            let selectedIdentity = ConversationIdentity(
-                profile: recoveryProfile ?? activeProfile,
-                durableSessionID: storedSessionID,
-                runtimeSessionID: sessionID,
-                acceptedSessionIDs: acceptedIDs
-            )
-            let claim = ResumeIdentityClaim(
-                runtimeSessionID: recoveredSessionID,
-                durableSessionID: resumed.storedSessionId
-            )
-            guard case .success = ConversationIdentityGate.admit(
-                claim: claim,
-                selected: selectedIdentity,
-                catalog: sessions + cronSessions
-            ) else {
-                sessionCatalogLog.notice(
-                    "Rejected contradictory recovery resume; requested=\(sessionID, privacy: .private(mask: .hash)), recovered=\(recoveredSessionID, privacy: .private(mask: .hash))"
-                )
-                throw originalError
-            }
-            // Record the authoritative runtime → durable mappings BEFORE the
-            // retry: the recovered runtime becomes a positively confirmed
-            // alias of the stored conversation, and the superseded runtime's
-            // mapping keeps late alias-addressed lifecycle signals on the
-            // same compaction generation.
-            conversationIdentityIndex.recordAuthoritative(
-                runtimeID: recoveredSessionID,
-                durableID: storedSessionID,
-                profile: recoveryProfile ?? activeProfile,
-                source: .resume
-            )
-            conversationIdentityIndex.recordAuthoritative(
-                runtimeID: sessionID,
-                durableID: storedSessionID,
-                profile: recoveryProfile ?? activeProfile,
-                source: .resume
-            )
-            // Migrate the invocation generation onto the recovered
-            // conversation's durable key: the pending fence compares against
-            // this counter, and without the migration a terminal edge that
-            // landed under the superseded runtime's key during the recovery
-            // await would be invisible to it.
-            let recoveredKey = serverCompactionGenerationKey(for: recoveredSessionID)
-            let supersededKey = serverCompactionGenerationKey(for: sessionID)
-            serverCompactionTerminalGenerations[recoveredKey] = max(
-                serverCompactionTerminalGenerations[recoveredKey] ?? 0,
-                serverCompactionTerminalGenerations[supersededKey] ?? 0,
-                invocationGeneration
-            )
-            // Drift fence after the resume await (must remain): identity must
-            // still own this submission. If the user navigated away, do not
-            // rebind and do not send compression to the recovered runtime.
-            guard isCurrentComposerSubmission(context) else { throw originalError }
-            // Register the recovered identity BEFORE the state helper below
-            // resolves the conversation's kind: the reference must record a
-            // Bot Chat as a Bot Chat, and the rotated runtime id is only
-            // registered here.
-            if let recoveryProfile {
-                // Labels are keyed by normalized ids, like the registry.
-                let normalizedSessionID = ChatScrollIdentityNormalization.sessionID(sessionID)
-                noteBotChatSession(
-                    recoveredSessionID,
-                    profile: recoveryProfile,
-                    label: normalizedSessionID.flatMap { botChatSessionLabels[$0] }
-                )
-                noteBotChatSession(
-                    storedSessionID,
-                    profile: recoveryProfile,
-                    label: normalizedSessionID.flatMap { botChatSessionLabels[$0] }
-                )
-            }
-            // Rebind through the canonical state helper: updates
-            // `activeSessionId` and re-anchors the persisted identity with
-            // the conversation's own kind.
-            setActiveSessionState(id: recoveredSessionID)
+            let recoveredSessionID = try await recoverChatRuntime(
+                client: client, sessionID: sessionID, context: context, originalError: originalError,
+                beforeRebind: { recoveredSessionID in
+                    // Migrate the invocation generation onto the recovered
+                    // conversation's durable key: the pending fence compares against
+                    // this counter, and without the migration a terminal edge that
+                    // landed under the superseded runtime's key during the recovery
+                    // await would be invisible to it.
+                    let recoveredKey = serverCompactionGenerationKey(for: recoveredSessionID)
+                    let supersededKey = serverCompactionGenerationKey(for: sessionID)
+                    serverCompactionTerminalGenerations[recoveredKey] = max(
+                        serverCompactionTerminalGenerations[recoveredKey] ?? 0,
+                        serverCompactionTerminalGenerations[supersededKey] ?? 0,
+                        invocationGeneration
+                    )
+                })
             onRecover(recoveredSessionID)
             // Re-base the submission onto the recovered runtime: the old
             // context describes the dead runtime and would fail every
@@ -332,6 +215,142 @@ extension AppState {
                 throw CompressionRecoveryContextError(underlying: error, context: reboundContext)
             }
         }
+    }
+
+    /// Compact resume for a refused chat action. Keep the transcript and only
+    /// rebind an admitted runtime of the same conversation, in its own profile.
+    func recoverChatRuntime(
+        client: HermesClient,
+        sessionID: String,
+        context: ComposerSubmissionContext,
+        originalError: Error,
+        stillWanted: () -> Bool = { true },
+        beforeRebind: (String) -> Void = { _ in }
+    ) async throws -> String {
+        // Recovery needs the durable stored id the conversation's
+        // identity anchors. A canonical Bot Chat has no catalog row
+        // (hidden, another profile): its anchor is the accepted scroll
+        // identity, and the recovery resume must ride the BOT profile —
+        // otherwise the re-resume would address the dashboard store and
+        // never find the session.
+        // Resolved like the resume's scope: the registry alone is empty
+        // after a relaunch or a server boundary.
+        let botScope = botScopeProfile(forSessionIDs: [sessionID], workspaceProfile: activeProfile)
+        let storedSessionID: String
+        let acceptedIDs: Set<String>
+        let recoveryProfile: String?
+        if let botScope {
+            let canonical = activeChatScrollSessionIdentity.canonicalSessionID ?? sessionID
+            storedSessionID = canonical
+            acceptedIDs = activeChatScrollSessionIdentity.equivalentSessionIDs
+                .union([sessionID, canonical])
+            recoveryProfile = botScope
+        } else {
+            guard let catalogRow = (sessions + cronSessions).first(where: {
+                $0.id == sessionID || $0.alternateIds.contains(sessionID)
+            }) else { throw originalError }
+            storedSessionID = catalogRow.storedSessionId ?? catalogRow.id
+            acceptedIDs = Set(
+                [catalogRow.id, storedSessionID, sessionID] + catalogRow.alternateIds
+            )
+            recoveryProfile = nil
+        }
+        // Drift fence BEFORE the resume side effect: a resume mints a
+        // fresh runtime — never mint one for a submission the user has
+        // already abandoned.
+        guard isCurrentComposerSubmission(context) else { throw originalError }
+        let resumed: SessionResumeResult
+        do {
+            resumed = try await openChatResumeSession(
+                storedSessionID,
+                using: client,
+                compact: true,
+                profile: recoveryProfile
+            )
+        } catch {
+            // Resume failure: surface the ORIGINAL compression error
+            // (upstream Desktop rethrows it too).
+            throw originalError
+        }
+        let recoveredSessionID = resumed.sessionId
+        guard stillWanted() else { throw originalError }
+        // A blank runtime id cannot be rebound or retried.
+        guard !recoveredSessionID.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            throw originalError
+        }
+        // Identity admission — the same gate the resume reconciliation
+        // runs: the recovered runtime must belong to the stored
+        // conversation this recovery intended. A contradictory durable
+        // claim or a runtime positively owned by another catalog row is
+        // rejected without rebind or retry.
+        // Accept everything the conversation's identity positively
+        // anchors — the same seeding breadth the resume reconciliation
+        // uses.
+        let selectedIdentity = ConversationIdentity(
+            profile: recoveryProfile ?? activeProfile,
+            durableSessionID: storedSessionID,
+            runtimeSessionID: sessionID,
+            acceptedSessionIDs: acceptedIDs
+        )
+        let claim = ResumeIdentityClaim(
+            runtimeSessionID: recoveredSessionID,
+            durableSessionID: resumed.storedSessionId
+        )
+        guard case .success = ConversationIdentityGate.admit(
+            claim: claim,
+            selected: selectedIdentity,
+            catalog: sessions + cronSessions
+        ) else {
+            sessionCatalogLog.notice(
+                "Rejected contradictory recovery resume; requested=\(sessionID, privacy: .private(mask: .hash)), recovered=\(recoveredSessionID, privacy: .private(mask: .hash))"
+            )
+            throw originalError
+        }
+        // Record the authoritative runtime → durable mappings BEFORE the
+        // retry: the recovered runtime becomes a positively confirmed
+        // alias of the stored conversation, and the superseded runtime's
+        // mapping keeps late alias-addressed lifecycle signals on the
+        // same compaction generation.
+        conversationIdentityIndex.recordAuthoritative(
+            runtimeID: recoveredSessionID,
+            durableID: storedSessionID,
+            profile: recoveryProfile ?? activeProfile,
+            source: .resume
+        )
+        conversationIdentityIndex.recordAuthoritative(
+            runtimeID: sessionID,
+            durableID: storedSessionID,
+            profile: recoveryProfile ?? activeProfile,
+            source: .resume
+        )
+        beforeRebind(recoveredSessionID)
+        // Drift fence after the resume await (must remain): identity must
+        // still own this submission. If the user navigated away, do not
+        // rebind and do not retry on the recovered runtime.
+        guard isCurrentComposerSubmission(context) else { throw originalError }
+        // Register the recovered identity BEFORE the state helper below
+        // resolves the conversation's kind: the reference must record a
+        // Bot Chat as a Bot Chat, and the rotated runtime id is only
+        // registered here.
+        if let recoveryProfile {
+            // Labels are keyed by normalized ids, like the registry.
+            let normalizedSessionID = ChatScrollIdentityNormalization.sessionID(sessionID)
+            noteBotChatSession(
+                recoveredSessionID,
+                profile: recoveryProfile,
+                label: normalizedSessionID.flatMap { botChatSessionLabels[$0] }
+            )
+            noteBotChatSession(
+                storedSessionID,
+                profile: recoveryProfile,
+                label: normalizedSessionID.flatMap { botChatSessionLabels[$0] }
+            )
+        }
+        // Rebind through the canonical state helper: updates
+        // `activeSessionId` and re-anchors the persisted identity with
+        // the conversation's own kind.
+        setActiveSessionState(id: recoveredSessionID)
+        return recoveredSessionID
     }
 
     private func performCompressSession(

@@ -86,16 +86,41 @@ extension AppState {
         }
         Haptics.light()
 
+        var runtime = sessionId
+        var context = composerSubmissionContext()
+        var retried = false
+        func missing(_ error: Error) -> Bool {
+            guard let refusal = error as? RpcError else { return false }
+            return refusal.code == 4001 && (refusal.reason ?? refusal.message) == "not_found"
+        }
+        func save(_ id: String) async throws -> MessageReactionResult {
+            if let sender = messageReactionSender { return try await sender(id, target, emoji) }
+            guard let client else { throw HermesError.notConnected }
+            return try await client.reactToMessage(sessionId: id, target: target, emoji: emoji)
+        }
         do {
             let result: MessageReactionResult
-            if let sender = messageReactionSender {
-                result = try await sender(sessionId, target, emoji)
-            } else if let client {
-                result = try await client.reactToMessage(sessionId: sessionId, target: target, emoji: emoji)
-            } else {
-                throw HermesError.notConnected
+            do {
+                result = try await save(runtime)
+            } catch {
+                // A timeout could mean the toggle landed. Only retry a definite refusal.
+                guard missing(error), let client, !isBusy, activeSessionId == runtime,
+                      shownChat.reactionRequestGenerations[messageId] == generation else { throw error }
+                runtime = try await recoverChatRuntime(
+                    client: client, sessionID: sessionId, context: context, originalError: error,
+                    stillWanted: {
+                        !self.isBusy && self.activeSessionId == sessionId && self.isCurrentComposerSubmission(context)
+                            && self.shownChat.reactionRequestGenerations[messageId] == generation
+                    }
+                )
+                context = composerSubmissionContext()
+                // A moving newest reply cannot be retried, even if the text matches.
+                guard case .row = target, let row = messages.first(where: { $0.id == messageId }),
+                      reactionTarget(for: row) == target else { throw error }
+                retried = true
+                result = try await save(runtime)
             }
-            guard activeSessionId == sessionId,
+            guard activeSessionId == runtime, isCurrentComposerSubmission(context),
                   shownChat.reactionRequestGenerations[messageId] == generation,
                   let current = messages.firstIndex(where: { $0.id == messageId && $0.historyCommentary == nil }) else { return }
             // "Newest assistant row" is resolved when Hermes handles the
@@ -120,7 +145,7 @@ extension AppState {
             messages[current].rowId = result.rowId
             messages[current].reactions = result.reactions
         } catch {
-            guard activeSessionId == sessionId,
+            guard activeSessionId == runtime, isCurrentComposerSubmission(context),
                   shownChat.reactionRequestGenerations[messageId] == generation,
                   let current = messages.firstIndex(where: { $0.id == messageId && $0.historyCommentary == nil }) else { return }
             // Put back only the user's own reaction: an agent reaction that
@@ -129,7 +154,11 @@ extension AppState {
                 messages[current].reactions,
                 withUserReaction: previous.first(where: \.isFromUser)
             )
-            errorMessage = AppLocalization.string("Your reaction wasn't saved. \(UserFacingError.message(for: error))")
+            let reason = missing(error)
+                ? (retried ? AppLocalization.string("Hermes can’t find this reply. Try a newer reply.")
+                    : AppLocalization.string("Reopen this chat and try again."))
+                : UserFacingError.message(for: error)
+            errorMessage = AppLocalization.string("Your reaction wasn't saved. \(reason)")
         }
     }
 
