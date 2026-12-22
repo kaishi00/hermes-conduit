@@ -193,12 +193,15 @@ struct GatewayDiagnosticsSheet: View {
     @ViewBuilder
     private var lastConnectionContent: some View {
         if let report = lastConnectionReport {
-            ScrollView(.horizontal, showsIndicators: false) {
-                Text(verbatim: report)
-                    .scaledFont(.caption.monospaced())
-                    .textSelection(.enabled)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-            }
+            // Wraps, so no line of the report sits past the screen's edge with
+            // no sign it goes on (a sideways scroll with no indicator hid the
+            // ends of the longer lines, heading included). The offsets still
+            // lead each line; Copy takes the text as it is, unwrapped.
+            Text(verbatim: report)
+                .scaledFont(.caption.monospaced())
+                .textSelection(.enabled)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
             HStack(spacing: 8) {
                 Button {
                     UIPasteboard.general.string = copiedConnectionReport(report)
