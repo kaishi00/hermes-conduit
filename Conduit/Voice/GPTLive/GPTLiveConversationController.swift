@@ -2789,7 +2789,7 @@ final class GPTLiveConversationController: ObservableObject {
         // Only filter optional recall. A spoken guess must never change
         // delegation policy in place of the model's Mode marker.
         let words = text.lowercased().split(whereSeparator: { $0.isWhitespace || $0.isPunctuation }).joined(separator: " ")
-        let askFirst = #"^(?:(?:please|hermes|can you|could you|would you|will you) ){0,2}(?:please )?(?:from now on |always )?(?:ask me first\b|check with me before\b|stop checking(?: please)?$|stop asking(?: me)?(?: please)?$|send directly\b)"#
+        let askFirst = #"^(?:(?:hey|so|ok|okay|well) ){0,2}(?:(?:please|hermes|can you|could you|would you|will you) ){0,2}(?:please )?(?:from now on |always )?(?:ask me first\b|check with me before\b|stop (?:checking(?: with me)?|asking(?: me)?)(?: before(?: you)? send(?:ing)?(?: \w+){1,3} to hermes)?(?: please)?$|send directly\b)"#
         if words.range(of: askFirst, options: .regularExpression) != nil { return true }
         if VoiceSpokenCommands.asksToEndCall(text, endPhrases: activeEndPhrases) { return true }
         switch VoiceBackgroundJobCommands.parse(text) {

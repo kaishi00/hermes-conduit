@@ -91,14 +91,24 @@ final class GuestClassicCall: ObservableObject {
                 capture = mic
                 try mic.startListening()
                 phase = .listening
-                let audio = try await utterance(mic)
-                try Task.checkCancellation()
-                mic.stop()
-                capture = nil
-                phase = .waiting
-                let words = try await recognition.transcribe(audio)
-                try Task.checkCancellation()
-                guard !words.isEmpty else { throw VoiceAudioError.noAudioCaptured }
+                let words: String
+                do {
+                    let audio = try await utterance(mic)
+                    try Task.checkCancellation()
+                    mic.stop()
+                    capture = nil
+                    phase = .waiting
+                    words = try await recognition.transcribe(audio)
+                    try Task.checkCancellation()
+                    guard !words.isEmpty else { throw VoiceAudioError.noAudioCaptured }
+                } catch VoiceAudioError.noAudioCaptured {
+                    // A cough or a door: no turn, so listen again.
+                    try Task.checkCancellation()
+                    mic.stop()
+                    capture = nil
+                    listen(model)
+                    return
+                }
                 // Hanging up releases audio, not a typed-equivalent turn already in flight.
                 let reply = try await model.classicReply(words, marker: marker)
                 try Task.checkCancellation()
@@ -114,29 +124,25 @@ final class GuestClassicCall: ObservableObject {
     }
 
     private func utterance(_ mic: AVAudioCaptureService) async throws -> VoiceCapturedAudio {
-        let config = VoiceConversationController.Configuration()
-        var detector = VoiceSpeechDetector()
-        var lastSpeech: Date?
-        var began = Date()
+        var utterance = GuestUtterance(at: Date())
         for await event in mic.events {
             try Task.checkCancellation()
             // AVAudioCaptureService repairs an engine after a route change. Only
             // an actual interruption of the current generation stops capture.
-            if case .routeChanged = event { continue }
+            if case .routeChanged = event {
+                utterance.routeChanged(at: Date())
+                continue
+            }
             if case .interrupted(let generation) = event, generation == mic.captureGeneration {
                 throw CancellationError()
             }
             guard case let .level(level, date, generation) = event else { continue }
             guard generation == mic.captureGeneration else { continue }
-            if detector.observe(level, at: date) != .none { lastSpeech = date }
-            if let lastSpeech {
-                if date.timeIntervalSince(lastSpeech) >= config.trailingSilence || date.timeIntervalSince(began) >= config.maximumUtterance {
-                    return try mic.finishUtterance()
-                }
-            } else if date.timeIntervalSince(began) >= config.idleSilence {
-                // Discard silent PCM instead of accumulating an unbounded recording.
-                try mic.startListening()
-                began = date
+            switch utterance.heard(level, at: date) {
+            case .listening: continue
+            case .finished: return try mic.finishUtterance()
+            // Discard silent PCM instead of accumulating an unbounded recording.
+            case .idle: try mic.startListening()
             }
         }
         throw CancellationError()
@@ -153,6 +159,36 @@ final class GuestClassicCall: ObservableObject {
         await playback.drain()
         try Task.checkCancellation()
         output = nil
+    }
+}
+
+/// When what the microphone hears is a whole utterance.
+struct GuestUtterance {
+    enum Step { case listening, finished, idle }
+    private let config = VoiceConversationController.Configuration()
+    private var detector = VoiceSpeechDetector()
+    private var lastSpeech: Date?
+    private var began: Date
+
+    init(at now: Date) { began = now }
+
+    mutating func heard(_ level: Float, at date: Date) -> Step {
+        if detector.observe(level, at: date) != .none { lastSpeech = date }
+        if let lastSpeech {
+            return date.timeIntervalSince(lastSpeech) >= config.trailingSilence
+                || date.timeIntervalSince(began) >= config.maximumUtterance ? .finished : .listening
+        }
+        guard date.timeIntervalSince(began) >= config.idleSilence else { return .listening }
+        detector.reset()
+        began = date
+        return .idle
+    }
+
+    /// Another microphone has another noise floor. Words already heard stay,
+    /// so the silence after them still ends the utterance.
+    mutating func routeChanged(at date: Date) {
+        detector.reset()
+        if lastSpeech == nil { began = date }
     }
 }
 

@@ -195,7 +195,9 @@ final class GPTLiveAutomaticMemoryIntegrationTests: XCTestCase {
         defer { h.controller.stop() }
         h.session.becomeReady()
         for control in ["Hermes, could you please ask me first?", "check with me before sending things to Hermes",
-                        "stop checking", "Would you please stop asking me?", "send directly", "Mode: ask first"] {
+                        "stop checking", "Would you please stop asking me?", "send directly", "Mode: ask first",
+                        "Hey Hermes, ask me first", "Okay, so stop asking me",
+                        "Stop asking me before sending things to Hermes"] {
             h.session.onEvent?(.turnDone(role: "user", transcript: control))
             await drain()
             XCTAssertTrue(queries.isEmpty)
@@ -204,6 +206,19 @@ final class GPTLiveAutomaticMemoryIntegrationTests: XCTestCase {
         h.session.onEvent?(.turnDone(role: "user", transcript: question))
         try await settle { !queries.isEmpty }
         XCTAssertEqual(queries, [question])
+    }
+
+    func testALeadInAloneDoesNotKeepAQuestionOutOfRecall() async throws {
+        for question in ["So, what did I say that upset him?", "Stop checking the weather every morning"] {
+            var queries: [String] = []
+            let h = Harness { query, _, _, _ in queries.append(query); return "" }
+            await h.controller.start()
+            defer { h.controller.stop() }
+            h.session.becomeReady()
+            h.session.onEvent?(.turnDone(role: "user", transcript: question))
+            try await settle { !queries.isEmpty }
+            XCTAssertEqual(queries, [question])
+        }
     }
 
     func testReadBackWaitsForClassificationAndStaysOutOfMemoryRecall() async throws {

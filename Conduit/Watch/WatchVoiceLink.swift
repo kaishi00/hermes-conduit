@@ -87,11 +87,16 @@ final class WatchVoiceLink: ObservableObject {
     }
 
     /// Immediate propagation is best effort. Server revocation does not
-    /// depend on this device-to-device link being available.
+    /// depend on this device-to-device link being available. The host's
+    /// confirmation is sent once, so it's queued too: a Watch out of reach
+    /// would otherwise say it's still syncing until the call ends (issue
+    /// 5179). The Watch takes it twice as it does once.
     static func turnOffMemory(_ ticket: UUID, confirmed: Bool = false) {
-        guard WCSession.isSupported(), WCSession.default.activationState == .activated,
-              WCSession.default.isReachable else { return }
-        WCSession.default.sendMessage(WatchVoiceWire.encode(.memoryOff(ticket: ticket, confirmed: confirmed)), replyHandler: nil, errorHandler: { _ in })
+        guard WCSession.isSupported(), WCSession.default.activationState == .activated else { return }
+        let message = WatchVoiceWire.encode(.memoryOff(ticket: ticket, confirmed: confirmed))
+        if confirmed { WCSession.default.transferUserInfo(message) }
+        guard WCSession.default.isReachable else { return }
+        WCSession.default.sendMessage(message, replyHandler: nil, errorHandler: { _ in })
     }
 
     /// The app's state, for the call log.

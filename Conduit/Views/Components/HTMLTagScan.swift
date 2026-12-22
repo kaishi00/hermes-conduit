@@ -266,7 +266,15 @@ struct HTMLTagScan {
             } else {
                 attrs = [:]
             }
-            if name == "template" {
+            // `</template>` closes a <template> of the SVG or MathML's own
+            // when no HTML element opened since stands between, as any foreign
+            // end tag does, and the HTML template around it stays open.
+            var closesForeignTemplate = false
+            if closing, name == "template", nested[name, default: 0] > 0,
+               let open = nesting.lastIndex(where: { $0.name == name }) {
+                closesForeignTemplate = open >= max(openHTML.last?.depth ?? 0, templates.last?.depth ?? 0)
+            }
+            if name == "template", !closesForeignTemplate {
                 if !closing {
                     // HTML ignores the self-closing flag on <template/>; a
                     // foreign <template> is not an HTML template.
@@ -293,8 +301,9 @@ struct HTMLTagScan {
             // SVG at `</p>`, `<svg></span>` stays in it).
             let fontBreakout = !closing && foreignBefore && name == "font" &&
                 (attrs["color"] != nil || attrs["face"] != nil || attrs["size"] != nil)
-            let endBreakout = closing && (Self.alwaysOpen.contains(name) ||
-                (name != "template" && hasOpenHTML(name)))
+            // In a template the parser ignores `</body>`.
+            let leavesForeign = Self.alwaysOpen.contains(name) && (name != "body" || templates.isEmpty)
+            let endBreakout = closing && (leavesForeign || (name != "template" && hasOpenHTML(name)))
             if foreignBefore, (!closing && (Self.breakout.contains(name) || fontBreakout)) || endBreakout {
                 pop(to: innermostHTMLDepth())
             }
@@ -336,7 +345,10 @@ struct HTMLTagScan {
                 }
             }
             if closing {
-                if nested[name, default: 0] > 0, let open = nesting.lastIndex(where: { $0.name == name }) { pop(to: open) }
+                if nested[name, default: 0] > 0, name != "template" || closesForeignTemplate,
+                   let open = nesting.lastIndex(where: { $0.name == name }) {
+                    pop(to: open)
+                }
             } else if !selfClosing {
                 if mathTextForeign {
                     nesting.append((name, "math"))
@@ -346,6 +358,9 @@ struct HTMLTagScan {
                     nested[name, default: 0] += 1
                 } else if foreign, Self.integrationPoint(name, in: space, attributes: attrs) {
                     nesting.append((name, "html"))
+                    nested[name, default: 0] += 1
+                } else if foreign, name == "template" {
+                    nesting.append((name, space))
                     nested[name, default: 0] += 1
                 }
             }

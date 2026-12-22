@@ -1,6 +1,8 @@
 import XCTest
 
 /// First-launch navigation shared by the keyboard, wizard and staged connection tests.
+/// The `login.` identifiers are set in `Conduit/Views/Login/LoginScreens.swift`; the wizard and
+/// keyboard suites name them too, so a rename has to reach all three.
 extension XCTestCase {
     func openSetup(_ app: XCUIApplication) {
         let serverField = app.textFields["login.server-url"]
