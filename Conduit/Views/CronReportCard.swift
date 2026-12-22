@@ -207,6 +207,7 @@ struct CronReportCard: View {
                                     { path in await resolver.dataURL(for: path) }
                                 }
                             )
+                                .environment(\.chatQuoteSourceID, disclosureID)
                                 .scaledFont(.subheadline)
                                 .frame(maxWidth: .infinity, alignment: .leading)
                         } else if !report.report.isEmpty {
