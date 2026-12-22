@@ -1940,6 +1940,43 @@ extension GuestAccessTests {
         }
     }
 
+    /// The owner offers a file under one id, so a reply of only files is found past another
+    /// guest's exchange, and another reply's files never stand in for it (issue 5167).
+    @MainActor
+    func testATextlessReplyIsMatchedByItsFilesAcrossAnotherMessage() async throws {
+        let base = 1_797_600_000
+        func file(_ id: String) -> GuestJSON {
+            .obj(["file": .string("f." + String(repeating: id, count: 32)), "name": .string("chart.png"),
+                  "size": .int(12), "mime": .string("image/png"), "kind": .string("image")])
+        }
+        for (onPage, retires) in [("a", true), ("b", false)] {
+            let open = GuestOpenTurn(turn: "t_done", chat: "c_1", bot: "furina", text: "Hi", lastContiguous: -1,
+                                     sentAt: Date(timeIntervalSince1970: TimeInterval(base)), retryOf: nil)
+            let (session, mailbox, _, clock) = try sessionFixture(respond: { opened in
+                guard opened.kind == "guest.page" else { return [] }
+                return Self.ok(opened, .obj(["messages": .array([
+                    .obj(["id": .int(1), "role": .string("user"), "text": .string("Hi"), "at": .int(base)]),
+                    .obj(["id": .int(2), "role": .string("user"), "text": .string("Mine too"), "at": .int(base + 1),
+                          "author": .string("owner")]),
+                    .obj(["id": .int(3), "role": .string("assistant"), "text": .string(""), "at": .int(base + 2),
+                          "files": .array([file("c")])]),
+                    .obj(["id": .int(4), "role": .string("assistant"), "text": .string(""), "at": .int(base + 3),
+                          "files": .array([file(onPage)])]),
+                ]), "more": .bool(false)]))
+            }, openTurns: [open])
+            session.start()
+            defer { session.stop() }
+            session.handle(try mailbox.sealedForGuest(kind: "guest.done", body: .obj([
+                "turn": .string("t_done"), "n": .int(0), "part": .int(0), "parts": .int(1),
+                "text": .string(""), "usage": .obj([:]), "files": .array([file("a")]),
+            ]), link: "dev_owner", seq: 90))
+            let model = GuestChatModel(session: session, bot: GuestBot(id: "furina", name: "Furina"), chat: "c_1", now: { clock.now })
+            await model.load()
+            XCTAssertEqual(model.messages.map(\.id), [1, 2, 3, 4])
+            XCTAssertEqual(model.turns.map(\.id), retires ? [] : ["t_done"], "files \(onPage)")
+        }
+    }
+
     /// A read spanning the send and its completed reply returns both rows; a subsequent post-send
     /// newest read reconciles the reply received after the send, even though the request was earlier.
     @MainActor

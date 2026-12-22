@@ -404,6 +404,7 @@ final class MockPlayback: SpeechPlaybackService {
     /// The ownership intent in force when playback last started, so tests can
     /// assert which session policy a flow claimed.
     private(set) var intentAtLastStart: VoiceAudioIntent?
+    var cutShort = false
     func start(sampleRate: Double) throws {
         intentAtLastStart = ownershipIntent
         isPlaying = true

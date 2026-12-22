@@ -435,6 +435,9 @@ extension HermesClientTests {
         // Half a percent rounds up, for the reply and the session's total.
         XCTAssertEqual(LastTurn(response: ["cache_read_tokens": 23, "input_tokens": 17])?.cacheHitPercent, 58)
         XCTAssertEqual(LastTurn.percent(23, of: 40), 58)
+        // A prompt served whole from cache measured an uncached 0; without cache a 0 is a count never kept.
+        XCTAssertEqual(LastTurn(response: ["cache_read_tokens": 40, "input_tokens": 0])?.inputReported, true)
+        XCTAssertEqual(LastTurn(response: ["output_tokens": 85, "input_tokens": 0])?.inputReported, false)
         XCTAssertEqual(LastTurn.percent(Int.max, of: Int.max), 100)
         XCTAssertNil(LastTurn.percent(1, of: 0))
         XCTAssertNil(LastTurn(response: ["tokens_per_s": true, "ttft_s": -1, "input_tokens": false, "reasoning_tokens": Double.nan]))
