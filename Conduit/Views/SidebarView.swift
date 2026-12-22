@@ -695,7 +695,8 @@ struct SessionList: View {
     private var displayedSessions: [SessionSummary] {
         let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !query.isEmpty else { return allSessions }
-        return allSessions.filter { sessionMatches($0, query: query) }
+        let rows = allSessions
+        return SessionContentSearch.exactRows(rows, query: query) ?? rows.filter { sessionMatches($0, query: query) }
     }
 
     private func sessionMatches(_ session: SessionSummary, query: String) -> Bool {

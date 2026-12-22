@@ -124,6 +124,20 @@ final class SessionContentSearchTests: XCTestCase {
         XCTAssertEqual(SessionContentSearch.searchableQuery("  \"next-door\" bins* "), "next door bins")
     }
 
+    func testCopiedSessionIDWinsOverMentionsAndPreservesOffPageLookup() {
+        let id = "20261203_101500_ab12cd"
+        let mention = session("other", title: id)
+        XCTAssertEqual(SessionContentSearch.searchableQuery("  \(id) "), id)
+        XCTAssertEqual(SessionContentSearch.searchableQuery("20261203_101500"), "20261203 101500")
+        XCTAssertEqual(SessionContentSearch.exactRows([mention, session("tip", root: id)], query: id)?.map(\.id), ["tip"])
+        XCTAssertEqual(SessionContentSearch.exactRows([mention], query: id)?.count, 0)
+        XCTAssertEqual(SessionContentSearch.exactRows([mention], query: "other")?.map(\.id), ["other"])
+        XCTAssertNil(SessionContentSearch.exactRows([mention], query: "ordinary text"))
+        let response = ["results": [result("mention", title: id), result("tip", root: id)]]
+        XCTAssertEqual(SessionContentSearch.hits(from: response, query: id)?.map(\.sessionID), ["tip"])
+        XCTAssertEqual(SessionContentSearch.hits(from: response, query: "20261203_101500_ef34ab")?.count, 0)
+    }
+
     func testShortQueryNeverReachesHermes() async {
         let stub = StubSearchRequester()
         let model = SessionContentSearchModel(debounce: .zero)
