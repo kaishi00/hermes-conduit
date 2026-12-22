@@ -78,8 +78,8 @@ extension AppState {
         quoteIntoComposer(UserMessageCopyButton.copyText(for: message))
     }
 
-    /// A "Replying to" card's tap: scrolls to the reply it quoted, when the
-    /// transcript still holds it. False when it doesn't.
+    /// A "Replying to" card's tap: scrolls to the quoted reply or scheduled
+    /// report. False when the transcript no longer holds it.
     @discardableResult
     func showQuotedReply(_ quote: String, quotedIn messageID: String) -> Bool {
         guard let id = Self.quotedReplyMessageID(quote: quote, quotedIn: messageID, in: messages) else { return false }
@@ -116,9 +116,9 @@ extension AppState {
         return CronBotChatReport.parse(message.content)?.shown
     }
 
-    /// The newest reply before `messageID` whose words are `quote`, or,
-    /// failing that, the newest that holds it (a passage selected in it).
-    /// The envelope carries only the words, so a reply is found by them, as
+    /// The newest reply or scheduled report before `messageID` matching
+    /// `quote` in full, then the newest containing the selected passage.
+    /// The envelope carries only words, not a row ID. Compare them as
     /// a Markdown quote compares them (trailing spaces and blank edges
     /// dropped); a passage is looked for with whitespace folded, since a
     /// selection spans lines as drawn.
@@ -149,7 +149,12 @@ extension AppState {
         }
         return earlier.last {
             guard let words = passageSource($0) else { return false }
-            return passageFolded(words).contains(passage)
+            // Keep literal matches (e.g. code), then try the drawn lines:
+            // a selection spanning blocks omits heading, list and quote marks.
+            if passageFolded(words).contains(passage) { return true }
+            guard words.contains(where: \.isNewline) else { return false }
+            let lines = words.split(whereSeparator: \.isNewline).map { drawnLine(String($0)) }
+            return passageFolded(lines.joined(separator: "\n")).contains(passage)
         }?.id
     }
 

@@ -373,6 +373,22 @@ extension ComposerDraftStoreTests {
     }
 
     @MainActor
+    func testReportSelectionAcrossMarkdownBlocksFindsItsSource() {
+        let report = row("report", .system, "[Cronjob \"Daily\" output]\nFirst\n\n# **Second**\n- Third\n> Fourth")
+        let text = "First\n\nSecond\nThird\nFourth"
+        let sent = ReplyQuoteEnvelope.outboundText(quoting: text, message: "More?")
+        let transcript = [row("reply", .assistant, "Second"), report, row("sent", .user, sent)]
+        XCTAssertEqual(AppState.quotedReplyMessageID(quote: text, quotedIn: "sent", in: transcript), "report")
+        let reference = ComposerReplyReference(authorName: "H", text: text)
+        let restored = AppState.recoveringQuotedReplies(reference, sent: sent, in: transcript)
+        XCTAssertEqual(restored.quotes.first?.messageID, "report")
+        XCTAssertEqual(restored.quotes.first?.isPassage, true)
+        XCTAssertEqual(AppState.quotedReplyMessageID(quote: "First\n# Second", quotedIn: "sent", in: transcript), "report")
+        XCTAssertEqual(AppState.quotedReplyMessageID(quote: "Second", quotedIn: "sent", in: transcript), "reply",
+                       "A whole match wins over an ambiguous passage; the envelope has no row ID")
+    }
+
+    @MainActor
     func testQuotedReplyCardFindsTheNewestMatchingReplyAboveIt() {
         let transcript = [
             row("a1", .assistant, "Same answer"),
