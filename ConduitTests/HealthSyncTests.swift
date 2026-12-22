@@ -571,6 +571,13 @@ extension HermesVoiceGatewayTimeoutTests {
                              HKMetadataKeyFoodType: "Apple"], .dietaryProtein), ["food": .text("Apple")])
         let fits = String(longID.dropLast())
         XCTAssertEqual(data([HKMetadataKeySyncIdentifier: fits], .dietaryProtein), ["sync_id": .text(fits)])
+        // Ids are measured in code points, like Python: 41 cooks are 123
+        // scalars but 41 Characters, and 100 pans are 100 scalars but 200
+        // UTF-16 units.
+        let cooks = String(repeating: "👩‍🍳", count: 41)
+        XCTAssertEqual(data([HKMetadataKeySyncIdentifier: cooks], .dietaryProtein), [:])
+        let pans = String(repeating: "🍳", count: 100)
+        XCTAssertEqual(data([HKMetadataKeySyncIdentifier: pans], .dietaryProtein), ["sync_id": .text(pans)])
     }
 
     func testALoggedEntrysValueGoesInTheHostsWords() throws {
