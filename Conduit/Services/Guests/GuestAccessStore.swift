@@ -377,18 +377,18 @@ final class GuestAccessStore: ObservableObject {
         return landed
     }
 
-    private func loadLandedNotices() -> [GuestPendingRevocationNotice] {
-        guard appliesPending else { return [] }
-        guard case .data(let data) = storage.readNotices(),
-              let rows = try? JSONDecoder().decode([GuestPendingRevocationNotice].self, from: data) else { return [] }
-        return rows
-    }
-
     private func mergeLandedNotices() {
-        // Nothing can be said of notices that can't be read, so none are written over either.
-        if case .unreadable = storage.readNotices() { return }
+        let stored: [GuestPendingRevocationNotice]
+        switch storage.readNotices() {
+        case .empty: stored = []
+        case .unreadable: return
+        case .data(let data):
+            guard let rows = try? JSONDecoder().decode([GuestPendingRevocationNotice].self, from: data) else { return }
+            stored = rows
+        }
+        // Read once: nothing can be said of notices that can't be read, so none are written over either.
         let consumed = Set(consumedNoticeTokens)
-        for notice in loadLandedNotices()
+        for notice in stored
         where !consumed.contains(Self.token(notice.ownerInbox, notice.deviceID)) && !landedRevocations.contains(notice) {
             landedRevocations.append(notice)
         }

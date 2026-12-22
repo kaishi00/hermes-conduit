@@ -1519,6 +1519,26 @@ extension GuestAccessTests {
         }
     }
 
+    /// Notices this build can't decode are left where they are, whatever marks of shown ones are owed.
+    @MainActor
+    func testNoticesThatCannotBeDecodedAreKept() throws {
+        let suite = "GuestAccessTests.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        addTeardownBlock { defaults.removePersistentDomain(forName: suite) }
+        KeychainHelper.useBackendForTesting(InMemoryKeychainBackend())
+        addTeardownBlock { KeychainHelper.useBackendForTesting(InMemoryKeychainBackend()) }
+        let newer = Data("a newer build's".utf8)
+        XCTAssertTrue(KeychainHelper.GuestStorage().saveNotices(newer))
+        let mark = Data(#"[{"token":"shown"}]"#.utf8)
+        defaults.set(mark, forKey: GuestAccessStore.consumedNoticesKey)
+        XCTAssertTrue(GuestAccessStore(defaults: defaults).takeLandedRevocations().isEmpty)
+        guard case .data(let kept) = KeychainHelper.GuestStorage().readNotices() else {
+            return XCTFail("The notices were cleared")
+        }
+        XCTAssertEqual(kept, newer)
+        XCTAssertNotNil(defaults.data(forKey: GuestAccessStore.consumedNoticesKey))
+    }
+
     /// A notice that landed is read and cleared in the Keychain its store started with, whichever is in use since.
     @MainActor
     func testALandedRevocationNoticeStaysOnItsOriginalKeychain() async throws {

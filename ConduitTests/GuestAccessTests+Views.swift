@@ -1653,6 +1653,13 @@ extension GuestAccessTests {
         await model.load()
         XCTAssertEqual(model.turns.map(\.wordsOnPage), [false])
         XCTAssertEqual(visible(), 2)
+        // A page that leaves the row out for now doesn't lose which send it straddled.
+        mailbox.respond = { opened in
+            opened.kind == "guest.page" ? Self.ok(opened, .obj(["messages": .array([]), "more": .bool(false)])) : []
+        }
+        await model.load()
+        XCTAssertTrue(model.messages.isEmpty)
+        XCTAssertEqual(model.turns.map(\.id), [turn])
         let replyPage: GuestJSON = .obj(["messages": .array([
             .obj(["id": .int(1), "role": .string("user"), "text": .string("Yes"), "at": .int(base + 3)]),
             .obj(["id": .int(2), "role": .string("assistant"), "text": .string("New answer"), "at": .int(base + 4)]),

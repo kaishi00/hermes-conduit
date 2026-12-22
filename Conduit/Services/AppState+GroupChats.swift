@@ -1864,10 +1864,9 @@ extension AppState {
         if rosterChanged || events.contains(where: { $0.kind == "room.members_changed" }) {
             guard surface.copy != nil || hasLinkedPeople(surface.room) else { return }
             roomRosterRetriesLeft = Self.roomCopyNameReadLimit
-        } else if activeRoomPeopleReadFailed, roomRosterRetriesLeft > 0, !activeRoomPeopleRereading,
-                  surface.copy != nil || hasLinkedPeople(surface.room) {
-            // Once the last linked person is out there's no one to read.
-            roomRosterRetriesLeft -= 1
+        } else if activeRoomPeopleReadFailed, roomRosterRetriesLeft > 0, !activeRoomPeopleRereading {
+            // Once the last linked person is out, one more read names their last post; then there's no one to read.
+            roomRosterRetriesLeft = surface.copy != nil || hasLinkedPeople(surface.room) ? roomRosterRetriesLeft - 1 : 0
         } else if surface.copy != nil {
             // Each tick until it's known, a few times a visit.
             guard attribution.you == nil, activeRoomPeopleReadFailed, activeRoomPeopleRetries < Self.roomCopyNameReadLimit,
