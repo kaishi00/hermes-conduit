@@ -66,6 +66,7 @@ exec "$@"
 # Answers the comment lookup with an id once $MODEL's review is posted.
 FAKE_GH = r"""#!/usr/bin/env bash
 case "$*" in *"repos/o/r/issues/7/comments?since=2026-12-22T00:00:00Z&"*) ;; *) exit 1 ;; esac
+[ ! -e "$FAKE/no-comments" ] || exit 1
 grep -qxF "$MODEL" "$FAKE/posted" 2>/dev/null && echo 1
 exit 0
 """
@@ -167,7 +168,7 @@ def provider_hosts():
 @unittest.skipUnless(shutil.which("jq") and shutil.which("timeout"), "jq or timeout isn't installed")
 class ReviewChainTests(unittest.TestCase):
     def run_chain(self, reviewer=None, codes=(), runs=(), unset=(), chain_minutes="70", earlier=None,
-                  config=None, no_restore=False, no_copy=False, no_head=False, no_sudo=False):
+                  config=None, no_restore=False, no_copy=False, no_head=False, no_sudo=False, no_comments=False):
         tmp = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, tmp)
         work = os.path.join(tmp, "work")
@@ -186,6 +187,8 @@ class ReviewChainTests(unittest.TestCase):
             open(os.path.join(tmp, "no-head"), "w").close()
         if no_sudo:
             open(os.path.join(tmp, "no-sudo"), "w").close()
+        if no_comments:
+            open(os.path.join(tmp, "no-comments"), "w").close()
         bin_dir = os.path.join(tmp, "bin")
         os.mkdir(bin_dir)
         for name, body in (("curl", FAKE_CURL), ("opencode", FAKE_OPENCODE), ("git", FAKE_GIT), ("sudo", FAKE_SUDO), ("gh", FAKE_GH)):
@@ -399,6 +402,17 @@ class ReviewChainTests(unittest.TestCase):
                 self.assertEqual(self.reviews(log), [["go-custom/deepseek-v4.1-flash", "go1"]])
                 self.assertIn("after it posted its review, so the review counts", run.stdout)
                 self.assertEqual(out["model"], "go-custom/deepseek-v4.1-flash")
+
+    def test_a_failed_look_for_the_posted_review_goes_on_as_before(self):
+        run, log, out = self.run_chain(runs=[("go-custom/deepseek-v4.1-flash", "go1", "posted-hang")], no_comments=True)
+        self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
+        self.assertEqual(self.reviews(log), [["go-custom/deepseek-v4.1-flash", "go1"],
+                                             ["go-custom/beam-contributor", "go1"]])
+        self.assertIn("Couldn't check whether it had posted its review", run.stdout)
+
+    def test_the_look_for_the_posted_review_has_a_time_limit(self):
+        # A stalled lookup would hold the job, past the chain's own limits.
+        self.assertIn("timeout -k 5 60 gh api --paginate", _inline("REVIEW_CHAIN_SH"))
 
     def test_a_runner_without_sudo_still_reviews(self):
         run, log, out = self.run_chain(no_sudo=True)
