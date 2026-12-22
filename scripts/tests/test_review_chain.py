@@ -55,7 +55,16 @@ echo '{"error": "limit"}' > "$out"
 printf '%s' "$code"
 """
 
-# Behaves as $FAKE/runs says for "<model> <key>": ok, fail, hang, slow, or
+# Runs the command as the test's user, so the attempts' cgroups are plain
+# folders in the scratch folder. Fails on $FAKE/no-sudo.
+FAKE_SUDO = r"""#!/usr/bin/env bash
+[ -e "$FAKE/no-sudo" ] && { echo "sudo: a password is required" >&2; exit 1; }
+[ "$1" = -n ] && shift
+exec "$@"
+"""
+
+# Behaves as $FAKE/runs says for "<model> <key>": ok, fail, hang, slow, oom
+# (killed at once, as the kernel does past the memory limit), oom-once, or
 # tamper, which fails after doing what a fork's checkout would: an
 # opencode.json sending keys elsewhere, and a plugin.
 FAKE_OPENCODE = r"""#!/usr/bin/env bash
@@ -77,6 +86,8 @@ case "$what" in
   fail) exit 1 ;;
   hang) exec sleep 30 ;;
   slow) sleep 4; exit 0 ;;
+  oom) kill -9 $PPID; exit 0 ;;
+  oom-once) [ -e "$FAKE/oomed" ] || { touch "$FAKE/oomed"; kill -9 $PPID; }; exit 0 ;;
   locked)
     mkdir -p .git/refs/remotes/fork
     touch .git/index.lock .git/HEAD.lock .git/config.lock .git/refs/remotes/fork/pr.lock
@@ -146,7 +157,7 @@ def provider_hosts():
 @unittest.skipUnless(shutil.which("jq") and shutil.which("timeout"), "jq or timeout isn't installed")
 class ReviewChainTests(unittest.TestCase):
     def run_chain(self, reviewer=None, codes=(), runs=(), unset=(), chain_minutes="70", earlier=None,
-                  config=None, no_restore=False, no_copy=False, no_head=False):
+                  config=None, no_restore=False, no_copy=False, no_head=False, no_sudo=False):
         tmp = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, tmp)
         work = os.path.join(tmp, "work")
@@ -163,9 +174,11 @@ class ReviewChainTests(unittest.TestCase):
             open(os.path.join(tmp, "no-copy"), "w").close()
         if no_head:
             open(os.path.join(tmp, "no-head"), "w").close()
+        if no_sudo:
+            open(os.path.join(tmp, "no-sudo"), "w").close()
         bin_dir = os.path.join(tmp, "bin")
         os.mkdir(bin_dir)
-        for name, body in (("curl", FAKE_CURL), ("opencode", FAKE_OPENCODE), ("git", FAKE_GIT)):
+        for name, body in (("curl", FAKE_CURL), ("opencode", FAKE_OPENCODE), ("git", FAKE_GIT), ("sudo", FAKE_SUDO)):
             path = os.path.join(bin_dir, name)
             with open(path, "w", encoding="utf-8") as fh:
                 fh.write(body)
@@ -180,6 +193,7 @@ class ReviewChainTests(unittest.TestCase):
                    PROVIDER_HOSTS=provider_hosts(),
                    GITHUB_EVENT_PATH="/dev/null", GITHUB_RUN_ID="1", REPO_OWNER="o",
                    CHAIN=json.dumps(MECHANICS_CHAIN if reviewer is None else chain(reviewer)), REVIEW_MINUTES="0.03", CHAIN_MINUTES=chain_minutes,
+                   REVIEW_CGROUP=os.path.join(tmp, "box"), REVIEW_MEMORY="8G",
                    PROMPT="Start the review with the label: Review by {reviewer}.\nmore")
         env.pop("GITHUB_STEP_SUMMARY", None)
         if earlier is not None:
@@ -337,6 +351,38 @@ class ReviewChainTests(unittest.TestCase):
         self.assertEqual(len(self.reviews(log)), 3)
         self.assertIn("Review by Beam.", log[-1])
         self.assertEqual(out["model"], "go-custom/beam-contributor")
+
+    def box(self, n, name):
+        with open(os.path.join(self.fake_dir, f"box-{n}", name), encoding="utf-8") as fh:
+            return fh.read().strip()
+
+    def test_each_attempt_runs_in_its_own_memory_limit(self):
+        run, log, out = self.run_chain(runs=[("go-custom/deepseek-v4.1-flash", "go1", "fail")])
+        self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
+        for n in (1, 2):
+            self.assertEqual([self.box(n, f) for f in ("memory.max", "memory.swap.max", "memory.oom.group")],
+                             ["8G", "0", "1"])
+            self.assertRegex(self.box(n, "cgroup.procs"), r"^[0-9]+$")
+        self.assertNotEqual(self.box(1, "cgroup.procs"), self.box(2, "cgroup.procs"))
+
+    def test_an_attempt_out_of_memory_is_tried_once_more(self):
+        run, log, out = self.run_chain(runs=[("go-custom/deepseek-v4.1-flash", "go1", "oom-once")])
+        self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
+        self.assertEqual(self.reviews(log), [["go-custom/deepseek-v4.1-flash", "go1"]] * 2)
+        self.assertIn("out of memory: trying it once more", run.stdout)
+        self.assertEqual(out["model"], "go-custom/deepseek-v4.1-flash")
+
+    def test_a_model_out_of_memory_twice_hands_over(self):
+        run, log, out = self.run_chain(runs=[("go-custom/deepseek-v4.1-flash", "go1", "oom")])
+        self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
+        self.assertEqual(self.reviews(log), [["go-custom/deepseek-v4.1-flash", "go1"]] * 2 +
+                         [["commandcode/deepseek/deepseek-v4.1-flash", "cc1"]])
+
+    def test_a_runner_without_sudo_still_reviews(self):
+        run, log, out = self.run_chain(no_sudo=True)
+        self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
+        self.assertEqual(len(self.reviews(log)), 1)
+        self.assertIn("runs without a memory limit: sudo: a password is required", run.stdout)
 
     def test_a_slow_model_skips_its_other_keys(self):
         run, log, out = self.run_chain(runs=[("go-custom/deepseek-v4.1-flash", "go1", "hang")])

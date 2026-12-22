@@ -539,6 +539,13 @@ jobs:
       # CHAIN_MINUTES, so the step's own timeout never cuts a review off:
       # a review that starts late gets what is left, and none starts with
       # less than two minutes left.
+      # opencode now and then grows until the machine is out of memory, about
+      # two minutes in and with any model. It shares the runner's own service,
+      # so the kernel killing it stopped the whole job, or left it hanging
+      # until GitHub gave the runner up, and the rest of the chain never ran.
+      # Each attempt gets a cgroup of its own capped at REVIEW_MEMORY: past
+      # it only that attempt dies, and the same model is tried once more
+      # before the next one.
       - name: Run opencode review
         id: run
         timeout-minutes: 75
@@ -552,6 +559,7 @@ jobs:
           # The only hosts a key goes to: the providers in opencode.json.
           PROVIDER_HOSTS: "opencode.ai api.commandcode.ai api.stepfun.ai api.z.ai"
           CHAIN_MINUTES: "70"
+          REVIEW_MEMORY: "10G"
           REPO_OWNER: ${{ github.repository_owner }}
           OPENCODE_GO_API_KEY: ${{ secrets.OPENCODE_GO_API_KEY }}
           COMMANDCODE_API_KEY: ${{ secrets.COMMANDCODE_API_KEY }}
@@ -616,6 +624,31 @@ jobs:
               out=$(git clean -q -ffdx 2>&1) || { echo "git clean: $out"; return 1; }
               cmp -s opencode.json "$config" || { echo "opencode.json still differs from the checked-out copy"; return 1; }
             }
+            # Makes the attempt's own memory cgroup. Without one (no sudo, no
+            # memory controller) the review runs unboxed, as it used to.
+            attempt=0
+            box=''
+            make_box() {
+              local dir="${REVIEW_CGROUP:-/sys/fs/cgroup/opencode-review}-$attempt" out
+              box=''
+              if out=$({ sudo -n mkdir "$dir" \
+                && sudo -n tee "$dir/memory.max" <<<"$REVIEW_MEMORY" \
+                && sudo -n tee "$dir/memory.swap.max" <<<0 \
+                && sudo -n tee "$dir/memory.oom.group" <<<1; } 2>&1 >/dev/null); then
+                box=$dir
+              else
+                say "This attempt runs without a memory limit: ${out//$'\n'/ }"
+              fi
+            }
+            # Ends whatever the attempt left running and says how much memory
+            # it used at most.
+            close_box() {
+              [ -n "$box" ] || return 0
+              sudo -n tee "$box/cgroup.kill" <<<1 >/dev/null 2>&1 || true
+              local peak
+              peak=$(cat "$box/memory.peak" 2>/dev/null) && say "$what used up to $((peak / 1048576)) MB of memory."
+              return 0
+            }
             seconds() { awk -v m="$1" 'BEGIN { printf "%d", m * 60 + 0.5 }'; }
             review_seconds=$(seconds "$REVIEW_MINUTES")
             deadline=$((SECONDS + $(seconds "$CHAIN_MINUTES")))
@@ -625,6 +658,7 @@ jobs:
               earlier=$'\n\n'$(cat "$EARLIER_PATH")
             fi
             slow=$'\n'
+            retried=-1
             count=$(jq length <<<"$CHAIN")
             for ((i = 0; i < count; i++)); do
               name=$(jq -r ".[$i].name" <<<"$CHAIN")
@@ -664,17 +698,37 @@ jobs:
                 echo "::error::Couldn't restore the checked-out commit before $what (${why//$'\n'/ }), so no attempt runs on the PR's files."; exit 1
               fi
               status=0
-              env "$var=$value" MODEL="$model" PROMPT="${PROMPT//'{reviewer}'/$name}$earlier" \
+              attempt=$((attempt + 1))
+              make_box
+              began=$SECONDS
+              # The subshell joins the box, then becomes the attempt.
+              (
+              self=$BASHPID
+              [ -z "$box" ] || sudo -n tee "$box/cgroup.procs" <<<"$self" >/dev/null \
+                || echo "Couldn't move this attempt into its memory limit."
+              exec env "$var=$value" MODEL="$model" PROMPT="${PROMPT//'{reviewer}'/$name}$earlier" \
                 GITHUB_EVENT_PATH="${DISPATCH_EVENT_PATH:-$GITHUB_EVENT_PATH}" GITHUB_EVENT_NAME=pull_request \
                 GITHUB_ACTOR="$REPO_OWNER" \
-                timeout -k 30s "${limit}s" opencode github run || status=$?
+                timeout -k 30s "${limit}s" opencode github run
+              ) || status=$?
+              ran=$((SECONDS - began))
+              close_box
               if [ "$status" -eq 0 ]; then
                 echo "model=$model" >> "$GITHUB_OUTPUT"
                 echo "name=$name" >> "$GITHUB_OUTPUT"
                 say "Reviewed by $what."
                 exit 0
               fi
-              if [ "$status" -eq 124 ] || [ "$status" -eq 137 ]; then
+              # Killed before its time was up: out of memory.
+              if [ "$status" -eq 137 ] && [ "$ran" -lt "$limit" ]; then
+                if [ "$retried" -ne "$i" ]; then
+                  say "$what was killed after $ran seconds, out of memory: trying it once more."
+                  retried=$i
+                  i=$((i - 1))
+                else
+                  say "$what was killed again after $ran seconds, out of memory: trying the next one."
+                fi
+              elif [ "$status" -eq 124 ] || [ "$status" -eq 137 ]; then
                 if answer=$(probe "$base" "$value" "${model#*/}"); then
                   slow+="$name"$'\n'
                   say "$what ran past $REVIEW_MINUTES minutes: trying the next model."
