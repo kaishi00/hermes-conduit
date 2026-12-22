@@ -226,9 +226,14 @@ extension AppState {
             // read beside 200 cron rows. The newest chats' short read may
             // still pick one, so it counts: when it picks none, the cron
             // read still follows the sync.
+            // A notification tapped since this sync started is a chat going
+            // ahead too, though it stops both picks: its open waits for no
+            // cron rows (issue 5173).
             let chatGoesAhead = savedChat != nil || readsNewestFirst
+            let notificationTapped = PushNotificationService.shared.pendingTarget != nil
             async let catalogRead = profileCatalogNotingFailure(
-                using: client, failure: catalogReadFailed, cronFollowsTheChat: chatGoesAhead
+                using: client, failure: catalogReadFailed, cronFollowsTheChat: chatGoesAhead,
+                cronFollowsTheTap: notificationTapped
             )
             // The list read goes out first; one that has already failed
             // leaves the chat to the connection's retry, as before.
@@ -1581,7 +1586,8 @@ extension AppState {
     func profileCatalogNotingFailure(
         using client: HermesClient,
         failure: CatalogReadFailure,
-        cronFollowsTheChat: Bool = false
+        cronFollowsTheChat: Bool = false,
+        cronFollowsTheTap: Bool = false
     ) async throws -> ProfileCatalogLoad {
         failure.began = true
         failure.onBegin?()
@@ -1596,7 +1602,7 @@ extension AppState {
             // sync's pick as well as its own would (issue 2604).
             let load = try await profileCatalog(
                 using: client, deferringOlderPages: true, joinsReadInFlight: true,
-                cronFollowsTheChat: cronFollowsTheChat
+                cronFollowsTheChat: cronFollowsTheChat, cronFollowsTheTap: cronFollowsTheTap
             )
             failure.rows = load.sessions
             return load
@@ -2955,6 +2961,8 @@ extension AppState {
         var token = token
         do {
             let created: (sessionId: String, storedSessionId: String?, profile: String?)
+            // The settings the create's answer says the chat runs on.
+            var createdInfo: SessionRuntimeSnapshot?
             if let widgetSessionCreatorOverride {
                 created = try await widgetSessionCreatorOverride(client, cwd)
             } else if modelDraft == nil, let createSession = chatResumeLifecycleOperations.createSession {
@@ -2982,7 +2990,8 @@ extension AppState {
                 do {
                     created = try await client.createSession(
                         model: modelDraft?.model, provider: modelDraft?.provider, cwd: cwd, requestID: requestID,
-                        stillCurrent: ownsCreate
+                        stillCurrent: ownsCreate,
+                        reportsInfo: { createdInfo = $0 }
                     )
                 } catch let dropped where survivesReconnect && Self.connectionDropped(dropped) {
                     // The socket dropped with the create out (a host restart,
@@ -3007,7 +3016,8 @@ extension AppState {
                     turnState = .synchronizing
                     created = try await next.createSession(
                         model: modelDraft?.model, provider: modelDraft?.provider, cwd: cwd, requestID: requestID,
-                        stillCurrent: { ownsCreate() && self.newSessionCreationsInFlight == 1 }
+                        stillCurrent: { ownsCreate() && self.newSessionCreationsInFlight == 1 },
+                        reportsInfo: { createdInfo = $0 }
                     )
                 }
             }
@@ -3049,12 +3059,13 @@ extension AppState {
             // layer and leaves the composer stuck synchronizing.
             markChatViewportReplacement()
             setActiveSessionState(id: runtimeSessionID, title: AppLocalization.string("New conversation"))
-            // The model shown is the previous chat's until Hermes reports
-            // this one's (session.info), and this chat may run on another.
+            // The model shown is the previous chat's, and this chat may run
+            // on another. The create's answer names this one's (Hermes 1.0.7
+            // and later send no session.info before its first turn, so the
+            // chip read "Model" until then, issue 5040); an answer without
+            // it leaves the model blank until session.info.
             // So is its context: the new chat's ring reads its own baseline.
-            runtime.model = ""
-            runtime.provider = ""
-            runtime.serviceTier = ""
+            startRuntimeForNewChat(createdInfo)
             runtime.contextMax = 0
             runtime.contextUsed = 0
             runtime.contextPercent = 0
@@ -4158,6 +4169,21 @@ extension AppState {
         inFlightSessionYoloWriteCounts
     }
 #endif
+
+    /// A new chat's model, provider and tier replace the previous chat's:
+    /// the create's own (`info`), or blank until Hermes reports them. The
+    /// reasoning and speed stay unless the answer names them.
+    func startRuntimeForNewChat(_ info: SessionRuntimeSnapshot?) {
+        var next = runtime
+        next.model = info?.model ?? ""
+        next.provider = info?.provider ?? ""
+        next.serviceTier = info?.serviceTier ?? ""
+        if let effort = info?.reasoningEffort {
+            next.reasoningEffort = effort.lowercased() == "none" ? "" : effort
+        }
+        if let fast = info?.fast { next.fast = fast }
+        setRuntime(next)
+    }
 
     func hasInFlightSessionYoloWrite(sessionIDs: [String]) -> Bool {
         sessionYoloKeysForCurrentProfile(sessionIDs: sessionIDs).contains { key in

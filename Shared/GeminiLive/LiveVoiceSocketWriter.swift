@@ -13,6 +13,12 @@ private let liveVoiceWriterLogger = Logger(subsystem: "com.milim.relay", categor
 /// everything it holds with `Backlogged`, which the session treats as a
 /// lost connection and reconnects. Each frame's own failure handler then
 /// hands its result back, as for any send that failed.
+///
+/// Audio alone never reaches that bound, so a call with nothing but the
+/// microphone to send sat on "Listening" with every chunk dropped behind a
+/// send that never completed (issue 5207). A microphone frame that stays on
+/// the socket for about five seconds with more waiting behind it
+/// (`LiveSendStall`) is given up on the same way.
 @MainActor
 final class LiveVoiceSocketWriter {
     /// A count of capture chunks, not a time: for Gemini, about two
@@ -53,15 +59,25 @@ final class LiveVoiceSocketWriter {
     private var drainTask: Task<Void, Never>?
     private var isClosed = false
     private(set) var droppedAudio = 0
+    /// The frame on the socket now is a microphone chunk. A picture or a
+    /// long text turn can take a slow link longer than a chunk may.
+    private var audioIsOnTheSocket = false
+    /// Frames that left the socket, sent or failed.
+    private var framesDone = 0
+    private var stall = LiveSendStall()
+    private var stallTask: Task<Void, Never>?
+    private let stallCheckInterval: Duration
 
     init(
         socket: any GeminiLiveSocket,
         maxQueuedAudio: Int = LiveVoiceSocketWriter.defaultMaxQueuedAudio,
-        maxQueuedOther: Int = LiveVoiceSocketWriter.defaultMaxQueuedOther
+        maxQueuedOther: Int = LiveVoiceSocketWriter.defaultMaxQueuedOther,
+        stallCheckInterval: Duration = .seconds(1)
     ) {
         self.socket = socket
         self.maxQueuedAudio = maxQueuedAudio
         self.maxQueuedOther = maxQueuedOther
+        self.stallCheckInterval = stallCheckInterval
     }
 
     /// Queues `texts` to go out together, in order, after everything queued
@@ -107,7 +123,31 @@ final class LiveVoiceSocketWriter {
         if drainTask == nil {
             drainTask = Task { [weak self] in await self?.drain() }
         }
+        if stallTask == nil { watchForAStall() }
         return true
+    }
+
+    /// Checks on the socket about once a second while anything is queued.
+    private func watchForAStall() {
+        let interval = stallCheckInterval
+        stallTask = Task { [weak self] in
+            repeat {
+                try? await Task.sleep(for: interval)
+            } while self?.checkForAStall() == true
+        }
+    }
+
+    /// False once there is nothing left to watch.
+    private func checkForAStall() -> Bool {
+        guard !isClosed, drainTask != nil else {
+            stallTask = nil
+            stall = LiveSendStall()
+            return false
+        }
+        guard stall.check(done: framesDone, waiting: audioIsOnTheSocket && queuedAudio > 1) else { return true }
+        liveVoiceWriterLogger.error("Live voice socket stopped taking audio: \(self.queuedAudio, privacy: .public) frames outstanding")
+        fail(with: Backlogged())
+        return false
     }
 
     /// Fails everything still queued; nothing more is sent.
@@ -125,6 +165,8 @@ final class LiveVoiceSocketWriter {
         isClosed = true
         drainTask?.cancel()
         drainTask = nil
+        stallTask?.cancel()
+        stallTask = nil
         let dropped = queue
         queue = []
         queuedAudio = 0
@@ -144,6 +186,7 @@ final class LiveVoiceSocketWriter {
                 continue
             }
             var error: Error?
+            audioIsOnTheSocket = frame.isAudio
             do {
                 switch frame.payload {
                 case .texts(let texts):
@@ -154,6 +197,8 @@ final class LiveVoiceSocketWriter {
             } catch let failure {
                 error = failure
             }
+            audioIsOnTheSocket = false
+            framesDone += 1
             // Counted until it left: the bound covers the frame on the
             // socket too. A close meanwhile already reset the count.
             if !isClosed {
@@ -172,5 +217,29 @@ final class LiveVoiceSocketWriter {
             }
         }
         if !isClosed { drainTask = nil }
+    }
+}
+
+/// Whether a live call's microphone sends stopped completing, checked about
+/// once a second. It counts checks rather than time, so a suspension, during
+/// which nothing could complete, is one check and not a stall.
+struct LiveSendStall {
+    /// Checks in a row, after the first, that find nothing sent since: the
+    /// socket has had four to five seconds.
+    static let limit = 4
+
+    private var lastDone: Int?
+    private var stuck = 0
+
+    /// `done` counts the sends that completed so far; `waiting` says audio is
+    /// out and more waits behind it. True once the socket is given up on.
+    mutating func check(done: Int, waiting: Bool) -> Bool {
+        defer { lastDone = done }
+        guard waiting, done == lastDone else {
+            stuck = 0
+            return false
+        }
+        stuck += 1
+        return stuck >= Self.limit
     }
 }
