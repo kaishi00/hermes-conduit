@@ -389,6 +389,22 @@ extension ComposerDraftStoreTests {
     }
 
     @MainActor
+    func testReportLookupKeepsCodeCommentsAndTableCellSeparators() {
+        let reply = row("old", .assistant, "Run:\ngit status\nls -l")
+        let report = row("new", .system, "[Cronjob \"Daily\" output]\nBefore\n\n```sh\ngit status\n# ls -l\n```\n\n| A | B |\n|---|---|\n| 1 | 2 |")
+        let transcript = [reply, report]
+        let code = row("code", .assistant, "```sh\n# Yes\n```")
+        XCTAssertNil(AppState.quotedReplyMessageID(quote: "Yes", quotedIn: "sent", in: [code]))
+        XCTAssertEqual(AppState.quotedReplyMessageID(quote: "git status\nls -l", quotedIn: "sent", in: transcript), "old")
+        let text = "Before\n\ngit status\n# ls -l\n\nA | B\n1 | 2"
+        XCTAssertEqual(AppState.quotedReplyMessageID(quote: text, quotedIn: "sent", in: transcript), "new")
+        let reference = ComposerReplyReference(authorName: "H", text: text)
+        let restored = AppState.recoveringQuotedReplies(reference, sent: "", in: transcript)
+        XCTAssertEqual(restored.quotes.first?.messageID, "new")
+        XCTAssertEqual(restored.quotes.first?.isPassage, true)
+    }
+
+    @MainActor
     func testQuotedReplyCardFindsTheNewestMatchingReplyAboveIt() {
         let transcript = [
             row("a1", .assistant, "Same answer"),

@@ -142,6 +142,11 @@ extension AppState {
         guard passage.count >= PinnedPassageMatch.minimumLineLength else {
             return earlier.last { reply in
                 guard let words = passageSource(reply) else { return false }
+                if words.contains("```") || words.contains("~~~") {
+                    return selectionWords(words).split(whereSeparator: \.isNewline).contains {
+                        passageFolded(String($0)) == passage
+                    }
+                }
                 return words.split(whereSeparator: \.isNewline).contains {
                     passageFolded(drawnLine(String($0))) == passage
                 }
@@ -151,11 +156,30 @@ extension AppState {
             guard let words = passageSource($0) else { return false }
             // Keep literal matches (e.g. code), then try the drawn lines:
             // a selection spanning blocks omits heading, list and quote marks.
-            if passageFolded(words).contains(passage) { return true }
-            guard words.contains(where: \.isNewline) else { return false }
-            let lines = words.split(whereSeparator: \.isNewline).map { drawnLine(String($0)) }
-            return passageFolded(lines.joined(separator: "\n")).contains(passage)
+            let literal = passageFolded(words)
+            if literal.contains(passage) { return true }
+            // Avoid parsing unrelated rows while searching a long chat.
+            guard words.contains(where: \.isNewline), let first = passage.split(separator: " ").first,
+                  literal.contains(String(first)) else { return false }
+            return passageFolded(selectionWords(words)).contains(passage)
         }?.id
+    }
+
+    /// Match the transcript's blocks, including the selection pill's cell
+    /// separator. A code comment starting with # isn't a heading.
+    private static func selectionWords(_ words: String) -> String {
+        MarkdownParser.parse(words).map { block -> String in
+            switch block {
+            case .heading(_, let text), .paragraph(let text), .callout(_, let text): return text
+            case .quote(let lines): return lines.map(\.text).joined(separator: "\n")
+            case .unorderedList(let items, _), .orderedList(let items, _, _): return items.joined(separator: "\n")
+            case .columns(let columns): return columns.joined(separator: " | ")
+            case .table(let headers, _, let rows):
+                return ([headers] + rows).map { $0.joined(separator: " | ") }.joined(separator: "\n")
+            case .code(_, let source): return source
+            case .image, .math, .divider, .htmlPreview, .desktopCard, .htmlPage, .fold, .livePage: return ""
+            }
+        }.joined(separator: "\n")
     }
 
     /// Quotes given back by Edit and resend or /undo carry only their words:
