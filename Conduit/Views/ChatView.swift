@@ -1513,9 +1513,11 @@ private struct ChatJumpControls: View {
                 .padding(.bottom, 14)
             } else {
                 // The end of the transcript is on screen: its glyph.
+                // Hard against the composer's edge: the jump button's 14 pt
+                // lift put it over a last message that runs to the end.
                 ChatFreshnessLine(freshness: freshness, retry: retryFreshness)
                     .padding(.horizontal, 18)
-                    .padding(.bottom, 14)
+                    .padding(.bottom, 2)
             }
         }
         .onChange(of: inputs.isFollowingLatest) { _, _ in followingChanged() }
