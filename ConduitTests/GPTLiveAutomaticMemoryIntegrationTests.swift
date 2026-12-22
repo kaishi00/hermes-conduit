@@ -195,7 +195,8 @@ final class GPTLiveAutomaticMemoryIntegrationTests: XCTestCase {
         defer { h.controller.stop() }
         h.session.becomeReady()
         for control in ["Hermes, could you please ask me first?", "check with me before sending things to Hermes",
-                        "Check with me before you send anything",
+                        "Check with me before you send anything", "Check with me before forwarding anything to Hermes",
+                        "Stop asking me before sending to Hermes",
                         "stop checking", "Would you please stop asking me?", "send directly", "Mode: ask first",
                         "Hey Hermes, ask me first", "Okay, so stop asking me",
                         "Stop asking me before sending things to Hermes"] {
