@@ -449,6 +449,10 @@ extension GuestAccessTests {
         let valid = GuestJSON.obj(["id": .string("mei"), "name": .string("Mei")])
         let cases: [[GuestJSON]] = [[.obj([:])], [valid, .obj([:])], [valid, valid],
                                     [valid, .obj(["id": .string("ghost")])],
+                                    [.obj(["id": .string("mei "), "name": .string("Mei")])],
+                                    [valid, .obj(["id": .string("mei "), "name": .string("Mei")])],
+                                    [.obj(["id": .string(" mei"), "name": .string("Mei")])],
+                                    [.obj(["id": .string("\u{FEFF}mei"), "name": .string("Mei")])],
                                     [.obj(["id": .string(""), "name": .string("Mei")])],
                                     [.obj(["id": .string("mei"), "name": .string("  ")])]]
         for rows in cases {
@@ -469,7 +473,23 @@ extension GuestAccessTests {
             XCTAssertEqual(session.access.bots, before.bots)
             XCTAssertEqual(store.access(ownerInbox: before.ownerInbox)?.bots, before.bots)
             XCTAssertEqual(session.access.featureList, before.featureList)
+            XCTAssertEqual(store.access(ownerInbox: before.ownerInbox)?.featureList, before.featureList)
         }
+    }
+
+    @MainActor
+    func testGuestRosterKeepsDisplayNamePadding() async throws {
+        let (session, _, store, _) = try sessionFixture(respond: { opened in
+            guard opened.kind == "guest.bots" else { return [] }
+            let row = GuestJSON.obj(["id": .string("mei"), "name": .string("  Mei  ")])
+            return Self.ok(opened, .obj(["bots": .array([row])]))
+        })
+        session.start()
+        defer { session.stop() }
+        await session.refreshBots()
+        let expected = [GuestBot(id: "mei", name: "  Mei  ")]
+        XCTAssertEqual(session.access.bots, expected)
+        XCTAssertEqual(store.access(ownerInbox: session.access.ownerInbox)?.bots, expected)
     }
 
     @MainActor
