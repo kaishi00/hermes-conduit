@@ -11,6 +11,13 @@ enum AppIconChoice: String, CaseIterable, Identifiable {
 
     var id: Self { self }
 
+    /// Whether a tap on this icon has anything to change: not when it's
+    /// already the one saved and the system shows it. A system name Conduit
+    /// doesn't know restores as the primary, so a tap on that clears it.
+    func needsChange(saved: AppIconChoice, systemName: String?) -> Bool {
+        self != saved || systemName != alternateIconName
+    }
+
     var title: String {
         switch self {
         case .dark: return AppLocalization.string("Dark")

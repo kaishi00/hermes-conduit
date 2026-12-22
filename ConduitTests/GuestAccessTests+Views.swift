@@ -2040,6 +2040,14 @@ extension GuestAccessTests {
         let model = GuestChatModel(session: session, bot: GuestBot(id: "furina", name: "Furina"), chat: "c_1", now: { clock.now })
         await model.load()
         XCTAssertEqual(session.usedReplies(chat: "c_1", bot: "furina")[3], "t_old")
+        // Each chat keeps its newest claims only.
+        for row in 1...(GuestSession.usedRepliesKept + 5) {
+            session.recordUsedReply(row: row, chat: "c_other", bot: "furina", turn: "t_\(row)")
+        }
+        let claims = session.usedReplies(chat: "c_other", bot: "furina")
+        XCTAssertEqual(claims.count, GuestSession.usedRepliesKept)
+        XCTAssertNil(claims[5])
+        XCTAssertEqual(claims[6], "t_6")
         XCTAssertEqual(session.transcripts["t_new"]?.text, "Same answer")
         XCTAssertEqual(store.all.first?.keptTurns?.map(\.open.turn), ["t_new"])
         let saved = try XCTUnwrap(store.all.first)
