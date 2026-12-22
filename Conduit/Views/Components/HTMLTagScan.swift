@@ -158,6 +158,10 @@ struct HTMLTagScan {
         // How many of each name are on it, so a closing tag that matches
         // none never searches it.
         var nested: [String: Int] = [:]
+        // Where the SVG or MathML <template>s stand on it: a `</template>`
+        // that closes none of them leaves the stack as it is, so a run of
+        // them must not search it each time.
+        var foreignTemplates: [Int] = []
         // HTML elements open outside SVG and MathML, oldest first, with the
         // nesting depth they belong to and the start tag's source offset.
         // Link same-name ancestors so unmatched closes and repeated head
@@ -171,6 +175,7 @@ struct HTMLTagScan {
         func pop(to depth: Int) {
             for entry in nesting[depth...] { nested[entry.name, default: 1] -= 1 }
             nesting.removeSubrange(depth...)
+            while let last = foreignTemplates.last, last >= depth { foreignTemplates.removeLast() }
             while let top = openHTML.last, top.depth > depth { dropLastHTML() }
         }
         func innermostHTMLDepth() -> Int {
@@ -270,8 +275,7 @@ struct HTMLTagScan {
             // when no HTML element opened since stands between, as any foreign
             // end tag does, and the HTML template around it stays open.
             var closesForeignTemplate = false
-            if closing, name == "template", nested[name, default: 0] > 0,
-               let open = nesting.lastIndex(where: { $0.name == name }) {
+            if closing, name == "template", let open = foreignTemplates.last {
                 closesForeignTemplate = open >= max(openHTML.last?.depth ?? 0, templates.last?.depth ?? 0)
             }
             if name == "template", !closesForeignTemplate {
@@ -360,6 +364,7 @@ struct HTMLTagScan {
                     nesting.append((name, "html"))
                     nested[name, default: 0] += 1
                 } else if foreign, name == "template" {
+                    foreignTemplates.append(nesting.count)
                     nesting.append((name, space))
                     nested[name, default: 0] += 1
                 }

@@ -571,6 +571,16 @@ extension MarkdownLargeDocumentTests {
         XCTAssertNil(HTMLTagScan(inert).bodyClose)
     }
 
+    // A `</template>` an open <div> keeps from closing the SVG's own
+    // <template> leaves the stack as it is: a run of them must not search it
+    // every time.
+    func testHTMLPreview_IgnoredForeignTemplateClosesStayBounded() {
+        let count = 40000
+        let page = "<svg><template><foreignObject><div>" + String(repeating: "<svg>", count: count) +
+            String(repeating: "</template>", count: count)
+        XCTAssertNil(HTMLTagScan(page + "<head>").head)
+    }
+
     // #5174 with desktop#2292: without a doctype a table leaves an open <p>
     // open, so the CDATA stays a bogus comment and the script string stays
     // text. With a doctype the table closes the <p>; WebKit follows the spec
