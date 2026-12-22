@@ -390,11 +390,16 @@ enum SavedDashboardRegistryStore {
     /// restore: a record that isn't JSON at all holds none (issue 4710).
     static var mayRestoreSetAside: Bool {
         guard let records = readableSetAside() else { return true }
-        return records.contains { (try? JSONSerialization.jsonObject(with: $0, options: [.fragmentsAllowed])) != nil }
+        return mayRestoreSetAside(records)
+    }
+
+    static func mayRestoreSetAside(_ records: [Data]) -> Bool {
+        records.contains { (try? JSONSerialization.jsonObject(with: $0, options: [.fragmentsAllowed])) != nil }
     }
 
     /// What earlier launches set aside, each a record (or part of one) a
-    /// build couldn't read.
+    /// build couldn't read. An uncertain read also looks empty here. Use
+    /// readableSetAside() before any adoption, retirement or replacement.
     static func setAsideRecords() -> [Data] {
         readableSetAside() ?? []
     }
@@ -557,8 +562,10 @@ enum SavedDashboardRegistryStore {
                 kept.append(record)
                 continue
             }
-            // A record left with no dashboards brings none back.
-            if left.isEmpty { continue }
+            // The last row may share this record with another removal's
+            // only veto. Keep that history even if the main write fails.
+            if left.isEmpty, object["removedLegacyAddresses"] == nil { continue }
+            if left.isEmpty { object["activeDashboardID"] = nil }
             object["dashboards"] = left
             guard let data = try? JSONSerialization.data(withJSONObject: object, options: [.sortedKeys]) else { return nil }
             kept.append(data)
@@ -817,7 +824,9 @@ enum SavedDashboardMigrator {
         guard let aside = SavedDashboardRegistryStore.readableSetAside() else {
             return stored.registry ?? SavedDashboardRegistry()
         }
-        let read = stored.registry ?? (aside.isEmpty ? nil : SavedDashboardRegistry())
+        // Non-JSON debris cannot own a session or a veto. On an upgrade
+        // with no main record the legacy ticket must still migrate.
+        let read = stored.registry ?? (SavedDashboardRegistryStore.mayRestoreSetAside(aside) ? SavedDashboardRegistry() : nil)
         // An empty registry beside an old password is an upgrade that ran on
         // a locked phone with only that password saved, which it couldn't
         // read: migrate again now that it can.

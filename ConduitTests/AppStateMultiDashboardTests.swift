@@ -1634,6 +1634,52 @@ final class AppStateMultiDashboardTests: XCTestCase {
         XCTAssertNil(KeychainHelper.loadCloudflareKeychainRecord(dashboardID: other.id))
     }
 
+    func testLastRowTrimRetainsEarlierRemovalHistory() throws {
+        let fresh = try restoredRemovalWithFreshRow()
+        let aside = try XCTUnwrap(SavedDashboardRegistryStore.setAsideRecords().first)
+        let other = try XCTUnwrap(SavedDashboardRegistryStore.decode(aside).registry?.dashboards.first)
+        backend.unreadableAccounts = [KeychainHelper.setAsideDashboardRegistryAccount]
+        var loaded = SavedDashboardMigrator.loadRegistry(defaults: defaults)
+        loaded.dashboards.append(other)
+        let app = makeAppState(registry: loaded)
+        backend.unreadableAccounts = []
+        XCTAssertTrue(app.removeDashboard(other.id))
+        let after = SavedDashboardMigrator.loadRegistry(defaults: defaults)
+        XCTAssertEqual(after.dashboards.map(\.id), [fresh])
+        XCTAssertTrue(after.removedLegacyOwner(of: "https://mac.example.com"))
+        XCTAssertNil(KeychainHelper.loadCredentials(dashboardID: fresh))
+        XCTAssertNil(KeychainHelper.loadCloudflareKeychainRecord(dashboardID: fresh))
+    }
+
+    func testNonJSONSetAsideDoesNotDiscardTicketOnlyUpgrade() throws {
+        let debris = Data("not JSON".utf8)
+        XCTAssertTrue(SavedDashboardRegistryStore.setAside(debris))
+        KeychainHelper.saveConnection(HermesConnection(baseUrl: "https://mac.example.com", ticket: "fixture"))
+        let registry = SavedDashboardMigrator.loadRegistry(defaults: defaults)
+        let id = track(try XCTUnwrap(registry.activeDashboardID))
+        XCTAssertEqual(KeychainHelper.loadConnection(dashboardID: id)?.ticket, "fixture")
+        XCTAssertEqual(SavedDashboardRegistryStore.setAsideRecords(), [debris])
+    }
+
+    func testUnreadableSetAsideCannotBeOverwrittenAndRefusedClearIsRetried() throws {
+        let row = dashboard("Other", "https://other.example.com")
+        let data = try JSONEncoder().encode(SavedDashboardRegistry(dashboards: [row]))
+        XCTAssertTrue(SavedDashboardRegistryStore.setAside(data))
+        XCTAssertTrue(KeychainHelper.saveDashboardRegistryData(Data("unreadable".utf8)))
+        let key = KeychainHelper.setAsideDashboardRegistryAccount
+        backend.unreadableAccounts = [key]
+        XCTAssertFalse(SavedDashboardRegistryStore.setAside(Data("another".utf8)))
+        XCTAssertFalse(SavedDashboardRegistryStore.save(SavedDashboardRegistry()))
+        backend.unreadableAccounts = []
+        XCTAssertEqual(SavedDashboardRegistryStore.setAsideRecords(), [data])
+        backend.failingDeletes = [key]
+        XCTAssertNil(SavedDashboardRegistryStore.forgetSetAside(row.id, normalizedURL: row.normalizedURL))
+        XCTAssertEqual(SavedDashboardRegistryStore.setAsideRecords(), [data])
+        backend.failingDeletes = []
+        XCTAssertNotNil(SavedDashboardRegistryStore.forgetSetAside(row.id, normalizedURL: row.normalizedURL))
+        XCTAssertTrue(SavedDashboardRegistryStore.setAsideRecords().isEmpty)
+    }
+
     func testStaleSaveKeepsRemovalOnlyWhileLegacyRecordsRemain() throws {
         let (app, id) = try removalWithRefusedDeletes()
         XCTAssertTrue(app.removeDashboard(id))
