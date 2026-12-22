@@ -653,13 +653,15 @@ jobs:
               return 0
             }
             # Whether this run already posted a review by the model: the same
-            # comment "Read the verdict" looks for. A failed lookup says no.
+            # comment "Read the verdict" looks for. A lookup that fails, or takes a
+            # minute, says no.
             posted() {
               local ids
-              ids=$(MODEL=$1 gh api --paginate "repos/$GITHUB_REPOSITORY/issues/$PR_NUMBER/comments?since=$SINCE&per_page=100" \
+              ids=$(MODEL=$1 timeout -k 5 60 gh api --paginate "repos/$GITHUB_REPOSITORY/issues/$PR_NUMBER/comments?since=$SINCE&per_page=100" \
                 --jq '.[] | select(.user.login == "github-actions[bot]" and .created_at >= env.SINCE)
                       | select(.body | contains("actions/runs/" + env.GITHUB_RUN_ID + ")") and contains("model=" + env.MODEL + "&"))
-                      | .id' 2>/dev/null) && [ -n "$ids" ]
+                      | .id' 2>/dev/null) || { say "Couldn't check whether it had posted its review; taking it as not posted."; return 1; }
+              [ -n "$ids" ]
             }
             seconds() { awk -v m="$1" 'BEGIN { printf "%d", m * 60 + 0.5 }'; }
             review_seconds=$(seconds "$REVIEW_MINUTES")
