@@ -726,6 +726,7 @@ extension AppState {
         supportsProjects = false
         projectsLoading = false
         projectsLoadFailed = false
+        projectsLastReadFailed = false
         // Off the phone screen, a renewal is refused on thinner evidence: no
         // page retries, and a locked phone can't re-sign in with the saved
         // password. The saved session and copy stay for the retry on screen

@@ -208,6 +208,9 @@ struct V2ShellContext: Equatable {
     @EqualityIgnored var dropQueuedProfilePick: () -> Void = {}
     /// Opens Chats filtered to Scheduled, where cron runs are listed.
     @EqualityIgnored var showScheduledRuns: () -> Void = {}
+    /// Pushes a project's page over the Chats list, only while nothing is
+    /// pushed there yet: Projects opening the only project it lists.
+    @EqualityIgnored var openOnlyProject: (ProjectSummary) -> Void = { _ in }
     var values = Values()
 
     var contentFaded: Bool {
@@ -1147,7 +1150,10 @@ struct V2Shell: View {
                     guard chatPanelWantsFoldHalf != wants else { return }
                     withAnimation(ConduitMotion.ease(reduceMotion: reduceMotion)) { chatPanelWantsFoldHalf = wants }
                 }
-                .environment(\.v2Shell, V2ShellContext(pickProfile: { pickProfile($0) }, pickProfileLeavingAll: { pickProfile($0, leavesAll: true) }, dropQueuedProfilePick: { queuedProfilePick = V2QueuedProfilePick() }, showScheduledRuns: showScheduledRuns, values: .init(contentFaded: contentFaded, contentShift: contentShift, isSplit: split, canSplit: canSplit, listBesideByFold: fold != nil, foldHalves: list.isSetAside ? fold : nil, hasStatusStrip: strip != nil, statusStripIsTrailing: strip?.edge == .trailing, isPickingProfile: isPickingProfile)))
+                .environment(\.v2Shell, V2ShellContext(pickProfile: { pickProfile($0) }, pickProfileLeavingAll: { pickProfile($0, leavesAll: true) }, dropQueuedProfilePick: { queuedProfilePick = V2QueuedProfilePick() }, showScheduledRuns: showScheduledRuns, openOnlyProject: { project in
+                    guard selectedTab == .chats, chatsPath.isEmpty else { return }
+                    chatsPath.append(.project(project))
+                }, values: .init(contentFaded: contentFaded, contentShift: contentShift, isSplit: split, canSplit: canSplit, listBesideByFold: fold != nil, foldHalves: list.isSetAside ? fold : nil, hasStatusStrip: strip != nil, statusStripIsTrailing: strip?.edge == .trailing, isPickingProfile: isPickingProfile)))
         }
     }
 
