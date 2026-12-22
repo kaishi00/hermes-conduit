@@ -475,6 +475,187 @@ extension AppStateVoiceCapabilityTests {
         XCTAssertTrue(policy.contains("'unsafe-eval'"))
         XCTAssertTrue(policy.contains("worker-src blob:"))
         XCTAssertTrue(CardRuntime.pageHTML(script: script).contains(policy))
+        // The page checks an answer's size, before the app holds it.
+        XCTAssertTrue(script.contains("const MAX=\(CardRuntime.maxAnswerBytes);"))
+    }
+
+    // MARK: A card's code when its page comes late or goes (CardProgram)
+
+    /// The runtime as a card's program sees it, played by the test: it starts
+    /// when told, answers each ask with the state it was given (a change adds
+    /// one person), and goes down when told.
+    @MainActor
+    private final class PlayedRuntime: CardRuntimeHosting {
+        var starts = true
+        var startsAfter: Duration = .zero
+        var answers = true
+        private(set) var loads: [[String: Any]] = []
+        private(set) var forgotten: [String] = []
+        private var listeners: [String: (CardRuntime.Reply) -> Void] = [:]
+        private var people: [String: Double] = [:]
+
+        func prepare() async -> Bool {
+            if startsAfter > .zero { try? await Task.sleep(for: startsAfter) }
+            return starts
+        }
+
+        func listen(_ card: String, _ reply: @escaping (CardRuntime.Reply) -> Void) { listeners[card] = reply }
+
+        func forget(_ card: String) {
+            forgotten.append(card)
+            listeners[card] = nil
+        }
+
+        func post(_ card: String, message: [String: Any]) async -> Bool {
+            guard let listener = listeners[card] else { return false }
+            if message["op"] as? String == "load" {
+                loads.append(message)
+                people[card] = (message["saved"] as? [String: Any])?["people"] as? Double ?? 2
+            } else {
+                people[card, default: 2] += 1
+            }
+            guard answers else { return true }
+            listener(.answer(["id": message["id"] ?? 0, "card": message["card"] ?? [String: Any](),
+                              "state": ["people": people[card] ?? 2, "round": false]]))
+            return true
+        }
+
+        func loseThePage() {
+            let heard = listeners
+            listeners = [:]
+            heard.values.forEach { $0(.pageLost) }
+        }
+
+        func savedPeople(_ load: Int) -> Double? {
+            loads.indices.contains(load) ? (loads[load]["saved"] as? [String: Any])?["people"] as? Double : nil
+        }
+    }
+
+    /// A host that keeps one card's state, as another device may change it.
+    @MainActor
+    private final class KeepingHost {
+        var people: Double? = 3
+        var reads = 0
+        var saves: [Double] = []
+        var takesSaves = true
+
+        var access: RichCardStateAccess {
+            RichCardStateAccess(read: { [weak self] in
+                guard let self else { return nil }
+                self.reads += 1
+                guard let people = self.people else { return [:] }
+                return ["tip split": [["name": "people", "number": people]]]
+            }, save: { [weak self] body in
+                guard let self, self.takesSaves else { return false }
+                let entries = body["state"] as? [[String: Any]] ?? []
+                let people = entries.first { $0["name"] as? String == "people" }?["number"] as? Double
+                self.saves.append(people ?? -1)
+                self.people = people
+                return true
+            })
+        }
+    }
+
+    @MainActor
+    private func waitUntil(_ what: String, file: StaticString = #filePath, line: UInt = #line,
+                           _ done: () -> Bool) async {
+        for _ in 0..<400 where !done() { try? await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertTrue(done(), what, file: file, line: line)
+    }
+
+    @MainActor
+    func testAPageSlowToStartDoesntStopTheCardThatMadeIt() async throws {
+        let runtime = PlayedRuntime()
+        runtime.startsAfter = CardCode.loadLimit + .milliseconds(300)
+        let program = CardProgram(runtime: runtime)
+        program.start(try XCTUnwrap(RichCard(normalized: codeCard, id: 0)), access: nil)
+        await waitUntil("the card draws once the page is up") { program.running }
+        XCTAssertFalse(program.stopped)
+    }
+
+    @MainActor
+    func testAnIdleCardStartsAgainEachTimeAnotherTakesThePageDown() async throws {
+        let runtime = PlayedRuntime()
+        let program = CardProgram(runtime: runtime)
+        program.start(try XCTUnwrap(RichCard(normalized: codeCard, id: 0)), access: nil)
+        await waitUntil("it starts") { program.answers == 1 }
+        for loss in 1...CardCode.restartsInAll {
+            runtime.loseThePage()
+            await waitUntil("it starts again after loss \(loss)") { program.answers == loss + 1 }
+            XCTAssertTrue(program.running)
+        }
+        // Not for ever: code can take the page down from a timer of its own.
+        runtime.loseThePage()
+        await waitUntil("then it stops") { program.stopped }
+        XCTAssertEqual(runtime.loads.count, CardCode.restartsInAll + 1)
+    }
+
+    @MainActor
+    func testACardWorkingEachTimeThePageGoesStopsSooner() async throws {
+        let runtime = PlayedRuntime()
+        runtime.answers = false
+        let program = CardProgram(runtime: runtime)
+        program.start(try XCTUnwrap(RichCard(normalized: codeCard, id: 0)), access: nil)
+        for loss in 0...CardCode.restartsWhileBusy {
+            await waitUntil("load \(loss + 1) is asked") { runtime.loads.count == loss + 1 }
+            XCTAssertFalse(program.stopped)
+            runtime.loseThePage()
+        }
+        await waitUntil("it stops") { program.stopped }
+        XCTAssertEqual(runtime.loads.count, CardCode.restartsWhileBusy + 1)
+    }
+
+    @MainActor
+    func testARestartedCardTakesWhatAnotherDeviceSavedSince() async throws {
+        let runtime = PlayedRuntime()
+        let host = KeepingHost()
+        let program = CardProgram(runtime: runtime)
+        program.start(try XCTUnwrap(RichCard(normalized: codeCard, id: 0)), access: host.access)
+        await waitUntil("it starts") { program.answers == 1 }
+        XCTAssertEqual(runtime.savedPeople(0), 3)
+        host.people = 7
+        runtime.loseThePage()
+        await waitUntil("it starts again") { program.answers == 2 }
+        XCTAssertEqual(host.reads, 2)
+        XCTAssertEqual(runtime.savedPeople(1), 7, "the newer state on the host, not its own older one")
+        program.end()
+        try? await Task.sleep(for: .milliseconds(50))
+        XCTAssertEqual(host.saves, [], "nothing was changed here, so nothing is saved")
+        XCTAssertEqual(host.people, 7)
+    }
+
+    @MainActor
+    func testARestartedCardKeepsAChangeTheHostDoesntHaveYet() async throws {
+        let runtime = PlayedRuntime()
+        let host = KeepingHost()
+        let program = CardProgram(runtime: runtime)
+        program.start(try XCTUnwrap(RichCard(normalized: codeCard, id: 0)), access: host.access)
+        await waitUntil("it starts") { program.answers == 1 }
+        program.change(path: "sections.0.items.2", fieldID: "people", value: "4")
+        await waitUntil("the change is answered") { program.answers == 2 }
+        runtime.loseThePage()
+        await waitUntil("it starts again") { program.answers == 3 }
+        XCTAssertEqual(host.reads, 1, "its own change is newer: the host isn't asked")
+        XCTAssertEqual(runtime.savedPeople(1), 4)
+        program.end()
+        await waitUntil("the change is saved") { host.saves == [4] }
+    }
+
+    @MainActor
+    func testACardLetGoWithoutEndingStopsItsWorkerAndSaves() async throws {
+        let runtime = PlayedRuntime()
+        let host = KeepingHost()
+        var program: CardProgram? = CardProgram(runtime: runtime)
+        program?.start(try XCTUnwrap(RichCard(normalized: codeCard, id: 0)), access: host.access)
+        await waitUntil("it starts") { program?.answers == 1 }
+        program?.change(path: "sections.0.items.2", fieldID: "people", value: "4")
+        await waitUntil("the change is answered") { program?.answers == 2 }
+        XCTAssertEqual(runtime.forgotten, [])
+        weak var gone = program
+        program = nil
+        await waitUntil("the program goes") { gone == nil }
+        await waitUntil("its worker stops") { runtime.forgotten.count == 1 }
+        await waitUntil("its last change is saved") { host.saves == [4] }
     }
 
     // MARK: Saving a card's state (CardStateSaver)

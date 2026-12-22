@@ -26,8 +26,19 @@ import Foundation
 import UIKit
 import WebKit
 
+/// What a card's program needs of the runtime (CardProgram.swift); tests
+/// play it themselves.
 @MainActor
-final class CardRuntime: NSObject {
+protocol CardRuntimeHosting: AnyObject {
+    /// Makes the page, or waits for the one being made; false when it can't start.
+    func prepare() async -> Bool
+    func listen(_ card: String, _ reply: @escaping (CardRuntime.Reply) -> Void)
+    func forget(_ card: String)
+    func post(_ card: String, message: [String: Any]) async -> Bool
+}
+
+@MainActor
+final class CardRuntime: NSObject, CardRuntimeHosting {
     static let shared = CardRuntime()
 
     /// What a card's worker said: its answer (as the runtime sent it), that
@@ -43,7 +54,8 @@ final class CardRuntime: NSObject {
     private var waiting: [CheckedContinuation<Bool, Never>] = []
     private var listeners: [String: (Reply) -> Void] = [:]
     private static let handlerName = "conduitCard"
-    /// An answer larger than this is the card misbehaving: it fails.
+    /// An answer larger than this is the card misbehaving: it fails. The page
+    /// checks it, so the app never holds a larger one.
     static let maxAnswerBytes = 2 * 1024 * 1024
 
     static let runtimeSource: String? = Bundle.main.url(forResource: "card-runtime", withExtension: "js")
@@ -51,18 +63,26 @@ final class CardRuntime: NSObject {
 
     /// The page's one script: a worker per card from the runtime's source,
     /// and the messages between this side and it. A message names its card;
-    /// `stop` ends that card's worker. A worker that fails says so, and is gone.
+    /// `stop` ends that card's worker. A worker that fails says so, and is
+    /// gone; one that answers more than the app takes failed. Each ask gets one
+    /// answer: anything else a card's code posts goes no further.
     static func pageScript(runtime: String) -> String {
         let source = jsonString(runtime).replacingOccurrences(of: "<", with: "\\u003c")
-        return "(()=>{const SOURCE=\(source);"
+        return "(()=>{const SOURCE=\(source);const MAX=\(maxAnswerBytes);"
             + "const url=URL.createObjectURL(new Blob([SOURCE],{type:\"text/javascript\"}));const workers=new Map();"
-            + "const tell=(card,data)=>webkit.messageHandlers.\(handlerName).postMessage(JSON.stringify(Object.assign({card},data)));"
-            + "const stop=card=>{const w=workers.get(card);if(w){w.terminate();workers.delete(card)}};"
+            + "const post=text=>webkit.messageHandlers.\(handlerName).postMessage(text);"
+            + "const tell=(card,data)=>post(JSON.stringify(Object.assign({card},data)));"
+            + "const stop=card=>{const held=workers.get(card);if(held){held.w.terminate();workers.delete(card)}};"
+            + "const fail=card=>{stop(card);tell(card,{failed:true})};"
+            + "const answer=(card,held,data)=>{if(workers.get(card)!==held||!data||!held.asked.delete(data.id))return;"
+            + "let text=\"\";try{text=JSON.stringify({card,answer:data})}catch(e){return fail(card)}"
+            + "if(text.length>MAX||new TextEncoder().encode(text).length>MAX)return fail(card);post(text)};"
             + "window.conduitCard=text=>{const m=JSON.parse(text);if(!m||typeof m.card!==\"string\")return;"
-            + "if(m.op===\"stop\")return stop(m.card);let w=workers.get(m.card);"
-            + "if(!w){w=new Worker(url);w.onmessage=ev=>tell(m.card,{answer:ev.data});"
-            + "w.onerror=ev=>{ev.preventDefault();stop(m.card);tell(m.card,{failed:true})};workers.set(m.card,w)}"
-            + "w.postMessage(m.message)};tell(\"\",{ready:true})})()"
+            + "if(m.op===\"stop\")return stop(m.card);let held=workers.get(m.card);"
+            + "if(!held){const made={w:new Worker(url),asked:new Set()};held=made;"
+            + "made.w.onmessage=ev=>answer(m.card,made,ev.data);"
+            + "made.w.onerror=ev=>{ev.preventDefault();if(workers.get(m.card)===made)fail(m.card)};workers.set(m.card,made)}"
+            + "held.asked.add(m.message.id);held.w.postMessage(m.message)};tell(\"\",{ready:true})})()"
     }
 
     /// Only the page's own script runs, and the card code it evals in a
@@ -118,7 +138,7 @@ final class CardRuntime: NSObject {
     func post(_ card: String, message: [String: Any]) async -> Bool {
         // A card stopped while the page started has no listener left: its
         // load would start a worker nothing stops.
-        guard await start(), let webView, listeners[card] != nil else { return false }
+        guard await prepare(), let webView, listeners[card] != nil else { return false }
         send(["card": card, "message": message], to: webView)
         return true
     }
@@ -130,7 +150,12 @@ final class CardRuntime: NSObject {
 
     // MARK: The page
 
-    private func start() async -> Bool {
+    func prepare() async -> Bool {
+        // A card can be drawn a moment before its window is up (a scene
+        // connecting): the page waits for one.
+        for _ in 0..<20 where webView == nil && Self.window == nil {
+            try? await Task.sleep(for: .milliseconds(100))
+        }
         if ready, webView != nil { return true }
         if webView == nil {
             guard makePage() else { return false }
@@ -138,12 +163,18 @@ final class CardRuntime: NSObject {
         return await withCheckedContinuation { waiting.append($0) }
     }
 
+    /// The window the page is kept in: the key one, else any on screen (none
+    /// is key while a scene connects, or while another app has the keyboard).
+    private static var window: UIWindow? {
+        let windows = UIApplication.shared.connectedScenes
+            .compactMap { $0 as? UIWindowScene }
+            .flatMap(\.windows)
+        return windows.first(where: \.isKeyWindow)
+            ?? windows.first { !$0.isHidden && $0.windowScene?.activationState != .background }
+    }
+
     private func makePage() -> Bool {
-        guard let runtime = Self.runtimeSource,
-              let window = UIApplication.shared.connectedScenes
-                  .compactMap({ $0 as? UIWindowScene })
-                  .flatMap(\.windows)
-                  .first(where: \.isKeyWindow) else { return false }
+        guard let runtime = Self.runtimeSource, let window = Self.window else { return false }
         let configuration = WKWebViewConfiguration()
         configuration.websiteDataStore = .nonPersistent()
         configuration.userContentController.add(CardRuntimeHandler(runtime: self), name: Self.handlerName)
