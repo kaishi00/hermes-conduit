@@ -156,7 +156,7 @@ struct SelectableTextView: UIViewRepresentable {
             drawsUntilTouched: drawsUntilTouched(in: context.environment)
         )
         hostView.selectionTint = context.environment.textSelectionTint
-        hostView.replyMessageID = context.environment.chatPinReplyAction?.messageID
+        hostView.replyMessageID = context.environment.chatQuoteSourceID ?? context.environment.chatPinReplyAction?.messageID
         return hostView
     }
 
@@ -170,7 +170,7 @@ struct SelectableTextView: UIViewRepresentable {
         }
         updateUIViewForTests(uiView, coordinator: context.coordinator)
         uiView.selectionTint = context.environment.textSelectionTint
-        uiView.replyMessageID = context.environment.chatPinReplyAction?.messageID
+        uiView.replyMessageID = context.environment.chatQuoteSourceID ?? context.environment.chatPinReplyAction?.messageID
     }
 
     /// Whether this text is drawn until something needs its text view: on
@@ -1817,6 +1817,18 @@ extension EnvironmentValues {
     var selectableTextDrawsUntilTouched: Bool {
         get { self[SelectableTextDrawsUntilTouchedKey.self] }
         set { self[SelectableTextDrawsUntilTouchedKey.self] = newValue }
+    }
+}
+
+private struct ChatQuoteSourceIDKey: EnvironmentKey {
+    static let defaultValue: String? = nil
+}
+
+extension EnvironmentValues {
+    /// A selectable passage can belong to a report without offering Pin.
+    var chatQuoteSourceID: String? {
+        get { self[ChatQuoteSourceIDKey.self] }
+        set { self[ChatQuoteSourceIDKey.self] = newValue }
     }
 }
 

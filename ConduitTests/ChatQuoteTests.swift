@@ -272,8 +272,17 @@ extension ChatTextSelectionTests {
         XCTAssertTrue(coordinator.hasActiveSelection)
         XCTAssertEqual(recorder.quotes, [])
 
-        container.quoteAction = recorder.action()
-        container.quoteActiveSelection()
+        // A report has no Pin action. The root pill still finds the
+        // selected report through a mounted block, before clearing it.
+        let host = SelectableTextViewHostView(textView: firstTextView)
+        host.replyMessageID = "report"
+        var source: String?
+        container.quoteAction = ChatQuoteAction(owner: recorder) { text, id, _ in
+            recorder.quotes.append(text)
+            source = id
+        }
+        withExtendedLifetime(host) { container.quoteActiveSelection() }
+        XCTAssertEqual(source, "report")
 
         XCTAssertEqual(recorder.quotes, ["rst\n\nSec"])
         XCTAssertFalse(coordinator.hasActiveSelection)
@@ -299,6 +308,44 @@ extension ComposerDraftStoreTests {
 
     private func row(_ id: String, _ role: MessageRole, _ content: String, rowId: Int? = nil) -> ChatMessage {
         ChatMessage(id: id, role: role, content: content, timestamp: "", rowId: rowId)
+    }
+
+    @MainActor
+    func testScheduledReportSelectionsUseChipsWithoutPinningNotes() throws {
+        let name = "ReportQuotes.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: name))
+        defer { defaults.removePersistentDomain(forName: name) }
+        let app = AppState(defaults: defaults, loadSavedConnection: false)
+        app.setActiveProfileForTesting("default")
+        app.activeSessionId = "chat-1"
+        let report = "[Cron job \"Daily\" report: shown in the chat, no reply asked for]\nRain today. Wind tomorrow."
+        app.messages = [
+            row("daily", .system, report),
+            row("acted", .system, "[Cronjob \"Daily\" output]\nCheck weather"),
+            row("note", .system, "A note"), row("own", .user, report), row("reply", .assistant, "All clear")
+        ]
+        let action = ChatQuoteAction(owner: app, handler: app.quoteIntoComposer)
+        let view = SelectableTextView.makeTextView()
+        view.attributedText = NSAttributedString(string: "Rain today. Wind tomorrow.")
+        let host = SelectableTextViewHostView(textView: view)
+        host.replyMessageID = "daily"
+        defer { withExtendedLifetime(host) {} }
+        SelectableTextView.Coordinator.quoteSelection(in: view, range: NSRange(location: 0, length: 4), with: action)
+        guard case let .reply(first)? = app.composerQuoteRequest?.content else { return XCTFail("Expected a report chip") }
+        app.quoteIntoComposer("Wind", inMessage: "daily")
+        guard case let .reply(second)? = app.composerQuoteRequest?.content else { return XCTFail("Expected another chip") }
+        let chips = first.adding(second).quotes
+        XCTAssertEqual(chips.map(\.text), ["Rain", "Wind"])
+        XCTAssertTrue(chips.allSatisfy { $0.messageID == "daily" && $0.isPassage })
+        for (id, words) in [("acted", "Check"), ("reply", "clear")] {
+            app.quoteIntoComposer(words, inMessage: id)
+            guard case let .reply(chip)? = app.composerQuoteRequest?.content else { return XCTFail(id) }
+            XCTAssertEqual(chip.quotes.first?.messageID, id)
+        }
+        for id in ["note", "own", "missing"] {
+            app.quoteIntoComposer("words", inMessage: id)
+            XCTAssertEqual(app.composerQuoteRequest?.content, .text("> words"))
+        }
     }
 
     @MainActor

@@ -24,14 +24,15 @@ extension AppState {
         composerIsEnabled
     }
 
-    /// Text selected in a reply attaches as a quote chip, after any already
+    /// Text selected in a reply or scheduled report attaches as a chip, after any already
     /// there, its passage marked in the reply while it waits (desktop issue
     /// 1672). Text selected anywhere else in the chat (your own message, a
     /// note) goes into the draft as a `>` quote.
     func quoteIntoComposer(_ selectedText: String, inMessage messageID: String? = nil, occurrence: QuoteOccurrence? = nil) {
         guard canQuoteIntoComposer() else { return }
         guard selectedText.contains(where: { !$0.isWhitespace }) else { return }
-        if let messageID, messages.contains(where: { $0.id == messageID && $0.role == .assistant }) {
+        if let messageID, let source = messages.first(where: { $0.id == messageID }),
+           source.role == .assistant || (source.role == .system && CronBotChatReport.parse(source.content) != nil) {
             let reference = ComposerReplyReference(
                 authorName: conversationAgentIdentity.name,
                 text: selectedText.trimmingCharacters(in: .whitespacesAndNewlines),
