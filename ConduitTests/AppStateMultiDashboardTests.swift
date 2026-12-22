@@ -1529,6 +1529,50 @@ final class AppStateMultiDashboardTests: XCTestCase {
         XCTAssertNil(KeychainHelper.loadConnection())
     }
 
+    func testDuplicateRestoreKeepsTheOtherDashboardsLegacySignIn() throws {
+        let (app, id) = try removalWithRefusedDeletes()
+        let other = dashboard("Other", "http://mac.example.com")
+        KeychainHelper.saveCredentials(DashboardCredentials(
+            baseURL: other.normalizedURL, username: "fixture", password: "other", requiresFaceID: false
+        ))
+        KeychainHelper.saveCloudflareAccess(
+            try XCTUnwrap(CloudflareAccessCredentials.from(clientID: "other", clientSecret: "fixture")), origin: other.normalizedURL
+        )
+        XCTAssertTrue(SavedDashboardRegistryStore.setAside(try JSONEncoder().encode(SavedDashboardRegistry(dashboards: [other]))))
+        XCTAssertTrue(app.removeDashboard(id))
+        let kept = track(app.registerDashboard(forNormalizedURL: other.normalizedURL))
+        backend.failingDeletes = []
+        let next = SavedDashboardMigrator.loadRegistry(defaults: defaults)
+        XCTAssertEqual(next.dashboards.map(\.id), [kept])
+        XCTAssertEqual(KeychainHelper.loadCredentials(dashboardID: kept)?.password, "other")
+        XCTAssertEqual(KeychainHelper.loadCloudflareKeychainRecord(dashboardID: kept)?.clientID, "other")
+    }
+
+    func testRestoredRegistryDoesNotLoseItsRemovalHistory() throws {
+        let (app, id) = try removalWithRefusedDeletes()
+        XCTAssertTrue(app.removeDashboard(id))
+        let saved = try XCTUnwrap(KeychainHelper.loadDashboardRegistryData())
+        XCTAssertTrue(SavedDashboardRegistryStore.setAside(saved))
+        let fresh = dashboard("Fresh", "https://mac.example.com")
+        // Model a different build that set the registry aside whole, then
+        // wrote a new readable registry without the removal history.
+        XCTAssertTrue(KeychainHelper.saveDashboardRegistryData(try JSONEncoder().encode(SavedDashboardRegistry(dashboards: [fresh]))))
+        _ = SavedDashboardMigrator.loadRegistry(defaults: defaults)
+        XCTAssertNil(KeychainHelper.loadCredentials(dashboardID: fresh.id))
+        XCTAssertNil(KeychainHelper.loadCloudflareKeychainRecord(dashboardID: fresh.id))
+    }
+
+    func testStaleSaveKeepsRemovalOnlyWhileLegacyRecordsRemain() throws {
+        let (app, id) = try removalWithRefusedDeletes()
+        XCTAssertTrue(app.removeDashboard(id))
+        XCTAssertTrue(SavedDashboardRegistryStore.save(SavedDashboardRegistry()))
+        XCTAssertNotNil(SavedDashboardRegistryStore.load()?.removedLegacyAddresses)
+        backend.failingDeletes = []
+        LegacyDashboardReader.retireLegacy()
+        XCTAssertTrue(SavedDashboardRegistryStore.save(SavedDashboardRegistry()))
+        XCTAssertNil(SavedDashboardRegistryStore.load()?.removedLegacyAddresses)
+    }
+
     func testRemovalRetiresPendingSessionOnlyWhenTheListWasSaved() throws {
         let (app, id) = try appWithRefusedSession()
         backend.failingAccounts = [KeychainHelper.dashboardRegistryAccount]

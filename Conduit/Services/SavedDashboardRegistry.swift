@@ -425,19 +425,29 @@ enum SavedDashboardRegistryStore {
         // password, cookies and ticket go to the row kept (Eric 2026-12-16,
         // issue 4710), so a second spelling of one address loses nothing.
         var moves: [(from: UUID, to: UUID, record: Data)] = []
-        for record in records {
-            let stored = decode(record)
+        // Restore vetoes before rows, independent of the order of the records.
+        // A failed registry write must not expose an old sign-in to adoption.
+        let decoded = records.map { ($0, decode($0)) }
+        for (_, stored) in decoded { merged.retainLegacyRemovals(from: stored.registry) }
+        let beforeRows = merged
+        for (record, stored) in decoded {
             for dashboard in stored.registry?.dashboards ?? [] where merged.dashboard(with: dashboard.id) == nil {
+                let owner: UUID
                 if let kept = merged.dashboard(atNormalizedURL: dashboard.normalizedURL) {
+                    owner = kept.id
                     if !moves.contains(where: { $0.from == dashboard.id }) { moves.append((dashboard.id, kept.id, record)) }
                 } else {
+                    owner = dashboard.id
                     merged.dashboards.append(dashboard)
-                    if var removals = merged.removedLegacyAddresses {
-                        for i in removals.indices where SavedDashboardAddress.differsOnlyByScheme(removals[i].address, dashboard.normalizedURL) {
-                            removals[i].otherOwners.insert(dashboard.id)
-                        }
-                        merged.removedLegacyAddresses = removals
+                }
+                // The kept row inherits the restored owner's rights, not just
+                // its scoped data. Never elevate a source vetoed in its own record.
+                if var removals = merged.removedLegacyAddresses,
+                   stored.registry?.removedLegacyOwner(of: dashboard.normalizedURL) != true {
+                    for i in removals.indices where SavedDashboardAddress.differsOnlyByScheme(removals[i].address, dashboard.normalizedURL) {
+                        removals[i].otherOwners.insert(owner)
                     }
+                    merged.removedLegacyAddresses = removals
                 }
             }
             switch stored {
@@ -450,7 +460,7 @@ enum SavedDashboardRegistryStore {
         // The registry first: a restore that can't be saved waits, whole,
         // for the next launch, rather than show rows a removal couldn't keep
         // out.
-        if merged != registry, !save(merged) { return registry }
+        if merged != registry, !save(merged) { return beforeRows }
         // A record whose skipped row's sign-in couldn't move stays aside
         // whole, so the next launch tries the move again.
         for move in moves where !KeychainHelper.moveScopedRecords(from: move.from, to: move.to) {
