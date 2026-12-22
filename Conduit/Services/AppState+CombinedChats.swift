@@ -186,9 +186,9 @@ extension AppState {
                 let generation = (guestPrivateReadGeneration[id] ?? 0) + 1
                 guestPrivateReadGeneration[id] = generation
                 if let response = try? await readKeptDashboardJSON(runtime.bridge, path: GuestsClient.path),
-                   keptDashboardRuntimes[id]?.bridge === runtime.bridge, guestPrivateReadGeneration[id] == generation,
+                   keptDashboardRuntimes[id]?.bridge === runtime.bridge, activeDashboardID != id,
                    let listed = response["private_sessions"] as? [String] {
-                    guestPrivateSessions[id] = Set(listed)
+                    applyGuestPrivateSessions(Set(listed), dashboard: id, generation: generation)
                 }
                 guard keptDashboardRuntimes[id]?.bridge === runtime.bridge, activeDashboardID != id,
                       isInCombinedGroup(id),
@@ -411,6 +411,29 @@ extension AppState {
         if chatsFarProfile != nil { chatsFarProfile = nil }
     }
 
+    /// Projects lists the dashboard on screen's projects alone, a project
+    /// opening through its connection: Chats narrowed to a far profile
+    /// switches to that dashboard and profile as Projects shows, so the
+    /// list is the selected face's rather than the dashboard left under
+    /// it. False when no narrowing is in effect, or the switch didn't
+    /// land on it (another pick, All or a switch replaced it meanwhile, or
+    /// `stillShowsProjects` says Projects was left before it committed:
+    /// the narrowing then stays, for Sessions). During any call (one that
+    /// would go on across the switch included) nothing switches and
+    /// nothing is said: Projects keeps listing the dashboard
+    /// on screen's, as it did before, since showing it opens no chat.
+    @discardableResult
+    func switchToFarProfileForProjects(stillShowsProjects: @escaping () -> Bool = { true }) async -> Bool {
+        guard let focus = chatsFarProfileInEffect,
+              !isVoiceCallInProgress else { return false }
+        return await switchForCombinedProfile(
+            in: focus.dashboardID,
+            profile: focus.profile,
+            quietDuringCall: true,
+            stillWanted: { [weak self] in self?.chatsFarProfile == focus && stillShowsProjects() }
+        )
+    }
+
     /// Chats' New Chat while the list is narrowed to a far profile: the
     /// chat is made there and opened in place (`startFarNewChat`). One
     /// whose kept connection can't take it now switches there and starts
@@ -585,11 +608,15 @@ extension AppState {
     ///
     /// `endingTheCall`: the caller already ended its own conversation for
     /// the switch (CarPlay's agent list, whose idle voice screen counts as
-    /// a call), so nothing is refused over it.
+    /// a call), so nothing is refused over it. `quietDuringCall`: a switch
+    /// nobody tapped for (Projects shown over a far narrowing) doesn't
+    /// happen under any call, one that would go on across it included,
+    /// and stops without the alert when a call starts meanwhile.
     func switchForCombinedProfile(
         in dashboardID: UUID,
         profile: String? = nil,
         endingTheCall: Bool = false,
+        quietDuringCall: Bool = false,
         stillWanted: @escaping () -> Bool = { true }
     ) async -> Bool {
         guard endingTheCall || !refusesCombinedSwitchDuringCall(to: dashboardID) else { return false }
@@ -598,15 +625,31 @@ extension AppState {
             // A launch a newer one replaced while the list was read
             // neither switches nor ends a call.
             guard stillWanted() else { return false }
-            // A call may have started while the list was read.
+            // A call may have started while the list was read. A switch
+            // nobody tapped for (`quietDuringCall`: Projects shown) just
+            // doesn't happen, with no alert about opening a chat.
+            if quietDuringCall, !endingTheCall, isVoiceCallInProgress { return false }
             guard endingTheCall || !refusesCombinedSwitchDuringCall(to: dashboardID) else { return false }
             // The switch resumes on the picked profile, not first on the
-            // one it last used there (Eric, 2026-11-16).
-            rememberActiveProfile(profile, for: dashboardID)
+            // one it last used there (Eric, 2026-11-16). A quiet switch
+            // writes it only as it commits, so one that doesn't leaves the
+            // dashboard's remembered profile as it was.
+            if !quietDuringCall { rememberActiveProfile(profile, for: dashboardID) }
         }
         // Asked again as the switch commits, after its hop: a launch a newer
-        // one replaced in that window doesn't switch (issue 3088).
-        await switchDashboard(to: dashboardID, stillWanted: stillWanted)
+        // one replaced in that window doesn't switch (issue 3088). A quiet
+        // one also stops for a call that opened in that window.
+        let commits: () -> Bool
+        if quietDuringCall {
+            commits = { [weak self] in
+                guard let self, stillWanted(), endingTheCall || !self.isVoiceCallInProgress else { return false }
+                if let profile { self.rememberActiveProfile(profile, for: dashboardID) }
+                return true
+            }
+        } else {
+            commits = stillWanted
+        }
+        await switchDashboard(to: dashboardID, stillWanted: commits)
         guard activeDashboardID == dashboardID else { return false }
         // Its own list has the last word: the profile list read moves off a
         // profile it doesn't name, and its All stays as it was.

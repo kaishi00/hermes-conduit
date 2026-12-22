@@ -11,6 +11,21 @@ import XCTest
 @testable import Conduit
 
 extension HermesVoiceGatewayTimeoutTests {
+    func testLiveRefusalCoolsOnlyThatHostAndProfileForOneMinute() {
+        var cooldown = LiveTranscriptionCooldown()
+        let start = ContinuousClock.now
+        let scope = "https://one.test|default"
+        XCTAssertTrue(cooldown.allows(scope, at: start))
+        cooldown.refused(scope, at: start)
+        XCTAssertFalse(cooldown.allows(scope, at: start + .milliseconds(59_999)))
+        XCTAssertTrue(cooldown.allows("https://one.test|other", at: start))
+        XCTAssertTrue(cooldown.allows("https://two.test|default", at: start))
+        XCTAssertTrue(cooldown.allows(scope, at: start + .seconds(60)))
+        cooldown.refused(scope, at: start + .seconds(61))
+        XCTAssertFalse(cooldown.allows(scope, at: start + .seconds(120)))
+        XCTAssertTrue(cooldown.allows(scope, at: start + .seconds(121)))
+    }
+
     func testLiveTranscriptionSendsTheWireInOrderAndReturnsTheFinalTranscript() async {
         let socket = LiveTranscriptionSocket()
         var partials: [String] = []

@@ -419,7 +419,7 @@ extension AppState {
         return currentComposerSubmissionContextIfOwnedAndAliased(context) != nil
     }
 
-    private func composerSubmissionOwnershipIsCurrent(
+    func composerSubmissionOwnershipIsCurrent(
         _ context: ComposerSubmissionContext
     ) -> Bool {
         context.profile == activeProfile

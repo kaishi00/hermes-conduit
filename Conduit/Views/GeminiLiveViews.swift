@@ -353,6 +353,15 @@ struct GeminiLiveVoiceSheet: View {
                 guard let mode = controller.awaitingConsent else { return }
                 appState.setLiveVoiceConsent(true, for: mode)
                 onRetry()
+            },
+            onDeclineConsent: {
+                guard let mode = controller.awaitingConsent else {
+                    onClose()
+                    return
+                }
+                Task { @MainActor in
+                    await appState.declineLiveVoiceConsent(for: mode)
+                }
             }
         )
         // The status and new turns change without focus moving.

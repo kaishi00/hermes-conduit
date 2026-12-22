@@ -376,14 +376,27 @@ extension AppState {
                 adoptLegacyProfilePreferences(into: primary)
                 // The phone-wide lists go to the dashboard it opens, as at launch.
                 adoptLegacyDashboardLists(into: stored.activeDashboardID ?? primary)
-                savedDashboardRegistry = stored
+            }
+            // A recovered empty list can still carry a committed removal.
+            savedDashboardRegistry = stored
+            if !stored.dashboards.isEmpty {
                 // Launch ordered the cached profiles with no dashboard's order.
                 profiles = orderedProfiles(profiles)
             }
         } else {
-            SavedDashboardMigrator.adoptLeftoverCredentials(into: savedDashboardRegistry, keepingUnmatched: SavedDashboardMigrator.legacyMayBelongElsewhere())
-            // A token whose copy was refused at launch joins too; launch retires the old record.
-            _ = SavedDashboardMigrator.adoptLeftoverCloudflare(into: savedDashboardRegistry)
+            let stored = SavedDashboardRegistryStore.read()
+            // Uncertain registry reads defer legacy adoption, not a scoped sign-in.
+            if stored.registry != nil || KeychainHelper.dashboardRegistryIsAbsent,
+               let aside = SavedDashboardRegistryStore.readableSetAside() {
+                savedDashboardRegistry.retainLegacyRemovals(from: stored.registry)
+                for record in aside {
+                    savedDashboardRegistry.retainLegacyRemovals(from: SavedDashboardRegistryStore.decode(record).registry)
+                }
+                let keeping = SavedDashboardMigrator.legacyMayBelongElsewhere(stored)
+                SavedDashboardMigrator.adoptLeftoverCredentials(into: savedDashboardRegistry, keepingUnmatched: keeping)
+                // Only password and Cloudflare adoption here; ticket and cookie cleanup runs at launch.
+                _ = SavedDashboardMigrator.adoptLeftoverCloudflare(into: savedDashboardRegistry, keepingUnmatched: keeping)
+            }
         }
         // Nothing saved to sign in with (an off-screen switch to a dashboard
         // with no reusable auth): the sign-in card keeps its explanation.
@@ -726,6 +739,7 @@ extension AppState {
         supportsProjects = false
         projectsLoading = false
         projectsLoadFailed = false
+        projectsLastReadFailed = false
         // Off the phone screen, a renewal is refused on thinner evidence: no
         // page retries, and a locked phone can't re-sign in with the saved
         // password. The saved session and copy stay for the retry on screen

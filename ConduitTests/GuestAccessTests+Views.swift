@@ -1653,6 +1653,13 @@ extension GuestAccessTests {
         await model.load()
         XCTAssertEqual(model.turns.map(\.wordsOnPage), [false])
         XCTAssertEqual(visible(), 2)
+        // A page that leaves the row out for now doesn't lose which send it straddled.
+        mailbox.respond = { opened in
+            opened.kind == "guest.page" ? Self.ok(opened, .obj(["messages": .array([]), "more": .bool(false)])) : []
+        }
+        await model.load()
+        XCTAssertTrue(model.messages.isEmpty)
+        XCTAssertEqual(model.turns.map(\.id), [turn])
         let replyPage: GuestJSON = .obj(["messages": .array([
             .obj(["id": .int(1), "role": .string("user"), "text": .string("Yes"), "at": .int(base + 3)]),
             .obj(["id": .int(2), "role": .string("assistant"), "text": .string("New answer"), "at": .int(base + 4)]),
@@ -2040,6 +2047,14 @@ extension GuestAccessTests {
         let model = GuestChatModel(session: session, bot: GuestBot(id: "furina", name: "Furina"), chat: "c_1", now: { clock.now })
         await model.load()
         XCTAssertEqual(session.usedReplies(chat: "c_1", bot: "furina")[3], "t_old")
+        // Each chat keeps its newest claims only.
+        for row in 1...(GuestSession.usedRepliesKept + 5) {
+            session.recordUsedReply(row: row, chat: "c_other", bot: "furina", turn: "t_\(row)")
+        }
+        let claims = session.usedReplies(chat: "c_other", bot: "furina")
+        XCTAssertEqual(claims.count, GuestSession.usedRepliesKept)
+        XCTAssertNil(claims[5])
+        XCTAssertEqual(claims[6], "t_6")
         XCTAssertEqual(session.transcripts["t_new"]?.text, "Same answer")
         XCTAssertEqual(store.all.first?.keptTurns?.map(\.open.turn), ["t_new"])
         let saved = try XCTUnwrap(store.all.first)

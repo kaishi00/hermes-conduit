@@ -163,10 +163,11 @@ extension AppState {
             let rows = await Self.convertAllProfilesPage(batch)
             // A dashboard switched meanwhile has its own profiles.
             guard activeDashboardID == dashboardID, dashboardTicketBridge === bridge else { return }
-            // The first catalog waits for the first Private-guest read, so a private chat never shows.
-            if canShareWithGuests, let dashboardID, guestPrivateSessions[dashboardID] == nil {
-                await refreshGuestPrivateSessions()
-                guard activeDashboardID == dashboardID, dashboardTicketBridge === bridge else { return }
+            // Only publish this catalog after exclusions at least as recent as its rows.
+            // Keep the previous catalog on failure rather than exposing new Private chats.
+            if canShareWithGuests {
+                guard await readGuestExclusions(using: guestsClient), !Task.isCancelled,
+                      activeDashboardID == dashboardID, dashboardTicketBridge === bridge else { return }
             }
             listAllProfilesCatalog(rows, dashboardID: dashboardID)
         } catch {

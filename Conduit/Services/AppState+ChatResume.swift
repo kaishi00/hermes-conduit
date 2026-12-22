@@ -889,9 +889,11 @@ extension AppState {
         shownBot.otherProfilesProjectsReads = []
         shownBot.otherProfilesProjectsReading = false
         shownBot.otherProfilesProjectsFailed = []
+        shownBot.otherProfilesProjectsNewestRead = []
         supportsProjects = false
         projectsLoading = false
         projectsLoadFailed = false
+        projectsLastReadFailed = false
         profiles = []
         clearPendingDecisionRestorationGuard()
         activeSessionId = nil

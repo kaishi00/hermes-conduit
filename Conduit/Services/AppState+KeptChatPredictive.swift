@@ -29,16 +29,14 @@ extension AppState {
 
     /// The kept chat's last reply, while its guesses may show: kept here and
     /// taking messages, Conduit in front, its turn idle, no call, and its
-    /// last row a reply (not a question or an approval Hermes waits on).
+    /// last non-review row a reply (not a question or an approval Hermes waits on).
     func keptChatPredictiveAnchor(_ chat: BackgroundChat) -> PredictiveStore.Anchor? {
         let state = chat.state
         guard isSceneActive, !isVoiceInUse, isKeptChat(chat), keptChatTakesMessages(chat),
               keptChatPredictiveIsServed(chat),
               let sessionID = keptChatPredictiveSessionID(chat),
               !state.turnState.isRunning,
-              let last = state.messages.last, last.isAssistantReply,
-              last.content.contains(where: { !$0.isWhitespace }),
-              MessageNormalizer.systemNoticeText(fromText: last.rawContent ?? last.content) == nil else { return nil }
+              let last = state.messages.predictiveReply else { return nil }
         return PredictiveStore.Anchor(sessionID: sessionID, messageID: last.id)
     }
 

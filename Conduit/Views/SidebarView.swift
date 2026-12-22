@@ -695,7 +695,8 @@ struct SessionList: View {
     private var displayedSessions: [SessionSummary] {
         let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !query.isEmpty else { return allSessions }
-        return allSessions.filter { sessionMatches($0, query: query) }
+        let rows = allSessions
+        return SessionContentSearch.exactRows(rows, query: query) ?? rows.filter { sessionMatches($0, query: query) }
     }
 
     private func sessionMatches(_ session: SessionSummary, query: String) -> Bool {
@@ -2255,6 +2256,9 @@ struct ProjectCreateSheet: View {
     @State private var madeProjectProfile: String?
     /// And the Hermes it was made on, which Save Idea writes to or not at all.
     @State private var madeProjectDashboard: UUID?
+    /// The dashboard and profile this sheet opened on: Create makes the
+    /// project there or not at all (`AppState.ProjectCreateScope`).
+    @State private var openedOn: AppState.ProjectCreateScope?
 
     /// A name or folder another project already has (issue 1661).
     private var clash: String? {
@@ -2280,8 +2284,8 @@ struct ProjectCreateSheet: View {
                     // Projects belong to a profile: the new one goes to the
                     // profile whose projects the list shows, so it shows
                     // there at once (issue 1661).
-                    LabeledContent(AppLocalization.string("Profile"), value: appState.profileDisplayName(madeProjectProfile ?? appState.activeProfile))
-                    Text(AppLocalization.string("New projects go to the profile in use. To make one in another profile, switch to it first.", table: .chat))
+                    LabeledContent(AppLocalization.string("Profile"), value: appState.profileDisplayName(madeProjectProfile ?? openedOn?.profile ?? appState.activeProfile))
+                    Text(AppLocalization.string("New projects go to the profile named above, on the dashboard this form opened on. To make one in another profile, switch to it, then open New Project.", table: .chat))
                         .scaledFont(.footnote)
                         .foregroundStyle(.secondary)
                 }
@@ -2343,6 +2347,7 @@ struct ProjectCreateSheet: View {
             // change, so it never stands in for the current problem.
             .onChange(of: name) { _, _ in clearStaleMessage() }
             .onChange(of: folders) { _, _ in clearStaleMessage() }
+            .onAppear { if openedOn == nil { openedOn = appState.projectCreateScope } }
             .navigationTitle("New Project")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -2393,9 +2398,10 @@ struct ProjectCreateSheet: View {
         }
         validationMessage = nil
         let firstFolder = folders.first
-        let profile = appState.activeProfile
-        let dashboard = appState.activeDashboardID
-        let outcome = await appState.createProject(name: name, folders: folders, idea: idea)
+        let scope = openedOn ?? appState.projectCreateScope
+        let profile = scope.profile
+        let dashboard = scope.dashboard
+        let outcome = await appState.createProject(name: name, folders: folders, idea: idea, openedOn: scope)
         isCreating = false
         switch outcome {
         case .created:

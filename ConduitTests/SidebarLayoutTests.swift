@@ -865,6 +865,41 @@ final class SidebarLayoutTests: XCTestCase {
         XCTAssertEqual(sent, 5, "drawn once it shows")
     }
 
+    @MainActor
+    func testLivePagesLayoutIgnoresScrollWritesAndCatchesUpWhenShown() {
+        let state = makeAppState()
+        let suite = "PagesLayout." + UUID().uuidString
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let keys = V2ShownUpdates.pageDefaultsKeys
+        let tab = V2ShownUpdates(state, defaults: defaults, defaultsKeys: keys)
+        let sheet = V2ShownUpdates(state, defaults: defaults, defaultsKeys: keys)
+        var draws = 0
+        let watch = tab.objectWillChange.sink { draws += 1 }
+        defer { watch.cancel() }
+
+        tab.isShown = false
+        defaults.set(1, forKey: "conduit.chatResume.v1")
+        settle()
+        XCTAssertFalse(tab.heldAnUpdate)
+        XCTAssertEqual(draws, 0)
+        sheet.compactPages = true
+        settle()
+        XCTAssertTrue(tab.heldAnUpdate)
+        XCTAssertEqual(draws, 0)
+        tab.isShown = true
+        XCTAssertEqual(draws, 1)
+        XCTAssertTrue(tab.compactPages)
+        XCTAssertTrue(V2ShownUpdates(state, defaults: defaults, defaultsKeys: keys).compactPages)
+        defaults.set(2, forKey: "conduit.chatResume.v1")
+        settle()
+        XCTAssertEqual(draws, 1)
+        tab.compactPages = false
+        settle()
+        XCTAssertEqual(draws, 2)
+        XCTAssertFalse(sheet.compactPages)
+    }
+
     /// Each tab reads its saved settings through its held updates, so each
     /// lists the keys its views read, the top bar's Profiles setting
     /// included: a key left out would keep a hidden tab's view stale until

@@ -503,8 +503,7 @@ extension AppState {
     }
 
     func selectAppIcon(_ choice: AppIconChoice) async -> Bool {
-        // Allow a tap on the primary to clear an unrecognized system name.
-        guard choice != appIconChoice || UIApplication.shared.alternateIconName != choice.alternateIconName else {
+        guard choice.needsChange(saved: appIconChoice, systemName: UIApplication.shared.alternateIconName) else {
             return true
         }
         guard UIApplication.shared.supportsAlternateIcons else {

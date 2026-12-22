@@ -859,6 +859,10 @@ final class AppState: ObservableObject {
         get { shownBot.projectsLoadFailed }
         set { shownBot.projectsLoadFailed = newValue }
     }
+    var projectsLastReadFailed: Bool {
+        get { shownBot.projectsLastReadFailed }
+        set { shownBot.projectsLastReadFailed = newValue }
+    }
     @Published var archivedSessions: [SessionSummary] = []
     @Published var pinnedSessionIDs: [String] = []
     /// Starred chats, per profile, kept per dashboard and shared through the host's chat-sync route (#757, #5046).
@@ -1597,8 +1601,10 @@ final class AppState: ObservableObject {
     }
     /// When each dashboard's Private guest chats were last asked for, so a chat list read asks again at most every 10 s.
     var guestPrivateReadAt: [UUID: Date] = [:]
-    /// Each dashboard's newest Private-set read: an older answer landing late is dropped.
+    /// Sequence allocated when a Private-session request starts on each dashboard.
     var guestPrivateReadGeneration: [UUID: Int] = [:]
+    /// Last successful answer by start sequence. Failed reads never advance this watermark.
+    var guestPrivateAppliedGeneration: [UUID: Int] = [:]
     /// Each profile's archived calls as last read, which a catalog read
     /// within their lifetime takes again (issue 2357).
     var archivedCallsReads: [String: ArchivedCallsRead] = [:]
@@ -2861,7 +2867,7 @@ final class AppState: ObservableObject {
         )
         // A hands-free goodbye closes the sheet like the Close button.
         controller.onEndConversation = { [weak self] in self?.closeGPTLiveConversation() }
-        controller.startsMuted = { [weak self] in self?.hermesCallStartsMuted ?? false }
+        controller.startsMuted = { [weak self] in self?.consumeLiveCallStartsMuted(for: .gptLive) ?? false }
         controller.traceName = "GPT-Live"
         controller.setBackgroundInactivityGuarded(shouldGuardBackgroundVoiceInactivity)
         controller.apiCallLimit = { [weak self] in
@@ -2990,7 +2996,7 @@ final class AppState: ObservableObject {
         )
         // A hands-free goodbye closes the sheet like the Close button.
         controller.onEndConversation = { [weak self] in self?.closeGrokLiveConversation() }
-        controller.startsMuted = { [weak self] in self?.hermesCallStartsMuted ?? false }
+        controller.startsMuted = { [weak self] in self?.consumeLiveCallStartsMuted(for: .grokLive) ?? false }
         controller.traceName = "Grok Live"
         controller.setBackgroundInactivityGuarded(shouldGuardBackgroundVoiceInactivity)
         return controller
@@ -3206,8 +3212,14 @@ final class AppState: ObservableObject {
                 session.onTurn = { turnID, text in turns.start(turnID: turnID, text: text) }
                 session.onTurnCancel = { turnID in turns.cancel(turnID: turnID) }
                 // Live > Local: the host's fast model answers, and its
-                // tool calls run here as Grok Live's do.
-                session.agentSetup = { [weak self] in self?.localLiveAgentSetup() }
+                // tool calls run here as Grok Live's do. Reconnects also
+                // refresh whether poll-settled jobs read their replies (#5189).
+                session.agentSetup = { [weak self] in
+                    guard let self else { return nil }
+                    let setup = self.localLiveAgentSetup()
+                    self.syncLiveCallReadsReplies()
+                    return setup
+                }
                 session.onTurnsDropped = { turns.dropTurn() }
                 turns.onDelta = { [weak session] turnID, text in session?.sendTurnDelta(turnID, text: text) }
                 turns.onDone = { [weak session] turnID in session?.sendTurnDone(turnID) }
@@ -3253,7 +3265,16 @@ final class AppState: ObservableObject {
         )
         // A hands-free goodbye closes the sheet like the Close button.
         controller.onEndConversation = { [weak self] in self?.closeLocalLiveConversation() }
-        controller.startsMuted = { [weak self] in self?.hermesCallStartsMuted ?? false }
+        // Reconcile committed session mode at readiness before pending notices
+        // drain, in case the agent setting was toggled mid-handshake (#5189).
+        controller.onSessionReady = { [weak self] in
+            guard let self else { return }
+            self.syncLiveCallReadsReplies()
+            if !self.localLiveController.sessionRunsAgentTurns {
+                self.voiceBackgroundJobSupervisor.dropPendingNotices()
+            }
+        }
+        controller.startsMuted = { [weak self] in self?.consumeLiveCallStartsMuted(for: .localLive) ?? false }
         controller.traceName = "Local Live"
         controller.setBackgroundInactivityGuarded(shouldGuardBackgroundVoiceInactivity)
         return controller
@@ -5714,6 +5735,16 @@ final class AppState: ObservableObject {
     /// the call that replaces it, which can be on the same engine (a
     /// hands-free Local Live call moving to Local).
     var voiceModeSwitchDismissing: VoiceCallEngine?
+
+    /// The call mode a mode switch left behind when moving to a third-party
+    /// live provider that may stop on consent (#5185). Tapping "Not Now" on
+    /// that consent panel returns to this mode instead of ending the call;
+    /// allowing consent or closing the call clears it.
+    var voiceModeConsentFallback: VoiceModeConsentFallback?
+
+    /// One-shot microphone mute carried onto the live engine reopened after
+    /// declining consent, so a muted call stays muted when it returns (#5185).
+    var consentFallbackStartsMutedEngine: VoiceCallEngine?
 
     /// How long a call's request to Hermes waits for a dropped chat
     /// connection before it is reported as not sent (#1060). A seam for tests.

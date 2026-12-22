@@ -21,6 +21,7 @@ per account, waiting for a runner had become the main cost.
 | `.github/workflows/nightly.yml` | nightly on `main` at 3:17 AM ET, dispatched by a timer on the Hermes host ([scripts/nightly-timer/](../scripts/nightly-timer/README.md)) with its own cron as a backup that skips when that run happened, and on demand (Actions > Nightly > Run workflow) | **every unit class** except the timing families in `unit_shards` balanced jobs, the timing/performance/dormancy families repeated 3 times, and the **complete UI suite** in `nightly_ui_shards` jobs, no job retrying its own tests (`nightly-rerun.yml` reruns only a nightly run's jobs that never got a runner; an invocation whose simulator runtime was lost before any test ran runs once more after a reboot, `scripts/ci-recover-lost-runtime.sh`) | no; a failed nightly run opens a `nightly-red` issue (`ci-red-issues.yml`) and emails the owner |
 | `.github/workflows/ci-red-issues.yml` | each scheduled or dispatched CI or Nightly run on `main` that completes | `scripts/ci-red-issue.py`: a failed scheduled smoke run (its Smoke job ran and failed or hit its timeout, which GitHub reports as cancelled) or nightly run (not one lost only to unacquired jobs before its third attempt) opens a `smoke-red` or `nightly-red` issue naming the run, its failed jobs and the merges since the last pass, or comments on the open one; a passing run closes it | no |
 | `.github/workflows/nightly-rerun.yml` | a nightly Nightly run that failed: the cron's or the timer's "Nightly (overnight)" (never another dispatched one, so a release candidate's run keeps its result) | reruns the run's failed jobs when every one of them was cancelled without ever getting a runner (macOS capacity), at most twice; a run with a job that ran and failed is left alone | no |
+| `.github/workflows/ci-rerun.yml` | a CI run that failed, on a PR or a branch | reruns the run's failed jobs when the only ones lost were cancelled without ever getting a runner (macOS capacity; `CI Gate`, which fails with them, doesn't count), up to 12 attempts, about 3 hours; a run with another job that ran and failed, one a newer run replaced and a closed PR's are left alone. hermes-conduit-desktop carries the same file | no |
 | `.github/workflows/pr-desktop.yml` | a PR opened, pushed to, reopened, marked ready, or its description edited | fails when the description's Desktop section doesn't say what Conduit for desktop needs: Done with the desktop PR, Not needed with a reason, or Follow-up with more than a placeholder; it can't tell whether a reason holds or a follow-up is really tracked, which reviewers check (`scripts/check-pr-desktop.py`; the notifier runs the same check) | no: not a required check in branch protection (only `CI Gate` is), so a red run blocks a merge only by the merge rules (hosted CI green), until the owner adds `Desktop section` to the required checks |
 | `.github/workflows/contributor-label.yml` | a push or PR comment by the author of a PR labeled `waiting on contributor`, and that label being added | swaps the label for `waiting on Eric` (and back); it only edits labels and checks nothing out | no |
 
@@ -450,6 +451,11 @@ not acquired by Runner of type hosted even after multiple attempts"). Nightly
 lost 2 jobs that way on 2026-10-28 and 3 on 2026-10-29. `nightly-rerun.yml`
 reruns a nightly run's failed jobs (the cron's or the timer's), up to twice, but only when every failed job
 is one of these; those jobs never ran a test, so the rerun hides no flake.
+
+PR and branch runs lose their Smoke job the same way, after about 15 minutes: on
+2026-12-22, 33 of the two repositories' 46 macOS jobs since noon UTC never got a
+runner. `ci-rerun.yml` reruns those, so a red `CI Gate` whose Smoke was cancelled
+with no steps needs nobody to rerun it by hand.
 
 ## Hosted gate architecture
 

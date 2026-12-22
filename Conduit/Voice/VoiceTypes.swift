@@ -856,8 +856,7 @@ protocol VoiceLiveTranscription: AnyObject {
 protocol VoiceLiveTranscriptionGateway: AnyObject {
     func openLiveTranscription(
         sampleRate: Double,
-        onPartial: @escaping @MainActor (String) -> Void,
-        onUnavailable: @escaping @MainActor () -> Void
+        onPartial: @escaping @MainActor (String) -> Void
     ) async -> VoiceLiveTranscription?
 }
 

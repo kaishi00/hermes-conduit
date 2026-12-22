@@ -220,11 +220,28 @@ enum SessionContentSearch {
     /// a query its prompt matches ("task") mustn't crowd real chats out.
     static let searchLimit = resultLimit * 3
 
+    /// Hermes session_rules/session_ids.py. Preserve separators only for whole IDs,
+    /// not partial words or arbitrary full-text search syntax.
+    static func isSessionID(_ text: String) -> Bool {
+        text.range(of: #"^(?:[0-9]{8}_[0-9]{6}_[a-f0-9]{6,32}|cron_[A-Za-z0-9_.-]+_[0-9]{8}_[0-9]{6}|bg_(?:[0-9]{6}_)?[a-f0-9]{6}|(?:room|run)_[a-f0-9]{32}|api_[0-9]{9,}_[a-f0-9]{8}|api-[a-f0-9]{16}|[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12})$"#, options: .regularExpression) != nil
+    }
+
+    /// A known ID (including a custom one) wins over words. nil means ordinary text;
+    /// an empty array means a complete ID that may still be found off-page.
+    static func exactRows(_ rows: [SessionSummary], query: String) -> [SessionSummary]? {
+        guard !query.isEmpty else { return nil }
+        let matches = rows.filter {
+            $0.id == query || $0.storedSessionId == query || $0.lineageRootId == query || $0.alternateIds.contains(query)
+        }
+        return matches.isEmpty && !isSessionID(query) ? nil : matches
+    }
+
     /// The words of `raw` Hermes can search, or nil while there's too little
     /// to ask about.
     static func searchableQuery(_ raw: String) -> String? {
         let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         guard trimmed.count >= minimumQueryCharacters else { return nil }
+        if isSessionID(trimmed) { return trimmed }
         let words = VoiceChatFinder.searchQuery(trimmed)
         return words.isEmpty ? nil : words
     }
@@ -250,6 +267,7 @@ enum SessionContentSearch {
     /// all (a host answering the path with something else).
     static func hits(from response: [String: Any], query: String) -> [SessionContentSearchHit]? {
         guard let rows = response["results"] as? [[String: Any]] else { return nil }
+        let exact = isSessionID(query)
         var seen = Set<String>()
         let hits = rows.compactMap { row -> SessionContentSearchHit? in
             let id = (text(row["session_id"]) ?? text(row["id"]) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
@@ -258,6 +276,7 @@ enum SessionContentSearch {
             // source filter; newer hosts send the row's preview to tell one.
             guard !SessionSource.isLegacyKanbanWorker(source: text(row["source"]), preview: text(row["preview"])) else { return nil }
             let root = text(row["lineage_root"])?.trimmingCharacters(in: .whitespacesAndNewlines)
+            if exact && id != query && root != query { return nil }
             return SessionContentSearchHit(
                 sessionID: id,
                 lineageRootID: root?.isEmpty == false ? root : nil,

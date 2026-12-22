@@ -181,13 +181,20 @@ final class ShareWithGuestModel: ObservableObject {
         return String(format: AppLocalization.string("%@, plus any bots you add", table: .rooms), first)
     }
 
+    var botLabel: String {
+        guard bots.count == 1, let first = bots.first else { return AppLocalization.string("these bots", table: .rooms) }
+        return OwnerGuestsModel.botDisplayName(first.id, bots: bots, stale: staleBots)
+    }
+
     var howTheyShare: String {
-        let shown = bots.count == 1 ? bots[0].name : AppLocalization.string("these bots", table: .rooms)
-        return String(format: AppLocalization.string("How they share %@", table: .rooms), shown)
+        String(format: AppLocalization.string("How they share %@", table: .rooms), botLabel)
     }
 
     /// The guest's name, or "Your guest" until it's typed.
     var guestName: String { trimmedName.isEmpty ? AppLocalization.string("Your guest", table: .rooms) : trimmedName }
+
+    /// The guest's name where it sits inside a sentence, or "your guest" until it's typed.
+    var guestNameMidSentence: String { trimmedName.isEmpty ? AppLocalization.string("your guest", table: .rooms) : trimmedName }
 
     static func modeText(_ mode: GuestMode, guest: String, bot: String, multiple: Bool = false) -> String {
         switch mode {
@@ -256,7 +263,7 @@ struct ShareWithGuestSheet: View {
         .interactiveDismissDisabled(model.phase == .making)
     }
 
-    private var bot: String { model.bots.count == 1 ? model.bots[0].name : AppLocalization.string("these bots", table: .rooms) }
+    private var bot: String { model.botLabel }
 
     private var guestFields: some View {
         ConduitSettingsSection(title: AppLocalization.string("Guest", table: .rooms), symbol: "person.badge.plus", tint: .conduitAccent) {
@@ -347,7 +354,7 @@ struct ShareWithGuestSheet: View {
                 .scaledFont(.footnote)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
-            Text(verbatim: ShareWithGuestModel.riskNote(guest: model.guestName))
+            Text(verbatim: ShareWithGuestModel.riskNote(guest: model.guestNameMidSentence))
                 .scaledFont(.footnote)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
