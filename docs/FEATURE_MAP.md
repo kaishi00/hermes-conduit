@@ -4844,8 +4844,8 @@ live voice · the Watch and CarPlay · README.md and docs/
   it), a local origin, and a bare `user_id`. Missing evidence never
   misattributes a row.
 - A saved copy standing in for an opening chat takes the name only from the
-  one listed row with its stored id, never through a runtime alias, which
-  Hermes can hand to another chat; with no such row it shows no label. The
+  one listed row with its stored id (the saved list's while no live list is
+  in), never through a runtime alias, which Hermes can hand to another chat; with no such row it shows no label. The
   copy still has no title menu, so nothing matched here can be renamed or
   deleted (#5237).
 - The inbound name is shown as Hermes supplied it. A same-named bot profile

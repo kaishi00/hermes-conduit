@@ -1292,6 +1292,33 @@ final class OfflineChatCacheTests: XCTestCase {
         XCTAssertNil(appState.chatOnScreenSessionSummary, "Rename and Delete stay off a saved copy")
     }
 
+    /// Offline from launch the live list is empty, and only the saved one
+    /// has the copy's row.
+    func testASavedCopyTakesItsDMAuthorFromTheSavedListWhileNoLiveOneIsIn() throws {
+        let (appState, store, dashboard) = makeAppState()
+        seedCopy(store, dashboard: dashboard)
+        appState.presentOfflineChatIfAvailable(dashboardID: dashboard)
+        XCTAssertEqual(appState.offlineChatPresentation?.displayedSessionID, "stored-a")
+        var listed = session("stored-a")
+        listed.inboundDMAuthor = "cora"
+        appState.sessions = []
+        appState.savedChatList = SavedChatListPresentation(
+            dashboardID: dashboard,
+            profile: "default",
+            list: SavedChatList.capture(
+                sessions: [listed, session("stored-b")],
+                cronSessions: [],
+                isPinned: { _ in false },
+                voiceTags: [:],
+                projects: [],
+                supportsProjects: false
+            )
+        )
+
+        XCTAssertEqual(appState.chatOnScreenInboundDMAuthor, "cora")
+        XCTAssertNil(appState.chatOnScreenSessionSummary, "Rename and Delete stay off a saved copy")
+    }
+
     func testASavedCopyNeverTakesAnotherChatsDMAuthor() throws {
         let (appState, store, dashboard) = makeAppState()
         var original = session("stored-a")
