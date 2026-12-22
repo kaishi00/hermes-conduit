@@ -17,6 +17,10 @@ final class CodeWebAddressTests: XCTestCase {
             ("http://localhost:3000.", "http://localhost:3000"),
             ("https://example.com/a).", "https://example.com/a"),
             ("https://example.com/a_(b)", "https://example.com/a_(b)"),
+            ("https://example.com/a。", "https://example.com/a"),
+            ("http://localhost:3000！", "http://localhost:3000"),
+            ("https://example.com/items?$filter=new", "https://example.com/items?$filter=new"),
+            ("https://alice@example.com/", "https://alice@example.com/"),
         ]
         for (code, address) in cases {
             XCTAssertEqual(CodeWebAddress.url(forCode: code)?.absoluteString, address, code)
@@ -29,6 +33,8 @@ final class CodeWebAddressTests: XCTestCase {
             "curl http://localhost:3000", "http://localhost:3000 -v", "http://localhost:PORT",
             "http://localhost:${PORT}", "https://<your-host>/x", "https://{host}/x", "https://*.example.com",
             "https://example.com/<path>", "https://example.com/${RESOURCE}", "https://example.com/users/{id}?a=1",
+            "https://example.com/$RESOURCE", "https://example.com/users/:id", "http://<token>@10.0.0.5",
+            "https://$USER@example.com/",
             "http://a.com,http://b.com", "localhost:3000", "example.com/a", "httpx.get", "ftp://example.com",
             "javascript:alert(1)",
         ] {

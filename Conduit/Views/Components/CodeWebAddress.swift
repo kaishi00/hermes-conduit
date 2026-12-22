@@ -13,7 +13,8 @@ enum CodeWebAddress {
         // Most code isn't an address: no pattern runs for it.
         guard text.count > 7, text.prefix(4).lowercased() == "http" else { return nil }
         let address = withoutTrailingPunctuation(text)
-        guard address.range(of: shape, options: [.regularExpression, .caseInsensitive]) != nil else { return nil }
+        guard address.range(of: shape, options: [.regularExpression, .caseInsensitive]) != nil,
+              address.range(of: blank, options: .regularExpression) == nil else { return nil }
         return URL(string: address)
     }
 
@@ -22,7 +23,12 @@ enum CodeWebAddress {
     /// or the brackets around a blank to fill in (`/users/{id}`, `/<path>`),
     /// which no address holds as written.
     private static let shape =
-        #"^https?://(?:[^\s/?#@]*@)?(?:\[[0-9a-f:.]+\]|[^\s/?#@:<>{}\[\]$"'`|\\^%,;()*]+)(?::[0-9]{1,5})?(?:[/?#][^\s<>{}]*)?$"#
+        #"^https?://(?:[^\s/?#@<>{}$]*@)?(?:\[[0-9a-f:.]+\]|[^\s/?#@:<>{}\[\]$"'`|\\^%,;()*]+)(?::[0-9]{1,5})?(?:[/?#][^\s<>{}]*)?$"#
+
+    /// A blank written without brackets: a shell variable (`/$RESOURCE`) or
+    /// a route's parameter (`/users/:id`). A lowercase `$filter` is a real
+    /// address's.
+    private static let blank = #"\$[A-Z_]|/:[A-Za-z]"#
 
     /// A sentence's punctuation written inside the code
     /// (`http://localhost:3000.`), and a closing parenthesis the address
@@ -37,7 +43,7 @@ enum CodeWebAddress {
             if last == ")" {
                 guard unopened > 0 else { break }
                 unopened -= 1
-            } else if !".,;:!?".contains(last) {
+            } else if !".,;:!?。！？…，、；：".contains(last) {
                 break
             }
             address.removeLast()
