@@ -1,0 +1,76 @@
+name: CI rerun
+
+# Reruns a CI run that is red only because GitHub never gave a job a runner.
+# macOS arm64 capacity is short at times, and a queued job then ends
+# `cancelled` after about 15 minutes with no runner and no steps ("The job was
+# not acquired by Runner of type hosted even after multiple attempts"). On
+# 2026-12-22, 33 of the 46 macOS jobs since noon UTC went that way, and each
+# red run waited for someone to rerun it by hand (Eric asked for this).
+#
+# Such a job never ran anything, so rerunning it can't hide a flaky test: a run
+# with any job that did run and fail is left alone, except CI Gate, which only
+# reports the lost job. A run that no longer matters is left alone too, because
+# rerunning it could cancel the newer one: the branch has a newer run of the
+# same kind, or the PR is closed. 12 attempts in all, about 3 hours.
+#
+# hermes-conduit and hermes-conduit-desktop carry the same file; its tests are
+# hermes-conduit's scripts/tests/test_ci_rerun.py. nightly-rerun.yml does this
+# for hermes-conduit's Nightly, by its own rules.
+
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+
+permissions:
+  actions: write
+  pull-requests: read
+
+jobs:
+  rerun:
+    name: Rerun unacquired jobs
+    # A superseded or cancelled run ends `cancelled`, never `failure`. A
+    # rerun's own end starts this again, which is how one rerun follows another.
+    if: github.event.workflow_run.conclusion == 'failure' && github.event.workflow_run.run_attempt < 12
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Rerun the jobs that never got a runner
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+          ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
+          WORKFLOW_ID: ${{ github.event.workflow_run.workflow_id }}
+          EVENT: ${{ github.event.workflow_run.event }}
+          # A fork names its own branch: read from the environment, never put in the script.
+          BRANCH: ${{ github.event.workflow_run.head_branch }}
+          HEAD_REPO: ${{ github.event.workflow_run.head_repository.full_name }}
+        run: |
+          set -euo pipefail
+          jobs=$(gh api "repos/$REPO/actions/runs/$RUN_ID/attempts/$ATTEMPT/jobs?per_page=100" --jq '.jobs')
+          lost=$(jq -c '[.[] | select(.conclusion == "cancelled" and (.runner_id // 0) == 0 and (.steps | length) == 0) | .name]' <<<"$jobs")
+          failed=$(jq -c --argjson lost "$lost" '[.[] | select(.conclusion != "success" and .conclusion != "skipped") | .name] - $lost - ["CI Gate"]' <<<"$jobs")
+          if [ "$lost" = '[]' ]; then
+            echo "::notice::Attempt $ATTEMPT lost no job for want of a runner; nothing to rerun."
+            exit 0
+          fi
+          if [ "$failed" != '[]' ]; then
+            echo "::notice::Attempt $ATTEMPT has jobs that ran and failed: $failed. Not rerunning."
+            exit 0
+          fi
+          runs=$(gh api -X GET "repos/$REPO/actions/workflows/$WORKFLOW_ID/runs" -f branch="$BRANCH" -f event="$EVENT" -F per_page=50 --jq '.workflow_runs')
+          newer=$(jq --argjson id "$RUN_ID" --arg repo "$HEAD_REPO" '[.[] | select(.id > $id and .head_repository.full_name == $repo)] | length' <<<"$runs")
+          if [ "$newer" -ne 0 ]; then
+            echo "::notice::The branch has a newer run; not rerunning this one."
+            exit 0
+          fi
+          if [ "$EVENT" = pull_request ]; then
+            open=$(gh api -X GET "repos/$REPO/pulls" -f state=open -f head="${HEAD_REPO%%/*}:$BRANCH" --jq 'length')
+            if [ "$open" -eq 0 ]; then
+              echo "::notice::The PR is closed; not rerunning."
+              exit 0
+            fi
+          fi
+          echo "::notice::Rerunning run $RUN_ID after attempt $ATTEMPT: $lost never got a runner."
+          gh api -X POST "repos/$REPO/actions/runs/$RUN_ID/rerun-failed-jobs"
