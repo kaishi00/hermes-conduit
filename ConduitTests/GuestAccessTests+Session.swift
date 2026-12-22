@@ -1539,6 +1539,31 @@ extension GuestAccessTests {
         XCTAssertNotNil(defaults.data(forKey: GuestAccessStore.consumedNoticesKey))
     }
 
+    /// A removal that lands at launch adds its notice to one saved earlier and not shown yet.
+    @MainActor
+    func testANoticeLandingAtLaunchKeepsAnEarlierOne() async throws {
+        let suite = "GuestAccessTests.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        addTeardownBlock { defaults.removePersistentDomain(forName: suite) }
+        let backend = InMemoryKeychainBackend()
+        KeychainHelper.useBackendForTesting(backend)
+        addTeardownBlock { KeychainHelper.useBackendForTesting(InMemoryKeychainBackend()) }
+        let (session, mailbox, _, _) = try sessionFixture(removalRetryDelay: 0.02, defaults: defaults)
+        session.start()
+        backend.failingDeletes = [KeychainHelper.guestAccessKey]
+        try mailbox.deliver(kind: "guest.revoked", body: .obj([:]), link: "dev_owner")
+        try await waitUntil { session.revoked }
+        session.stop()
+        let earlier = GuestPendingRevocationNotice(ownerInbox: "earlier", deviceID: "dev_earlier", ownerName: "Ada",
+                                                   bots: [], pushKid: nil)
+        XCTAssertTrue(KeychainHelper.GuestStorage().saveNotices(try JSONEncoder().encode([earlier])))
+        backend.failingDeletes = []
+        // Saved, not only held in memory: the next launch still has both.
+        _ = GuestAccessStore(defaults: defaults)
+        XCTAssertEqual(GuestAccessStore(defaults: defaults).takeLandedRevocations().map(\.deviceID),
+                       ["dev_earlier", session.access.deviceID])
+    }
+
     /// A notice that landed is read and cleared in the Keychain its store started with, whichever is in use since.
     @MainActor
     func testALandedRevocationNoticeStaysOnItsOriginalKeychain() async throws {

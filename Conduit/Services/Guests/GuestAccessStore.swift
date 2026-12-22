@@ -261,6 +261,8 @@ final class GuestAccessStore: ObservableObject {
     /// read failure (a locked Keychain) heals on the next attempt without a reset. A failed
     /// read keeps the last readable records in memory while blocking writes until it recovers.
     func reload() {
+        // Before a queued removal lands: its notice joins the saved ones instead of replacing them.
+        if appliesPending { mergeLandedNotices() }
         switch read() {
         case .empty:
             all = []
@@ -279,7 +281,6 @@ final class GuestAccessStore: ObservableObject {
                 unreadable = true
             }
         }
-        if appliesPending { mergeLandedNotices() }
     }
 
     /// One reader per pending join. A card reopened during an automatic attempt
