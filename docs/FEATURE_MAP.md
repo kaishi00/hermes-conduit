@@ -9891,7 +9891,7 @@ kept and uploaded when the live words don't come.
 **Open gaps**
 - None known on the phone.
 
-**Checked:** 2026-12-22, desktop#2359 (Retry live on a later recording after one minute.); 2026-12-20, #5106 with desktop#2232 (A final obtained before queued audio drains to the end-of-speech frame is dictation, not a complete Classic end-call command.); 2026-12-18, #4921 (new entry: the phone's live dictation written down, the desktop's every dictation streaming, desktop#2091).
+**Checked:** 2026-12-22, #5224 with desktop#2359 (Retry live on a later recording after one minute.); 2026-12-20, #5106 with desktop#2232 (A final obtained before queued audio drains to the end-of-speech frame is dictation, not a complete Classic end-call command.); 2026-12-18, #4921 (new entry: the phone's live dictation written down, the desktop's every dictation streaming, desktop#2091).
 
 ## Voice message kept until sent
 
