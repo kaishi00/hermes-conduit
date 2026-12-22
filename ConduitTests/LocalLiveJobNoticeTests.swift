@@ -565,4 +565,99 @@ final class LocalLiveJobNoticeTests: XCTestCase {
         _ = appState.handleScenePhase(.active)
         XCTAssertFalse(appState.shouldGuardBackgroundVoiceInactivity, "returning to foreground disarms the guard")
     }
+
+    // MARK: Poll-settled job replies (#5189)
+
+    /// Issue 5189: when the liveness poll settles a background job whose
+    /// completion event never arrived, a Local Live agent call reads its
+    /// saved reply and sends the actual outcome to the fast model instead of
+    /// the canned "Open it in Conduit to read the result." pointer.
+    func testALocalLiveAgentCallSpeaksTheReplyOfAPollSettledJob() async throws {
+        let fake = FakeVoiceJobBackend()
+        fake.threadReply = "Build 42 passed all 18 checks."
+        let supervisor = VoiceBackgroundJobSupervisor(backend: fake.backend, pollInterval: .seconds(3_600))
+        supervisor.liveCallReadsReplies = true
+
+        let call = makeLocalLiveController(agent: true, supervisor: supervisor)
+        await call.controller.start()
+        await settle(until: { call.sockets().isEmpty == false })
+        let socket = try XCTUnwrap(call.sockets().first)
+        try await makeReady(call.session, socket)
+
+        await startAJob(through: call.tools)
+        // Listed idle in session.active_list without a message.complete event.
+        fake.liveRows = [LiveSessionStatus(runtimeSessionId: "rt-1", storedSessionId: "st-1", status: "idle")]
+        await supervisor.pollOnce()
+
+        XCTAssertEqual(supervisor.jobs.first?.status, .finished)
+        XCTAssertEqual(supervisor.jobs.first?.result, "Build 42 passed all 18 checks.")
+
+        handlePendingNotice(call.controller, supervisor: supervisor, configuredAgent: true)
+        await settle(until: { turns(socket, containing: "Build 42 passed all 18 checks.").count == 1 })
+        XCTAssertEqual(turns(socket, containing: "Build 42 passed all 18 checks.").count, 1)
+        XCTAssertTrue(turns(socket, containing: "Open it in Conduit").isEmpty)
+        call.controller.stop()
+    }
+
+    /// Issue 5189: Local Live agent mode enables `liveCallReadsReplies` on
+    /// open and clears it on close, Hermes-turns mode leaves it off, and
+    /// releasing or stopping an inactive sibling mode (such as Grok Live on
+    /// CarPlay disconnect) never clears Local Live's flag.
+    func testLiveCallReadsRepliesFollowsLocalLiveAgentAndSurvivesSiblingTeardown() {
+        let suite = "LocalLiveJobNoticeTests.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite)!
+        addTeardownBlock { defaults.removePersistentDomain(forName: suite) }
+
+        let appState = AppState(defaults: defaults, loadSavedConnection: false)
+        appState.connection = HermesConnection(baseUrl: "https://example.com", ticket: "test-ticket")
+        appState.isConnected = true
+        appState.setLocalLiveEnabled(true)
+
+        // Hermes-turns mode (agent off) drops job notices, so it does not read replies on poll.
+        appState.setLocalLiveAgent(false)
+        XCTAssertTrue(appState.openLocalLiveConversation())
+        XCTAssertFalse(appState.voiceBackgroundJobSupervisor.liveCallReadsReplies)
+        appState.closeLocalLiveConversation()
+
+        // Agent mode reads replies on poll so the fast model speaks the job outcome.
+        appState.setLocalLiveAgent(true)
+        XCTAssertTrue(appState.openLocalLiveConversation())
+        XCTAssertTrue(appState.voiceBackgroundJobSupervisor.liveCallReadsReplies)
+
+        // Inactive sibling teardowns (e.g. CarPlay releasing Grok Live) must not clear it.
+        appState.releaseCarPlayGrokLive()
+        XCTAssertTrue(appState.voiceBackgroundJobSupervisor.liveCallReadsReplies)
+        appState.stopGrokLiveConversation()
+        XCTAssertTrue(appState.voiceBackgroundJobSupervisor.liveCallReadsReplies)
+
+        appState.closeLocalLiveConversation()
+        XCTAssertFalse(appState.voiceBackgroundJobSupervisor.liveCallReadsReplies)
+    }
+
+    /// Sibling live modes (Gemini, Qwen, GPT-Live) also read poll-settled
+    /// job replies while a call is up and clear the flag when closed.
+    func testOtherLiveModesEnableAndClearLiveCallReadsReplies() {
+        let suite = "LocalLiveJobNoticeTests.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite)!
+        addTeardownBlock { defaults.removePersistentDomain(forName: suite) }
+
+        let appState = AppState(defaults: defaults, loadSavedConnection: false)
+        appState.connection = HermesConnection(baseUrl: "https://example.com", ticket: "test-ticket")
+        appState.isConnected = true
+
+        XCTAssertTrue(appState.openGeminiLiveConversation())
+        XCTAssertTrue(appState.voiceBackgroundJobSupervisor.liveCallReadsReplies)
+        appState.closeGeminiLiveConversation()
+        XCTAssertFalse(appState.voiceBackgroundJobSupervisor.liveCallReadsReplies)
+
+        XCTAssertTrue(appState.openQwenLiveConversation())
+        XCTAssertTrue(appState.voiceBackgroundJobSupervisor.liveCallReadsReplies)
+        appState.closeQwenLiveConversation()
+        XCTAssertFalse(appState.voiceBackgroundJobSupervisor.liveCallReadsReplies)
+
+        XCTAssertTrue(appState.openGPTLiveConversation())
+        XCTAssertTrue(appState.voiceBackgroundJobSupervisor.liveCallReadsReplies)
+        appState.closeGPTLiveConversation()
+        XCTAssertFalse(appState.voiceBackgroundJobSupervisor.liveCallReadsReplies)
+    }
 }

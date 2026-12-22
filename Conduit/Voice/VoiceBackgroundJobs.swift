@@ -660,10 +660,12 @@ final class VoiceBackgroundJobSupervisor: ObservableObject, VoiceBackgroundJobHa
     /// through its jobs' completion events, so the poll settles nearly all
     /// of them.
     var readsRepliesWhenSettling = false
-    /// The same for a phone Grok Live call (#599): its start_job is
-    /// answered at once, so a job the poll settles would otherwise be
-    /// heard as a pointer to its chat. Kept apart from the Watch's flag so
-    /// neither call's end turns the other's off.
+    /// The same for a phone or CarPlay live call that speaks job results
+    /// (#599, #5189: Gemini, Qwen, GPT-Live, Grok, and Local Live agent mode):
+    /// a job the liveness poll settles without its completion event would
+    /// otherwise be heard as a pointer to its chat ("Open it in Conduit to
+    /// read the result."). Kept apart from the Watch's flag so neither call's
+    /// end turns the other's off.
     var liveCallReadsReplies = false
 
     /// Called whenever a notice becomes pending, so the host can let an

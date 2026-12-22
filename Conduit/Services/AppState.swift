@@ -3212,8 +3212,14 @@ final class AppState: ObservableObject {
                 session.onTurn = { turnID, text in turns.start(turnID: turnID, text: text) }
                 session.onTurnCancel = { turnID in turns.cancel(turnID: turnID) }
                 // Live > Local: the host's fast model answers, and its
-                // tool calls run here as Grok Live's do.
-                session.agentSetup = { [weak self] in self?.localLiveAgentSetup() }
+                // tool calls run here as Grok Live's do. Reconnects also
+                // refresh whether poll-settled jobs read their replies (#5189).
+                session.agentSetup = { [weak self] in
+                    guard let self else { return nil }
+                    let setup = self.localLiveAgentSetup()
+                    self.syncLiveCallReadsReplies()
+                    return setup
+                }
                 session.onTurnsDropped = { turns.dropTurn() }
                 turns.onDelta = { [weak session] turnID, text in session?.sendTurnDelta(turnID, text: text) }
                 turns.onDone = { [weak session] turnID in session?.sendTurnDone(turnID) }
