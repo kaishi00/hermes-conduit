@@ -331,6 +331,39 @@ extension AppState {
         }
     }
 
+    /// Whose name the inbound rows on screen take (InboundDMAuthor). A saved
+    /// copy standing in for an opening chat reads it from the copy's own
+    /// listed row, and only this label does: the title menu's row stays nil
+    /// for a copy, so Rename and Delete never act on a chat matched here.
+    var chatOnScreenInboundDMAuthor: String? {
+        guard farChat != nil else { return inboundDMAuthorInScope }
+        switch chatRuntimeRoute {
+        case .inScope: return inboundDMAuthorInScope
+        case .far(let runtime): return act(onRuntime: runtime, { inboundDMAuthorInScope })
+        case .unreachable: return nil
+        }
+    }
+
+    private var inboundDMAuthorInScope: String? {
+        guard let copy = offlineChatPresentation else {
+            return (farChat == nil ? activeChatSessionSummary : uncachedActiveChatSessionSummary(includingCronRuns: false))?
+                .inboundDMAuthor
+        }
+        // The copy's stored id alone: Hermes can hand a runtime alias it
+        // kept to another chat, whose writer this isn't.
+        guard copy.dashboardID == activeDashboardID, profilesMatch(copy.profile, activeProfile),
+              let durable = copy.composerSessionID else { return nil }
+        // A row's own stored id wins over its `id`, which can be a runtime's.
+        func isCopy(_ row: SessionSummary) -> Bool { (row.storedSessionId ?? row.id) == durable }
+        var rows = activeProfileSessions.filter(isCopy)
+        if rows.isEmpty, let saved = savedChatListForActiveScope {
+            // Offline from launch, only the saved list has the row; once live
+            // rows are in, only the pinned ones it still shows count.
+            rows = (saved.keptPinnedRows ?? saved.list.sessions).filter(isCopy)
+        }
+        return rows.count == 1 ? rows[0].inboundDMAuthor : nil
+    }
+
     /// Runs a chat action (Rename, Delete) for another combined
     /// dashboard's row on that dashboard's runtime, with the row as its
     /// own list has it. Nil for this dashboard's row, so the caller goes on;

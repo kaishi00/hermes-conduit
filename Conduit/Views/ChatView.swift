@@ -1727,7 +1727,8 @@ struct MessageBubble: View, Equatable {
                 UserBubble(
                     message: message,
                     gatewayResolver: gatewayResolver,
-                    agentName: message.reactions.isEmpty ? "" : rowState.agentIdentity.name
+                    agentName: message.reactions.isEmpty ? "" : rowState.agentIdentity.name,
+                    inboundAuthor: InboundDMAuthor.label(for: message, dmAuthor: rowState.inboundDMAuthor)
                 )
             }
         case .assistant:
@@ -1852,6 +1853,10 @@ struct UserBubble: View {
     /// Names the agent for the reaction chips' VoiceOver labels. Passed in
     /// so the bubble doesn't observe AppState.
     var agentName = ""
+    /// Who wrote the row when the gateway brought it into a direct message
+    /// (InboundDMAuthor), so another agent's words don't read as the
+    /// operator's. Nil for the operator's own rows, which draw as before.
+    var inboundAuthor: String? = nil
     @Environment(\.sizeCategory) private var sizeCategory
     @Environment(\.chatTextSize) private var chatTextSize
 
@@ -1859,6 +1864,9 @@ struct UserBubble: View {
         HStack {
             Spacer(minLength: 40)
             VStack(alignment: .trailing, spacing: 4) {
+                if let inboundAuthor {
+                    InboundDMAuthorLabel(name: inboundAuthor)
+                }
                 UserMessageContent(
                     message: message,
                     gatewayResolver: gatewayResolver,
@@ -1884,6 +1892,31 @@ struct UserBubble: View {
                 }
             }
         }
+    }
+}
+
+/// The platform-supplied name over an inbound row in a gateway DM. A matching
+/// bot profile is not evidence that the external account belongs to that bot.
+struct InboundDMAuthorLabel: View {
+    let name: String
+    @ScaledMetric(relativeTo: .footnote) private var faceSize: CGFloat = 18
+
+    var body: some View {
+        HStack(spacing: 6) {
+            BotAvatarView(
+                name: name,
+                label: name,
+                colorString: nil,
+                image: nil,
+                size: faceSize,
+                face: nil
+            )
+            Text(verbatim: name)
+                .scaledFont(.footnote.weight(.semibold))
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+        }
+        .accessibilityElement(children: .combine)
     }
 }
 

@@ -49,6 +49,7 @@
   }
   var STATE_TYPES = ["number", "text", "on", "numbers", "texts"];
   var MAX_ERRORS = 20;
+  var MAX_ERROR = 500;
   var MAX_TEXT = 500;
   var MAX_TEXTS = 100;
   var MAX_TEXTS_ITEM = 200;
@@ -56,6 +57,19 @@
 
   function copy(value) {
     return value === undefined ? undefined : JSON.parse(JSON.stringify(value));
+  }
+
+  // One error as the host hears it. A card writes its own errors, so each is
+  // cut here, before the worker copies the answer to the host.
+  function said(where, error) {
+    var text;
+    try {
+      text = String(error && error.message ? error.message : error);
+    } catch (unreadable) {
+      text = "an error that can't be read";
+    }
+    var full = where ? where + ": " + text : text;
+    return full.length > MAX_ERROR ? full.slice(0, MAX_ERROR - 1) + "\u2026" : full;
   }
 
   // A value of a state type, or undefined when it isn't one.
@@ -174,7 +188,7 @@
     var errors = [];
     function fail(where, error) {
       if (errors.length < MAX_ERRORS) {
-        errors.push(where + ": " + (error && error.message ? error.message : String(error)));
+        errors.push(said(where, error));
       }
     }
 
@@ -374,7 +388,7 @@
           answer = { errors: ["nothing loaded"] };
         }
       } catch (error) {
-        answer = { errors: [String(error && error.message ? error.message : error)] };
+        answer = { errors: [said("", error)] };
       }
       answer.id = data.id;
       root.postMessage(answer);

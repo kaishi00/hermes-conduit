@@ -1278,6 +1278,76 @@ final class OfflineChatCacheTests: XCTestCase {
         XCTAssertEqual(appState.composerAction(hasText: true, hasAttachments: false), .unavailable)
     }
 
+    func testASavedCopyTakesItsOwnRowsDMAuthorAndNoTitleMenu() throws {
+        let (appState, store, dashboard) = makeAppState()
+        var listed = session("stored-a")
+        listed.inboundDMAuthor = "cora"
+        appState.sessions = [listed, session("stored-b")]
+        seedCopy(store, dashboard: dashboard)
+
+        appState.presentOfflineChatIfAvailable(dashboardID: dashboard)
+
+        XCTAssertEqual(appState.offlineChatPresentation?.displayedSessionID, "stored-a")
+        XCTAssertEqual(appState.chatOnScreenInboundDMAuthor, "cora")
+        XCTAssertNil(appState.chatOnScreenSessionSummary, "Rename and Delete stay off a saved copy")
+    }
+
+    /// Offline from launch the live list is empty, and only the saved one
+    /// has the copy's row.
+    func testASavedCopyTakesItsDMAuthorFromTheSavedListWhileNoLiveOneIsIn() throws {
+        let (appState, store, dashboard) = makeAppState()
+        seedCopy(store, dashboard: dashboard)
+        appState.presentOfflineChatIfAvailable(dashboardID: dashboard)
+        XCTAssertEqual(appState.offlineChatPresentation?.displayedSessionID, "stored-a")
+        var listed = session("stored-a")
+        listed.inboundDMAuthor = "cora"
+        appState.sessions = []
+        appState.savedChatList = SavedChatListPresentation(
+            dashboardID: dashboard,
+            profile: "default",
+            list: SavedChatList.capture(
+                sessions: [listed, session("stored-b")],
+                cronSessions: [],
+                isPinned: { _ in false },
+                voiceTags: [:],
+                projects: [],
+                supportsProjects: false
+            )
+        )
+
+        XCTAssertEqual(appState.chatOnScreenInboundDMAuthor, "cora")
+        XCTAssertNil(appState.chatOnScreenSessionSummary, "Rename and Delete stay off a saved copy")
+    }
+
+    func testASavedCopyNeverTakesAnotherChatsDMAuthor() throws {
+        let (appState, store, dashboard) = makeAppState()
+        var original = session("stored-a")
+        original.alternateIds = ["runtime-x"]
+        store.record(
+            dashboardID: dashboard, profile: "default", sessionID: "stored-a", title: "A",
+            messages: [ChatMessage(id: "u1", role: .user, content: "Question", timestamp: "1")],
+            sessions: [original]
+        )
+        appState.presentOfflineChatIfAvailable(dashboardID: dashboard)
+        XCTAssertEqual(appState.offlineChatPresentation?.displayedSessionID, "stored-a")
+
+        // Hermes handed A's old runtime id to B.
+        var other = session("stored-b")
+        other.alternateIds = ["runtime-x"]
+        other.inboundDMAuthor = "wrong-sender"
+        appState.sessions = [other]
+
+        XCTAssertNil(appState.chatOnScreenInboundDMAuthor)
+        XCTAssertNil(appState.chatOnScreenSessionSummary)
+
+        // Nor one listed under A's id that names another stored chat.
+        var reused = session("stored-a")
+        reused.storedSessionId = "stored-b"
+        reused.inboundDMAuthor = "wrong-sender"
+        appState.sessions = [reused]
+        XCTAssertNil(appState.chatOnScreenInboundDMAuthor)
+    }
+
     /// A saved copy of another chat never shows the live chat's reply
     /// speeds (#3419).
     func testASavedCopyOfAnotherChatShowsNoReplySpeeds() throws {
