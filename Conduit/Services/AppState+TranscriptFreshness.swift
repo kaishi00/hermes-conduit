@@ -85,6 +85,7 @@ extension AppState {
     /// open.
     func resetTranscriptLifecycleEvidence() {
         transcriptFreshnessIsStale = false
+        chatTranscriptConfirmedAt = nil
         shownChat.locallyOwnedInFlightTurn = nil
         shownChat.persistedOrderingFrontier = PersistedOrderingFrontier()
         shownChat.pendingLocalOrderingDebt = nil
@@ -702,6 +703,7 @@ extension AppState {
         // accepted page re-establishes the persisted ordering frontier, and
         // that page covers any outstanding local ordering debt.
         transcriptFreshnessIsStale = false
+        noteChatTranscriptConfirmed()
         shownChat.persistedOrderingFrontier = Self.orderingFrontier(from: transcript)
         shownChat.pendingLocalOrderingDebt = nil
         // The merge just made the newest persisted page local: adopt its
@@ -965,6 +967,7 @@ extension AppState {
                 switch verdict {
                 case let .unchanged(observedOrderingFrontier, _):
                     transcriptFreshnessIsStale = false
+                    noteChatTranscriptConfirmed()
                     // Re-anchor the ordering frontier on the read's validated
                     // observation (non-monotonic by design).
                     shownChat.persistedOrderingFrontier = observedOrderingFrontier

@@ -2,8 +2,9 @@
 //  AppState+ChatOpenTrace.swift
 //  Conduit
 //
-//  Records where one chat open spends its time (ChatOpenTrace), for
-//  Gateway Diagnostics.
+//  Records where one chat open spends its time (ChatOpenTrace) and when an
+//  authoritative read last proved the chat on screen current, for the
+//  chat's freshness line (ChatFreshness).
 //
 
 import Foundation
@@ -68,5 +69,12 @@ extension AppState {
     /// first open since launch.
     var chatOpenReport: String? {
         chatOpenHistory.report(running: chatOpenTrace)
+    }
+
+    // MARK: - Freshness
+
+    /// An authoritative read just proved the chat on screen's rows current.
+    func noteChatTranscriptConfirmed(at date: Date = Date()) {
+        chatTranscriptConfirmedAt = date
     }
 }

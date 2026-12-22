@@ -3669,6 +3669,7 @@ extension AppState {
         )
 
         noteChatOpenStage("Rows landed, \(messages.count) rows")
+        noteChatTranscriptConfirmed()
         noteConnectionStep("Chat ready")
         // An omitted running state is ambiguous while a decision or live
         // projection is present, but an explicit false is authoritative: the

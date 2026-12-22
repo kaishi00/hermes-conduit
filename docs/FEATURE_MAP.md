@@ -14488,6 +14488,43 @@ or only its connection log.
 
 **Checked:** 2026-12-21, adde826 (not yet a pull request).
 
+## Open chat's freshness line
+
+A small capsule over the top of the open chat that says whether its rows
+are the newest Hermes has: "Checking for new messages…" while a saved copy
+is up (Hermes reachable) or a resume or read is in flight, "Messages are up
+to date" for four seconds once an authoritative read proves it, and
+"Messages may be out of date" when a read that should have settled it
+failed. It floats over the transcript, so it moves no row.
+
+**Siblings:** the offline banner (Hermes unreachable: it speaks, the capsule
+stays out) · the saved copy's opening row and the opening row (an empty
+chat: they speak, the capsule stays out) · the Chats list "Updating…"
+capsule (the list's own staleness, not a chat's) · not needed: Bots Home,
+Watch, CarPlay and the widget (they open no transcript of their own), a
+Kept chat's composer · text: three new keys in Localizable.xcstrings,
+translated in every shipped language (drafted, native review pending)
+
+**Desktop app:** unchecked: look at whether desktop's transcript says a
+cached session is still loading, and whether its resume reads the stored
+message count.
+
+**Code**
+- What to say: `Conduit/Services/ChatFreshness.swift` (ChatFreshness, Inputs, resolve; checking outranks stale, stale outranks a confirmation, a confirmation lingers 4 s, a future stamp is ignored)
+- Facts: `Conduit/Services/AppState+ChatOpenTrace.swift` (noteChatTranscriptConfirmed), `Conduit/Services/AppState+Reconciliation.swift` (applyChatResume's landing), `Conduit/Services/AppState+TranscriptFreshness.swift` (the merge and the unchanged verdict; reset with the conversation), `Conduit/Services/AppState.swift` (chatTranscriptConfirmedAt; transcriptFreshnessIsStale now publishes when it changes)
+- The capsule: `Conduit/Views/Components/ChatFreshnessLine.swift` (a check under 0.6 s never shows, takes no taps); placed in `Conduit/Views/ChatView.swift` (an overlay under transcriptTopBar's inset, so it never resizes it)
+- Tests: `ConduitTests/ChatFreshnessTests.swift`
+
+**Rulings**
+- It says "up to date" only for a moment after proof, then goes quiet: a line that stays on would promise what nobody is checking (2026-12-21).
+- Stale outranks a recent confirmation: a confirmation from before a failed read proves nothing now.
+
+**Open gaps**
+- It can't say how many messages are new: the resume's message count and the rows on screen count different things, so a number would be a guess.
+- A return to the app shows "Messages are up to date" after the freshness read but not "Checking" during it: that read doesn't set the synchronizing state.
+
+**Checked:** 2026-12-21, adde826 (not yet a pull request; Linux package tests for ChatFreshness, native Xcode tests pending).
+
 ## Chats list changes made elsewhere
 
 How the Chats list learns of a chat started, renamed, archived, deleted or

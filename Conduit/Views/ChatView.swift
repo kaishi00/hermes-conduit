@@ -767,6 +767,12 @@ struct ChatView: View {
         .safeAreaInset(edge: .top, spacing: 0) {
             transcriptTopBar
                 .animation(.easeInOut(duration: 0.2), value: showsOfflineBanner)
+                // Whether these rows are the newest Hermes has. Floats just
+                // under the bar, so it never moves a row.
+                .overlay(alignment: .bottom) {
+                    ChatFreshnessLine(freshness: chatFreshness)
+                        .alignmentGuide(.bottom) { $0[.top] }
+                }
         }
         // Centered over the composer, so either thumb reaches it.
         .overlay(alignment: .bottom) {
@@ -1125,6 +1131,21 @@ struct ChatView: View {
             scroller.explicitMessageRequested(id: id)
             if let passage { PinnedPassageFlasher.flash(passage, inMessage: id) }
         }
+    }
+
+    /// What the open chat can say about its rows being current. The saved
+    /// copy counts as "being checked" only while Hermes is reachable: when
+    /// it isn't, the offline banner already says so.
+    private var chatFreshness: ChatFreshness {
+        ChatFreshness.resolve(ChatFreshness.Inputs(
+            hasRows: !appState.chatRowsOnScreen.isEmpty,
+            offlineBannerShown: showsOfflineBanner,
+            openFailed: appState.openChatOpenFailed,
+            isSynchronizing: appState.liveChatIsOnItsWay || appState.reconciliation != nil,
+            savedCopyOnScreen: showsOfflineCopy && !showsOfflineBanner,
+            isStale: appState.transcriptFreshnessIsStale,
+            confirmedAt: appState.chatTranscriptConfirmedAt
+        ))
     }
 
     /// The bar over the transcript's top: the offline banner while Hermes

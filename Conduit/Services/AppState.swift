@@ -1564,8 +1564,17 @@ final class AppState: ObservableObject {
     /// (`ChatState.transcriptFreshnessIsStale`).
     var transcriptFreshnessIsStale: Bool {
         get { shownChat.transcriptFreshnessIsStale }
-        set { shownChat.transcriptFreshnessIsStale = newValue }
+        set {
+            // The chat's freshness line reads it: say so when it changes,
+            // not on every write of the same value.
+            if shownChat.transcriptFreshnessIsStale != newValue { objectWillChange.send() }
+            shownChat.transcriptFreshnessIsStale = newValue
+        }
     }
+    /// When an authoritative read last proved the chat on screen's rows
+    /// current (a resume that landed, a freshness read that merged nothing
+    /// missing or merged what was). Drives the chat's brief "Up to date".
+    @Published var chatTranscriptConfirmedAt: Date?
     @Published var busyInputMode: BusyInputMode = .steer
     /// The far chat's own display settings and busy mode, read on its
     /// dashboard (AppState+FarChatSettings.swift); nil with no far chat.
