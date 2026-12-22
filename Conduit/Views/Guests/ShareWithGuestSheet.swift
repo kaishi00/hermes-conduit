@@ -193,6 +193,9 @@ final class ShareWithGuestModel: ObservableObject {
     /// The guest's name, or "Your guest" until it's typed.
     var guestName: String { trimmedName.isEmpty ? AppLocalization.string("Your guest", table: .rooms) : trimmedName }
 
+    /// The guest's name where it sits inside a sentence, or "your guest" until it's typed.
+    var guestNameMidSentence: String { trimmedName.isEmpty ? AppLocalization.string("your guest", table: .rooms) : trimmedName }
+
     static func modeText(_ mode: GuestMode, guest: String, bot: String, multiple: Bool = false) -> String {
         switch mode {
         case .shared where multiple:
@@ -351,7 +354,7 @@ struct ShareWithGuestSheet: View {
                 .scaledFont(.footnote)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
-            Text(verbatim: ShareWithGuestModel.riskNote(guest: model.guestName))
+            Text(verbatim: ShareWithGuestModel.riskNote(guest: model.guestNameMidSentence))
                 .scaledFont(.footnote)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)

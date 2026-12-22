@@ -8,6 +8,8 @@ private final class NativeOAuthURLProtocolStub: URLProtocol {
     static var rawResponse: ((URLRequest) -> (Int, [String: String], Data))?
     /// The `Location` a response to this request carries, for a redirect.
     static var location: ((URLRequest) -> String?)?
+    /// The address a response says it came from, as after a redirect; the request's own when nil.
+    static var finalURL: ((URLRequest) -> URL?)?
 
     override class func canInit(with request: URLRequest) -> Bool { true }
     override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
@@ -22,7 +24,7 @@ private final class NativeOAuthURLProtocolStub: URLProtocol {
                 let (code, body) = try handler(request)
                 (status, headers, data) = (code, ["Content-Type": "application/json"], try JSONSerialization.data(withJSONObject: body))
             }
-            guard let url = request.url,
+            guard let url = Self.finalURL?(request) ?? request.url,
                   let response = HTTPURLResponse(
                 url: url,
                 statusCode: status,
@@ -87,12 +89,16 @@ final class NativeOAuthTests: XCTestCase {
         backend = InMemoryKeychainBackend()
         KeychainHelper.useBackendForTesting(backend)
         NativeOAuthURLProtocolStub.handler = nil
+        NativeOAuthURLProtocolStub.rawResponse = nil
+        NativeOAuthURLProtocolStub.finalURL = nil
     }
 
     override func tearDown() {
         KeychainHelper.useBackendForTesting(KeychainHelper.SystemKeychainBackend())
         NativeOAuthURLProtocolStub.handler = nil
         NativeOAuthURLProtocolStub.location = nil
+        NativeOAuthURLProtocolStub.rawResponse = nil
+        NativeOAuthURLProtocolStub.finalURL = nil
         backend = nil
         super.tearDown()
     }
@@ -653,6 +659,7 @@ final class NativeOAuthTests: XCTestCase {
         let session = NativeOAuthSession(tokens: tokens(), dashboardID: UUID(), client: makeClient())
         defer {
             NativeOAuthURLProtocolStub.rawResponse = nil
+            NativeOAuthURLProtocolStub.finalURL = nil
             session.invalidate()
         }
         let pages = PagesClient(profile: "work") { path, method, body in
@@ -682,6 +689,17 @@ final class NativeOAuthTests: XCTestCase {
         } catch {
             XCTAssertEqual((error as NSError).domain, NSCocoaErrorDomain)
         }
+        // Another page of the same dashboard, marked as a page: a redirect's answer, not the one asked for.
+        NativeOAuthURLProtocolStub.finalURL = { request in
+            request.url.flatMap { URL(string: "/api/plugins/conduit_push/pages/other/html", relativeTo: $0)?.absoluteURL }
+        }
+        do {
+            _ = try await pages.html("board-1")
+            XCTFail("A redirected page must not be displayed as the requested one")
+        } catch {
+            XCTAssertEqual((error as NSError).domain, NSCocoaErrorDomain)
+        }
+        NativeOAuthURLProtocolStub.finalURL = nil
         NativeOAuthURLProtocolStub.rawResponse = { _ in
             (200, ["Content-Type": "text/html"], Data("<p>Sign in</p>".utf8))
         }

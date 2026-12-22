@@ -99,10 +99,9 @@ struct SessionUsageSection: View {
     }
 
     /// A whole percent, so a cache's hit share reads the same beside either
-    /// count: half a percent and up rounds up.
+    /// count.
     private func percent(_ part: Int, of whole: Int) -> String {
-        guard whole > 0 else { return "—" }
-        let value = Int((Double(part) / Double(whole) * 100).rounded())
+        guard let value = LastTurn.percent(part, of: whole) else { return "—" }
         return value.formatted(.number.locale(AppLocalization.formattingLocale)) + "%"
     }
 
@@ -145,9 +144,11 @@ struct SessionUsageSection: View {
     }
 
     /// A wait in seconds: "0.4s", "2.5s", whole past ten. Hermes times the
-    /// first chunk in seconds; the tile keeps the unit it came in.
-    private func seconds(_ value: Double) -> String {
+    /// first chunk in seconds; the tile keeps the unit it came in. A measured
+    /// wait never reads as none: the shortest shown is 0.001.
+    private func seconds(_ measured: Double) -> String {
         let locale = AppLocalization.formattingLocale
+        let value = max(measured, 0.001)
         let amount = value < 10
             ? value.formatted(.number.precision(.fractionLength(1...3)).locale(locale))
             : value.formatted(.number.precision(.fractionLength(0)).locale(locale))
