@@ -354,6 +354,10 @@ final class GeminiLiveConversationController: ObservableObject {
     /// Closes the conversation's surface once a hands-free end finishes.
     /// Without one the controller just stops.
     var onEndConversation: (@MainActor () -> Void)?
+    /// Fired when the live session reaches `.ready`, before pending updates
+    /// are drained, so the host can reconcile mode-dependent state (such as
+    /// Local Live's committed agent vs Hermes-turns mode) with the connection.
+    var onSessionReady: (@MainActor () -> Void)?
 
     /// After the model stops playing on an open speaker, the mic stays
     /// closed this long so the room's echo tail can't read as user speech.
@@ -1214,6 +1218,7 @@ final class GeminiLiveConversationController: ObservableObject {
     private func sessionStateChanged(_ state: GeminiLiveSession.State) {
         switch state {
         case .ready:
+            onSessionReady?()
             // The model the host names decides, not the setting alone: a
             // Thinking level asked of an older model connects without one.
             if let thinks = session?.connectionThinks { tools.holdsJobCalls = !thinks }

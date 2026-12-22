@@ -318,6 +318,7 @@ extension AppState {
             // running one keeps what it had.
             voiceBackgroundJobSupervisor.attachLiveThread(thread)
             beginVoiceCallRecording(engine: .gptLive)
+            syncLiveCallReadsReplies(starting: .gptLive)
             CarPlayVoiceCoordinator.shared.conversationStartingOnPhone(in: self)
             let waited = liveCallOpens(.gptLive)
             Task {
@@ -347,7 +348,9 @@ extension AppState {
         // With no chat, a long chat's call takes its home here (notifier issue 1247).
         voiceBackgroundJobSupervisor.attachLiveThread(thread)
         beginVoiceCallRecording(engine: .gptLive)
+        syncLiveCallReadsReplies(starting: .gptLive)
         await gptLiveController.start()
+        syncLiveCallReadsReplies()
     }
 
     /// CarPlay went away. A GPT-Live call only CarPlay was presenting ends;
@@ -367,6 +370,7 @@ extension AppState {
             if voiceCallRecorder?.engine == .gptLive { finishVoiceCallRecording() }
             // A minimised call that failed has nothing left to show.
             if minimisedLiveVoice == .gptLive { minimisedLiveVoice = nil }
+            syncLiveCallReadsReplies()
         }
     }
 
@@ -381,6 +385,7 @@ extension AppState {
         if minimisedLiveVoice == .gptLive { minimisedLiveVoice = nil }
         voiceBackgroundJobSupervisor.detachLiveThread()
         dropGPTLiveHostContext()
+        syncLiveCallReadsReplies()
         if voiceCallRecorder?.engine == .gptLive { finishVoiceCallRecording() }
     }
 
@@ -401,6 +406,7 @@ extension AppState {
         // to close, but its host text still goes at the boundary.
         guard showGPTLiveSheet || minimisedLiveVoice == .gptLive || isGPTLiveActive else {
             dropGPTLiveHostContext()
+            syncLiveCallReadsReplies()
             // Its recording still closes, so the call is saved, and its
             // work lets go of the call (#449).
             if voiceCallRecorder?.engine == .gptLive { finishVoiceCallRecording() }
