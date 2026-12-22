@@ -143,13 +143,14 @@ extension GuestAccessTests {
     /// The reply is read, then the microphone opens again; a new microphone partway keeps the words.
     @MainActor
     func testClassicCallReadsTheReplyAndListensAgain() async throws {
-        for cut in [false, true] {
+        for (cut, silent) in [(false, false), (true, false), (true, true)] {
             try await classicCall(.reply("Hello"), cut: cut) { call, parts, mailbox in
+                parts.voice.silent = silent
                 parts.speak(changingMicrophone: true)
                 try await self.waitUntil { parts.captures.count == 2 && call.phase == .listening }
                 XCTAssertEqual(parts.voice.spoken, ["Hello"])
                 XCTAssertEqual(mailbox.kinds.filter { $0 == "guest.classic" }.count, 1)
-                // A voice that went quiet before its end is said, not passed over (issue 5204).
+                // A voice that went quiet before its end, or before a sound, is said, not passed over (issue 5204).
                 XCTAssertEqual(call.readbackCut, cut)
             }
         }
@@ -225,12 +226,14 @@ private final class ClassicCallParts {
 private final class ClassicCallVoice: OnDeviceSpeechSynthesizing {
     private(set) var spoken: [String] = []
     var gaveUp = false
+    /// It gives up before any audio.
+    var silent = false
 
     func speak(_ text: String, language: String?, onAudio: @escaping @MainActor (Data, Double) -> Void,
                onDone: @escaping @MainActor () -> Void) {
         spoken.append(text)
         Task { @MainActor in
-            onAudio(Data([1, 0]), 22_050)
+            if !self.silent { onAudio(Data([1, 0]), 22_050) }
             onDone()
         }
     }

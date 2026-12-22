@@ -173,11 +173,16 @@ final class GuestClassicCall: ObservableObject {
                                           onPCM16: { [playback] in _ = try playback.enqueuePCM16($0, sampleRate: $1) })
         output = stream
         try await stream.append(text)
-        guard try await stream.finish() else { throw CancellationError() }
+        let spoke = try await stream.finish()
+        // A voice that went quiet before its first sound left the reply
+        // unread too; the call says so and goes on.
+        guard spoke || stream.cutShort else { throw CancellationError() }
         try Task.checkCancellation()
-        try playback.finish()
-        await playback.drain()
-        try Task.checkCancellation()
+        if spoke {
+            try playback.finish()
+            await playback.drain()
+            try Task.checkCancellation()
+        }
         readbackCut = stream.cutShort || playback.cutShort
         output = nil
     }
