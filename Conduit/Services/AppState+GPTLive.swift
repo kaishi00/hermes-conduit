@@ -318,7 +318,7 @@ extension AppState {
             // running one keeps what it had.
             voiceBackgroundJobSupervisor.attachLiveThread(thread)
             beginVoiceCallRecording(engine: .gptLive)
-            syncLiveCallReadsReplies()
+            syncLiveCallReadsReplies(starting: .gptLive)
             CarPlayVoiceCoordinator.shared.conversationStartingOnPhone(in: self)
             let waited = liveCallOpens(.gptLive)
             Task {

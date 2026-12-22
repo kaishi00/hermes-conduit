@@ -3265,6 +3265,15 @@ final class AppState: ObservableObject {
         )
         // A hands-free goodbye closes the sheet like the Close button.
         controller.onEndConversation = { [weak self] in self?.closeLocalLiveConversation() }
+        // Reconcile committed session mode at readiness before pending notices
+        // drain, in case the agent setting was toggled mid-handshake (#5189).
+        controller.onSessionReady = { [weak self] in
+            guard let self else { return }
+            self.syncLiveCallReadsReplies()
+            if !self.localLiveController.sessionRunsAgentTurns {
+                self.voiceBackgroundJobSupervisor.dropPendingNotices()
+            }
+        }
         controller.startsMuted = { [weak self] in self?.hermesCallStartsMuted ?? false }
         controller.traceName = "Local Live"
         controller.setBackgroundInactivityGuarded(shouldGuardBackgroundVoiceInactivity)

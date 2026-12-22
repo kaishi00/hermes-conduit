@@ -240,7 +240,7 @@ extension AppState {
             localLiveTurns.reset()
             localLiveOwnChat = nil
             beginVoiceCallRecording(engine: .localLive)
-            syncLiveCallReadsReplies()
+            syncLiveCallReadsReplies(starting: .localLive)
             CarPlayVoiceCoordinator.shared.conversationStartingOnPhone(in: self)
             let waited = liveCallOpens(.localLive)
             Task {

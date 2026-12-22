@@ -384,7 +384,7 @@ extension AppState {
             // running one keeps what it had.
             voiceBackgroundJobSupervisor.attachLiveThread(thread)
             beginVoiceCallRecording(engine: .geminiLive)
-            syncLiveCallReadsReplies()
+            syncLiveCallReadsReplies(starting: .geminiLive)
             CarPlayVoiceCoordinator.shared.conversationStartingOnPhone(in: self)
             let waited = liveCallOpens(.geminiLive)
             Task {
@@ -508,7 +508,7 @@ extension AppState {
             // running one keeps what it had.
             voiceBackgroundJobSupervisor.attachLiveThread(thread)
             beginVoiceCallRecording(engine: .qwenLive)
-            syncLiveCallReadsReplies()
+            syncLiveCallReadsReplies(starting: .qwenLive)
             CarPlayVoiceCoordinator.shared.conversationStartingOnPhone(in: self)
             let waited = liveCallOpens(.qwenLive)
             Task {

@@ -128,7 +128,7 @@ extension AppState {
             beginVoiceCallRecording(engine: .grokLive)
             // Grok's start_job answers at once: a job's result has to be
             // read from its chat for the call to hear it (#599).
-            syncLiveCallReadsReplies()
+            syncLiveCallReadsReplies(starting: .grokLive)
             CarPlayVoiceCoordinator.shared.conversationStartingOnPhone(in: self)
             let waited = liveCallOpens(.grokLive)
             Task {

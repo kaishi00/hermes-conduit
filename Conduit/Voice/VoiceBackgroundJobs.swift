@@ -4595,6 +4595,7 @@ final class VoiceBackgroundJobSupervisor: ObservableObject, VoiceBackgroundJobHa
         var missingJobs: Set<UUID> = []
         var checkedRuntimes: [UUID: String] = [:]
         var checkedEpochs: [UUID: Int] = [:]
+        var settledEpochs: [UUID: Int] = [:]
         var learned: [(String, String)] = []
         var callChatLearned = false
         defer {
@@ -4639,10 +4640,12 @@ final class VoiceBackgroundJobSupervisor: ObservableObject, VoiceBackgroundJobHa
             // A thread turn's reply is in its chat: read it before settling,
             // so the call hears the reply, not a pointer to the chat.
             if job.isThreadTurn, job.result == nil, !job.isDetachedThreadTurn {
+                settledEpochs[job.id] = livenessEpochs[job.id, default: 0]
                 settledThreadTurns.append(job.id)
                 continue
             }
             if readsRepliesWhenSettling || liveCallReadsReplies || job.isRestored, !job.isThreadTurn, job.result == nil {
+                settledEpochs[job.id] = livenessEpochs[job.id, default: 0]
                 settledJobs.append(job.id)
                 continue
             }
@@ -4727,6 +4730,10 @@ final class VoiceBackgroundJobSupervisor: ObservableObject, VoiceBackgroundJobHa
                 guard current.runtimeSessionID == checked, !current.listedByLivenessPoll,
                       livenessEpochs[id, default: 0] == checkedEpochs[id],
                       current.consecutiveMissedPolls >= Self.missedPollsBeforeSettling else { continue }
+            } else if let epoch = settledEpochs[id], livenessEpochs[id, default: 0] != epoch {
+                // Newer activity (e.g. an approval or clarify request) arrived
+                // while the saved reply was being read: do not overwrite it.
+                continue
             }
             // A gone chat whose history couldn't be read stays supervised: a
             // failed read doesn't show the reply isn't there. Its next check
@@ -4772,6 +4779,8 @@ final class VoiceBackgroundJobSupervisor: ObservableObject, VoiceBackgroundJobHa
                 guard current.runtimeSessionID == checked, !current.listedByLivenessPoll,
                       livenessEpochs[id, default: 0] == checkedEpochs[id],
                       current.consecutiveMissedPolls >= Self.missedPollsBeforeSettling else { continue }
+            } else if let epoch = settledEpochs[id], livenessEpochs[id, default: 0] != epoch {
+                continue
             }
             // A gone chat whose history couldn't be read stays supervised.
             if missingJobs.contains(id), read == .failed {
