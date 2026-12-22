@@ -565,6 +565,12 @@ extension HermesVoiceGatewayTimeoutTests {
         }
         XCTAssertEqual(cut.unicodeScalars.count, HealthKitDataSource.longestDataText)
         XCTAssertTrue(long.hasPrefix(cut))
+        // A cut id could match another entry's, so one too long is left out.
+        let longID = String(repeating: "a", count: HealthKitDataSource.longestDataText + 1)
+        XCTAssertEqual(data([HKMetadataKeySyncIdentifier: longID, HKMetadataKeyExternalUUID: longID,
+                             HKMetadataKeyFoodType: "Apple"], .dietaryProtein), ["food": .text("Apple")])
+        let fits = String(longID.dropLast())
+        XCTAssertEqual(data([HKMetadataKeySyncIdentifier: fits], .dietaryProtein), ["sync_id": .text(fits)])
     }
 
     func testALoggedEntrysValueGoesInTheHostsWords() throws {

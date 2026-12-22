@@ -728,17 +728,27 @@ final class HealthKitDataSource: HealthDataSource {
 
     /// What a detailed reading says besides its value (issue 5197). A
     /// nutrition app writes one sample per nutrient for each food logged:
-    /// `food` names it, and `sync_id` or `external_id` is shared by that
-    /// food's samples, so the host can put the entry back together.
+    /// `food` names it, and `sync_id` and `external_id` pass on the ids the
+    /// app gave the sample. They group a food's samples back into one entry
+    /// only when the app shares one id across them; HealthKit doesn't ask it
+    /// to, so a reader treats them as hints and copes without them.
     static func sampleData(_ metadata: [String: Any]?, metric: HealthMetric) -> [String: HealthValue] {
         guard metric.category == .nutrition, let metadata else { return [:] }
         var data: [String: HealthValue] = [:]
-        for (key, name) in [(HKMetadataKeyFoodType, "food"), (HKMetadataKeySyncIdentifier, "sync_id"),
-                            (HKMetadataKeyExternalUUID, "external_id")] {
+        for (key, name, isID) in [(HKMetadataKeyFoodType, "food", false),
+                                  (HKMetadataKeySyncIdentifier, "sync_id", true),
+                                  (HKMetadataKeyExternalUUID, "external_id", true)] {
             guard let text = (metadata[key] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines),
                   !text.isEmpty else { continue }
-            // Python counts code points, not characters: cut by scalars.
-            data[name] = .text(String(String.UnicodeScalarView(text.unicodeScalars.prefix(longestDataText))))
+            // Python counts code points, not characters: measure by scalars.
+            // A cut name still names the food, but a cut id could match
+            // another entry's, so an id too long to keep is left out.
+            if text.unicodeScalars.count > longestDataText {
+                if isID { continue }
+                data[name] = .text(String(String.UnicodeScalarView(text.unicodeScalars.prefix(longestDataText))))
+            } else {
+                data[name] = .text(text)
+            }
         }
         return data
     }
