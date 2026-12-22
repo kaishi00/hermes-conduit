@@ -94,14 +94,17 @@ extension AppState {
         shownBot.otherProfilesProjectsReading = false
         guard self.client === client, Self.profilesMatch(activeProfile, inUse) else { return }
         var failed = Set<String>()
+        var newestRead = Set<String>()
         for (profile, answer) in zip(others, answers) {
             if let answer {
                 shownBot.otherProfilesProjects[profile] = answer
+                newestRead.insert(profile)
             } else if shownBot.otherProfilesProjects[profile] == nil {
                 failed.insert(profile)
             }
         }
         shownBot.otherProfilesProjectsFailed = failed
+        shownBot.otherProfilesProjectsNewestRead = newestRead
     }
 
     /// Projects under All is loading until every listed profile's read
@@ -109,6 +112,20 @@ extension AppState {
     /// while the others are still on their way.
     var allProfilesProjectsLoading: Bool {
         projectsLoading || shownBot.otherProfilesProjectsReading
+    }
+
+    /// Whether the projects shown come from Hermes' newest read of every
+    /// profile they list: not the saved list's seed, nor rows a failed
+    /// refresh kept. Under All, only the profiles All lists count (the one
+    /// in use may be left out).
+    var shownProjectsReadFromHermes: Bool {
+        let ownRead = !projectsSeededFromSavedList && !projectsLastReadFailed
+        guard isAllProfilesChatsOn else { return ownRead }
+        let inUse = activeProfile
+        return allProfilesIncluded.allSatisfy { profile in
+            if Self.profilesMatch(profile, inUse) { return ownRead }
+            return shownBot.otherProfilesProjectsNewestRead.contains(profile)
+        }
     }
 
     /// Projects under All failed when the profile in use's read did, or

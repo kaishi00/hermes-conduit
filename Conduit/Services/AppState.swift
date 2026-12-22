@@ -163,6 +163,7 @@ final class AppState: ObservableObject {
         set {
             let oldValue = shownRuntime.isConnected
             shownRuntime.isConnected = newValue
+            if newValue && !oldValue { watchMemoryOutbox.flush() }
             guard actingOnRuntimeOnScreen else {
                 // A far chat's waiting message goes once its own dashboard
                 // connects: this covers a flip written through here in its
@@ -474,6 +475,7 @@ final class AppState: ObservableObject {
         get { shownRuntime.dashboardTicketBridge }
         set {
             shownRuntime.dashboardTicketBridge = newValue
+            if newValue != nil { watchMemoryOutbox.flush() }
             // A new sign-in: the next forced one asks this bridge.
             if newValue != nil, let dashboardID = activeDashboardID { forcedSignInWasNative[dashboardID] = nil }
             // Signed out: dictation words stop going to that Hermes.
@@ -856,6 +858,10 @@ final class AppState: ObservableObject {
     var projectsLoadFailed: Bool {
         get { shownBot.projectsLoadFailed }
         set { shownBot.projectsLoadFailed = newValue }
+    }
+    var projectsLastReadFailed: Bool {
+        get { shownBot.projectsLastReadFailed }
+        set { shownBot.projectsLastReadFailed = newValue }
     }
     @Published var archivedSessions: [SessionSummary] = []
     @Published var pinnedSessionIDs: [String] = []
@@ -1595,8 +1601,10 @@ final class AppState: ObservableObject {
     }
     /// When each dashboard's Private guest chats were last asked for, so a chat list read asks again at most every 10 s.
     var guestPrivateReadAt: [UUID: Date] = [:]
-    /// Each dashboard's newest Private-set read: an older answer landing late is dropped.
+    /// Sequence allocated when a Private-session request starts on each dashboard.
     var guestPrivateReadGeneration: [UUID: Int] = [:]
+    /// Last successful answer by start sequence. Failed reads never advance this watermark.
+    var guestPrivateAppliedGeneration: [UUID: Int] = [:]
     /// Each profile's archived calls as last read, which a catalog read
     /// within their lifetime takes again (issue 2357).
     var archivedCallsReads: [String: ArchivedCallsRead] = [:]
@@ -4273,6 +4281,8 @@ final class AppState: ObservableObject {
     /// Each profile's Voice preferences as last decoded, beside the stored
     /// bytes they came from (`loadVoiceProfilePreferences`).
     var decodedVoicePreferences: [String: (data: Data, preferences: VoiceProfilePreferences)] = [:]
+    var watchMemoryStart = WatchMemoryStart()
+    lazy var watchMemoryOutbox = WatchMemoryOutbox(self)
     let activeSessionTitlesByProfileKey = "conduit.activeSessionTitlesByProfile.v1"
     let pinnedSessionIDsByProfileKey = "conduit.pinnedSessionIdsByProfile.v1"
     let pinnedRepliesByProfileKey = "conduit.pinnedRepliesByProfile.v1"
@@ -4419,7 +4429,7 @@ final class AppState: ObservableObject {
         initialRuntime.profileDeviceNames = self.profileAppearanceStore.loadDeviceNames(dashboardID: initialDashboardID)
         initialRuntime.profileBotTitles = self.profileAppearanceStore.loadBotTitles(dashboardID: initialDashboardID)
         initialRuntime.profileHermesNames = self.profileAppearanceStore.loadHermesNames(dashboardID: initialDashboardID)
-        appIconChoice = UIApplication.shared.alternateIconName == AppIconChoice.light.alternateIconName ? .light : .dark
+        appIconChoice = AppIconChoice(alternateIconName: UIApplication.shared.alternateIconName)
         themePreference = ThemePreference(
             rawValue: defaults.string(forKey: themePreferenceKey) ?? ""
         ) ?? .dark

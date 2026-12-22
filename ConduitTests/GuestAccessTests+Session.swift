@@ -400,23 +400,9 @@ extension GuestAccessTests {
         XCTAssertEqual(store.access(ownerInbox: session.access.ownerInbox)?.bots, [GuestBot(id: "nahida", name: "Nahida")])
     }
 
-    /// Gone bots are left out rather than given a fallback name; an empty grant is authoritative.
+    /// The host omits gone bots entirely; an explicit empty grant is authoritative.
     @MainActor
-    func testGuestBotsDropsGoneBotsWithoutFallbackNamesAndAcceptsEmpty() async throws {
-        let (session, _, _, _) = try sessionFixture(respond: { opened in
-            guard opened.kind == "guest.bots" else { return [] }
-            return Self.ok(opened, .obj(["bots": .array([
-                .obj(["id": .string("furina"), "name": .string("Furina")]),
-                .obj(["id": .string("ghost")]),
-            ])]))
-        })
-        session.start()
-        defer { session.stop() }
-        let bots = try await session.bots()
-        XCTAssertEqual(bots, [GuestBot(id: "furina", name: "Furina")])
-        await session.refreshBots()
-        XCTAssertEqual(session.access.bots, [GuestBot(id: "furina", name: "Furina")])
-
+    func testGuestBotsAcceptsAnExplicitEmptyRoster() async throws {
         let (empty, _, emptyStore, _) = try sessionFixture(respond: { opened in
             guard opened.kind == "guest.bots" else { return [] }
             return Self.ok(opened, .obj(["bots": .array([])]))
@@ -456,6 +442,34 @@ extension GuestAccessTests {
         await malformed.refreshBots()
         XCTAssertEqual(malformed.access.bots, [GuestBot(id: "furina", name: "Furina")])
         XCTAssertEqual(malformedStore.access(ownerInbox: malformed.access.ownerInbox)?.bots, [GuestBot(id: "furina", name: "Furina")])
+    }
+
+    @MainActor
+    func testGuestRosterRejectsPartialInvalidOrDuplicateRowsBeforePersistence() async throws {
+        let valid = GuestJSON.obj(["id": .string("mei"), "name": .string("Mei")])
+        let cases: [[GuestJSON]] = [[.obj([:])], [valid, .obj([:])], [valid, valid],
+                                    [valid, .obj(["id": .string("ghost")])],
+                                    [.obj(["id": .string(""), "name": .string("Mei")])],
+                                    [.obj(["id": .string("mei"), "name": .string("  ")])]]
+        for rows in cases {
+            let (session, _, store, _) = try sessionFixture(respond: { opened in
+                guard opened.kind == "guest.bots" else { return [] }
+                return Self.ok(opened, .obj(["bots": .array(rows), "features": .array([.string("files")])]))
+            })
+            session.start()
+            defer { session.stop() }
+            let before = session.access
+            do {
+                _ = try await session.bots()
+                XCTFail("Expected invalid roster refusal")
+            } catch let error as GuestRequestError {
+                XCTAssertEqual(error.code, "unavailable")
+            }
+            await session.refreshBots()
+            XCTAssertEqual(session.access.bots, before.bots)
+            XCTAssertEqual(store.access(ownerInbox: before.ownerInbox)?.bots, before.bots)
+            XCTAssertEqual(session.access.featureList, before.featureList)
+        }
     }
 
     @MainActor
@@ -1278,6 +1292,8 @@ extension GuestAccessTests {
             guard opened.kind == "guest.page" else { return [] }
             return Self.ok(opened, .obj(["messages": .array([.obj([
                 "id": .int(1), "role": .string("user"), "text": .string("Hi"), "at": .int(newest),
+            ]), .obj([
+                "id": .int(2), "role": .string("assistant"), "text": .string("Hello"), "at": .int(newest),
             ])]), "more": .bool(false)]))
         }
         let model = GuestChatModel(session: session, bot: GuestBot(id: "furina", name: "Furina"), chat: "c_1", now: { clock.now })

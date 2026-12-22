@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 580 580" width="1024" height="1024">
+  <title>Conduit</title>
+  <rect id="background" width="580" height="580" fill="#000000"/>
+  <g fill="#F5C16D">
+    <path id="headband" d="M87 370 L87 282 A191 191 0 0 1 460 224 L424 251 A149 149 0 0 0 129 282 L129 370 Z"/>
+    <circle id="earcup" cx="117" cy="384" r="74"/>
+    <path id="upper" d="M195 340 C302 253 404 388 539 243 C453 405 319 317 204 359 Q201 348 195 340 Z"/>
+    <path id="middle" d="M207 379 C325 322 413 473 544 275 C459 514 320 368 206 401 Q208 390 207 379 Z"/>
+    <path id="lower" d="M202 420 C303 383 402 522 526 407 C396 587 311 425 187 442 Q196 432 202 420 Z"/>
+  </g>
+</svg>

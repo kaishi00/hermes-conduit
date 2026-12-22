@@ -110,11 +110,18 @@ final class BotState: ObservableObject {
     @Published var otherProfilesProjectsReading = false
     /// The other profiles whose newest read failed with no rows kept.
     @Published var otherProfilesProjectsFailed: Set<String> = []
+    /// The other profiles the newest refresh read: their rows are Hermes'
+    /// newest list. One whose read failed (rows kept or not), or that All
+    /// left out then took back before a refresh read it, isn't here.
+    @Published var otherProfilesProjectsNewestRead: Set<String> = []
     @Published var projectsLoading = false
     /// The last projects load failed for a reason other than the host not
     /// having projects (a dropped or timed-out request), so an empty list
     /// isn't "no projects".
     @Published var projectsLoadFailed = false
+    /// The newest projects read failed (a dropped or timed-out request),
+    /// rows kept or not; cleared by the next read that comes in.
+    @Published var projectsLastReadFailed = false
     /// The projects as last read: for which profile, through which client,
     /// and when. A catalog read that changed nothing reads them again only
     /// past `projectsRereadInterval` (issue 2357).

@@ -181,9 +181,13 @@ final class ShareWithGuestModel: ObservableObject {
         return String(format: AppLocalization.string("%@, plus any bots you add", table: .rooms), first)
     }
 
+    var botLabel: String {
+        guard bots.count == 1, let first = bots.first else { return AppLocalization.string("these bots", table: .rooms) }
+        return OwnerGuestsModel.botDisplayName(first.id, bots: bots, stale: staleBots)
+    }
+
     var howTheyShare: String {
-        let shown = bots.count == 1 ? bots[0].name : AppLocalization.string("these bots", table: .rooms)
-        return String(format: AppLocalization.string("How they share %@", table: .rooms), shown)
+        String(format: AppLocalization.string("How they share %@", table: .rooms), botLabel)
     }
 
     /// The guest's name, or "Your guest" until it's typed.
@@ -256,7 +260,7 @@ struct ShareWithGuestSheet: View {
         .interactiveDismissDisabled(model.phase == .making)
     }
 
-    private var bot: String { model.bots.count == 1 ? model.bots[0].name : AppLocalization.string("these bots", table: .rooms) }
+    private var bot: String { model.botLabel }
 
     private var guestFields: some View {
         ConduitSettingsSection(title: AppLocalization.string("Guest", table: .rooms), symbol: "person.badge.plus", tint: .conduitAccent) {

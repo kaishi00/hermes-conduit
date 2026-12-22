@@ -33,6 +33,7 @@ struct OwnerGuestsSection: View {
                 .fixedSize(horizontal: false, vertical: true)
             if let error = model.loadError {
                 Label(error, systemImage: "exclamationmark.triangle.fill").scaledFont(.footnote).foregroundStyle(.orange)
+                Button(AppLocalization.string("Try again")) { Task { await model.load() } }
             }
             ForEach(model.guests) { guest in
                 NavigationLink {
@@ -50,10 +51,8 @@ struct OwnerGuestsSection: View {
             .accessibilityIdentifier("multiplayer.share-with-guest")
         }
         .task {
+            model.privacyState = appState
             await model.load()
-            if model.loadError == nil, let dashboard = appState.activeDashboardID {
-                appState.guestPrivateSessions[dashboard] = model.privateSessions
-            }
         }
         .sheet(isPresented: $inviting, onDismiss: { Task { await model.load() } }) {
             ShareWithGuestSheet(model: ShareWithGuestModel(bot: nil, allBots: ownBots, client: model.client,
@@ -137,6 +136,12 @@ struct OwnerGuestDetailView: View {
     @ViewBuilder
     private func form(_ guest: OwnerGuest) -> some View {
         Form {
+            if let error = model.loadError {
+                Section {
+                    Label(error, systemImage: "exclamationmark.triangle.fill").foregroundStyle(.orange)
+                    Button(AppLocalization.string("Try again")) { Task { await model.load() } }
+                }
+            }
             if let error = model.errors[guestID] {
                 Section { Label(error, systemImage: "exclamationmark.triangle.fill").foregroundStyle(.orange) }
             }

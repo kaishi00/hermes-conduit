@@ -62,6 +62,136 @@ final class WatchLink: ObservableObject {
         }
     }
 
+    // One running Watch call. Reconnects replace sockets, not this veto.
+    @Published private(set) var memory: WatchMemoryAccess?
+    @Published private(set) var preparingMemory = false
+    @Published private(set) var vetoed = false
+    private var memoryCall: UInt32?
+    private weak var memoryRelay: WatchToolRelayClient?
+    private var retryOff: Task<Void, Never>?
+    private let vetoKey = "watch.voice.memory.off.v1"
+
+    func prepareMemory(_ id: UInt32) {
+        retryOff?.cancel()
+        memoryCall = id
+        memory = nil
+        memoryRelay = nil
+        preparingMemory = true
+        vetoed = false
+    }
+
+    func endMemory(_ id: UInt32) {
+        guard memoryCall == id else { return }
+        retryOff?.cancel()
+        retryOff = nil
+        memoryCall = nil
+        memory = nil
+        memoryRelay = nil
+        preparingMemory = false
+        vetoed = false
+    }
+
+    func admitMemory(_ id: UInt32, ticket: UUID?, relay: WatchToolRelayClient?) {
+        guard memoryCall == id else { return }
+        preparingMemory = false
+        guard let ticket else { return }
+        let access = WatchMemoryAccess(ticket: ticket, relay: relay)
+        access.onChange = { [weak self] in self?.objectWillChange.send() }
+        memory = access
+        memoryRelay = relay
+        if vetoed || UserDefaults.standard.stringArray(forKey: vetoKey)?.contains(ticket.uuidString) == true {
+            turnOffMemory()
+        }
+    }
+
+    func renewMemory(_ id: UInt32, relay: WatchToolRelayClient?) {
+        guard memoryCall == id, let memory else { return }
+        memoryRelay = relay
+        guard let relay else { return }
+        memory.renewed(relay)
+        if memory.pending { Task { await memory.revoke(on: relay) } }
+    }
+
+    func turnOffMemory() {
+        vetoed = true
+        guard let memory, !memory.off else { return }
+        receiveOff(memory.ticket)
+        // The paired phone can also retry a server write after this grant
+        // expires. This message can only disable this particular call.
+        let message = WatchVoiceWire.Message.memoryOff(ticket: memory.ticket)
+        if isReachable { send(message) }
+        queue(message)
+    }
+
+    fileprivate func receiveOff(_ ticket: UUID, confirmed: Bool = false) {
+        // Off can beat the handoff, including an incoming call via relay.
+        var recent = UserDefaults.standard.stringArray(forKey: vetoKey) ?? []
+        if !recent.contains(ticket.uuidString) {
+            recent.append(ticket.uuidString)
+            UserDefaults.standard.set(Array(recent.suffix(64)), forKey: vetoKey)
+        }
+        guard let memory, memory.ticket == ticket else { return }
+        if confirmed {
+            retryOff?.cancel()
+            memory.confirmOff(ticket)
+            return
+        }
+        guard !memory.off else { return }
+        memory.disable()
+        guard memory.pending, let relay = memoryRelay else { return }
+        retryOff?.cancel()
+        retryOff = Task { [weak self] in
+            // Never hold up the local veto. Leave budget for jobs and the
+            // token renewal; the phone also retries through its own outbox.
+            await memory.revoke(on: relay)
+            for wait in [5, 20, 60] where memory.pending {
+                try? await Task.sleep(for: .seconds(wait))
+                guard !Task.isCancelled, let self, self.memory === memory, memory.pending,
+                      let current = self.memoryRelay, current.callsLeft > 3 else { return }
+                await memory.revoke(on: current)
+            }
+        }
+    }
+
+    /// Snapshot the exact grant even when the provider socket doesn't change.
+    func dispatchGate(_ read: WatchMemoryRead) -> @MainActor () -> Bool {
+        { [weak self, weak memory, weak memoryRelay] in
+            guard let self, let memory, self.memory === memory, !memory.off,
+                  self.memoryCall == read.callID, memory.ticket == read.ticket else { return false }
+            guard memory.requiresServer else { return true }
+            guard let memoryRelay, self.memoryRelay === memoryRelay else { return false }
+            return !memoryRelay.isGone && !memoryRelay.expires(within: 0)
+        }
+    }
+
+    func readMemory(_ read: WatchMemoryRead, query: String? = nil,
+                    failed: @escaping @MainActor () -> Void = {},
+                    current: @escaping @MainActor () -> WatchMemoryRead?,
+                    deliver: @escaping @MainActor (String?) -> Void) {
+        guard current() == read else { return }
+        let permitted = dispatchGate(read)
+        guard let memory, permitted() else { deliver(nil); return }
+        if memory.requiresServer {
+            guard let relay = memoryRelay else { deliver(nil); return }
+            Task {
+                let value = await memory.read(on: relay, query: query) { permitted() && current() == read }
+                guard current() == read else { return }
+                deliver(permitted() ? value : nil)
+            }
+            return
+        }
+        // Compatibility for a phone-only handoff from an older host. Never
+        // downgrade a scoped call on a failed, denied, or expired request.
+        func finish(_ reply: WatchVoiceWire.Message?) {
+            let owner = current()
+            guard owner == read else { return }
+            if permitted(), case .memoryFailed(let id, let scope)? = reply, id == read.callID, scope == read.ticket { failed() }
+            deliver(permitted() ? read.text(reply, current: owner) : nil)
+        }
+        send(.memoryRead(callID: read.callID, ticket: read.ticket, query: query),
+             reply: { finish($0) }, failure: { _ in finish(nil) })
+    }
+
     /// Queues a control message for whenever the iPhone app can take it,
     /// reachable or not. In order, after anything queued before it. False
     /// if the session isn't active, so nothing was queued.
@@ -130,9 +260,11 @@ private final class SessionDelegateProxy: NSObject, WCSessionDelegate {
         WatchVoiceMain.async { [weak self] in self?.link?.phoneContextChanged(context) }
     }
 
-    // Besides its application context, the iPhone only ever answers the
-    // Watch's messages: any message it sends on its own is acknowledged
-    // and dropped.
+    func session(_ session: WCSession, didReceiveMessage message: [String: Any]) {
+        guard case .memoryOff(let ticket, let confirmed)? = WatchVoiceWire.decode(message) else { return }
+        WatchVoiceMain.async { [weak self] in self?.link?.receiveOff(ticket, confirmed: confirmed) }
+    }
+
     func session(_ session: WCSession, didReceiveMessage message: [String: Any], replyHandler: @escaping ([String: Any]) -> Void) {
         replyHandler([:])
     }

@@ -39,6 +39,7 @@ final class LiveVoiceSocketWriter {
 
     private struct Frame {
         let payload: Payload
+        let permitted: (@MainActor () -> Bool)?
         let isAudio: Bool
         let done: @MainActor (Error?) -> Void
     }
@@ -76,7 +77,7 @@ final class LiveVoiceSocketWriter {
     /// `enqueue` for any payload: an audio chunk counts as audio whatever
     /// `isAudio` says.
     @discardableResult
-    func enqueue(_ payload: Payload, isAudio: Bool, done: @escaping @MainActor (Error?) -> Void) -> Bool {
+    func enqueue(_ payload: Payload, isAudio: Bool, permitted: (@MainActor () -> Bool)? = nil, done: @escaping @MainActor (Error?) -> Void) -> Bool {
         var isAudio = isAudio
         if case .audio = payload { isAudio = true }
         guard !isClosed else {
@@ -102,7 +103,7 @@ final class LiveVoiceSocketWriter {
             }
             queuedOther += 1
         }
-        queue.append(Frame(payload: payload, isAudio: isAudio, done: done))
+        queue.append(Frame(payload: payload, permitted: permitted, isAudio: isAudio, done: done))
         if drainTask == nil {
             drainTask = Task { [weak self] in await self?.drain() }
         }
@@ -135,6 +136,13 @@ final class LiveVoiceSocketWriter {
     private func drain() async {
         while !isClosed, !queue.isEmpty {
             let frame = queue.removeFirst()
+            // An optional private frame can lose consent behind stalled
+            // audio. Drop just that frame, not the call or its next turn.
+            if frame.permitted?() == false {
+                if frame.isAudio { queuedAudio -= 1 } else { queuedOther -= 1 }
+                frame.done(CancellationError())
+                continue
+            }
             var error: Error?
             do {
                 switch frame.payload {

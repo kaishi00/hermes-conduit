@@ -370,6 +370,9 @@ struct V2ChatsView: View {
     /// list on every write to the defaults while it is covered.
     private var pairedComputer: Bool { updates.defaults.bool(forKey: OtherAppOffer.pairedComputerKey) }
     @State private var searchText = ""
+    /// Whose only project Projects last opened by itself
+    /// (`V2OnlyProjectOpening`).
+    @State private var onlyProjectOpening = V2OnlyProjectOpening()
     /// New chat in as a searching sheet, with more bots than its menu holds.
     @State private var showsNewChatInPicker = false
     /// The nest tree the list last showed, reused while its inputs stand
@@ -740,7 +743,9 @@ struct V2ChatsView: View {
                         .onAppear { if !stacked { barUnstacked() } }
                 }
             }
-                .withAllProfilesChip()
+                // Projects lists the dashboard on screen's projects only:
+                // there a far face switches to its dashboard.
+                .withAllProfilesChip(farChatsInPlace: !showingProjects)
         }
         .safeAreaInset(edge: .bottom, spacing: 0) {
             V2ListCallBar()
@@ -757,6 +762,53 @@ struct V2ChatsView: View {
         .background { searchCommand }
         .onChange(of: shell.hasChatBeside, initial: true) { _, beside in
             updates.coalesces = beside
+        }
+        // Chats left for another tab: a switch Projects asked for stops.
+        // Back on Chats with Projects still shown over a far narrowing, it
+        // starts again, so Projects lists that face's dashboard.
+        .onChange(of: shell.isTabActive) { _, active in
+            if active {
+                switchToFarProfileForProjects()
+            } else {
+                Self.projectsLeftGeneration += 1
+            }
+        }
+        // Projects shown while Chats is narrowed to another dashboard's
+        // profile: switch there, so the projects listed are the selected
+        // face's, not the dashboard on screen's under it. Back to Sessions,
+        // or to another tab, before it commits, nothing switches; shown
+        // while Chats is on another tab, it waits for Chats to show.
+        // Hiding Projects also resets the only-project latch.
+        .onChange(of: showingProjects, initial: true) { _, projects in
+            if projects {
+                switchToFarProfileForProjects()
+            } else {
+                onlyProjectOpening.projectsHidden()
+            }
+        }
+        .onChange(of: onlyProjectScope) { _, scope in
+            onlyProjectOpening.scopeChanged(to: scope)
+        }
+        // The only project opens by itself, once for each time Projects
+        // shows it on a dashboard and profile (`onlyProject`,
+        // `V2OnlyProjectOpening`). Not while a profile switch is under
+        // way: All turns off before the profile changes, and the outgoing
+        // profile's project would open over the incoming one's list.
+        // The layout is in the key too: an iPhone split in landscape that
+        // turns back to one column opens it then. Nothing opens under a
+        // sheet (Show in All, Archived…): the page would wait under it, and
+        // a sheet's dismissal isn't observed here, so that visit opens
+        // nothing more (FEATURE_MAP Open gaps).
+        .onChange(of: onlyProject.map { "\(onlyProjectScope)|\($0.listID)|\(visibility.isShown)|\(onlyProjectSwitching)|\(onlyProjectOnPhoneUnsplit)" }, initial: true) { _, key in
+            guard key != nil, let project = onlyProject,
+                  onlyProjectOpening.opens(
+                      scope: onlyProjectScope,
+                      isShown: visibility.isShown,
+                      onPhoneUnsplit: onlyProjectOnPhoneUnsplit,
+                      switching: onlyProjectSwitching,
+                      underASheet: SheetAboveAllHost.topPresenter()?.presentingViewController != nil
+                  ) else { return }
+            shell.openOnlyProject(project)
         }
         // Projects hidden, from the Settings tap or from a preference another
         // device or window wrote: clear the stored page once it's seen, so
@@ -2953,6 +3005,40 @@ struct V2ChatsView: View {
 
     // MARK: - Projects
 
+    /// Projects listing one project and nothing else to pick (Home alone,
+    /// usually): the page Projects opens by itself, so the list isn't a
+    /// tap on its only row each time (Michel, 2026-12-21). Back from it,
+    /// the list stays, with New Project in its heading.
+    private var onlyProject: ProjectSummary? {
+        guard showingProjects, !isSearching, appState.isConnected else { return nil }
+        let all = appState.isAllProfilesChatsOn
+        return V2OnlyProjectOpening.project(
+            in: shownProjects,
+            loading: all ? appState.allProfilesProjectsLoading : appState.projectsLoading,
+            readFromHermes: appState.shownProjectsReadFromHermes
+        )
+    }
+
+    /// Whose Projects the only project was opened for, so a pop back to
+    /// the list leaves it there until Projects shows again or lists
+    /// another dashboard's or profile's projects.
+    private var onlyProjectScope: String {
+        "\(appState.activeDashboardID?.uuidString ?? "")|\(appState.activeProfile)|\(appState.isAllProfilesChatsOn)"
+    }
+
+    /// The iPhone in one column: the only layout where it opens by itself.
+    private var onlyProjectOnPhoneUnsplit: Bool {
+        UIDevice.current.userInterfaceIdiom == .phone && !shell.isSplit
+    }
+
+    /// A profile switch under way, picked on the strip or in AppState, or
+    /// Projects switching to a far profile Chats was narrowed to (#5175).
+    private var onlyProjectSwitching: Bool {
+        appState.isProfileSwitching
+            || shell.isPickingProfile
+            || (appState.chatsFarProfileInEffect != nil && !appState.isVoiceCallInProgress)
+    }
+
     private var displayedProjects: [ProjectSummary] {
         let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
         let projects = shownProjects
@@ -4307,5 +4393,81 @@ func withListToggle(animates: Bool, reduceMotion: Bool, _ change: () -> Void) {
         var transaction = Transaction()
         transaction.disablesAnimations = true
         withTransaction(transaction, change)
+    }
+}
+
+/// Projects opening its only project by itself (FEATURE_MAP "The only
+/// project opening by itself"): which project may open, and the latch that
+/// opens it once for each time Projects shows a dashboard's and profile's
+/// list. Back to the list leaves it there; Projects shown anew, or another
+/// dashboard's or profile's list (All on or off counts as its own), opens
+/// it again.
+struct V2OnlyProjectOpening: Equatable {
+    /// The scope whose only project was opened last; nil once Projects
+    /// goes or lists another scope.
+    private(set) var openedFor: String?
+
+    /// The one project listed, once Hermes' list is in: not loading, not
+    /// the saved list's seed, and the newest read didn't fail (a failed
+    /// refresh keeps its rows).
+    static func project(in projects: [ProjectSummary], loading: Bool, readFromHermes: Bool) -> ProjectSummary? {
+        guard !loading, readFromHermes, projects.count == 1 else { return nil }
+        return projects.first
+    }
+
+    mutating func projectsHidden() { openedFor = nil }
+
+    /// Another scope listed: its only project, and this one's on coming
+    /// back to it, open again.
+    mutating func scopeChanged(to scope: String) {
+        if openedFor != scope { openedFor = nil }
+    }
+
+    /// Whether the only project opens now: Projects on screen on an
+    /// unsplit iPhone, no sheet over it, no profile switch under way, and
+    /// not opened yet for this scope. Records the scope when it does.
+    mutating func opens(scope: String, isShown: Bool, onPhoneUnsplit: Bool, switching: Bool, underASheet: Bool = false) -> Bool {
+        guard isShown, onPhoneUnsplit, !switching, !underASheet, openedFor != scope else { return false }
+        openedFor = scope
+        return true
+    }
+}
+
+extension V2ChatsView {
+    /// The switch Projects asks for over a far narrowing, on the Chats tab
+    /// only (see `projectsSwitchStillWanted`).
+    private func switchToFarProfileForProjects() {
+        guard showingProjects, shell.isTabActive,
+              let focus = appState.chatsFarProfileInEffect else { return }
+        let stillWanted = Self.projectsSwitchStillWanted(defaults: updates.defaults)
+        Task { @MainActor in
+            guard await appState.switchToFarProfileForProjects(stillShowsProjects: stillWanted),
+                  stillWanted() else { return }
+            // Picked by the name its own list gives (issue 2646), as
+            // the strip's far tap does.
+            if !appState.profilesMatch(appState.activeProfile, focus.profile),
+               let listed = appState.profiles.first(where: { appState.profilesMatch($0, focus.profile) }) {
+                shell.pickProfile(listed)
+            }
+        }
+    }
+
+    /// Counts the times Chats was left for another tab (Tasks, Settings,
+    /// any): a switch Projects asked for stops, as on going back to
+    /// Sessions, since it was asked for Projects only.
+    @MainActor static var projectsLeftGeneration = 0
+
+    /// Whether the switch Projects started over a far narrowing still
+    /// stands: Projects still shown on the Chats tab, and no pick on any
+    /// strip since (the newer pick, `V2ProfileStrip.farPickGeneration`).
+    @MainActor
+    static func projectsSwitchStillWanted(defaults: UserDefaults) -> () -> Bool {
+        let pick = V2ProfileStrip.farPickGeneration
+        let left = projectsLeftGeneration
+        return {
+            V2ProfileStrip.farPickGeneration == pick
+                && projectsLeftGeneration == left
+                && V2SessionsBarControls.resolve(defaults: defaults).presentation == .projects
+        }
     }
 }

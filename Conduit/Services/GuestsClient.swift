@@ -54,8 +54,9 @@ struct OwnerGuest: Equatable, Identifiable, Sendable {
 
 struct GuestsList: Equatable, Sendable {
     let guests: [OwnerGuest]
+    let complete: Bool
     /// Private guest chats: left out of the owner's chat lists.
-    let privateSessions: Set<String>
+    let privateSessions: Set<String>?
 }
 
 /// A guests route's refusal, by the plugin's code (dashboard/api/guests.py).
@@ -98,6 +99,8 @@ struct GuestsError: Error, Equatable {
                 table: .rooms)
         case "grant_changed":
             return AppLocalization.string("Access changed. Review the bots and try again.", table: .rooms)
+        case "unavailable":
+            return AppLocalization.string("Couldn’t check", table: .rooms)
         case "bot_not_ready":
             return AppLocalization.string(
                 "A bot here isn't set up for sharing yet. Open Settings > Multiplayer, pick it and tap Set up, then share again.",
@@ -166,11 +169,14 @@ struct GuestsClient {
                                expiresAt: Date(timeIntervalSince1970: expires.doubleValue))
     }
 
-    func list() async throws -> GuestsList {
+    func list(requireCompleteGuests: Bool = true) async throws -> GuestsList {
         let response = try await call(Self.path, "GET", nil, nil)
         guard let rows = response["guests"] as? [[String: Any]] else { throw HermesError.invalidResponse }
-        return GuestsList(guests: rows.compactMap(Self.guest),
-                          privateSessions: Set(response["private_sessions"] as? [String] ?? []))
+        // A dropped row would look like a confirmed removal during conflict recovery.
+        let guests = rows.compactMap(Self.guest)
+        guard !requireCompleteGuests || guests.count == rows.count else { throw HermesError.invalidResponse }
+        return GuestsList(guests: guests, complete: guests.count == rows.count,
+                          privateSessions: (response["private_sessions"] as? [String]).map { Set($0) })
     }
 
     /// `{chat id: guest's name}` for the Shared chats among `ids` a guest started.
@@ -297,15 +303,39 @@ extension AppState {
         }
     }
 
-    /// Reads which chats are Private guests' on the dashboard on screen. A failed read keeps what was known.
-    /// A read that lands after a newer one for the same dashboard is dropped.
-    func refreshGuestPrivateSessions() async {
-        guard canShareWithGuests, let dashboard = activeDashboardID else { return }
+    /// Settings and Chats read the same exclusions. Order by request start, not response arrival.
+    func beginGuestPrivateRead(on id: UUID?) -> (dashboard: UUID, generation: Int)? {
+        guard let dashboard = id, dashboard == activeDashboardID else { return nil }
         let generation = (guestPrivateReadGeneration[dashboard] ?? 0) + 1
         guestPrivateReadGeneration[dashboard] = generation
-        guard let list = try? await guestsClient.list(), activeDashboardID == dashboard,
-              guestPrivateReadGeneration[dashboard] == generation else { return }
-        guestPrivateSessions[dashboard] = list.privateSessions
+        return (dashboard, generation)
+    }
+
+    func acceptGuestPrivateSessions(_ ids: Set<String>, for read: (dashboard: UUID, generation: Int)) {
+        guard activeDashboardID == read.dashboard else { return }
+        applyGuestPrivateSessions(ids, dashboard: read.dashboard, generation: read.generation)
+    }
+
+    /// The caller checks the active dashboard or kept bridge before publishing.
+    func applyGuestPrivateSessions(_ ids: Set<String>, dashboard: UUID, generation: Int) {
+        guard generation > (guestPrivateAppliedGeneration[dashboard] ?? 0) else { return }
+        guestPrivateAppliedGeneration[dashboard] = generation
+        guestPrivateSessions[dashboard] = ids
+    }
+
+    func refreshGuestPrivateSessions() async {
+        guard canShareWithGuests else { return }
+        _ = await readGuestExclusions(using: guestsClient)
+    }
+
+    /// True only when this request or a newer one supplied the exclusions. A cached
+    /// Settings result predating a newly fetched catalog cannot authorize publication.
+    func readGuestExclusions(using client: GuestsClient) async -> Bool {
+        guard let read = beginGuestPrivateRead(on: client.dashboardID) else { return false }
+        if let list = try? await client.list(requireCompleteGuests: false), let ids = list.privateSessions {
+            acceptGuestPrivateSessions(ids, for: read)
+        }
+        return activeDashboardID == read.dashboard && (guestPrivateAppliedGeneration[read.dashboard] ?? 0) >= read.generation
     }
 
     /// With a chat list read: a Private guest's new chat leaves the list without waiting for a

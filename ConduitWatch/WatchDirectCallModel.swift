@@ -307,6 +307,13 @@ final class WatchDirectCallModel: ObservableObject {
     /// doesn't count as a new connection there, but calls made on the
     /// broken one can't be answered on it.
     private var generationOffset = 0
+    private var pendingMemoryTools: Set<String> = []
+    private var memoryTicket: UUID?
+    private var memoryRead: WatchMemoryRead? {
+        guard isActive, endRequestedAt == nil, session?.isReady == true,
+              let generation = liveGeneration, let memoryTicket else { return nil }
+        return WatchMemoryRead(callID: callID, ticket: memoryTicket, generation: generation)
+    }
 
     // Conversation
     private var suppressingModelTurn = false
@@ -418,7 +425,9 @@ final class WatchDirectCallModel: ObservableObject {
     /// The call's lookups through the push relay while the iPhone can't be
     /// reached (WatchToolRelayClient). Nil without a grant, or once it
     /// ended; the iPhone's path then takes every call.
-    private var toolRelay: WatchToolRelayClient?
+    private var toolRelay: WatchToolRelayClient? {
+        didSet { link.renewMemory(callID, relay: toolRelay) }
+    }
     /// A Grok session that fails this close to its grant's end doesn't
     /// rejoin: the relay closes the bridge at the deadline anyway.
     static let grantEndMargin: TimeInterval = 5
@@ -551,6 +560,7 @@ final class WatchDirectCallModel: ObservableObject {
         // The id the start sent through the relay named.
         self.answer = answer
         if let answer { callID = answer.callID }
+        if engine != .localLive { link.prepareMemory(callID) }
         phase = .preparing
         // Before the audio session, to see what activating it changes.
         startPathMonitor()
@@ -700,7 +710,7 @@ final class WatchDirectCallModel: ObservableObject {
         case .gemini: return .directStart(callID: callID, version: WatchVoiceWire.version, ring: ring, profile: profile)
         case .qwen: return .directStart(callID: callID, version: WatchVoiceWire.version, ring: ring, provider: .qwen, profile: profile)
         case .grok: return .grokStart(callID: callID, version: WatchVoiceWire.version, ring: ring, profile: profile)
-        case .localLive: return .localLiveStart(callID: callID, version: WatchVoiceWire.version, ring: ring, profile: profile)
+        case .localLive: return .localLiveStart(callID: callID, version: WatchVoiceWire.localLiveVersion, ring: ring, profile: profile)
         }
     }
 
@@ -801,6 +811,7 @@ final class WatchDirectCallModel: ObservableObject {
             finish(String(localized: "The iPhone's session couldn't be read. Update Conduit on both devices."))
             return
         }
+        memoryTicket = direct.memoryTicket
         openingPrompt = direct.openingPrompt
         endPhrases = direct.endPhrases ?? []
         let tokens = WatchDirectTokens(first: token)
@@ -836,6 +847,7 @@ final class WatchDirectCallModel: ObservableObject {
             toolRelay = WatchToolRelayClient(grant)
             if toolRelay?.hasJobs == true { jobsGrant = toolRelay }
         }
+        link.admitMemory(callID, ticket: memoryTicket, relay: toolRelay)
         WatchCallLog.shared.note("directSession", [
             "afterTapMs": Int((now - callStartedAt) * 1000),
             "requests": sessionRequests,
@@ -872,6 +884,7 @@ final class WatchDirectCallModel: ObservableObject {
             finish(String(localized: "Update the Hermes notifier plugin and Conduit to matching versions."))
             return
         }
+        memoryTicket = grok.memoryTicket
         openingPrompt = grok.openingPrompt
         endPhrases = grok.endPhrases ?? []
         let bridge = WatchGrokBridge(url: url, grantID: grok.grant.grantID, root: root, watchKey: grok.grant.watchKey, voice: grok.voice)
@@ -906,6 +919,7 @@ final class WatchDirectCallModel: ObservableObject {
         // (renewGrantIfDue skips Grok calls).
         hadToolGrant = true
         toolRelay = relay
+        link.admitMemory(callID, ticket: memoryTicket, relay: relay)
         if relay.hasJobs { jobsGrant = relay }
         WatchCallLog.shared.note("directSession", [
             "engine": "grok",
@@ -1112,6 +1126,7 @@ final class WatchDirectCallModel: ObservableObject {
         guard isActive else { return }
         switch state {
         case .ready:
+            pendingMemoryTools.removeAll()
             let at = now
             if firstReadyAt == nil {
                 firstReadyAt = at
@@ -1132,6 +1147,18 @@ final class WatchDirectCallModel: ObservableObject {
                 WatchCallLog.shared.note("directHandoff", ["ms": Int((at - since) * 1000), "screen": "\(scenePhase)"])
             }
             connectionReadyAt = at
+            // Never put memory into Gemini's reusable setup, Qwen's repeated
+            // keepalive or Grok's session.update. A note asks for no reply.
+            if let read = memoryRead {
+                link.readMemory(read, current: { [weak self] in self?.memoryRead }) { [weak self] text in
+                    guard let text, !text.isEmpty else { return }
+                    guard let self else { return }
+                    let admitted = self.link.dispatchGate(read)
+                    self.session?.sendPrivate(.contextNote(text), permitted: { [weak self] in
+                        admitted() && self?.memoryRead == read
+                    }, onFailure: nil)
+                }
+            }
             // A later reconnect may ask the relay once again.
             tokens?.allowRelayTry()
             if phase == .connecting || phase == .reconnecting { phase = restingPhase }
@@ -1588,6 +1615,7 @@ final class WatchDirectCallModel: ObservableObject {
             for call in calls { toolCalled(call) }
         case .toolCallCancellation(let ids):
             // Answers still coming for these are dropped.
+            pendingMemoryTools.subtract(ids)
             withdrawnToolIDs.formUnion(toolsInFlight.intersection(ids))
             wristQueue.removeAll { ids.contains($0.call.id) }
             link.send(.directToolCancel(callID: callID, ids: ids))
@@ -1791,6 +1819,34 @@ final class WatchDirectCallModel: ObservableObject {
         toolCalledAt[call.id] = now
         if modelTurnActive { toolCallsSpokenFor.insert(call.id) }
         let generation = liveGeneration
+        if call.name == WatchToolAnswer.recallMemory {
+            // Never put a private answer in a reconnect or wrist-up queue.
+            var backendFailed = false
+            let respond: (String?) -> Void = { [weak self] text in
+                guard let self, self.liveGeneration == generation, let session = self.session, session.isReady else { return }
+                self.awaitingAnswerSince = self.now
+                if self.replyOwedSince == nil { self.replyOwedSince = self.now }
+                let denied = LiveVoiceClientMessage.toolResponse(id: call.id, name: call.name,
+                    result: ["error": backendFailed ? "The memory backend failed" : "Hermes memory is not available"], scheduling: .whenIdle)
+                guard let text, let read = self.memoryRead else { session.send(denied); return }
+                let admitted = self.link.dispatchGate(read)
+                session.sendPrivate(.toolResponse(id: call.id, name: call.name, result: ["results": text], scheduling: .whenIdle),
+                    permitted: { [weak self] in admitted() && self?.memoryRead == read }, onFailure: { [weak self] in
+                        guard let self, self.memoryRead == read, !admitted() else { return }
+                        self.session?.send(denied)
+                    })
+            }
+            guard let read = memoryRead, let query = WatchToolAnswer.query(name: call.name, arguments: call.arguments) else {
+                respond(nil)
+                return
+            }
+            guard pendingMemoryTools.insert(call.id).inserted else { return }
+            link.readMemory(read, query: query, failed: { backendFailed = true }, current: { [weak self] in self?.memoryRead }) { [weak self] text in
+                guard let self, self.pendingMemoryTools.remove(call.id) != nil else { return }
+                respond(text)
+            }
+            return
+        }
         // Sampled as the call arrives: the link can drop later for other
         // reasons, with the wrist still up.
         let wristDown = scenePhase != .active
@@ -2908,7 +2964,7 @@ final class WatchDirectCallModel: ObservableObject {
         // take a while over one (tools, a long reply).
         guard engine != .localLive, stallPromptedAt == nil, endRequestedAt == nil, phase == .listening,
               let session, session.isReady,
-              !modelTurnActive, !audio.isPlaying, toolsInFlight.isEmpty,
+              !modelTurnActive, !audio.isPlaying, toolsInFlight.isEmpty, pendingMemoryTools.isEmpty,
               !modelWorking,
               WatchStall.isDue(owedSince: replyOwedSince, lastHeardAt: lastUserSpeechAt, now: now) else { return }
         // A tool's answer or an update just went out: its reply comes first.
@@ -3082,7 +3138,7 @@ final class WatchDirectCallModel: ObservableObject {
         // The model owes an answer: to the user's turn (until it counts as
         // unanswered), to a tool it called and is waiting on, or to what
         // just went to it. A text turn sent meanwhile would take its place.
-        if awaitingReplySince != nil { return false }
+        if awaitingReplySince != nil || !pendingMemoryTools.isEmpty { return false }
         if let oldest = toolsInFlight.compactMap({ toolCalledAt[$0] }).min(), at - oldest < Self.toolHoldLimit { return false }
         if let sent = awaitingAnswerSince, at - sent < Self.replyWait { return false }
         if let spoke = lastUserSpeechAt, at - spoke < Self.userQuietInterval { return false }
@@ -3608,6 +3664,8 @@ final class WatchDirectCallModel: ObservableObject {
         rejoinsHung = 0
         samplesDroppedWhileDown = 0
         generationOffset = 0
+        memoryTicket = nil
+        pendingMemoryTools.removeAll()
         suppressingModelTurn = false
         modelTurnActive = false
         modelWorking = false
@@ -3729,6 +3787,7 @@ final class WatchDirectCallModel: ObservableObject {
 
     private func finish(_ reason: String?) {
         guard isActive else { return }
+        link.endMemory(callID)
         timers.forEach { $0.invalidate() }
         timers = []
         cancelFlushTimer()
