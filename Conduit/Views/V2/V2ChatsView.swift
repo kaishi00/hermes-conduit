@@ -1670,11 +1670,14 @@ struct V2ChatsView: View {
         return preview.isEmpty ? projectTitle : "\(projectTitle) · \(preview)"
     }
 
-    private var displayedSessions: [SessionSummary] {
+    private var displayedSessions: [SessionSummary] { chatSearch.rows }
+
+    private var chatSearch: (rows: [SessionSummary], exact: Bool) {
         let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
         let rows = filterRows(selection, searching: !query.isEmpty)
-        guard !query.isEmpty else { return rows }
-        return rows.filter { sessionMatches($0, query: query) }
+        guard !query.isEmpty else { return (rows, false) }
+        if let exact = SessionContentSearch.exactRows(rows, query: query) { return (exact, true) }
+        return (rows.filter { sessionMatches($0, query: query) }, false)
     }
 
     /// A project's chat names its project while searching or filtering,
@@ -1710,18 +1713,18 @@ struct V2ChatsView: View {
     }
 
     /// What the content search follows: the query, and where it goes.
-    private var contentSearchKey: String {
+    private func contentSearchKey(_ query: String) -> String {
         let bridge = appState.dashboardTicketBridge.map { String(describing: ObjectIdentifier($0)) } ?? "-"
         let others = appState.isAllProfilesChatsOn ? appState.allProfilesIncluded.joined(separator: ",") : ""
         // The other combined dashboards searched with All, by connection.
         let far = appState.isAllProfilesChatsOn ? appState.farContentSearches.map(\.key).joined(separator: ",") : ""
-        return [showingProjects ? "" : searchText, appState.activeProfile, others, String(appState.isConnected), bridge, far]
+        return [query, appState.activeProfile, others, String(appState.isConnected), bridge, far]
             .joined(separator: "\u{1F}")
     }
 
-    private func updateContentSearch() {
+    private func updateContentSearch(_ query: String) {
         contentSearch.update(
-            query: showingProjects ? "" : searchText,
+            query: query,
             context: appState.sessionContentSearchContext(acrossAllProfiles: appState.isAllProfilesChatsOn)
         )
     }
@@ -1737,8 +1740,8 @@ struct V2ChatsView: View {
         let bridges: [ObjectIdentifier?]
     }
 
-    private var pageSearchReading: PageSearchReading {
-        let searching = isSearching && !showingProjects
+    private func pageSearchReading(exact: Bool) -> PageSearchReading {
+        let searching = !exact && isSearching && !showingProjects
         let sources = searching ? appState.pageSources : []
         return PageSearchReading(searching: searching, dashboard: appState.activeDashboardID,
                                  sources: sources, bridges: sources.map(appState.pageBridge(for:)))
@@ -1828,10 +1831,18 @@ struct V2ChatsView: View {
 
     private var sessionsList: some View {
         // Worked out once per render: the rows walk the whole catalog.
-        let displayed = displayedSessions
+        let search = chatSearch
+        let displayed = search.rows
         let sections = nestedSections(displayed)
-        let contentRows = contentSearchRows(displayed)
-        let pageRows = pageMatches
+        // A filtered message match must already be in filterRows. Never send an ID
+        // to every dashboard when a local row or the selection settles the lookup.
+        let localOnly = search.exact && (!displayed.isEmpty || !selection.isEmpty || appState.chatsFarProfileInEffect != nil)
+        let lookup = showingProjects || localOnly ? "" : searchText
+        let contentRows = lookup.isEmpty ? [] : contentSearchRows(displayed).filter {
+            !search.exact || $0.hit.identities.contains(lookup.trimmingCharacters(in: .whitespacesAndNewlines))
+        }
+        let pageRows = search.exact ? [] : pageMatches
+        let pageReading = pageSearchReading(exact: search.exact)
         let expanded = expandedNestIDs
         let layout = SidebarOfflineLayout.visibility(
             showingProjects: false,
@@ -2045,9 +2056,9 @@ struct V2ChatsView: View {
             guard !Task.isCancelled else { return }
             offersDesktop = offer
         }
-        .onChange(of: contentSearchKey, initial: true) { _, _ in updateContentSearch() }
-        .task(id: pageSearchReading) {
-            let reading = pageSearchReading
+        .onChange(of: contentSearchKey(lookup), initial: true) { _, _ in updateContentSearch(lookup) }
+        .task(id: pageReading) {
+            let reading = pageReading
             guard reading.searching else { return }
             // No store keeps pages any more: the ones found before go.
             guard !reading.sources.isEmpty else { return pageSearch.reset() }
