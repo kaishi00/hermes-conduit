@@ -58,6 +58,13 @@ final class InboundDMAuthorTests: XCTestCase {
         XCTAssertEqual(chat?.inboundDMAuthor, "Atlas")
     }
 
+    func testSessionChatTypeCannotSupplyMissingOriginChatType() {
+        let chat = session(origin: .object([
+            "platform": .string("mattermost"), "user_name": .string("cora")
+        ]), chatType: "dm")
+        XCTAssertNil(chat?.inboundDMAuthor)
+    }
+
     func testTheOperatorsOwnRowsStayUnlabelled() throws {
         let chat = try XCTUnwrap(session())
         let rows = messages([

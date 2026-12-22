@@ -4809,7 +4809,7 @@ each row's submission mark, and only where those prove it.
 in, and an offline copy · chat list previews and quotes · Read Aloud and
 live voice · the Watch and CarPlay · README.md and docs/
 
-**Desktop app:** the same labelling, in hermes-conduit-desktop#2343.
+**Desktop app:** has it: the same labelling, in hermes-conduit-desktop#2343.
 
 **Code**
 - The evidence and the ruling: `Conduit/Models/InboundDMAuthor.swift`, read
@@ -4819,8 +4819,8 @@ live voice · the Watch and CarPlay · README.md and docs/
   (`Conduit/Services/OfflineChatCache.swift`)
 - The rows: `Conduit/Views/ChatRowState.swift` (the open chat's author, from
   its listed row), `Conduit/Views/ChatView.swift` (InboundDMAuthorLabel over
-  the user bubble, the writer's bot face when the name is one of the
-  gateway's bots, initials otherwise)
+  the user bubble, using Hermes' supplied sender name without inferring a
+  bot identity from a matching profile name)
 - Tests: `ConduitTests/InboundDMAuthorTests.swift`
 
 **Rulings**
@@ -4838,9 +4838,9 @@ live voice · the Watch and CarPlay · README.md and docs/
   no origin (from before Hermes kept one, or a listing that doesn't carry
   it), a local origin, and a bare `user_id`. Missing evidence never
   misattributes a row.
-- The name alone, with a face: which platform a chat came from is the chat
-  list's to say, once, not every row's. A name that is one of the gateway's
-  bots takes that bot's label and picture, as a teammate's note does.
+- The inbound name is shown as Hermes supplied it. A same-named bot profile
+  is not proof that the messaging-platform account belongs to that bot, so
+  this label does not substitute a bot display name or avatar.
 - The bubble itself is unchanged (the user's side, the accent): this labels
   who wrote the row, it does not redraw the conversation. Moving inbound
   rows to the other side is a design call of its own.
@@ -4854,12 +4854,10 @@ live voice · the Watch and CarPlay · README.md and docs/
   origin Hermes kept, has no mark of its own and reads as inbound. Only a
   per-message author upstream closes that, and would let groups be labelled
   too.
-- A Bot Chat, a chat beside the open one, and an offline copy show no label:
-  none of them hands the rows the chat's listed row. The saved copy standing
-  in for the open chat labels as the live rows will, once the list has the
-  row. Chat list previews and quotes still name no writer.
+- A Bot Chat and a chat beside the open one show no label. Chat list previews
+  and quotes still name no writer.
 
-**Checked:** 2026-12-21, adde826.
+**Checked:** 2026-12-21, #5205, adde826.
 
 ## Cron jobs delivered to a bot
 

@@ -40,10 +40,9 @@ enum InboundDMAuthor {
         // The origin and the row must not disagree about the chat's shape:
         // either could be the stale one, and a DM that became a group is
         // exactly the chat whose rows must not take one name.
-        let shapes = [origin["chat_type"], row["chat_type"]]
-            .compactMap { text($0)?.lowercased() }
-        guard !shapes.isEmpty, Set(shapes).count == 1,
-              directChatTypes.contains(shapes[0]) else { return nil }
+        guard let originShape = text(origin["chat_type"])?.lowercased(),
+              directChatTypes.contains(originShape) else { return nil }
+        if let rowShape = text(row["chat_type"])?.lowercased(), rowShape != originShape { return nil }
         // A gateway platform, named: a local origin (the CLI, the dashboard,
         // an API run) is the operator, whoever its `user_name` says.
         guard let platform = text(origin["platform"])?.lowercased(),

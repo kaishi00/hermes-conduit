@@ -1278,6 +1278,33 @@ final class OfflineChatCacheTests: XCTestCase {
         XCTAssertEqual(appState.composerAction(hasText: true, hasAttachments: false), .unavailable)
     }
 
+    func testOpeningSavedTranscriptUsesItsMatchingLiveSessionSummary() throws {
+        let (appState, store, dashboard) = makeAppState()
+        var listed = session("stored-a")
+        listed.inboundDMAuthor = "cora"
+        appState.sessions = [listed, session("stored-b")]
+        seedCopy(store, dashboard: dashboard)
+
+        appState.presentOfflineChatIfAvailable(dashboardID: dashboard)
+
+        XCTAssertEqual(appState.offlineChatPresentation?.displayedSessionID, "stored-a")
+        XCTAssertEqual(appState.chatOnScreenSessionSummary?.inboundDMAuthor, "cora")
+        XCTAssertEqual(appState.chatOnScreenSessionSummary?.id, "stored-a")
+    }
+
+    func testOpeningSavedTranscriptDoesNotBorrowAnotherLiveSessionSummary() throws {
+        let (appState, store, dashboard) = makeAppState()
+        var unrelated = session("stored-b")
+        unrelated.inboundDMAuthor = "wrong-sender"
+        appState.sessions = [unrelated]
+        seedCopy(store, dashboard: dashboard)
+
+        appState.presentOfflineChatIfAvailable(dashboardID: dashboard)
+
+        XCTAssertEqual(appState.offlineChatPresentation?.displayedSessionID, "stored-a")
+        XCTAssertNil(appState.chatOnScreenSessionSummary)
+    }
+
     /// A saved copy of another chat never shows the live chat's reply
     /// speeds (#3419).
     func testASavedCopyOfAnotherChatShowsNoReplySpeeds() throws {
