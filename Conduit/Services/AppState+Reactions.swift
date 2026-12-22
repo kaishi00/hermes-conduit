@@ -89,9 +89,23 @@ extension AppState {
         var runtime = sessionId
         var context = composerSubmissionContext()
         var retried = false
+        let scope = botScopeProfile(forSessionIDs: [sessionId], workspaceProfile: activeProfile) ?? activeProfile
+        func ownsReaction() -> Bool {
+            if isCurrentComposerSubmission(context) { return true }
+            // A different row may already have rebound this chat. Its compact
+            // resume records both aliases before the catalog learns the new id.
+            guard composerSubmissionOwnershipIsCurrent(context), let active = activeSessionId,
+                  active != runtime,
+                  (botScopeProfile(forSessionIDs: [active], workspaceProfile: activeProfile) ?? activeProfile) == scope,
+                  let durable = conversationIdentityIndex.durableID(forRuntime: runtime, profile: scope) else { return false }
+            return conversationIdentityIndex.durableID(forRuntime: active, profile: scope) == durable
+        }
         func missing(_ error: Error) -> Bool {
             guard let refusal = error as? RpcError else { return false }
-            return refusal.code == 4001 && (refusal.reason ?? refusal.message) == "not_found"
+            return refusal.code == 4001 && (
+                (refusal.reason ?? refusal.message) == "not_found"
+                    || (refusal.reason == nil && refusal.message.lowercased() == "session not found")
+            )
         }
         func save(_ id: String) async throws -> MessageReactionResult {
             if let sender = messageReactionSender { return try await sender(id, target, emoji) }
@@ -108,19 +122,21 @@ extension AppState {
                       shownChat.reactionRequestGenerations[messageId] == generation else { throw error }
                 runtime = try await recoverChatRuntime(
                     client: client, sessionID: sessionId, context: context, originalError: error,
-                    stillWanted: {
-                        !self.isBusy && self.activeSessionId == sessionId && self.isCurrentComposerSubmission(context)
+                    stillWanted: { snapshot in
+                        // Don't bind a partially streamed turn without its history.
+                        snapshot.running != true && !self.isBusy && self.activeSessionId == sessionId && self.isCurrentComposerSubmission(context)
                             && self.shownChat.reactionRequestGenerations[messageId] == generation
                     }
                 )
                 context = composerSubmissionContext()
                 // A moving newest reply cannot be retried, even if the text matches.
-                guard case .row = target, let row = messages.first(where: { $0.id == messageId }),
+                guard case .row = target,
+                      let row = messages.first(where: { $0.id == messageId && $0.historyCommentary == nil }),
                       reactionTarget(for: row) == target else { throw error }
                 retried = true
                 result = try await save(runtime)
             }
-            guard activeSessionId == runtime, isCurrentComposerSubmission(context),
+            guard ownsReaction(),
                   shownChat.reactionRequestGenerations[messageId] == generation,
                   let current = messages.firstIndex(where: { $0.id == messageId && $0.historyCommentary == nil }) else { return }
             // "Newest assistant row" is resolved when Hermes handles the
@@ -145,7 +161,7 @@ extension AppState {
             messages[current].rowId = result.rowId
             messages[current].reactions = result.reactions
         } catch {
-            guard activeSessionId == runtime, isCurrentComposerSubmission(context),
+            guard ownsReaction(),
                   shownChat.reactionRequestGenerations[messageId] == generation,
                   let current = messages.firstIndex(where: { $0.id == messageId && $0.historyCommentary == nil }) else { return }
             // Put back only the user's own reaction: an agent reaction that
@@ -154,6 +170,8 @@ extension AppState {
                 messages[current].reactions,
                 withUserReaction: previous.first(where: \.isFromUser)
             )
+            // Even after a compact resume a newest-only row has no address.
+            // Reopen to load its saved id before another tap, not a moving target.
             let reason = missing(error)
                 ? (retried ? AppLocalization.string("Hermes can’t find this reply. Try a newer reply.")
                     : AppLocalization.string("Reopen this chat and try again."))

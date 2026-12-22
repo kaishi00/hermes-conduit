@@ -224,7 +224,7 @@ extension AppState {
         sessionID: String,
         context: ComposerSubmissionContext,
         originalError: Error,
-        stillWanted: () -> Bool = { true },
+        stillWanted: (SessionRuntimeSnapshot) -> Bool = { _ in true },
         beforeRebind: (String) -> Void = { _ in }
     ) async throws -> String {
         // Recovery needs the durable stored id the conversation's
@@ -240,14 +240,23 @@ extension AppState {
         let acceptedIDs: Set<String>
         let recoveryProfile: String?
         if let botScope {
-            let canonical = activeChatScrollSessionIdentity.canonicalSessionID ?? sessionID
+            let canonical = conversationIdentityIndex.durableID(forRuntime: sessionID, profile: botScope)
+                ?? activeChatScrollSessionIdentity.canonicalSessionID ?? sessionID
             storedSessionID = canonical
             acceptedIDs = activeChatScrollSessionIdentity.equivalentSessionIDs
                 .union([sessionID, canonical])
             recoveryProfile = botScope
         } else {
-            guard let catalogRow = (sessions + cronSessions).first(where: {
-                $0.id == sessionID || $0.alternateIds.contains(sessionID)
+            // The catalog can still list the pre-recovery runtime. Fall back
+            // only to the durable binding the previous resume confirmed.
+            let catalog = sessions + cronSessions
+            let durable = conversationIdentityIndex.durableID(forRuntime: sessionID, profile: activeProfile)
+            guard let catalogRow = catalog.first(where: {
+                ($0.id == sessionID || $0.alternateIds.contains(sessionID))
+                    && sessionBelongsToProfile($0, profile: activeProfile)
+            }) ?? catalog.first(where: {
+                durable != nil && ($0.storedSessionId ?? $0.id) == durable
+                    && sessionBelongsToProfile($0, profile: activeProfile)
             }) else { throw originalError }
             storedSessionID = catalogRow.storedSessionId ?? catalogRow.id
             acceptedIDs = Set(
@@ -273,7 +282,7 @@ extension AppState {
             throw originalError
         }
         let recoveredSessionID = resumed.sessionId
-        guard stillWanted() else { throw originalError }
+        guard stillWanted(resumed.snapshot) else { throw originalError }
         // A blank runtime id cannot be rebound or retried.
         guard !recoveredSessionID.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
             throw originalError

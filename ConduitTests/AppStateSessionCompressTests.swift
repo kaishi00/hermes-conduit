@@ -927,6 +927,47 @@ final class AppStateSessionCompressTests: XCTestCase {
         }
     }
 
+    func testConcurrentTapbackRollsBackAcrossRebindAndCanRecoverAgain() async {
+        var resumes = 0
+        let harness = makeHarness(lifecycleOperations: ChatResumeLifecycleOperations(
+            openSession: { _, stored, _ in
+                resumes += 1
+                XCTAssertEqual(stored, "stored")
+                return SessionResumeResult(
+                    sessionId: "fresh-\(resumes)", storedSessionId: stored, messages: [],
+                    snapshot: SessionRuntimeSnapshot(object: ["running": .bool(false)])
+                )
+            }
+        ))
+        installComposerClient(in: harness)
+        let app = harness.appState
+        app.sessions = [session("old", storedID: "stored")]
+        app.activeSessionId = "old"
+        app.messages = [
+            ChatMessage(id: "a", role: .assistant, content: "A", timestamp: "1", rowId: 2),
+            ChatMessage(id: "b", role: .assistant, content: "B", timestamp: "2", rowId: 4)
+        ]
+        var writes: [String] = []
+        app.messageReactionSender = { [weak app] runtime, target, _ in
+            guard case .row(let id) = target else { throw HermesError.invalidResponse }
+            writes.append("\(runtime):\(id)")
+            if runtime == "old" && id == 2 {
+                await app?.react(to: "b", with: "👍")
+                throw HermesError.notConnected
+            }
+            if runtime == "old" || (runtime == "fresh-1" && id == 2) {
+                throw RpcError(code: 4001, message: "session not found")
+            }
+            return MessageReactionResult(rowId: id, reactions: [])
+        }
+        await app.react(to: "a", with: "👍")
+        XCTAssertEqual(app.activeSessionId, "fresh-1")
+        XCTAssertTrue(app.messages.first?.reactions.isEmpty == true)
+        XCTAssertNotNil(app.errorMessage)
+        await app.react(to: "a", with: "👍")
+        XCTAssertEqual(writes, ["old:2", "old:4", "fresh-1:4", "fresh-1:2", "fresh-2:2"])
+    }
+
     func testTapbackDoesNotReplayNewestOrUncertainWrites() async {
         var resumes = 0
         let harness = makeHarness(lifecycleOperations: ChatResumeLifecycleOperations(
