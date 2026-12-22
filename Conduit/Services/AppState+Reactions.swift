@@ -108,7 +108,8 @@ extension AppState {
                   active != runtime || isCurrentComposerSubmission(context) else { return false }
             // A runtime-only catalog row can learn its stored id during the
             // write. Admit that first pairing, never replace a known binding.
-            if confirmed == nil, let row = listed(sessionId), row.id == original {
+            if confirmed == nil, let row = listed(sessionId),
+               row.id == original || row.alternateIds.contains(original) {
                 confirmed = row.storedSessionId
             }
             let owner = durable(active) ?? listed(active)?.id ?? active

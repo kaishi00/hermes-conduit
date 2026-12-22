@@ -1040,23 +1040,45 @@ final class AppStateSessionCompressTests: XCTestCase {
     }
 
     func testTapbackSettlesWhenCatalogFirstLearnsStoredID() async {
-        let harness = makeHarness()
-        installComposerClient(in: harness)
-        let app = harness.appState
-        app.sessions = [session("old")]
-        app.activeSessionId = "old"
-        app.messages = [ChatMessage(id: "a", role: .assistant, content: "Hi", timestamp: "1", rowId: 2)]
-        let learned = [session("old", storedID: "stored")]
-        app.messageReactionSender = { [weak app] _, _, _ in
-            guard let app else { throw HermesError.notConnected }
-            app.sessions = learned
-            app.conversationIdentityIndex.recordCatalogIdentity(learned, profile: app.activeProfile)
-            throw HermesError.notConnected
+        for learned in [
+            [session("old", storedID: "stored")],
+            [session("stored", storedID: "stored", alternateIDs: ["old"])]
+        ] {
+            for outcome in ["uncertain", "refused", "saved"] {
+                let harness = makeHarness(lifecycleOperations: ChatResumeLifecycleOperations(
+                    openSession: { _, stored, _ in
+                        XCTAssertEqual(stored, "stored")
+                        return SessionResumeResult(
+                            sessionId: "fresh", storedSessionId: stored, messages: [],
+                            snapshot: SessionRuntimeSnapshot(object: ["running": .bool(false)])
+                        )
+                    }
+                ))
+                installComposerClient(in: harness)
+                let app = harness.appState
+                app.sessions = [session("old")]
+                app.activeSessionId = "old"
+                app.messages = [ChatMessage(id: "a", role: .assistant, content: "Hi", timestamp: "1", rowId: 2)]
+                var writes: [String] = []
+                app.messageReactionSender = { [weak app] runtime, _, _ in
+                    guard let app else { throw HermesError.notConnected }
+                    writes.append(runtime)
+                    if runtime == "old" {
+                        app.sessions = learned
+                        app.conversationIdentityIndex.recordCatalogIdentity(learned, profile: app.activeProfile)
+                        if outcome == "uncertain" { throw HermesError.notConnected }
+                        if outcome == "refused" { throw RpcError(code: 4001, message: "not_found") }
+                    }
+                    return MessageReactionResult(rowId: 2, reactions: [])
+                }
+                await app.react(to: "a", with: "👍")
+                XCTAssertTrue(app.messages.first?.reactions.isEmpty == true, outcome)
+                XCTAssertEqual(app.errorMessage != nil, outcome == "uncertain", outcome)
+                XCTAssertEqual(writes, outcome == "refused" ? ["old", "fresh"] : ["old"], outcome)
+            }
         }
-        await app.react(to: "a", with: "👍")
-        XCTAssertTrue(app.messages.first?.reactions.isEmpty == true)
-        XCTAssertNotNil(app.errorMessage)
     }
+
 
     func testTapbackDoesNotReplayNewestOrUncertainWrites() async {
         var resumes = 0
