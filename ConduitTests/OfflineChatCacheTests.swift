@@ -1339,6 +1339,13 @@ final class OfflineChatCacheTests: XCTestCase {
 
         XCTAssertNil(appState.chatOnScreenInboundDMAuthor)
         XCTAssertNil(appState.chatOnScreenSessionSummary)
+
+        // Nor one listed under A's id that names another stored chat.
+        var reused = session("stored-a")
+        reused.storedSessionId = "stored-b"
+        reused.inboundDMAuthor = "wrong-sender"
+        appState.sessions = [reused]
+        XCTAssertNil(appState.chatOnScreenInboundDMAuthor)
     }
 
     /// A saved copy of another chat never shows the live chat's reply

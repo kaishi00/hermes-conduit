@@ -4838,7 +4838,8 @@ live voice · the Watch and CarPlay · README.md and docs/
 - A row is the other writer's only when Hermes kept its `display_metadata`
   and no `submission_id`, `submission_ids` (a batched turn) or queued mark
   is in it. The operator's submissions, typed rows
-  (a steer, a refused turn), queued prompts, replies, and rows whose
+  (a steer, a refused turn), queued prompts, replies, rows of a kind Conduit
+  doesn't know, and rows whose
   payload carried no metadata to check stay unlabelled, as do sessions with
   no origin (from before Hermes kept one, or a listing that doesn't carry
   it), a local origin, and a bare `user_id`. Missing evidence never

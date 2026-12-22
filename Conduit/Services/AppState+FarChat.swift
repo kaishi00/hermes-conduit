@@ -353,11 +353,13 @@ extension AppState {
         // kept to another chat, whose writer this isn't.
         guard copy.dashboardID == activeDashboardID, profilesMatch(copy.profile, activeProfile),
               let durable = copy.composerSessionID else { return nil }
-        func isCopy(_ row: SessionSummary) -> Bool { row.id == durable || row.storedSessionId == durable }
+        // A row's own stored id wins over its `id`, which can be a runtime's.
+        func isCopy(_ row: SessionSummary) -> Bool { (row.storedSessionId ?? row.id) == durable }
         var rows = activeProfileSessions.filter(isCopy)
-        if rows.isEmpty {
-            // Offline from launch, only the saved list has the row.
-            rows = savedChatListForActiveScope?.list.sessions.filter(isCopy) ?? []
+        if rows.isEmpty, let saved = savedChatListForActiveScope {
+            // Offline from launch, only the saved list has the row; once live
+            // rows are in, only the pinned ones it still shows count.
+            rows = (saved.keptPinnedRows ?? saved.list.sessions).filter(isCopy)
         }
         return rows.count == 1 ? rows[0].inboundDMAuthor : nil
     }

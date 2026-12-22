@@ -131,6 +131,12 @@ final class InboundDMAuthorTests: XCTestCase {
         XCTAssertNil(InboundDMAuthor.label(for: row, dmAuthor: chat.inboundDMAuthor))
         let unreadable = try XCTUnwrap(messages([userRow(metadata: .string("{broken"))]).first)
         XCTAssertNil(InboundDMAuthor.label(for: unreadable, dmAuthor: chat.inboundDMAuthor))
+        // Nor is a row of a kind Conduit doesn't know, which still shows.
+        var future = userRow(metadata: .null)
+        future["display_kind"] = .string("future_kind")
+        let unknown = try XCTUnwrap(messages([future]).first)
+        XCTAssertNil(unknown.operatorSubmitted)
+        XCTAssertNil(InboundDMAuthor.label(for: unknown, dmAuthor: chat.inboundDMAuthor))
     }
 
     func testTheEvidenceSurvivesTheOfflineCopy() throws {

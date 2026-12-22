@@ -7489,8 +7489,11 @@ enum MessageNormalizer {
             }
             // A client's own submission, or a row the gateway brought in:
             // what lets a DM's inbound rows take their writer's name and
-            // nothing else (InboundDMAuthor).
-            if role == .user {
+            // nothing else (InboundDMAuthor). A kind Conduit doesn't know
+            // isn't plainly either, so its row stays unknown.
+            let hasUnknownKind = base.displayKind == nil
+                && obj["display_kind"]?.stringValue?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false
+            if role == .user, !hasUnknownKind {
                 base.operatorSubmitted = InboundDMAuthor.operatorSubmitted(metadata: obj["display_metadata"])
             }
 
