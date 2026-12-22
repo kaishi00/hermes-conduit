@@ -104,6 +104,7 @@ struct GuestBotRows: View {
     @Environment(\.scenePhase) private var scenePhase
     @ObservedObject var checks: GuestBotReadiness
     let bots: [GuestBot]
+    var stale: Set<String> = []
     var selection: Binding<[String]>? = nil
     var remove: ((GuestBot) -> Void)? = nil
     var refreshGuest: (@MainActor () async -> Bool)? = nil
@@ -112,13 +113,18 @@ struct GuestBotRows: View {
 
     private struct Scope: Equatable {
         let ids: [String]
+        let stale: [String]
         let available: Bool
         let refresh: UUID
     }
 
     private var scope: Scope {
-        Scope(ids: bots.map(\.id), available: scenePhase == .active && checks.client.setupAvailable(), refresh: refresh)
+        Scope(ids: bots.map(\.id), stale: bots.map(\.id).filter(stale.contains).sorted(),
+              available: scenePhase == .active && checks.client.setupAvailable(), refresh: refresh)
     }
+
+    /// Stale bots are known gone: never offer Set up or wait on a setup read for them.
+    private var checkIDs: [String] { bots.map(\.id).filter { !stale.contains($0) } }
 
     private var host: String? {
         guard let id = checks.client.dashboardID else { return nil }
@@ -158,7 +164,11 @@ struct GuestBotRows: View {
                             }
                         }
                     }
-                    status(bot, scope.available ? checks.status[bot.id] ?? .checking : .unavailable)
+                    if stale.contains(bot.id) {
+                        missingStatus(bot)
+                    } else {
+                        status(bot, scope.available ? checks.status[bot.id] ?? .checking : .unavailable)
+                    }
                 }
                 Divider()
             }
@@ -170,13 +180,14 @@ struct GuestBotRows: View {
         }
         .task(id: scope) {
             let request = scope
+            let ids = checkIDs
             guard request.available else {
-                checks.invalidate(request.ids)
+                checks.invalidate(ids)
                 return
             }
             if let refreshGuest, !(await refreshGuest()) { return }
             guard !Task.isCancelled else { return }
-            await checks.check(request.ids)
+            await checks.check(ids)
         }
         .sheet(item: $settingUp, onDismiss: { refresh = UUID() }) { bot in
             NavigationStack {
@@ -193,11 +204,24 @@ struct GuestBotRows: View {
 
     private func title(_ bot: GuestBot) -> some View {
         VStack(alignment: .leading) {
-            Text(verbatim: bot.name).scaledFont(.body.weight(.medium))
-            if bot.id != bot.name { Text(verbatim: bot.id).scaledFont(.caption).foregroundStyle(.secondary) }
+            // A missing bot shows its own ID; never borrow the roster name of a same-key replacement.
+            Text(verbatim: stale.contains(bot.id) ? bot.id : bot.name).scaledFont(.body.weight(.medium))
+            if !stale.contains(bot.id), bot.id != bot.name {
+                Text(verbatim: bot.id).scaledFont(.caption).foregroundStyle(.secondary)
+            }
         }
         .fixedSize(horizontal: false, vertical: true)
         .accessibilityElement(children: .combine)
+    }
+
+    @ViewBuilder
+    private func missingStatus(_ bot: GuestBot) -> some View {
+        Label(AppLocalization.string("Missing from this Hermes", table: .rooms), systemImage: "questionmark.circle")
+            .scaledFont(.footnote)
+            .foregroundStyle(.orange)
+            .fixedSize(horizontal: false, vertical: true)
+            .accessibilityValue(Text(verbatim: bot.id))
+            .accessibilityIdentifier("guest.status.\(bot.id)")
     }
 
     @ViewBuilder

@@ -709,6 +709,7 @@ struct SettingsView: View {
                         setThinking: { appState.setGeminiLiveThinking($0) },
                         memory: appState.geminiLiveMemoryEnabled,
                         setMemory: { appState.setGeminiLiveMemoryEnabled($0) },
+                        watchMemoryPending: appState.watchMemorySyncPending(.geminiLive),
                         personality: appState.geminiLivePersonalityEnabled,
                         setPersonality: { appState.setGeminiLivePersonalityEnabled($0) },
                         saveCalls: appState.voiceCallSavingEnabled,
@@ -736,6 +737,7 @@ struct SettingsView: View {
                         setVoice: { appState.setQwenLiveVoice($0) },
                         memory: appState.qwenLiveMemoryEnabled,
                         setMemory: { appState.setQwenLiveMemoryEnabled($0) },
+                        watchMemoryPending: appState.watchMemorySyncPending(.qwenLive),
                         personality: appState.qwenLivePersonalityEnabled,
                         setPersonality: { appState.setQwenLivePersonalityEnabled($0) },
                         saveCalls: appState.voiceCallSavingEnabled,
@@ -768,6 +770,7 @@ struct SettingsView: View {
                         setVoice: { appState.setGPTLiveVoice($0) },
                         memory: appState.gptLiveMemoryEnabled,
                         setMemory: { appState.setGPTLiveMemoryEnabled($0) },
+                        watchMemoryPending: appState.watchMemorySyncPending(.gptLive),
                         personality: appState.gptLivePersonalityEnabled,
                         setPersonality: { appState.setGPTLivePersonalityEnabled($0) },
                         saveCalls: appState.voiceCallSavingEnabled,
@@ -797,6 +800,7 @@ struct SettingsView: View {
                         },
                         memory: appState.grokLiveMemoryEnabled,
                         setMemory: { appState.setGrokLiveMemoryEnabled($0) },
+                        watchMemoryPending: appState.watchMemorySyncPending(.grokLive),
                         personality: appState.grokLivePersonalityEnabled,
                         setPersonality: { appState.setGrokLivePersonalityEnabled($0) },
                         saveCalls: appState.voiceCallSavingEnabled,
@@ -4141,6 +4145,8 @@ private struct AppearanceSettingsDetail: View {
                                     .clipShape(RoundedRectangle(cornerRadius: 15, style: .continuous))
                                 HStack(spacing: 4) {
                                     Text(choice.title)
+                                        .multilineTextAlignment(.center)
+                                        .fixedSize(horizontal: false, vertical: true)
                                     if appState.appIconChoice == choice {
                                         Image(systemName: "checkmark.circle.fill")
                                     }
@@ -4161,7 +4167,9 @@ private struct AppearanceSettingsDetail: View {
                         }
                         .buttonStyle(.plain)
                         .disabled(isChangingIcon)
-                        .accessibilityLabel("Use \(choice.title.lowercased()) app icon")
+                        .accessibilityIdentifier("appearance.appIcon.\(choice.rawValue)")
+                        .accessibilityLabel("Use \(choice == .mark ? choice.title : choice.title.lowercased()) app icon")
+                        .accessibilityAddTraits(appState.appIconChoice == choice ? .isSelected : [])
                     }
                 }
             }

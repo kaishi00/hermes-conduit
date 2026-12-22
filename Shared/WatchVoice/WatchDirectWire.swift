@@ -33,6 +33,19 @@ extension WatchVoiceWire.DirectToken {
     }
 }
 
+/// A private answer belongs to a single ready connection. It has no text
+/// fallback on a later connection, and never enters the wrist-down queue.
+struct WatchMemoryRead: Equatable {
+    let callID: UInt32
+    let ticket: UUID
+    let generation: Int
+
+    func text(_ reply: WatchVoiceWire.Message?, current: Self?) -> String? {
+        guard current == self, case .memoryReply(callID, ticket, let text)? = reply else { return nil }
+        return text
+    }
+}
+
 extension WatchVoiceWire.DirectSetup {
     init(systemInstruction: String, functions: [GeminiLiveProtocol.FunctionDeclaration]) {
         self.init(

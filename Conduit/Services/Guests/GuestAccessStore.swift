@@ -111,6 +111,7 @@ struct GuestOpenTurn: Codable, Equatable, Sendable {
     var voice: GuestVoiceRef? = nil
     /// The owner took the turn (set at accept): its staged copies are done and never reload.
     var accepted: Bool? = nil
+    var classic: String? = nil
 }
 
 /// A closed turn kept until the page holds it, so a relaunch still draws a failed or lost reply,
@@ -175,6 +176,9 @@ struct GuestAccess: Codable, Equatable, Identifiable, Sendable {
     var pushKid: String? = nil
     /// Upload ids of accepted turns whose copies couldn't be deleted yet: never restore them as staged.
     var finishedUploads: [String]? = nil
+    /// Consumed assistant reply rows, by bot and chat, so one stored answer can never retire a
+    /// second kept reply after a relaunch.
+    var usedReplyRows: [String: [String: String]]? = nil
 
     var features: Set<String> { Set(featureList ?? []) }
     var takesFiles: Bool { features.contains("files") }

@@ -14,6 +14,12 @@ private let speechTranscriberLogger = Logger(subsystem: "com.milim.relay", categ
 /// silently sends audio to Apple's recognition servers.
 @MainActor
 final class AppleOnDeviceSpeechTranscriber: DeviceSpeechTranscriptionService {
+    private let usePersonalVocabulary: Bool
+
+    init(usePersonalVocabulary: Bool = true) {
+        self.usePersonalVocabulary = usePersonalVocabulary
+    }
+
     private var recognitionTask: SFSpeechRecognitionTask?
     private var continuation: CheckedContinuation<String, Error>?
     private var temporaryAudioURL: URL?
@@ -71,7 +77,7 @@ final class AppleOnDeviceSpeechTranscriber: DeviceSpeechTranscriptionService {
         request.taskHint = .dictation
         request.addsPunctuation = true
         // The person's names and terms, as dictation expects them (issue 4858).
-        request.contextualStrings = DictationVocabulary.hints()
+        if usePersonalVocabulary { request.contextualStrings = DictationVocabulary.hints() }
 
         return try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { continuation in

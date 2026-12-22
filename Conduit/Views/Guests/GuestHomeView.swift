@@ -33,7 +33,7 @@ struct GuestHomeView: View {
         .navigationDestination(item: $opened) { open in
             if let session = app.session(ownerInbox: open.ownerInbox) {
                 GuestChatView(model: GuestChatModel(session: session, bot: open.bot, chat: open.chat, isShared: open.isShared,
-                                                    downloads: app.downloads(for: open.ownerInbox)))
+                                                    downloads: app.downloads(for: open.ownerInbox)), classic: open.classic)
             }
         }
     }
@@ -46,6 +46,7 @@ struct GuestChatOpen: Hashable, Identifiable {
     let bot: GuestBot
     let chat: String?
     var isShared = false
+    var classic = false
 }
 
 /// One owner's bots and the chosen bot's chats.
@@ -68,10 +69,20 @@ struct GuestOwnerSection: View {
 
     var body: some View {
         Section {
-            GuestBotFaces(bots: session.access.bots, size: 48, selected: chosen?.id, downloads: downloads) { picked in
-                bot = picked
+            if session.access.bots.isEmpty {
+                Text(verbatim: String(format: AppLocalization.string(
+                    "No bots are shared with you right now. Ask %@ to share a bot with you, or send a fresh invite.",
+                    table: .rooms), session.access.ownerName))
+                    .scaledFont(.footnote)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("guest.home.no-bots")
+            } else {
+                GuestBotFaces(bots: session.access.bots, size: 48, selected: chosen?.id, downloads: downloads) { picked in
+                    bot = picked
+                }
+                .listRowBackground(Color.clear)
             }
-            .listRowBackground(Color.clear)
             if let chosen {
                 Button {
                     opened.wrappedValue = GuestChatOpen(ownerInbox: session.access.ownerInbox, bot: chosen, chat: nil)
@@ -80,6 +91,14 @@ struct GuestOwnerSection: View {
                     Label(AppLocalization.string("New chat"), systemImage: "square.and.pencil")
                 }
                 .accessibilityIdentifier("guest.new-chat")
+                Button {
+                    opened.wrappedValue = GuestChatOpen(ownerInbox: session.access.ownerInbox, bot: chosen, chat: nil, classic: true)
+                    openedNew = true
+                } label: {
+                    Label(AppLocalization.string("Call ${profile}").replacingOccurrences(of: "${profile}", with: chosen.name),
+                          systemImage: "phone")
+                }
+                .accessibilityIdentifier("guest.classic")
                 ForEach(chats) { row in
                     // Through the home's one destination, so a revoked owner's chat closes too.
                     Button {

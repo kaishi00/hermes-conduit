@@ -300,12 +300,36 @@ final class GuestSession: ObservableObject {
 
     func bots() async throws -> [GuestBot] {
         let data = try await request("guest.bots", [:])
+        return try roster(data)
+    }
+
+    /// A call always starts from the live roster, never the last displayed list.
+    func classicGrant(bot: String) async throws -> String {
+        let data = try await request("guest.bots", ["classic_bot": .string(bot)])
+        guard isLive, try roster(data).contains(where: { $0.id == bot }),
+              let marker = data["classic"]?.string, marker.utf8.count == 64,
+              marker.allSatisfy({ "0123456789abcdef".contains($0) }) else {
+            throw GuestRequestError(code: "unavailable")
+        }
+        return marker
+    }
+
+    private func roster(_ data: GuestJSON) throws -> [GuestBot] {
+        // A reply without a bots array is not an authoritative empty grant. A transient
+        // profile lookup failure comes back as an error, leaving the saved list untouched.
+        guard let rows = data["bots"]?.array else { throw GuestRequestError(code: "unavailable") }
+        let bots = rows.compactMap(GuestBot.init(json:))
+        guard bots.count == rows.count, Set(bots.map(\.id)).count == bots.count,
+              bots.allSatisfy({ !$0.id.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty &&
+                                !$0.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }) else {
+            throw GuestRequestError(code: "unavailable")
+        }
         let features = data["features"]?.array?.compactMap(\.string)
         if features != access.featureList {
             access.featureList = features
             persist()
         }
-        return (data["bots"]?.array ?? []).compactMap(GuestBot.init(json:))
+        return bots
     }
 
     /// Asks the owner which bots they share now and keeps the answer, so a bot they add or take
@@ -355,7 +379,7 @@ final class GuestSession: ObservableObject {
     /// the turn stays open and is asked after, so this returns "new" then).
     @discardableResult
     func send(chat: String, bot: String?, text: String, files: [GuestUploadRef] = [], voice: GuestVoiceRef? = nil,
-              retryOf: String? = nil, onTurn: ((String) -> Void)? = nil) async throws -> (turn: String, chat: String, accepted: Bool) {
+              retryOf: String? = nil, classic: String? = nil, onTurn: ((String) -> Void)? = nil) async throws -> (turn: String, chat: String, accepted: Bool) {
         if text.hasPrefix("/") { throw GuestRequestError(code: "slash_refused") }
         var files = files
         var voice = voice
@@ -368,7 +392,7 @@ final class GuestSession: ObservableObject {
               files.count <= GuestFilesProtocol.maxFilesPerSend else { throw GuestRequestError(code: "too_large") }
         let turn = "t" + GuestJoin.randomID(21)
         let sent = GuestOpenTurn(turn: turn, chat: chat, bot: bot ?? "", text: text, lastContiguous: -1, sentAt: now(), retryOf: retryOf,
-                                 files: files.isEmpty ? nil : files, voice: voice)
+                                 files: files.isEmpty ? nil : files, voice: voice, classic: classic)
         access.openTurns.append(sent)
         transcripts[turn] = GuestTranscript(turn: turn)
         sentTurns[turn] = sent
@@ -625,6 +649,10 @@ final class GuestSession: ObservableObject {
         members.append(.init("text", .string(sent.text)))
         if !sent.bot.isEmpty { members.append(.init("bot", .string(sent.bot))) }
         if let retryOf = sent.retryOf { members.append(.init("retry_of", .string(retryOf))) }
+        if let marker = sent.classic {
+            members.append(.init("classic", .string(marker)))
+            return try await request("guest.classic", members, lateTurn: sent.turn)
+        }
         return try await request("guest.send", members, lateTurn: sent.turn)
     }
 
@@ -681,7 +709,7 @@ final class GuestSession: ObservableObject {
         } catch let error as GuestMailboxError {
             // A 2xx receipt over the byte limit is not a refusal. Keep the original
             // turn for reconciliation instead of offering a duplicate send.
-            let uncertain = kind == "guest.send" && (200..<300).contains(error.status ?? 0)
+            let uncertain = (kind == "guest.send" || kind == "guest.classic") && (200..<300).contains(error.status ?? 0)
             throw GuestRequestError(code: error.isRetryable || uncertain ? "unreachable" : "unavailable")
         }
     }
@@ -743,7 +771,7 @@ final class GuestSession: ObservableObject {
         GuestOpenTurn(turn: open.turn, chat: chat, bot: open.bot, text: open.text,
                       lastContiguous: open.lastContiguous, sentAt: open.sentAt,
                       retryOf: open.retryOf, files: open.files, voice: open.voice,
-                      accepted: accepted ?? open.accepted)
+                      accepted: accepted ?? open.accepted, classic: open.classic)
     }
 
     /// Removes the staged copies a turn sent from its draft, in every open chat's shared uploads and on disk.
@@ -821,6 +849,29 @@ final class GuestSession: ObservableObject {
         all.append(kept)
         // Bounded: the newest 100 closed turns kept.
         access.keptTurns = Array(all.suffix(100))
+    }
+
+    /// The reply rows already attributed to a finished turn in this chat, by row id and owner.
+    func usedReplies(chat: String?, bot: String) -> [Int: String] {
+        guard let chat, chat != "new", let rows = access.usedReplyRows?["\(bot)\u{1F}\(chat)"] else { return [:] }
+        var claims: [Int: String] = [:]
+        for (row, turn) in rows {
+            if let id = Int(row) { claims[id] = turn }
+        }
+        return claims
+    }
+
+    /// Keep a consumed reply row across relaunches so one saved answer retires only once.
+    func recordUsedReply(row: Int, chat: String?, bot: String, turn: String) {
+        guard let chat, chat != "new" else { return }
+        let key = "\(bot)\u{1F}\(chat)"
+        var all = access.usedReplyRows ?? [:]
+        var rows = all[key] ?? [:]
+        guard rows[String(row)] == nil else { return }
+        rows[String(row)] = turn
+        all[key] = rows
+        access.usedReplyRows = all
+        persist()
     }
 
     /// The page holds this finished turn: it no longer needs keeping for a relaunch.

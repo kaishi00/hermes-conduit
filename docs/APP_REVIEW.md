@@ -22,6 +22,11 @@ shares one or more bots with them (docs/FEATURE_MAP.md, Guest access).
 - **What a guest can reach.** Only the bots in their invite, through the
   owner's Hermes. The join card says the bots run on the owner's computer, so
   the owner can read what the guest sends, even in a private chat.
+- **Classic calls.** Select a shared bot, tap Call, then confirm. Microphone
+  and speech permissions are for local recognition. Only the resulting text
+  goes to the shared bot, like a guest chat. Replies are spoken locally.
+  A compatible host and on-device speech support are required. End call
+  stops audio; Stop cancels a running reply. No provider account is needed.
 - **Pictures, files and voice messages.** A guest can send pictures,
   documents and voice messages (up to 10 a message, 16 MB each) and see what
   the bot sends back. Everything goes to the owner's own Hermes through its

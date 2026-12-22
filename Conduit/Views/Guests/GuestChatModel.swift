@@ -79,12 +79,19 @@ final class GuestChatModel: ObservableObject {
     /// When each page row was first seen here, by this device's clock: a row already
     /// on screen before a turn was sent can't become that turn's copy on a refresh.
     private var firstSeen: [Int: Date] = [:]
-    /// Rows first returned by a page read that straddled a send: their own owner timestamp
-    /// can still be the sent turn's row, unlike a row already on screen before the send.
-    private var straddledRows: Set<Int> = Set()
+    /// When each page row first arrived in a response, by this device's clock: a reply can
+    /// arrive in a response to a read issued before the send; only its first arrival counts.
+    private var firstReceived: [Int: Date] = [:]
+    /// Rows first returned by a page read that straddled a send, with the turns whose send
+    /// that read straddled: their owner timestamp can still be that turn's row, unlike a row
+    /// already on screen before the send, and never another later send's row.
+    private var straddledRows: [Int: Set<String>] = [:]
     /// Copies already matched to a turn, by row id: kept while the row or turn remains
     /// so a later match can never take a row another turn already owned.
     private var claimedRows: [Int: String] = [:]
+    /// Assistant rows already attributed to a finished turn's reply: one assistant row
+    /// never retires two answers, even after its turn leaves the kept list.
+    private var claimedReplies: [Int: String] = [:]
     /// Finished turns superseded without the page holding a replied copy yet; their kept replies stay.
     private var awaitingReply: Set<String> = []
     /// Bounded automatic rereads while `awaitingReply` waits for the page's reply row.
@@ -134,19 +141,21 @@ final class GuestChatModel: ObservableObject {
     /// is consumed; one sent in the page's newest second stays drawn until the page holds a copy;
     /// a running, failed or lost one stays, with its notice and Retry, and its message isn't drawn
     /// twice. A copy must be within the clock grace of the send and couldn't have been on screen
-    /// before it was sent, unless the row was already established for the turn. A row first returned
-    /// by a read that straddled a send may match on a later read when its owner timestamp isn't
-    /// earlier than the send; earlier pages take their cursor row's first-seen time. A finished turn
-    /// keeps its own at-or-before-send copy with a reply after it, and otherwise yields a page copy
-    /// first seen after a later same-text send within its grace to that send. A turn prefers a copy
-    /// outside that later send's span and not assignable to a later same-text turn, then the copy
-    /// nearest its own clock. A finished turn matched to a grace copy without a reply after it stays
-    /// drawn and kept until the page holds its reply; a reply counts when no later user row precedes
-    /// the next assistant row or a later assistant row carries the kept reply's text. A later send's
-    /// replied copy stands in for a superseded finished turn only when that turn has no own-window
-    /// copy (same-key newest row within the grace before its send, first seen at or after the send);
-    /// otherwise the superseded turn stays drawn with its reply kept. The tick rereads a bounded
-    /// number of times while waiting for a kept reply.
+    /// before it was sent. A history read initiated before the send, or earlier pages bound to its
+    /// cursor, never proves ownership on repeated reads whatever the owner clock; a fresh eligible
+    /// own copy first seen on a post-send newest read can match. A straddled row reconciles only
+    /// on a later post-send newest read, with the completed turn's nonempty exact reply first
+    /// received at or after the send (even if the read began before it) on the newest page after
+    /// that row, with no intervening user, gap, other matching reply or claimant; a distinct
+    /// post-send row wins over it. A finished
+    /// turn keeps its own page or retained copy at or before its send when any assistant row
+    /// follows it (its reply still needs attribution to retire), and otherwise yields a page
+    /// copy first seen after a later same-text send within its grace to that send. A turn
+    /// prefers a copy outside that later send's span and not assignable to a later same-text turn,
+    /// then the copy nearest its own clock. One assistant row never retires two answers. A finished
+    /// turn without its attributed reply stays drawn with its kept reply (a superseded turn keeps
+    /// it too, never taking a later copy's reply); the tick rereads a bounded number of times
+    /// while waiting for that reply.
     var turns: [Turn] {
         let retried = Set(session.sentTurns.values.compactMap(\.retryOf))
         let rows = session.sentTurns(inChat: chat, bot: bot.id, including: newChatTurn)
@@ -182,15 +191,10 @@ final class GuestChatModel: ObservableObject {
                         // a row in that window can still be this send's own row when the owner clock trails.
                         if let between, !allowBetween, copy.at > between.older, copy.at < between.newer { return false }
                     }
-                    guard let seen = firstSeen[copy.id] else { return false }
-                    if seen < sentAt {
-                        // A read that started before this send can return old page text or the send's
-                        // own row; only a row first returned after the send, with a timestamp not
-                        // earlier than the send, can still be the turn's. Rows on screen before the
-                        // send stay blocked.
-                        guard straddledRows.contains(copy.id), copy.at != .distantPast,
-                              Int(copy.at.timeIntervalSince1970) >= sent else { return false }
-                    }
+                    // A history read initiated before the send never proves ownership, whatever
+                    // the owner clock; only a row first observed by a post-send read matches here.
+                    // A straddled row reconciles only below, with a newly observed exact reply.
+                    guard let seen = firstSeen[copy.id], seen >= sentAt else { return false }
                     return true
                 }) else { return nil }
                 return copies.remove(at: index)
@@ -224,11 +228,17 @@ final class GuestChatModel: ObservableObject {
             lastByKey[key] = sent.sentAt
         }
         var awaiting = Set<String>()
+        var replyClaims = claimedReplies
+        for (row, owner) in session.usedReplies(chat: chat, bot: bot.id) where replyClaims[row] == nil {
+            replyClaims[row] = owner
+        }
         let result: [Turn] = rows.compactMap { sent in
             let turn = Turn(id: sent.turn, text: sent.text, sentAt: sent.sentAt, files: sent.files ?? [], voice: sent.voice,
                             retried: retried.contains(sent.turn))
             let pageMessages = messages
             let seenByRow = firstSeen
+            let returnedByRow = firstReceived
+            let latestSet = latestIDs
             let claimedByRow = claimedRows
             let files = (sent.files ?? []).map(\.name) + [sent.voice?.name].compactMap { $0 }
             let key = Self.pageKey(sent.text, files: files)
@@ -237,68 +247,83 @@ final class GuestChatModel: ObservableObject {
                 copy.key == key || (voiceFiles != nil && copy.voiceKey == voiceFiles.map { Self.filesKey($0) })
             }
             let sentSecond = Int(sent.sentAt.timeIntervalSince1970)
-            let beforeNewest = sentSecond < newestSecond
             let older = sentSecond <= newestSecond
             let grace = Int(Self.pageClockGrace)
             let finished: Bool
             if case .done = session.transcripts[sent.turn]?.state { finished = true } else { finished = false }
             let replyText = session.transcripts[sent.turn]?.text
-            let hasReplyAfter: (PageCopy) -> Bool = { copy in
-                // A reply belongs to this row when no later user row comes before the next reply, or
-                // when a later assistant row carries the kept reply's text (shared-chat interleaving).
-                let laterReplies = pageMessages.filter { $0.role == "assistant" && $0.id > copy.id }
-                guard let reply = laterReplies.first else { return false }
-                if !pageMessages.contains(where: { $0.role == "user" && $0.id > copy.id && $0.id < reply.id }) {
-                    return true
-                }
-                guard let text = replyText, !text.isEmpty else { return false }
-                return laterReplies.contains { $0.text == text }
+            func canUseReply(_ id: Int) -> Bool {
+                guard let owner = replyClaims[id] else { return true }
+                return owner == sent.turn
             }
-            // Its own page copy at or before the send with a reply after it is kept for this turn even when
-            // a later same-text send exists; without it, a newer copy first seen after the later send is
-            // reserved for that send.
-            func reservesOwnCopy() -> Bool {
-                copies.contains { copy in
-                    guard copy.newest, matchesCopy(copy), hasReplyAfter(copy), copy.at != .distantPast,
-                          claimedByRow[copy.id] == nil || claimedByRow[copy.id] == sent.turn,
-                          let seen = seenByRow[copy.id], seen >= sent.sentAt else { return false }
-                    let at = Int(copy.at.timeIntervalSince1970)
-                    return at >= sentSecond - grace && at <= sentSecond
+            // A reply belongs to this row when no later user row comes before the next reply, or
+            // when a later assistant row carries the kept reply's text (shared-chat interleaving).
+            func normalReplyID(after copy: PageCopy) -> Int? {
+                let later = pageMessages.filter { $0.id > copy.id }
+                if let text = replyText, !text.isEmpty {
+                    return later.first(where: { $0.role == "assistant" && !$0.truncated && $0.text == text && canUseReply($0.id) })?.id
                 }
-            }
-            var superseded = false
-            var yieldedReply = false
-            if finished, matchedRows[sent.turn] == nil, let next = nextSame[sent.turn], !reservesOwnCopy() {
-                let hasOwnWindowCopy = copies.contains { copy in
-                    guard copy.newest, matchesCopy(copy), copy.at != .distantPast,
-                          let seen = seenByRow[copy.id], seen >= sent.sentAt else { return false }
-                    let at = Int(copy.at.timeIntervalSince1970)
-                    return at >= sentSecond - grace && at <= sentSecond
-                }
-                for copy in copies where copy.newest && matchesCopy(copy) &&
-                    !(copy.at == .distantPast) && abs(copy.at.timeIntervalSince(next)) <= Self.pageClockGrace {
-                    guard let seen = seenByRow[copy.id], seen >= next else { continue }
-                    superseded = true
-                    // A superseding copy's reply stands in only when the old turn has no own-window copy.
-                    if hasReplyAfter(copy), !hasOwnWindowCopy,
-                       claimedByRow[copy.id] == nil || claimedByRow[copy.id] == sent.turn {
-                        yieldedReply = true
-                    }
-                }
-            }
-            if superseded {
-                // No claim is held while superseded (the matchedRows check above is nil). A reply without a
-                // replied page copy is kept drawn (its words are already on the page) until the page holds it.
-                if !yieldedReply {
-                    awaiting.insert(sent.turn)
-                    var kept = turn
-                    kept.wordsOnPage = true
-                    return kept
+                if let reply = later.first(where: {
+                    $0.role == "assistant" && !$0.truncated && canUseReply($0.id)
+                }) {
+                    let blocked = later.contains { $0.role == "user" && $0.id < reply.id }
+                    if !blocked { return reply.id }
                 }
                 return nil
             }
+            // A straddled row reconciles only with its completed turn's nonempty exact reply,
+            // first received at or after the send on the newest page (even if that read began
+            // before the send), with no intervening user or gap, no other matching reply, and no
+            // prior claimant.
+            func straddledReplyID(after copy: PageCopy, text: String) -> Int? {
+                let later = pageMessages.filter { $0.id > copy.id }.sorted { $0.id < $1.id }
+                let matching = later.filter { $0.role == "assistant" && !$0.truncated && $0.text == text }
+                guard matching.count == 1, let row = matching.first else { return nil }
+                if later.contains(where: { $0.role == "user" && $0.id < row.id }) { return nil }
+                let beforeReply = later.filter { $0.id < row.id }
+                if row.id - copy.id - 1 != beforeReply.count { return nil }
+                guard latestSet.contains(row.id), canUseReply(row.id),
+                      let received = returnedByRow[row.id], received >= sent.sentAt else { return nil }
+                return row.id
+            }
+            // Its own page or retained copy at or before the send with any assistant row after it
+            // (attributed or not) is kept for this turn even when a later same-text send exists;
+            // otherwise a copy first seen after that later send is reserved for it.
+            func reservesOwnCopy() -> Bool {
+                for copy in copies {
+                    guard matchesCopy(copy), copy.at != .distantPast,
+                          claimedByRow[copy.id] == nil || claimedByRow[copy.id] == sent.turn,
+                          let seen = seenByRow[copy.id], seen >= sent.sentAt else { continue }
+                    let at = Int(copy.at.timeIntervalSince1970)
+                    guard at >= sentSecond - grace, at <= sentSecond else { continue }
+                    if normalReplyID(after: copy) != nil
+                        || pageMessages.contains(where: { $0.id > copy.id && $0.role == "assistant" }) {
+                        return true
+                    }
+                }
+                return false
+            }
+            var superseded = false
+            if finished, matchedRows[sent.turn] == nil, let next = nextSame[sent.turn],
+               next.timeIntervalSince(sent.sentAt) <= Self.pageClockGrace, !reservesOwnCopy() {
+                for copy in copies where matchesCopy(copy) && copy.at != .distantPast &&
+                    abs(copy.at.timeIntervalSince(next)) <= Self.pageClockGrace {
+                    guard let seen = seenByRow[copy.id], seen >= next else { continue }
+                    superseded = true
+                }
+            }
+            if superseded {
+                // A superseded finished turn keeps its reply drawn; one later copy never lends its
+                // reply to retire this answer.
+                awaiting.insert(sent.turn)
+                var kept = turn
+                kept.wordsOnPage = true
+                return kept
+            }
             var matched = false
             var matchedCopy: PageCopy?
+            var matchedWithEvidence = false
+            var hasStraddledCopy = false
             if let id = matchedRows[sent.turn], let index = copies.firstIndex(where: { $0.id == id }) {
                 matchedCopy = copies[index]
                 copies.remove(at: index)
@@ -327,12 +352,43 @@ final class GuestChatModel: ObservableObject {
                 if pageTurns.contains(sent.turn),
                    let copy = takeCopy(turn: sent.turn, key: key, voiceFiles: voiceFiles, sentAt: sent.sentAt,
                                        older: finished || older,
-                                       notAfter: finished && beforeNewest ? sent.sentAt : nil,
+                                       notAfter: nil,
                                        between: between) {
                     matchedCopy = copy
                     matchedRows[sent.turn] = copy.id
                     claimedRows[copy.id] = sent.turn
                     matched = true
+                }
+                // A row straddled by the send is not proof by timestamp or repeated reads; it reconciles
+                // only with its completed turn's nonempty exact reply newly received after the row with
+                // no intervening user row or gap. A distinct post-send copy above wins over it.
+                if !matched {
+                    let straddledCopies = copies.enumerated().filter { pair in
+                        let copy = pair.element
+                        guard matchesCopy(copy), straddledRows[copy.id]?.contains(sent.turn) == true,
+                              copy.at != .distantPast,
+                              let seen = seenByRow[copy.id], seen < sent.sentAt,
+                              claimedByRow[copy.id] == nil || claimedByRow[copy.id] == sent.turn else { return false }
+                        let at = Int(copy.at.timeIntervalSince1970)
+                        return at >= sentSecond - grace && at <= sentSecond + grace
+                    }
+                    hasStraddledCopy = !straddledCopies.isEmpty
+                    if pageTurns.contains(sent.turn), finished, let text = replyText, !text.isEmpty {
+                        for candidate in straddledCopies {
+                            if let reply = straddledReplyID(after: candidate.element, text: text) {
+                                replyClaims[reply] = sent.turn
+                                session.recordUsedReply(row: reply, chat: chat == "new" ? sent.chat : chat,
+                                                        bot: bot.id, turn: sent.turn)
+                                matchedCopy = candidate.element
+                                copies.remove(at: candidate.offset)
+                                matchedRows[sent.turn] = candidate.element.id
+                                claimedRows[candidate.element.id] = sent.turn
+                                matched = true
+                                matchedWithEvidence = true
+                                break
+                            }
+                        }
+                    }
                 }
             }
             // Only a reply that finished is left to the page: a running, failed or lost one keeps its reply,
@@ -342,20 +398,27 @@ final class GuestChatModel: ObservableObject {
                 kept.wordsOnPage = matched
                 return kept
             }
-            // Finished before the page's newest message: the page is its record (in a long chat, past the page's
-            // window), and its own earlier copy was consumed so a later send of the same words can't claim it.
-            if beforeNewest { return nil }
-            // Finished in the page's newest second or later: left to the page when matched; without a copy
-            // yet (a page read raced the send) it stays drawn until the refresh. A matched copy from another
-            // second without an assistant reply after it doesn't yet prove the page holds the finished reply,
-            // so keep the turn and its kept reply drawn until a later load sees that reply.
-            if matched {
-                if let copy = matchedCopy, Int(copy.at.timeIntervalSince1970) != sentSecond, !hasReplyAfter(copy) {
-                    awaiting.insert(sent.turn)
-                    var kept = turn
-                    kept.wordsOnPage = true
-                    return kept
+            // A done turn stays drawn and keeps its reply until the page holds its answer; one
+            // assistant row can retire only one completed answer. Only a finished turn whose row is
+            // older than the page's grace window is left to paged history without its local reply.
+            if matchedWithEvidence { return nil }
+            if let copy = matchedCopy {
+                if let reply = normalReplyID(after: copy) {
+                    replyClaims[reply] = sent.turn
+                    session.recordUsedReply(row: reply, chat: chat == "new" ? sent.chat : chat,
+                                            bot: bot.id, turn: sent.turn)
+                    return nil
                 }
+                awaiting.insert(sent.turn)
+                var kept = turn
+                kept.wordsOnPage = true
+                return kept
+            }
+            if hasStraddledCopy {
+                awaiting.insert(sent.turn)
+                return turn
+            }
+            if sent.sentAt.timeIntervalSince1970 + Self.pageClockGrace < newestOnPage.timeIntervalSince1970 {
                 return nil
             }
             return turn
@@ -363,6 +426,7 @@ final class GuestChatModel: ObservableObject {
         matchedRows = matchedRows.filter { live.contains($0.key) }
         let rowIDs = Set(messages.map(\.id))
         claimedRows = claimedRows.filter { rowIDs.contains($0.key) || live.contains($0.value) }
+        claimedReplies = replyClaims.filter { rowIDs.contains($0.key) }
         awaitingReply = awaiting
         var retries: [String: Int] = [:]
         for turn in awaiting { retries[turn] = awaitingRetries[turn] ?? Self.replyRereadLimit }
@@ -422,8 +486,10 @@ final class GuestChatModel: ObservableObject {
         do {
             let page = try await session.page(chat: chat)
             guard self.chat == chat, !Task.isCancelled else { return }
+            let receivedAt = now()
             let nowTurns = Set(session.sentTurns(inChat: chat, bot: bot.id, including: newChatTurn).map(\.turn))
-            merge(page, before: nil, seenAt: readAt, straddled: !nowTurns.isSubset(of: readTurns))
+            let straddledSends = nowTurns.subtracting(readTurns)
+            merge(page, before: nil, seenAt: readAt, receivedAt: receivedAt, straddled: straddledSends)
             pageTurns = readTurns
             // Finished turns the page now holds needn't be kept for a relaunch; failed or lost ones stay for Retry.
             let shown = Set(turns.map(\.id))
@@ -445,11 +511,11 @@ final class GuestChatModel: ObservableObject {
         // Earlier rows existed by the time their cursor row was first seen, even if this read is later;
         // a straddled cursor keeps that provenance for its earlier rows.
         let seenAt = min(readAt, firstSeen[before] ?? readAt)
-        let cursorStraddled = straddledRows.contains(before)
+        let cursorStraddled = straddledRows[before] ?? []
         do {
             let page = try await session.page(chat: chat, before: before)
             guard self.chat == chat, earlier.contains(before), !Task.isCancelled else { return }
-            merge(page, before: before, seenAt: seenAt, straddled: cursorStraddled)
+            merge(page, before: before, seenAt: seenAt, receivedAt: now(), straddled: cursorStraddled)
         } catch let error as GuestRequestError {
             if self.chat == chat, !Task.isCancelled { take(error) }
         } catch {}
@@ -457,7 +523,7 @@ final class GuestChatModel: ObservableObject {
 
     /// Replace only the answered range. A disjoint refresh leaves a load button at
     /// the gap, not a jump in history or a discarded older page (desktop#2230).
-    private func merge(_ page: GuestPage, before: Int?, seenAt: Date, straddled: Bool) {
+    private func merge(_ page: GuestPage, before: Int?, seenAt: Date, receivedAt: Date, straddled: Set<String>) {
         var seen = Set<Int>()
         let incoming = page.messages.filter { row in
             if let before, row.id >= before { return false }
@@ -467,7 +533,8 @@ final class GuestChatModel: ObservableObject {
         guard !page.more || first != nil else { return }
         for row in incoming where firstSeen[row.id] == nil {
             firstSeen[row.id] = seenAt
-            if straddled { straddledRows.insert(row.id) }
+            firstReceived[row.id] = receivedAt
+            if !straddled.isEmpty { straddledRows[row.id, default: []].formUnion(straddled) }
         }
         if before == nil { latestIDs = seen }
         let older = page.more ? messages.filter { $0.id < (first ?? Int.min) } : []
@@ -501,6 +568,38 @@ final class GuestChatModel: ObservableObject {
     }
 
     // MARK: - Acting
+
+    /// Pin the exact turn before send can suspend. Page reconciliation may retire
+    /// it before the accept arrives; never infer which reply to speak from a row.
+    func classicReply(_ words: String, marker: String) async throws -> String {
+        guard !sending, runningTurn == nil, !closed, session.isLive else { throw CancellationError() }
+        let (replies, channel) = AsyncStream<GuestTranscript>.makeStream()
+        var observer: AnyCancellable?
+        defer { observer?.cancel(); channel.finish() }
+        // Once submitted, the send owns its receipt even if hang-up cancels audio.
+        let delivery = Task { @MainActor in
+            await self.send(words, retryOf: nil, classic: marker) { [session = self.session] id in
+                observer = session.$transcripts.sink { turns in
+                    if let reply = turns[id], reply.state.isClosed {
+                        channel.yield(reply)
+                        channel.finish()
+                    }
+                }
+            }
+        }
+        guard await delivery.value != nil else { throw CancellationError() }
+        for await reply in replies {
+            try Task.checkCancellation()
+            guard session.isLive, !closed else { break }
+            followLateAccept()
+            switch reply.state {
+            case .done: return reply.text
+            case .failed(code: "stopped", tools: _): return "" // Stop skips readback, not a microphone error.
+            default: throw CancellationError()
+            }
+        }
+        throw CancellationError()
+    }
 
     /// Sends; false when the owner refused it (its words show, and the view puts the text back in the box).
     @discardableResult
@@ -715,6 +814,10 @@ final class GuestChatModel: ObservableObject {
             String(format: AppLocalization.string(
                 "%1$@ isn't set up for sharing yet. Ask whoever shared it to open Settings > Multiplayer, pick %2$@ and tap Set up.",
                 table: .rooms), bot, bot)
+        case "stale_bot":
+            AppLocalization.string(
+                "This bot is no longer available. Ask the owner to remove or replace it, or send you a fresh invite.",
+                table: .rooms)
         default:
             nil
         }
@@ -744,13 +847,15 @@ final class GuestChatModel: ObservableObject {
 
     /// The message shows at once (the session keeps it from the start); a refusal drops it.
     @discardableResult
-    private func send(_ text: String, files: [GuestUploadRef] = [], voice: GuestVoiceRef? = nil, retryOf: String?) async -> (turn: String, accepted: Bool)? {
+    private func send(_ text: String, files: [GuestUploadRef] = [], voice: GuestVoiceRef? = nil, retryOf: String?,
+                      classic: String? = nil, started: ((String) -> Void)? = nil) async -> (turn: String, accepted: Bool)? {
         notice = nil
         sending = true
         defer { sending = false }
         do {
-            let sent = try await session.send(chat: chat ?? "new", bot: bot.id, text: text, files: files, voice: voice, retryOf: retryOf,
+            let sent = try await session.send(chat: chat ?? "new", bot: bot.id, text: text, files: files, voice: voice, retryOf: retryOf, classic: classic,
                                               onTurn: { [weak self] turn in
+                started?(turn)
                 // A new chat keeps drawing its turn while the accept names its chat: no blink between the two.
                 if self?.chat == nil || self?.chat == "new" { self?.newChatTurn = turn }
             })

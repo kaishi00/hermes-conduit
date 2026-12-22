@@ -45,12 +45,15 @@ protocol GeminiLiveSessionControlling: AnyObject {
     /// `onSent` runs once the socket took the message; `onFailure` when it
     /// never reached the socket.
     func send(_ message: LiveVoiceClientMessage, onSent: (@MainActor () -> Void)?, onFailure: (@MainActor () -> Void)?)
+    func sendPrivate(_ message: LiveVoiceClientMessage, permitted: @escaping @MainActor () -> Bool, onFailure: (@MainActor () -> Void)?)
     /// The user stopped the reply (the Interrupt button): the server stops
     /// it too. A requirement, so the controller's call reaches Local Live's.
     func cancelResponse()
 }
 
 extension GeminiLiveSessionControlling {
+    // Local Live has no private context lane.
+    func sendPrivate(_ message: LiveVoiceClientMessage, permitted: @escaping @MainActor () -> Bool, onFailure: (@MainActor () -> Void)?) { onFailure?() }
     var connectionGeneration: Int { 0 }
     /// Sessions that never resume (Grok Live) never start one fresh, so
     /// setting this on them does nothing, on purpose.

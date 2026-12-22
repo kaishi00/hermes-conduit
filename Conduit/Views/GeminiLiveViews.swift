@@ -43,6 +43,7 @@ struct GeminiLiveSettingsModel {
     var setThinking: (GeminiLiveThinking) -> Void = { _ in }
     var memory: Bool = false
     var setMemory: (Bool) -> Void = { _ in }
+    var watchMemoryPending: Bool = false
     var personality: Bool = false
     var setPersonality: (Bool) -> Void = { _ in }
     /// Save calls to the Hermes host's session history (Sessions > Voice).
@@ -207,6 +208,11 @@ struct GeminiLiveSettingsSection: View {
                 Text(model.provider == .qwenLive ? AppLocalization.string("Qwen gets what your Hermes agent remembers about you, from whichever memory Hermes is set up with, and can search it for more. That memory is sent to Alibaba Cloud with the conversation. Applies to the next conversation.", table: .voice) : AppLocalization.string("Gemini gets what your Hermes agent remembers about you, from whichever memory Hermes is set up with, and can search it for more. That memory is sent to Google with the conversation. Applies to the next conversation.", table: .voice))
                     .scaledFont(.caption)
                     .foregroundStyle(.secondary)
+                if model.watchMemoryPending {
+                    Text(AppLocalization.string("Turning off memory for a Watch call is pending sync.", table: .voice))
+                        .scaledFont(.caption)
+                        .foregroundStyle(.secondary)
+                }
                 Toggle("Use Hermes personality", isOn: Binding(
                     get: { personality },
                     set: { requested in

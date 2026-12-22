@@ -15,7 +15,7 @@ final class OwnerGuestsModel: ObservableObject {
     static let dailyLimits: [Int?] = [nil, 10, 25, 50, 100]
 
     @Published private(set) var guests: [OwnerGuest] = []
-    @Published private(set) var privateSessions: Set<String> = []
+    @Published private(set) var privateSessions: Set<String>?
     @Published private(set) var loaded = false
     @Published private(set) var loadError: String?
     /// The last change's failure, under the guest it was for.
@@ -23,6 +23,9 @@ final class OwnerGuestsModel: ObservableObject {
     /// A Revoke or Remove device the guest's running reply held up: Try again.
     @Published private(set) var stillStopping: [String: String] = [:]
     @Published private(set) var working: Set<String> = []
+    /// Bumped after a grant conflict reload so the editor drops a stale draft and the
+    /// owner reviews the host's current bots explicitly.
+    @Published private(set) var grantReloaded: [String: Int] = [:]
     /// What a "still stopping" notice's Try again repeats: the revoke, or the device removal, it came from.
     enum StoppingAgain: Equatable {
         case revoke(deletePrivateChats: Bool)
@@ -31,6 +34,7 @@ final class OwnerGuestsModel: ObservableObject {
     private(set) var stoppingAgain: [String: StoppingAgain] = [:]
 
     let client: GuestsClient
+    weak var privacyState: AppState?
     let checks: GuestBotReadiness
 
     init(client: GuestsClient) {
@@ -42,27 +46,56 @@ final class OwnerGuestsModel: ObservableObject {
 
     /// A load that started before a change landed doesn't put the old row back over it.
     private var versions: [String: Int] = [:]
+    private var latestRead = 0
+    private var latestApplied = 0
 
+    // Conflict recovery and manual refresh read the same full list. A newer failure
+    // owns the retry banner, but cannot discard an earlier successful response.
     func load() async {
+        latestRead += 1
+        let read = latestRead
         let seen = versions
+        let edits = generation
+        let privacyRead = privacyState?.beginGuestPrivateRead(on: client.dashboardID)
+        defer { loaded = true }
         do {
-            let list = try await client.list()
-            let loaded = list.guests.filter { !$0.revoked }.map { row -> OwnerGuest in
-                guard versions[row.id] != seen[row.id], let local = guests.first(where: { $0.id == row.id }) else { return row }
-                return local
+            let list = try await client.list(requireCompleteGuests: false)
+            if let privacyRead, let ids = list.privateSessions {
+                privacyState?.acceptGuestPrivateSessions(ids, for: privacyRead)
             }
-            guests = loaded
-            // Only rows no local change is pending on become what a failed change goes back to:
-            // a local edit still on its way to Hermes isn't a confirmed value.
-            var server = confirmed
-            for row in list.guests where !row.revoked && versions[row.id] == seen[row.id] { server[row.id] = row }
-            confirmed = server
-            privateSessions = list.privateSessions
-            loadError = nil
+            guard read > latestApplied else { return }
+            latestApplied = read
+            if let ids = list.privateSessions { privateSessions = ids }
+            let returned = Set(list.guests.map(\.id))
+            var rows = list.guests.filter { !$0.revoked }.compactMap { row -> OwnerGuest? in
+                guard versions[row.id] == seen[row.id] else { return guest(row.id) }
+                confirmed[row.id] = row
+                // Keep the optimistic display of a queued edit, but roll back to
+                // the server's current grant if that edit fails.
+                if edits[row.id] != generation[row.id], sending[row.id] != nil { return guest(row.id) }
+                return row
+            }
+            // A partial read may add usable rows, but omission is not proof of removal.
+            if !list.complete {
+                rows.append(contentsOf: guests.filter { !returned.contains($0.id) })
+            }
+            let retained = Set(rows.map(\.id))
+            for id in confirmed.keys.filter({ !retained.contains($0) }) {
+                confirmed[id] = nil
+                errors[id] = nil
+                errorSetting[id] = nil
+                errorGeneration[id] = nil
+                grantReloaded[id] = nil
+                stillStopping[id] = nil
+                stoppingAgain[id] = nil
+            }
+            guests = rows
+            if latestRead == read {
+                loadError = list.complete ? nil : GuestsError.message(for: HermesError.invalidResponse)
+            }
         } catch {
-            loadError = GuestsError.message(for: error)
+            if latestRead == read { loadError = GuestsError.message(for: error) }
         }
-        loaded = true
     }
 
     // MARK: - Changes
@@ -82,10 +115,19 @@ final class OwnerGuestsModel: ObservableObject {
     }
 
     func setBots(_ id: String, _ bots: [String]) async {
+        await setBots(id, bots, expectedGrantRevision: confirmed[id]?.grantRevision)
+    }
+
+    /// `expectedGrantRevision` is the guest's revision when the owner started the bot
+    /// draft. If the confirmed grant moved since then, refuse instead of rebasing the
+    /// stale draft onto the newer grant.
+    func setBots(_ id: String, _ bots: [String], expectedGrantRevision: String?) async {
         guard !bots.isEmpty else { return }
         // The editor already shows the draft. Don't show it as granted on other
         // surfaces (such as Invite another device) before the check and PATCH land.
-        await change(id, "bots", { _ in }) { try await self.sendBots(id, bots) }
+        await change(id, "bots", { _ in }) {
+            try await self.sendBots(id, bots, expectedGrantRevision: expectedGrantRevision)
+        }
     }
 
     func setDailyLimit(_ id: String, _ limit: Int?) async {
@@ -106,6 +148,7 @@ final class OwnerGuestsModel: ObservableObject {
         defer { working.remove(id) }
         do {
             try await client.revoke(id, deletePrivateChats: deletePrivateChats)
+            versions[id, default: 0] += 1
             guests.removeAll { $0.id == id }
             confirmed[id] = nil
             stillStopping[id] = nil
@@ -126,6 +169,7 @@ final class OwnerGuestsModel: ObservableObject {
         defer { working.remove(id) }
         do {
             try await client.removeDevice(guest: id, device: device)
+            versions[id, default: 0] += 1
             if let index = guests.firstIndex(where: { $0.id == id }) { guests[index].devices.removeAll { $0.id == device } }
             if var row = confirmed[id] {
                 row.devices.removeAll { $0.id == device }
@@ -144,25 +188,93 @@ final class OwnerGuestsModel: ObservableObject {
 
     /// Runs inside the per-guest queue, after earlier PATCHes have either landed
     /// or rolled back. Never treat an optimistic addition as an existing grant.
-    private func sendBots(_ id: String, _ bots: [String]) async throws -> OwnerGuest {
-        guard let previous = confirmed[id]?.bots else { throw GuestsError(code: "unknown_guest") }
+    private func sendBots(_ id: String, _ bots: [String], expectedGrantRevision: String?) async throws -> OwnerGuest {
+        guard let previousGuest = confirmed[id] else { throw GuestsError(code: "unknown_guest") }
+        guard previousGuest.grantRevision == expectedGrantRevision else {
+            let conflict = await rejectChangedGrant(id)
+            throw conflict
+        }
+        let previous = previousGuest.bots
         let additions = bots.filter { !previous.contains($0) }
+        // A known missing bot can't be regranted (including a same-key replacement).
+        if additions.contains(where: { previousGuest.staleBotIDs.contains($0) }) {
+            throw GuestsError(code: "stale_bot")
+        }
         if !additions.isEmpty {
-            guard await checks.check(additions), confirmed[id]?.bots == previous else {
-                throw GuestsError(code: "bot_not_ready")
+            guard await checks.check(additions) else {
+                let checked = additions.allSatisfy { checks.status[$0] == .setup || checks.status[$0] == .ready }
+                let blocked = additions.contains { checks.status[$0] == .setup }
+                throw GuestsError(code: checked && blocked ? "bot_not_ready" : "unavailable")
             }
         }
+        guard let current = confirmed[id] else { throw GuestsError(code: "unknown_guest") }
+        guard current.bots == previous, current.grantRevision == expectedGrantRevision else {
+            let conflict = await rejectChangedGrant(id)
+            throw conflict
+        }
         do {
-            return try await client.update(id, bots: bots)
+            return try await client.update(id, bots: bots, grantRevision: previousGuest.grantRevision)
         } catch {
-            if !additions.isEmpty, GuestsError.from(error)?.code == "bot_not_ready" {
-                await checks.check(additions)
+            if let code = GuestsError.from(error)?.code {
+                switch code {
+                case "grant_changed", "stale_bot":
+                    // Reload the host's row; never rebase or retry the stale draft.
+                    grantReloaded[id, default: 0] += 1
+                    await load()
+                case "bot_not_ready" where !additions.isEmpty:
+                    await checks.check(additions)
+                default:
+                    break
+                }
             }
             throw error
         }
     }
 
+    /// Refuses a draft whose confirmed grant moved before it was sent.
+    private func rejectChangedGrant(_ id: String) async -> GuestsError {
+        grantReloaded[id, default: 0] += 1
+        await load()
+        return GuestsError(code: "grant_changed")
+    }
+
     // MARK: - Copy
+
+    /// A missing bot's owner-facing label: its ID is shown explicitly, never mapped by name.
+    static func missingBotName(_ id: String) -> String {
+        String(format: AppLocalization.string("%@ (missing)", table: .rooms), id)
+    }
+
+    static func botDisplayName(_ id: String, bots: [GuestBot], stale: Set<String>) -> String {
+        if stale.contains(id) { return missingBotName(id) }
+        return bots.first { $0.id == id }?.name ?? id
+    }
+
+    /// Guidance for authoritative missing bots; nil for an older plugin or none missing.
+    static func staleGuidance(_ guest: OwnerGuest) -> String? {
+        guard let staleBots = guest.staleBots, !staleBots.isEmpty else { return nil }
+        let stale = Set(staleBots)
+        if !guest.bots.isEmpty, guest.bots.allSatisfy({ stale.contains($0) }) {
+            return AppLocalization.string(
+                "This guest only has missing bots. Add a bot that's ready to share, save, then remove the missing bot — or revoke this guest.",
+                table: .rooms)
+        }
+        return AppLocalization.string(
+            "Missing bots are no longer on this Hermes. Remove them or add a ready replacement first.", table: .rooms)
+    }
+
+    static var staleDeviceInviteMessage: String {
+        AppLocalization.string("Remove or replace the missing bots in the guest's settings before inviting another device.", table: .rooms)
+    }
+
+    /// The ordered grant draft after a toggle. A known missing bot can be removed
+    /// from the current grant, but never selected again as a replacement.
+    static func draftBots(ids: [String], current: [String], stale: Set<String>) -> [String] {
+        let selected = Set(ids)
+        let blocked = stale.subtracting(Set(current))
+        let allowed = selected.subtracting(blocked)
+        return current.filter(allowed.contains) + ids.filter { allowed.contains($0) && !current.contains($0) }
+    }
 
     static func commandsCaption(_ name: String) -> String {
         String(format: AppLocalization.string(
@@ -214,13 +326,14 @@ final class OwnerGuestsModel: ObservableObject {
         generation[id] = mine
         let errorMine = (errorGeneration[id]?[setting] ?? 0) + 1
         errorGeneration[id, default: [:]][setting] = errorMine
-        versions[id, default: 0] += 1
         let previous = sending[id]
         let task = Task { @MainActor [weak self] in
             await previous?.value
             guard let self else { return }
             do {
                 let after = try await send()
+                guard self.guest(id) != nil else { return }
+                self.versions[id, default: 0] += 1
                 self.confirmed[id] = after
                 if self.generation[id] == mine, let index = self.guests.firstIndex(where: { $0.id == id }) { self.guests[index] = after }
                 if self.errorGeneration[id]?[setting] == errorMine, self.errorSetting[id] == setting {

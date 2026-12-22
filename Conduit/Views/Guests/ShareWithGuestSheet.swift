@@ -25,6 +25,10 @@ final class ShareWithGuestModel: ObservableObject {
     @Published var name: String
     @Published var mode: GuestMode
     @Published var bots: [GuestBot]
+    /// The existing guest's authoritative missing bots; empty for a new guest.
+    @Published private(set) var staleBots: Set<String> = []
+    /// The guest row's grant revision, sent with a device invite.
+    private(set) var grantRevision: String?
     @Published private(set) var phase: Phase = .asking
     @Published private(set) var error: String?
 
@@ -51,17 +55,21 @@ final class ShareWithGuestModel: ObservableObject {
             // Keep every bot the guest already has, including ones hidden from this roster:
             // another device's invite carries the guest's bots as they are.
             bots = guest.bots.map { id in allBots.first { $0.id == id } ?? GuestBot(id: id, name: id) }
+            staleBots = guest.staleBotIDs
+            grantRevision = guest.grantRevision
         } else {
             bots = bot.map { [$0] } ?? Array(allBots.prefix(1))
         }
     }
 
     var trimmedName: String { name.trimmingCharacters(in: .whitespacesAndNewlines) }
+    /// A device invite can't be made while the guest still has authoritative missing bots.
+    var blockedByStale: Bool { guestID != nil && !staleBots.isEmpty }
     /// With no name kept in Multiplayer, the owner's name is asked for: a guest otherwise sees "Your host".
-    var canMake: Bool { validDraft && checks.ready(bots.map(\.id)) }
+    var canMake: Bool { validDraft && !blockedByStale && checks.ready(bots.map(\.id)) }
 
     private var validDraft: Bool {
-        !trimmedName.isEmpty && !bots.isEmpty && phase == .asking
+        !trimmedName.isEmpty && !bots.isEmpty && phase == .asking && !blockedByStale
             && (!asksOwnerName || !ownerName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
     }
     var addableBots: [GuestBot] { allBots.filter { !bots.contains($0) } }
@@ -77,7 +85,7 @@ final class ShareWithGuestModel: ObservableObject {
 
     // A device inherits all current grants, even those hidden from the roster.
     // Reconcile on refresh too, so a removed, unready bot cannot trap the sheet.
-    private func reconcileGuest() async throws -> Bool {
+    private func reconcileGuest(force: Bool = false) async throws -> Bool {
         guard let guestID else { return false }
         let started = phase
         let list = try await client.list()
@@ -85,11 +93,17 @@ final class ShareWithGuestModel: ObservableObject {
         guard phase == started, client.setupAvailable() else { throw DashboardTicketBridgeError.notReady }
         guard let current = list.guests.first(where: { $0.id == guestID && !$0.revoked }),
               !current.bots.isEmpty else { throw GuestsError(code: "unknown_guest") }
-        guard current.bots != bots.map(\.id) || current.mode != mode || current.name != name else { return false }
-        bots = current.bots.map { id in allBots.first { $0.id == id } ?? GuestBot(id: id, name: id) }
+        let currentBots = current.bots.map { id in allBots.first { $0.id == id } ?? GuestBot(id: id, name: id) }
+        let currentStale = current.staleBotIDs
+        let changed = force || currentBots.map(\.id) != bots.map(\.id) || currentStale != staleBots
+            || current.grantRevision != grantRevision || current.mode != mode || current.name != name
+        guard changed else { return false }
+        bots = currentBots
+        staleBots = currentStale
+        grantRevision = current.grantRevision
         mode = current.mode
         name = current.name
-        error = AppLocalization.string("Access changed. Review the bots and try again.", table: .rooms)
+        if !force { error = AppLocalization.string("Access changed. Review the bots and try again.", table: .rooms) }
         return true
     }
 
@@ -97,11 +111,12 @@ final class ShareWithGuestModel: ObservableObject {
         guard phase == .asking else { return false }
         guard guestID != nil else { return true }
         let ids = bots.map(\.id)
-        checks.invalidate(ids)
+        let stale = staleBots
+        checks.invalidate(ids.filter { !staleBots.contains($0) })
         do {
             _ = try await reconcileGuest()
             // Changed ids start their own view task. Never check the old set for them.
-            return ids == bots.map(\.id)
+            return ids == bots.map(\.id) && stale == staleBots
         } catch {
             if !Task.isCancelled, phase == .asking { self.error = GuestsError.message(for: error) }
             return false
@@ -114,25 +129,44 @@ final class ShareWithGuestModel: ObservableObject {
         phase = .making
         let selected = bots.map(\.id)
         do {
-            if guestID != nil, try await reconcileGuest() {
-                await checks.check(bots.map(\.id))
-                phase = .asking
-                return
+            if guestID != nil {
+                let changed = try await reconcileGuest()
+                if !staleBots.isEmpty {
+                    error = OwnerGuestsModel.staleDeviceInviteMessage
+                    phase = .asking
+                    return
+                }
+                if changed {
+                    await checks.check(bots.map(\.id).filter { !staleBots.contains($0) })
+                    phase = .asking
+                    return
+                }
             }
-            guard await checks.check(selected), selected == bots.map(\.id) else {
+            let checkIDs = selected.filter { !staleBots.contains($0) }
+            guard await checks.check(checkIDs), selected == bots.map(\.id), staleBots.isEmpty else {
                 // The observed rows and submit label reflect the current failure and clear on refresh.
                 phase = .asking
                 return
             }
             let typedOwner = String(ownerName.trimmingCharacters(in: .whitespacesAndNewlines).prefix(RoomLinkName.maxLength))
             let made = try await client.invite(name: String(trimmedName.prefix(64)), mode: mode, bots: selected, guestID: guestID,
-                                               owner: asksOwnerName ? typedOwner : owner)
+                                               owner: asksOwnerName ? typedOwner : owner,
+                                               grantRevision: guestID != nil ? grantRevision : nil)
             if asksOwnerName { defaults.set(typedOwner, forKey: RoomLinkName.storageKey) }
             phase = .code(made)
         } catch {
-            if GuestsError.from(error)?.code == "bot_not_ready" { await checks.check(selected) }
-            self.error = GuestsError.message(for: error)
             phase = .asking
+            if let code = GuestsError.from(error)?.code {
+                switch code {
+                case "grant_changed", "stale_bot":
+                    if guestID != nil { _ = try? await reconcileGuest(force: true) }
+                case "bot_not_ready":
+                    await checks.check(selected.filter { !staleBots.contains($0) })
+                default:
+                    break
+                }
+            }
+            self.error = GuestsError.message(for: error)
         }
     }
 
@@ -140,14 +174,20 @@ final class ShareWithGuestModel: ObservableObject {
 
     /// "Furina, plus any bots you add" under the title.
     var subtitle: String {
-        let first = bots.first?.name ?? ""
-        if guestID != nil || bots.count > 1 { return bots.map(\.name).joined(separator: ", ") }
+        let first = bots.first.map { OwnerGuestsModel.botDisplayName($0.id, bots: bots, stale: staleBots) } ?? ""
+        if guestID != nil || bots.count > 1 {
+            return bots.map { OwnerGuestsModel.botDisplayName($0.id, bots: bots, stale: staleBots) }.joined(separator: ", ")
+        }
         return String(format: AppLocalization.string("%@, plus any bots you add", table: .rooms), first)
     }
 
+    var botLabel: String {
+        guard bots.count == 1, let first = bots.first else { return AppLocalization.string("these bots", table: .rooms) }
+        return OwnerGuestsModel.botDisplayName(first.id, bots: bots, stale: staleBots)
+    }
+
     var howTheyShare: String {
-        let shown = bots.count == 1 ? bots[0].name : AppLocalization.string("these bots", table: .rooms)
-        return String(format: AppLocalization.string("How they share %@", table: .rooms), shown)
+        String(format: AppLocalization.string("How they share %@", table: .rooms), botLabel)
     }
 
     /// The guest's name, or "Your guest" until it's typed.
@@ -169,10 +209,22 @@ final class ShareWithGuestModel: ObservableObject {
         }
     }
 
-    static func permissionsNote(guest: String, bot: String) -> String {
-        String(format: AppLocalization.string(
-            "%1$@ can do what %2$@'s permissions allow, on your Hermes and your keys. Either way, everything stays on your computer, where you can read it.",
+    static func permissionsNote(guest: String, bot: String, multiple: Bool = false) -> String {
+        if multiple {
+            return String(format: AppLocalization.string(
+                "%1$@ can do what these bots' permissions allow, on your Hermes and your keys.",
+                table: .rooms), guest)
+        }
+        return String(format: AppLocalization.string(
+            "%1$@ can do what %2$@'s permissions allow, on your Hermes and your keys.",
             table: .rooms), guest, bot)
+    }
+
+    /// Before the invite code: the family trust, who can read the chats, and conditional model-provider processing.
+    static func riskNote(guest: String) -> String {
+        String(format: AppLocalization.string(
+            "Guest Access is for family members who trust each other. You can still read messages and files your Hermes processes, even in Private chats. If your Hermes uses a hosted AI model, its provider may also process what %@ sends.",
+            table: .rooms), guest)
     }
 }
 
@@ -208,7 +260,7 @@ struct ShareWithGuestSheet: View {
         .interactiveDismissDisabled(model.phase == .making)
     }
 
-    private var bot: String { model.bots.count == 1 ? model.bots[0].name : AppLocalization.string("these bots", table: .rooms) }
+    private var bot: String { model.botLabel }
 
     private var guestFields: some View {
         ConduitSettingsSection(title: AppLocalization.string("Guest", table: .rooms), symbol: "person.badge.plus", tint: .conduitAccent) {
@@ -249,8 +301,15 @@ struct ShareWithGuestSheet: View {
 
     private var botFields: some View {
         ConduitSettingsSection(title: AppLocalization.string("Bots"), symbol: "face.smiling", tint: .conduitAccent) {
-            GuestBotRows(checks: model.checks, bots: model.bots, remove: removeBot,
+            GuestBotRows(checks: model.checks, bots: model.bots, stale: model.staleBots, remove: removeBot,
                          refreshGuest: { await model.refreshGuest() })
+            if model.blockedByStale {
+                Text(verbatim: OwnerGuestsModel.staleDeviceInviteMessage)
+                    .scaledFont(.footnote)
+                    .foregroundStyle(.orange)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("share-guest.stale")
+            }
             if !model.addableBots.isEmpty, model.guestID == nil {
                 Menu {
                     ForEach(model.addableBots, id: \.id) { more in
@@ -287,7 +346,12 @@ struct ShareWithGuestSheet: View {
             Label(AppLocalization.string("Permissions", table: .rooms), systemImage: "lock.shield")
                 .scaledFont(.subheadline.weight(.semibold))
                 .accessibilityAddTraits(.isHeader)
-            Text(verbatim: ShareWithGuestModel.permissionsNote(guest: model.guestName, bot: bot))
+            Text(verbatim: ShareWithGuestModel.permissionsNote(guest: model.guestName, bot: bot,
+                                                               multiple: model.bots.count > 1))
+                .scaledFont(.footnote)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            Text(verbatim: ShareWithGuestModel.riskNote(guest: model.guestName))
                 .scaledFont(.footnote)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -314,7 +378,9 @@ private struct GuestInviteSubmit: View {
     @ObservedObject var checks: GuestBotReadiness
 
     var body: some View {
-        let blocked = model.bots.filter { checks.status[$0.id] == .setup || checks.status[$0.id] == .unavailable }
+        let blocked = model.bots.filter { bot in
+            !model.staleBots.contains(bot.id) && (checks.status[bot.id] == .setup || checks.status[bot.id] == .unavailable)
+        }
         if model.phase == .making {
             ProgressView().controlSize(.small)
         } else if !blocked.isEmpty {

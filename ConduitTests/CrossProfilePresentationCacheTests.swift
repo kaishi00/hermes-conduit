@@ -2748,6 +2748,27 @@ extension CrossProfilePresentationCacheTests {
         XCTAssertEqual(appState.combinedDashboardChats[mac.id]?.sessions.map(\.id), ["mac-new"])
     }
 
+    func testKeptDashboardPrivacyLoadOnlyYieldsToANewerSuccess() async throws {
+        for newerSucceeds in [true, false] {
+            let (state, mac, vps, _, _) = try await combinedDashboards(operations: switchLifecycleOperations(workCatalog: []) { _ in [] })
+            await state.switchDashboard(to: vps.id)
+            state.keptDashboardJSONReader = { [weak state] _, path in
+                if path == "/api/profiles" { return ["profiles": ["default"]] }
+                if path == GuestsClient.path, let state {
+                    let next = (state.guestPrivateReadGeneration[mac.id] ?? 0) + 1
+                    state.guestPrivateReadGeneration[mac.id] = next
+                    if newerSucceeds {
+                        state.applyGuestPrivateSessions(["new"], dashboard: mac.id, generation: next)
+                    }
+                    return ["guests": [], "private_sessions": ["old"]]
+                }
+                return ["sessions": []]
+            }
+            await state.readOtherCombinedDashboardsChats()
+            XCTAssertEqual(state.guestPrivateSessions[mac.id], [newerSucceeds ? "new" : "old"])
+        }
+    }
+
     func testAKeptDashboardsChatsChangeReadsItsChatsAtOnce() async throws {
         final class Reads { var paths: [String] = [] }
         let reads = Reads()
@@ -4378,6 +4399,108 @@ extension CrossProfilePresentationCacheTests {
         XCTAssertNil(appState.chatsFarProfile, "a dashboard no longer kept narrows nothing")
         XCTAssertFalse(appState.focusChatsOnFarProfile("atlas", in: mac.id), "not kept: the tap switches")
         XCTAssertFalse(appState.focusChatsOnFarProfile("default", in: vps.id), "the one on screen is a profile pick")
+    }
+
+    /// Projects lists the dashboard on screen's projects only: Chats
+    /// narrowed to another dashboard's profile switches there as Projects
+    /// shows, so the list is the selected face's (it showed the dashboard
+    /// under it, Michel 2026-12-21). With no narrowing nothing switches.
+    func testProjectsShownOverAFarProfileSwitchesToItsDashboard() async throws {
+        let operations = switchLifecycleOperations(workCatalog: []) { _ in [] }
+        let (appState, mac, vps, _, _) = try await combinedDashboards(operations: operations)
+        // Mac's Hermes lists the far profile: the switch carries its list.
+        appState.profiles = ["default", "atlas"]
+        await appState.switchDashboard(to: vps.id)
+        let kept = try XCTUnwrap(appState.runtime(for: mac.id), "Mac is kept")
+        kept.isConnected = true
+        appState.allProfilesChatsSettings[dashboard: vps.id].isOn = false
+
+        let none = await appState.switchToFarProfileForProjects()
+        XCTAssertFalse(none, "no far profile: Projects stays on the dashboard on screen")
+        XCTAssertEqual(appState.activeDashboardID, vps.id)
+
+        XCTAssertTrue(appState.focusChatsOnFarProfile("atlas", in: mac.id))
+        XCTAssertEqual(appState.activeDashboardID, vps.id, "Chats narrows in place")
+        // A switch that stops leaves the far dashboard's remembered profile
+        // as it was: it is written only as a quiet switch commits.
+        let rememberedBefore = appState.rememberedActiveProfile(for: mac.id)
+        // Back to Sessions before it commits: nothing switches, and Chats
+        // keeps its narrowing.
+        let left = await appState.switchToFarProfileForProjects(stillShowsProjects: { false })
+        XCTAssertFalse(left, "Projects left: no switch")
+        XCTAssertEqual(appState.activeDashboardID, vps.id)
+        XCTAssertNotNil(appState.chatsFarProfileInEffect, "Sessions keeps its narrowing")
+        XCTAssertEqual(appState.rememberedActiveProfile(for: mac.id), rememberedBefore, "Projects left")
+        // A face tapped on any strip while it was pending is the newer
+        // pick: nothing switches either (the view's own check).
+        let barDefaults = makeScratchDefaults("ProjectsSwitchStillWanted")
+        barDefaults.set("projects", forKey: V2ChatsView.presentationKey)
+        barDefaults.set(true, forKey: V2SessionsBarPreferences.showsProjectsKey)
+        let stillWanted = V2ChatsView.projectsSwitchStillWanted(defaults: barDefaults)
+        XCTAssertTrue(stillWanted(), "Projects shown, no newer pick")
+        V2ProfileStrip.farPickGeneration += 1
+        XCTAssertFalse(stillWanted(), "a newer far pick")
+        let superseded = await appState.switchToFarProfileForProjects(stillShowsProjects: stillWanted)
+        XCTAssertFalse(superseded, "a newer pick: no switch")
+        XCTAssertEqual(appState.activeDashboardID, vps.id)
+        XCTAssertNotNil(appState.chatsFarProfileInEffect)
+        XCTAssertEqual(appState.rememberedActiveProfile(for: mac.id), rememberedBefore, "a newer pick")
+        // Chats left for another tab (Tasks, Settings) while it was
+        // pending: nothing switches, as on going back to Sessions.
+        let beforeTabLeft = V2ChatsView.projectsSwitchStillWanted(defaults: barDefaults)
+        XCTAssertTrue(beforeTabLeft(), "Projects shown on Chats")
+        V2ChatsView.projectsLeftGeneration += 1
+        XCTAssertFalse(beforeTabLeft(), "Chats left for another tab")
+        let tabLeft = await appState.switchToFarProfileForProjects(stillShowsProjects: beforeTabLeft)
+        XCTAssertFalse(tabLeft, "another tab: no switch")
+        XCTAssertEqual(appState.activeDashboardID, vps.id)
+        XCTAssertNotNil(appState.chatsFarProfileInEffect)
+        XCTAssertEqual(appState.rememberedActiveProfile(for: mac.id), rememberedBefore, "another tab")
+        let sessionsAgain = V2ChatsView.projectsSwitchStillWanted(defaults: barDefaults)
+        barDefaults.set("sessions", forKey: V2ChatsView.presentationKey)
+        XCTAssertFalse(sessionsAgain(), "Projects left")
+        // Under any call (a Watch call here) nothing switches, and the
+        // far dashboard's remembered profile stays as it was.
+        appState.isWatchVoiceCallActive = true
+        let underCall = await appState.switchToFarProfileForProjects()
+        XCTAssertFalse(underCall, "a call: no switch")
+        XCTAssertEqual(appState.activeDashboardID, vps.id)
+        XCTAssertNotNil(appState.chatsFarProfileInEffect)
+        XCTAssertEqual(appState.rememberedActiveProfile(for: mac.id), rememberedBefore)
+        appState.isWatchVoiceCallActive = false
+        // A call that opens as the switch commits (after the profile read
+        // and the checks before the hop) stops it there, and nothing is
+        // remembered for the far dashboard.
+        var asked = 0
+        let callAtCommit = await appState.switchToFarProfileForProjects(stillShowsProjects: { [weak appState] in
+            asked += 1
+            // The first ask is before the hop; the next is the commit's.
+            if asked == 2 { appState?.isWatchVoiceCallActive = true }
+            return true
+        })
+        XCTAssertEqual(asked, 2, "asked before the hop and as it commits")
+        XCTAssertFalse(callAtCommit, "a call opened as it commits: no switch")
+        XCTAssertEqual(appState.activeDashboardID, vps.id)
+        XCTAssertNotNil(appState.chatsFarProfileInEffect)
+        XCTAssertEqual(appState.rememberedActiveProfile(for: mac.id), rememberedBefore, "a call at the commit")
+        appState.isWatchVoiceCallActive = false
+        // A New Project form opened on the dashboard on screen, before the
+        // switch lands.
+        let formScope = appState.projectCreateScope
+        let switched = await appState.switchToFarProfileForProjects()
+        XCTAssertTrue(switched)
+        // Its Create after the switch makes nothing on the far dashboard.
+        XCTAssertTrue(appState.projectCreateScopeMoved(formScope))
+        let made = await appState.createProject(name: "Atlas", folders: ["/work/atlas"], idea: "an idea", openedOn: formScope)
+        XCTAssertEqual(made, .failed(AppState.projectCreateScopeMovedMessage),
+                       "a form opened on another dashboard sends nothing to this one")
+        XCTAssertFalse(appState.projectCreateScopeMoved(appState.projectCreateScope))
+        XCTAssertEqual(appState.activeDashboardID, mac.id, "Projects lists the far dashboard's projects")
+        XCTAssertTrue(appState.profilesMatch(appState.activeProfile, "atlas"), "on the face's profile")
+        XCTAssertNil(appState.chatsFarProfileInEffect, "the narrowing ends with the switch")
+        XCTAssertFalse(appState.isAllProfilesChatsOn, "its All off, as a far pick leaves it")
+        appState.allProfilesChatsSettings[dashboard: vps.id] = AllProfilesChatsSettings.Dashboard()
+        appState.allProfilesChatsSettings[dashboard: mac.id] = AllProfilesChatsSettings.Dashboard()
     }
 
     /// A far face on Tasks' strip shows that dashboard's profile in place:

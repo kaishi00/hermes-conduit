@@ -1,6 +1,252 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+    "Retry as text" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Als Text erneut versuchen"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Reintentar como texto"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Réessayer par écrit"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Coba lagi sebagai teks"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Riprova come testo"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "テキストで再試行"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "텍스트로 다시 시도"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ponów jako tekst"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tentar de novo como texto"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Повторить текстом"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Metin olarak tekrar dene"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "以文字重试"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "以文字重試"
+          }
+        }
+      }
+    },
+    "Classic call: speech stays on this device. Text goes to the shared bot like a chat." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Klassischer Anruf: Sprache bleibt auf diesem Gerät. Der Text geht wie im Chat an den geteilten Bot."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Llamada clásica: el audio se queda en este dispositivo. El texto se envía al bot compartido como en el chat."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Appel classique : l’audio reste sur cet appareil. Le texte est envoyé au bot partagé comme dans une discussion."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Panggilan klasik: audio tetap di perangkat ini. Teks dikirim ke bot bersama seperti dalam obrolan."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chiamata classica: l’audio rimane su questo dispositivo. Il testo viene inviato al bot condiviso come in chat."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "クラシック通話：音声はこの端末で処理され、テキストはチャットと同じように共有ボットに送信されます。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "클래식 통화: 음성은 이 기기에서만 처리됩니다. 텍스트는 채팅처럼 공유 봇에 전송됩니다."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Klasyczna rozmowa: dźwięk pozostaje na tym urządzeniu. Tekst trafia do udostępnionego bota tak jak na czacie."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chamada clássica: o áudio fica neste dispositivo. O texto vai para o bot compartilhado como no chat."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Классический звонок: звук остаётся на этом устройстве. Текст отправляется общему боту как в чате."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Klasik arama: Ses bu cihazda kalır. Metin, sohbetteki gibi paylaşılan bota gönderilir."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "经典通话：语音仅在此设备上处理。文字会像聊天一样发送给共享机器人。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "經典通話：語音僅在此裝置上處理。文字會像聊天一樣傳送給共享機器人。"
+          }
+        }
+      }
+    },
+    "Call stopped. Check bot access, host version, microphone and offline speech." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Anruf beendet. Prüfe Bot-Zugriff, Hostversion, Mikrofon und Offline-Spracherkennung."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Llamada finalizada. Comprueba el acceso al bot, la versión del servidor, el micrófono y la voz sin conexión."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Appel interrompu. Vérifiez l’accès au bot, la version de l’hôte, le micro et la reconnaissance vocale hors ligne."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Panggilan berhenti. Periksa akses bot, versi host, mikrofon, dan pengenalan suara offline."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chiamata interrotta. Controlla l’accesso al bot, la versione dell’host, il microfono e il riconoscimento vocale offline."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "通話が停止しました。ボットへのアクセス、ホストのバージョン、マイク、オフライン音声機能を確認してください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "통화가 중단되었습니다. 봇 접근 권한, 호스트 버전, 마이크 및 오프라인 음성 기능을 확인하세요."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Rozmowa przerwana. Sprawdź dostęp do bota, wersję hosta, mikrofon i obsługę mowy offline."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chamada interrompida. Confira o acesso ao bot, a versão do host, o microfone e o reconhecimento de voz off-line."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Звонок прерван. Проверьте доступ к боту, версию хоста, микрофон и автономное распознавание речи."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Arama durdu. Bot erişimini, sunucu sürümünü, mikrofonu ve çevrimdışı konuşma desteğini kontrol edin."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "通话已停止。请检查机器人访问权限、主机版本、麦克风和离线语音功能。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "通話已停止。請檢查機器人存取權限、主機版本、麥克風和離線語音功能。"
+          }
+        }
+      }
+    },
     "Cancel joining %@'s bots" : {
       "localizations" : {
         "de" : {
@@ -42421,88 +42667,6 @@
         }
       }
     },
-    "%1$@ can do what %2$@'s permissions allow, on your Hermes and your keys. Either way, everything stays on your computer, where you can read it." : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%1$@ kann tun, was die Berechtigungen von %2$@ erlauben, auf deinem Hermes und mit deinen Schlüsseln. So oder so bleibt alles auf deinem Computer, wo du es lesen kannst."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%1$@ puede hacer lo que permitan los permisos de %2$@, en tu Hermes y con tus claves. En cualquier caso, todo se queda en tu computadora, donde puedes leerlo."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%1$@ peut faire ce que les autorisations de %2$@ permettent, sur votre Hermes et avec vos clés. Dans les deux cas, tout reste sur votre ordinateur, où vous pouvez le lire."
-          }
-        },
-        "id" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%1$@ bisa melakukan apa yang diizinkan oleh izin %2$@, di Hermes Anda dan dengan kunci Anda. Bagaimanapun, semuanya tetap di komputer Anda, tempat Anda bisa membacanya."
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%1$@ può fare ciò che i permessi di %2$@ consentono, sul tuo Hermes e con le tue chiavi. In ogni caso tutto resta sul tuo computer, dove puoi leggerlo."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%1$@は、%2$@の権限で許されていることを、あなたのHermesとあなたのキーで行えます。どちらの場合も、すべてはあなたのコンピュータに残り、そこで読むことができます。"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%1$@은(는) %2$@의 권한이 허용하는 일을 내 Hermes와 내 키로 할 수 있어요. 어느 쪽이든 모든 것은 내 컴퓨터에 남고, 거기서 읽을 수 있어요."
-          }
-        },
-        "pl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%1$@ może robić to, na co pozwalają uprawnienia %2$@, na Twoim Hermesie i z Twoimi kluczami. Tak czy inaczej wszystko zostaje na Twoim komputerze, gdzie możesz to przeczytać."
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%1$@ pode fazer o que as permissões de %2$@ permitem, no seu Hermes e com as suas chaves. De qualquer forma, tudo fica no seu computador, onde você pode ler."
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%1$@ может делать то, что позволяют права %2$@, на вашем Hermes и с вашими ключами. В любом случае всё остаётся на вашем компьютере, где вы можете это прочитать."
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%1$@, %2$@ izinlerinin verdiği her şeyi sizin Hermes'inizde ve anahtarlarınızla yapabilir. Her iki durumda da her şey bilgisayarınızda kalır, orada okuyabilirsiniz."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%1$@ 可以在你的 Hermes 上、用你的密钥做 %2$@ 的权限允许的事。无论哪种方式，一切都留在你的电脑上，你可以在那里查看。"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%1$@ 可以在你的 Hermes 上、用你的金鑰做 %2$@ 的權限允許的事。無論哪種方式，一切都留在你的電腦上，你可以在那裡查看。"
-          }
-        }
-      }
-    },
     "Guest" : {
       "localizations" : {
         "de" : {
@@ -44827,88 +44991,6 @@
         }
       }
     },
-    "These bots run on %1$@'s computer, so %2$@ can read anything you send them, even in a private chat." : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Diese Bots laufen auf dem Computer von %1$@, also kann %2$@ alles lesen, was du ihnen sendest, auch in einem privaten Chat."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Estos bots se ejecutan en la computadora de %1$@, así que %2$@ puede leer todo lo que les envíes, incluso en un chat privado."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ces bots tournent sur l'ordinateur de %1$@, donc %2$@ peut lire tout ce que vous leur envoyez, même dans une discussion privée."
-          }
-        },
-        "id" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Bot ini berjalan di komputer %1$@, jadi %2$@ bisa membaca apa pun yang Anda kirim ke bot, bahkan di obrolan pribadi."
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Questi bot girano sul computer di %1$@, quindi %2$@ può leggere tutto ciò che invii loro, anche in una chat privata."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "これらのボットは%1$@のコンピュータで動いているため、%2$@はプライベートチャットも含め、あなたが送ったものをすべて読めます。"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "이 봇들은 %1$@의 컴퓨터에서 실행되므로, %2$@은(는) 비공개 채팅을 포함해 내가 보내는 모든 것을 읽을 수 있어요."
-          }
-        },
-        "pl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Te boty działają na komputerze użytkownika %1$@, więc %2$@ może przeczytać wszystko, co im wyślesz, nawet w prywatnym czacie."
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Estes bots rodam no computador de %1$@, então %2$@ pode ler tudo o que você enviar para eles, mesmo em uma conversa privada."
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Эти боты работают на компьютере пользователя %1$@, поэтому %2$@ может прочитать всё, что вы им отправляете, даже в личном чате."
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Bu botlar %1$@ adlı kişinin bilgisayarında çalışır, bu yüzden %2$@ onlara gönderdiğiniz her şeyi, özel bir sohbette bile okuyabilir."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "这些机器人运行在 %1$@ 的电脑上，因此 %2$@ 可以读取你发送给它们的任何内容，即使在私密聊天中也是如此。"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "這些機器人在 %1$@ 的電腦上執行，因此 %2$@ 可以讀取你傳送給它們的任何內容，即使在私密聊天中也是如此。"
-          }
-        }
-      }
-    },
     "This invite has expired. Ask %@ for a new one." : {
       "localizations" : {
         "de" : {
@@ -46627,6 +46709,1236 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "你已無法再存取這個聊天。"
+          }
+        }
+      }
+    },
+    "Missing from this Hermes" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nicht mehr auf diesem Hermes"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ya no está en este Hermes"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "N’est plus sur cet Hermes"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tidak ada lagi di Hermes ini"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Non è più su questo Hermes"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "この Hermes にありません"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 Hermes에 없습니다"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nie ma go już na tym Hermesie"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Não está mais neste Hermes"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Больше нет в этом Hermes"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu Hermes'te artık yok"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此 Hermes 上已不存在"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此 Hermes 上已不存在"
+          }
+        }
+      }
+    },
+    "%@ (missing)" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ (fehlt)"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ (falta)"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ (manquant)"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ (hilang)"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ (mancante)"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@（見つかりません）"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@(없음)"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ (brak)"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ (ausente)"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ (отсутствует)"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ (eksik)"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@（缺失）"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@（缺失）"
+          }
+        }
+      }
+    },
+    "This guest only has missing bots. Add a bot that's ready to share, save, then remove the missing bot — or revoke this guest." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dieser Gast hat nur fehlende Bots. Füge einen Bot hinzu, der zum Teilen bereit ist, speichere und entferne dann den fehlenden Bot – oder widerrufe diesen Gast."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Este invitado solo tiene bots que faltan. Añade un bot listo para compartir, guarda y luego elimina el bot que falta, o revoca a este invitado."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cet invité n’a que des bots manquants. Ajoutez un bot prêt à être partagé, enregistrez, puis retirez le bot manquant — ou révoquez cet invité."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tamu ini hanya memiliki bot yang hilang. Tambahkan bot yang siap dibagikan, simpan, lalu hapus bot yang hilang — atau cabut akses tamu ini."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Questo ospite ha solo bot mancanti. Aggiungi un bot pronto da condividere, salva, poi rimuovi il bot mancante — oppure revoca questo ospite."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このゲストには見つからないボットしかありません。共有できる準備ができたボットを追加して保存し、見つからないボットを削除するか、このゲストを取り消してください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 게스트에게는 없는 봇만 있습니다. 공유할 준비가 된 봇을 추가하고 저장한 다음, 없는 봇을 제거하거나 이 게스트를 취소하세요."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ten gość ma tylko brakujące boty. Dodaj bota gotowego do udostępnienia, zapisz, a następnie usuń brakującego bota — lub odwołaj tego gościa."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Este convidado só tem bots ausentes. Adicione um bot pronto para compartilhar, salve e depois remova o bot ausente — ou revogue este convidado."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "У этого гостя только отсутствующие боты. Добавьте готового к публикации бота, сохраните, затем удалите отсутствующего бота — или отзовите доступ гостя."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu konuğun yalnızca eksik botları var. Paylaşıma hazır bir bot ekleyip kaydedin, ardından eksik botu kaldırın — ya da bu konuğun erişimini iptal edin."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "这位访客只有已缺失的机器人。请添加一个可共享的机器人并保存，然后移除缺失的机器人，或撤销这位访客。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "這位訪客只有已缺失的機器人。請新增一個可分享的機器人並儲存，然後移除缺失的機器人，或撤銷這位訪客。"
+          }
+        }
+      }
+    },
+    "Missing bots are no longer on this Hermes. Remove them or add a ready replacement first." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Fehlende Bots sind nicht mehr auf diesem Hermes. Entferne sie oder füge zuerst einen bereiten Ersatz hinzu."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Los bots que faltan ya no están en este Hermes. Elimínalos o añade primero un reemplazo listo."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Les bots manquants ne sont plus sur cet Hermes. Retirez-les ou ajoutez d’abord un remplaçant prêt."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bot yang hilang tidak ada lagi di Hermes ini. Hapus bot tersebut atau tambahkan pengganti yang siap terlebih dahulu."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "I bot mancanti non sono più su questo Hermes. Rimuovili o aggiungi prima un sostituto pronto."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "見つからないボットはこの Hermes にありません。削除するか、先に準備ができた代わりのボットを追加してください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "없는 봇은 이 Hermes에 더 이상 없습니다. 제거하거나 준비된 대체 봇을 먼저 추가하세요."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Brakujących botów nie ma już na tym Hermesie. Usuń je lub najpierw dodaj gotowego zastępcę."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Os bots ausentes não estão mais neste Hermes. Remova-os ou adicione primeiro um substituto pronto."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Отсутствующих ботов больше нет в этом Hermes. Удалите их или сначала добавьте готовую замену."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Eksik botlar artık bu Hermes'te yok. Bunları kaldırın ya da önce hazır bir yedek ekleyin."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "缺失的机器人已不在该 Hermes 上。请将其移除，或先添加一个可用的替代机器人。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "缺失的機器人已不在該 Hermes 上。請將其移除，或先新增一個可用的替代機器人。"
+          }
+        }
+      }
+    },
+    "Remove or replace the missing bots in the guest's settings before inviting another device." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Entferne oder ersetze die fehlenden Bots in den Einstellungen des Gasts, bevor du ein weiteres Gerät einlädst."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Elimina o reemplaza los bots que faltan en los ajustes del invitado antes de invitar a otro dispositivo."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Retirez ou remplacez les bots manquants dans les réglages de l’invité avant d’inviter un autre appareil."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hapus atau ganti bot yang hilang di pengaturan tamu sebelum mengundang perangkat lain."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Rimuovi o sostituisci i bot mancanti nelle impostazioni dell’ospite prima di invitare un altro dispositivo."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "別のデバイスを招待する前に、ゲストの設定で見つからないボットを削除または置き換えてください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "다른 기기를 초대하기 전에 게스트 설정에서 없는 봇을 제거하거나 교체하세요."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Przed zaproszeniem kolejnego urządzenia usuń lub zastąp brakujące boty w ustawieniach gościa."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Remova ou substitua os bots ausentes nas configurações do convidado antes de convidar outro dispositivo."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Удалите или замените отсутствующих ботов в настройках гостя, прежде чем приглашать другое устройство."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Başka bir cihazı davet etmeden önce eksik botları konuğun ayarlarından kaldırın veya değiştirin."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在邀请另一台设备前，请在访客设置中移除或替换缺失的机器人。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在邀請另一台裝置前，請在訪客設定中移除或替換缺失的機器人。"
+          }
+        }
+      }
+    },
+    "One of this guest's bots is no longer on this Hermes. Remove or replace it in the guest's settings, then try again." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Einer der Bots dieses Gasts ist nicht mehr auf diesem Hermes. Entferne oder ersetze ihn in den Einstellungen des Gasts und versuche es dann erneut."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Uno de los bots de este invitado ya no está en este Hermes. Elimínalo o reemplázalo en los ajustes del invitado y vuelve a intentarlo."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "L’un des bots de cet invité n’est plus sur cet Hermes. Retirez-le ou remplacez-le dans les réglages de l’invité, puis réessayez."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Salah satu bot tamu ini tidak ada lagi di Hermes ini. Hapus atau ganti di pengaturan tamu, lalu coba lagi."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Uno dei bot di questo ospite non è più su questo Hermes. Rimuovilo o sostituiscilo nelle impostazioni dell’ospite, poi riprova."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このゲストのボットの 1 つがこの Hermes にありません。ゲストの設定で削除または置き換えてから、もう一度お試しください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 게스트의 봇 중 하나가 이 Hermes에 더 이상 없습니다. 게스트 설정에서 제거하거나 교체한 후 다시 시도하세요."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Jednego z botów tego gościa nie ma już na tym Hermesie. Usuń go lub zastąp w ustawieniach gościa, a następnie spróbuj ponownie."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Um dos bots deste convidado não está mais neste Hermes. Remova-o ou substitua-o nas configurações do convidado e tente novamente."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Одного из ботов этого гостя больше нет в этом Hermes. Удалите или замените его в настройках гостя, затем повторите попытку."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu konuğun botlarından biri artık bu Hermes'te yok. Konuğun ayarlarından kaldırın veya değiştirin, ardından tekrar deneyin."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "这位访客的其中一个机器人已不在该 Hermes 上。请在访客设置中移除或替换它，然后重试。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "這位訪客的其中一個機器人已不在該 Hermes 上。請在訪客設定中移除或替換它，然後重試。"
+          }
+        }
+      }
+    },
+    "This bot is no longer available. Ask the owner to remove or replace it, or send you a fresh invite." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dieser Bot ist nicht mehr verfügbar. Bitte den Besitzer, ihn zu entfernen oder zu ersetzen oder dir eine neue Einladung zu schicken."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Este bot ya no está disponible. Pide a quien lo comparte que lo elimine o lo reemplace, o que te envíe una invitación nueva."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ce bot n’est plus disponible. Demandez à son propriétaire de le retirer ou de le remplacer, ou de vous envoyer une nouvelle invitation."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bot ini tidak lagi tersedia. Minta pemiliknya menghapus atau menggantinya, atau mengirimi Anda undangan baru."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Questo bot non è più disponibile. Chiedi a chi lo condivide di rimuoverlo o sostituirlo, oppure di inviarti un nuovo invito."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このボットは利用できなくなりました。共有している人に、削除または置き換え、または新しい招待を送るよう頼んでください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 봇은 더 이상 사용할 수 없습니다. 공유한 사람에게 제거하거나 교체하거나 새 초대를 보내 달라고 요청하세요."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ten bot nie jest już dostępny. Poproś właściciela o jego usunięcie lub zastąpienie albo o wysłanie nowego zaproszenia."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Este bot não está mais disponível. Peça a quem o compartilha que o remova ou substitua, ou que envie um novo convite."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Этот бот больше недоступен. Попросите владельца удалить или заменить его либо прислать новое приглашение."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu bot artık kullanılamıyor. Paylaşan kişiden kaldırmasını veya değiştirmesini ya da yeni bir davet göndermesini isteyin."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此机器人已不可用。请让分享者移除或替换它，或向您发送新的邀请。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此機器人已不可用。請讓分享者移除或替換它，或傳送新的邀請給您。"
+          }
+        }
+      }
+    },
+    "Ask %@ to remove or replace the missing bot, or send you a fresh invite." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bitte %@, den fehlenden Bot zu entfernen oder zu ersetzen oder dir eine neue Einladung zu schicken."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pide a %@ que elimine o reemplace el bot que falta, o que te envíe una invitación nueva."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Demandez à %@ de retirer ou de remplacer le bot manquant, ou de vous envoyer une nouvelle invitation."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Minta %@ menghapus atau mengganti bot yang hilang, atau mengirimi Anda undangan baru."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chiedi a %@ di rimuovere o sostituire il bot mancante, oppure di inviarti un nuovo invito."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ に、見つからないボットを削除または置き換えるか、新しい招待を送るよう頼んでください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@에게 없는 봇을 제거하거나 교체하거나 새 초대를 보내 달라고 요청하세요."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Poproś %@ o usunięcie lub zastąpienie brakującego bota albo o wysłanie nowego zaproszenia."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Peça a %@ que remova ou substitua o bot ausente, ou que envie um novo convite."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Попросите %@ удалить или заменить отсутствующего бота либо прислать новое приглашение."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ kişisinden eksik botu kaldırmasını veya değiştirmesini ya da yeni bir davet göndermesini isteyin."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "请让 %@ 移除或替换缺失的机器人，或向您发送新的邀请。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "請讓 %@ 移除或替換缺失的機器人，或傳送新的邀請給您。"
+          }
+        }
+      }
+    },
+    "No bots are shared with you right now. Ask %@ to share a bot with you, or send a fresh invite." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Derzeit werden keine Bots mit dir geteilt. Bitte %@, einen Bot mit dir zu teilen oder dir eine neue Einladung zu schicken."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ahora mismo no se comparte ningún bot contigo. Pide a %@ que comparta un bot contigo o que te envíe una invitación nueva."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aucun bot n’est partagé avec vous pour le moment. Demandez à %@ de partager un bot avec vous ou de vous envoyer une nouvelle invitation."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Saat ini tidak ada bot yang dibagikan kepada Anda. Minta %@ membagikan bot kepada Anda atau mengirim undangan baru."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Al momento nessun bot è condiviso con te. Chiedi a %@ di condividere un bot con te o di inviarti un nuovo invito."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "現在、共有されているボットはありません。%@ にボットの共有や新しい招待を送るよう頼んでください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "현재 공유된 봇이 없습니다. %@에게 봇을 공유하거나 새 초대를 보내 달라고 요청하세요."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Obecnie żaden bot nie jest z Tobą udostępniany. Poproś %@ o udostępnienie bota lub wysłanie nowego zaproszenia."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nenhum bot está compartilhado com você agora. Peça a %@ que compartilhe um bot com você ou envie um novo convite."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Сейчас с вами не делятся ни одним ботом. Попросите %@ поделиться ботом или прислать новое приглашение."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Şu anda sizinle paylaşılan bir bot yok. %@ kişisinden sizinle bir bot paylaşmasını veya yeni bir davet göndermesini isteyin."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "目前没有与您共享的机器人。请让 %@ 与您共享一个机器人，或向您发送新的邀请。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "目前沒有與您共享的機器人。請讓 %@ 與您共享一個機器人，或傳送新的邀請給您。"
+          }
+        }
+      }
+    },
+    "No bots shared" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Keine Bots geteilt"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No hay bots compartidos"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aucun bot partagé"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tidak ada bot dibagikan"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nessun bot condiviso"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "共有されているボットはありません"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "공유된 봇 없음"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Brak udostępnionych botów"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nenhum bot compartilhado"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Нет общих ботов"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Paylaşılan bot yok"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "未共享机器人"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "未共享機器人"
+          }
+        }
+      }
+    },
+    "Only join if you trust who runs Hermes." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tritt nur bei, wenn du der Person vertraust, die Hermes betreibt."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Únete solo si confías en quien ejecuta Hermes."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ne rejoignez que si vous faites confiance à la personne qui gère Hermes."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gabung hanya jika Anda memercayai orang yang menjalankan Hermes."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Unisciti solo se ti fidi di chi gestisce Hermes."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hermes を動かしている人を信頼できる場合だけ参加してください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hermes를 운영하는 사람을 신뢰할 때만 참여하세요."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dołącz tylko wtedy, gdy ufasz osobie, która uruchamia Hermes."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Entre apenas se você confiar em quem executa o Hermes."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Присоединяйтесь, только если доверяете тому, кто запускает Hermes."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Yalnızca Hermes'i çalıştıran kişiye güveniyorsanız katılın."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "只有在你信任运行 Hermes 的人时才加入。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "只有在你信任執行 Hermes 的人時才加入。"
+          }
+        }
+      }
+    },
+    "Guest Access is for family members who trust each other. Private keeps your chats out of the host's chat list in Conduit. The host administrator can still read messages and files their machine processes. If the host uses a hosted AI model, its provider may also process what you send." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Der Gastzugang ist für Familienmitglieder, die einander vertrauen. Privat hält deine Chats aus der Chatliste des Gastgebers in Conduit heraus. Wer den Host verwaltet, kann Nachrichten und Dateien, die dessen Maschine verarbeitet, trotzdem lesen. Nutzt der Host ein gehostetes KI-Modell, kann dessen Anbieter auch verarbeiten, was du sendest."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "El acceso de invitado es para familiares que confían entre sí. Privado mantiene tus chats fuera de la lista de chats del anfitrión en Conduit. La persona que administra el host aún puede leer los mensajes y archivos que procesa su máquina. Si el host usa un modelo de IA alojado, su proveedor también puede procesar lo que envías."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "L'accès invité est destiné aux membres de la famille qui se font confiance. Privé garde vos discussions hors de la liste de discussions de l'hôte dans Conduit. La personne qui administre l'hôte peut toujours lire les messages et fichiers que sa machine traite. Si l'hôte utilise un modèle d'IA hébergé, son fournisseur peut aussi traiter ce que vous envoyez."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Akses tamu untuk anggota keluarga yang saling memercayai. Pribadi menjaga obrolan Anda tetap di luar daftar obrolan pemilik host di Conduit. Administrator host tetap dapat membaca pesan dan file yang diproses mesinnya. Jika host menggunakan model AI yang dihosting, penyedianya juga dapat memproses apa yang Anda kirim."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "L'accesso ospite è per i familiari che si fidano l'uno dell'altro. Privato tiene le tue chat fuori dall'elenco chat dell'host in Conduit. Chi amministra l'host può comunque leggere messaggi e file che la sua macchina elabora. Se l'host usa un modello IA ospitato, anche il suo fornitore può elaborare ciò che invii."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ゲストアクセスは、互いに信頼し合う家族向けです。プライベートでは、あなたのチャットは Conduit のホストのチャット一覧に表示されません。ホストの管理者は、そのマシンが処理するメッセージやファイルを引き続き読むことができます。ホストがホスト型 AI モデルを使っている場合、そのプロバイダーもあなたが送る内容を処理することがあります。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "게스트 액세스는 서로 신뢰하는 가족을 위한 기능입니다. 비공개 채팅은 Conduit의 호스트 채팅 목록에 표시되지 않습니다. 호스트 관리자는 해당 컴퓨터가 처리하는 메시지와 파일을 여전히 읽을 수 있습니다. 호스트가 호스팅된 AI 모델을 사용하는 경우, 해당 제공업체도 회원님이 보내는 내용을 처리할 수 있습니다."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dostęp gościa jest dla członków rodziny, którzy sobie ufają. Prywatne czaty pozostają poza listą czatów gospodarza w Conduit. Osoba zarządzająca hostem nadal może czytać wiadomości i pliki przetwarzane przez jej komputer. Jeśli host korzysta z hostowanego modelu AI, jego dostawca może również przetwarzać to, co wysyłasz."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O acesso de convidado é para familiares que confiam uns nos outros. Privado mantém suas conversas fora da lista de conversas do host no Conduit. A pessoa que administra o host ainda pode ler mensagens e arquivos que a máquina dela processa. Se o host usar um modelo de IA hospedado, o provedor também pode processar o que você envia."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Гостевой доступ предназначен для членов семьи, которые доверяют друг другу. Приватное скрывает ваши чаты из списка чатов хозяина в Conduit. Администратор хоста всё равно может читать сообщения и файлы, которые обрабатывает его машина. Если хост использует размещённую ИИ-модель, её провайдер тоже может обрабатывать то, что вы отправляете."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Misafir erişimi birbirine güvenen aile üyeleri içindir. Özel, sohbetlerinizi Conduit'te hostun sohbet listesinin dışında tutar. Host yöneticisi, makinesinin işlediği mesajları ve dosyaları yine de okuyabilir. Host, barındırılan bir yapay zeka modeli kullanıyorsa sağlayıcısı da gönderdiklerinizi işleyebilir."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "访客访问适用于互相信任的家庭成员。私密聊天不会出现在 Conduit 中主机的聊天列表里。主机管理员仍可读取其机器处理的消息和文件。如果主机使用托管 AI 模型，其提供商也可能处理你发送的内容。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "訪客存取適用於互相信任的家庭成員。私密聊天不會出現在 Conduit 中主機的聊天清單裡。主機管理員仍可讀取其機器處理的訊息和檔案。如果主機使用託管 AI 模型，其供應商也可能處理你傳送的內容。"
+          }
+        }
+      }
+    },
+    "Guest Access is for family members who trust each other. You can still read messages and files your Hermes processes, even in Private chats. If your Hermes uses a hosted AI model, its provider may also process what %@ sends." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Der Gastzugang ist für Familienmitglieder, die einander vertrauen. Du kannst Nachrichten und Dateien, die dein Hermes verarbeitet, weiterhin lesen, auch in privaten Chats. Nutzt dein Hermes ein gehostetes KI-Modell, kann dessen Anbieter auch verarbeiten, was %1$@ sendet."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "El acceso de invitado es para familiares que confían entre sí. Puedes seguir leyendo los mensajes y archivos que procesa tu Hermes, incluso en chats privados. Si tu Hermes usa un modelo de IA alojado, su proveedor también puede procesar lo que envía %1$@."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "L'accès invité est destiné aux membres de la famille qui se font confiance. Vous pouvez toujours lire les messages et fichiers que votre Hermes traite, même dans les discussions privées. Si votre Hermes utilise un modèle d'IA hébergé, son fournisseur peut aussi traiter ce que %1$@ envoie."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Akses tamu untuk anggota keluarga yang saling memercayai. Anda tetap dapat membaca pesan dan file yang diproses Hermes Anda, bahkan di obrolan Pribadi. Jika Hermes Anda menggunakan model AI yang dihosting, penyedianya juga dapat memproses apa yang dikirim %1$@."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "L'accesso ospite è per i familiari che si fidano l'uno dell'altro. Puoi comunque leggere messaggi e file che il tuo Hermes elabora, anche nelle chat Private. Se il tuo Hermes usa un modello IA ospitato, anche il suo fornitore può elaborare ciò che invia %1$@."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ゲストアクセスは、互いに信頼し合う家族向けです。あなたの Hermes が処理するメッセージやファイルは、プライベートチャットでも引き続き読むことができます。あなたの Hermes がホスト型 AI モデルを使っている場合、そのプロバイダーも %1$@ が送る内容を処理することがあります。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "게스트 액세스는 서로 신뢰하는 가족을 위한 기능입니다. 내 Hermes가 처리하는 메시지와 파일은 비공개 채팅에서도 여전히 읽을 수 있습니다. 내 Hermes가 호스팅된 AI 모델을 사용하는 경우, 해당 제공업체도 %1$@이(가) 보내는 내용을 처리할 수 있습니다."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dostęp gościa jest dla członków rodziny, którzy sobie ufają. Nadal możesz czytać wiadomości i pliki przetwarzane przez Twój Hermes, nawet na czatach prywatnych. Jeśli Twój Hermes korzysta z hostowanego modelu AI, jego dostawca może również przetwarzać to, co wysyła %1$@."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O acesso de convidado é para familiares que confiam uns nos outros. Você ainda pode ler mensagens e arquivos que o seu Hermes processa, mesmo em conversas privadas. Se o seu Hermes usar um modelo de IA hospedado, o provedor também pode processar o que %1$@ envia."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Гостевой доступ предназначен для членов семьи, которые доверяют друг другу. Вы по-прежнему можете читать сообщения и файлы, которые обрабатывает ваш Hermes, даже в приватных чатах. Если ваш Hermes использует размещённую ИИ-модель, её провайдер тоже может обрабатывать то, что отправляет %1$@."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Misafir erişimi birbirine güvenen aile üyeleri içindir. Hermes'inizin işlediği mesajları ve dosyaları özel sohbetlerde bile yine okuyabilirsiniz. Hermes'iniz barındırılan bir yapay zeka modeli kullanıyorsa sağlayıcısı %1$@ kişisinin gönderdiklerini de işleyebilir."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "访客访问适用于互相信任的家庭成员。即使是在私密聊天中，你仍可读取你的 Hermes 处理的消息和文件。如果你的 Hermes 使用托管 AI 模型，其提供商也可能处理 %1$@ 发送的内容。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "訪客存取適用於互相信任的家庭成員。即使是在私密聊天中，你仍可讀取你的 Hermes 處理的訊息和檔案。如果你的 Hermes 使用託管 AI 模型，其供應商也可能處理 %1$@ 傳送的內容。"
+          }
+        }
+      }
+    },
+    "%1$@ can do what %2$@'s permissions allow, on your Hermes and your keys." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ kann tun, was die Berechtigungen von %2$@ erlauben, auf deinem Hermes und mit deinen Schlüsseln."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ puede hacer lo que permitan los permisos de %2$@, en tu Hermes y con tus claves."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ peut faire ce que les autorisations de %2$@ permettent, sur votre Hermes et avec vos clés."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ bisa melakukan apa yang diizinkan oleh izin %2$@, di Hermes Anda dan dengan kunci Anda."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ può fare ciò che i permessi di %2$@ consentono, sul tuo Hermes e con le tue chiavi."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@は、%2$@の権限で許されていることを、あなたのHermesとあなたのキーで行えます。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@은(는) %2$@의 권한이 허용하는 일을 내 Hermes와 내 키로 할 수 있어요."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ może robić to, na co pozwalają uprawnienia %2$@, na Twoim Hermesie i z Twoimi kluczami."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ pode fazer o que as permissões de %2$@ permitem, no seu Hermes e com as suas chaves."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ может делать то, что позволяют права %2$@, на вашем Hermes и с вашими ключами."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@, %2$@ izinlerinin verdiği her şeyi sizin Hermes'inizde ve anahtarlarınızla yapabilir."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ 可以在你的 Hermes 上、用你的密钥做 %2$@ 的权限允许的事。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ 可以在你的 Hermes 上、用你的金鑰做 %2$@ 的權限允許的事。"
+          }
+        }
+      }
+    },
+    "%1$@ can do what these bots' permissions allow, on your Hermes and your keys." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ kann tun, was die Berechtigungen dieser Bots erlauben, auf deinem Hermes und mit deinen Schlüsseln."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ puede hacer lo que permitan los permisos de estos bots, en tu Hermes y con tus claves."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ peut faire ce que les autorisations de ces bots permettent, sur votre Hermes et avec vos clés."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ bisa melakukan apa yang diizinkan oleh izin bot-bot ini, di Hermes Anda dan dengan kunci Anda."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ può fare ciò che i permessi di questi bot consentono, sul tuo Hermes e con le tue chiavi."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@は、これらのボットの権限で許されていることを、あなたのHermesとあなたのキーで行えます。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@은(는) 이 봇들의 권한이 허용하는 일을 내 Hermes와 내 키로 할 수 있어요."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ może robić to, na co pozwalają uprawnienia tych botów, na Twoim Hermesie i z Twoimi kluczami."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ pode fazer o que as permissões desses bots permitem, no seu Hermes e com as suas chaves."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ может делать то, что позволяют права этих ботов, на вашем Hermes и с вашими ключами."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@, bu botların izinlerinin verdiği her şeyi sizin Hermes'inizde ve anahtarlarınızla yapabilir."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ 可以在你的 Hermes 上、用你的密钥做这些机器人的权限允许的事。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ 可以在你的 Hermes 上、用你的金鑰做這些機器人的權限允許的事。"
           }
         }
       }

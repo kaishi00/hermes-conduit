@@ -38,7 +38,7 @@ extension AppState {
         let connection: WatchDirectConnection
         /// The profile's "Save voice calls" setting as the call began.
         let saveCalls: Bool
-        let memoryIncluded: Bool
+        let memory: WatchCallMemory?
         let personalityIncluded: Bool
         /// The voice-job model settings for jobs the Watch starts through
         /// the push relay, as `createSession` sends them for a phone job.
@@ -62,7 +62,8 @@ extension AppState {
     /// functions and voice. The call has no attached chat and no phone
     /// screen, so it gets no chat tools and no resume context. `target`:
     /// the call from Hermes it answers, which it opens with.
-    func prepareWatchDirectCall(answering target: ConduitNotificationTarget? = nil, provider: DirectLiveProvider = .gemini, profile chosen: String? = nil) async throws -> WatchDirectPlan {
+    func prepareWatchDirectCall(answering target: ConduitNotificationTarget? = nil, provider: DirectLiveProvider = .gemini, profile chosen: String? = nil, memoryStart: WatchMemoryStart? = nil) async throws -> WatchDirectPlan {
+        let start = memoryStart ?? watchMemoryStart
         // Woken (or launched) by the Watch with no phone screen up.
         if isSceneActive, !PhoneScenePresence.isInForeground {
             isSceneActive = false
@@ -80,10 +81,10 @@ extension AppState {
         let preferences = loadVoiceProfilePreferences(profile: profile)
         let qwen = provider == .qwen
         let tokens = makeLiveTokenClient(provider: provider) { profile }
-        let wantsMemory = (qwen ? preferences.qwenLiveMemory : preferences.geminiLiveMemory) ?? false
+        let permission = WatchCallMemory(app: self, owner: connection, mode: qwen ? .qwenLive : .geminiLive, start: start)
         let wantsPersonality = (qwen ? preferences.qwenLivePersonality : preferences.geminiLivePersonality) ?? false
         async let searchLookup = Self.watchCallSearchSource(qwen: qwen, preferences: preferences, tokens: tokens)
-        async let memoryLookup = wantsMemory ? tokens.memoryContext() : nil
+        async let memoryLookup = permission?.load()
         async let personalityLookup = wantsPersonality ? tokens.personality() : nil
         async let hermesCallLookup = watchHermesCallOpening(for: target)
         async let waitingLookup = watchHermesCallWaiting(for: target, approvals: WatchJobSettings.voiceApprovals)
@@ -122,7 +123,7 @@ extension AppState {
         func instruction(_ hostToolsBriefing: String) -> String {
             GeminiLiveConversationController.instructions(
                 search: search,
-                memory: memory,
+                memory: nil, // Reusable setup: private notes arrive only on a live connection.
                 personality: personality,
                 answerLength: style.answerLength,
                 asksFirst: false,
@@ -136,7 +137,7 @@ extension AppState {
             systemInstruction: instruction(""),
             functions: GeminiLiveToolBridge.watchDeclarations(
                 webSearch: search == .hermes,
-                memoryRecall: memory?.canRecall == true,
+                memoryRecall: false, // The broker adds this only after the final grant wait.
                 chats: true,
                 answers: waiting?.waiting.kind
             ),
@@ -147,7 +148,7 @@ extension AppState {
             token: token,
             connection: connection,
             saveCalls: preferences.saveVoiceCalls ?? true,
-            memoryIncluded: memory != nil,
+            memory: memory,
             personalityIncluded: personality != nil,
             jobOptions: jobOptions,
             endPhrases: preferences.resolvedSpokenEndConversationPhrases,
@@ -169,7 +170,7 @@ extension AppState {
         let voice: String?
         let connection: WatchDirectConnection
         let saveCalls: Bool
-        let memoryIncluded: Bool
+        let memory: WatchCallMemory?
         let personalityIncluded: Bool
         let jobOptions: [String: String]
         let endPhrases: [String]
@@ -183,7 +184,8 @@ extension AppState {
     /// builds the phone's: the same availability check, memory and persona
     /// lookups, answer length and style. The call has no attached chat and
     /// no resume context. `target`: the call from Hermes it answers.
-    func prepareWatchBridgeCall(answering target: ConduitNotificationTarget? = nil, profile chosen: String? = nil) async throws -> WatchBridgePlan {
+    func prepareWatchBridgeCall(answering target: ConduitNotificationTarget? = nil, profile chosen: String? = nil, memoryStart: WatchMemoryStart? = nil) async throws -> WatchBridgePlan {
+        let start = memoryStart ?? watchMemoryStart
         if isSceneActive, !PhoneScenePresence.isInForeground {
             isSceneActive = false
             publishVoiceRuntimeGates()
@@ -196,9 +198,9 @@ extension AppState {
         let profile = connection.profile
         let preferences = loadVoiceProfilePreferences(profile: profile)
         let hostContext = makeLiveTokenClient(provider: .gemini) { profile }
-        let wantsMemory = preferences.gptLiveMemory ?? false
+        let permission = WatchCallMemory(app: self, owner: connection, mode: .gptLive, start: start)
         let wantsPersonality = preferences.gptLivePersonality ?? false
-        async let memoryLookup = wantsMemory ? hostContext.memoryContext() : nil
+        async let memoryLookup = permission?.load()
         async let personalityLookup = wantsPersonality ? hostContext.personality() : nil
         async let hermesCallLookup = watchHermesCallOpening(for: target)
         async let waitingLookup = watchHermesCallWaiting(for: target, approvals: false)
@@ -232,7 +234,7 @@ extension AppState {
         }
         return WatchBridgePlan(
             briefing: GPTLiveConversationController.briefing(
-                memory: memory,
+                memory: nil, // Reusable setup: private notes arrive only on a live connection.
                 personality: personality,
                 answerLength: style.answerLength,
                 onWatch: true,
@@ -249,7 +251,7 @@ extension AppState {
             voice: preferences.gptLiveVoice,
             connection: connection,
             saveCalls: preferences.saveVoiceCalls ?? true,
-            memoryIncluded: memory != nil,
+            memory: memory,
             personalityIncluded: personality != nil,
             jobOptions: jobOptions,
             endPhrases: preferences.resolvedSpokenEndConversationPhrases,
@@ -269,7 +271,7 @@ extension AppState {
         let openingPrompt: String?
         let connection: WatchDirectConnection
         let saveCalls: Bool
-        let memoryIncluded: Bool
+        let memory: WatchCallMemory?
         let personalityIncluded: Bool
         let jobOptions: [String: String]
         let endPhrases: [String]
@@ -286,7 +288,8 @@ extension AppState {
     /// lookups, instructions, functions and voice. The call has no attached
     /// chat and no resume context. `target`: the call from Hermes it
     /// answers, which it opens with.
-    func prepareWatchGrokCall(answering target: ConduitNotificationTarget? = nil, profile chosen: String? = nil) async throws -> WatchGrokPlan {
+    func prepareWatchGrokCall(answering target: ConduitNotificationTarget? = nil, profile chosen: String? = nil, memoryStart: WatchMemoryStart? = nil) async throws -> WatchGrokPlan {
+        let start = memoryStart ?? watchMemoryStart
         if isSceneActive, !PhoneScenePresence.isInForeground {
             isSceneActive = false
             publishVoiceRuntimeGates()
@@ -299,9 +302,9 @@ extension AppState {
         let profile = connection.profile
         let preferences = loadVoiceProfilePreferences(profile: profile)
         let hostContext = makeLiveTokenClient(provider: .gemini) { profile }
-        let wantsMemory = preferences.grokLiveMemory ?? false
+        let permission = WatchCallMemory(app: self, owner: connection, mode: .grokLive, start: start)
         let wantsPersonality = preferences.grokLivePersonality ?? false
-        async let memoryLookup = wantsMemory ? hostContext.memoryContext() : nil
+        async let memoryLookup = permission?.load()
         async let personalityLookup = wantsPersonality ? hostContext.personality() : nil
         async let hermesCallLookup = watchHermesCallOpening(for: target)
         async let waitingLookup = watchHermesCallWaiting(for: target, approvals: WatchJobSettings.voiceApprovals)
@@ -338,7 +341,7 @@ extension AppState {
         func instruction(_ hostToolsBriefing: String) -> String {
             GeminiLiveConversationController.instructions(
                 search: search,
-                memory: memory,
+                memory: nil, // Reusable setup: private notes arrive only on a live connection.
                 personality: personality,
                 answerLength: style.answerLength,
                 asksFirst: false,
@@ -354,7 +357,7 @@ extension AppState {
             systemInstruction: instruction(""),
             functions: GeminiLiveToolBridge.watchDeclarations(
                 webSearch: false,
-                memoryRecall: memory?.canRecall == true,
+                memoryRecall: false, // The broker adds this only after the final grant wait.
                 chats: true,
                 answers: waiting?.waiting.kind
             ),
@@ -362,7 +365,7 @@ extension AppState {
             openingPrompt: hermesCall?.watchOpeningTurn(canAnswer: waiting != nil) ?? style.openingPrompt,
             connection: connection,
             saveCalls: preferences.saveVoiceCalls ?? true,
-            memoryIncluded: memory != nil,
+            memory: memory,
             personalityIncluded: personality != nil,
             jobOptions: jobOptions,
             endPhrases: preferences.resolvedSpokenEndConversationPhrases,
