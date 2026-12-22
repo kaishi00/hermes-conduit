@@ -1278,7 +1278,7 @@ final class OfflineChatCacheTests: XCTestCase {
         XCTAssertEqual(appState.composerAction(hasText: true, hasAttachments: false), .unavailable)
     }
 
-    func testOpeningSavedTranscriptUsesItsMatchingLiveSessionSummary() throws {
+    func testASavedCopyTakesItsOwnRowsDMAuthorAndNoTitleMenu() throws {
         let (appState, store, dashboard) = makeAppState()
         var listed = session("stored-a")
         listed.inboundDMAuthor = "cora"
@@ -1288,20 +1288,29 @@ final class OfflineChatCacheTests: XCTestCase {
         appState.presentOfflineChatIfAvailable(dashboardID: dashboard)
 
         XCTAssertEqual(appState.offlineChatPresentation?.displayedSessionID, "stored-a")
-        XCTAssertEqual(appState.chatOnScreenSessionSummary?.inboundDMAuthor, "cora")
-        XCTAssertEqual(appState.chatOnScreenSessionSummary?.id, "stored-a")
+        XCTAssertEqual(appState.chatOnScreenInboundDMAuthor, "cora")
+        XCTAssertNil(appState.chatOnScreenSessionSummary, "Rename and Delete stay off a saved copy")
     }
 
-    func testOpeningSavedTranscriptDoesNotBorrowAnotherLiveSessionSummary() throws {
+    func testASavedCopyNeverTakesAnotherChatsDMAuthor() throws {
         let (appState, store, dashboard) = makeAppState()
-        var unrelated = session("stored-b")
-        unrelated.inboundDMAuthor = "wrong-sender"
-        appState.sessions = [unrelated]
-        seedCopy(store, dashboard: dashboard)
-
+        var original = session("stored-a")
+        original.alternateIds = ["runtime-x"]
+        store.record(
+            dashboardID: dashboard, profile: "default", sessionID: "stored-a", title: "A",
+            messages: [ChatMessage(id: "u1", role: .user, content: "Question", timestamp: "1")],
+            sessions: [original]
+        )
         appState.presentOfflineChatIfAvailable(dashboardID: dashboard)
-
         XCTAssertEqual(appState.offlineChatPresentation?.displayedSessionID, "stored-a")
+
+        // Hermes handed A's old runtime id to B.
+        var other = session("stored-b")
+        other.alternateIds = ["runtime-x"]
+        other.inboundDMAuthor = "wrong-sender"
+        appState.sessions = [other]
+
+        XCTAssertNil(appState.chatOnScreenInboundDMAuthor)
         XCTAssertNil(appState.chatOnScreenSessionSummary)
     }
 

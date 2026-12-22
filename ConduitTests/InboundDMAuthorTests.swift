@@ -71,11 +71,16 @@ final class InboundDMAuthorTests: XCTestCase {
             userRow(metadata: .object(["submission_id": .string("sub-1")])),
             // An older backend's unparsed metadata marks its own the same way.
             userRow(metadata: .string(#"{"submission_id": "sub-2"}"#), content: "ship it"),
-            userRow(metadata: .object(["_queued_prompt": .bool(true)]), content: "then tag it")
+            userRow(metadata: .object(["_queued_prompt": .bool(true)]), content: "then tag it"),
+            // Several of the operator's messages run as one turn.
+            userRow(metadata: .object(["submission_ids": .array([.string("sub-3"), .string("sub-4")])]), content: "both")
         ])
-        XCTAssertEqual(rows.map(\.operatorSubmitted), [true, true, false])
+        XCTAssertEqual(rows.map(\.operatorSubmitted), [true, true, true, true])
         XCTAssertEqual(rows.map { InboundDMAuthor.label(for: $0, dmAuthor: chat.inboundDMAuthor) },
-                       [nil, nil, nil], "a queued prompt was a client's too, however it was kept")
+                       [nil, nil, nil, nil], "a queued prompt was a client's too, however it was kept")
+        // The offline copy keeps no queued mark, so the evidence says it.
+        let queued = try XCTUnwrap(OfflineCachedMessage(rows[2])).chatMessage
+        XCTAssertNil(InboundDMAuthor.label(for: queued, dmAuthor: chat.inboundDMAuthor))
         // A typed row is a client's own writing even with no submission kept.
         var steer = ChatMessage(id: "s", role: .user, content: "stop", timestamp: "",
                                 displayKind: ChatMessage.steerDisplayKind)

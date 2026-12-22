@@ -168,7 +168,7 @@ struct ChatRowState: Equatable {
         canPinReplies = appState.canPinReplies
         pinnedMessageIDs = appState.openChatPinnedMessageIDs
         teammateReplies = facts.teammateReplies
-        inboundDMAuthor = appState.chatOnScreenSessionSummary?.inboundDMAuthor
+        inboundDMAuthor = appState.chatOnScreenInboundDMAuthor
         botLabels = appState.shownBotRoster.map { "\($0.name)=\($0.displayLabel)" }
         toolCatalog = appState.toolCatalog
         let scope = appState.toolCatalogKey

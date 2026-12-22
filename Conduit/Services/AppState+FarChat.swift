@@ -316,49 +316,45 @@ extension AppState {
     /// chat's comes from its own runtime's list, read in that scope (this
     /// dashboard's rows can share its id), and names its dashboard, so
     /// Rename and Delete run there even if the screen moves on before the
-    /// user confirms. A saved copy selects its row only by a unique matching
-    /// session identity in the same dashboard and profile. Nil while that
-    /// dashboard isn't connected. Uncached:
+    /// user confirms. Nil while that dashboard isn't connected. Uncached:
     /// the screen's cache follows only the screen's list, and a far chat's
     /// list is short (the rows its open and the Chats list's read seeded).
     var chatOnScreenSessionSummary: SessionSummary? {
-        guard farChat != nil else {
-            if let copy = offlineChatPresentation { return sessionSummary(matching: copy) }
-            return activeChatSessionSummary
-        }
+        guard farChat != nil else { return activeChatSessionSummary }
         switch chatRuntimeRoute {
-        case .inScope:
-            if let copy = offlineChatPresentation { return sessionSummary(matching: copy) }
-            return uncachedActiveChatSessionSummary()
+        case .inScope: return uncachedActiveChatSessionSummary()
         case .far(let runtime):
-            guard var row = act(onRuntime: runtime, {
-                if let copy = offlineChatPresentation { return sessionSummary(matching: copy) }
-                return uncachedActiveChatSessionSummary(includingCronRuns: false)
-            }) else { return nil }
+            guard var row = act(onRuntime: runtime, { uncachedActiveChatSessionSummary(includingCronRuns: false) }) else { return nil }
             row.combinedDashboardID = farChatDashboardID
             return row
         case .unreachable: return nil
         }
     }
 
-    /// A saved transcript can stand in for an opening chat. Its own session
-    /// identity must select the live summary; the currently active session
-    /// may still be the chat that was on screen before the copy appeared.
-    private func sessionSummary(matching copy: OfflineChatPresentation) -> SessionSummary? {
-        guard copy.dashboardID == activeDashboardID, copy.profile == activeProfile else { return nil }
-        let ids = copy.chatSessionIDs
-        guard !ids.isEmpty else { return nil }
-        let matches = activeProfileSessions.filter { row in
-            row.profile == copy.profile
-                && !ids.isDisjoint(with: [row.id, row.storedSessionId].compactMap {
-                    ChatScrollIdentityNormalization.sessionID($0)
-                } + row.alternateIds.compactMap(ChatScrollIdentityNormalization.sessionID))
+    /// Whose name the inbound rows on screen take (InboundDMAuthor). A saved
+    /// copy standing in for an opening chat reads it from the copy's own
+    /// listed row, and only this label does: the title menu's row stays nil
+    /// for a copy, so Rename and Delete never act on a chat matched here.
+    var chatOnScreenInboundDMAuthor: String? {
+        guard farChat != nil else { return inboundDMAuthorInScope }
+        switch chatRuntimeRoute {
+        case .inScope: return inboundDMAuthorInScope
+        case .far(let runtime): return act(onRuntime: runtime, { inboundDMAuthorInScope })
+        case .unreachable: return nil
         }
-        guard matches.count == 1, var row = matches.first else { return nil }
-        if let id = copy.composerSessionID, row.id != id, !row.alternateIds.contains(id) {
-            row.alternateIds.append(id)
+    }
+
+    private var inboundDMAuthorInScope: String? {
+        guard let copy = offlineChatPresentation else {
+            return (farChat == nil ? activeChatSessionSummary : uncachedActiveChatSessionSummary(includingCronRuns: false))?
+                .inboundDMAuthor
         }
-        return row
+        // The copy's stored id alone: Hermes can hand a runtime alias it
+        // kept to another chat, whose writer this isn't.
+        guard copy.dashboardID == activeDashboardID, profilesMatch(copy.profile, activeProfile),
+              let durable = copy.composerSessionID else { return nil }
+        let rows = activeProfileSessions.filter { $0.id == durable || $0.storedSessionId == durable }
+        return rows.count == 1 ? rows[0].inboundDMAuthor : nil
     }
 
     /// Runs a chat action (Rename, Delete) for another combined

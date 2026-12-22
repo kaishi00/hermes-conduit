@@ -71,6 +71,10 @@ enum InboundDMAuthor {
         guard let metadata else { return nil }
         if metadata == .null { return false }
         guard let object = object(from: metadata) else { return nil }
+        // A queued prompt was a client's, and a batched turn's row can carry
+        // only its messages' ids together (gateway/session_display.py).
+        if object["_queued_prompt"]?.boolValue == true { return true }
+        if let batch = object["submission_ids"]?.arrayValue, !batch.isEmpty { return true }
         guard let submission = object["submission_id"], submission != .null else { return false }
         // An empty id marks nothing; any other value a client wrote is its own.
         return submission.stringValue.map { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty } ?? true

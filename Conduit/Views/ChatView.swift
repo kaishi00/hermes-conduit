@@ -1857,7 +1857,6 @@ struct UserBubble: View {
     /// (InboundDMAuthor), so another agent's words don't read as the
     /// operator's. Nil for the operator's own rows, which draw as before.
     var inboundAuthor: String? = nil
-    @Environment(\.chatRowState) private var rowState
     @Environment(\.sizeCategory) private var sizeCategory
     @Environment(\.chatTextSize) private var chatTextSize
 

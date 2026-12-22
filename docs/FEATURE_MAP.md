@@ -4823,7 +4823,9 @@ live voice · the Watch and CarPlay · README.md and docs/
   its listed row), `Conduit/Views/ChatView.swift` (InboundDMAuthorLabel over
   the user bubble, using Hermes' supplied sender name without inferring a
   bot identity from a matching profile name)
-- Tests: `ConduitTests/InboundDMAuthorTests.swift`
+- The chat on screen's author, a saved copy's included:
+  `Conduit/Services/AppState+FarChat.swift` (chatOnScreenInboundDMAuthor)
+- Tests: `ConduitTests/InboundDMAuthorTests.swift`, `ConduitTests/OfflineChatCacheTests.swift`
 
 **Rulings**
 
@@ -4834,12 +4836,18 @@ live voice · the Watch and CarPlay · README.md and docs/
   is at best whoever opened the session. "private" is not a DM here, since
   on some platforms it is a private channel.
 - A row is the other writer's only when Hermes kept its `display_metadata`
-  and no `submission_id` is in it. The operator's submissions, typed rows
+  and no `submission_id`, `submission_ids` (a batched turn) or queued mark
+  is in it. The operator's submissions, typed rows
   (a steer, a refused turn), queued prompts, replies, and rows whose
   payload carried no metadata to check stay unlabelled, as do sessions with
   no origin (from before Hermes kept one, or a listing that doesn't carry
   it), a local origin, and a bare `user_id`. Missing evidence never
   misattributes a row.
+- A saved copy standing in for an opening chat takes the name only from the
+  one listed row with its stored id, never through a runtime alias, which
+  Hermes can hand to another chat; with no such row it shows no label. The
+  copy still has no title menu, so nothing matched here can be renamed or
+  deleted (#DMPR).
 - The inbound name is shown as Hermes supplied it. A same-named bot profile
   is not proof that the messaging-platform account belongs to that bot, so
   this label does not substitute a bot display name or avatar.
@@ -4859,7 +4867,7 @@ live voice · the Watch and CarPlay · README.md and docs/
 - A Bot Chat and a chat beside the open one show no label. Chat list previews
   and quotes still name no writer.
 
-**Checked:** 2026-12-21, #5205, adde826.
+**Checked:** 2026-12-22, #DMPR (carries LouGrossi's #5205: chats and the saved copy labelled, batched and queued rows the operator's; tested in InboundDMAuthorTests and OfflineChatCacheTests; desktop has it, desktop#2343).
 
 ## Cron jobs delivered to a bot
 
