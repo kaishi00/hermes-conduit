@@ -883,6 +883,234 @@ final class AppStateSessionCompressTests: XCTestCase {
 
     // MARK: - Stale runtime recovery
 
+    func testTapbackRecoversBotRuntimeOnceAndKeepsLaterRowsUsable() async {
+        for excluded in [false, true] {
+            var resumes = 0
+            let harness = makeHarness(lifecycleOperations: ChatResumeLifecycleOperations(
+                openSessionWithProfile: { _, stored, compact, profile in
+                    resumes += 1
+                    XCTAssertEqual(stored, "bot")
+                    XCTAssertEqual(profile, "other")
+                    XCTAssertTrue(compact)
+                    return SessionResumeResult(
+                        sessionId: "fresh", messages: [],
+                        snapshot: SessionRuntimeSnapshot(object: ["running": .bool(false)])
+                    )
+                }
+            ))
+            installComposerClient(in: harness)
+            let app = harness.appState
+            app.noteBotChatSessionForTesting("bot", profile: "other")
+            app.activeSessionId = "bot"
+            app.messages = [
+                ChatMessage(id: "old", role: .assistant, content: "Same", timestamp: "1", rowId: 2),
+                ChatMessage(id: "new", role: .assistant, content: "Same", timestamp: "2", rowId: 4)
+            ]
+            var writes: [String] = []
+            app.messageReactionSender = { runtime, target, emoji in
+                guard case .row(let id) = target else { throw HermesError.invalidResponse }
+                writes.append("\(runtime):\(id)")
+                XCTAssertEqual(emoji, "👍")
+                if runtime == "bot" || (excluded && id == 2) {
+                    throw RpcError(code: 4001, message: "not_found", reason: "not_found")
+                }
+                return MessageReactionResult(rowId: id, reactions: [])
+            }
+            await app.react(to: "old", with: "👍")
+            XCTAssertEqual(app.activeSessionId, "fresh")
+            XCTAssertEqual(app.botConversationProfileForTesting("fresh"), "other")
+            XCTAssertEqual(app.errorMessage != nil, excluded)
+            XCTAssertTrue(app.messages.first?.reactions.isEmpty == true)
+            await app.react(to: "new", with: "👍")
+            XCTAssertEqual(writes, ["bot:2", "fresh:2", "fresh:4"])
+            XCTAssertEqual(resumes, 1)
+        }
+    }
+
+    func testConcurrentTapbackRollsBackAcrossRebindAndCanRecoverAgain() async {
+        var resumes = 0
+        let harness = makeHarness(lifecycleOperations: ChatResumeLifecycleOperations(
+            openSession: { _, stored, _ in
+                resumes += 1
+                XCTAssertEqual(stored, "stored")
+                return SessionResumeResult(
+                    sessionId: "fresh-\(resumes)", storedSessionId: stored, messages: [],
+                    snapshot: SessionRuntimeSnapshot(object: ["running": .bool(false)])
+                )
+            }
+        ))
+        installComposerClient(in: harness)
+        let app = harness.appState
+        app.sessions = [session("old", storedID: "stored")]
+        app.activeSessionId = "old"
+        app.messages = [
+            ChatMessage(id: "a", role: .assistant, content: "A", timestamp: "1", rowId: 2),
+            ChatMessage(id: "b", role: .assistant, content: "B", timestamp: "2", rowId: 4)
+        ]
+        var writes: [String] = []
+        app.messageReactionSender = { [weak app] runtime, target, _ in
+            guard case .row(let id) = target else { throw HermesError.invalidResponse }
+            writes.append("\(runtime):\(id)")
+            if runtime == "old" && id == 2 {
+                await app?.react(to: "b", with: "👍")
+                throw HermesError.notConnected
+            }
+            if runtime == "old" || (runtime == "fresh-1" && id == 2) {
+                throw RpcError(code: 4001, message: "session not found")
+            }
+            return MessageReactionResult(rowId: id, reactions: [])
+        }
+        await app.react(to: "a", with: "👍")
+        XCTAssertEqual(app.activeSessionId, "fresh-1")
+        XCTAssertTrue(app.messages.first?.reactions.isEmpty == true)
+        XCTAssertNotNil(app.errorMessage)
+        await app.react(to: "a", with: "👍")
+        XCTAssertEqual(writes, ["old:2", "old:4", "fresh-1:4", "fresh-1:2", "fresh-2:2"])
+    }
+
+    func testConcurrentTapbackOnSelfIDRollsBackOrRetriesOnlyADefiniteRefusal() async {
+        for refused in [false, true] {
+            var resumes = 0
+            let harness = makeHarness(lifecycleOperations: ChatResumeLifecycleOperations(
+                openSession: { _, stored, _ in
+                    resumes += 1
+                    XCTAssertEqual(stored, "old")
+                    return SessionResumeResult(
+                        sessionId: "fresh", storedSessionId: stored, messages: [],
+                        snapshot: SessionRuntimeSnapshot(object: ["running": .bool(false)])
+                    )
+                }
+            ))
+            installComposerClient(in: harness)
+            let app = harness.appState
+            app.sessions = [session("old")]
+            app.activeSessionId = "old"
+            app.messages = [
+                ChatMessage(id: "a", role: .assistant, content: "A", timestamp: "1", rowId: 2),
+                ChatMessage(id: "b", role: .assistant, content: "B", timestamp: "2", rowId: 4)
+            ]
+            var writes: [String] = []
+            app.messageReactionSender = { [weak app] runtime, target, _ in
+                guard case .row(let id) = target else { throw HermesError.invalidResponse }
+                writes.append("\(runtime):\(id)")
+                if runtime == "old" {
+                    if id == 2 {
+                        await app?.react(to: "b", with: "👍")
+                        if !refused { throw HermesError.notConnected }
+                    }
+                    throw RpcError(code: 4001, message: "not_found")
+                }
+                return MessageReactionResult(rowId: id, reactions: [])
+            }
+            await app.react(to: "a", with: "👍")
+            XCTAssertEqual(resumes, 1)
+            XCTAssertEqual(app.errorMessage == nil, refused)
+            XCTAssertTrue(app.messages.first?.reactions.isEmpty == true)
+            XCTAssertEqual(writes, ["old:2", "old:4", "fresh:4"] + (refused ? ["fresh:2"] : []))
+        }
+    }
+
+    func testTapbackCannotSilentlyAdoptAPendingDecisionOrRunningTurn() async {
+        let snapshots: [[String: AnyCodable]] = [
+            ["running": .bool(false), "pending_approval": .object(["id": .string("ask")])],
+            ["running": .bool(true)]
+        ]
+        for snapshot in snapshots {
+            let harness = makeHarness(lifecycleOperations: ChatResumeLifecycleOperations(
+                openSession: { _, _, _ in
+                    SessionResumeResult(sessionId: "fresh", messages: [], snapshot: SessionRuntimeSnapshot(object: snapshot))
+                }
+            ))
+            installComposerClient(in: harness)
+            let app = harness.appState
+            app.sessions = [session("old")]
+            app.activeSessionId = "old"
+            app.messages = [ChatMessage(id: "a", role: .assistant, content: "Hi", timestamp: "1", rowId: 2)]
+            var writes = 0
+            app.messageReactionSender = { _, _, _ in
+                writes += 1
+                throw RpcError(code: 4001, message: "not_found")
+            }
+            await app.react(to: "a", with: "👍")
+            XCTAssertEqual(writes, 1)
+            XCTAssertEqual(app.activeSessionId, "old")
+            XCTAssertTrue(app.messages.first?.reactions.isEmpty == true)
+            XCTAssertNotNil(app.errorMessage)
+        }
+    }
+
+    func testTapbackSettlesWhenCatalogFirstLearnsStoredID() async {
+        for learned in [
+            [session("old", storedID: "stored")],
+            [session("stored", storedID: "stored", alternateIDs: ["old"])]
+        ] {
+            for outcome in ["uncertain", "refused", "saved"] {
+                let harness = makeHarness(lifecycleOperations: ChatResumeLifecycleOperations(
+                    openSession: { _, stored, _ in
+                        XCTAssertEqual(stored, "stored")
+                        return SessionResumeResult(
+                            sessionId: "fresh", storedSessionId: stored, messages: [],
+                            snapshot: SessionRuntimeSnapshot(object: ["running": .bool(false)])
+                        )
+                    }
+                ))
+                installComposerClient(in: harness)
+                let app = harness.appState
+                app.sessions = [session("old")]
+                app.activeSessionId = "old"
+                app.messages = [ChatMessage(id: "a", role: .assistant, content: "Hi", timestamp: "1", rowId: 2)]
+                var writes: [String] = []
+                app.messageReactionSender = { [weak app] runtime, _, _ in
+                    guard let app else { throw HermesError.notConnected }
+                    writes.append(runtime)
+                    if runtime == "old" {
+                        app.sessions = learned
+                        app.conversationIdentityIndex.recordCatalogIdentity(learned, profile: app.activeProfile)
+                        if outcome == "uncertain" { throw HermesError.notConnected }
+                        if outcome == "refused" { throw RpcError(code: 4001, message: "not_found") }
+                    }
+                    return MessageReactionResult(rowId: 2, reactions: [])
+                }
+                await app.react(to: "a", with: "👍")
+                XCTAssertTrue(app.messages.first?.reactions.isEmpty == true, outcome)
+                XCTAssertEqual(app.errorMessage != nil, outcome == "uncertain", outcome)
+                XCTAssertEqual(writes, outcome == "refused" ? ["old", "fresh"] : ["old"], outcome)
+            }
+        }
+    }
+
+
+    func testTapbackDoesNotReplayNewestOrUncertainWrites() async {
+        var resumes = 0
+        let harness = makeHarness(lifecycleOperations: ChatResumeLifecycleOperations(
+            openSession: { _, _, _ in
+                resumes += 1
+                return SessionResumeResult(
+                    sessionId: "fresh", messages: [],
+                    snapshot: SessionRuntimeSnapshot(object: ["running": .bool(false)])
+                )
+            }
+        ))
+        installComposerClient(in: harness)
+        let app = harness.appState
+        app.sessions = [session("old")]
+        app.activeSessionId = "old"
+        app.messages = [ChatMessage(id: "answer", role: .assistant, content: "Hi", timestamp: "1")]
+        var writes = 0
+        app.messageReactionSender = { _, target, _ in
+            writes += 1
+            XCTAssertEqual(target, .newest(role: "assistant"))
+            if writes == 1 { throw HermesError.notConnected }
+            throw RpcError(code: 4001, message: "not_found", reason: "not_found")
+        }
+        await app.react(to: "answer", with: "👍")
+        XCTAssertEqual(resumes, 0)
+        await app.react(to: "answer", with: "👍")
+        XCTAssertEqual(resumes, 1)
+        XCTAssertEqual(writes, 2)
+        XCTAssertTrue(app.messages.first?.reactions.isEmpty == true)
+    }
+
     func testSessionNotFoundRecoversStoredRuntimeAndRetriesOnce() async throws {
         let recorder = SlashCallRecorder()
         let page = Self.persistedPagePayload(

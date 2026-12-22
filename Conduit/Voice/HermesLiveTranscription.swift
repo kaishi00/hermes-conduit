@@ -13,7 +13,7 @@ import Foundation
 ///
 /// An `error` frame before any partial and before the end of speech means
 /// this profile has no live STT (stt.streaming off, a provider without a
-/// live wire), so `onUnavailable` tells the conversation to stop opening it.
+/// live wire), so `onUnavailable` starts the gateway’s retry cooldown.
 /// A transport failure (a network blip, a Hermes without the socket) only
 /// sends this utterance to the upload; the next one tries again. A path
 /// that died without a close counts as one: the keepalive's unanswered

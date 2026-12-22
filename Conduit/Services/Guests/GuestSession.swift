@@ -319,8 +319,11 @@ final class GuestSession: ObservableObject {
         // profile lookup failure comes back as an error, leaving the saved list untouched.
         guard let rows = data["bots"]?.array else { throw GuestRequestError(code: "unavailable") }
         let bots = rows.compactMap(GuestBot.init(json:))
+        // IDs match grants verbatim. Reject padding instead of trimming it into another grant.
+        // Desktop's String.trim also treats a byte-order mark as whitespace.
+        let padding = CharacterSet.whitespacesAndNewlines.union(CharacterSet(charactersIn: "\u{FEFF}"))
         guard bots.count == rows.count, Set(bots.map(\.id)).count == bots.count,
-              bots.allSatisfy({ !$0.id.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty &&
+              bots.allSatisfy({ !$0.id.isEmpty && $0.id == $0.id.trimmingCharacters(in: padding) &&
                                 !$0.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }) else {
             throw GuestRequestError(code: "unavailable")
         }
@@ -861,6 +864,8 @@ final class GuestSession: ObservableObject {
         return claims
     }
 
+    static let usedRepliesKept = 500
+
     /// Keep a consumed reply row across relaunches so one saved answer retires only once.
     func recordUsedReply(row: Int, chat: String?, bot: String, turn: String) {
         guard let chat, chat != "new" else { return }
@@ -869,6 +874,11 @@ final class GuestSession: ObservableObject {
         var rows = all[key] ?? [:]
         guard rows[String(row)] == nil else { return }
         rows[String(row)] = turn
+        // Bounded: the newest rows kept, far more than the closed turns kept that could claim one.
+        if rows.count > Self.usedRepliesKept {
+            let oldest = rows.keys.compactMap { Int($0) }.sorted().prefix(rows.count - Self.usedRepliesKept)
+            for id in oldest { rows[String(id)] = nil }
+        }
         all[key] = rows
         access.usedReplyRows = all
         persist()

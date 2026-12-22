@@ -318,6 +318,7 @@ extension AppState {
             // running one keeps what it had.
             voiceBackgroundJobSupervisor.attachLiveThread(thread)
             beginVoiceCallRecording(engine: .gptLive)
+            syncLiveCallReadsReplies(starting: .gptLive)
             CarPlayVoiceCoordinator.shared.conversationStartingOnPhone(in: self)
             let waited = liveCallOpens(.gptLive)
             Task {
@@ -347,7 +348,9 @@ extension AppState {
         // With no chat, a long chat's call takes its home here (notifier issue 1247).
         voiceBackgroundJobSupervisor.attachLiveThread(thread)
         beginVoiceCallRecording(engine: .gptLive)
+        syncLiveCallReadsReplies(starting: .gptLive)
         await gptLiveController.start()
+        syncLiveCallReadsReplies()
     }
 
     /// CarPlay went away. A GPT-Live call only CarPlay was presenting ends;
@@ -367,12 +370,14 @@ extension AppState {
             if voiceCallRecorder?.engine == .gptLive { finishVoiceCallRecording() }
             // A minimised call that failed has nothing left to show.
             if minimisedLiveVoice == .gptLive { minimisedLiveVoice = nil }
+            syncLiveCallReadsReplies()
         }
     }
 
     func closeGPTLiveConversation() {
         // A call that kept its profile across a switch gives its jobs back.
         defer { callEndedOffItsProfile() }
+        let stillAwaitingConsent = gptLiveControllerCreated && gptLiveController.awaitingConsent == .gptLive
         callOffWaitingCall(.gptLive)
         // Before the call stops, while its transcript still reads (#449).
         finishHermesCallbacks(engine: .gptLive)
@@ -381,7 +386,9 @@ extension AppState {
         if minimisedLiveVoice == .gptLive { minimisedLiveVoice = nil }
         voiceBackgroundJobSupervisor.detachLiveThread()
         dropGPTLiveHostContext()
+        syncLiveCallReadsReplies()
         if voiceCallRecorder?.engine == .gptLive { finishVoiceCallRecording() }
+        clearConsentFallbackOnClose(for: .gptLive, stillAwaitingConsent: stillAwaitingConsent)
     }
 
     /// Personal text (the host's memory and persona) isn't kept around
@@ -401,12 +408,14 @@ extension AppState {
         // to close, but its host text still goes at the boundary.
         guard showGPTLiveSheet || minimisedLiveVoice == .gptLive || isGPTLiveActive else {
             dropGPTLiveHostContext()
+            syncLiveCallReadsReplies()
             // Its recording still closes, so the call is saved, and its
             // work lets go of the call (#449).
             if voiceCallRecorder?.engine == .gptLive { finishVoiceCallRecording() }
             finishHermesCallbacks(engine: .gptLive)
             // Not while another mode's call runs: it may be attached.
             if !isLiveVoiceCallActive { voiceBackgroundJobSupervisor.detachLiveThread() }
+            clearConsentFallbackOnClose(for: .gptLive, stillAwaitingConsent: false)
             return
         }
         releaseWaitingCall(.gptLive)

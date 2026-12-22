@@ -6565,6 +6565,14 @@ final class OfflineChatCacheTests: XCTestCase {
         XCTAssertTrue(kept.state.predictive.isShowing)
         XCTAssertTrue(state.predictive.currentReplies.isEmpty, "never the chat on screen's row")
 
+        let review = ReviewActivity(summary: "Skill updated", details: nil, fullSessionId: nil)
+        kept.state.messages.append(ChatMessage(id: "review", role: .system, content: review.summary, timestamp: "3", review: review))
+        state.updateKeptChatPredictive(kept)
+        XCTAssertEqual(state.keptChatPredictiveAnchor(kept), anchor)
+        XCTAssertEqual(kept.state.predictive.currentReplies.map(\.text), ["Ship it"])
+        XCTAssertTrue(kept.state.predictive.isShowing)
+        XCTAssertNil(state.requestKeptChatPredictedReplies(kept, for: anchor), "a review never asks again")
+
         // A tap goes to its own composer, under its own draft key.
         state.requestKeptChatPredictiveComposer(kept, .send, text: "Ship it")
         let request = try XCTUnwrap(kept.state.predictiveComposerRequest)

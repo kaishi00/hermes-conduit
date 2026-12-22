@@ -114,10 +114,6 @@ final class OwnerGuestsModel: ObservableObject {
         await change(id, "mode", { $0.mode = mode }) { try await self.client.update(id, mode: mode) }
     }
 
-    func setBots(_ id: String, _ bots: [String]) async {
-        await setBots(id, bots, expectedGrantRevision: confirmed[id]?.grantRevision)
-    }
-
     /// `expectedGrantRevision` is the guest's revision when the owner started the bot
     /// draft. If the confirmed grant moved since then, refuse instead of rebasing the
     /// stale draft onto the newer grant.

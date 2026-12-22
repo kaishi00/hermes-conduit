@@ -341,9 +341,6 @@ private final class AnalyzerAudioInput: DictationAudioInput, @unchecked Sendable
 @MainActor
 final class HermesDictationRecognizer: DictationRecognizer {
     nonisolated static let sampleRate = VoiceAudioSessionConfiguration.capture.outputSampleRate
-    /// Hosts and profiles that answered they have no live speech to text,
-    /// so later dictations there go straight to the upload until relaunch.
-    private static var liveUnavailable = Set<String>()
     /// A watchdog only: the upload has the gateway's own request budget,
     /// sized for long recordings and remote providers. It isn't stretched
     /// to cover every retry: it bounds how long Send waits, and a dictation
@@ -381,22 +378,18 @@ final class HermesDictationRecognizer: DictationRecognizer {
             throw ComposerDictationService.DictationError.message(AppLocalization.string("The microphone is not available right now.", table: .voice))
         }
         self.onUpdate = onUpdate
-        let identity = gateway.identity
-        if !Self.liveUnavailable.contains(identity) {
-            opening = Task { [weak self, gateway] in
-                let session = await gateway.openLiveTranscription(
-                    sampleRate: Self.sampleRate,
-                    onPartial: { [weak self] text in self?.receivePartial(text) },
-                    onUnavailable: { Self.liveUnavailable.insert(identity) }
-                )
-                guard let self, !Task.isCancelled else {
-                    session?.cancel()
-                    return
-                }
-                self.live = session
-                // What was recorded while the socket opened goes first.
-                self.pump()
+        opening = Task { [weak self, gateway] in
+            let session = await gateway.openLiveTranscription(
+                sampleRate: Self.sampleRate,
+                onPartial: { [weak self] text in self?.receivePartial(text) }
+            )
+            guard let self, !Task.isCancelled else {
+                session?.cancel()
+                return
             }
+            self.live = session
+            // What was recorded while the socket opened goes first.
+            self.pump()
         }
         let input = HermesAudioInput(output: output) { [weak self] in
             Task { @MainActor [weak self] in self?.pump() }

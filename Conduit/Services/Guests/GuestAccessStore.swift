@@ -232,6 +232,10 @@ final class GuestAccessStore: ObservableObject {
     private var pendingNoticeTokens: [String] = []
     static let pendingRemovalsKey = "guest.pendingRemovals"
     static let pendingNoticesKey = "guest.pendingRevocationNotices"
+    /// Hashes of notices already shown, or dropped by a reset, that the Keychain wouldn't let go of:
+    /// they're never shown again, and the next write that lands retires them.
+    private var consumedNoticeTokens: [String] = []
+    static let consumedNoticesKey = "guest.consumedRevocationNotices"
 
     private struct StoredRemoval: Codable, Equatable {
         let token: String
@@ -257,6 +261,8 @@ final class GuestAccessStore: ObservableObject {
     /// read failure (a locked Keychain) heals on the next attempt without a reset. A failed
     /// read keeps the last readable records in memory while blocking writes until it recovers.
     func reload() {
+        // Before a queued removal lands: its notice joins the saved ones instead of replacing them.
+        if appliesPending { mergeLandedNotices() }
         switch read() {
         case .empty:
             all = []
@@ -275,7 +281,6 @@ final class GuestAccessStore: ObservableObject {
                 unreadable = true
             }
         }
-        if appliesPending { mergeLandedNotices() }
     }
 
     /// One reader per pending join. A card reopened during an automatic attempt
@@ -369,30 +374,49 @@ final class GuestAccessStore: ObservableObject {
     func takeLandedRevocations() -> [GuestPendingRevocationNotice] {
         let landed = landedRevocations
         landedRevocations = []
-        if !landed.isEmpty { persistLandedNotices() }
+        if !landed.isEmpty { persistLandedNotices(dropping: landed) }
         return landed
     }
 
-    private func loadLandedNotices() -> [GuestPendingRevocationNotice] {
-        guard appliesPending else { return [] }
-        guard case .data(let data) = storage.readNotices(),
-              let rows = try? JSONDecoder().decode([GuestPendingRevocationNotice].self, from: data) else { return [] }
-        return rows
-    }
-
     private func mergeLandedNotices() {
-        for notice in loadLandedNotices() where !landedRevocations.contains(notice) {
+        let stored: [GuestPendingRevocationNotice]
+        switch storage.readNotices() {
+        case .empty: stored = []
+        case .unreadable: return
+        case .data(let data):
+            guard let rows = try? JSONDecoder().decode([GuestPendingRevocationNotice].self, from: data) else { return }
+            stored = rows
+        }
+        // Read once: nothing can be said of notices that can't be read, so none are written over either.
+        let consumed = Set(consumedNoticeTokens)
+        for notice in stored
+        where !consumed.contains(Self.token(notice.ownerInbox, notice.deviceID)) && !landedRevocations.contains(notice) {
             landedRevocations.append(notice)
         }
+        if !consumed.isEmpty { persistLandedNotices() }
     }
 
-    private func persistLandedNotices() {
+    /// Saves the notices still to show. `gone` are the ones just consumed: while the Keychain
+    /// refuses to drop them, their hashes keep a relaunch from showing them again.
+    private func persistLandedNotices(dropping gone: [GuestPendingRevocationNotice] = []) {
         guard appliesPending else { return }
+        let saved: Bool
         if landedRevocations.isEmpty {
-            storage.clearNotices()
+            saved = storage.clearNotices()
         } else if let data = try? JSONEncoder().encode(landedRevocations) {
-            storage.saveNotices(data)
+            saved = storage.saveNotices(data)
+        } else {
+            saved = false
         }
+        if saved {
+            consumedNoticeTokens = []
+        } else {
+            for notice in gone {
+                let token = Self.token(notice.ownerInbox, notice.deviceID)
+                if !consumedNoticeTokens.contains(token) { consumedNoticeTokens.append(token) }
+            }
+        }
+        persistTokens(consumedNoticeTokens, forKey: Self.consumedNoticesKey)
     }
 
     private func clearPending(ownerInbox: String, deviceID: String) {
@@ -405,9 +429,10 @@ final class GuestAccessStore: ObservableObject {
     private func clearAllPending() {
         pendingRemovals.removeAll()
         pendingNoticeTokens.removeAll()
+        let gone = landedRevocations
         landedRevocations.removeAll()
         persistPendingState()
-        persistLandedNotices()
+        persistLandedNotices(dropping: gone)
     }
 
     private static func decodeTokens(_ data: Data?) -> [String]? {
@@ -422,20 +447,21 @@ final class GuestAccessStore: ObservableObject {
         if let tokens = Self.decodeTokens(defaults.data(forKey: Self.pendingNoticesKey)) {
             pendingNoticeTokens = tokens
         }
+        if let tokens = Self.decodeTokens(defaults.data(forKey: Self.consumedNoticesKey)) {
+            consumedNoticeTokens = tokens
+        }
     }
 
     private func persistPendingState() {
-        let removals = pendingRemovals.map { StoredRemoval(token: $0) }
-        if removals.isEmpty {
-            defaults.removeObject(forKey: Self.pendingRemovalsKey)
-        } else if let data = try? JSONEncoder().encode(removals) {
-            defaults.set(data, forKey: Self.pendingRemovalsKey)
-        }
-        let notices = pendingNoticeTokens.map { StoredRemoval(token: $0) }
-        if notices.isEmpty {
-            defaults.removeObject(forKey: Self.pendingNoticesKey)
-        } else if let data = try? JSONEncoder().encode(notices) {
-            defaults.set(data, forKey: Self.pendingNoticesKey)
+        persistTokens(pendingRemovals, forKey: Self.pendingRemovalsKey)
+        persistTokens(pendingNoticeTokens, forKey: Self.pendingNoticesKey)
+    }
+
+    private func persistTokens(_ tokens: [String], forKey key: String) {
+        if tokens.isEmpty {
+            defaults.removeObject(forKey: key)
+        } else if let data = try? JSONEncoder().encode(tokens.map { StoredRemoval(token: $0) }) {
+            defaults.set(data, forKey: key)
         }
     }
 
