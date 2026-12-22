@@ -42,6 +42,7 @@ extension AppStateVoiceCapabilityTests {
             supervisor: appState.voiceBackgroundJobSupervisor,
             requestPermission: { true }
         )
+        controller.startsMuted = { [weak appState] in appState?.consumeLiveCallStartsMuted(for: .gptLive) ?? false }
         _ = appState.gptLiveController
         appState.gptLiveController = controller
         return (controller, session)
@@ -64,6 +65,8 @@ extension AppStateVoiceCapabilityTests {
             output: FakeGeminiLiveOutput(),
             routePolicy: { .fullDuplex }
         )
+        let engine: VoiceCallEngine = provider == .qwen ? .qwenLive : .geminiLive
+        controller.startsMuted = { [weak appState] in appState?.consumeLiveCallStartsMuted(for: engine) ?? false }
         if provider == .qwen {
             _ = appState.qwenLiveController
             appState.qwenLiveController = controller
@@ -90,6 +93,7 @@ extension AppStateVoiceCapabilityTests {
             output: FakeGeminiLiveOutput(),
             routePolicy: { .fullDuplex }
         )
+        controller.startsMuted = { [weak appState] in appState?.consumeLiveCallStartsMuted(for: .grokLive) ?? false }
         _ = appState.grokLiveController
         appState.grokLiveController = controller
         return session
@@ -107,6 +111,7 @@ extension AppStateVoiceCapabilityTests {
             output: FakeGeminiLiveOutput(),
             routePolicy: { .fullDuplex }
         )
+        controller.startsMuted = { [weak appState] in appState?.consumeLiveCallStartsMuted(for: .localLive) ?? false }
         _ = appState.localLiveController
         appState.localLiveController = controller
         return session
@@ -525,5 +530,112 @@ extension AppStateVoiceCapabilityTests {
         XCTAssertTrue(appState.isGeminiLiveEnabled)
 
         appState.closeGeminiLiveConversation()
+    }
+
+    /// A muted live call that switches to an unconsented provider and taps
+    /// "Not Now" reopens with its microphone still muted before capture starts.
+    func testDecliningConsentPreservesDepartingCallsMicrophoneMute() async {
+        let appState = makeModeSwitchAppState()
+        appState.setGeminiLiveEnabled(true)
+        let geminiSession = installModeSwitchFakeGeminiLive(in: appState)
+        _ = installModeSwitchFakeGPTLive(in: appState, missingConsent: { .gptLive })
+        appState.showGeminiLiveSheet = true
+        await appState.geminiLiveController.start()
+        geminiSession.becomeReady()
+        appState.geminiLiveController.setMicrophoneMuted(true)
+        XCTAssertTrue(appState.geminiLiveController.isMicrophoneMuted)
+
+        await performLiveHandoff(on: appState, dismissing: .geminiLive) {
+            await appState.switchVoiceMode(to: .gpt)
+        }
+        await waitUntil { appState.gptLiveController.awaitingConsent == .gptLive }
+        XCTAssertEqual(appState.voiceModeConsentFallback?.microphoneMuted, true)
+
+        await performLiveHandoff(on: appState, dismissing: .gptLive) {
+            await appState.declineLiveVoiceConsent(for: .gptLive)
+        }
+        await waitUntil { appState.geminiLiveController.isActive }
+
+        XCTAssertTrue(appState.showGeminiLiveSheet)
+        XCTAssertTrue(appState.geminiLiveController.isMicrophoneMuted, "restored call stays muted")
+        XCTAssertNil(appState.consentFallbackStartsMutedEngine, "one-shot mute consumed")
+
+        appState.closeGeminiLiveConversation()
+    }
+
+    /// Declining consent after a same-dashboard profile mismatch still restores
+    /// the departing profile's saved voice mode instead of stranding it on the
+    /// unconsented provider.
+    func testDecliningConsentAfterProfileMismatchRestoresDepartingProfilesSavedMode() async {
+        let appState = makeModeSwitchAppState()
+        let departingProfile = appState.activeProfile
+        appState.setGPTLiveEnabled(true)
+        let (gptController, gptSession) = installModeSwitchFakeGPTLive(in: appState)
+        installModeSwitchFakeGeminiLive(in: appState, missingConsent: { .geminiLive })
+        appState.showGPTLiveSheet = true
+        await gptController.start()
+        gptSession.becomeReady()
+
+        await performLiveHandoff(on: appState, dismissing: .gptLive) {
+            await appState.switchVoiceMode(to: .gemini)
+        }
+        await waitUntil { appState.geminiLiveController.awaitingConsent == .geminiLive }
+        XCTAssertEqual(appState.configuredLiveVoiceEngine(profile: departingProfile), .geminiLive)
+
+        appState.activeProfile = "other-profile"
+        await appState.declineLiveVoiceConsent(for: .geminiLive)
+
+        XCTAssertFalse(appState.showGeminiLiveSheet)
+        XCTAssertNil(appState.voiceModeConsentFallback)
+        XCTAssertEqual(
+            appState.configuredLiveVoiceEngine(profile: departingProfile),
+            .gptLive,
+            "departing profile's saved mode is restored even after a profile mismatch"
+        )
+    }
+
+    /// A boundary teardown (`stop*LiveConversation`'s early branch when no sheet
+    /// is shown) clears a stale fallback without overwriting the saved mode.
+    func testBoundaryTeardownClearsConsentFallbackWithoutRestoring() {
+        let appState = makeModeSwitchAppState()
+        appState.setGeminiLiveEnabled(true)
+        appState.voiceModeConsentFallback = VoiceModeConsentFallback(
+            choice: .gpt,
+            awaitingMode: .geminiLive,
+            profile: appState.activeProfile,
+            dashboardID: appState.activeDashboardID
+        )
+
+        appState.stopGeminiLiveConversation()
+
+        XCTAssertNil(appState.voiceModeConsentFallback)
+        XCTAssertTrue(appState.isGeminiLiveEnabled, "early boundary teardown does not restore a non-awaiting mode")
+    }
+
+    /// Changing the saved voice mode in Settings while the consent sheet is up
+    /// suppresses restoring the old fallback when the sheet closes.
+    func testSettingsModeChangeWhileAwaitingConsentSuppressesFallbackRestore() async {
+        let appState = makeModeSwitchAppState()
+        appState.setGPTLiveEnabled(true)
+        let (gptController, gptSession) = installModeSwitchFakeGPTLive(in: appState)
+        installModeSwitchFakeGeminiLive(in: appState, missingConsent: { .geminiLive })
+        appState.showGPTLiveSheet = true
+        await gptController.start()
+        gptSession.becomeReady()
+
+        await performLiveHandoff(on: appState, dismissing: .gptLive) {
+            await appState.switchVoiceMode(to: .gemini)
+        }
+        await waitUntil { appState.geminiLiveController.awaitingConsent == .geminiLive }
+
+        // User picks Qwen Live in Settings while Gemini's consent sheet is up:
+        // setQwenLiveEnabled saves Qwen and closes Gemini, and must not get
+        // overwritten back to GPT-Live.
+        appState.setQwenLiveEnabled(true)
+
+        XCTAssertNil(appState.voiceModeConsentFallback)
+        XCTAssertTrue(appState.isQwenLiveEnabled)
+        XCTAssertFalse(appState.isGPTLiveEnabled)
+        XCTAssertFalse(appState.isGeminiLiveEnabled)
     }
 }

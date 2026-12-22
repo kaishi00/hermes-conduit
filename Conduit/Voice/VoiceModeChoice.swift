@@ -106,6 +106,9 @@ struct VoiceModeConsentFallback: Equatable {
     let profile: String
     /// The dashboard the switch happened on.
     let dashboardID: UUID?
+    /// Whether the departing live call had its microphone muted, so returning
+    /// to it on "Not Now" keeps the microphone muted before capture starts.
+    var microphoneMuted: Bool = false
 }
 
 /// The call screens' mode menu: the mode the call is in, and what picking

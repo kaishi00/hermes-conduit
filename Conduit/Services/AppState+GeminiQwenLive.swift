@@ -349,7 +349,8 @@ extension AppState {
             // Qwen streams pieces of words with their spaces in them.
             restoresDroppedSpaces: !qwen
         )
-        controller.startsMuted = { [weak self] in self?.hermesCallStartsMuted ?? false }
+        let engine: VoiceCallEngine = qwen ? .qwenLive : .geminiLive
+        controller.startsMuted = { [weak self] in self?.consumeLiveCallStartsMuted(for: engine) ?? false }
         // Gemini sends no turn detection events, so only Qwen's calls are traced.
         if qwen { controller.traceName = "Qwen Live" }
         // A hands-free goodbye closes the sheet like the Close button.

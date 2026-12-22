@@ -309,6 +309,7 @@ extension AppState {
         if minimisedLiveVoice == .localLive { minimisedLiveVoice = nil }
         voiceBackgroundJobSupervisor.detachLiveThread()
         if voiceCallRecorder?.engine == .localLive { finishVoiceCallRecording() }
+        if consentFallbackStartsMutedEngine == .localLive { consentFallbackStartsMutedEngine = nil }
     }
 
     /// Boundary teardown (disconnect, server/profile change, sign-out, or
@@ -324,6 +325,7 @@ extension AppState {
             finishHermesCallbacks(engine: .localLive)
             // Not while another mode's call runs: it may be attached.
             if !isLiveVoiceCallActive { voiceBackgroundJobSupervisor.detachLiveThread() }
+            if consentFallbackStartsMutedEngine == .localLive { consentFallbackStartsMutedEngine = nil }
             return
         }
         releaseWaitingCall(.localLive)

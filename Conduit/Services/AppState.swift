@@ -2867,7 +2867,7 @@ final class AppState: ObservableObject {
         )
         // A hands-free goodbye closes the sheet like the Close button.
         controller.onEndConversation = { [weak self] in self?.closeGPTLiveConversation() }
-        controller.startsMuted = { [weak self] in self?.hermesCallStartsMuted ?? false }
+        controller.startsMuted = { [weak self] in self?.consumeLiveCallStartsMuted(for: .gptLive) ?? false }
         controller.traceName = "GPT-Live"
         controller.setBackgroundInactivityGuarded(shouldGuardBackgroundVoiceInactivity)
         controller.apiCallLimit = { [weak self] in
@@ -2996,7 +2996,7 @@ final class AppState: ObservableObject {
         )
         // A hands-free goodbye closes the sheet like the Close button.
         controller.onEndConversation = { [weak self] in self?.closeGrokLiveConversation() }
-        controller.startsMuted = { [weak self] in self?.hermesCallStartsMuted ?? false }
+        controller.startsMuted = { [weak self] in self?.consumeLiveCallStartsMuted(for: .grokLive) ?? false }
         controller.traceName = "Grok Live"
         controller.setBackgroundInactivityGuarded(shouldGuardBackgroundVoiceInactivity)
         return controller
@@ -3259,7 +3259,7 @@ final class AppState: ObservableObject {
         )
         // A hands-free goodbye closes the sheet like the Close button.
         controller.onEndConversation = { [weak self] in self?.closeLocalLiveConversation() }
-        controller.startsMuted = { [weak self] in self?.hermesCallStartsMuted ?? false }
+        controller.startsMuted = { [weak self] in self?.consumeLiveCallStartsMuted(for: .localLive) ?? false }
         controller.traceName = "Local Live"
         controller.setBackgroundInactivityGuarded(shouldGuardBackgroundVoiceInactivity)
         return controller
@@ -5726,6 +5726,10 @@ final class AppState: ObservableObject {
     /// that consent panel returns to this mode instead of ending the call;
     /// allowing consent or closing the call clears it.
     var voiceModeConsentFallback: VoiceModeConsentFallback?
+
+    /// One-shot microphone mute carried onto the live engine reopened after
+    /// declining consent, so a muted call stays muted when it returns (#5185).
+    var consentFallbackStartsMutedEngine: VoiceCallEngine?
 
     /// How long a call's request to Hermes waits for a dropped chat
     /// connection before it is reported as not sent (#1060). A seam for tests.

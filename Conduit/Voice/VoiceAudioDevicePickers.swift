@@ -74,8 +74,7 @@ final class VoiceAudioRouteNames: ObservableObject {
             return nil
         }
         if raw == AVAudioSession.Port.builtInMic.rawValue
-            || raw == AVAudioSession.Port.headsetMic.rawValue
-            || (portType == .builtInMic && raw == portType?.rawValue) {
+            || raw == AVAudioSession.Port.headsetMic.rawValue {
             return AppLocalization.string("Microphone", table: .voice)
         }
         return raw

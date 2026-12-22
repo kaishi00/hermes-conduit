@@ -59,12 +59,16 @@ extension AppState {
            fallback.profile == activeProfile,
            fallback.dashboardID == activeDashboardID {
             voiceModeConsentFallback = nil
-            await switchVoiceMode(to: fallback.choice, handsFreeLocalLive: fallback.handsFreeLocalLive)
+            await switchVoiceMode(
+                to: fallback.choice,
+                handsFreeLocalLive: fallback.handsFreeLocalLive,
+                startsMuted: fallback.microphoneMuted
+            )
             return
         }
-        if voiceModeConsentFallback?.awaitingMode == mode {
-            voiceModeConsentFallback = nil
-        }
+        // If a same-dashboard profile switch occurred while consent was pending,
+        // restore the departing profile's saved mode under the same guards as Close.
+        clearConsentFallbackOnClose(for: mode, stillAwaitingConsent: true)
         closeLiveVoiceConversation(mode.voiceCallEngine)
     }
 
@@ -74,6 +78,9 @@ extension AppState {
     /// changed the saved mode since, restore the prior saved mode preference so
     /// future calls aren't stranded on an unconsented provider.
     func clearConsentFallbackOnClose(for mode: LiveVoiceModeName, stillAwaitingConsent: Bool) {
+        if consentFallbackStartsMutedEngine == mode.voiceCallEngine {
+            consentFallbackStartsMutedEngine = nil
+        }
         guard !isSwitchingVoiceMode,
               let fallback = voiceModeConsentFallback,
               fallback.awaitingMode == mode else { return }
@@ -82,6 +89,27 @@ extension AppState {
               fallback.dashboardID == activeDashboardID,
               configuredLiveVoiceEngine(profile: fallback.profile) == mode.voiceCallEngine else { return }
         restoreConsentFallbackPreference(fallback)
+    }
+
+    /// Whether a live call starting on `engine` should start with its
+    /// microphone muted: a CallKit-muted incoming/Siri call, or a muted live
+    /// call returning after declining another provider's consent (#5185).
+    func consumeLiveCallStartsMuted(for engine: VoiceCallEngine) -> Bool {
+        let restoredMute = consentFallbackStartsMutedEngine == engine
+        if restoredMute { consentFallbackStartsMutedEngine = nil }
+        return hermesCallStartsMuted || restoredMute
+    }
+
+    /// Whether `engine`'s live controller currently has its microphone muted,
+    /// without lazily creating controllers that haven't been used yet.
+    func isLiveVoiceMicrophoneMuted(_ engine: VoiceCallEngine) -> Bool {
+        switch engine {
+        case .geminiLive: return geminiLiveControllerCreated && geminiLiveController.isMicrophoneMuted
+        case .qwenLive: return qwenLiveControllerCreated && qwenLiveController.isMicrophoneMuted
+        case .gptLive: return gptLiveControllerCreated && gptLiveController.isMicrophoneMuted
+        case .grokLive: return grokLiveControllerCreated && grokLiveController.isMicrophoneMuted
+        case .localLive: return localLiveControllerCreated && localLiveController.isMicrophoneMuted
+        }
     }
 
     /// Restores the saved voice mode flags from `fallback` without closing
