@@ -169,8 +169,16 @@ extension AppState {
         let previousSessions = sessions
         let previousCronSessions = cronSessions
         let previousArchivedSessions = archivedSessions
-        let previousProjects = projects
-        let previousSupportsProjects = supportsProjects
+        // The outgoing projects and whether they are Hermes' newest read,
+        // for a switch that rolls back (Projects' only project opens from
+        // nothing else): taken again, together, just before the list is
+        // cleared, so a read of the outgoing list that landed while the
+        // switch ran comes back with its own flags.
+        var previousProjects = projects
+        var previousSupportsProjects = supportsProjects
+        var previousProjectsSeeded = projectsSeededFromSavedList
+        var previousProjectsLoadFailed = projectsLoadFailed
+        var previousProjectsLastReadFailed = projectsLastReadFailed
         let previousTurnState = turnState
         isProfileSwitching = true
         defer { endProfileSwitch() }
@@ -309,6 +317,11 @@ extension AppState {
             followChatBeingLeft(turnWasRunning: previousTurnState == .running)
             // Fence any residual deferred cache write scheduled under the
             // outgoing profile before identities and namespaces change over.
+            previousProjects = projects
+            previousSupportsProjects = supportsProjects
+            previousProjectsSeeded = projectsSeededFromSavedList
+            previousProjectsLoadFailed = projectsLoadFailed
+            previousProjectsLastReadFailed = projectsLastReadFailed
             setActiveProfile(target)
             sessions = []
             cronSessions = []
@@ -317,6 +330,7 @@ extension AppState {
             supportsProjects = false
             projectsLoading = false
             projectsLoadFailed = false
+            projectsLastReadFailed = false
             resetSlashCatalog()
             restoreActiveSessionState(for: target)
             restorePinnedSessions(for: target)
@@ -426,8 +440,16 @@ extension AppState {
             sessions = previousSessions
             cronSessions = previousCronSessions
             archivedSessions = previousArchivedSessions
-            projects = previousProjects
-            supportsProjects = previousSupportsProjects
+            // Only once the list was cleared for the target: before that,
+            // the projects and their flags on screen are still the outgoing
+            // profile's own, a read landed meanwhile included.
+            if adoptedTarget {
+                projects = previousProjects
+                projectsSeededFromSavedList = previousProjectsSeeded
+                supportsProjects = previousSupportsProjects
+                projectsLoadFailed = previousProjectsLoadFailed
+                projectsLastReadFailed = previousProjectsLastReadFailed
+            }
             projectsLoading = false
             restoreActiveSessionState(for: previousProfile)
             restorePinnedSessions(for: previousProfile)
@@ -722,6 +744,7 @@ extension AppState {
         supportsProjects = false
         projectsLoading = false
         projectsLoadFailed = false
+        projectsLastReadFailed = false
         resetSlashCatalog()
         messages = []
         persistedTranscriptWindow = nil

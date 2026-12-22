@@ -10413,6 +10413,37 @@ Settings caption (not needed: it names no list's order)
 
 **Checked:** 2026-12-19, #5046 (drafts and stars sync across devices through /chats/sync; #4370 first-sync order merge; open chat/workstream selection and terminal/bench layout stay device-local; mid-call voice handoff ruled out; #3848 verified fixed); 2026-12-05, #4021 (new entry; desktop#1362).
 
+## The only project opening by itself
+
+Chats › Projects listing one project (Home alone, usually) opens its page by
+itself, so the list isn't a tap on its only row each time; back from the
+page, the list stays, with New Project in its heading (Michel, 2026-12-21,
+flipping between two bots that each have only Home).
+
+**Siblings:** the V2 Projects list on the iPhone · the iPad and Mac list
+(not needed: split, the page sits beside the chat and the list stays a
+column, so nothing opens by itself) · Projects under All (the merged list:
+one row opens the same way) · a profile or dashboard switch landing on
+Projects (each one's only project opens) · the classic drawer's Projects
+list (not needed: a list in a drawer, nothing pushed) · New project (the
+list's heading, reached by Back) · VoiceOver (the page's title is read as
+any pushed page's) · README.md (not needed: it names no list behavior)
+
+**Desktop app:** not applicable: the Projects pane sits beside the chat, so a one-project list costs no extra step.
+
+**Code**
+- `Conduit/Views/V2/V2ChatsView.swift` (onlyProject, onlyProjectScope, onlyProjectSwitching, the onChanges that open it, and V2OnlyProjectOpening: the project that may open and the once-per-scope latch), `Conduit/Views/V2/V2Shell.swift` (V2ShellContext.openOnlyProject: pushed only on Chats with nothing pushed yet), `Conduit/Services/AppState+Projects.swift` (projectsLastReadFailed), `Conduit/Services/AppState+ProjectProfiles.swift` (shownProjectsReadFromHermes, otherProfilesProjectsNewestRead), the profile in use's read flags (the seed, projectsLoadFailed, projectsLastReadFailed) on `Conduit/Services/BotState.swift` and `Conduit/Services/AppState.swift`, reset in `Conduit/Services/AppState+ChatResume.swift` (another server), `Conduit/Services/AppState+Profiles.swift` (a profile switch, restored with the rows they describe when it rolls back) and `Conduit/Services/AppState+SignIn.swift` (sign-out); the other profiles' sets are cleared on another server (`Conduit/Services/AppState+ChatResume.swift`) and rebuilt by each refresh
+- Tests: `ConduitTests/SidebarLayoutTests+V2OnlyProject.swift`, `CrossProfilePresentationCacheTests.testFailedSwitchRollbackRestoresTheProjectsReadState`, `CrossProfilePresentationCacheTests.testFailedSwitchRollbackRestoresAReadThatLandedMidSwitch`
+
+**Rulings**
+- Only while Projects shows on the iPhone (the phone idiom, not split; an iPad or Mac window in one column doesn't) with nothing over it (no pushed page, no sheet; an iPhone that turns from split to one column opens it then), connected, not searching, no profile switch under way, and exactly one project listed from Hermes' newest read (not the saved list's seed, nor rows a failed refresh kept; under All, every profile All lists read by the newest refresh (rows kept from a failed read, or from before All left it out, don't count), and the one in use counts only when All lists it; a profile switch that rolls back restores the outgoing list's read state). Once for each time Projects shows on a dashboard and profile (All on or off counts as its own list): Back leaves the list on screen, and it opens by itself again only when Projects is shown anew or lists another dashboard's or profile's projects (Michel, 2026-12-21).
+
+**Open gaps**
+- A list that comes down to one project while a sheet is over it (Show in All, Archived…) doesn't open it when the sheet closes: a presented sheet isn't something the list can observe, so it opens next time Projects is shown, or lists another dashboard's or profile's projects. The row is one tap meanwhile.
+- The project's page has no New Project of its own: Back to the list, whose heading has it.
+
+**Checked:** 2026-12-21, #5176 (new entry; review: iPhone idiom only, latch reset on another scope, no opening mid-switch or from a seeded or failed read).
+
 ## Pinned chats order
 
 The Pinned section in the order the person sets (issue 1354): a pinned chat

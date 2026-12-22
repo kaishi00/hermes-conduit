@@ -468,6 +468,117 @@ final class CrossProfilePresentationCacheTests: XCTestCase {
         XCTAssertEqual(harness.appState.messages, fixtures.messages)
     }
 
+    /// A failed switch rolls the outgoing profile's projects back with
+    /// whether they are Hermes' newest read: rows a failed refresh kept
+    /// stay marked so, and Projects' only project doesn't open from them
+    /// (FEATURE_MAP "The only project opening by itself"). A saved-list
+    /// seed leaves with the saved list (`dismissSavedChatList`).
+    func testFailedSwitchRollbackRestoresTheProjectsReadState() async {
+        let fixtures = workSessionFixtures()
+        struct ForcedSwitchFailure: Error {}
+        let harness = makeHarness(
+            lifecycleOperations: ChatResumeLifecycleOperations(
+                // Fails after the list was cleared for the target profile.
+                connectClient: { _ in throw ForcedSwitchFailure() },
+                loadCatalog: { _, _ in [self.session(fixtures.session.id, profile: "work")] },
+                mintTicket: { _ in "profile-ticket" },
+                openSession: { _, sessionID, _ in
+                    SessionResumeResult(
+                        sessionId: sessionID,
+                        messages: fixtures.messages,
+                        snapshot: SessionRuntimeSnapshot(object: [:])
+                    )
+                },
+                refreshContext: { _, _ in },
+                loadBusyInputMode: { _ in }
+            ),
+            park: { _ in }
+        )
+        let connection = HermesConnection(baseUrl: "https://127.0.0.1:1", ticket: "saved-ticket")
+        harness.coordinator.rememberSession(.dashboard(profile: "default", sessionID: "session-a"), for: "default")
+        seedOutgoingTranscript(in: harness.appState, connection: connection, sessionID: "session-a")
+        let home = ProjectSummary(id: "home", title: "Home", isHome: true, sessionCount: 0, previewSessions: [])
+        let appState = harness.appState
+
+        // A failed refresh's kept rows.
+        appState.projects = [home]
+        appState.supportsProjects = true
+        appState.projectsLastReadFailed = true
+        appState.projectsLoadFailed = false
+        XCTAssertFalse(appState.shownProjectsReadFromHermes)
+
+        await appState.switchProfile(to: "work")
+
+        XCTAssertEqual(appState.activeProfile, "default", "the switch rolled back")
+        XCTAssertEqual(appState.projects, [home])
+        XCTAssertTrue(appState.supportsProjects)
+        XCTAssertTrue(appState.projectsLastReadFailed, "the failed read stays failed")
+        XCTAssertFalse(appState.projectsLoadFailed)
+        XCTAssertFalse(appState.shownProjectsReadFromHermes, "the only project doesn't open from them")
+    }
+
+    /// A read of the outgoing list that lands while the switch runs (during
+    /// its ticket mint) comes back on rollback with its own flags: a
+    /// success's rows count as Hermes' newest read, a failure's kept rows
+    /// don't. The rows and their flags are taken at the same moment.
+    func testFailedSwitchRollbackRestoresAReadThatLandedMidSwitch() async {
+        for readSucceeded in [true, false] {
+            let fixtures = workSessionFixtures()
+            struct ForcedSwitchFailure: Error {}
+            final class Holder { weak var appState: AppState? }
+            let holder = Holder()
+            let home = ProjectSummary(id: "home", title: "Home", isHome: true, sessionCount: 0, previewSessions: [])
+            let fresh = ProjectSummary(id: "fresh", title: "Fresh", isHome: false, sessionCount: 0, previewSessions: [])
+            let harness = makeHarness(
+                lifecycleOperations: ChatResumeLifecycleOperations(
+                    connectClient: { _ in throw ForcedSwitchFailure() },
+                    loadCatalog: { _, _ in [self.session(fixtures.session.id, profile: "work")] },
+                    mintTicket: { _ in
+                        // The outgoing profile's projects read lands now.
+                        if let appState = holder.appState {
+                            if readSucceeded {
+                                appState.projects = [fresh]
+                                appState.projectsLastReadFailed = false
+                            } else {
+                                appState.projectsLastReadFailed = true
+                            }
+                        }
+                        return "profile-ticket"
+                    },
+                    openSession: { _, sessionID, _ in
+                        SessionResumeResult(
+                            sessionId: sessionID,
+                            messages: fixtures.messages,
+                            snapshot: SessionRuntimeSnapshot(object: [:])
+                        )
+                    },
+                    refreshContext: { _, _ in },
+                    loadBusyInputMode: { _ in }
+                ),
+                park: { _ in }
+            )
+            holder.appState = harness.appState
+            let connection = HermesConnection(baseUrl: "https://127.0.0.1:1", ticket: "saved-ticket")
+            harness.coordinator.rememberSession(.dashboard(profile: "default", sessionID: "session-a"), for: "default")
+            seedOutgoingTranscript(in: harness.appState, connection: connection, sessionID: "session-a")
+            let appState = harness.appState
+            appState.projects = [home]
+            appState.supportsProjects = true
+            appState.projectsLastReadFailed = false
+
+            await appState.switchProfile(to: "work")
+
+            XCTAssertEqual(appState.activeProfile, "default", "the switch rolled back")
+            if readSucceeded {
+                XCTAssertEqual(appState.projects, [fresh], "the read that landed, not the rows from before it")
+                XCTAssertFalse(appState.projectsLastReadFailed)
+            } else {
+                XCTAssertEqual(appState.projects, [home])
+                XCTAssertTrue(appState.projectsLastReadFailed, "the failure that landed mid-switch stays")
+            }
+        }
+    }
+
     /// A failed switch that already flipped the identity must fence anything
     /// scheduled mid-attempt, and rollback flushes the RESTORED previous
     /// profile's transcript under its own namespace only — never leaving
