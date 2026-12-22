@@ -63,8 +63,16 @@ FAKE_SUDO = r"""#!/usr/bin/env bash
 exec "$@"
 """
 
+# Answers the comment lookup with an id once $MODEL's review is posted.
+FAKE_GH = r"""#!/usr/bin/env bash
+case "$*" in *"repos/o/r/issues/7/comments?since=2026-12-22T00:00:00Z&"*) ;; *) exit 1 ;; esac
+grep -qxF "$MODEL" "$FAKE/posted" 2>/dev/null && echo 1
+exit 0
+"""
+
 # Behaves as $FAKE/runs says for "<model> <key>": ok, fail, hang, slow, oom
-# (killed at once, as the kernel does past the memory limit), oom-once, or
+# (killed at once, as the kernel does past the memory limit), oom-once,
+# posted-oom and posted-hang (the same and a hang, after posting its review), or
 # tamper, which fails after doing what a fork's checkout would: an
 # opencode.json sending keys elsewhere, and a plugin.
 FAKE_OPENCODE = r"""#!/usr/bin/env bash
@@ -87,6 +95,8 @@ case "$what" in
   hang) exec sleep 30 ;;
   slow) sleep 4; exit 0 ;;
   oom) kill -9 $PPID; exit 0 ;;
+  posted-oom) echo "$MODEL" >> "$FAKE/posted"; kill -9 $PPID; exit 0 ;;
+  posted-hang) echo "$MODEL" >> "$FAKE/posted"; exec sleep 30 ;;
   oom-once) [ -e "$FAKE/oomed" ] || { touch "$FAKE/oomed"; kill -9 $PPID; }; exit 0 ;;
   locked)
     mkdir -p .git/refs/remotes/fork
@@ -178,7 +188,7 @@ class ReviewChainTests(unittest.TestCase):
             open(os.path.join(tmp, "no-sudo"), "w").close()
         bin_dir = os.path.join(tmp, "bin")
         os.mkdir(bin_dir)
-        for name, body in (("curl", FAKE_CURL), ("opencode", FAKE_OPENCODE), ("git", FAKE_GIT), ("sudo", FAKE_SUDO)):
+        for name, body in (("curl", FAKE_CURL), ("opencode", FAKE_OPENCODE), ("git", FAKE_GIT), ("sudo", FAKE_SUDO), ("gh", FAKE_GH)):
             path = os.path.join(bin_dir, name)
             with open(path, "w", encoding="utf-8") as fh:
                 fh.write(body)
@@ -192,6 +202,7 @@ class ReviewChainTests(unittest.TestCase):
                    CONFIG=os.path.join(work, "opencode.json"), GITHUB_OUTPUT=output,
                    PROVIDER_HOSTS=provider_hosts(),
                    GITHUB_EVENT_PATH="/dev/null", GITHUB_RUN_ID="1", REPO_OWNER="o",
+                   GITHUB_REPOSITORY="o/r", PR_NUMBER="7", SINCE="2026-12-22T00:00:00Z",
                    CHAIN=json.dumps(MECHANICS_CHAIN if reviewer is None else chain(reviewer)), REVIEW_MINUTES="0.03", CHAIN_MINUTES=chain_minutes,
                    REVIEW_CGROUP=os.path.join(tmp, "box"), REVIEW_MEMORY="8G",
                    PROMPT="Start the review with the label: Review by {reviewer}.\nmore")
@@ -377,6 +388,17 @@ class ReviewChainTests(unittest.TestCase):
         self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
         self.assertEqual(self.reviews(log), [["go-custom/deepseek-v4.1-flash", "go1"]] * 2 +
                          [["commandcode/deepseek/deepseek-v4.1-flash", "cc1"]])
+
+    def test_a_review_posted_before_the_attempt_died_counts(self):
+        # opencode ran out of memory after posting on desktop#2374, and the
+        # retry posted the same review again.
+        for what in ("posted-oom", "posted-hang"):
+            with self.subTest(what=what):
+                run, log, out = self.run_chain(runs=[("go-custom/deepseek-v4.1-flash", "go1", what)])
+                self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
+                self.assertEqual(self.reviews(log), [["go-custom/deepseek-v4.1-flash", "go1"]])
+                self.assertIn("after it posted its review, so the review counts", run.stdout)
+                self.assertEqual(out["model"], "go-custom/deepseek-v4.1-flash")
 
     def test_a_runner_without_sudo_still_reviews(self):
         run, log, out = self.run_chain(no_sudo=True)
