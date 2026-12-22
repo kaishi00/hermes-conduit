@@ -545,7 +545,8 @@ jobs:
       # until GitHub gave the runner up, and the rest of the chain never ran.
       # Each attempt gets a cgroup of its own capped at REVIEW_MEMORY: past
       # it only that attempt dies, and the same model is tried once more
-      # before the next one.
+      # before the next one. It can also die, or hang, after it posted its
+      # review: that review counts, rather than a second copy.
       - name: Run opencode review
         id: run
         timeout-minutes: 75
@@ -553,6 +554,8 @@ jobs:
         run: bash -c "$REVIEW_CHAIN_SH"
         env:
           DISPATCH_EVENT_PATH: ${{ steps.dispatch_event.outputs.path }}
+          PR_NUMBER: ${{ github.event.pull_request.number || github.event.inputs.pr_number }}
+          SINCE: ${{ steps.started.outputs.at }}
           CHAIN: ${{ toJSON(matrix.chain) }}
           EARLIER_PATH: ${{ steps.earlier.outputs.path }}
           REVIEW_MINUTES: "20"
@@ -649,6 +652,15 @@ jobs:
               peak=$(cat "$box/memory.peak" 2>/dev/null) && say "$what used up to $((peak / 1048576)) MB of memory."
               return 0
             }
+            # Whether this run already posted a review by the model: the same
+            # comment "Read the verdict" looks for. A failed lookup says no.
+            posted() {
+              local ids
+              ids=$(MODEL=$1 gh api --paginate "repos/$GITHUB_REPOSITORY/issues/$PR_NUMBER/comments?since=$SINCE&per_page=100" \
+                --jq '.[] | select(.user.login == "github-actions[bot]" and .created_at >= env.SINCE)
+                      | select(.body | contains("actions/runs/" + env.GITHUB_RUN_ID + ")") and contains("model=" + env.MODEL + "&"))
+                      | .id' 2>/dev/null) && [ -n "$ids" ]
+            }
             seconds() { awk -v m="$1" 'BEGIN { printf "%d", m * 60 + 0.5 }'; }
             review_seconds=$(seconds "$REVIEW_MINUTES")
             deadline=$((SECONDS + $(seconds "$CHAIN_MINUTES")))
@@ -713,6 +725,10 @@ jobs:
               ) || status=$?
               ran=$((SECONDS - began))
               close_box
+              if [ "$status" -ne 0 ] && posted "$model"; then
+                say "$what stopped (exit $status) after it posted its review, so the review counts."
+                status=0
+              fi
               if [ "$status" -eq 0 ]; then
                 echo "model=$model" >> "$GITHUB_OUTPUT"
                 echo "name=$name" >> "$GITHUB_OUTPUT"
