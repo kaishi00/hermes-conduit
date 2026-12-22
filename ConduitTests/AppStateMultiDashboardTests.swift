@@ -1661,6 +1661,28 @@ final class AppStateMultiDashboardTests: XCTestCase {
         XCTAssertEqual(SavedDashboardRegistryStore.setAsideRecords(), [debris])
     }
 
+    /// JSON that can't hold a dashboard doesn't hold the upgrade either; any
+    /// object may be a later build's list and does (issue 5208).
+    func testOnlySetAsideJSONWithAnObjectMayHoldADashboard() {
+        let holds = { (text: String) in SavedDashboardRegistryStore.mayRestoreSetAside([Data(text.utf8)]) }
+        for text in ["null", "3", "true", "\"words\"", "[]", "[1, null, [\"a\"]]", "not JSON"] {
+            XCTAssertFalse(holds(text), text)
+        }
+        for text in ["{}", "{\"schemaVersion\": 99}", "[{\"id\": 1}]", "[[{}]]"] {
+            XCTAssertTrue(holds(text), text)
+        }
+    }
+
+    func testJSONFragmentSetAsideDoesNotDiscardTicketOnlyUpgrade() throws {
+        let fragments = [Data("null".utf8), Data("3".utf8), Data("[]".utf8)]
+        for fragment in fragments { XCTAssertTrue(SavedDashboardRegistryStore.setAside(fragment)) }
+        KeychainHelper.saveConnection(HermesConnection(baseUrl: "https://mac.example.com", ticket: "fixture"))
+        let registry = SavedDashboardMigrator.loadRegistry(defaults: defaults)
+        let id = track(try XCTUnwrap(registry.activeDashboardID))
+        XCTAssertEqual(KeychainHelper.loadConnection(dashboardID: id)?.ticket, "fixture")
+        XCTAssertEqual(SavedDashboardRegistryStore.setAsideRecords(), fragments)
+    }
+
     func testUnreadableSetAsideCannotBeOverwrittenAndRefusedClearIsRetried() throws {
         let row = dashboard("Other", "https://other.example.com")
         let data = try JSONEncoder().encode(SavedDashboardRegistry(dashboards: [row]))

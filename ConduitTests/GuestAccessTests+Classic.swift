@@ -2,6 +2,29 @@ import XCTest
 @testable import Conduit
 
 extension GuestAccessTests {
+    /// Silence restarts, and words end after the pause that follows them, a
+    /// change of microphone or not (issue 5204).
+    func testClassicUtteranceEndsAfterWordsAndRestartsOnSilence() {
+        let start = Date(timeIntervalSince1970: 1_000)
+        var quiet = GuestUtterance(at: start)
+        XCTAssertEqual(quiet.heard(0.001, at: start.addingTimeInterval(11)), .listening)
+        XCTAssertEqual(quiet.heard(0.001, at: start.addingTimeInterval(12)), .idle)
+        XCTAssertEqual(quiet.heard(0.001, at: start.addingTimeInterval(23)), .listening)
+        XCTAssertEqual(quiet.heard(0.001, at: start.addingTimeInterval(24)), .idle)
+        // A new microphone has its own wait.
+        quiet.routeChanged(at: start.addingTimeInterval(30))
+        XCTAssertEqual(quiet.heard(0.001, at: start.addingTimeInterval(41)), .listening)
+        XCTAssertEqual(quiet.heard(0.001, at: start.addingTimeInterval(42)), .idle)
+
+        for changesRoute in [false, true] {
+            var spoken = GuestUtterance(at: start)
+            XCTAssertEqual(spoken.heard(0.2, at: start.addingTimeInterval(1)), .listening)
+            if changesRoute { spoken.routeChanged(at: start.addingTimeInterval(1.5)) }
+            XCTAssertEqual(spoken.heard(0.001, at: start.addingTimeInterval(2)), .listening)
+            XCTAssertEqual(spoken.heard(0.001, at: start.addingTimeInterval(2.3)), .finished, "route: \(changesRoute)")
+        }
+    }
+
     @MainActor
     func testClassicUsesCurrentGrantAndOnlyFinalReply() async throws {
         let marker = String(repeating: "a", count: 64)

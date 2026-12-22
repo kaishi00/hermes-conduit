@@ -387,14 +387,23 @@ enum SavedDashboardRegistryStore {
     }
 
     /// Whether something set aside may hold a dashboard a build could
-    /// restore: a record that isn't JSON at all holds none (issue 4710).
+    /// restore: a record that isn't JSON at all holds none (issue 4710), and
+    /// neither does a bare null, number, string or a list of those (issue
+    /// 5208). Any object counts, whatever its keys: a later build's list.
     static var mayRestoreSetAside: Bool {
         guard let records = readableSetAside() else { return true }
         return mayRestoreSetAside(records)
     }
 
     static func mayRestoreSetAside(_ records: [Data]) -> Bool {
-        records.contains { (try? JSONSerialization.jsonObject(with: $0, options: [.fragmentsAllowed])) != nil }
+        records.contains { record in
+            (try? JSONSerialization.jsonObject(with: record, options: [.fragmentsAllowed])).map(holdsObject) ?? false
+        }
+    }
+
+    private static func holdsObject(_ value: Any) -> Bool {
+        if value is [String: Any] { return true }
+        return (value as? [Any])?.contains(where: holdsObject) ?? false
     }
 
     /// What earlier launches set aside, each a record (or part of one) a

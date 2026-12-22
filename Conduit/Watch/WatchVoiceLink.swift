@@ -86,12 +86,25 @@ final class WatchVoiceLink: ObservableObject {
         WCSession.default.activate()
     }
 
+    /// Memory-off confirmations that came before the session was up.
+    private var unsentConfirmations: [UUID] = []
+
     /// Immediate propagation is best effort. Server revocation does not
-    /// depend on this device-to-device link being available.
+    /// depend on this device-to-device link being available. The host's
+    /// confirmation is sent once, so it's queued too: a Watch out of reach
+    /// would otherwise say it's still syncing until the call ends (issue
+    /// 5179). The Watch takes it twice as it does once.
     static func turnOffMemory(_ ticket: UUID, confirmed: Bool = false) {
-        guard WCSession.isSupported(), WCSession.default.activationState == .activated,
-              WCSession.default.isReachable else { return }
-        WCSession.default.sendMessage(WatchVoiceWire.encode(.memoryOff(ticket: ticket, confirmed: confirmed)), replyHandler: nil, errorHandler: { _ in })
+        guard WCSession.isSupported() else { return }
+        guard WCSession.default.activationState == .activated else {
+            // The session isn't up yet: the confirmation goes once it is.
+            if confirmed { shared.unsentConfirmations.append(ticket) }
+            return
+        }
+        let message = WatchVoiceWire.encode(.memoryOff(ticket: ticket, confirmed: confirmed))
+        if confirmed { WCSession.default.transferUserInfo(message) }
+        guard WCSession.default.isReachable else { return }
+        WCSession.default.sendMessage(message, replyHandler: nil, errorHandler: { _ in })
     }
 
     /// The app's state, for the call log.
@@ -161,6 +174,11 @@ final class WatchVoiceLink: ObservableObject {
             log.note("linkActivated", ["paired": session.isPaired, "watchAppInstalled": session.isWatchAppInstalled])
         }
         sendContext()
+        if isActivated {
+            let tickets = unsentConfirmations
+            unsentConfirmations = []
+            for ticket in tickets { Self.turnOffMemory(ticket, confirmed: true) }
+        }
     }
 
     fileprivate func received(_ message: WatchVoiceWire.Message, reply: (([String: Any]) -> Void)?) {

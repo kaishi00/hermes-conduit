@@ -1,8 +1,10 @@
 import Foundation
+import Observation
 
 /// The page owns queued file work, not an individual, recyclable List row.
 /// Polling replaces prior reads without interrupting the user's uploads.
 @MainActor
+@Observable
 final class ProjectPinActivity {
     struct Board: Hashable {
         let dashboard: UUID?
@@ -10,9 +12,29 @@ final class ProjectPinActivity {
         let profile: String
     }
 
-    private(set) var lifetime = UUID()
-    private var latest: UUID?
-    private var writeFailure: (board: Board, message: String)?
+    @ObservationIgnored private(set) var lifetime = UUID()
+    @ObservationIgnored private var latest: UUID?
+    @ObservationIgnored private var writeFailure: (board: Board, message: String)?
+
+    /// What was wrong with the file last picked or opened. A read says
+    /// nothing about it, so it stays until the next pick or open, a List
+    /// rebuild included.
+    private(set) var fileFailure: String?
+    @ObservationIgnored private var fileAttempt = 0
+
+    /// A pick or an open begins (or the board changes): the last one's
+    /// message goes, and one still running reports nothing.
+    @discardableResult
+    func beginFile() -> Int {
+        fileAttempt += 1
+        fileFailure = nil
+        return fileAttempt
+    }
+
+    func fileFailed(_ problem: String, attempt: Int) {
+        guard attempt == fileAttempt else { return }
+        fileFailure = problem
+    }
 
     // A failed write belongs to its board, not to the first (possibly
     // superseded) GET after it. Consume it only when a read actually lands.

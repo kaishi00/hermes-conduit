@@ -921,6 +921,13 @@ struct ChatMessage: Identifiable, Equatable {
     /// stands between that turn's prompt and its reply
     /// (`display_metadata._queued_prompt`, issue 2764).
     var isQueuedPrompt = false
+    /// Whether a persisted user row was the operator's own submission
+    /// (`display_metadata.submission_id`): true for a client's row, false
+    /// for one Hermes kept without a submission, nil when the payload
+    /// carried no `display_metadata` to check or the row is live. Only a
+    /// false row can take a gateway DM's other writer's name
+    /// (InboundDMAuthor), so missing evidence never misattributes one.
+    var operatorSubmitted: Bool? = nil
     /// A queued prompt whose own turn has started (its `message.start`
     /// arrived while the row was in the transcript). Until then the row
     /// waits inside the running turn and doesn't start one (issue 3769).
@@ -997,6 +1004,7 @@ struct ChatMessage: Identifiable, Equatable {
         copy.connection = connection
         copy.delegationReport = delegationReport
         copy.isQueuedPrompt = isQueuedPrompt
+        copy.operatorSubmitted = operatorSubmitted
         copy.queuedTurnStarted = queuedTurnStarted
         copy.turnFailure = turnFailure
         return copy
@@ -1359,6 +1367,11 @@ struct SessionSummary: Identifiable, Equatable, Codable {
     /// 4b): the dashboard it was read from, through its kept connection.
     /// Nil for every row of the dashboard on screen.
     var combinedDashboardID: UUID? = nil
+    /// The one other writer of a gateway direct message, from the row's
+    /// `origin_json` (InboundDMAuthor): the name its inbound rows are
+    /// labelled with. Nil for a group or channel, a local chat, and a row
+    /// whose listing carried no origin, which are never labelled.
+    var inboundDMAuthor: String? = nil
 }
 
 /// A server-owned workspace from Hermes' `projects.*` capability. Projects are
