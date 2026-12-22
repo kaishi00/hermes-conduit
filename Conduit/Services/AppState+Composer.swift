@@ -32,7 +32,7 @@ extension AppState {
         guard canQuoteIntoComposer() else { return }
         guard selectedText.contains(where: { !$0.isWhitespace }) else { return }
         if let messageID, let source = messages.first(where: { $0.id == messageID }),
-           source.role == .assistant || (source.role == .system && CronBotChatReport.parse(source.content) != nil) {
+           Self.passageSource(source) != nil {
             let reference = ComposerReplyReference(
                 authorName: conversationAgentIdentity.name,
                 text: selectedText.trimmingCharacters(in: .whitespacesAndNewlines),
@@ -108,6 +108,14 @@ extension AppState {
         }?.id
     }
 
+    /// Reports offer only selected passages. Never search the job name
+    /// or delivery wrapper, even when the report is folded now.
+    private static func passageSource(_ message: ChatMessage) -> String? {
+        if message.role == .assistant { return message.content }
+        guard message.role == .system else { return nil }
+        return CronBotChatReport.parse(message.content)?.shown
+    }
+
     /// The newest reply before `messageID` whose words are `quote`, or,
     /// failing that, the newest that holds it (a passage selected in it).
     /// The envelope carries only the words, so a reply is found by them, as
@@ -120,7 +128,10 @@ extension AppState {
         // A waiting message isn't in the transcript yet: it comes last.
         let index = transcript.firstIndex { $0.id == messageID } ?? transcript.endIndex
         let earlier = transcript[..<index]
-        if let whole = earlier.last(where: { $0.role == .assistant && ChatQuote.blockquote($0.content) == quoted }) {
+        if let whole = earlier.last(where: { message in
+            guard let words = passageSource(message) else { return false }
+            return ChatQuote.blockquote(words) == quoted
+        }) {
             return whole.id
         }
         let passage = passageFolded(quote)
@@ -130,13 +141,15 @@ extension AppState {
         // (`Yes`, `No`; #4654's review).
         guard passage.count >= PinnedPassageMatch.minimumLineLength else {
             return earlier.last { reply in
-                reply.role == .assistant && reply.content.split(whereSeparator: \.isNewline).contains {
+                guard let words = passageSource(reply) else { return false }
+                return words.split(whereSeparator: \.isNewline).contains {
                     passageFolded(drawnLine(String($0))) == passage
                 }
             }?.id
         }
         return earlier.last {
-            $0.role == .assistant && passageFolded($0.content).contains(passage)
+            guard let words = passageSource($0) else { return false }
+            return passageFolded(words).contains(passage)
         }?.id
     }
 
@@ -154,7 +167,7 @@ extension AppState {
             guard quote.messageID == nil,
                   let id = quotedReplyMessageID(quote: quote.text, quotedIn: "", in: earlier),
                   let reply = earlier.first(where: { $0.id == id }) else { return quote }
-            let whole = ChatQuote.blockquote(reply.content) == ChatQuote.blockquote(quote.text)
+            let whole = reply.role == .assistant && ChatQuote.blockquote(reply.content) == ChatQuote.blockquote(quote.text)
             return ComposerQuote(authorName: quote.authorName, text: quote.text, comment: quote.comment,
                                  messageID: id, isPassage: !whole)
         }

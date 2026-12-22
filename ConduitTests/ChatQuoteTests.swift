@@ -349,6 +349,30 @@ extension ComposerDraftStoreTests {
     }
 
     @MainActor
+    func testReportPassagesJumpAndRecoverFromTheBodyOnly() throws {
+        let reference = try XCTUnwrap(ComposerReplyReference(quotes: [
+            ComposerQuote(authorName: "H", text: "Rain today", comment: "When?"),
+            ComposerQuote(authorName: "H", text: "Yes")
+        ]))
+        let sent = ComposerReplyReference.outboundText("Details?", hasAttachments: false, replyingTo: reference)
+        let transcript = [
+            row("daily", .system, "[Cron job \"Daily forecast\" report: shown in the chat, no reply asked for]\nMorning: **Rain** today."),
+            row("acted", .system, "[Cronjob \"Check\" output]\n- Yes"),
+            row("note", .system, "Rain today"), row("sent", .user, sent), row("later", .assistant, "Rain today")
+        ]
+        XCTAssertEqual(AppState.quotedReplyMessageID(quote: "Rain today", quotedIn: "sent", in: transcript), "daily")
+        XCTAssertNil(AppState.quotedReplyMessageID(quote: "Daily forecast", quotedIn: "sent", in: transcript))
+        let restored = AppState.recoveringQuotedReplies(reference, sent: sent, in: transcript)
+        XCTAssertEqual(restored.quotes.map(\.messageID), ["daily", "acted"])
+        XCTAssertEqual(restored.quotes.map(\.isPassage), [true, true])
+        XCTAssertEqual(restored.quotes.first?.comment, "When?")
+        let whole = [row("older", .assistant, "Rain today"), row("newer", .system, "[Cronjob \"Daily\" output]\nRain today")]
+        let passage = AppState.recoveringQuotedReplies(reference, sent: sent, in: whole).quotes.first
+        XCTAssertEqual(passage?.messageID, "newer")
+        XCTAssertEqual(passage?.isPassage, true)
+    }
+
+    @MainActor
     func testQuotedReplyCardFindsTheNewestMatchingReplyAboveIt() {
         let transcript = [
             row("a1", .assistant, "Same answer"),

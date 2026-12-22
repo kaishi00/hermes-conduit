@@ -1611,8 +1611,8 @@ final class SelectableTextViewHostView: UIView {
         }
     }
 
-    /// The reply this text belongs to, where its passages can be pinned:
-    /// a pinned passage's jump finds and flashes it here (#1147).
+    /// The reply or scheduled report this text belongs to, for quote marks.
+    /// Replies also use it to flash a pinned passage on a jump (#1147).
     var replyMessageID: String? {
         didSet {
             guard replyMessageID != oldValue else { return }
