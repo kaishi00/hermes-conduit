@@ -1383,6 +1383,31 @@ extension AppState {
         widgetLease: WidgetLaunchLease? = nil,
         withoutHermes: Bool = false
     ) async -> (outcome: SessionOpenOutcome, refused: Bool, sessionWasNotFound: Bool) {
+        // Where this open spends its time, for Gateway Diagnostics. A
+        // newer open ends the one still running as superseded.
+        beginChatOpenTrace()
+        let result = await performSessionOpenUntraced(
+            sessionId,
+            reusing: viewportTransitionGeneration,
+            presentationMigrationSessionIDs: presentationMigrationSessionIDs,
+            conversationProfile: conversationProfile,
+            preferredTitle: preferredTitle,
+            widgetLease: widgetLease,
+            withoutHermes: withoutHermes
+        )
+        finishChatOpenTrace(Self.chatOpenTraceOutcome(result.outcome))
+        return result
+    }
+
+    private func performSessionOpenUntraced(
+        _ sessionId: String,
+        reusing viewportTransitionGeneration: UInt64?,
+        presentationMigrationSessionIDs: Set<String> = [],
+        conversationProfile: String? = nil,
+        preferredTitle: String? = nil,
+        widgetLease: WidgetLaunchLease? = nil,
+        withoutHermes: Bool
+    ) async -> (outcome: SessionOpenOutcome, refused: Bool, sessionWasNotFound: Bool) {
         // A failure before this open's reconcile reports no verdict and
         // leaves the reconcile flags alone: they may be another flow's,
         // read back after its own hop (#1918).
@@ -1485,6 +1510,11 @@ extension AppState {
                 reconcileToken: token
             )
         }
+        noteChatOpenStage(
+            showsOfflineChatCopy
+                ? "Saved copy shown, \(offlineChatPresentation?.displayedMessages.count ?? 0) rows"
+                : "No saved copy shown"
+        )
         // Explicit navigation owns the chat surface from here. A chat picked
         // in the saved list, or opened with a saved copy, keeps that copy up
         // until its own transcript replaces it (`messages`' didSet), rather

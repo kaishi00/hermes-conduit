@@ -3668,6 +3668,7 @@ extension AppState {
             for: chatCardsChat(including: [result.sessionId, result.storedSessionId])
         )
 
+        noteChatOpenStage("Rows landed, \(messages.count) rows")
         noteConnectionStep("Chat ready")
         // An omitted running state is ambiguous while a decision or live
         // projection is present, but an explicit false is authoritative: the

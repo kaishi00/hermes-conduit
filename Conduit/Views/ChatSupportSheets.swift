@@ -176,6 +176,7 @@ struct GatewayDiagnosticsSheet: View {
         let reports = [
             appState.connectionTimeline?.report,
             appState.connectionHistory.report(excluding: appState.connectionTimeline),
+            appState.chatOpenReport,
             appState.connectionDrops.report(), HermesCallTrace.shared.timeline?.report, LiveCallTrace.shared.report, LiveCallTrace.readAloud.report,
             SendTrace.shared.timeline?.report
         ].compactMap { $0 }

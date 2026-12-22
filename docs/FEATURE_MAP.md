@@ -14452,6 +14452,42 @@ language; no Settings caption or doc describes it
 
 **Checked:** 2026-11-19, #2800 (issue 2770: the Projects page's branch tested; the Code line names the current signature); 2026-11-18, #2766 (#2757's review: V2's list leaves Pulse's own chat out, so it doesn't count as a drawn row there; V1's sidebar draws it and counts it; tested); 2026-11-18, #2757 (issue 2736: pinned-only Projects (cron runs included, Pulse's chat not) and All (the other dashboards' chats included) count the rows drawn; tests for a listed project and the projectsLoading guard); 2026-11-18, #2732 (#2718's review leftovers: reads counted by scope, Projects' own rows and pull, tests for the loading and rows guards); 2026-11-18, #2718 (issue 2706; review: a chat sync's commit clears the background mark, the count only over a stale scope, no capsule over an empty list or outside the switch's fade).
 
+## Chat-open timings in Gateway Diagnostics
+
+Where each recent chat open spent its time, from the tap to the rows landing:
+the saved copy shown, the resume's reply, the history page, the rows
+landing, and how the open ended. Listed newest first under Last connection
+in Gateway Diagnostics, so one Copy takes it with the connection timeline.
+A chat open is the wait people feel most; the connection timeline times a
+launch, a return or a reconnect, and a timeline per open would push those
+out of its history.
+
+**Siblings:** the connection timeline (its steps forward into the open in
+progress, so the two never need keeping in step) · Send tap and call traces
+(their own reports, same sheet) · not needed: Bots Home, Watch, CarPlay and
+the widget (Diagnostics & logs is a phone sheet) · text: English-only
+diagnostic lines like the timeline's, so no catalog entry
+
+**Desktop app:** unchecked: look at whether desktop keeps per-open timings
+or only its connection log.
+
+**Code**
+- The record: `Conduit/Services/ChatOpenTrace.swift` (ChatOpenTrace, ChatOpenHistory: 24 stages per open, 12 opens kept, a finished open takes no more stages)
+- The hooks: `Conduit/Services/AppState+ChatOpenTrace.swift` (begin, stage, finish, forwardConnectionStepToChatOpenTrace, chatOpenReport), `Conduit/Services/AppState+OpenChat.swift` (the traced wrapper around performSessionOpenUntraced; the saved-copy stage), `Conduit/Services/AppState+Reconciliation.swift` (the rows-landed stage in applyChatResume), `Conduit/Services/AppState+ConnectionTimeline.swift` (noteConnectionStep forwards), `Conduit/Services/AppState.swift` (chatOpenTrace, chatOpenHistory: not @Published)
+- The sheet: `Conduit/Views/ChatSupportSheets.swift` (chatOpenReport joins lastConnectionReport)
+- Tests: `ConduitTests/ChatOpenTraceTests.swift`
+
+**Rulings**
+- A line never carries hosts, ids, titles, message text or server error text: a stage is a fixed label, a duration and a row count (2026-12-21).
+- A newer open ends the one still running as superseded, so each open is listed once.
+- Also an os_signpost event per stage and one console line per open, for Instruments and a log stream.
+
+**Open gaps**
+- Gateway-side stages (the resume's history restore) aren't recorded: the phone's numbers say how long the resume took, not why.
+- A return to the app's freshness read isn't a chat open, so it isn't listed.
+
+**Checked:** 2026-12-21, adde826 (not yet a pull request).
+
 ## Chats list changes made elsewhere
 
 How the Chats list learns of a chat started, renamed, archived, deleted or

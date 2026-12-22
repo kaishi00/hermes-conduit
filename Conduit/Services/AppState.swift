@@ -2481,6 +2481,12 @@ final class AppState: ObservableObject {
     /// recording a step must not re-render every AppState observer in the
     /// middle of the very launch it measures. The sheet reads it when shown.
     var connectionTimeline: ConnectionTimeline?
+    /// The chat open in progress or just ended, and the last few opens,
+    /// shown in Gateway Diagnostics beside the timeline. Not @Published for
+    /// the same reason: recording a stage must not re-render AppState's
+    /// observers in the middle of the open it measures.
+    var chatOpenTrace: ChatOpenTrace?
+    var chatOpenHistory = ChatOpenHistory()
     /// The connections before this one, kept on the phone so a slow or
     /// failed return can be read after the fact, and after a relaunch.
     /// Read from its file the first time it's needed; tests keep no file.
