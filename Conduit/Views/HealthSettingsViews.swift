@@ -256,6 +256,13 @@ struct HealthSettingsPage: View {
                             .padding(.leading, 28)
                             .accessibilityLabel(AppLocalization.string("Include detailed readings for \(category.title)", table: .phone))
                     }
+                    // Issue 5197: only Nutrition's readings say what was logged.
+                    if category == .nutrition, categories.contains(category) {
+                        Text(AppLocalization.string("With this on, each reading also carries the name of the food and the ids your food app saved with it.", table: .phone))
+                            .scaledFont(.caption)
+                            .foregroundStyle(.secondary)
+                            .padding(.leading, 28)
+                    }
                 }
             }
             Text("Hermes gets hourly and daily summaries computed by Apple Health, a summary of each night's sleep, each workout, each day of a period you log, and each symptom or other entry you log. Detailed readings add every individual measurement, such as each heart rate reading.")
