@@ -861,6 +861,8 @@ final class GuestSession: ObservableObject {
         return claims
     }
 
+    static let usedRepliesKept = 500
+
     /// Keep a consumed reply row across relaunches so one saved answer retires only once.
     func recordUsedReply(row: Int, chat: String?, bot: String, turn: String) {
         guard let chat, chat != "new" else { return }
@@ -869,6 +871,11 @@ final class GuestSession: ObservableObject {
         var rows = all[key] ?? [:]
         guard rows[String(row)] == nil else { return }
         rows[String(row)] = turn
+        // Bounded: the newest rows kept, far more than the closed turns kept that could claim one.
+        if rows.count > Self.usedRepliesKept {
+            let oldest = rows.keys.compactMap { Int($0) }.sorted().prefix(rows.count - Self.usedRepliesKept)
+            for id in oldest { rows[String(id)] = nil }
+        }
         all[key] = rows
         access.usedReplyRows = all
         persist()

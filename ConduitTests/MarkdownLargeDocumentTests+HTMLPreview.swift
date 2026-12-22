@@ -446,7 +446,7 @@ extension MarkdownLargeDocumentTests {
     // scope, and HTML start tags apply the parser's implied closes before
     // they go in. The 15 samples are desktop's; the phone keeps its script
     // placement before a template's plaintext and outside a template's body end.
-    func testHTMLPreview_ClosesTemplateContentAndImpliedHTMLAncestors() {
+    func testHTMLPreview_ClosesTemplateContentAndImpliedHTMLAncestors() throws {
         let tail = "<html><head></head><body>x</body></html>"
         let samples = [
             // `</template>` closes the SVG and integration points opened inside its content, so the head after it is found.
@@ -480,8 +480,8 @@ extension MarkdownLargeDocumentTests {
         for sample in samples {
             let document = "<!doctype html>" + sample + tail
             let scan = HTMLTagScan(document)
-            let expectedHead = document.range(of: "<html><head>", options: .backwards)!.upperBound
-            let expectedBody = document.range(of: "</body>", options: .backwards)!.lowerBound
+            let expectedHead = try XCTUnwrap(document.range(of: "<html><head>", options: .backwards)).upperBound
+            let expectedBody = try XCTUnwrap(document.range(of: "</body>", options: .backwards)).lowerBound
             XCTAssertEqual(scan.head, expectedHead, "the prelude follows the real <head>: \(sample)")
             XCTAssertEqual(scan.bodyClose, expectedBody, "the height script goes before the real body end: \(sample)")
             let page = HTMLPreviewPage.framed(document, theme: HTMLPreviewTheme(light: true), presentation: .inline)
@@ -511,10 +511,10 @@ extension MarkdownLargeDocumentTests {
     // #5133 with desktop#2292: the implied list walk stops at a special
     // <search>, so its <dd> stays open like the parser's and the fake <head>
     // in the CDATA is a real tag the scanner finds.
-    func testHTMLPreview_ImpliedListWalkStopsAtASpecialSearch() {
+    func testHTMLPreview_ImpliedListWalkStopsAtASpecialSearch() throws {
         let sample = "<svg><foreignObject><dd><search><dd></dd><![CDATA[y > </foreignObject></svg><head>]]></dd></foreignObject></svg>"
         let html = "<!doctype html>\(sample)<html><head></head><body>x</body></html>"
-        let firstHead = html.range(of: "<head>")!
+        let firstHead = try XCTUnwrap(html.range(of: "<head>"))
         XCTAssertEqual(HTMLTagScan(html).head, firstHead.upperBound)
     }
 
