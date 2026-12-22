@@ -790,10 +790,11 @@ struct SelectableTextView: UIViewRepresentable {
                 bridged.addAttribute(.link, value: WorkspacePathLinks.url(forLink: link) ?? link, range: range)
                 bridged.addAttribute(.foregroundColor, value: linkColor, range: range)
             } else {
-                // A file path a reply names opens in the Folder tab (#1389).
+                // A file path a reply names opens in the Folder tab (#1389),
+                // and a web address in code as any other link.
                 let text = String(value[run.range].characters)
                 if run.inlinePresentationIntent?.contains(.code) == true {
-                    if let url = WorkspacePathLinks.url(forCode: text) {
+                    if let url = WorkspacePathLinks.url(forCode: text) ?? CodeWebAddress.url(forCode: text) {
                         bridged.addAttribute(.link, value: url, range: range)
                         bridged.addAttribute(.foregroundColor, value: linkColor, range: range)
                     }
