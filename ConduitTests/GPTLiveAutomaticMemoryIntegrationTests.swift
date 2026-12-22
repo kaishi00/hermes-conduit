@@ -196,7 +196,8 @@ final class GPTLiveAutomaticMemoryIntegrationTests: XCTestCase {
         h.session.becomeReady()
         for control in ["Hermes, could you please ask me first?", "check with me before sending things to Hermes",
                         "Check with me before you send anything", "Check with me before forwarding anything to Hermes",
-                        "Stop asking me before sending to Hermes",
+                        "Stop asking me before sending to Hermes", "Check with me before sharing my medical notes with Hermes",
+                        "Send directly to Hermes",
                         "stop checking", "Would you please stop asking me?", "send directly", "Mode: ask first",
                         "Hey Hermes, ask me first", "Okay, so stop asking me",
                         "Stop asking me before sending things to Hermes"] {
@@ -212,7 +213,8 @@ final class GPTLiveAutomaticMemoryIntegrationTests: XCTestCase {
 
     func testALeadInAloneDoesNotKeepAQuestionOutOfRecall() async throws {
         for question in ["So, what did I say that upset him?", "Stop checking the weather every morning",
-                         "Well, check with me before my appointment: what medications am I allergic to?"] {
+                         "Well, check with me before my appointment: what medications am I allergic to?",
+                         "So, send directly to my doctor: what medications am I allergic to?"] {
             var queries: [String] = []
             let h = Harness { query, _, _, _ in queries.append(query); return "" }
             await h.controller.start()

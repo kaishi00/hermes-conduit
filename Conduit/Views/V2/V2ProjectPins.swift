@@ -33,12 +33,6 @@ struct V2ProjectPins: View {
     @State private var pins: [ProjectPin]?
     /// The list's own trouble: each read replaces it.
     @State private var failure: String?
-    /// What was wrong with the file last picked or opened. A read says
-    /// nothing about it, so it stays until the next pick or open.
-    @State private var fileFailure: String?
-    /// Counts picks and opens, so a slow one that fails after the next began
-    /// doesn't put its message over the newer one's.
-    @State private var fileAttempt = 0
     @State private var editing: PinDraft?
     @State private var importingFile = false
     @State private var takingPhoto = false
@@ -62,7 +56,7 @@ struct V2ProjectPins: View {
                 .listRowBackground(Color.clear)
                 .listRowSeparator(.hidden)
                 .listRowInsets(EdgeInsets(top: 4, leading: 16, bottom: 4, trailing: 16))
-            if let pins, pins.isEmpty, failure == nil, fileFailure == nil {
+            if let pins, pins.isEmpty, failure == nil, activity.fileFailure == nil {
                 Text("Pin notes, files and links every new chat in this project starts with.")
                     .scaledFont(.footnote)
                     .foregroundStyle(.secondary)
@@ -70,7 +64,7 @@ struct V2ProjectPins: View {
                     .listRowSeparator(.hidden)
                     .listRowInsets(EdgeInsets(top: 0, leading: 16, bottom: 10, trailing: 16))
             }
-            ForEach([failure, fileFailure].compactMap { $0 }, id: \.self) { problem in
+            ForEach([failure, activity.fileFailure].compactMap { $0 }, id: \.self) { problem in
                 Text(problem)
                     .scaledFont(.footnote)
                     .foregroundStyle(.red)
@@ -85,7 +79,7 @@ struct V2ProjectPins: View {
             }
         }
         .task(id: "\(folder)|\(profile)|\(appState.isConnected)|\(refresh)") { await reload() }
-        .onChange(of: board) { startFileAttempt() }
+        .onChange(of: board) { activity.beginFile() }
         .sheet(item: $editing) { draft in
             V2ProjectPinEditor(draft: draft) { fields in
                 await save(draft, fields: fields)
@@ -99,7 +93,7 @@ struct V2ProjectPins: View {
         .fullScreenCover(isPresented: $takingPhoto) {
             CameraCapture { image in
                 guard let data = image.jpegData(compressionQuality: 0.85) else { return }
-                let attempt = startFileAttempt()
+                let attempt = activity.beginFile()
                 let lifetime = activity.lifetime
                 Task { await pinData(data, name: Self.photoName("jpg"), lifetime: lifetime, attempt: attempt) }
             }
@@ -108,12 +102,12 @@ struct V2ProjectPins: View {
         .onChange(of: photo) { _, item in
             guard let item else { return }
             photo = nil
-            let attempt = startFileAttempt()
+            let attempt = activity.beginFile()
             let lifetime = activity.lifetime
             Task {
                 guard let data = try? await item.loadTransferable(type: Data.self) else {
                     guard active(lifetime) else { return }
-                    fileFailed(AppLocalization.string("This file couldn't be opened."), attempt: attempt)
+                    activity.fileFailed(AppLocalization.string("This file couldn't be opened."), attempt: attempt)
                     return
                 }
                 let ext = item.supportedContentTypes.first?.preferredFilenameExtension ?? "jpg"
@@ -202,20 +196,6 @@ struct V2ProjectPins: View {
 
     // MARK: - Reading and changing
 
-    /// A pick or an open begins: the last one's message goes.
-    @discardableResult
-    private func startFileAttempt() -> Int {
-        let attempt = fileAttempt + 1
-        fileAttempt = attempt
-        fileFailure = nil
-        return attempt
-    }
-
-    private func fileFailed(_ problem: String, attempt: Int) {
-        guard attempt == fileAttempt else { return }
-        fileFailure = problem
-    }
-
     private func reload() async {
         let lifetime = activity.lifetime
         guard active(lifetime) else { return }
@@ -247,7 +227,7 @@ struct V2ProjectPins: View {
     }
 
     private func pinFiles(_ urls: [URL], lifetime: UUID) async {
-        let attempt = startFileAttempt()
+        let attempt = activity.beginFile()
         await activity.upload(urls, lifetime: lifetime) { url in
             guard active(lifetime) else { return false }
             // Its size first, inside the file's access scope: a file past the
@@ -262,11 +242,11 @@ struct V2ProjectPins: View {
             }.value
             guard active(lifetime) else { return false }
             if read.tooLarge {
-                fileFailed(AppLocalization.string("Too large to open on this phone"), attempt: attempt)
+                activity.fileFailed(AppLocalization.string("Too large to open on this phone"), attempt: attempt)
                 return false
             }
             guard let data = read.data else {
-                fileFailed(AppLocalization.string("This file couldn't be opened."), attempt: attempt)
+                activity.fileFailed(AppLocalization.string("This file couldn't be opened."), attempt: attempt)
                 return false
             }
             return await pinData(data, name: url.lastPathComponent, lifetime: lifetime, attempt: attempt)
@@ -277,7 +257,7 @@ struct V2ProjectPins: View {
     private func pinData(_ data: Data, name: String, lifetime: UUID, attempt: Int) async -> Bool {
         guard active(lifetime) else { return false }
         guard data.count <= ProjectPinsClient.maxFileBytes else {
-            fileFailed(AppLocalization.string("Too large to open on this phone"), attempt: attempt)
+            activity.fileFailed(AppLocalization.string("Too large to open on this phone"), attempt: attempt)
             return false
         }
         let encoded = await Task.detached(priority: .userInitiated) { data.base64EncodedString() }.value
@@ -295,7 +275,7 @@ struct V2ProjectPins: View {
         case .file:
             guard let path = pin.path, opening == nil else { return }
             opening = pin.id
-            let attempt = startFileAttempt()
+            let attempt = activity.beginFile()
             let resolver = GatewayMediaDataURLResolver(appState: appState, profile: profile)
             Task {
                 defer { opening = nil }
@@ -306,7 +286,7 @@ struct V2ProjectPins: View {
                 }
                 guard let dataURL = await resolver.dataURL(for: path),
                       await MediaPreviewPresenter.shared.present(dataURL: dataURL, filename: pin.title) else {
-                    fileFailed(AppLocalization.string("This file couldn't be opened."), attempt: attempt)
+                    activity.fileFailed(AppLocalization.string("This file couldn't be opened."), attempt: attempt)
                     return
                 }
             }
