@@ -240,6 +240,7 @@ final class GuestChatModel: ObservableObject {
             let returnedByRow = firstReceived
             let latestSet = latestIDs
             let claimedByRow = claimedRows
+            let gaps = earlier
             let files = (sent.files ?? []).map(\.name) + [sent.voice?.name].compactMap { $0 }
             let key = Self.pageKey(sent.text, files: files)
             let voiceFiles = sent.voice != nil ? files : nil
@@ -266,7 +267,9 @@ final class GuestChatModel: ObservableObject {
                 if let reply = later.first(where: {
                     $0.role == "assistant" && !$0.truncated && canUseReply($0.id)
                 }) {
+                    // With no text to match, rows not loaded in between may hold the real reply.
                     let blocked = later.contains { $0.role == "user" && $0.id < reply.id }
+                        || gaps.contains { $0 > copy.id && $0 <= reply.id }
                     if !blocked { return reply.id }
                 }
                 return nil

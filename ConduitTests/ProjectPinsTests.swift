@@ -20,6 +20,22 @@ final class ProjectPinsTests: XCTestCase {
         XCTAssertFalse(accepted)
     }
 
+    /// The page keeps a file's message, so a List rebuild doesn't lose it, and
+    /// a slow pick that fails late says nothing over a newer one.
+    @MainActor
+    func testAFileMessageBelongsToTheNewestPick() {
+        let activity = ProjectPinActivity()
+        let first = activity.beginFile()
+        activity.fileFailed("Too large", attempt: first)
+        XCTAssertEqual(activity.fileFailure, "Too large")
+        let second = activity.beginFile()
+        XCTAssertNil(activity.fileFailure)
+        activity.fileFailed("Too large", attempt: first)
+        XCTAssertNil(activity.fileFailure)
+        activity.fileFailed("Couldn't open", attempt: second)
+        XCTAssertEqual(activity.fileFailure, "Couldn't open")
+    }
+
     @MainActor
     func testLeavingOrReconnectingStopsQueuedPinsButAllowsFreshRead() async {
         let activity = ProjectPinActivity()

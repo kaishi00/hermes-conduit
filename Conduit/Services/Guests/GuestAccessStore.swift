@@ -26,6 +26,22 @@ struct GuestBot: Codable, Equatable, Hashable, Identifiable, Sendable {
         self.init(id: id, name: name, avatar: avatar)
     }
 
+    /// The rows of an invite or a welcome a guest can use. One with no name,
+    /// no id or a padded one, and a second with an id already there, is left
+    /// out rather than ending a join that can't be tried again; `guest.bots`
+    /// refuses the whole answer instead, keeping the saved list.
+    static func usable(_ rows: [GuestJSON]) -> [GuestBot] {
+        var ids = Set<String>()
+        return rows.compactMap(GuestBot.init(json:)).filter { $0.isUsable && ids.insert($0.id).inserted }
+    }
+
+    /// IDs match grants verbatim: padding is refused, never trimmed into
+    /// another grant. Desktop's `String.trim` also takes a byte-order mark.
+    var isUsable: Bool {
+        let padding = CharacterSet.whitespacesAndNewlines.union(CharacterSet(charactersIn: "\u{FEFF}"))
+        return !id.isEmpty && id == id.trimmingCharacters(in: padding) && !name.trimmingCharacters(in: padding).isEmpty
+    }
+
     init(id: String, name: String, avatar: Avatar? = nil) {
         self.id = id
         self.name = name
@@ -85,7 +101,7 @@ struct GuestInvite: Equatable, Sendable {
               let token = json["token"]?.string, GuestMailbox.isToken(token),
               let secret = json["secret"]?.string, RoomEnvelope.matches(secret, "^[A-Za-z0-9_-]{16,128}$"),
               let exp = json["exp"]?.int, let rows = json["bots"]?.array else { return nil }
-        let bots = rows.compactMap(GuestBot.init(json:))
+        let bots = GuestBot.usable(rows)
         let ownerName = owner.trimmingCharacters(in: .whitespacesAndNewlines)
         return GuestInvite(owner: ownerName.isEmpty ? AppLocalization.string("Your host", table: .rooms) : ownerName, mailbox: mailbox, inbox: inbox, sign: sign,
                            seal: seal, invite: invite, token: token, secret: secret, exp: exp, bots: bots)

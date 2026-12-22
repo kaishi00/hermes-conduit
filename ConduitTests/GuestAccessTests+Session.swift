@@ -209,6 +209,23 @@ extension GuestAccessTests {
         XCTAssertFalse(mailbox.acks.isEmpty)
     }
 
+    /// A bad row in the welcome can't cost a join that can't be tried again (issue 5195).
+    @MainActor
+    func testAWelcomeLeavesOutBotsItCantUseAndStillJoins() async throws {
+        let (store, mailbox, clock) = try joinFixture()
+        let row = { (id: String, name: String) in GuestJSON.obj(["id": .string(id), "name": .string(name)]) }
+        mailbox.respond = { join in
+            guard join.kind == "guest.join" else { return [] }
+            return [("guest.welcome", .obj([
+                "req": join.body["req"] ?? .null, "guest": .string("g_mei"), "token": .string("device-token-0123456789abcdef"),
+                "bots": .array([row("furina", "Furina"), row("furina", "Again"), row("nahida ", "Padded"), row("mona", "")]),
+            ]))]
+        }
+        let access = try await GuestJoin.join(try Self.invite(), deviceName: "iPhone", store: store, mailbox: mailbox, now: { clock.now })
+        XCTAssertTrue(access.isJoined)
+        XCTAssertEqual(access.bots, [GuestBot(id: "furina", name: "Furina")])
+    }
+
     @MainActor
     func testRefusalCodesMapAndRemoveTheRecord() async throws {
         let cases: [(String, GuestJoinError)] = [("invite_used", .used), ("invite_expired", .expired), ("invite_unknown", .unknown),

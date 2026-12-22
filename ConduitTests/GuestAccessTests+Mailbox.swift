@@ -263,6 +263,17 @@ extension GuestAccessTests {
         XCTAssertNil(GuestInvite.parse("no invite here"))
     }
 
+    /// Bad rows are left out, and the invite still opens (issue 5195).
+    func testInviteLeavesOutBotsItCantUse() throws {
+        let vector = try XCTUnwrap(try Self.vectors()["invites"]?.array?.first)
+        let fields = try XCTUnwrap(vector["fields"])
+        let row = { (id: String, name: String) in GuestJSON.obj(["id": .string(id), "name": .string(name)]) }
+        let bots = GuestJSON.array([row("furina", "Furina"), row("furina", "Again"), row("", "Nobody"), row(" nahida", "Padded"),
+                                    row("mona", "  "), .obj(["id": .string("zhongli")]), row("zhongli", "Zhongli")])
+        let invite = try XCTUnwrap(GuestInvite.parse(GuestInvite.prefix + fields.setting("bots", bots).encoded().base64URLEncoded()))
+        XCTAssertEqual(invite.bots, [GuestBot(id: "furina", name: "Furina"), GuestBot(id: "zhongli", name: "Zhongli")])
+    }
+
     /// The https link the plugin makes, and the older conduit:// one, read as the same invite.
     func testInviteParsesTheWebLink() throws {
         let vector = try XCTUnwrap(try Self.vectors()["invites"]?.array?.first)
