@@ -548,6 +548,25 @@ extension HermesVoiceGatewayTimeoutTests {
         XCTAssertTrue(some.hasPrefix("records.symptoms."))
     }
 
+    func testAFoodsSamplesCarryItsNameAndEntry() {
+        // Issue 5197: what Intake writes on each nutrient of one food.
+        let data = HealthKitDataSource.sampleData
+        let food: [String: Any] = [HKMetadataKeyFoodType: "Apple", HKMetadataKeySyncIdentifier: "intake2.app.food.42",
+                                   HKMetadataKeySyncVersion: 3, "IntakeMeal": "breakfast"]
+        XCTAssertEqual(data(food, .dietaryFiber), ["food": .text("Apple"), "sync_id": .text("intake2.app.food.42")])
+        XCTAssertEqual(data([HKMetadataKeyExternalUUID: " E1 ", HKMetadataKeyFoodType: "  "], .dietaryEnergy),
+                       ["external_id": .text("E1")])
+        XCTAssertEqual(data(food, .heartRate), [:], "Only nutrition says what was eaten")
+        XCTAssertEqual(data(nil, .dietaryFiber), [:])
+        // The host refuses text past 120 code points: this emoji is three.
+        let long = String(repeating: "👩‍🍳", count: 60)
+        guard case .text(let cut)? = data([HKMetadataKeyFoodType: long], .dietaryProtein)["food"] else {
+            return XCTFail("A long name is cut, not dropped")
+        }
+        XCTAssertEqual(cut.unicodeScalars.count, HealthKitDataSource.longestDataText)
+        XCTAssertTrue(long.hasPrefix(cut))
+    }
+
     func testALoggedEntrysValueGoesInTheHostsWords() throws {
         // Each type's numbers are HealthKit's own: vaginal bleeding doesn't
         // number its values as a period's flow does.
