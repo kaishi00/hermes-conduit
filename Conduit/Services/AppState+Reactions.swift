@@ -90,15 +90,21 @@ extension AppState {
         var context = composerSubmissionContext()
         var retried = false
         let scope = botScopeProfile(forSessionIDs: [sessionId], workspaceProfile: activeProfile) ?? activeProfile
+        // Freeze the stored identity before the first await. The index omits
+        // self mappings and the catalog can still name the pre-resume runtime.
+        func durable(_ id: String) -> String {
+            if let known = conversationIdentityIndex.durableID(forRuntime: id, profile: scope) { return known }
+            let row = (sessions + cronSessions).first {
+                ($0.id == id || $0.alternateIds.contains(id)) && sessionBelongsToProfile($0, profile: scope)
+            }
+            return row?.storedSessionId ?? row?.id ?? id
+        }
+        let captured = durable(sessionId)
         func ownsReaction() -> Bool {
-            if isCurrentComposerSubmission(context) { return true }
-            // A different row may already have rebound this chat. Its compact
-            // resume records both aliases before the catalog learns the new id.
             guard composerSubmissionOwnershipIsCurrent(context), let active = activeSessionId,
-                  active != runtime,
                   (botScopeProfile(forSessionIDs: [active], workspaceProfile: activeProfile) ?? activeProfile) == scope,
-                  let durable = conversationIdentityIndex.durableID(forRuntime: runtime, profile: scope) else { return false }
-            return conversationIdentityIndex.durableID(forRuntime: active, profile: scope) == durable
+                  durable(active) == captured else { return false }
+            return active != runtime || isCurrentComposerSubmission(context)
         }
         func missing(_ error: Error) -> Bool {
             guard let refusal = error as? RpcError else { return false }
@@ -118,16 +124,24 @@ extension AppState {
                 result = try await save(runtime)
             } catch {
                 // A timeout could mean the toggle landed. Only retry a definite refusal.
-                guard missing(error), let client, !isBusy, activeSessionId == runtime,
+                guard missing(error), let client, !isBusy, ownsReaction(), let active = activeSessionId,
                       shownChat.reactionRequestGenerations[messageId] == generation else { throw error }
-                runtime = try await recoverChatRuntime(
-                    client: client, sessionID: sessionId, context: context, originalError: error,
-                    stillWanted: { snapshot in
-                        // Don't bind a partially streamed turn without its history.
-                        snapshot.running != true && !self.isBusy && self.activeSessionId == sessionId && self.isCurrentComposerSubmission(context)
-                            && self.shownChat.reactionRequestGenerations[messageId] == generation
-                    }
-                )
+                if active != runtime {
+                    // A sibling tap already confirmed a replacement for this chat.
+                    runtime = active
+                } else {
+                    runtime = try await recoverChatRuntime(
+                        client: client, sessionID: sessionId, context: context, originalError: error,
+                        stillWanted: { snapshot in
+                            // A compact rebind doesn't restore live turns or decisions.
+                            snapshot.running != true && snapshot.pendingApprovalPayload == nil
+                                && snapshot.promptApprovalPayloads.isEmpty && snapshot.pendingClarify == nil
+                                && snapshot.pendingInputPrompts.isEmpty && snapshot.pendingConnectionPayload == nil
+                                && !self.isBusy && self.activeSessionId == sessionId && ownsReaction()
+                                && self.shownChat.reactionRequestGenerations[messageId] == generation
+                        }
+                    )
+                }
                 context = composerSubmissionContext()
                 // A moving newest reply cannot be retried, even if the text matches.
                 guard case .row = target,
