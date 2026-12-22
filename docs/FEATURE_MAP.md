@@ -11802,7 +11802,7 @@ A nightly Nightly (the overnight timer's or the backup cron's) whose only losses
 those jobs by itself, and so does a PR's or a branch's CI run, here and in the desktop repo. Inside a job, a test invocation whose simulator runtime was lost before any test ran runs once more after a
 reboot.
 
-**Siblings:** the CI workflow's rerun (`ci-rerun.yml`, the same file in hermes-conduit-desktop) · the Nightly workflow it follows (its name, its matrices, its `nightly` input and "Nightly (overnight)" title) ·
+**Siblings:** the CI workflow's rerun (`.github/workflows/ci-rerun.yml`, the same file in hermes-conduit-desktop) · the Nightly workflow it follows (its name, its matrices, its `nightly` input and "Nightly (overnight)" title) ·
 the overnight timer on the Hermes host (`scripts/nightly-timer/README.md`) · docs/CI.md's workflow table and the Nightly paragraph · docs/RELEASE_WORKFLOW.md's
 rule that every job of a candidate's dispatched Nightly passes
 
