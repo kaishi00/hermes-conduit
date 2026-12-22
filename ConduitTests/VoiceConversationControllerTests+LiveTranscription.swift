@@ -155,8 +155,7 @@ private final class LiveTranscriptionGatewayStub: VoiceGatewayService, VoiceLive
 
     func openLiveTranscription(
         sampleRate: Double,
-        onPartial: @escaping @MainActor (String) -> Void,
-        onUnavailable: @escaping @MainActor () -> Void
+        onPartial: @escaping @MainActor (String) -> Void
     ) async -> VoiceLiveTranscription? {
         openCount += 1
         opens.increment()

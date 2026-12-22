@@ -237,12 +237,33 @@ final class HermesVoiceGateway: VoiceGatewayService {
     }
 }
 
+/// A refusal suppresses new attempts for one minute, never the upload.
+/// Only a new recording checks the deadline; no timer reopens a socket.
+struct LiveTranscriptionCooldown {
+    private var retryAt: [String: ContinuousClock.Instant] = [:]
+
+    mutating func refused(_ identity: String, at now: ContinuousClock.Instant = .now) {
+        retryAt[identity] = now + .seconds(60)
+    }
+
+    mutating func allows(_ identity: String, at now: ContinuousClock.Instant = .now) -> Bool {
+        guard let deadline = retryAt[identity] else { return true }
+        guard now >= deadline else { return false }
+        retryAt.removeValue(forKey: identity)
+        return true
+    }
+}
+
 extension HermesVoiceGateway: VoiceLiveTranscriptionGateway {
+    // Replacing a gateway should not bypass the host/profile deadline.
+    private static var liveCooldown = LiveTranscriptionCooldown()
+
     func openLiveTranscription(
         sampleRate: Double,
-        onPartial: @escaping @MainActor (String) -> Void,
-        onUnavailable: @escaping @MainActor () -> Void
+        onPartial: @escaping @MainActor (String) -> Void
     ) async -> VoiceLiveTranscription? {
+        let scope = identity
+        guard Self.liveCooldown.allows(scope) else { return nil }
         // A ticket or URL failure is not a verdict on the profile: this
         // utterance just uses the upload, and the next one tries again.
         guard let ticket = try? await bridge.mintTicket(),
@@ -259,7 +280,7 @@ extension HermesVoiceGateway: VoiceLiveTranscriptionGateway {
             socket: task,
             sampleRate: sampleRate,
             onPartial: onPartial,
-            onUnavailable: onUnavailable
+            onUnavailable: { Self.liveCooldown.refused(scope) }
         )
     }
 
