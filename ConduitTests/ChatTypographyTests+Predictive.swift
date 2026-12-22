@@ -302,6 +302,43 @@ extension ChatTypographyTests {
         XCTAssertEqual(state.shownChat.predictiveDraftAsked?.draft, atLimit, "one at the limit is")
     }
 
+    @MainActor
+    func testReviewsKeepPredictionsAndFollowUpOnTheAnswer() throws {
+        let defaults = makeScratchDefaults("PredictiveReviewTests")
+        let state = AppState(defaults: defaults, loadSavedConnection: false,
+                             sessionPresentationCache: SessionPresentationCache(defaults: defaults))
+        state.predictiveSender = { _ in [:] }
+        state.activeSessionId = "s1"
+        let review = ReviewActivity(summary: "Memory updated", details: nil, fullSessionId: nil)
+        state.messages = [ChatMessage(id: "a1", role: .assistant, content: "Done.", timestamp: "1")]
+        state.updatePredictiveScreen()
+        let anchor = try XCTUnwrap(state.predictive.screen)
+        let idle = state.shownChat.predictiveFollowUp.idleSince
+        for id in ["r1", "r2"] {
+            state.messages.append(ChatMessage(id: id, role: .system, content: review.summary, timestamp: "2", review: review))
+            state.updatePredictiveScreen()
+            XCTAssertEqual(state.predictiveAnchor, anchor)
+            XCTAssertEqual(state.predictive.screen, anchor)
+            XCTAssertEqual(state.shownChat.predictiveFollowUp.idleSince, idle)
+        }
+        state.shownChat.predictiveFollowUpTurn = ("s1", "Worth a check.", "a1")
+        state.shownChat.predictiveFollowUpQueued = true
+        state.predictiveTurnSettled(sessionId: "s1")
+        XCTAssertEqual(state.shownChat.predictiveFollowUpTurn?.after, "a1")
+        state.messages.append(ChatMessage(id: "a2", role: .assistant, content: "Done.", timestamp: "3"))
+        state.messages.append(ChatMessage(id: "r3", role: .system, content: review.summary, timestamp: "4", review: review))
+        state.predictiveTurnSettled(sessionId: "s1")
+        XCTAssertEqual(state.predictive.followUpReasons["a2"], "Worth a check.")
+        XCTAssertNil(state.predictive.followUpReasons["a1"])
+        XCTAssertEqual(state.shownChat.predictiveReplyEnded?.anchor.messageID, "a2")
+        for role in [MessageRole.user, .system] {
+            state.messages.append(ChatMessage(id: "boundary", role: role, content: "Stop", timestamp: "5"))
+            state.messages.append(ChatMessage(id: "r4", role: .system, content: review.summary, timestamp: "6", review: review))
+            XCTAssertNil(state.predictiveAnchor)
+            state.messages.removeLast(2)
+        }
+    }
+
     /// A system notice merged into the last row anchors no guesses and no
     /// follow-up clock.
     @MainActor
