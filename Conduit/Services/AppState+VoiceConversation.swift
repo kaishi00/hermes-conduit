@@ -800,11 +800,75 @@ extension AppState {
         case stop
     }
 
+    /// The live call screen currently presented on the phone, if any.
+    private var shownLiveVoiceScreen: VoiceCallEngine? {
+        showQwenLiveSheet ? .qwenLive
+            : showGeminiLiveSheet ? .geminiLive
+            : showGPTLiveSheet ? .gptLive
+            : showGrokLiveSheet ? .grokLive
+            : showLocalLiveSheet ? .localLive
+            : nil
+    }
+
+    /// The fallback to record when switching from the call currently on screen
+    /// to a third-party live mode that may stop on provider consent (#5185).
+    /// Switching from one unconsented consent panel to another keeps the
+    /// original prior mode instead of bouncing back to an unconsented provider.
+    private func consentFallbackForSwitch(
+        to choice: VoiceModeChoice,
+        handsFreeLocalLive: Bool
+    ) -> VoiceModeConsentFallback? {
+        guard !handsFreeLocalLive, let targetConsent = choice.liveConsentMode else { return nil }
+        if showVoiceSheet || voiceConversationController.hasLiveVoiceSession {
+            return VoiceModeConsentFallback(
+                choice: .classic,
+                handsFreeLocalLive: false,
+                awaitingMode: targetConsent,
+                profile: activeProfile,
+                dashboardID: activeDashboardID
+            )
+        }
+        guard let shownLiveScreen = shownLiveVoiceScreen else { return nil }
+        if shownLiveScreen == .localLive {
+            let localAgent = callRunsLocalLiveAgent
+            return VoiceModeConsentFallback(
+                choice: localAgent ? .local : .classic,
+                handsFreeLocalLive: !localAgent,
+                awaitingMode: targetConsent,
+                profile: activeProfile,
+                dashboardID: activeDashboardID,
+                microphoneMuted: isLiveVoiceMicrophoneMuted(.localLive)
+            )
+        }
+        if awaitingConsent(for: shownLiveScreen) != nil {
+            guard let existing = voiceModeConsentFallback,
+                  existing.awaitingMode == shownLiveScreen.liveVoiceModeName,
+                  existing.profile == activeProfile,
+                  existing.dashboardID == activeDashboardID else { return nil }
+            return VoiceModeConsentFallback(
+                choice: existing.choice,
+                handsFreeLocalLive: existing.handsFreeLocalLive,
+                awaitingMode: targetConsent,
+                profile: existing.profile,
+                dashboardID: existing.dashboardID,
+                microphoneMuted: existing.microphoneMuted
+            )
+        }
+        return VoiceModeConsentFallback(
+            choice: VoiceModeChoice(engine: shownLiveScreen),
+            handsFreeLocalLive: false,
+            awaitingMode: targetConsent,
+            profile: activeProfile,
+            dashboardID: activeDashboardID,
+            microphoneMuted: isLiveVoiceMicrophoneMuted(shownLiveScreen)
+        )
+    }
+
     /// The first half of a mode switch: the call hangs up, the mode is
     /// saved, and its screen slides away. A second pick meanwhile is
     /// dropped: two switches interleaving could save one mode and open
     /// another. A pick on the new mode's screen is a switch of its own.
-    private func handOffVoiceMode(to choice: VoiceModeChoice) async -> VoiceModeHandoff {
+    private func handOffVoiceMode(to choice: VoiceModeChoice, handsFreeLocalLive: Bool = false) async -> VoiceModeHandoff {
         guard !isSwitchingVoiceMode else { return .stop }
         isSwitchingVoiceMode = true
         defer {
@@ -820,16 +884,16 @@ extension AppState {
             liveThread: voiceBackgroundJobSupervisor.liveThread, localLiveOwnChat: localLiveOwnChat,
             isDeleted: { [voiceBackgroundJobSupervisor] in voiceBackgroundJobSupervisor.isDeletedChat($0) }
         )
-        let shownLiveScreen: VoiceCallEngine? = showQwenLiveSheet ? .qwenLive
-            : showGeminiLiveSheet ? .geminiLive
-            : showGPTLiveSheet ? .gptLive
-            : showGrokLiveSheet ? .grokLive
-            : showLocalLiveSheet ? .localLive
-            : nil
+        let shownLiveScreen = shownLiveVoiceScreen
         voiceModeSwitchDismissing = shownLiveScreen
         if classicWasOpen || voiceConversationController.hasLiveVoiceSession { closeVoiceConversation() }
         endLiveVoiceCall()
-        applyVoiceMode(choice)
+        if handsFreeLocalLive {
+            setLocalLiveAgent(false)
+            setLocalLiveEnabled(true)
+        } else {
+            applyVoiceMode(choice)
+        }
         guard isConnected else {
             errorMessage = AppLocalization.string("Reconnect to Hermes to start voice.")
             return .stop
@@ -858,7 +922,11 @@ extension AppState {
     /// profile's mode, as Settings > Voice > Voice mode saves it, and the
     /// call hangs up and starts again in the new mode, in the chat it was
     /// working in.
-    func switchVoiceMode(to choice: VoiceModeChoice) async {
+    func switchVoiceMode(
+        to choice: VoiceModeChoice,
+        handsFreeLocalLive: Bool = false,
+        startsMuted: Bool = false
+    ) async {
         // A long chat's call keeps that chat as its home in the new mode
         // (notifier issue 1247): its requests go on in the side chat they
         // ran in, the chat still the call's home (Eric, 2026-12-13).
@@ -866,6 +934,7 @@ extension AppState {
         // (issue 4376): a Classic one whose first words haven't gone yet
         // takes the run as its home again, and the run's latest messages,
         // still unsent, go with the new mode's first request.
+        let nextConsentFallback = consentFallbackForSwitch(to: choice, handsFreeLocalLive: handsFreeLocalLive)
         let supervisor = voiceBackgroundJobSupervisor
         let unsentClassicRunContext = classicCallRunContext
         let unsentClassicRun = unsentClassicRunContext == nil ? nil : classicCallRun
@@ -873,7 +942,13 @@ extension AppState {
         let unsentLiveRunContext = supervisor.sideChatHomeTakesNoTurns ? supervisor.sideChatContext : nil
         var home = unsentClassicRun ?? supervisor.sideChatHome
         var homeTakesNoTurns = unsentClassicRun != nil || supervisor.sideChatHomeTakesNoTurns
-        guard case .proceed(let handedThread) = await handOffVoiceMode(to: choice) else { return }
+        guard case .proceed(let handedThread) = await handOffVoiceMode(to: choice, handsFreeLocalLive: handsFreeLocalLive) else {
+            if !isSwitchingVoiceMode {
+                voiceModeConsentFallback = nil
+                consentFallbackStartsMutedEngine = nil
+            }
+            return
+        }
         // Its first request already made the call's own chat: the new mode
         // goes on there, the run no longer its home.
         if homeTakesNoTurns, unsentClassicRun == nil, let handedThread, handedThread != home {
@@ -882,7 +957,8 @@ extension AppState {
         }
         let homeLeft: VoiceThreadTarget? = home.flatMap { voiceBackgroundJobSupervisor.isDeletedChat($0) ? nil : $0 }
         let thread = home == nil ? handedThread : homeLeft
-        if let thread, home != nil, choice.engine != nil {
+        let targetEngine: VoiceCallEngine? = handsFreeLocalLive ? .localLive : choice.engine
+        if let thread, home != nil, targetEngine != nil {
             voiceBackgroundJobSupervisor.pendingSideChat = thread
             voiceBackgroundJobSupervisor.pendingSideChatTakesNoTurns = homeTakesNoTurns
             // The side chat the call already runs in goes on in the new mode
@@ -901,12 +977,34 @@ extension AppState {
             }
         }
         defer { voiceBackgroundJobSupervisor.pendingSideChat = nil }
-        switch choice.engine {
-        case .geminiLive: openGeminiLiveConversation(attachingTo: home == nil ? thread : nil)
-        case .qwenLive: openQwenLiveConversation(attachingTo: home == nil ? thread : nil)
-        case .gptLive: openGPTLiveConversation(attachingTo: home == nil ? thread : nil)
-        case .grokLive: openGrokLiveConversation(attachingTo: home == nil ? thread : nil)
-        case .localLive: openLocalLiveConversation(attachingTo: home == nil ? thread : nil)
+        voiceModeConsentFallback = nextConsentFallback
+        consentFallbackStartsMutedEngine = startsMuted ? targetEngine : nil
+        switch targetEngine {
+        case .geminiLive:
+            if !openGeminiLiveConversation(attachingTo: home == nil ? thread : nil) {
+                voiceModeConsentFallback = nil
+                consentFallbackStartsMutedEngine = nil
+            }
+        case .qwenLive:
+            if !openQwenLiveConversation(attachingTo: home == nil ? thread : nil) {
+                voiceModeConsentFallback = nil
+                consentFallbackStartsMutedEngine = nil
+            }
+        case .gptLive:
+            if !openGPTLiveConversation(attachingTo: home == nil ? thread : nil) {
+                voiceModeConsentFallback = nil
+                consentFallbackStartsMutedEngine = nil
+            }
+        case .grokLive:
+            if !openGrokLiveConversation(attachingTo: home == nil ? thread : nil) {
+                voiceModeConsentFallback = nil
+                consentFallbackStartsMutedEngine = nil
+            }
+        case .localLive:
+            if !openLocalLiveConversation(attachingTo: home == nil ? thread : nil) {
+                voiceModeConsentFallback = nil
+                consentFallbackStartsMutedEngine = nil
+            }
         case nil:
             // Classic voice talks in the open chat: the call's chat opens
             // first. A call with no chat, or one in a Bot Chat off screen,

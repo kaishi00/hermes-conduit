@@ -187,6 +187,7 @@ extension AppState {
     func closeGrokLiveConversation() {
         // A call that kept its profile across a switch gives its jobs back.
         defer { callEndedOffItsProfile() }
+        let stillAwaitingConsent = grokLiveControllerCreated && grokLiveController.awaitingConsent == .grokLive
         callOffWaitingCall(.grokLive)
         // Before the call stops, while its transcript still reads (#449).
         finishHermesCallbacks(engine: .grokLive)
@@ -197,6 +198,7 @@ extension AppState {
         dropGrokLiveHostContext()
         syncLiveCallReadsReplies()
         if voiceCallRecorder?.engine == .grokLive { finishVoiceCallRecording() }
+        clearConsentFallbackOnClose(for: .grokLive, stillAwaitingConsent: stillAwaitingConsent)
     }
 
     /// Personal text (the host's memory and persona) isn't kept around
@@ -222,6 +224,7 @@ extension AppState {
             finishHermesCallbacks(engine: .grokLive)
             // Not while another mode's call runs: it may be attached.
             if !isLiveVoiceCallActive { voiceBackgroundJobSupervisor.detachLiveThread() }
+            clearConsentFallbackOnClose(for: .grokLive, stillAwaitingConsent: false)
             return
         }
         releaseWaitingCall(.grokLive)

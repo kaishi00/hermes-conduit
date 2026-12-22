@@ -53,21 +53,37 @@ final class VoiceAudioRouteNames: ObservableObject {
         let route = session.currentRoute
         // A session that isn't recording has no input in its route; the
         // microphone the user chose is still the one the next call takes.
-        let inputName = route.inputs.first?.portName ?? session.preferredInput?.portName
-        let outputName = route.outputs.first?.portName
+        let inputPort = route.inputs.first ?? session.preferredInput
+        let inputName = Self.displayName(portName: inputPort?.portName, portType: inputPort?.portType)
+        let outputName = Self.displayName(portName: route.outputs.first?.portName, portType: route.outputs.first?.portType)
         if input != inputName { input = inputName }
         if output != outputName { output = outputName }
         let choice = Self.inputChoice(
-            preferredInput: session.preferredInput?.portName,
+            preferredInput: Self.displayName(portName: session.preferredInput?.portName, portType: session.preferredInput?.portType),
             micMode: Self.micModeName(AVCaptureDevice.preferredMicrophoneMode)
         )
         if inputChoice != choice { inputChoice = choice }
     }
 
+    /// Turns raw AVAudioSession port identifiers (such as the simulator's
+    /// `"MicrophoneBuiltIn"` or `"MicrophoneWired"`) into a friendly label
+    /// while leaving real iOS names (`"iPhone Microphone"`, `"AirPods Pro"`,
+    /// `"Speaker"`) untouched (#5185).
+    nonisolated static func displayName(portName: String?, portType: AVAudioSession.Port? = nil) -> String? {
+        guard let raw = portName?.trimmingCharacters(in: .whitespacesAndNewlines), !raw.isEmpty else {
+            return nil
+        }
+        if raw == AVAudioSession.Port.builtInMic.rawValue
+            || raw == AVAudioSession.Port.headsetMic.rawValue {
+            return AppLocalization.string("Microphone", table: .voice)
+        }
+        return raw
+    }
+
     /// The Settings row's value: the picked microphone or Same as System,
     /// then a Mic Mode other than Standard.
     nonisolated static func inputChoice(preferredInput: String?, micMode: String?) -> String {
-        let device = preferredInput.flatMap { $0.isEmpty ? nil : $0 }
+        let device = displayName(portName: preferredInput)
             ?? AppLocalization.string("Same as System", table: .voice)
         guard let micMode, !micMode.isEmpty else { return device }
         return "\(device) · \(micMode)"

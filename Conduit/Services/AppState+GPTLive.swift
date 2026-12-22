@@ -377,6 +377,7 @@ extension AppState {
     func closeGPTLiveConversation() {
         // A call that kept its profile across a switch gives its jobs back.
         defer { callEndedOffItsProfile() }
+        let stillAwaitingConsent = gptLiveControllerCreated && gptLiveController.awaitingConsent == .gptLive
         callOffWaitingCall(.gptLive)
         // Before the call stops, while its transcript still reads (#449).
         finishHermesCallbacks(engine: .gptLive)
@@ -387,6 +388,7 @@ extension AppState {
         dropGPTLiveHostContext()
         syncLiveCallReadsReplies()
         if voiceCallRecorder?.engine == .gptLive { finishVoiceCallRecording() }
+        clearConsentFallbackOnClose(for: .gptLive, stillAwaitingConsent: stillAwaitingConsent)
     }
 
     /// Personal text (the host's memory and persona) isn't kept around
@@ -413,6 +415,7 @@ extension AppState {
             finishHermesCallbacks(engine: .gptLive)
             // Not while another mode's call runs: it may be attached.
             if !isLiveVoiceCallActive { voiceBackgroundJobSupervisor.detachLiveThread() }
+            clearConsentFallbackOnClose(for: .gptLive, stillAwaitingConsent: false)
             return
         }
         releaseWaitingCall(.gptLive)

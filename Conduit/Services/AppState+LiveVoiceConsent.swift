@@ -34,6 +34,7 @@ extension AppState {
         LiveVoiceProviderConsent.setGranted(granted, for: mode)
         if granted {
             if liveVoiceConsentRequest == mode { liveVoiceConsentRequest = nil }
+            if voiceModeConsentFallback?.awaitingMode == mode { voiceModeConsentFallback = nil }
             return
         }
         switch mode {
@@ -44,6 +45,116 @@ extension AppState {
         case .localLive: break
         }
         WatchVoiceLink.shared.direct.consentWithdrawn(for: mode)
+    }
+
+    /// The user tapped "Not Now" on a live call screen's provider consent
+    /// question (#5185). When they arrived here by switching from another mode
+    /// during a call, return to that mode in the same chat instead of ending
+    /// the whole call; otherwise (a fresh call started directly in this mode)
+    /// hang up as End does.
+    func declineLiveVoiceConsent(for mode: LiveVoiceModeName) async {
+        guard !isSwitchingVoiceMode else { return }
+        if let fallback = voiceModeConsentFallback,
+           fallback.awaitingMode == mode,
+           fallback.profile == activeProfile,
+           fallback.dashboardID == activeDashboardID {
+            voiceModeConsentFallback = nil
+            await switchVoiceMode(
+                to: fallback.choice,
+                handsFreeLocalLive: fallback.handsFreeLocalLive,
+                startsMuted: fallback.microphoneMuted
+            )
+            return
+        }
+        // If a same-dashboard profile switch occurred while consent was pending,
+        // restore the departing profile's saved mode under the same guards as Close.
+        clearConsentFallbackOnClose(for: mode, stillAwaitingConsent: true)
+        closeLiveVoiceConversation(mode.voiceCallEngine)
+    }
+
+    /// Clears a pending consent fallback when `mode`'s call closes or is torn
+    /// down outside a mode switch. If the sheet was dismissed while still
+    /// awaiting consent (e.g. header Close or swipe down) and nothing else has
+    /// changed the saved mode since, restore the prior saved mode preference so
+    /// future calls aren't stranded on an unconsented provider.
+    func clearConsentFallbackOnClose(for mode: LiveVoiceModeName, stillAwaitingConsent: Bool) {
+        if consentFallbackStartsMutedEngine == mode.voiceCallEngine {
+            consentFallbackStartsMutedEngine = nil
+        }
+        guard !isSwitchingVoiceMode,
+              let fallback = voiceModeConsentFallback,
+              fallback.awaitingMode == mode else { return }
+        voiceModeConsentFallback = nil
+        guard stillAwaitingConsent,
+              fallback.dashboardID == activeDashboardID,
+              configuredLiveVoiceEngine(profile: fallback.profile) == mode.voiceCallEngine else { return }
+        restoreConsentFallbackPreference(fallback)
+    }
+
+    /// Whether a live call starting on `engine` should start with its
+    /// microphone muted: a CallKit-muted incoming/Siri call, or a muted live
+    /// call returning after declining another provider's consent (#5185).
+    func consumeLiveCallStartsMuted(for engine: VoiceCallEngine) -> Bool {
+        let restoredMute = consentFallbackStartsMutedEngine == engine
+        if restoredMute { consentFallbackStartsMutedEngine = nil }
+        return hermesCallStartsMuted || restoredMute
+    }
+
+    /// Whether `engine`'s live controller currently has its microphone muted,
+    /// without lazily creating controllers that haven't been used yet.
+    func isLiveVoiceMicrophoneMuted(_ engine: VoiceCallEngine) -> Bool {
+        switch engine {
+        case .geminiLive: return geminiLiveControllerCreated && geminiLiveController.isMicrophoneMuted
+        case .qwenLive: return qwenLiveControllerCreated && qwenLiveController.isMicrophoneMuted
+        case .gptLive: return gptLiveControllerCreated && gptLiveController.isMicrophoneMuted
+        case .grokLive: return grokLiveControllerCreated && grokLiveController.isMicrophoneMuted
+        case .localLive: return localLiveControllerCreated && localLiveController.isMicrophoneMuted
+        }
+    }
+
+    /// Restores the saved voice mode flags from `fallback` without closing
+    /// other active calls (safe to invoke from inside a close/teardown path).
+    private func restoreConsentFallbackPreference(_ fallback: VoiceModeConsentFallback) {
+        var preferences = loadVoiceProfilePreferences(profile: fallback.profile)
+        preferences.geminiLiveEnabled = false
+        preferences.qwenLiveEnabled = false
+        preferences.gptLiveEnabled = false
+        preferences.grokLiveEnabled = false
+        preferences.localLiveEnabled = false
+        if fallback.handsFreeLocalLive {
+            preferences.localLiveEnabled = true
+            preferences.localLiveAgent = false
+        } else {
+            switch fallback.choice {
+            case .classic: break
+            case .gemini: preferences.geminiLiveEnabled = true
+            case .qwen: preferences.qwenLiveEnabled = true
+            case .gpt: preferences.gptLiveEnabled = true
+            case .grok: preferences.grokLiveEnabled = true
+            case .local:
+                preferences.localLiveEnabled = true
+                preferences.localLiveAgent = true
+            }
+        }
+        if fallback.profile == activeProfile {
+            objectWillChange.send()
+        }
+        saveVoiceProfilePreferences(preferences, profile: fallback.profile)
+        if fallback.profile == activeProfile {
+            CarPlayVoiceCoordinator.shared.voiceModeChanged(in: self)
+        }
+    }
+
+    /// The provider whose consent `engine`'s controller is currently stopped
+    /// on, without lazily creating controllers that haven't been used yet.
+    func awaitingConsent(for engine: VoiceCallEngine) -> LiveVoiceModeName? {
+        switch engine {
+        case .geminiLive: return geminiLiveControllerCreated ? geminiLiveController.awaitingConsent : nil
+        case .qwenLive: return qwenLiveControllerCreated ? qwenLiveController.awaitingConsent : nil
+        case .gptLive: return gptLiveControllerCreated ? gptLiveController.awaitingConsent : nil
+        case .grokLive: return grokLiveControllerCreated ? grokLiveController.awaitingConsent : nil
+        case .localLive: return nil
+        }
     }
 
     func isLiveVoiceSheetShown(_ mode: LiveVoiceModeName) -> Bool {
