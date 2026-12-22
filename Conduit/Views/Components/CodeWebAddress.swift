@@ -18,9 +18,11 @@ enum CodeWebAddress {
     }
 
     /// The scheme, an optional user, a host (a name or an IPv6 address in
-    /// brackets), an optional port in digits, then anything without a space.
+    /// brackets), an optional port in digits, then anything without a space
+    /// or the brackets around a blank to fill in (`/users/{id}`, `/<path>`),
+    /// which no address holds as written.
     private static let shape =
-        #"^https?://(?:[^\s/?#@]*@)?(?:\[[0-9a-f:.]+\]|[^\s/?#@:<>{}\[\]$"'`|\\^%,;()*]+)(?::[0-9]{1,5})?(?:[/?#]\S*)?$"#
+        #"^https?://(?:[^\s/?#@]*@)?(?:\[[0-9a-f:.]+\]|[^\s/?#@:<>{}\[\]$"'`|\\^%,;()*]+)(?::[0-9]{1,5})?(?:[/?#][^\s<>{}]*)?$"#
 
     /// A sentence's punctuation written inside the code
     /// (`http://localhost:3000.`), and a closing parenthesis the address

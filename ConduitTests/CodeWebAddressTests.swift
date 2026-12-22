@@ -28,6 +28,7 @@ final class CodeWebAddressTests: XCTestCase {
             "pnpm build", "http", "http://", "http://.", "https://)", "see http://localhost:3000",
             "curl http://localhost:3000", "http://localhost:3000 -v", "http://localhost:PORT",
             "http://localhost:${PORT}", "https://<your-host>/x", "https://{host}/x", "https://*.example.com",
+            "https://example.com/<path>", "https://example.com/${RESOURCE}", "https://example.com/users/{id}?a=1",
             "http://a.com,http://b.com", "localhost:3000", "example.com/a", "httpx.get", "ftp://example.com",
             "javascript:alert(1)",
         ] {
