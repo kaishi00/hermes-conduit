@@ -386,11 +386,16 @@ extension AppState {
         } else {
             let stored = SavedDashboardRegistryStore.read()
             // Uncertain registry reads defer legacy adoption, not a scoped sign-in.
-            if stored.registry != nil || KeychainHelper.dashboardRegistryIsAbsent {
+            if stored.registry != nil || KeychainHelper.dashboardRegistryIsAbsent,
+               let aside = SavedDashboardRegistryStore.readableSetAside() {
                 savedDashboardRegistry.retainLegacyRemovals(from: stored.registry)
-                SavedDashboardMigrator.adoptLeftoverCredentials(into: savedDashboardRegistry, keepingUnmatched: SavedDashboardMigrator.legacyMayBelongElsewhere(stored))
+                for record in aside {
+                    savedDashboardRegistry.retainLegacyRemovals(from: SavedDashboardRegistryStore.decode(record).registry)
+                }
+                let keeping = SavedDashboardMigrator.legacyMayBelongElsewhere(stored)
+                SavedDashboardMigrator.adoptLeftoverCredentials(into: savedDashboardRegistry, keepingUnmatched: keeping)
                 // Only password and Cloudflare adoption here; ticket and cookie cleanup runs at launch.
-                _ = SavedDashboardMigrator.adoptLeftoverCloudflare(into: savedDashboardRegistry)
+                _ = SavedDashboardMigrator.adoptLeftoverCloudflare(into: savedDashboardRegistry, keepingUnmatched: keeping)
             }
         }
         // Nothing saved to sign in with (an off-screen switch to a dashboard
