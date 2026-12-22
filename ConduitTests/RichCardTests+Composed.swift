@@ -10,6 +10,7 @@
 //
 
 import Combine
+import JavaScriptCore
 import XCTest
 @testable import Conduit
 
@@ -479,6 +480,41 @@ extension AppStateVoiceCapabilityTests {
         XCTAssertTrue(script.contains("const MAX=\(CardRuntime.maxAnswerBytes);"))
     }
 
+    /// The page's script with a worker the test plays: what it posts on to
+    /// the app.
+    func testTheCardRuntimePagePassesOneAnswerPerAskAndFailsOneOverTheCap() throws {
+        let context = try XCTUnwrap(JSContext())
+        var thrown: [String] = []
+        context.exceptionHandler = { _, error in thrown.append(error?.toString() ?? "") }
+        context.evaluateScript("""
+        var window = this, posted = [], workers = [];
+        var webkit = {messageHandlers: {conduitCard: {postMessage: text => posted.push(JSON.parse(text))}}};
+        var URL = {createObjectURL: () => "blob:x"};
+        function Blob() {}
+        function TextEncoder() {}
+        TextEncoder.prototype.encode = text => ({length: unescape(encodeURIComponent(text)).length});
+        function Worker() { this.asked = []; this.ended = false; workers.push(this) }
+        Worker.prototype.postMessage = function (m) { this.asked.push(m.id) };
+        Worker.prototype.terminate = function () { this.ended = true };
+        var ask = id => conduitCard(JSON.stringify({card: "a", message: {op: "event", id}}));
+        """)
+        context.evaluateScript(CardRuntime.pageScript(runtime: "// runtime"))
+        context.evaluateScript("""
+        ask(1);
+        [2, 1, 1, 1].forEach(id => workers[0].onmessage({data: {id}}));
+        workers[0].onmessage({data: null});
+        """)
+        func number(_ script: String) -> Int32 { context.evaluateScript(script)?.toInt32() ?? -1 }
+        XCTAssertEqual(number("posted.filter(m => m.answer).length"), 1, "unasked and repeated answers go no further")
+        XCTAssertEqual(number("posted.filter(m => m.failed).length"), 0)
+        // Under the cap in characters, over it in bytes.
+        context.evaluateScript("ask(2); workers[0].onmessage({data: {id: 2, text: 'é'.repeat(\(CardRuntime.maxAnswerBytes / 2))}});")
+        XCTAssertEqual(number("posted.filter(m => m.answer).length"), 1)
+        XCTAssertEqual(number("posted.filter(m => m.failed && m.card === 'a').length"), 1)
+        XCTAssertEqual(number("workers[0].ended ? 1 : 0"), 1)
+        XCTAssertEqual(thrown, [])
+    }
+
     // MARK: A card's code when its page comes late or goes (CardProgram)
 
     /// The runtime as a card's program sees it, played by the test: it starts
@@ -536,6 +572,7 @@ extension AppStateVoiceCapabilityTests {
     private final class KeepingHost {
         var people: Double? = 3
         var reads = 0
+        var answersReads = true
         var saves: [Double] = []
         var takesSaves = true
 
@@ -543,6 +580,7 @@ extension AppStateVoiceCapabilityTests {
             RichCardStateAccess(read: { [weak self] in
                 guard let self else { return nil }
                 self.reads += 1
+                guard self.answersReads else { return nil }
                 guard let people = self.people else { return [:] }
                 return ["tip split": [["name": "people", "number": people]]]
             }, save: { [weak self] body in
@@ -622,6 +660,51 @@ extension AppStateVoiceCapabilityTests {
         try? await Task.sleep(for: .milliseconds(50))
         XCTAssertEqual(host.saves, [], "nothing was changed here, so nothing is saved")
         XCTAssertEqual(host.people, 7)
+    }
+
+    /// A restart whose host can't be read saves nothing over what another
+    /// device may have saved, and saves again once a start reads it.
+    @MainActor
+    func testARestartedCardWhoseHostCantBeReadSavesNothingUntilItIs() async throws {
+        let runtime = PlayedRuntime()
+        let host = KeepingHost()
+        let program = CardProgram(runtime: runtime)
+        program.start(try XCTUnwrap(RichCard(normalized: codeCard, id: 0)), access: host.access)
+        await waitUntil("it starts") { program.answers == 1 }
+        host.people = 7
+        host.answersReads = false
+        runtime.loseThePage()
+        await waitUntil("it starts again") { program.answers == 2 }
+        XCTAssertEqual(runtime.savedPeople(1), 3, "on its own state")
+        program.change(path: "sections.0.items.2", fieldID: "people", value: "4")
+        await waitUntil("the change is answered") { program.answers == 3 }
+        try? await Task.sleep(for: CardCode.saveAfter + .milliseconds(200))
+        XCTAssertEqual(host.saves, [])
+        XCTAssertEqual(host.people, 7)
+        host.answersReads = true
+        runtime.loseThePage()
+        await waitUntil("it starts once more") { program.answers == 4 }
+        XCTAssertEqual(runtime.savedPeople(2), 7, "the host's newer state")
+        program.change(path: "sections.0.items.2", fieldID: "people", value: "8")
+        await waitUntil("the change is answered") { program.answers == 5 }
+        program.end()
+        await waitUntil("and it saves again") { host.saves == [8] }
+    }
+
+    /// A page that goes down before it's up never ran the card's code, so
+    /// it isn't held against it.
+    @MainActor
+    func testACardStillWaitingForThePageIsntTakenForTheCause() async throws {
+        let runtime = PlayedRuntime()
+        runtime.startsAfter = .milliseconds(300)
+        let program = CardProgram(runtime: runtime)
+        program.start(try XCTUnwrap(RichCard(normalized: codeCard, id: 0)), access: nil)
+        for _ in 0...CardCode.restartsWhileBusy {
+            try? await Task.sleep(for: .milliseconds(50))
+            runtime.loseThePage()
+        }
+        await waitUntil("it starts") { program.running }
+        XCTAssertFalse(program.stopped)
     }
 
     @MainActor

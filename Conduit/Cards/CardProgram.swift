@@ -257,13 +257,14 @@ final class CardProgram: ObservableObject {
     /// Saves this card's state on its chat's host; made once the load
     /// answers, and let go (its last save sent) when the card goes.
     private var saver: CardStateSaver?
-    /// The host's kept state couldn't be read, so this card keeps none.
+    /// The host's kept state couldn't be read when the card last started, so
+    /// it saves nothing until a start that reads it.
     private var hostUnread = false
     /// The page's losses since the card came on screen: all of them, and
     /// those that caught this card's code working.
     private var losses = 0
     private var busyLosses = 0
-    /// Asks under way, one still waiting for the page included.
+    /// Asks the code is working on: not one still waiting for the page.
     private var asking = 0
     private let runtime: any CardRuntimeHosting
 
@@ -337,7 +338,9 @@ final class CardProgram: ObservableObject {
     /// `again` is the state the card last had, when the page went down under
     /// it. The host is read then too, as another device may have changed the
     /// card since: what it keeps wins, unless a change made here still waits
-    /// to be saved (or the host can't say).
+    /// to be saved. A host that can't say leaves the card on its own state,
+    /// saving nothing, as when a first read fails: the host may hold a newer
+    /// one that a save would replace whole.
     private func launch(again: [String: Any]?) {
         guard let card else { return }
         let worker = UUID().uuidString
@@ -351,9 +354,9 @@ final class CardProgram: ObservableObject {
             var saved = again
             var unread = false
             var fromHost = false
-            // A restarted card that keeps nothing on the host, or has a change
-            // on its way there, goes on from its own state.
-            let readsHost = again == nil || self?.saver?.isSettled == true
+            // A restarted card with a change on its way to the host goes on
+            // from its own state.
+            let readsHost = again == nil || self?.saver?.isSettled != false
             if readsHost, let access, !CardCode.declaredState(json).isEmpty {
                 if let states = await access.read() {
                     if let kept = states[CardCode.stateKey(json)] {
@@ -367,9 +370,12 @@ final class CardProgram: ObservableObject {
             guard let self, self.worker == worker else { return }
             // A save replaces the card's whole state on the host, so a card
             // whose kept state couldn't be read saves nothing: its first
-            // change would put every untouched field back to its default.
-            // A restart keeps what the first read found.
-            if again == nil { self.hostUnread = unread }
+            // change would put every untouched field back to its default, or
+            // to what it was before another device's change.
+            if readsHost {
+                self.hostUnread = unread
+                if unread { self.saver = nil }
+            }
             var message: [String: Any] = ["op": "load", "card": json]
             if let saved { message["saved"] = saved }
             let answer = await self.ask(worker, message, limit: CardCode.loadLimit)
@@ -413,11 +419,11 @@ final class CardProgram: ObservableObject {
 
     private func ask(_ worker: String, _ message: [String: Any], limit: Duration) async -> [String: Any]? {
         guard self.worker == worker, !stopped else { return nil }
-        asking += 1
-        defer { asking -= 1 }
         // The page may be starting (the first card's makes it), with a limit of
         // its own: the card's time counts once it's up.
         guard await runtime.prepare(), self.worker == worker, !stopped else { return nil }
+        asking += 1
+        defer { asking -= 1 }
         next += 1
         let id = next
         var message = message
@@ -460,9 +466,9 @@ final class CardProgram: ObservableObject {
             // code was working when it went may be the cause, so it starts
             // again only so often. One that was idle isn't counted, but for a
             // limit in all (code can run on a timer of its own).
+            guard let card else { return resumeAll() }
             losses += 1
             if asking > 0 { busyLosses += 1 }
-            guard let card else { return resumeAll() }
             guard losses <= CardCode.restartsInAll, busyLosses <= CardCode.restartsWhileBusy else {
                 resumeAll()
                 return fail(card)

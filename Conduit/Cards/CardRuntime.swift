@@ -153,7 +153,8 @@ final class CardRuntime: NSObject, CardRuntimeHosting {
     func prepare() async -> Bool {
         // A card can be drawn a moment before its window is up (a scene
         // connecting): the page waits for one.
-        for _ in 0..<20 where webView == nil && Self.window == nil {
+        for _ in 0..<20 {
+            if webView != nil || Self.window != nil { break }
             try? await Task.sleep(for: .milliseconds(100))
         }
         if ready, webView != nil { return true }
