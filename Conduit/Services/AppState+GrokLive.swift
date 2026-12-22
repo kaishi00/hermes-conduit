@@ -125,10 +125,10 @@ extension AppState {
             // A new call is attached to the chat it was started from; a
             // running one keeps what it had.
             voiceBackgroundJobSupervisor.attachLiveThread(thread)
+            beginVoiceCallRecording(engine: .grokLive)
             // Grok's start_job answers at once: a job's result has to be
             // read from its chat for the call to hear it (#599).
-            voiceBackgroundJobSupervisor.liveCallReadsReplies = true
-            beginVoiceCallRecording(engine: .grokLive)
+            syncLiveCallReadsReplies(starting: .grokLive)
             CarPlayVoiceCoordinator.shared.conversationStartingOnPhone(in: self)
             let waited = liveCallOpens(.grokLive)
             Task {
@@ -157,9 +157,10 @@ extension AppState {
         // as one started from a chat on the phone is.
         // With no chat, a long chat's call takes its home here (notifier issue 1247).
         voiceBackgroundJobSupervisor.attachLiveThread(thread)
-        voiceBackgroundJobSupervisor.liveCallReadsReplies = true
         beginVoiceCallRecording(engine: .grokLive)
+        syncLiveCallReadsReplies(starting: .grokLive)
         await grokLiveController.start()
+        syncLiveCallReadsReplies()
     }
 
     /// CarPlay went away. A Grok Live call only CarPlay was presenting ends;
@@ -176,10 +177,10 @@ extension AppState {
             // Its work lets go of the call too (#449).
             finishHermesCallbacks(engine: .grokLive)
             dropGrokLiveHostContext()
-            voiceBackgroundJobSupervisor.liveCallReadsReplies = false
             if voiceCallRecorder?.engine == .grokLive { finishVoiceCallRecording() }
             // A minimised call that failed has nothing left to show.
             if minimisedLiveVoice == .grokLive { minimisedLiveVoice = nil }
+            syncLiveCallReadsReplies()
         }
     }
 
@@ -195,7 +196,7 @@ extension AppState {
         if minimisedLiveVoice == .grokLive { minimisedLiveVoice = nil }
         voiceBackgroundJobSupervisor.detachLiveThread()
         dropGrokLiveHostContext()
-        voiceBackgroundJobSupervisor.liveCallReadsReplies = false
+        syncLiveCallReadsReplies()
         if voiceCallRecorder?.engine == .grokLive { finishVoiceCallRecording() }
         clearConsentFallbackOnClose(for: .grokLive, stillAwaitingConsent: stillAwaitingConsent)
     }
@@ -216,7 +217,7 @@ extension AppState {
         // to close, but its host text still goes at the boundary.
         guard showGrokLiveSheet || minimisedLiveVoice == .grokLive || isGrokLiveActive else {
             dropGrokLiveHostContext()
-            voiceBackgroundJobSupervisor.liveCallReadsReplies = false
+            syncLiveCallReadsReplies()
             // Its recording still closes, so the call is saved, and its
             // work lets go of the call (#449).
             if voiceCallRecorder?.engine == .grokLive { finishVoiceCallRecording() }

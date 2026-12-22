@@ -1486,6 +1486,115 @@ extension GuestAccessTests {
         XCTAssertNil(defaults.data(forKey: GuestAccessStore.pendingNoticesKey))
     }
 
+    /// A stopped-sharing notice the Keychain won't delete once it's shown never shows again, and goes
+    /// once a delete lands.
+    @MainActor
+    func testAShownRevocationNoticeStaysGoneWhileTheKeychainRefusesItsDelete() async throws {
+        let suite = "GuestAccessTests.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        addTeardownBlock { defaults.removePersistentDomain(forName: suite) }
+        let backend = InMemoryKeychainBackend()
+        KeychainHelper.useBackendForTesting(backend)
+        addTeardownBlock { KeychainHelper.useBackendForTesting(InMemoryKeychainBackend()) }
+        let (session, mailbox, _, _) = try sessionFixture(removalRetryDelay: 0.02, defaults: defaults)
+        session.start()
+        backend.failingDeletes = [KeychainHelper.guestAccessKey]
+        try mailbox.deliver(kind: "guest.revoked", body: .obj([:]), link: "dev_owner")
+        try await waitUntil { session.revoked }
+        session.stop()
+        backend.failingDeletes = [KeychainHelper.guestPendingNoticesKey]
+        let relaunched = GuestAccessStore(defaults: defaults)
+        XCTAssertEqual(relaunched.takeLandedRevocations().map(\.deviceID), [session.access.deviceID])
+        relaunched.reload()
+        XCTAssertTrue(relaunched.takeLandedRevocations().isEmpty)
+        let kept = try XCTUnwrap(defaults.data(forKey: GuestAccessStore.consumedNoticesKey))
+        XCTAssertFalse(String(decoding: kept, as: UTF8.self).contains(session.access.ownerInbox))
+        XCTAssertTrue(GuestAccessStore(defaults: defaults).takeLandedRevocations().isEmpty)
+        // The Keychain lets go: the notice and its mark both go.
+        backend.failingDeletes = []
+        XCTAssertTrue(GuestAccessStore(defaults: defaults).takeLandedRevocations().isEmpty)
+        XCTAssertNil(defaults.data(forKey: GuestAccessStore.consumedNoticesKey))
+        guard case .empty = KeychainHelper.GuestStorage().readNotices() else {
+            return XCTFail("The notice is still in the Keychain")
+        }
+    }
+
+    /// Notices this build can't decode are left where they are, whatever marks of shown ones are owed.
+    @MainActor
+    func testNoticesThatCannotBeDecodedAreKept() throws {
+        let suite = "GuestAccessTests.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        addTeardownBlock { defaults.removePersistentDomain(forName: suite) }
+        KeychainHelper.useBackendForTesting(InMemoryKeychainBackend())
+        addTeardownBlock { KeychainHelper.useBackendForTesting(InMemoryKeychainBackend()) }
+        let newer = Data("a newer build's".utf8)
+        XCTAssertTrue(KeychainHelper.GuestStorage().saveNotices(newer))
+        let mark = Data(#"[{"token":"shown"}]"#.utf8)
+        defaults.set(mark, forKey: GuestAccessStore.consumedNoticesKey)
+        XCTAssertTrue(GuestAccessStore(defaults: defaults).takeLandedRevocations().isEmpty)
+        guard case .data(let kept) = KeychainHelper.GuestStorage().readNotices() else {
+            return XCTFail("The notices were cleared")
+        }
+        XCTAssertEqual(kept, newer)
+        XCTAssertNotNil(defaults.data(forKey: GuestAccessStore.consumedNoticesKey))
+    }
+
+    /// A removal that lands at launch adds its notice to one saved earlier and not shown yet.
+    @MainActor
+    func testANoticeLandingAtLaunchKeepsAnEarlierOne() async throws {
+        let suite = "GuestAccessTests.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        addTeardownBlock { defaults.removePersistentDomain(forName: suite) }
+        let backend = InMemoryKeychainBackend()
+        KeychainHelper.useBackendForTesting(backend)
+        addTeardownBlock { KeychainHelper.useBackendForTesting(InMemoryKeychainBackend()) }
+        let (session, mailbox, _, _) = try sessionFixture(removalRetryDelay: 0.02, defaults: defaults)
+        session.start()
+        backend.failingDeletes = [KeychainHelper.guestAccessKey]
+        try mailbox.deliver(kind: "guest.revoked", body: .obj([:]), link: "dev_owner")
+        try await waitUntil { session.revoked }
+        session.stop()
+        let earlier = GuestPendingRevocationNotice(ownerInbox: "earlier", deviceID: "dev_earlier", ownerName: "Ada",
+                                                   bots: [], pushKid: nil)
+        XCTAssertTrue(KeychainHelper.GuestStorage().saveNotices(try JSONEncoder().encode([earlier])))
+        backend.failingDeletes = []
+        // Saved, not only held in memory: the next launch still has both.
+        _ = GuestAccessStore(defaults: defaults)
+        XCTAssertEqual(GuestAccessStore(defaults: defaults).takeLandedRevocations().map(\.deviceID),
+                       ["dev_earlier", session.access.deviceID])
+    }
+
+    /// A notice that landed is read and cleared in the Keychain its store started with, whichever is in use since.
+    @MainActor
+    func testALandedRevocationNoticeStaysOnItsOriginalKeychain() async throws {
+        let suite = "GuestAccessTests.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        addTeardownBlock { defaults.removePersistentDomain(forName: suite) }
+        let backend = InMemoryKeychainBackend()
+        KeychainHelper.useBackendForTesting(backend)
+        addTeardownBlock { KeychainHelper.useBackendForTesting(InMemoryKeychainBackend()) }
+        let (session, mailbox, _, _) = try sessionFixture(removalRetryDelay: 0.02, defaults: defaults)
+        session.start()
+        backend.failingDeletes = [KeychainHelper.guestAccessKey]
+        try mailbox.deliver(kind: "guest.revoked", body: .obj([:]), link: "dev_owner")
+        try await waitUntil { session.revoked }
+        session.stop()
+        let original = KeychainHelper.GuestStorage()
+        KeychainHelper.useBackendForTesting(InMemoryKeychainBackend())
+        let other = KeychainHelper.GuestStorage()
+        let kept = Data("another Keychain's".utf8)
+        XCTAssertTrue(other.saveNotices(kept))
+        backend.failingDeletes = []
+        KeychainHelper.useBackendForTesting(backend)
+        let relaunched = GuestAccessStore(defaults: defaults)
+        guard case .data = original.readNotices() else { return XCTFail("The notice wasn't saved") }
+        KeychainHelper.useBackendForTesting(InMemoryKeychainBackend())
+        XCTAssertEqual(relaunched.takeLandedRevocations().count, 1)
+        guard case .empty = original.readNotices() else { return XCTFail("The notice wasn't cleared where it was saved") }
+        guard case .data(let untouched) = other.readNotices() else { return XCTFail("Another Keychain was cleared") }
+        XCTAssertEqual(untouched, kept)
+    }
+
     /// A temporary/read-only store (relay sweep, key cleanup) never applies or
     /// consumes the live store's queued removal and notice before GuestApp sees it.
     @MainActor

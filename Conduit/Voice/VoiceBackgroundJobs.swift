@@ -660,10 +660,12 @@ final class VoiceBackgroundJobSupervisor: ObservableObject, VoiceBackgroundJobHa
     /// through its jobs' completion events, so the poll settles nearly all
     /// of them.
     var readsRepliesWhenSettling = false
-    /// The same for a phone Grok Live call (#599): its start_job is
-    /// answered at once, so a job the poll settles would otherwise be
-    /// heard as a pointer to its chat. Kept apart from the Watch's flag so
-    /// neither call's end turns the other's off.
+    /// The same for a phone or CarPlay live call that speaks job results
+    /// (#599, #5189: Gemini, Qwen, GPT-Live, Grok, and Local Live agent mode):
+    /// a job the liveness poll settles without its completion event would
+    /// otherwise be heard as a pointer to its chat ("Open it in Conduit to
+    /// read the result."). Kept apart from the Watch's flag so neither call's
+    /// end turns the other's off.
     var liveCallReadsReplies = false
 
     /// Called whenever a notice becomes pending, so the host can let an
@@ -4593,6 +4595,7 @@ final class VoiceBackgroundJobSupervisor: ObservableObject, VoiceBackgroundJobHa
         var missingJobs: Set<UUID> = []
         var checkedRuntimes: [UUID: String] = [:]
         var checkedEpochs: [UUID: Int] = [:]
+        var settledEpochs: [UUID: Int] = [:]
         var learned: [(String, String)] = []
         var callChatLearned = false
         defer {
@@ -4637,10 +4640,12 @@ final class VoiceBackgroundJobSupervisor: ObservableObject, VoiceBackgroundJobHa
             // A thread turn's reply is in its chat: read it before settling,
             // so the call hears the reply, not a pointer to the chat.
             if job.isThreadTurn, job.result == nil, !job.isDetachedThreadTurn {
+                settledEpochs[job.id] = livenessEpochs[job.id, default: 0]
                 settledThreadTurns.append(job.id)
                 continue
             }
             if readsRepliesWhenSettling || liveCallReadsReplies || job.isRestored, !job.isThreadTurn, job.result == nil {
+                settledEpochs[job.id] = livenessEpochs[job.id, default: 0]
                 settledJobs.append(job.id)
                 continue
             }
@@ -4725,6 +4730,10 @@ final class VoiceBackgroundJobSupervisor: ObservableObject, VoiceBackgroundJobHa
                 guard current.runtimeSessionID == checked, !current.listedByLivenessPoll,
                       livenessEpochs[id, default: 0] == checkedEpochs[id],
                       current.consecutiveMissedPolls >= Self.missedPollsBeforeSettling else { continue }
+            } else if let epoch = settledEpochs[id], livenessEpochs[id, default: 0] != epoch {
+                // Newer activity (e.g. an approval or clarify request) arrived
+                // while the saved reply was being read: do not overwrite it.
+                continue
             }
             // A gone chat whose history couldn't be read stays supervised: a
             // failed read doesn't show the reply isn't there. Its next check
@@ -4770,6 +4779,8 @@ final class VoiceBackgroundJobSupervisor: ObservableObject, VoiceBackgroundJobHa
                 guard current.runtimeSessionID == checked, !current.listedByLivenessPoll,
                       livenessEpochs[id, default: 0] == checkedEpochs[id],
                       current.consecutiveMissedPolls >= Self.missedPollsBeforeSettling else { continue }
+            } else if let epoch = settledEpochs[id], livenessEpochs[id, default: 0] != epoch {
+                continue
             }
             // A gone chat whose history couldn't be read stays supervised.
             if missingJobs.contains(id), read == .failed {

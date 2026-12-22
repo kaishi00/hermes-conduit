@@ -427,6 +427,8 @@ final class GuestChatModel: ObservableObject {
         let rowIDs = Set(messages.map(\.id))
         claimedRows = claimedRows.filter { rowIDs.contains($0.key) || live.contains($0.value) }
         claimedReplies = replyClaims.filter { rowIDs.contains($0.key) }
+        // One a page left out for now can come back while its turn still waits on it.
+        straddledRows = straddledRows.filter { rowIDs.contains($0.key) || !$0.value.isDisjoint(with: live) }
         awaitingReply = awaiting
         var retries: [String: Int] = [:]
         for turn in awaiting { retries[turn] = awaitingRetries[turn] ?? Self.replyRereadLimit }

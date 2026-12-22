@@ -185,6 +185,10 @@ extension GuestAccessTests {
                        "Mei can do what these bots' permissions allow, on your Hermes and your keys.")
         XCTAssertEqual(ShareWithGuestModel.riskNote(guest: "Mei"),
                        "Guest Access is for family members who trust each other. You can still read messages and files your Hermes processes, even in Private chats. If your Hermes uses a hosted AI model, its provider may also process what Mei sends.")
+        model.name = " "
+        XCTAssertEqual(model.guestName, "Your guest")
+        XCTAssertTrue(ShareWithGuestModel.riskNote(guest: model.guestNameMidSentence).hasSuffix("may also process what your guest sends."))
+        model.name = "Mei"
         model.add(GuestBot(id: "zhongli", name: "Zhongli"))
         XCTAssertEqual(model.bots.map(\.id), ["furina", "zhongli"])
         XCTAssertTrue(model.addableBots.isEmpty)
@@ -1303,5 +1307,12 @@ extension GuestAccessTests {
         XCTAssertEqual(model.guest("g_mei")?.grantRevision, "rev_2")
         XCTAssertNotNil(model.errors["g_mei"])
         XCTAssertGreaterThanOrEqual(model.grantReloaded["g_mei"] ?? 0, 1)
+    }
+}
+
+extension OwnerGuestsModel {
+    /// A draft started from the grant on screen now. The app always says which one it started from.
+    func setBots(_ id: String, _ bots: [String]) async {
+        await setBots(id, bots, expectedGrantRevision: guest(id)?.grantRevision)
     }
 }

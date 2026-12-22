@@ -385,6 +385,7 @@ extension AppState {
             // running one keeps what it had.
             voiceBackgroundJobSupervisor.attachLiveThread(thread)
             beginVoiceCallRecording(engine: .geminiLive)
+            syncLiveCallReadsReplies(starting: .geminiLive)
             CarPlayVoiceCoordinator.shared.conversationStartingOnPhone(in: self)
             let waited = liveCallOpens(.geminiLive)
             Task {
@@ -414,7 +415,9 @@ extension AppState {
         // With no chat, a long chat's call takes its home here (notifier issue 1247).
         voiceBackgroundJobSupervisor.attachLiveThread(thread)
         beginVoiceCallRecording(engine: .geminiLive)
+        syncLiveCallReadsReplies(starting: .geminiLive)
         await geminiLiveController.start()
+        syncLiveCallReadsReplies()
     }
 
     /// CarPlay went away. A Gemini Live conversation only CarPlay was
@@ -434,6 +437,7 @@ extension AppState {
             if voiceCallRecorder?.engine == .geminiLive { finishVoiceCallRecording() }
             // A minimised call that failed has nothing left to show.
             if minimisedLiveVoice == .geminiLive { minimisedLiveVoice = nil }
+            syncLiveCallReadsReplies()
         }
     }
 
@@ -449,6 +453,7 @@ extension AppState {
         if minimisedLiveVoice == .geminiLive { minimisedLiveVoice = nil }
         voiceBackgroundJobSupervisor.detachLiveThread()
         dropGeminiLiveHostContext()
+        syncLiveCallReadsReplies()
         if voiceCallRecorder?.engine == .geminiLive { finishVoiceCallRecording() }
         clearConsentFallbackOnClose(for: .geminiLive, stillAwaitingConsent: stillAwaitingConsent)
     }
@@ -469,6 +474,7 @@ extension AppState {
         // to close, but its host text still goes at the boundary.
         guard showGeminiLiveSheet || minimisedLiveVoice == .geminiLive || isGeminiLiveActive else {
             dropGeminiLiveHostContext()
+            syncLiveCallReadsReplies()
             // Its recording still closes, so the call is saved, and its
             // work lets go of the call (#449).
             if voiceCallRecorder?.engine == .geminiLive { finishVoiceCallRecording() }
@@ -506,6 +512,7 @@ extension AppState {
             // running one keeps what it had.
             voiceBackgroundJobSupervisor.attachLiveThread(thread)
             beginVoiceCallRecording(engine: .qwenLive)
+            syncLiveCallReadsReplies(starting: .qwenLive)
             CarPlayVoiceCoordinator.shared.conversationStartingOnPhone(in: self)
             let waited = liveCallOpens(.qwenLive)
             Task {
@@ -535,7 +542,9 @@ extension AppState {
         // With no chat, a long chat's call takes its home here (notifier issue 1247).
         voiceBackgroundJobSupervisor.attachLiveThread(thread)
         beginVoiceCallRecording(engine: .qwenLive)
+        syncLiveCallReadsReplies(starting: .qwenLive)
         await qwenLiveController.start()
+        syncLiveCallReadsReplies()
     }
 
     /// CarPlay went away. A Qwen Live conversation only CarPlay was
@@ -555,6 +564,7 @@ extension AppState {
             if voiceCallRecorder?.engine == .qwenLive { finishVoiceCallRecording() }
             // A minimised call that failed has nothing left to show.
             if minimisedLiveVoice == .qwenLive { minimisedLiveVoice = nil }
+            syncLiveCallReadsReplies()
         }
     }
 
@@ -570,6 +580,7 @@ extension AppState {
         if minimisedLiveVoice == .qwenLive { minimisedLiveVoice = nil }
         voiceBackgroundJobSupervisor.detachLiveThread()
         dropQwenLiveHostContext()
+        syncLiveCallReadsReplies()
         if voiceCallRecorder?.engine == .qwenLive { finishVoiceCallRecording() }
         clearConsentFallbackOnClose(for: .qwenLive, stillAwaitingConsent: stillAwaitingConsent)
     }
@@ -590,6 +601,7 @@ extension AppState {
         // to close, but its host text still goes at the boundary.
         guard showQwenLiveSheet || minimisedLiveVoice == .qwenLive || isQwenLiveActive else {
             dropQwenLiveHostContext()
+            syncLiveCallReadsReplies()
             // Its recording still closes, so the call is saved, and its
             // work lets go of the call (#449).
             if voiceCallRecorder?.engine == .qwenLive { finishVoiceCallRecording() }

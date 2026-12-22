@@ -15,6 +15,19 @@ final class AppIconChoiceTests: XCTestCase {
         XCTAssertEqual(AppIconChoice(alternateIconName: "unknown"), .mark)
     }
 
+    func testATapChangesTheIconOnlyWhenTheSystemShowsAnother() {
+        func change(_ choice: AppIconChoice, systemName: String?) -> Bool {
+            choice.needsChange(saved: AppIconChoice(alternateIconName: systemName), systemName: systemName)
+        }
+        XCTAssertFalse(change(.mark, systemName: nil))
+        XCTAssertFalse(change(.light, systemName: "Light"))
+        XCTAssertTrue(change(.dark, systemName: nil))
+        XCTAssertTrue(change(.mark, systemName: "Light"))
+        // Names the system kept that Conduit doesn't have: Mark clears them.
+        XCTAssertTrue(change(.mark, systemName: "Mark"))
+        XCTAssertTrue(change(.mark, systemName: "unknown"))
+    }
+
     @MainActor
     func testBuiltAppIncludesPreviewsAndAlternateIconsForBothDeviceFamilies() throws {
         for choice in AppIconChoice.allCases {

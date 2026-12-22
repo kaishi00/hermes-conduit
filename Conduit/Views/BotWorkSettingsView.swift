@@ -69,9 +69,14 @@ struct BotWorkSettingsView: View {
             customBudgetReads = budget.reads
             customBudgetWakeups = budget.wakeups
         }
-        .onChange(of: settings?.coordination) { _, coordination in
-            if let coordination, coordination != .off { return }
+        // Hidden with Work or Coordination off: steps not applied go, also
+        // the ones moved from a saved Custom pair.
+        .onChange(of: settings.map { Self.showsWatchBudget($0) }) { _, shown in
+            guard shown != true else { return }
             editingCustomBudget = false
+            let budget = settings?.watchBudget ?? .standard
+            customBudgetReads = budget.reads
+            customBudgetWakeups = budget.wakeups
         }
     }
 

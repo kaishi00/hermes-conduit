@@ -594,11 +594,14 @@ final class V2ShownUpdates: ObservableObject {
             }
     }
 
-    /// The saved settings the pages held (`V2HeldPage`) and followed live
-    /// (`V2LiveUpdates`) read through their updates: the Artifacts list's,
-    /// which the tab's page and a chat's panel both draw, so a toggle in
-    /// one redraws the other.
-    static let pageDefaultsKeys = [ArtifactsClient.showMissingKey]
+    /// Settings shared by held tabs and live sheets or panels.
+    static let compactPagesKey = "conduit.livePages.list"
+    static let pageDefaultsKeys = [ArtifactsClient.showMissingKey, compactPagesKey]
+
+    var compactPages: Bool {
+        get { defaults.bool(forKey: Self.compactPagesKey) }
+        set { set(newValue, forKey: Self.compactPagesKey) }
+    }
 
     /// Saves one of the list's settings and redraws it at once, shown, or
     /// once it shows: a key it doesn't watch too, so a host that left a

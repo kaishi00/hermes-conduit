@@ -50,11 +50,17 @@ struct RichCardStateAccess {
 // MARK: - What the runtime may change
 
 enum CardCode {
-    /// How long a card's worker may take to start and draw it, and to answer one change.
+    /// How long a card's worker may take to start and draw it, and to answer
+    /// one change. Making the page they share isn't the card's time.
     static let loadLimit: Duration = .milliseconds(2000)
     static let eventLimit: Duration = .milliseconds(500)
     /// How long after the last change a card's state is saved on the host.
     static let saveAfter: Duration = .milliseconds(1000)
+    /// How many times the page may go down while a card is being answered
+    /// before that card is taken for the cause, and how many times in all a
+    /// card starts again while it's on screen.
+    static let restartsWhileBusy = 2
+    static let restartsInAll = 6
 
     private static let limits: [String: Int] = ["text": 500, "value": 2000, "change": 40, "label": 80, "target": 1000]
     private static let tones: Set<String> = ["neutral", "accent", "good", "warning", "bad"]
@@ -251,9 +257,31 @@ final class CardProgram: ObservableObject {
     /// Saves this card's state on its chat's host; made once the load
     /// answers, and let go (its last save sent) when the card goes.
     private var saver: CardStateSaver?
-    /// The host's kept state couldn't be read, so this card keeps none.
+    /// The host's kept state couldn't be read when the card last started, so
+    /// it saves nothing until a start that reads it.
     private var hostUnread = false
-    private var restarted = false
+    /// The page's losses since the card came on screen: all of them, and
+    /// those that caught this card's code working.
+    private var losses = 0
+    private var busyLosses = 0
+    /// Asks the code is working on: not one still waiting for the page.
+    private var asking = 0
+    private let runtime: any CardRuntimeHosting
+
+    init(runtime: (any CardRuntimeHosting)? = nil) {
+        self.runtime = runtime ?? CardRuntime.shared
+    }
+
+    /// A view can go without saying so (its window closed): the worker still
+    /// stops, and a save waiting still goes.
+    deinit {
+        let runtime = runtime, worker = worker, saver = saver
+        guard worker != nil || saver != nil else { return }
+        Task { @MainActor in
+            if let worker { runtime.forget(worker) }
+            saver?.flush()
+        }
+    }
 
     /// Whether the code is running and drew the card: its run buttons work.
     var running: Bool { drawn != nil && !stopped }
@@ -273,12 +301,13 @@ final class CardProgram: ObservableObject {
         self.access = access
         json = (card.normalizedJSON.data(using: .utf8)
             .flatMap { try? JSONSerialization.jsonObject(with: $0) } as? [String: Any]) ?? [:]
-        restarted = false
+        losses = 0
+        busyLosses = 0
         hostUnread = false
         lastState = nil
         stopped = false
         drawn = nil
-        launch(saved: nil, readsHost: true)
+        launch(again: nil)
     }
 
     /// Stops the card's code; a save waiting goes now.
@@ -306,21 +335,34 @@ final class CardProgram: ObservableObject {
 
     // MARK: The worker
 
-    private func launch(saved given: [String: Any]?, readsHost: Bool) {
+    /// `again` is the state the card last had, when the page went down under
+    /// it. The host is read then too, as another device may have changed the
+    /// card since: what it keeps wins, unless a change made here still waits
+    /// to be saved. A host that can't say leaves the card on its own state,
+    /// saving nothing, as when a first read fails: the host may hold a newer
+    /// one that a save would replace whole.
+    private func launch(again: [String: Any]?) {
         guard let card else { return }
         let worker = UUID().uuidString
         self.worker = worker
-        CardRuntime.shared.listen(worker) { [weak self] reply in self?.heard(reply, from: worker) }
+        runtime.listen(worker) { [weak self] reply in self?.heard(reply, from: worker) }
         let json = self.json
         let access = self.access
         // The load is asked first, so a change made while the saved state
         // is read waits for it.
         enqueue { [weak self] in
-            var saved = given
+            var saved = again
             var unread = false
+            var fromHost = false
+            // A restarted card with a change on its way to the host goes on
+            // from its own state.
+            let readsHost = again == nil || self?.saver?.isSettled != false
             if readsHost, let access, !CardCode.declaredState(json).isEmpty {
                 if let states = await access.read() {
-                    if let kept = states[CardCode.stateKey(json)] { saved = CardCode.savedState(kept) }
+                    if let kept = states[CardCode.stateKey(json)] {
+                        saved = CardCode.savedState(kept)
+                        fromHost = true
+                    }
                 } else {
                     unread = true
                 }
@@ -328,10 +370,12 @@ final class CardProgram: ObservableObject {
             guard let self, self.worker == worker else { return }
             // A save replaces the card's whole state on the host, so a card
             // whose kept state couldn't be read saves nothing: its first
-            // change would put every untouched field back to its default.
-            // A launch that read the host says whether it could; a restart from
-            // the card's own last state keeps what the first read found.
-            if readsHost { self.hostUnread = unread }
+            // change would put every untouched field back to its default, or
+            // to what it was before another device's change.
+            if readsHost {
+                self.hostUnread = unread
+                if unread { self.saver = nil }
+            }
             var message: [String: Any] = ["op": "load", "card": json]
             if let saved { message["saved"] = saved }
             let answer = await self.ask(worker, message, limit: CardCode.loadLimit)
@@ -340,9 +384,11 @@ final class CardProgram: ObservableObject {
             // The values it starts with are kept already, or the card's own:
             // only the user's changes are saved (a read that failed never
             // resets what the host kept).
+            let written = CardCode.sortedJSON(CardCode.stateEntries(json, state: answer["state"]))
             if self.saver == nil, !self.hostUnread, let access {
-                self.saver = CardStateSaver(access: access,
-                                            kept: CardCode.sortedJSON(CardCode.stateEntries(json, state: answer["state"])))
+                self.saver = CardStateSaver(access: access, kept: written)
+            } else if again != nil, fromHost {
+                self.saver?.hostHas(written)
             }
             self.answered(answer)
         }
@@ -373,6 +419,11 @@ final class CardProgram: ObservableObject {
 
     private func ask(_ worker: String, _ message: [String: Any], limit: Duration) async -> [String: Any]? {
         guard self.worker == worker, !stopped else { return nil }
+        // The page may be starting (the first card's makes it), with a limit of
+        // its own: the card's time counts once it's up.
+        guard await runtime.prepare(), self.worker == worker, !stopped else { return nil }
+        asking += 1
+        defer { asking -= 1 }
         next += 1
         let id = next
         var message = message
@@ -387,9 +438,7 @@ final class CardProgram: ObservableObject {
         return await withCheckedContinuation { continuation in
             awaiting[id] = continuation
             Task { @MainActor in
-                // The time counts the page starting too, so a page that
-                // never loads stops the card.
-                if await !CardRuntime.shared.post(worker, message: message) { self.resume(id, with: nil) }
+                if await !self.runtime.post(worker, message: message) { self.resume(id, with: nil) }
             }
         }
     }
@@ -413,24 +462,25 @@ final class CardProgram: ObservableObject {
             resumeAll()
             if let card { fail(card) }
         case .pageLost:
-            // Another card may have taken the page down: this one starts
-            // again, once, from the state it last had.
-            guard !restarted, card != nil else {
+            // Any card can take the page down for all of them: one whose
+            // code was working when it went may be the cause, so it starts
+            // again only so often. One that was idle isn't counted, but for a
+            // limit in all (code can run on a timer of its own).
+            guard let card else { return resumeAll() }
+            losses += 1
+            if asking > 0 { busyLosses += 1 }
+            guard losses <= CardCode.restartsInAll, busyLosses <= CardCode.restartsWhileBusy else {
                 resumeAll()
-                if let card { fail(card) }
-                return
+                return fail(card)
             }
-            restarted = true
-            let state = lastState
             self.worker = nil
             resumeAll()
-            // Before its first answer there's nothing kept here: read the host again.
-            launch(saved: state, readsHost: state == nil)
+            launch(again: lastState)
         }
     }
 
     private func stopWorker() {
-        if let worker { CardRuntime.shared.forget(worker) }
+        if let worker { runtime.forget(worker) }
         worker = nil
         resumeAll()
         pending = [:]
@@ -481,6 +531,14 @@ final class CardStateSaver {
     init(access: RichCardStateAccess, kept: String?) {
         self.access = access
         self.kept = kept
+    }
+
+    /// Nothing here waits to reach the host, or is on its way.
+    var isSettled: Bool { waiting == nil && !inFlight }
+
+    /// The host was read again: what it has now.
+    func hostHas(_ written: String) {
+        kept = written
     }
 
     /// The newest state to keep; saved a second from now.

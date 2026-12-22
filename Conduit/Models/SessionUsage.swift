@@ -101,8 +101,16 @@ struct LastTurn: Equatable {
     /// Share of the prompt served from cache, as a whole percent; nil while
     /// nothing was cached or reported.
     var cacheHitPercent: Int? {
-        guard prompt > 0, cacheRead > 0 else { return nil }
-        return Int((Double(cacheRead) / Double(prompt) * 100).rounded())
+        guard cacheRead > 0 else { return nil }
+        return Self.percent(cacheRead, of: prompt)
+    }
+
+    /// A whole percent, half a percent and up rounding up. Multiplied before
+    /// it's divided, so 23 of 40 is 57.5 and not a hair under it, and in
+    /// Double, so no count overflows. Nil of nothing.
+    static func percent(_ part: Int, of whole: Int) -> Int? {
+        guard whole > 0 else { return nil }
+        return min(100, Int((Double(part) * 100 / Double(whole)).rounded()))
     }
 
     init?(response: [String: Any]) {

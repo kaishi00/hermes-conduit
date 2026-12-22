@@ -402,6 +402,10 @@ enum KeychainHelper {
         save(data, account: dashboardRegistryAccount)
     }
 
+    static var dashboardRegistryIsAbsent: Bool {
+        backend.status(for: legacyQuery(account: dashboardRegistryAccount)) == errSecItemNotFound
+    }
+
     static func loadDashboardRegistryData() -> Data? {
         load(account: dashboardRegistryAccount)
     }
@@ -421,6 +425,10 @@ enum KeychainHelper {
     @discardableResult
     static func saveSetAsideDashboardRegistryData(_ data: Data) -> Bool {
         save(data, account: setAsideDashboardRegistryAccount)
+    }
+
+    static var setAsideDashboardRegistryIsAbsent: Bool {
+        backend.status(for: legacyQuery(account: setAsideDashboardRegistryAccount)) == errSecItemNotFound
     }
 
     static func loadSetAsideDashboardRegistryData() -> Data? {
@@ -642,6 +650,11 @@ enum KeychainHelper {
     static func retireLegacySession(keepingTicket: Bool, keepingCookies: Bool) {
         if !keepingTicket { delete(account: key) }
         if !keepingCookies { delete(account: dashboardCookieKey) }
+    }
+
+    static var legacySignInRecordsAbsent: Bool {
+        backend.status(for: legacyQuery(account: credentialsKey)) == errSecItemNotFound
+            && backend.status(for: legacyQuery(account: cloudflareAccessKey)) == errSecItemNotFound
     }
 
     static func legacySessionIsAbsent(cookiesOnly: Bool) -> Bool {
