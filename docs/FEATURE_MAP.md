@@ -14531,7 +14531,7 @@ message count.
 **Open gaps**
 - It can't say how many messages are new: the resume's message count and the rows on screen count different things, so a number would be a guess.
 - A return to the app shows the check after the freshness read but not the dot during it: that read doesn't set the synchronizing state.
-- Retry opens the chat again (requestOpenSession); an open that finds the chat already settled may only read it. Whether that clears a stale flag is unproven.
+- Retry opens the chat again (requestOpenSession), which no longer treats a chat with a stale transcript as settled; like any open it drops rows Load earlier brought in.
 
 **Checked:** 2026-12-22, adde826 (not yet a pull request; Linux package tests for ChatFreshness, native Xcode tests pending).
 

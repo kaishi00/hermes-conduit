@@ -112,16 +112,16 @@ struct ChatFreshnessLine: View {
             Button(action: retry) {
                 Text(AppLocalization.string("Retry"))
                     .scaledFont(.caption.weight(.semibold))
-                    .padding(.horizontal, 6)
-                    .frame(minHeight: 32)
+                    .padding(.horizontal, 10)
+                    .frame(minWidth: 44, minHeight: 44)
+                    .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .foregroundStyle(Color.conduitAccent)
             .accessibilityIdentifier("chat.freshness.retry")
         }
         .padding(.leading, 12)
-        .padding(.trailing, 6)
-        .padding(.vertical, 2)
+        .padding(.trailing, 4)
         .background(.regularMaterial, in: Capsule())
         .dynamicTypeSize(...DynamicTypeSize.pinnedChromeCap)
         .accessibilityElement(children: .contain)
