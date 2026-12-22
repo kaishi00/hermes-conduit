@@ -9874,24 +9874,24 @@ kept and uploaded when the live words don't come.
 
 **Siblings:** composer dictation with the Hermes engine, chats, project chats, Bot Chat, group rooms (done, HermesDictationRecognizer) · voice messages' transcripts with the Hermes engine (done, the same recognizer) · Classic voice turns (done, VoiceConversationController) · Hermes dictation kept until transcribed (done: the recording is on disk before the live words' finish, and kept for Retry when neither they nor the upload came) · dictation words and corrections (done: live words are corrected once, as an upload's; the plugin's glossary reaches streaming speech to text, notifier#1708) · Talk, it clicks (desktop only, see Control from Hermes; streams since desktop#2091) · live-call gaps (not needed: audio recorded while a call's connection was down has no socket to stream to; the phone transcribes it on the device) · Gemini, Qwen, Grok, Local Live and GPT-Live (not needed, their own sockets hear the user) · Watch and CarPlay (not needed: no composer dictation; CarPlay's Classic turns run the phone's controller) · notifier (not needed beyond the glossary: the socket is Hermes' own)
 
-**Desktop app:** has it: the composer's dictation and a voice message's words, its words shown in the strip as they come, a Classic call's turns, and Talk, it clicks (`desktop/src/renderer/src/state/useRecorder.ts` start's live option, desktop#2091, carrying stephenlthorn's desktop#2065); keepalive pings on a quiet socket, as the phone's, so a path that died without a close goes to the upload after about 30 seconds of silence (`desktop/src/main/liveKeepalive.ts`, desktop#2122).
+**Desktop app:** has it: the composer's dictation and a voice message's words, its words shown in the strip as they come, a Classic call's turns, and Talk, it clicks (`desktop/src/renderer/src/state/useRecorder.ts` start's live option, desktop#2091, carrying stephenlthorn's desktop#2065); keepalive pings on a quiet socket, as the phone's, so a path that died without a close goes to the upload after about 30 seconds of silence (`desktop/src/main/liveKeepalive.ts`, desktop#2122). A refusal pauses live attempts for one minute on that host and profile (desktop#2359).
 
 **Code**
 - The socket: `Conduit/Voice/HermesLiveTranscription.swift` (HermesLiveTranscription; finalAfterEnd distinguishes complete commands from early transcripts), `Conduit/Voice/HermesVoiceGateway.swift` (openLiveTranscription, liveTranscriptionRequest), `Conduit/Voice/VoiceSocketKeepalive.swift`
-- Dictation and voice messages: `Conduit/Voice/DictationRecognizers.swift` (HermesDictationRecognizer, liveUnavailable)
+- Dictation and voice messages: `Conduit/Voice/DictationRecognizers.swift` (HermesDictationRecognizer; shared LiveTranscriptionCooldown in HermesVoiceGateway)
 - Classic: `Conduit/Voice/VoiceConversationController.swift` (openLiveTranscriptionIfNeeded)
 - Tests: `ConduitTests/HermesVoiceGatewayTimeoutTests+LiveTranscription.swift`
 
 **Rulings**
 - The wire is `{"sample_rate": N}`, binary PCM16 frames, then `{"eos": true}`; Hermes answers `partial` frames and one `final`, or an `error`. The phone sends 16 kHz, as the desktop does.
 - Every Hermes dictation streams; there's no setting. What was recorded while the socket opened goes first. The upload goes instead when the live words don't come: a refused or failed socket, an `error`, an empty final (a whole-file pass can still fill it, as Hermes' own clients do), or no final within 10 seconds of the end of speech. The desktop also uploads when its stream heard more than half a second less than the recording (a capture that stalled) (2026-12-18, desktop#2091, Eric's "Widen both" on stephenlthorn's desktop#2065).
-- An `error` before any partial and before the end of speech means the profile has no live speech to text: later dictations on that host and profile go straight to the upload until the app starts again. Any other failure sends only that dictation to the upload.
+- An `error` before any partial and before the end of speech means the profile has no live speech to text: for one minute that host and profile go straight to the upload. Only a new recording or Classic speech turn can try live again after that, never a timer (desktop#2359). Any other failure sends only that dictation to the upload.
 - Only the final words go into a draft or a turn; partials are shown, never sent.
 
 **Open gaps**
 - None known on the phone.
 
-**Checked:** 2026-12-20, #5106 with desktop#2232 (A final obtained before queued audio drains to the end-of-speech frame is dictation, not a complete Classic end-call command.); 2026-12-18, #4921 (new entry: the phone's live dictation written down, the desktop's every dictation streaming, desktop#2091).
+**Checked:** 2026-12-22, #5224 with desktop#2359 (Retry live on a later recording after one minute.); 2026-12-20, #5106 with desktop#2232 (A final obtained before queued audio drains to the end-of-speech frame is dictation, not a complete Classic end-call command.); 2026-12-18, #4921 (new entry: the phone's live dictation written down, the desktop's every dictation streaming, desktop#2091).
 
 ## Voice message kept until sent
 

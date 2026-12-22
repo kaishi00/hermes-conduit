@@ -222,9 +222,6 @@ final class VoiceConversationController: ObservableObject {
     /// window, so a failed open isn't retried on every level event.
     private var liveTranscriptionAttemptedWindow: UInt64?
     private var liveTranscriptionSentBytes = 0
-    /// This profile has no live speech-to-text (stt.streaming off, an old
-    /// Hermes): stop asking until the conversation ends or the gateway changes.
-    private var liveTranscriptionUnavailable = false
     /// Why the user's speech server failed this utterance, for the error.
     private var speechServerFailure: String?
     private var bargeInTask: Task<Void, Never>?
@@ -307,7 +304,6 @@ final class VoiceConversationController: ObservableObject {
     /// and profile) mid-conversation by design, so pointer inequality is not
     /// a signal that the old operation's server authority ended.
     func setGateway(_ gateway: VoiceGatewayService?) {
-        if gateway !== self.gateway { liveTranscriptionUnavailable = false }
         self.gateway = gateway
     }
 
@@ -827,7 +823,6 @@ final class VoiceConversationController: ObservableObject {
     func stop() {
         failedForAudioInterruption = false
         releaseRuntimeResources()
-        liveTranscriptionUnavailable = false
         isMicrophonePaused = false
         isVoiceSessionActive = false
         isAwaitingVoiceAssistant = false
@@ -1681,13 +1676,11 @@ final class VoiceConversationController: ObservableObject {
         let opener: (@MainActor (@escaping @MainActor (String) -> Void) async -> VoiceLiveTranscription?)
         switch mode {
         case .hermes:
-            guard !liveTranscriptionUnavailable,
-                  let liveGateway = gateway as? VoiceLiveTranscriptionGateway else { return }
-            opener = { [weak self] onPartial in
+            guard let liveGateway = gateway as? VoiceLiveTranscriptionGateway else { return }
+            opener = { onPartial in
                 await liveGateway.openLiveTranscription(
                     sampleRate: VoiceAudioSessionConfiguration.capture.outputSampleRate,
-                    onPartial: onPartial,
-                    onUnavailable: { [weak self] in self?.liveTranscriptionUnavailable = true }
+                    onPartial: onPartial
                 )
             }
         case .speechServer:
