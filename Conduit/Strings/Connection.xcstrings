@@ -46034,6 +46034,88 @@
           }
         }
       }
+    },
+    "This connection’s gateway doesn’t serve this profile. Run hermes gateway migrate --multiplex on the host to serve every profile from one gateway, or add this profile’s own dashboard." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Das Gateway dieser Verbindung bedient dieses Profil nicht. Führe hermes gateway migrate --multiplex auf dem Host aus, damit ein Gateway alle Profile bedient, oder füge das eigene Dashboard dieses Profils hinzu."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La pasarela de esta conexión no atiende este perfil. Ejecuta hermes gateway migrate --multiplex en el host para que una sola pasarela atienda todos los perfiles, o añade el panel propio de este perfil."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La passerelle de cette connexion ne dessert pas ce profil. Exécutez hermes gateway migrate --multiplex sur l’hôte pour que tous les profils passent par une seule passerelle, ou ajoutez le tableau de bord de ce profil."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gateway koneksi ini tidak melayani profil ini. Jalankan hermes gateway migrate --multiplex di host agar satu gateway melayani semua profil, atau tambahkan dasbor milik profil ini."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Il gateway di questa connessione non serve questo profilo. Esegui hermes gateway migrate --multiplex sull’host perché un solo gateway serva tutti i profili, oppure aggiungi la dashboard di questo profilo."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "この接続のゲートウェイはこのプロファイルに対応していません。ホストで hermes gateway migrate --multiplex を実行して1つのゲートウェイですべてのプロファイルを扱うか、このプロファイル専用のダッシュボードを追加してください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 연결의 게이트웨이는 이 프로필을 지원하지 않습니다. 호스트에서 hermes gateway migrate --multiplex를 실행해 하나의 게이트웨이로 모든 프로필을 지원하거나, 이 프로필의 대시보드를 따로 추가하세요."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Brama tego połączenia nie obsługuje tego profilu. Uruchom na hoście hermes gateway migrate --multiplex, aby jedna brama obsługiwała wszystkie profile, albo dodaj osobny panel tego profilu."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O gateway desta conexão não atende este perfil. Execute hermes gateway migrate --multiplex no host para que um único gateway atenda todos os perfis, ou adicione o painel próprio deste perfil."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Шлюз этого подключения не обслуживает этот профиль. Выполните hermes gateway migrate --multiplex на хосте, чтобы один шлюз обслуживал все профили, или добавьте отдельный дашборд этого профиля."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu bağlantının ağ geçidi bu profile hizmet vermiyor. Tüm profillere tek bir ağ geçidinin hizmet vermesi için ana makinede hermes gateway migrate --multiplex komutunu çalıştırın veya bu profilin kendi panelini ekleyin."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此连接的网关不提供此配置。请在主机上运行 hermes gateway migrate --multiplex，让一个网关提供所有配置，或单独添加此配置的仪表板。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此連線的閘道不提供此設定檔。請在主機上執行 hermes gateway migrate --multiplex，讓一個閘道提供所有設定檔，或另外加入此設定檔的儀表板。"
+          }
+        }
+      }
     }
   },
   "version" : "1.0"

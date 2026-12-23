@@ -512,7 +512,10 @@ extension AppState {
         deferringOlderPages: Bool = false,
         joinsReadInFlight: Bool = false,
         listedChange: (_ changed: Bool) -> Void = { _ in },
-        listedNewestPageOnly: (_ olderPagesDeferred: Bool) -> Void = { _ in }
+        cronFollowsTheTap: Bool = false,
+        cronWaitsAfterFailure: Bool = false,
+        listedNewestPageOnly: (_ olderPagesDeferred: Bool) -> Void = { _ in },
+        listedBeforeCron: (_ cronDeferred: Bool) -> Void = { _ in }
     ) async -> Bool {
         if let requiredViewportTransitionGeneration,
            !chatViewportTransitionIsCurrent(generation: requiredViewportTransitionGeneration) {
@@ -547,7 +550,9 @@ extension AppState {
                     forceRefresh: forceRefresh,
                     deferringOlderPages: deferringOlderPages,
                     yieldsToNewerReads: yieldsToNewerReads,
-                    joinsReadInFlight: joinsReadInFlight
+                    joinsReadInFlight: joinsReadInFlight,
+                    cronFollowsTheTap: cronFollowsTheTap,
+                    cronWaitsAfterFailure: cronWaitsAfterFailure
                 )
                 loadedSessions = catalogLoad.sessions
                 olderPagesDeferred = catalogLoad.olderPagesDeferred
@@ -600,6 +605,7 @@ extension AppState {
             }
             listedChange(listChanged)
             listedNewestPageOnly(olderPagesDeferred)
+            listedBeforeCron(dashboardLoad?.cronDeferred ?? false)
             if listedSessions != sessions { sessions = listedSessions }
             if listedCron != cronSessions { cronSessions = listedCron }
             catalogCommitOwner = owner

@@ -192,6 +192,7 @@ final class WatchBridgeCallModel: ObservableObject {
     // Uplink
     private var pendingSamples: [Int16] = []
     private var sendsInFlight = 0
+    private var sendStall = LiveSendStall()
     /// The current connection's text events outstanding: handed to the
     /// socket and not yet completed.
     private var eventsInFlight = 0
@@ -2087,10 +2088,22 @@ final class WatchBridgeCallModel: ObservableObject {
         audio.checkPlayback()
         endSilentStretchIfDue(at: at)
         pingIfDue()
+        if endStalledConnection() { return }
         fetchJobNewsIfDue()
         checkNewsSpoken()
         flushPending()
         timelineIfDue()
+    }
+
+    /// Microphone sends that stopped completing are a lost connection, as
+    /// in the other live modes (LiveVoiceSocketWriter): the pings take up
+    /// to a minute to say so (issue 5207).
+    private func endStalledConnection() -> Bool {
+        guard live, sendStall.check(done: chunksUp - sendsInFlight, waiting: sendsInFlight >= Self.sendsInFlightLimit) else { return false }
+        note("bridgeSendsStalled", ["sendsInFlight": sendsInFlight, "chunksDropped": chunksDropped])
+        sendStall = LiveSendStall()
+        connectionLost(code: nil, opened: true)
+        return true
     }
 
     /// The FB24377808 workaround: the session activated again before
