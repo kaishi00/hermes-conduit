@@ -41,8 +41,36 @@ struct HermesInboxItem: Identifiable, Equatable, Sendable {
         return fallback.isEmpty ? sessionID : fallback
     }
 
+    /// The preview as the rows draw it: plain text.
     var trimmedPreview: String {
-        preview.trimmingCharacters(in: .whitespacesAndNewlines)
+        Self.plainPreview(preview)
+    }
+
+    /// Hermes sends the start of the report's Markdown with every run of
+    /// whitespace, line breaks too, turned into one space (cron/inbox.py), so
+    /// block markers sit in the middle of the line. Those come off here; bold
+    /// and code marks go through the same stripper as a task's rows.
+    static func plainPreview(_ raw: String) -> String {
+        func strip(_ text: String, _ pattern: String, _ template: String = "") -> String {
+            text.replacingOccurrences(of: pattern, with: template, options: .regularExpression)
+        }
+        var text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        // Code fences, with their language. First: a line that begins with one
+        // would otherwise read as an open code block.
+        text = strip(text, "(?<![^ ])(?:```|~~~)[A-Za-z0-9_+-]*(?![^ ])")
+        // Headings: any at the start, "##" and deeper further in ("# 4" stays).
+        text = strip(text, "^ *(?:#{1,6} |> ?|[-*+] )+")
+        text = strip(text, "(?<![^ ])#{2,6} ")
+        text = strip(text, "!?\\[([^\\]]*)\\]\\([^()\\s]*\\)", "$1")
+        // A table, known by its dashed row: its pipes become separators.
+        let dashes = "\\|(?: ?:?-{3,}:? ?\\|)+"
+        if text.range(of: dashes, options: .regularExpression) != nil {
+            text = strip(text, dashes)
+            text = strip(text, " *\\|(?: *\\|)* *", " · ")
+            text = text.trimmingCharacters(in: CharacterSet(charactersIn: " ·"))
+        }
+        text = strip(text, " {2,}", " ")
+        return KanbanFullTextFormatter.plainPreview(text).trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
     static func decode(from dict: [String: Any]) -> HermesInboxItem? {

@@ -11,6 +11,17 @@ import XCTest
 @testable import Conduit
 
 final class HermesInboxTests: XCTestCase {
+    /// Issue 5309: the rows drew the report's Markdown as written.
+    func testPreviewDrawsFlattenedMarkdownAsPlainText() {
+        XCTAssertEqual(HermesInboxItem.plainPreview("## Health check **All services are up.** - Last backup: 2:10 am - Certificates: valid for 71 days"), "Health check All services are up. - Last backup: 2:10 am - Certificates: valid for 71 days")
+        XCTAssertEqual(HermesInboxItem.plainPreview("# Report ### Disks `/var` is 91% full"), "Report Disks /var is 91% full")
+        XCTAssertEqual(HermesInboxItem.plainPreview("| Host | State | |---|:---:| | web | up |"), "Host · State · web · up")
+        XCTAssertEqual(HermesInboxItem.plainPreview("```text all good ```"), "all good")
+        XCTAssertEqual(HermesInboxItem.plainPreview("> - [The log](https://example.com/log) is clean"), "The log is clean")
+        XCTAssertEqual(HermesInboxItem.plainPreview("Ticket # 4 is open in C# and a | b stays"), "Ticket # 4 is open in C# and a | b stays")
+        XCTAssertEqual(HermesInboxItem.plainPreview("  Working...  "), "Working...")
+    }
+
     func testDecodesInboxListResponse() {
         let payload = AnyCodable.from([
             "items": [

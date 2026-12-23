@@ -5033,7 +5033,8 @@ watermark) shared across Hermes Desktop, Web, and Conduit. Tapping a result
 opens the run session and marks it read; replying to a finished item converts
 it into an interactive chat on the server (`continue_if_inbox`), while a
 still-running item stays view-only until it finishes. A job's Deliver to
-offers the Inbox, which saves `deliver: inbox`.
+offers the Inbox, which saves `deliver: inbox`. A run's row, on the page and in
+Places, draws its preview as plain text (issue 5309).
 
 **Siblings:** the optional `Inbox` tab in the bottom bar and Duo status strip
 (Settings > Appearance > Tabs, `V2Tab.inbox`, with an unread dot; hidden on
@@ -5050,7 +5051,7 @@ Watch, CarPlay and notifier (not needed: served directly by Hermes core RPCs) ·
 Inbox feeds (see Inbox feeds: once a feed exists the page is a mailbox and
 these runs open from its Scheduled jobs row; the dot counts feed reports too)
 
-**Desktop app:** has it (`desktop/src/renderer/src/components/Inbox.tsx`, `desktop/src/renderer/src/state/inbox.ts`, `desktop/src/renderer/src/state/useInbox.ts`; desktop#1443): the `Inbox` rail section with an unread badge, hidden on `-32601`, ⌘1–⌘7 in rail order, `sessions.changed` refresh with a 60 s backstop, click-to-open + mark read, and a per-row read/unread toggle; the `Inbox` choice in a job's Deliver to on a host running Hermes 1.0.0 or later (`desktop/src/renderer/src/state/cron.ts` withInboxTarget, `desktop/src/renderer/src/state/useCron.ts`; desktop#1503), and a job's detail names its target as the picker does, Save only for a job Hermes sends no `deliver` for (`desktop/src/renderer/src/components/ScheduledJobs.tsx` through `deliveryTitle`; desktop#1505). With All in the Chats list, its scheduled jobs read every profile All lists, each run naming its profile, read in it and opened in it (`desktop/src/renderer/src/state/useInbox.ts`, desktop#1982). Gap: it reads only the host on screen, not the other combined dashboards' runs.
+**Desktop app:** has it, except that its rows draw the preview's Markdown as sent (`desktop/src/renderer/src/components/Inbox.tsx`, `desktop/src/renderer/src/state/inbox.ts`, `desktop/src/renderer/src/state/useInbox.ts`; desktop#1443): the `Inbox` rail section with an unread badge, hidden on `-32601`, ⌘1–⌘7 in rail order, `sessions.changed` refresh with a 60 s backstop, click-to-open + mark read, and a per-row read/unread toggle; the `Inbox` choice in a job's Deliver to on a host running Hermes 1.0.0 or later (`desktop/src/renderer/src/state/cron.ts` withInboxTarget, `desktop/src/renderer/src/state/useCron.ts`; desktop#1503), and a job's detail names its target as the picker does, Save only for a job Hermes sends no `deliver` for (`desktop/src/renderer/src/components/ScheduledJobs.tsx` through `deliveryTitle`; desktop#1505). With All in the Chats list, its scheduled jobs read every profile All lists, each run naming its profile, read in it and opened in it (`desktop/src/renderer/src/state/useInbox.ts`, desktop#1982). Gap: it reads only the host on screen, not the other combined dashboards' runs.
 
 **Code**
 - Models & pure state: `Conduit/Services/HermesInbox.swift` (HermesInboxItem, HermesInboxListResponse, HermesInboxState)
