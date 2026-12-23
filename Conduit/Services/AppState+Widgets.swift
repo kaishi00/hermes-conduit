@@ -157,8 +157,7 @@ extension AppState {
                 sessions: chats.sessions.filter { !GuestsClient.isPrivate($0, in: guestPrivateSessions[dashboard.id] ?? []) },
                 bots: combinedDashboardBots[dashboard.id]?.bots,
                 hiddenBots: combinedDashboardBots[dashboard.id]?.hiddenBots ?? [],
-                workstreamIDs: (combinedDashboardBotWork[dashboard.id] ?? [:]).values
-                    .reduce(into: Set<String>()) { $0.formUnion($1.sessionIDs) },
+                workstreamIDs: knownWorkstreams(on: dashboard.id),
                 botsProfile: rememberedActiveProfile(for: dashboard.id) ?? "default",
                 privateSessions: guestPrivateSessions[dashboard.id] ?? [],
                 unreadProfiles: chats.unreadProfiles,

@@ -2,13 +2,13 @@
 //  BotWorkViews.swift
 //  Conduit
 //
-//  Bot workstreams in the app: the line under a Bot Chat's title ("2
-//  working · 1 needs you"), the Work panel it opens (a sheet on a phone, a
-//  column beside the chat on a wide window), with Pinned, Active, Recent and
-//  the Resolved list, and what a workstream's own chat shows: whose work it
-//  is under its title, and Stop, Continue or Check first while it needs
-//  them. The user's actions go straight to the workstream through the
-//  plugin, with no Bot Chat turn.
+//  Bot workstreams in the app: the Work panel All opens from the bar over a
+//  bot's composer (BotWorkBar.swift; a sheet on a phone, a column beside the
+//  chat on a wide window), with Pinned, Active, Recent and the Resolved
+//  list, and what a workstream's own chat shows: where it stands under its
+//  title, and Stop, Continue or Check first while it needs them. The user's
+//  actions go straight to the workstream through the plugin, with no Bot
+//  Chat turn.
 //
 
 import SwiftUI
@@ -149,170 +149,45 @@ enum BotWorkLook {
     }
 }
 
-/// Under a Bot Chat's title while the bot has work: what's working and
-/// what needs the user. It opens the Work panel.
-struct BotWorkTitleLine: View {
-    @ObservedObject var work: BotWorkStore
-    let profile: String
-    var farDashboardID: UUID? = nil
-    let isPanelOpen: Bool
-    let onOpen: () -> Void
-
-    var body: some View {
-        // A stack, not a Group, so the read runs while nothing shows yet.
-        VStack(spacing: 0) {
-            if let snapshot = work.snapshot(profile), snapshot.isOn, let text = snapshot.stripText {
-                let needsYou = snapshot.needsYouCount > 0
-                Button {
-                    Haptics.light()
-                    onOpen()
-                } label: {
-                    HStack(spacing: 5) {
-                        Circle()
-                            .fill(needsYou ? Color.orange : snapshot.workingCount > 0 ? Color.blue : Color.secondary)
-                            .frame(width: 7, height: 7)
-                            .accessibilityHidden(true)
-                        Text(text)
-                            .scaledFont(.caption.weight(.semibold))
-                            .foregroundStyle(needsYou ? Color.orange : Color.secondary)
-                            .lineLimit(1)
-                        Image(systemName: isPanelOpen ? "chevron.up" : "chevron.down")
-                            .scaledFont(.caption2.weight(.bold))
-                            .foregroundStyle(.secondary)
-                            .accessibilityHidden(true)
-                    }
-                    .frame(minHeight: 18)
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                // Capped as the chat's other title lines are: the title
-                // bar has one line's room; the panel it opens scales fully.
-                .dynamicTypeSize(...DynamicTypeSize.xxLarge)
-                .accessibilityLabel(text)
-                .accessibilityHint(AppLocalization.string("Shows this bot's work", table: .bots))
-                .accessibilityIdentifier("botWork.titleLine")
-            }
-        }
-        .refreshesBotWork(profile: profile, farDashboardID: farDashboardID)
-    }
-}
-
-/// A Bot Chat's running workstreams in the deck under a Duo's laptop
-/// crease (issue 3593, mockup E1): a chip each, which opens its chat, by
-/// the thumbs with the composer. Only work still the bot's or the user's
-/// to finish, and only workstreams, which have a chat to open; the Work
-/// panel keeps the rest.
-struct ChatDeckWorkRow: View {
-    @EnvironmentObject private var appState: AppState
-    @ObservedObject var work: BotWorkStore
-    let profile: String
-    var farDashboardID: UUID? = nil
-
-    static func items(_ snapshot: BotWorkSnapshot?) -> [BotWorkItem] {
-        guard let snapshot, snapshot.isOn else { return [] }
-        let chips = snapshot.items.filter { $0.kind == .workstream && $0.isActive && !$0.sessionID.isEmpty }
-        // What waits on the user first, as the Work panel's Active does.
-        return chips.filter(\.needsYou) + chips.filter { !$0.needsYou }
-    }
-
-    var body: some View {
-        let items = Self.items(work.snapshot(profile))
-        // Always in the deck, at no height while there are no chips, so it
-        // keeps the bot's work read itself: the classic shell's Bot Chat has
-        // no work line or panel to do it, and a workstream started meanwhile
-        // gets its chip.
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 8) {
-                ForEach(items, id: \.ref) { item in
-                    let title = item.shownTitle
-                    Button {
-                        Haptics.light()
-                        appState.openWorkstream(item, profile: profile, in: farDashboardID)
-                    } label: {
-                        HStack(spacing: 6) {
-                            BotWorkGlyph(item: item, orbSize: 15, relativeTo: .footnote)
-                            Text(verbatim: title)
-                                .lineLimit(1)
-                        }
-                        .scaledFont(.footnote.weight(.semibold))
-                        .padding(.horizontal, 12)
-                        .padding(.vertical, 8)
-                        .frame(maxWidth: 220)
-                        .background(.thinMaterial, in: Capsule())
-                        .contentShape(Capsule())
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel(Text(verbatim: "\(title), \(item.statusText)"))
-                    .accessibilityHint(AppLocalization.string("Open \(item.ref)’s chat", table: .bots))
-                }
-            }
-            .padding(.horizontal, 16)
-        }
-        // A horizontal scroll takes the height it's offered: only its chips',
-        // so the waiting card above keeps the deck's room.
-        .fixedSize(horizontal: false, vertical: true)
-        .padding(.vertical, items.isEmpty ? 0 : 6)
-        .frame(height: items.isEmpty ? 0 : nil)
-        .accessibilityHidden(items.isEmpty)
-        .accessibilityIdentifier("chat.deckWork")
-        .refreshesBotWork(profile: profile, farDashboardID: farDashboardID)
-    }
-}
-
-/// Under a workstream's title: whose work it is and where it stands. It
-/// goes back to the Bot Chat coordinating it.
+/// Under a workstream's title: where it stands, and how far its checklist
+/// got. Words only: Back and the bar over the composer go to its bot, and a
+/// thin line to tap against the title scrolled the chat to its top.
 struct WorkstreamTitleLine: View {
-    @EnvironmentObject private var appState: AppState
-    @ObservedObject var work: BotWorkStore
-    let profile: String
     let item: BotWorkItem
-    var farDashboardID: UUID? = nil
-
-    private var botName: String {
-        appState.workBotDisplayName(profile: profile, work: work, farDashboardID: farDashboardID)
-    }
+    let botName: String
 
     var body: some View {
-        let text = AppLocalization.string("\(botName)’s work · \(item.ref) · \(item.statusText)", table: .bots)
-        Button {
-            Haptics.light()
-            appState.openCoordinator(profile: profile)
-        } label: {
-            HStack(spacing: 5) {
-                BotWorkGlyph(item: item, orbSize: 13, relativeTo: .caption2)
-                    .scaledFont(.caption2.weight(.bold))
-                Text(text)
-                    .scaledFont(.caption.weight(.semibold))
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-            }
-            .frame(minHeight: 18)
-            .contentShape(Rectangle())
+        HStack(spacing: 5) {
+            BotWorkGlyph(item: item, orbSize: 13, relativeTo: .caption2)
+                .scaledFont(.caption2.weight(.bold))
+            Text(item.titleStatus)
+                .scaledFont(.caption.weight(.semibold))
+                .foregroundStyle(item.needsYou ? Color.orange : Color.secondary)
+                .lineLimit(1)
         }
-        .buttonStyle(.plain)
+        .frame(minHeight: 18)
         // Capped as the chat's other title lines are (one line's room).
         .dynamicTypeSize(...DynamicTypeSize.xxLarge)
-        .accessibilityLabel(text)
-        .accessibilityHint(AppLocalization.string("Back to \(botName)", table: .bots))
-        .accessibilityIdentifier("workstream.back")
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(AppLocalization.string("\(botName)’s work · \(item.ref) · \(item.titleStatus)", table: .bots))
+        .accessibilityIdentifier("workstream.status")
     }
 }
 
-/// What the chat's title shows of a bot's work: the Bot Chat's line, or a
-/// workstream's. Watches the bots' work itself, so the toolbar redraws only
-/// when this does.
+/// What a workstream's title shows of it. Watches the bots' work itself, so
+/// the toolbar redraws only when this does. A Bot Chat's work is in the bar
+/// over its composer (BotWorkBar).
 struct BotWorkTitleStatus: View {
     @EnvironmentObject private var appState: AppState
     @ObservedObject var work: BotWorkStore
     var farDashboardID: UUID? = nil
-    let isPanelOpen: Bool
-    let onOpenPanel: () -> Void
 
     var body: some View {
-        if let profile = appState.chatBotChatProfile {
-            BotWorkTitleLine(work: work, profile: profile, farDashboardID: farDashboardID, isPanelOpen: isPanelOpen, onOpen: onOpenPanel)
-        } else if let workstream = appState.activeWorkstream {
-            WorkstreamTitleLine(work: work, profile: workstream.profile, item: workstream.item, farDashboardID: farDashboardID)
+        if appState.chatBotChatProfile == nil, let workstream = appState.activeWorkstream {
+            WorkstreamTitleLine(
+                item: workstream.item,
+                botName: appState.workBotDisplayName(profile: workstream.profile, work: work, farDashboardID: farDashboardID)
+            )
         }
     }
 }
@@ -350,6 +225,11 @@ struct BotWorkPanel: View {
     /// Opens a row's workstream: here when the panel is beside its Bot
     /// Chat, else in the chat's own column.
     private func open(_ item: BotWorkItem) {
+        // Opened over that workstream's own chat: it's under the list.
+        if !opensWorkstreamsBeside, appState.isOnScreen(workstream: item.sessionID, profile: profile, in: farDashboardID) {
+            onClose()
+            return
+        }
         onWillOpen?()
         if opensWorkstreamsBeside {
             appState.openWorkstreamBeside(item, profile: profile, in: farDashboardID)
@@ -1978,7 +1858,7 @@ struct BotWorkHeader: View {
 
     var body: some View {
         if appState.chatBotChatProfile != nil {
-            // Its work shows under the title.
+            // Its work shows in the bar over the composer.
             EmptyView()
         } else if let workstream = appState.activeWorkstream {
             // One bar per workstream: another's refusal never shows on it.

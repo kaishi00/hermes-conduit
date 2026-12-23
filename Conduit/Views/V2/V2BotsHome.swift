@@ -2027,9 +2027,9 @@ struct BotStatusPill: View {
 }
 
 /// A bot's overview: who it is, its chat a tap away, its work (the Work
-/// panel's list) and what its chats produced. From Bots Home's pill, and
-/// from the line under a Bot Chat's title on a phone, where Chat just
-/// closes it.
+/// panel's list) and what its chats produced. From Bots Home's pill, and on
+/// a phone from All in the bar over the composer of its Bot Chat, where Chat
+/// just closes it, or of a workstream's chat, where Chat goes to the Bot Chat.
 struct BotOverviewSheet: View {
     @EnvironmentObject private var appState: AppState
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
