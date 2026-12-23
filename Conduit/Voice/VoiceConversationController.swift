@@ -13,6 +13,7 @@ final class VoiceConversationController: ObservableObject {
         /// legacy single VAD threshold. Listening-side speech detection no
         /// longer uses this value; it adapts via `speechDetector` instead.
         var bargeInActivityThreshold: Float = 0.075
+        /// The Standard pause; `VoiceTurnPause` has the longer ones.
         var trailingSilence: TimeInterval = 1.25
         var idleSilence: TimeInterval = 12
         var maximumUtterance: TimeInterval = 60
@@ -102,6 +103,9 @@ final class VoiceConversationController: ObservableObject {
     /// turn instead; a failed steer is dropped and the turn carries on.
     /// Nil turns speech while Hermes thinks off: it is then ignored.
     private let steerTurn: (@MainActor (String) async -> VoiceSteerOutcome)?
+    /// Whether words sent now wait for a turn of their own behind the
+    /// running one (a busy chat set to Queue).
+    private let queuesBehindRunningTurn: @MainActor () -> Bool
     /// A steer that reaches Hermes after its last tool call runs as its own
     /// turn once the reply finishes. Set when the steered turn completes,
     /// so the conversation adopts that follow-up reply while it listens.
@@ -191,6 +195,10 @@ final class VoiceConversationController: ObservableObject {
     private var isVoiceSessionActive = false { didSet { syncHeadsetMute(); noteUseChanged() } }
     private var isAwaitingVoiceAssistant = false
     private var awaitedAssistantResponseStarted = false
+    /// The words this conversation waits on were queued behind a turn
+    /// Hermes started itself: until that one ends its reply isn't theirs
+    /// (issue 5278). Set only while `isAwaitingVoiceAssistant` is.
+    private var waitsBehindUnaskedTurn = false
     /// Every session id POSITIVELY confirmed to route this conversation's
     /// assistant stream: the id captured at `beginVoiceTurn` plus any runtime
     /// rebind admitted while the turn is live. Hermes events carry runtime
@@ -253,6 +261,7 @@ final class VoiceConversationController: ObservableObject {
         submit: @escaping @MainActor (String) async -> Bool,
         interrupt: @escaping @MainActor () async -> Bool,
         steer: (@MainActor (String) async -> VoiceSteerOutcome)? = nil,
+        queuesBehindRunningTurn: (@MainActor () -> Bool)? = nil,
         onEndConversation: (@MainActor () -> Void)? = nil,
         backgroundJobs: VoiceBackgroundJobHandling? = nil,
         pushToTalkSurfaceAvailable: (@MainActor () -> Bool)? = nil,
@@ -280,6 +289,7 @@ final class VoiceConversationController: ObservableObject {
         self.submitRefusal = submitRefusal ?? { nil }
         self.interrupt = interrupt
         self.steerTurn = steer
+        self.queuesBehindRunningTurn = queuesBehindRunningTurn ?? { false }
         self.endConversationRequest = onEndConversation
         self.backgroundJobs = backgroundJobs
         self.pushToTalkSurfaceAvailable = pushToTalkSurfaceAvailable ?? { true }
@@ -1090,6 +1100,13 @@ final class VoiceConversationController: ObservableObject {
         }
     }
 
+    /// The silence after speech that ends a hands-free turn: the profile's
+    /// choice, read as each level arrives, so a change applies at once.
+    private var turnEndingPause: TimeInterval {
+        guard let pause = preferences.turnPause, pause != .standard else { return configuration.trailingSilence }
+        return pause.seconds
+    }
+
     /// Public for deterministic state-machine tests and for capture services
     /// which coalesce level events differently on route changes.
     func ingestAudioLevel(_ level: Float, at date: Date = Date()) {
@@ -1112,7 +1129,7 @@ final class VoiceConversationController: ObservableObject {
                 }
             } else if let started = utteranceStartedAt, date.timeIntervalSince(started) >= configuration.maximumUtterance {
                 scheduleFinishUtterance(capped: true)
-            } else if let speech = lastSpeechAt, date.timeIntervalSince(speech) >= configuration.trailingSilence {
+            } else if let speech = lastSpeechAt, date.timeIntervalSince(speech) >= turnEndingPause {
                 scheduleFinishUtterance()
             } else if lastSpeechAt == nil, let started = utteranceStartedAt,
                       date.timeIntervalSince(started) >= configuration.idleSilence {
@@ -1188,17 +1205,7 @@ final class VoiceConversationController: ObservableObject {
         }
         if case .completed(_, let content, _) = event, isVoiceSessionActive, !isAwaitingVoiceAssistant,
            expectedAssistantSessionIDs.contains(sessionID), let backgroundJobs {
-            let reply = (content ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-            // The supervisor filters it for speech, as for every mode.
-            if reply.isEmpty {
-            } else if reply == lastOwnReply {
-                lastOwnReply = nil  // only its replay is skipped: the same words later are new
-            } else if backgroundJobs.noteChatReport(reply, sessionID: sessionID) {
-                lastOwnReply = reply  // a replay of it isn't said twice
-                deliverPendingBackgroundJobNoticeIfIdle()
-            } else {
-                lastOwnReply = nil
-            }
+            noteUnaskedReply(content, sessionID: sessionID, backgroundJobs: backgroundJobs)
             return
         }
         guard isVoiceSessionActive,
@@ -1206,6 +1213,21 @@ final class VoiceConversationController: ObservableObject {
               expectedAssistantSessionIDs.contains(sessionID) else { return }
         if case .idle = state { return }
         if case .failed = state { return }
+        if waitsBehindUnaskedTurn {
+            switch event {
+            case .started:
+                waitsBehindUnaskedTurn = false  // the next turn: the user's words'
+            case .delta, .interim:
+                return
+            case .completed(_, let content, _):
+                waitsBehindUnaskedTurn = false
+                if let backgroundJobs { noteUnaskedReply(content, sessionID: sessionID, backgroundJobs: backgroundJobs) }
+                return
+            case .failed, .interrupted:
+                waitsBehindUnaskedTurn = false
+                return
+            }
+        }
         switch event {
         case .started:
             awaitedAssistantResponseStarted = true
@@ -1306,6 +1328,28 @@ final class VoiceConversationController: ObservableObject {
             endPlaybackCaptureSuspensionWithoutRelistening()
             state = .idle
         }
+    }
+
+    /// A turn this conversation didn't ask for ended: its reply waits for
+    /// the next quiet moment when Hermes started the turn itself.
+    private func noteUnaskedReply(_ content: String?, sessionID: String, backgroundJobs: VoiceBackgroundJobHandling) {
+        let reply = (content ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        // The supervisor filters it for speech, as for every mode.
+        if reply.isEmpty {
+        } else if reply == lastOwnReply {
+            lastOwnReply = nil  // only its replay is skipped: the same words later are new
+        } else if backgroundJobs.noteChatReport(reply, sessionID: sessionID) {
+            lastOwnReply = reply  // a replay of it isn't said twice
+            deliverPendingBackgroundJobNoticeIfIdle()
+        } else {
+            lastOwnReply = nil
+        }
+    }
+
+    /// Words sent now go behind a turn Hermes started itself, not into it.
+    private func wouldWaitBehindUnaskedTurn() -> Bool {
+        guard let backgroundJobs, queuesBehindRunningTurn() else { return false }
+        return backgroundJobs.hermesStartedLatestTurn(in: expectedAssistantSessionIDs)
     }
 
     private func handleCaptureEvent(_ event: VoiceCaptureEvent) {
@@ -1492,6 +1536,8 @@ final class VoiceConversationController: ObservableObject {
                     guard isCurrent(generation) else { return }
                     switch outcome {
                     case .steered:
+                        // The words went into the turn, so its reply is theirs.
+                        waitsBehindUnaskedTurn = false
                         if isAwaitingVoiceAssistant {
                             steerSentThisTurn = true
                         } else {
@@ -1585,6 +1631,7 @@ final class VoiceConversationController: ObservableObject {
             cancelBackgroundHandBackWatchdog()
             isAwaitingVoiceAssistant = true
             awaitedAssistantResponseStarted = false
+            waitsBehindUnaskedTurn = wouldWaitBehindUnaskedTurn()
             steerSentThisTurn = false
             dropPromotedSteerReply()
             guard await submit(transcript) else {
@@ -1595,6 +1642,8 @@ final class VoiceConversationController: ObservableObject {
                 return
             }
             guard isCurrent(generation) else { return }
+            // The gateway turned out to have no Queue, or the turn is over.
+            if waitsBehindUnaskedTurn, !wouldWaitBehindUnaskedTurn() { waitsBehindUnaskedTurn = false }
         } catch is CancellationError {
             isSteeringTurn = false
             if isCurrent(generation) {
@@ -2130,6 +2179,7 @@ final class VoiceConversationController: ObservableObject {
             promotedSteerReplyDeadline = nil
             isAwaitingVoiceAssistant = true
             awaitedAssistantResponseStarted = false
+            waitsBehindUnaskedTurn = false
             state = .thinking
             beginBargeInMonitoring()
             return false
@@ -2299,6 +2349,7 @@ final class VoiceConversationController: ObservableObject {
             // the hand-back is spoken like any other assistant turn.
             isAwaitingVoiceAssistant = true
             awaitedAssistantResponseStarted = false
+            waitsBehindUnaskedTurn = wouldWaitBehindUnaskedTurn()
             backgroundNoticeTask = Task { [weak self] in
                 guard let self else { return }
                 let submitted = await self.submit(prompt)
@@ -2327,6 +2378,12 @@ final class VoiceConversationController: ObservableObject {
                   self.state == .thinking,
                   self.isAwaitingVoiceAssistant,
                   !self.awaitedAssistantResponseStarted else { return }
+            // Queued behind a turn of Hermes' own still running: its time starts
+            // after that one, also when nothing told the call it ended.
+            guard !self.waitsBehindUnaskedTurn || !self.wouldWaitBehindUnaskedTurn() else {
+                self.startBackgroundHandBackWatchdog(generation: generation, fallback: fallback)
+                return
+            }
             // The hand-back was accepted but its reply never began. Drop
             // ownership (a late reply stays unowned) and say where the
             // result is, which relistens like any finished reply.

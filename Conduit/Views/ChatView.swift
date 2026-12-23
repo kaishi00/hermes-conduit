@@ -4569,7 +4569,7 @@ private struct SettledToolCardContent: View, Equatable {
     /// The readable part of a finished call's result, if Conduit has one.
     private var presentation: ToolResultPresentation? {
         guard let tool = message.tool, tool.status == .complete else { return nil }
-        return ToolResultPresentation.cached(toolName: tool.name, output: tool.output)
+        return ToolResultPresentation.cached(toolName: tool.name, input: tool.input, output: tool.output)
     }
 
     var body: some View {

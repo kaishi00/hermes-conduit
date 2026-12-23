@@ -38625,7 +38625,7 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Impossible de supprimer le job planifié : %@"
+            "value" : "Impossible de supprimer la tâche planifiée : %@"
           }
         },
         "id" : {
@@ -39609,7 +39609,7 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Impossible de charger les jobs planifiés : %@"
+            "value" : "Impossible de charger les tâches planifiées : %@"
           }
         },
         "id" : {
@@ -39691,7 +39691,7 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Impossible de charger les exécutions des jobs planifiés : %@"
+            "value" : "Impossible de charger les exécutions des tâches planifiées : %@"
           }
         },
         "id" : {
@@ -40183,7 +40183,7 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Impossible de mettre en pause le job planifié : %@"
+            "value" : "Impossible de mettre en pause la tâche planifiée : %@"
           }
         },
         "id" : {
@@ -41003,7 +41003,7 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Impossible de reprendre le job planifié : %@"
+            "value" : "Impossible de reprendre la tâche planifiée : %@"
           }
         },
         "id" : {
@@ -41085,7 +41085,7 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Impossible d'exécuter le job planifié : %@"
+            "value" : "Impossible d'exécuter la tâche planifiée : %@"
           }
         },
         "id" : {
@@ -49555,7 +49555,7 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Supprimer le job planifié ?"
+            "value" : "Supprimer la tâche planifiée ?"
           }
         },
         "id" : {
@@ -130900,7 +130900,7 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Job planifié"
+            "value" : "Tâche planifiée"
           }
         },
         "id" : {
@@ -130982,7 +130982,7 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Jobs planifiés"
+            "value" : "Tâches planifiées"
           }
         },
         "id" : {
@@ -164485,7 +164485,7 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ce job ne s'est pas encore exécuté."
+            "value" : "Cette tâche ne s'est pas encore exécutée."
           }
         },
         "id" : {
@@ -189692,88 +189692,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "你的語音伺服器拒絕了通話：%@"
-          }
-        }
-      }
-    },
-    "Your spoken words and Hermes' replies will appear here." : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Deine gesprochenen Worte und die Antworten von Hermes erscheinen hier."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Aquí aparecerán tus palabras habladas y las respuestas de Hermes."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Vos paroles et les réponses d'Hermes apparaîtront ici."
-          }
-        },
-        "id" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ucapan Anda dan balasan Hermes akan muncul di sini."
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Le tue parole e le risposte di Hermes appariranno qui."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "あなたの発言とHermesの返答がここに表示されます。"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "내가 말한 내용과 Hermes의 답장이 여기에 표시돼요."
-          }
-        },
-        "pl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Tutaj pojawią się Twoje wypowiedzi i odpowiedzi Hermesa."
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Suas palavras faladas e as respostas do Hermes aparecerão aqui."
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Здесь появятся ваши слова и ответы Hermes."
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Söyledikleriniz ve Hermes'in yanıtları burada görünecek."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "你说的内容和 Hermes 的回复将显示在这里。"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "你說的話和 Hermes 的回覆會顯示在這裡。"
           }
         }
       }
@@ -232488,6 +232406,176 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "選擇 Conduit 要精確保留你的閱讀位置、跟隨最新的對話，還是開始新聊天。"
+          }
+        }
+      }
+    },
+    "Standard" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Standard"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Standard"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Estándar"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Standard"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Standar"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Standard"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "標準"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "표준"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Standardowo"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Padrão"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Стандартно"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Standart"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "标准"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "標準"
+          }
+        }
+      }
+    },
+    "recently" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "kürzlich"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "hace poco"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "récemment"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "baru-baru ini"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "di recente"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "最近"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "최근"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "niedawno"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "recentemente"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "недавно"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "yakın zamanda"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "最近"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "最近"
           }
         }
       }
