@@ -1585,8 +1585,6 @@ extension AppState {
         let keepsCopyForRetry = !reconciled && !Task.isCancelled
             && shownChat.reconciliationToken == token
             && openChatOpenFailureCanBeRetried
-            && shownChat.chatErrorShown?.isRestoreFailure == true
-            && errorMessage == nil
         if chatViewportTransitionIsCurrent(generation: transitionGeneration) {
             if !reconciled, !Task.isCancelled, widgetLease?.isCurrent != false,
                openCouldNotReachHermes(token: token, client: openingClient) {
@@ -1634,8 +1632,7 @@ extension AppState {
             // chat where it is: its pill offers the Retry, and walking the
             // person back out of the chat took that away. A chat Hermes
             // refused or no longer has still ends the open.
-            if verdictIsOwn, !Task.isCancelled, openChatOpenFailureCanBeRetried,
-               shownChat.chatErrorShown?.isRestoreFailure == true, errorMessage == nil {
+            if verdictIsOwn, !Task.isCancelled, openChatOpenFailureCanBeRetried {
                 return (.opened, false, false)
             }
             return (

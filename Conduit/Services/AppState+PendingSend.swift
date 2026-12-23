@@ -666,6 +666,9 @@ extension AppState {
     /// a Kanban worker's, which the same open would hear again.
     var openChatOpenFailureCanBeRetried: Bool {
         openChatOpenFailed
+            // The reconcile's own verdict, never the error line's state: a
+            // line left by something else says nothing about this restore.
+            && shownChat.chatErrorShown?.isQuiet == true
             && !shownChat.reconciliationSessionWasNotFound
             && !shownChat.reconciliationWasIdentityRejected
             && !shownChat.reconciliationWasKanbanWorker

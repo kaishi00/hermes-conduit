@@ -2821,7 +2821,14 @@ extension AppState {
                 }
             }
             // A later restore of the chat that works takes it down again.
-            shownChat.chatErrorShown = (quietRestoreFailure ?? chatSyncErrorMessage).map { ChatErrorShown(message: $0, isRestoreFailure: true) }
+            // An earlier try's line for this chat would sit beside the pill.
+            if quietRestoreFailure != nil, let earlier = shownChat.chatErrorShown, earlier.isRestoreFailure,
+               chatSyncErrorMessage == earlier.message {
+                chatSyncErrorMessage = nil
+            }
+            shownChat.chatErrorShown = (quietRestoreFailure ?? chatSyncErrorMessage).map {
+                ChatErrorShown(message: $0, isRestoreFailure: true, isQuiet: quietRestoreFailure != nil)
+            }
             // A reconnect's resume that lost its connection too leaves the
             // copy's banner to say so.
             hideRestoreErrorUnderCopyWaitingForHermes()
