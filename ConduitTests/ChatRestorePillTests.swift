@@ -228,6 +228,36 @@ final class ChatRestorePillTests: XCTestCase {
         XCTAssertTrue(app.openChatOpenFailureCanBeRetried)
     }
 
+    /// Ask Hermes About Screen over a saved copy under the pill stays in
+    /// that chat instead of starting another.
+    func testAScreenshotStaysOnTheChatWhoseRestoreFailed() async throws {
+        let host = Host()
+        let app = makeApp(host)
+        host.failure = transient
+        try seedCopy(app)
+        _ = await app.openSessionOutcome("chat-a")
+        XCTAssertNotNil(app.offlineChatPresentation)
+        let url = try AttachmentStaging.destination(for: "Screenshot.png")
+        try Data([0x89, 0x50, 0x4E, 0x47]).write(to: url)
+        addTeardownBlock { try? FileManager.default.removeItem(at: url) }
+        let shot = Attachment(
+            id: UUID().uuidString, name: "Screenshot.png", uri: url.absoluteString,
+            mimeType: "image/png", kind: .image
+        )
+
+        let taken = await app.openScreenQuestion(PendingVoiceLaunchPolicy.makeScreenQuestionPendingIntent(
+            ScreenQuestionRequest(
+                attachment: shot, question: nil, startWith: .keyboard,
+                enqueuedAt: Date(), startsNewChat: false
+            ),
+            profile: nil
+        ))
+
+        XCTAssertTrue(taken)
+        XCTAssertEqual(app.activeSessionId, "chat-a")
+        XCTAssertEqual(app.pendingScreenshot(forSession: "chat-a"), shot)
+    }
+
     func testANotificationRouteTriesAFailedRestoreAgain() async {
         let host = Host()
         let app = makeApp(host)
