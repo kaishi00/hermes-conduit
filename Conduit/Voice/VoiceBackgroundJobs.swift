@@ -487,6 +487,9 @@ struct VoiceBackgroundJobBackend {
     /// Whether the attached chat is a bot's Bot Chat, whose coordinator
     /// reports its workstreams there in turns of its own.
     var isBotChat: @MainActor (_ thread: VoiceThreadTarget) -> Bool = { _ in false }
+    /// Whether a Classic call runs in the chat: it says the turns Hermes
+    /// starts there itself, whatever kind of chat it is (issue 5271).
+    var isClassicCallChat: @MainActor (_ thread: VoiceThreadTarget) -> Bool = { _ in false }
     /// Whether the open chat shows more than one message waiting on its
     /// reply, so the latest turn's prompt can't be told.
     var threadAwaitsSeveralPrompts: @MainActor (_ thread: VoiceThreadTarget) -> Bool = { _ in false }
@@ -583,9 +586,9 @@ protocol VoiceBackgroundJobHandling: AnyObject {
     /// Removes and returns the next update the voice conversation should
     /// deliver, or nil when nothing is pending.
     func takePendingNotice() -> VoiceBackgroundJobNotice?
-    /// A turn in Classic's own chat it didn't ask for ended with `reply`
-    /// (already flattened for speech). True when it's a Bot Chat's
-    /// coordinator reporting work, queued to be spoken as a notice.
+    /// A turn in Classic's own chat it didn't ask for ended with `reply`.
+    /// True when Hermes started it itself (a background agent finished, a
+    /// Bot Chat's coordinator reports work), queued to be spoken as a notice.
     func noteChatReport(_ reply: String, sessionID: String) -> Bool
 }
 
@@ -4312,53 +4315,127 @@ final class VoiceBackgroundJobSupervisor: ObservableObject, VoiceBackgroundJobHa
         let text = reply.trimmingCharacters(in: .whitespacesAndNewlines)
         let thread = VoiceThreadTarget(runtimeSessionID: sessionID, storedSessionID: nil, title: "")
         let asked = turnAsked.removeValue(forKey: sessionID) ?? askedFor(thread)
-        guard !text.isEmpty, backend.isBotChat(thread), asked == .nobody else { return false }
+        let atStart = classicTurnPrompts.removeValue(forKey: sessionID)
+        guard backend.isBotChat(thread) || backend.isClassicCallChat(thread) else { return false }
+        // Another device's message is drawn only once its turn runs: a stored
+        // one that came in meanwhile is this turn's, so its reply stays quiet
+        // and the next turn doesn't take it for its own.
+        if asked == .nobody, let atStart, let messages = backend.openThreadMessages(thread) {
+            let prompts = Self.prompts(in: messages, from: atStart.oldestRow)
+            if prompts.count > atStart.count, prompts[atStart.count].rowId != nil {
+                lastTakenPrompt[sessionID] = Self.taking(prompts[atStart.count], in: messages)
+                return false
+            }
+        }
+        guard !text.isEmpty, asked == .nobody else { return false }
         return queueWorkUpdate(text)
     }
 
-    /// Who asked for each Bot Chat turn under way, taken when it started:
-    /// by its end, a message typed while it ran (Hermes runs it next) sits
-    /// unanswered in the transcript and would pass for its prompt.
+    /// The messages that can start a turn, oldest first: a steer goes into
+    /// the turn under way. `oldestRow` (`oldestStoredRow` at the time) leaves
+    /// out the older ones that Load earlier put above it since.
+    private static func prompts(in messages: [ChatMessage], from oldestRow: Int?) -> [ChatMessage] {
+        messages.filter { $0.role == .user && !$0.isSteer && ($0.rowId ?? .max) >= (oldestRow ?? .min) }
+    }
+
+    /// The oldest stored row shown, whoever wrote it: a page of history can
+    /// begin with replies and hold none of the user's messages.
+    private static func oldestStoredRow(in messages: [ChatMessage]) -> Int? {
+        messages.compactMap(\.rowId).min()
+    }
+
+    /// `prompt` as `lastTakenPrompt` keeps it.
+    private static func taking(_ prompt: ChatMessage, in messages: [ChatMessage]) -> TakenPrompt {
+        let all = prompts(in: messages, from: nil)
+        let upTo = all.prefix(through: all.firstIndex { $0.id == prompt.id } ?? all.endIndex - 1)
+        return TakenPrompt(words: words(prompt), occurrence: upTo.filter { words($0) == words(prompt) }.count,
+                           oldestRow: oldestStoredRow(in: messages))
+    }
+
+    private static func words(_ message: ChatMessage) -> String {
+        message.content.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    /// The prompts an ordinary chat showed as a turn started there during a
+    /// Classic call, by session: how many, from which stored row on.
+    private var classicTurnPrompts: [String: (count: Int, oldestRow: Int?)] = [:]
+    /// The ordinary chats whose turns were followed for a Classic call.
+    private var classicTurnChats: Set<String> = []
+
+    /// Classic isn't in use any more (`ended`: hung up, else in the
+    /// background). Turns it can't see run from here on, so what it knew of
+    /// an ordinary chat's prompts is dropped; and what a call that ended
+    /// never got to say is never said in the next one.
+    func classicCallPaused(ended: Bool) {
+        for sessionID in classicTurnChats {
+            turnAsked[sessionID] = nil
+            lastTakenPrompt[sessionID] = nil
+        }
+        classicTurnChats.removeAll()
+        classicTurnPrompts.removeAll()
+        // A live call that took over has its own.
+        guard ended, liveThread == nil else { return }
+        workUpdates.removeAll()
+        workUpdatesOut.removeAll()
+    }
+
+    /// Who asked for each turn under way in a Bot Chat or a Classic call's
+    /// chat, taken when it started: by its end, a message typed while it ran
+    /// (Hermes runs it next) sits unanswered in the transcript and would
+    /// pass for its prompt.
     private var turnAsked: [String: AskedFor] = [:]
     /// The last message a Bot Chat's turn took as its prompt, by session:
-    /// its words and which time they were sent ("yes" twice is two prompts).
-    private var lastTakenPrompt: [String: (words: String, occurrence: Int)] = [:]
+    /// its words and which time they were sent ("yes" twice is two prompts),
+    /// counted from the oldest stored row shown then.
+    private var lastTakenPrompt: [String: TakenPrompt] = [:]
 
-    /// A Bot Chat turn starts: it answers the first message no earlier turn
-    /// took, or nobody (the plugin's hidden work update). Not open on this
-    /// device: unknown here, and its end falls back to `askedFor`.
+    private struct TakenPrompt {
+        let words: String
+        let occurrence: Int
+        let oldestRow: Int?
+    }
+
+    /// A turn starts in a Bot Chat or a Classic call's chat: it answers the
+    /// first message no earlier turn took, or nobody (one Hermes started
+    /// itself). Not open on this device: unknown here, and its end falls
+    /// back to `askedFor`.
     private func noteTurnStart(_ sessionID: String) {
         let thread = liveThread.flatMap { backend.threadOwnsSession($0, sessionID) ? $0 : nil }
             ?? VoiceThreadTarget(runtimeSessionID: sessionID, storedSessionID: nil, title: "")
-        guard backend.isBotChat(thread), let messages = backend.openThreadMessages(thread) else {
+        let isBotChat = backend.isBotChat(thread)
+        classicTurnPrompts[sessionID] = nil
+        guard isBotChat || backend.isClassicCallChat(thread), let messages = backend.openThreadMessages(thread) else {
             // Turns it can't see may answer what's typed meanwhile: once it
             // opens again, the transcript's last reply is where it starts.
             turnAsked[sessionID] = nil
             lastTakenPrompt[sessionID] = nil
             return
         }
-        func words(_ message: ChatMessage) -> String { message.content.trimmingCharacters(in: .whitespacesAndNewlines) }
+        if !isBotChat {
+            classicTurnChats.insert(sessionID)
+            classicTurnPrompts[sessionID] = (Self.prompts(in: messages, from: nil).count, Self.oldestStoredRow(in: messages))
+        }
         // A steer goes into the turn under way: never a turn's prompt.
         let prompts = messages.indices.filter { messages[$0].role == .user && !messages[$0].isSteer }
-        func taking(_ index: Int) -> (words: String, occurrence: Int) {
-            let text = words(messages[index])
-            return (text, prompts.filter { $0 <= index && words(messages[$0]) == text }.count)
-        }
         let firstNew: Int
         if let taken = lastTakenPrompt[sessionID],
-           let index = prompts.filter({ words(messages[$0]) == taken.words }).dropFirst(taken.occurrence - 1).first {
+           let index = prompts.filter({
+               Self.words(messages[$0]) == taken.words && (messages[$0].rowId ?? .max) >= (taken.oldestRow ?? .min)
+           }).dropFirst(taken.occurrence - 1).first {
             firstNew = index + 1
         } else {
             firstNew = messages.lastIndex(where: { $0.isAssistantReply }).map { $0 + 1 } ?? messages.startIndex
         }
         // Everything above it is taken, whoever this turn answers.
-        if let taken = prompts.last(where: { $0 < firstNew }) { lastTakenPrompt[sessionID] = taking(taken) }
+        if let taken = prompts.last(where: { $0 < firstNew }) {
+            lastTakenPrompt[sessionID] = Self.taking(messages[taken], in: messages)
+        }
         guard let next = prompts.first(where: { $0 >= firstNew }) else {
             turnAsked[sessionID] = .nobody
             return
         }
         let message = messages[next]
-        lastTakenPrompt[sessionID] = taking(next)
+        lastTakenPrompt[sessionID] = Self.taking(message, in: messages)
         let prompt = AppState.liveVoiceTypedPrompt(message)
         turnAsked[sessionID] = prompt.isEmpty ? .unknown
             : prompt.hasPrefix(Self.threadTurnText(for: "")) ? .voice : .typed(prompt)

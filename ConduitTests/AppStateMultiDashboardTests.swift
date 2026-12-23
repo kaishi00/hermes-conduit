@@ -15,7 +15,8 @@ import UserNotifications
 import XCTest
 @testable import Conduit
 
-/// Whether an ask for the scheduled jobs has returned.
+/// Whether an ask for the scheduled jobs has returned, or a switch is no
+/// longer wanted.
 @MainActor
 private final class ScheduledJobsAskDone {
     var done = false
@@ -3358,6 +3359,67 @@ extension AppStateMultiDashboardTests {
         appState.installDashboardTicketBridgeForTesting(held.bridge)
         addTeardownBlock { @MainActor in held.releaseAll() }
         return (appState, held, vps)
+    }
+
+    /// Issue 5271: a switch that ends a Classic call first tells the Hermes
+    /// left that the call is over, while its bridge still works, or its
+    /// calls would be held back until the presence ran out.
+    func testASwitchThatEndsAClassicCallLetsGoOfItsCallPresence() async throws {
+        let (appState, held, vps) = heldSwitchFixture()
+        // The server used last, which the switch leaves: it ends the call.
+        let left = try XCTUnwrap(appState.activeDashboardID)
+        defaults.set(left.uuidString, forKey: AppState.chatResumeServerIdentityKey)
+        appState.applyNotifierPluginReport(["ok": true, "version": "0.326.0", "capabilities": ["hermes-call-presence"]])
+        let controller = appState.voiceConversationController
+        defer { controller.stop() }
+        controller.beginVoiceTurn(sessionID: "session")
+        try await held.waitForRequests(1, method: "PUT")
+        try await held.answer(["ok": true], toMethod: "PUT")
+
+        let switching = Task { await appState.switchDashboard(to: vps.id) }
+        try await held.waitForRequests(2, method: "PUT")
+        XCTAssertEqual(appState.activeDashboardID, left, "nothing changes until it has gone")
+        XCTAssertFalse(held.bridge.isInvalidated)
+        let release = try XCTUnwrap(held.requests(method: "PUT").last)
+        XCTAssertTrue(release.path.hasSuffix("/calls/presence"))
+        let body = try XCTUnwrap(JSONSerialization.jsonObject(with: release.body ?? Data()) as? [String: Any])
+        XCTAssertEqual(body["hold_s"] as? Int, 0)
+        try await held.answer(["ok": true], toMethod: "PUT")
+        await switching.value
+        XCTAssertEqual(appState.activeDashboardID, vps.id)
+        XCTAssertFalse(controller.hasConversationSession)
+        XCTAssertTrue(held.bridge.isInvalidated)
+        XCTAssertNil(appState.hermesCallPresenceTask)
+        XCTAssertEqual(held.requests(method: "PUT").count, 2)
+    }
+
+    /// A Hermes that never answers holds a switch up for a moment only, and
+    /// a switch nobody wants any more leaves the call its presence.
+    func testASwitchWaitsOnlyAMomentForTheCallPresence() async throws {
+        let (appState, held, vps) = heldSwitchFixture()
+        let left = try XCTUnwrap(appState.activeDashboardID)
+        defaults.set(left.uuidString, forKey: AppState.chatResumeServerIdentityKey)
+        appState.applyNotifierPluginReport(["ok": true, "version": "0.326.0", "capabilities": ["hermes-call-presence"]])
+        let controller = appState.voiceConversationController
+        defer { controller.stop() }
+        controller.beginVoiceTurn(sessionID: "session")
+        try await held.waitForRequests(1, method: "PUT")
+        try await held.answer(["ok": true], toMethod: "PUT")
+
+        let givenUp = ScheduledJobsAskDone()
+        let dropped = Task { await appState.switchDashboard(to: vps.id, stillWanted: { !givenUp.done }) }
+        try await held.waitForRequests(2, method: "PUT")
+        givenUp.done = true
+        try await held.answer(["ok": true], toMethod: "PUT")
+        await dropped.value
+        XCTAssertEqual(appState.activeDashboardID, left)
+        XCTAssertTrue(controller.isConversationInUse)
+        try await held.waitForRequests(3, method: "PUT")  // held again
+        try await held.answer(["ok": true], toMethod: "PUT")
+
+        await appState.switchDashboard(to: vps.id)  // never answered
+        XCTAssertEqual(appState.activeDashboardID, vps.id)
+        XCTAssertFalse(controller.hasConversationSession)
     }
 
     private func macSession(_ id: String) -> SessionSummary {
