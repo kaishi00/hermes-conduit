@@ -311,7 +311,7 @@ these prompts)
 Settings > Passwords & logins: the logins, payment cards and addresses
 Hermes keeps in a profile's credential vault to sign in and fill pages
 with, and the password managers (Bitwarden, 1Password) it may take logins
-from. Over the gateway's `vault.list`, `vault.add`, `vault.remove`,
+from. Over the gateway's `vault.list`, `vault.add`, `vault.update`, `vault.remove`,
 `vault.sources`, `vault.source.set`, `vault.unlock` and `vault.lock`, each
 scoped to the profile in use.
 
@@ -322,34 +322,35 @@ card doesn't ask for) · Shared browser (done, desktop#845: Conduit for
 desktop's browser fills these sign-ins into its pages, for the bot and from
 its key button) · Screens that open on their last answer (done: the
 page opens on its kept items and sources) · Sheets in Settings' look
-(done: the Add and Unlock sheets) · Settings rows a toggle reveals (done: a
+(done: the Add, Edit and Unlock sheets) · Settings rows a toggle reveals (done: a
 manager's Unlock or Lock row) · a bot's profile (not needed:
 the page shows the profile in use, as the other agent settings do) ·
 Watch, CarPlay and group rooms (not needed: no settings) · the notifier
 (not needed: gateway calls) · Text: the page's captions (done); README and
 docs don't describe the vault
 
-**Desktop app:** has it: Settings > Passwords & logins (`desktop/src/renderer/src/components/VaultPage.tsx`, desktop#28).
+**Desktop app:** has it: Settings > Passwords & logins (`desktop/src/renderer/src/components/VaultPage.tsx`, desktop#28), editing a saved item included (`desktop/src/renderer/src/state/vault.ts` updateParams).
 
 **Code**
-- Calls: `Conduit/Services/HermesClient.swift` (vaultItems, vaultSources, setVaultSource, unlockVaultSource, lockVaultSource, addVaultItem, removeVaultItem)
-- Models: `Conduit/Models/CredentialVault.swift` (VaultItem, VaultSource, CredentialVaultSnapshot, VaultItemDraft and its request and normalizedOrigin)
-- State: `Conduit/Services/AppState+CredentialVault.swift` (loadCredentialVault, keptCredentialVault, writeVault, withVaultClient); the kept list's changes are CredentialVaultSnapshot.add and changeSource
-- Page: `Conduit/Views/CredentialVaultViews.swift` (CredentialVaultSettingsPage, VaultItemAddSheet, VaultSourceUnlockSheet), `Conduit/Views/AuxiliaryViews.swift` (SettingsDestination.credentialVault and its links in both Settings layouts)
+- Calls: `Conduit/Services/HermesClient.swift` (vaultItems, vaultSources, setVaultSource, unlockVaultSource, lockVaultSource, addVaultItem, updateVaultItem, removeVaultItem)
+- Models: `Conduit/Models/CredentialVault.swift` (VaultItem, VaultSource, CredentialVaultSnapshot, VaultItemDraft, its init(editing:), request and normalizedOrigin)
+- State: `Conduit/Services/AppState+CredentialVault.swift` (loadCredentialVault, keptCredentialVault, editCredentialVaultItem, writeVault, withVaultClient); the kept list's changes are CredentialVaultSnapshot.add, edit and changeSource
+- Page: `Conduit/Views/CredentialVaultViews.swift` (CredentialVaultSettingsPage, VaultItemSheet, VaultSourceUnlockSheet), `Conduit/Views/AuxiliaryViews.swift` (SettingsDestination.credentialVault and its links in both Settings layouts)
 - Tests: `ConduitTests/CredentialVaultTests.swift`, `ConduitTests/HermesClientTests.swift` (testCredentialVaultCallsSendWhatHermesTakesAndReadItsMetadata)
 
 **Rulings**
-- Write-only: the page lists what Hermes describes (a label, the site, a login's email or username, whether it has an authenticator key) and never a password, card number or address, which Hermes doesn't send. What the Add form and the Unlock field hold lives only in their sheet's state and goes once onto the socket; it is never kept, logged or shown again (#1952).
+- Write-only: the page lists what Hermes describes (a label, the site, a login's email or username, whether it has an authenticator key) and never a password, card number or address, which Hermes doesn't send. What the Add and Edit forms and the Unlock field hold lives only in their sheet's state and goes once onto the socket; it is never kept, logged or shown again (#1952).
 - No password or username autofill type on any field: iOS would offer to save the login or master password under Conduit's own domain, as on the login card (#1952).
 - A login names the site it's for, typed as a host or an address and sent as Hermes keys it (`scheme://host[:port]`, https when no scheme is typed); one with no label is named for that host, as Hermes names one saved on a sign-in page. A card or address's site is optional (#1952).
-- Only items in Hermes' own vault can be removed here; a password manager's are managed in the manager, and its row says which one holds it (#1952).
+- Edit opens the Add form on what Hermes describes (label, site, a login's identifier), its kind fixed and its secret fields empty; one left blank isn't sent, so Hermes keeps the saved one. It carries the revision the item was listed at, and Hermes (1.0.7 and later) turns down an edit over a change made since. A Hermes without `vault.update` (before 1.0) says to update it (issue 5065).
+- Only items in Hermes' own vault can be removed or edited here; a password manager's are managed in the manager, and its row says which one holds it (#1952).
 - An older Hermes without the vault calls says to update Hermes rather than showing an empty list (#1952).
-- A change Hermes took (an item added or removed, a manager switched, unlocked or locked) changes the list kept for the dashboard and profile it was made on at once, also when the connection changed while Hermes answered, so a read asked before it never puts the old list back. An added item keeps only what the list would show; an off or locked manager's items go with it, as Hermes lists none (issue 1995, #2001).
+- A change Hermes took (an item added, edited or removed, a manager switched, unlocked or locked) changes the list kept for the dashboard and profile it was made on at once, also when the connection changed while Hermes answered, so a read asked before it never puts the old list back. An added item keeps only what the list would show; an off or locked manager's items go with it, as Hermes lists none (issue 1995, #2001).
 
 **Open gaps**
 - None.
 
-**Checked:** 2026-11-29, #3547 (Siblings: the shared browser's fills); 2026-11-08, #2001 (changes kept over older reads, issue 1995; Code, Rulings); 2026-11-07, #1952 (the page, its Add and Unlock sheets and the password managers)
+**Checked:** 2026-12-23, #PRNUM (issue 5065: a saved item can be edited, on the desktop too); 2026-11-29, #3547 (Siblings: the shared browser's fills); 2026-11-08, #2001 (changes kept over older reads, issue 1995; Code, Rulings); 2026-11-07, #1952 (the page, its Add and Unlock sheets and the password managers)
 
 ## Apps signed in through Nous Portal
 
@@ -8848,7 +8849,7 @@ scheduled job editor, its blueprints gallery and blueprint form (done) · What
 Pulse learned and What Pulse left out (done) · a workspace file's Move (done)
 · Generate picture (done) · Connectors' add and edit sheets (done) ·
 Location's place editor (done) · custom headers (done) · Passwords &
-logins' Add and Unlock sheets (done) · Subagent routing's route sheet
+logins' Add, Edit and Unlock sheets (done) · Subagent routing's route sheet
 (done, #1979) · Kanban's task,
 model, skills, parent, reassign, board, filter, orchestration, routing and
 bulk sheets (done) · the plan card's sheet (done) · reorder bots, reorder
@@ -8869,7 +8870,7 @@ and Bots Home (not needed: already in V2's look)
 **Code**
 - The pieces: `Conduit/Views/AuxiliaryViews.swift` (SettingsDetailContainer, ConduitSettingsSection, SettingsCard, SettingsLinkRow, SettingsChevron, settingsCaption, settingsEditorBox, SettingsNames, ConduitMenuPicker, SettingsButtonStyle's `.settings`, `.settingsPrimary` and `.settingsDestructive`, ConduitList, ConduitFormRowFill, conduitFormBackdrop)
 - Settings pages brought back to it (#1985): `Conduit/Views/AuxiliaryViews.swift` (AppearanceSettingsDetail's Chat voice button, ChatSettingsDetail's title through ProfileConfigSettingsPage, the connection page's Diagnostics & logs), `Conduit/Views/VoiceSettingsView.swift` (chatVoiceButtonSection, chatVoiceButtonChoices), `Conduit/Views/PredictiveSettingsView.swift`, `Conduit/Views/PulseSettingsViews.swift` (What Pulse remembers), `Conduit/Views/ProviderSettingsViews.swift` (Custom endpoint, Edit endpoint), `Conduit/Views/Kanban/KanbanTaskDetailView.swift` (Status)
-- Used by: `Conduit/Views/CredentialVaultViews.swift` (VaultItemAddSheet, VaultSourceUnlockSheet), `Conduit/Views/Capabilities/HostedAppsViews.swift` (HostedAccountNameSheet), `Conduit/Views/BotWorkViews.swift` (BotWorkPanel, BotWorkRow), `Conduit/Views/BotEditorSheet.swift`, `Conduit/Views/BotModelPicker.swift`, `Conduit/Views/BotWorkSettingsView.swift`, `Conduit/Views/BotCapabilitiesView.swift`, `Conduit/Views/SidebarView.swift` (ProjectCreateSheet, RenameSheet), `Conduit/Views/V2/CronJobEditorSheet.swift`, `Conduit/Views/GeneratePictureSheet.swift`, `Conduit/Views/Capabilities/CapabilityConnectorsTab.swift`, `Conduit/Views/LocationSettingsViews.swift`, `Conduit/Views/CustomHeadersEditor.swift`, `Conduit/Views/KanbanViews.swift` (bulk sheets), `Conduit/Views/Kanban/KanbanTaskComposerView.swift`, `Conduit/Views/Kanban/KanbanTaskDetailView.swift` (KanbanReassignSheet), `Conduit/Views/Kanban/KanbanBoardEditorView.swift`, `Conduit/Views/Kanban/KanbanBoardFilterSheet.swift`, `Conduit/Views/Kanban/KanbanOrchestrationSettingsSheet.swift`, `Conduit/Views/Kanban/KanbanProfileRoutingScreen.swift`, `Conduit/Views/Components/ChatCards.swift` (PlanSheet), `Conduit/Views/GroupChatView.swift` (GroupCreateSheet), `Conduit/Views/V2/V2PulsePage.swift` (PulseLearnedSheet, PulseLeftOutSheet), `Conduit/Views/V2/V2WorkspaceViews.swift` (WorkspaceMoveSheet), `Conduit/Views/V2/V2BotsHome.swift` (BotOverviewSheet), `Conduit/Views/CapabilitiesView.swift` (searchField, the 44 pt search bar)
+- Used by: `Conduit/Views/CredentialVaultViews.swift` (VaultItemSheet, VaultSourceUnlockSheet), `Conduit/Views/Capabilities/HostedAppsViews.swift` (HostedAccountNameSheet), `Conduit/Views/BotWorkViews.swift` (BotWorkPanel, BotWorkRow), `Conduit/Views/BotEditorSheet.swift`, `Conduit/Views/BotModelPicker.swift`, `Conduit/Views/BotWorkSettingsView.swift`, `Conduit/Views/BotCapabilitiesView.swift`, `Conduit/Views/SidebarView.swift` (ProjectCreateSheet, RenameSheet), `Conduit/Views/V2/CronJobEditorSheet.swift`, `Conduit/Views/GeneratePictureSheet.swift`, `Conduit/Views/Capabilities/CapabilityConnectorsTab.swift`, `Conduit/Views/LocationSettingsViews.swift`, `Conduit/Views/CustomHeadersEditor.swift`, `Conduit/Views/KanbanViews.swift` (bulk sheets), `Conduit/Views/Kanban/KanbanTaskComposerView.swift`, `Conduit/Views/Kanban/KanbanTaskDetailView.swift` (KanbanReassignSheet), `Conduit/Views/Kanban/KanbanBoardEditorView.swift`, `Conduit/Views/Kanban/KanbanBoardFilterSheet.swift`, `Conduit/Views/Kanban/KanbanOrchestrationSettingsSheet.swift`, `Conduit/Views/Kanban/KanbanProfileRoutingScreen.swift`, `Conduit/Views/Components/ChatCards.swift` (PlanSheet), `Conduit/Views/GroupChatView.swift` (GroupCreateSheet), `Conduit/Views/V2/V2PulsePage.swift` (PulseLearnedSheet, PulseLeftOutSheet), `Conduit/Views/V2/V2WorkspaceViews.swift` (WorkspaceMoveSheet), `Conduit/Views/V2/V2BotsHome.swift` (BotOverviewSheet), `Conduit/Views/CapabilitiesView.swift` (searchField, the 44 pt search bar)
 - Linked Rooms' sheets: `Conduit/Views/RoomLinkSheets.swift` (RoomLinkInviteSheet, RoomLinkOpenedSheet), `Conduit/Views/RoomInviteViews.swift` (RoomInviteSheet, RoomInviteChoicesView), `Conduit/Views/RoomDraftViews.swift` (RoomDraftSheet), `Conduit/Views/RoomApprovalViews.swift` (RoomApprovalSheet), `Conduit/Views/GroupRoomInfoView.swift` (GroupRoomInfoSheet, RoomAgentChoicesView), `Conduit/Views/RoomCopyViews.swift` (RoomCopyHostSection)
 - Lists kept for move and swipe (ConduitList): `Conduit/Views/PinnedChatsOrderSheet.swift`, `Conduit/Views/SidebarView.swift` (SessionFilterOrderSheet), `Conduit/Views/V2/V2BotsHome.swift` (BotReorderSheet), `Conduit/Views/PulseSettingsViews.swift` (PulseMemoryList)
 
@@ -8884,7 +8885,7 @@ and Bots Home (not needed: already in V2's look)
 **Open gaps**
 - None.
 
-**Checked:** 2026-11-17, #2659 (Capabilities' 40 pt search bar taps at 44, #2658's review). Earlier 2026-11-17, #2658 (the last six controls at 42 pt tap at 44, issue 2654); 2026-11-08, #2000 (`linked-rooms` merged into main for 2.4.0, as its PRs left this entry); 2026-11-08, #1985 (Settings pages that had drifted: Chat voice button in Appearance and Voice, the Predictive page and its row, the Chat page's missing title, the rows that open a page, and a Kanban task's Status); 2026-11-08, #1982 (the Apps account name sheet, built from Settings' pieces); 2026-11-07, #1979 (Subagent routing's route sheet, built from Settings' pieces); 2026-11-07, #1952 (Passwords & logins' Add and Unlock sheets, built from Settings' pieces); 2026-11-07, #1973 (on `linked-rooms`, Linked Rooms' sheets built from Settings' pieces); 2026-11-05, #1811 (the Bot Overview and its Work panel, beside a Bot Chat too, built from Settings' pieces: backdrop, section names, cards and buttons); 2026-11-05, #1805 (rows that open something, the routing rows included, tap across 44 pt, and New task's skill and dependency remove buttons take a 44 pt target; Kanban orchestration's Default row reads Default; SettingsPickerField's 11 choices moved to ConduitMenuPicker, so the whole field opens the menu, and its value no longer wraps, in Settings too); 2026-11-05, #1793 (sheets rebuilt from Settings' pieces)
+**Checked:** 2026-12-23, #PRNUM (Passwords & logins' Edit sheet, the Add sheet prefilled); 2026-11-17, #2659 (Capabilities' 40 pt search bar taps at 44, #2658's review). Earlier 2026-11-17, #2658 (the last six controls at 42 pt tap at 44, issue 2654); 2026-11-08, #2000 (`linked-rooms` merged into main for 2.4.0, as its PRs left this entry); 2026-11-08, #1985 (Settings pages that had drifted: Chat voice button in Appearance and Voice, the Predictive page and its row, the Chat page's missing title, the rows that open a page, and a Kanban task's Status); 2026-11-08, #1982 (the Apps account name sheet, built from Settings' pieces); 2026-11-07, #1979 (Subagent routing's route sheet, built from Settings' pieces); 2026-11-07, #1952 (Passwords & logins' Add and Unlock sheets, built from Settings' pieces); 2026-11-07, #1973 (on `linked-rooms`, Linked Rooms' sheets built from Settings' pieces); 2026-11-05, #1811 (the Bot Overview and its Work panel, beside a Bot Chat too, built from Settings' pieces: backdrop, section names, cards and buttons); 2026-11-05, #1805 (rows that open something, the routing rows included, tap across 44 pt, and New task's skill and dependency remove buttons take a 44 pt target; Kanban orchestration's Default row reads Default; SettingsPickerField's 11 choices moved to ConduitMenuPicker, so the whole field opens the menu, and its value no longer wraps, in Settings too); 2026-11-05, #1793 (sheets rebuilt from Settings' pieces)
 
 ## Sharing into Conduit
 

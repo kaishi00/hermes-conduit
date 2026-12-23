@@ -46116,6 +46116,252 @@
           }
         }
       }
+    },
+    "Enter the login's email or username." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gib die E-Mail-Adresse oder den Benutzernamen der Anmeldung ein."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Introduce el correo o el nombre de usuario del acceso."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Saisissez l'e-mail ou le nom d'utilisateur de l'identifiant."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Masukkan email atau nama pengguna login ini."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Inserisci l'email o il nome utente dell'accesso."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ログインのメールアドレスまたはユーザー名を入力してください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "로그인의 이메일이나 사용자 이름을 입력하세요."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Podaj e-mail lub nazwę użytkownika tego logowania."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Informe o e-mail ou o nome de usuário do login."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Введите адрес почты или имя пользователя для этого входа."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Girişin e-postasını veya kullanıcı adını girin."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "请输入该登录的邮箱或用户名。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "請輸入該登入的電子郵件或使用者名稱。"
+          }
+        }
+      }
+    },
+    "Hermes never sends back what it keeps secret, so those fields are empty. Leave one blank to keep what is saved." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hermes gibt nie zurück, was es geheim hält, daher sind diese Felder leer. Lass ein Feld leer, um das Gespeicherte zu behalten."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hermes nunca devuelve lo que guarda en secreto, por eso esos campos están vacíos. Deja uno en blanco para conservar lo guardado."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hermes ne renvoie jamais ce qu'il garde secret, ces champs sont donc vides. Laissez un champ vide pour conserver ce qui est enregistré."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hermes tidak pernah mengirim kembali yang dirahasiakannya, jadi kolom itu kosong. Biarkan kosong untuk mempertahankan yang tersimpan."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hermes non rimanda mai ciò che tiene segreto, quindi quei campi sono vuoti. Lascia vuoto un campo per mantenere quanto salvato."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hermesは秘密の内容を送り返さないため、それらの欄は空です。空のままにすると保存済みの内容が残ります。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hermes는 비밀로 보관하는 내용을 다시 보내지 않으므로 해당 칸은 비어 있습니다. 비워 두면 저장된 내용이 유지됩니다."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hermes nigdy nie odsyła tego, co trzyma w tajemnicy, dlatego te pola są puste. Zostaw pole puste, aby zachować zapisaną wartość."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O Hermes nunca devolve o que guarda em segredo, por isso esses campos estão vazios. Deixe um em branco para manter o que está salvo."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hermes никогда не присылает обратно то, что хранит в секрете, поэтому эти поля пусты. Оставьте поле пустым, чтобы сохранить прежнее значение."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hermes gizli tuttuğu bilgileri asla geri göndermez, bu yüzden o alanlar boştur. Kayıtlı olanı korumak için alanı boş bırakın."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hermes 从不发回它保密的内容，所以这些字段是空的。留空即可保留已保存的内容。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hermes 從不傳回它保密的內容，所以這些欄位是空的。留空即可保留已儲存的內容。"
+          }
+        }
+      }
+    },
+    "This Hermes can't edit saved items yet. Update Hermes, or remove this one and add it again." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dieses Hermes kann gespeicherte Einträge noch nicht bearbeiten. Aktualisiere Hermes oder entferne diesen Eintrag und füge ihn neu hinzu."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Este Hermes aún no puede editar elementos guardados. Actualiza Hermes, o elimina este y vuelve a añadirlo."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ce Hermes ne peut pas encore modifier les éléments enregistrés. Mettez Hermes à jour, ou supprimez celui-ci et ajoutez-le à nouveau."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hermes ini belum bisa mengedit item tersimpan. Perbarui Hermes, atau hapus item ini lalu tambahkan lagi."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Questo Hermes non può ancora modificare gli elementi salvati. Aggiorna Hermes, oppure rimuovi questo e aggiungilo di nuovo."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このHermesはまだ保存済みの項目を編集できません。Hermesをアップデートするか、この項目を削除して追加し直してください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 Hermes는 아직 저장된 항목을 편집할 수 없습니다. Hermes를 업데이트하거나 이 항목을 제거한 뒤 다시 추가하세요."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ten Hermes nie potrafi jeszcze edytować zapisanych elementów. Zaktualizuj Hermesa albo usuń ten element i dodaj go ponownie."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Este Hermes ainda não consegue editar itens salvos. Atualize o Hermes, ou remova este e adicione-o de novo."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Этот Hermes пока не умеет изменять сохранённые элементы. Обновите Hermes или удалите этот элемент и добавьте его заново."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu Hermes kayıtlı öğeleri henüz düzenleyemiyor. Hermes'i güncelleyin veya bu öğeyi kaldırıp yeniden ekleyin."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此 Hermes 还不能编辑已保存的项目。请更新 Hermes，或移除此项后重新添加。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此 Hermes 還不能編輯已儲存的項目。請更新 Hermes，或移除此項目後重新加入。"
+          }
+        }
+      }
     }
   },
   "version" : "1.0"
