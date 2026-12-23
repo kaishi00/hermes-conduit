@@ -254,6 +254,8 @@ struct Attachment: Codable, Identifiable, Equatable {
     /// Set on a voice message whose words Hermes writes when it arrives
     /// (VoiceMessageArrival): how long the recording is.
     var voiceSeconds: TimeInterval? = nil
+    /// The words heard as it was recorded, when they don't cover all of it.
+    var voiceHeard: String? = nil
 
     enum Kind: String, Codable {
         case image

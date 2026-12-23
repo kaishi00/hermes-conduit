@@ -1960,6 +1960,13 @@ final class AppState: ObservableObject {
         get { shownRuntime.notifierPluginStatusAcceptedGeneration }
         set { shownRuntime.notifierPluginStatusAcceptedGeneration = newValue }
     }
+    var notifierPluginChannelToldGeneration: Int {
+        get { shownRuntime.notifierPluginChannelToldGeneration }
+        set { shownRuntime.notifierPluginChannelToldGeneration = newValue }
+    }
+    /// The dashboards being told which plugin versions to install, one
+    /// change at a time (tellNotifierPluginChannel).
+    var dashboardsBeingToldPluginChannel: Set<UUID> = []
     /// The list open's shared status read (refreshNotifierPluginStatusOnce),
     /// and the bridge it reads through.
     var notifierPluginStatusSharedRefresh: (bridge: ObjectIdentifier, task: Task<Void, Never>)?

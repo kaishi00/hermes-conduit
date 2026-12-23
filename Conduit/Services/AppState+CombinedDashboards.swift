@@ -466,6 +466,8 @@ extension AppState {
         // Its plugin may now report call-ended: send a hold released while
         // this kept dashboard was away (#5060's leftovers).
         flushPendingVoiceCallLefts(for: id)
+        // Which versions to install, chosen here while it was away.
+        Task { await syncOtherDashboardPluginChannel(id, report: response) }
     }
 
     /// Ensures a kept runtime knows what its plugin serves (from the report

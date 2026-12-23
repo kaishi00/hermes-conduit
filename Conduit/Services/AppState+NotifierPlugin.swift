@@ -121,7 +121,7 @@ extension AppState {
             : nil
         next.state = state
         next.runtime = runtime
-        next.hostChannel = hostChannel
+        if generation > notifierPluginChannelToldGeneration { next.hostChannel = hostChannel }
         if let runtime {
             NotifierPluginStatus.Remembered.remember(
                 signInEndsOnRestart: runtime.signInEndsOnRestart,
@@ -286,27 +286,39 @@ extension AppState {
         let answer = await tellNotifierPluginChannel(notifierPlugin, dashboardID: dashboardID) { body in
             try await bridge.requestJSON(path: NotifierPluginHostChannel.path, method: "POST", body: body)
         }
-        guard let answer, bridge === dashboardTicketBridge, notifierPlugin.hostChannel != answer else { return }
+        guard let answer, bridge === dashboardTicketBridge else { return }
+        notifierPluginChannelToldGeneration = notifierPluginStatusGeneration
+        guard notifierPlugin.hostChannel != answer else { return }
         notifierPlugin.hostChannel = answer
         clearSettledNotifierPluginUpdateOutcome()
     }
 
     /// What the plugin on `dashboardID` keeps after it was told, or nil when
-    /// there was nothing to tell it or it couldn't be: the next read asks again.
+    /// there was nothing to tell it or it couldn't be: the next read asks
+    /// again. One change at a time: a choice made while one is on its way is
+    /// told after it, from what the host kept.
     func tellNotifierPluginChannel(_ status: NotifierPluginStatus, dashboardID: UUID,
                                    post: ([String: Any]) async throws -> [String: Any]) async -> NotifierPluginHostChannel? {
-        guard let host = status.hostChannel, !status.isManaged else { return nil }
-        let choice = notifierPluginNoticeChannel
-        guard let change = host.change(to: choice, untold: dashboardsUntoldPluginChannel.contains(dashboardID),
-                                       stable: status.stableVersionToHold), let body = change.body else {
-            // A build that names no stable version can't tell it Stable yet.
-            if choice.followsMain || status.stableVersionToHold != nil { dashboardsUntoldPluginChannel.remove(dashboardID) }
-            return nil
+        guard var host = status.hostChannel, !status.isManaged,
+              dashboardsBeingToldPluginChannel.insert(dashboardID).inserted else { return nil }
+        defer { dashboardsBeingToldPluginChannel.remove(dashboardID) }
+        var kept: NotifierPluginHostChannel?
+        while true {
+            let choice = notifierPluginNoticeChannel
+            guard let change = host.change(to: choice, untold: dashboardsUntoldPluginChannel.contains(dashboardID),
+                                           stable: status.stableVersionToHold), let body = change.body else {
+                // A build that names no stable version can't tell it Stable yet.
+                if choice.followsMain || status.stableVersionToHold != nil { dashboardsUntoldPluginChannel.remove(dashboardID) }
+                return kept
+            }
+            guard let response = try? await post(body), let answer = NotifierPluginHostChannel(from: response) else { return kept }
+            kept = answer
+            host = answer
+            guard notifierPluginNoticeChannel != choice else {
+                dashboardsUntoldPluginChannel.remove(dashboardID)
+                return kept
+            }
         }
-        guard let response = try? await post(body), let kept = NotifierPluginHostChannel(from: response) else { return nil }
-        // Picked something else meanwhile: that choice is still to be told.
-        if notifierPluginNoticeChannel == choice { dashboardsUntoldPluginChannel.remove(dashboardID) }
-        return kept
     }
 
     private func applyNotifierPluginNoticeChannel() {

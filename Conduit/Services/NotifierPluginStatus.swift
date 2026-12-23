@@ -229,10 +229,14 @@ struct NotifierPluginStatus: Equatable {
         heldVersion ?? newestVersion
     }
 
-    /// The stable version this host stays on.
+    /// The stable version this host stays on, or will once it's told: an
+    /// update asked for before then doesn't go past it.
     var heldVersion: String? {
-        if case .stable(let version) = hostChannel { return version }
-        return nil
+        switch hostChannel {
+        case .stable(let version): return version
+        case .unset: return followsMain ? nil : stableVersionToHold
+        case .latest, nil: return nil
+        }
     }
 
     private var newestVersion: String {

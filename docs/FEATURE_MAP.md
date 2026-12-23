@@ -9846,14 +9846,14 @@ the message itself, as its Telegram bot does with a voice note (issue 5291).
 **Code**
 - The hand-over and its answers: `Conduit/Services/VoiceMessageArrival.swift` (Message, Sent, UnconfirmedError, send, audio)
 - Who writes the words: `Conduit/Services/AppState+VoiceMessage.swift` (hermesWritesVoiceMessage, submitVoiceMessageForWriting, sendVoiceMessageOnArrival, transcribeVoiceMessage), `Conduit/Voice/DictationRecognizers.swift` (HermesDictationRecognizer.endAudio), `Conduit/Voice/HermesVoiceGateway.swift` (writesVoiceMessagesOnArrival)
-- The send and its bubble: `Conduit/Services/AppState+SendMessage.swift` (sendMessage's unwrittenVoice), `Conduit/Models/Models.swift` (Attachment.voiceSeconds), `Conduit/Services/HermesClient.swift` (voiceMessageFiles, PromptReceipt.noteAdmission), `Conduit/Voice/VoiceMessageRecorder.swift` (VoiceMessage.unwrittenText), `Conduit/Services/TurnSurface.swift` (withoutWords)
+- The send and its bubble: `Conduit/Services/AppState+SendMessage.swift` (sendMessage's unwrittenVoice), `Conduit/Models/Models.swift` (Attachment.voiceSeconds, voiceHeard), `Conduit/Services/HermesClient.swift` (voiceMessageFiles, PromptReceipt.noteAdmission), `Conduit/Voice/VoiceMessageRecorder.swift` (VoiceMessage.unwrittenText), `Conduit/Services/TurnSurface.swift` (withoutWords)
 - Plugin: `notifier/dashboard/api/voice_messages.py` (POST and GET /voice-messages), `notifier/work_broker.py` (Broker.send's compose), `notifier/dictation_vocabulary.py` (corrections); tests `notifier/tests/test_voice_messages.py`
 - Tests: `ConduitTests/VoiceMessageLockTests.swift` (the tests under "Written out by Hermes")
 
 **Rulings**
 - One upload that sends right away, with Hermes writing the words on arrival. Moving through Read Aloud and never falling back to the iPhone's voice, asked for in the same issue, aren't part of it (issue 5291, Eric 2026-12-23, #5314 with notifier#1948 and desktop#2470).
 - The bubble is in the chat at once and takes the words when Hermes has them. The recorder is free for the next message meanwhile.
-- The recording stays on the phone until Hermes says the message went. When Hermes says it didn't, the phone sends it as before, without sending the audio up again. When nobody can say, it comes back with the line to check the chat first, and is never sent again on its own.
+- The recording stays on the phone until Hermes says the message went. When Hermes says it didn't, the phone sends it as before: its file is in the chat already, and Hermes' transcription gets the audio for the words. When nobody can say, another dashboard opened meanwhile included, it comes back with the line to check the chat first, and is never sent again on its own.
 - A message handed over twice under one id is one message, and messages for one chat go in the order they were handed over.
 - A Hermes that can't write the words down sends the recording without them, as the phone did.
 
@@ -10110,7 +10110,7 @@ voice message" (done)
 - A dashboard's kept voice messages belong to its signed-in user: they go at its sign-out or move to another server, with its drafts (issue 2702), including one on the recorder and ones not yet offered again; an unsaved server's go at its sign-out and when Conduit moves to another server; other dashboards' stay (2026-12-10, #4288).
 
 **Open gaps**
-- Not a background `URLSession`: past iOS's background time (a slow upload over mobile data, or a long recording) the send stops, and the message comes back to its chat the next time it is open. With the Hermes engine Hermes sends the message itself once its audio is up, so only the upload needs the phone (see Voice message written out on arrival).
+- Not a background `URLSession`: past iOS's background time (a slow upload over mobile data, or a long recording) the send stops, and the message comes back to its chat the next time it is open. With the Hermes engine Hermes sends the message itself, so the phone is needed only until its audio is up and Hermes has taken the message (see Voice message written out on arrival).
 - A message whose words were still on their way when Conduit stopped comes back with the words so far (none for a Hermes engine that hadn't answered), sent as a partial transcript that points at the audio; it isn't transcribed again.
 - Not yet checked on a device: locking right after Send over mobile data, and a message coming back after Conduit was closed from the app switcher.
 

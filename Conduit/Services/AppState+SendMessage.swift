@@ -311,8 +311,13 @@ extension AppState {
                 } else {
                     // Hermes didn't send it: it goes from here, as a message
                     // to a Hermes that can't write it out does.
-                    let words = await transcribeVoiceMessage(atAttachment: voice)
-                    written = VoiceMessage.promptText(duration: seconds, transcript: words)
+                    // Without all of its words, what was heard as it was
+                    // recorded goes; another Hermes never gets its audio.
+                    let words = activeDashboardID == surfaceReportedOn
+                        ? await transcribeVoiceMessage(atAttachment: voice) : ""
+                    written = VoiceMessage.promptText(
+                        duration: seconds, transcript: words.isEmpty ? voice.voiceHeard ?? "" : words, complete: !words.isEmpty
+                    )
                     promptText = Self.promptText(written, fileReferences: fileReferences)
                     surfaceReport = reportSurface(promptText)
                     await surfaceReport?.value
@@ -452,7 +457,12 @@ extension AppState {
                     } else if let admission = receipt.admissionID {
                         // `hermes dashboard` forwarded it behind a turn the
                         // gateway runs: it waits in the dock (Eric, 2026-11-27).
-                        holdForwardedSend(admissionID: admission, rowID: userMessage.id, text: userMessage.content, sessionID: sessionId)
+                        holdForwardedSend(
+                            admissionID: admission, rowID: userMessage.id,
+                            // A voice message's row has its words by now.
+                            text: messages.first { $0.id == userMessage.id }?.content ?? userMessage.content,
+                            sessionID: sessionId
+                        )
                     }
                 case .redirected:
                     // Hermes replaces/corrects the current live model request;

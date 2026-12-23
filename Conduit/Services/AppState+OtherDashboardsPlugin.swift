@@ -100,18 +100,27 @@ extension AppState {
         if otherDashboardPlugins[id] != entry { otherDashboardPlugins[id] = entry }
         clearSettledOtherDashboardPluginOutcome(id)
         if id != dashboardIDOnScreen, let kept = keptDashboardRuntimes[id] {
+            // Tells it which versions to install too.
             keepPluginReport(response, of: kept, for: id)
             // Its feeds may reach the Inbox widget now (DeepSeek on #4844).
             act(onRuntime: runtimeOnScreen) { syncInboxWidgetSources() }
+        } else {
+            Task { await syncOtherDashboardPluginChannel(id) }
         }
-        Task { await syncOtherDashboardPluginChannel(id) }
     }
 
     /// Tells another combined dashboard's plugin which versions to install,
-    /// as `syncNotifierPluginChannel` does the one on screen.
-    func syncOtherDashboardPluginChannel(_ id: UUID) async {
+    /// as `syncNotifierPluginChannel` does the one on screen. `report`: its
+    /// capabilities answer just read, for one with no row yet.
+    func syncOtherDashboardPluginChannel(_ id: UUID, report: [String: Any]? = nil) async {
         guard id != dashboardIDOnScreen, let bridge = otherDashboardBridge(id) else { return }
-        let answer = await tellNotifierPluginChannel(otherDashboardPluginStatus(id), dashboardID: id) { body in
+        var status = otherDashboardPluginStatus(id)
+        if let report {
+            status.state = NotifierPluginStatus.state(from: report)
+            status.managedBy = NotifierPluginStatus.managedBy(from: report)
+            status.hostChannel = NotifierPluginHostChannel(from: report)
+        }
+        let answer = await tellNotifierPluginChannel(status, dashboardID: id) { body in
             try await bridge.requestJSON(path: NotifierPluginHostChannel.path, method: "POST", body: body)
         }
         guard let answer, otherDashboardBridge(id) === bridge, isCombinedDashboard(id),

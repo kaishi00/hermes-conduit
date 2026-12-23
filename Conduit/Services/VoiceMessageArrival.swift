@@ -22,6 +22,9 @@ enum VoiceMessageArrival {
     /// How many questions in a row may go unanswered (the phone off the
     /// network, Hermes restarting) before nobody can say what became of it.
     static let unansweredLimit = 60
+    /// How many times to ask in all, about half an hour, before a Hermes
+    /// that is still writing is given up on.
+    static let askedLimit = 680
 
     struct Message {
         let id: String
@@ -70,8 +73,9 @@ enum VoiceMessageArrival {
     /// Hands the message over and waits for its words. Nil when Hermes
     /// didn't send it, for the caller to send it as before: it can't, won't
     /// for now, or its chat refused the turn. Throws `UnconfirmedError` when
-    /// it may have gone. `reachable` false (another dashboard is on screen by
-    /// now) ends the wait: Hermes has it, and its words aren't heard here.
+    /// it may have gone, another dashboard on screen by now included
+    /// (`reachable` false): Hermes has it, and what became of it isn't heard
+    /// here.
     @MainActor
     static func send(
         _ message: Message,
@@ -87,10 +91,12 @@ enum VoiceMessageArrival {
                 answer = try await request(route(path), "POST", message.body)
                 break
             } catch {
-                // Never sent, unless an earlier try may have been taken.
-                guard wasUnanswered(error) || attempt > 1 && !wasRefused(error) else { return nil }
-                guard attempt < handOverTries else { throw UnconfirmedError() }
+                // Never sent, unless an earlier try may have been taken: a
+                // refusal of this one says nothing about that.
+                guard wasUnanswered(error) || attempt > 1 else { return nil }
+                guard attempt < handOverTries, reachable() else { throw UnconfirmedError() }
                 await wait(.seconds(attempt))
+                guard reachable() else { throw UnconfirmedError() }
                 attempt += 1
             }
         }
@@ -99,7 +105,7 @@ enum VoiceMessageArrival {
         while true {
             switch answer["state"] as? String {
             case "writing":
-                break
+                guard asked < askedLimit else { throw UnconfirmedError() }
             case "failed":
                 return nil
             case "sent":
@@ -114,7 +120,7 @@ enum VoiceMessageArrival {
             }
             await wait(asked < 80 ? .milliseconds(700) : .seconds(3))
             asked += 1
-            guard reachable() else { return Sent(text: "", outcome: .accepted, admissionID: nil) }
+            guard reachable() else { throw UnconfirmedError() }
             do {
                 answer = try await request(route("\(path)/\(message.id)"), "GET", nil)
                 unanswered = 0
@@ -138,12 +144,6 @@ enum VoiceMessageArrival {
         default:
             return true
         }
-    }
-
-    /// The plugin, or the dashboard in front of it, answered no.
-    private static func wasRefused(_ error: Error) -> Bool {
-        guard case .http? = error as? DashboardTicketBridgeError else { return false }
-        return !wasUnanswered(error)
     }
 
     /// The recording as Hermes' transcription takes it, for a message Hermes

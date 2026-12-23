@@ -801,6 +801,13 @@ extension GatewayRestartTests {
         runs("0.340.0")
         XCTAssertEqual(status.offeredVersion, "0.345.0", "a host that keeps no choice")
 
+        // Not told yet: an update asked for now stops at the stable version too.
+        status.hostChannel = .unset
+        XCTAssertEqual(status.heldVersion, "0.341.0")
+        status.followsMain = true
+        XCTAssertNil(status.heldVersion)
+        status.followsMain = false
+
         status.hostChannel = .stable(version: "0.341.0")
         XCTAssertEqual(status.offeredVersion, "0.341.0")
         XCTAssertEqual(status.noticeVersion, "0.341.0")
@@ -879,6 +886,26 @@ extension GatewayRestartTests {
         status.managedBy = ""
         let managed = await tell(here)
         XCTAssertNil(managed)
+
+        // Changed back while the first change was on its way: the host ends
+        // on the last choice, though it had that one when both were made.
+        status.managedBy = nil
+        status.hostChannel = .latest
+        appState.setNotifierPluginNoticeChannel(.stableOnly)
+        told = []
+        let last = await appState.tellNotifierPluginChannel(status, dashboardID: here.id) { body in
+            told.append(body.compactMapValues { $0 as? String })
+            if told.count == 1 {
+                appState.setNotifierPluginNoticeChannel(.everyVersion)
+                let meanwhile = await tell(here)
+                XCTAssertNil(meanwhile, "one change at a time")
+                XCTAssertTrue(appState.dashboardsUntoldPluginChannel.contains(here.id))
+            }
+            return ["ok": true, "update_channel": body]
+        }
+        XCTAssertEqual(last, .latest)
+        XCTAssertEqual(told, [["channel": "stable", "version": "0.341.0"], ["channel": "latest"]])
+        XCTAssertFalse(appState.dashboardsUntoldPluginChannel.contains(here.id))
     }
 
     func testTheStableVersionIsReadFromChannelsYAML() {

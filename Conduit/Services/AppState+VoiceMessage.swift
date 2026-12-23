@@ -221,10 +221,12 @@ extension AppState {
 
     /// Whether Hermes writes this one's words when it arrives (issue 5291):
     /// the voice message engine is Hermes' own, its live words didn't cover
-    /// the recording, and the plugin can.
+    /// the recording, and the plugin can. A plugin not read yet (a kept
+    /// message sent right after launch) may have been left its words, so it
+    /// goes the same way, and is written out from here when it can't.
     private func hermesWritesVoiceMessage(_ recording: VoiceMessageRecorder.Recording) -> Bool {
         !recording.transcriptIsComplete && VoiceMessageEngine.current() == .hermes
-            && notifierPlugin.reports(VoiceMessageArrival.capability)
+            && (notifierPlugin.state == .unknown || notifierPlugin.reports(VoiceMessageArrival.capability))
     }
 
     /// Sends the recording for Hermes to write out: one upload, and its
@@ -241,6 +243,7 @@ extension AppState {
         guard let handedOff = recorder.handOff() else { return false }
         var attachment = attachment
         attachment.voiceSeconds = recording.duration
+        attachment.voiceHeard = recording.transcript
         let sent = await submitComposer(
             text: VoiceMessage.unwrittenText(duration: recording.duration), attachments: [attachment], context: context
         )
@@ -295,7 +298,8 @@ extension AppState {
     /// A voice message's words from Hermes' transcription, for one Hermes
     /// was to write out and didn't. Empty when it can't: the audio still goes.
     func transcribeVoiceMessage(at url: URL) async -> String {
-        guard let audio = await VoiceMessageArrival.audio(at: url), let gateway = makeVoiceGateway(),
+        // This Hermes', though another is on screen once the file is read.
+        guard let gateway = makeVoiceGateway(), let audio = await VoiceMessageArrival.audio(at: url),
               let heard = try? await gateway.transcribe(audio) else { return "" }
         return DictationCorrections.apply(heard)
     }
@@ -388,6 +392,7 @@ extension AppState {
             } catch {
                 return notSent()
             }
+            guard stillWhereItWasRecorded() else { return notSent() }
             let heard = await transcribeVoiceMessage(at: recording.url)
             if !heard.isEmpty { (transcript, isComplete) = (heard, true) }
             guard stillWhereItWasRecorded() else { return notSent() }

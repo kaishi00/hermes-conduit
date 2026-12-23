@@ -577,6 +577,70 @@ final class VoiceMessageLockTests: XCTestCase {
         }
     }
 
+    func testAMessageHermesMayHaveTakenIsNeverCalledSentOrUnsent() async throws {
+        let message = VoiceMessageArrival.Message(
+            id: "voice-1", sessionID: "s", file: "/v.m4a", reference: "@file:/v.m4a", seconds: 2, busy: .queue, surface: nil
+        )
+        func unconfirmed(
+            reachable: () -> Bool = { true }, _ answer: (_ method: String) throws -> [String: Any]
+        ) async -> Bool {
+            do {
+                _ = try await VoiceMessageArrival.send(message, reachable: reachable, wait: { _ in }) { _, method, _ in
+                    try answer(method)
+                }
+                return false
+            } catch {
+                return error is VoiceMessageArrival.UnconfirmedError
+            }
+        }
+
+        // A refusal after a try nothing answered says nothing about that try.
+        var asked = 0
+        let refusedLater = await unconfirmed { _ in
+            asked += 1
+            throw DashboardTicketBridgeError.http(status: asked == 1 ? 504 : 503, detail: "")
+        }
+        XCTAssertTrue(refusedLater)
+        XCTAssertEqual(asked, VoiceMessageArrival.handOverTries)
+
+        // Another dashboard on screen: it is never asked, and nothing says it went.
+        var here = true
+        asked = 0
+        let leftBeforeRetry = await unconfirmed(reachable: { here }) { _ in
+            asked += 1
+            here = false
+            throw URLError(.timedOut)
+        }
+        XCTAssertTrue(leftBeforeRetry)
+        XCTAssertEqual(asked, 1)
+        here = true
+        asked = 0
+        let leftWhileWriting = await unconfirmed(reachable: { here }) { _ in
+            asked += 1
+            here = false
+            return ["state": "writing"]
+        }
+        XCTAssertTrue(leftWhileWriting)
+        XCTAssertEqual(asked, 1)
+
+        let neverDone = await unconfirmed { _ in ["state": "writing"] }
+        XCTAssertTrue(neverDone, "a Hermes that writes for ever is given up on")
+    }
+
+    func testAKeptMessageSentBeforeThePluginIsReadIsWrittenOutFromThePhone() async throws {
+        let rig = Rig(fails: .settling)
+        let (harness, asked) = arrivalHarness([["state": "sent"]])
+        harness.appState.notifierPlugin.state = .unknown
+
+        let sent = await recordAndSend(rig, in: harness)
+
+        XCTAssertTrue(sent)
+        XCTAssertTrue(asked.calls.isEmpty, "nothing says this Hermes can")
+        XCTAssertEqual(harness.transport.prompts.count, 1)
+        XCTAssertEqual(rig.recorder.phase, .idle)
+        XCTAssertTrue(rig.store.messages().isEmpty)
+    }
+
     func testASentMessageWhoseIdCameToNameAnotherChatIsKeptNotSent() async throws {
         let rig = Rig()
         let harness = makeHarness()
