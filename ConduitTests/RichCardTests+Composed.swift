@@ -1043,6 +1043,29 @@ extension AppStateVoiceCapabilityTests {
         XCTAssertEqual(TranscriptDirectives.naming(in: text), "Here:\n(a card in the chat: Bagels)\nDone.")
     }
 
+    func testACardAReplyWritesIsSaidByItsTitleAsItStreams() {
+        func said(_ reply: String, every size: Int) -> String {
+            var filter = SpokenMediaTagFilter()
+            var said = ""
+            var rest = Substring(reply)
+            while !rest.isEmpty {
+                said += filter.feed(String(rest.prefix(size)))
+                rest = rest.dropFirst(size)
+            }
+            return said + filter.finish()
+        }
+        for fence in ["```", "~~~~"] {
+            let card = "\(fence)ui\n<Card title=\"Bagels\">\n<Text>`Plain` MEDIA:/a.png</Text>\n</Card>\n\(fence)"
+            for size in [1, 2, 3, 7, 200] {
+                XCTAssertEqual(said("Here:\n\(card)\nDone.", every: size), "Here:\nBagels.\nDone.", "split every \(size)")
+                XCTAssertEqual(said(card, every: size), "Bagels.", "a card alone, split every \(size)")
+            }
+        }
+        XCTAssertEqual(said("```ui\n<Card title=\"Cut off\">\n<Te", every: 4), "Cut off.", "one never closed")
+        let code = "```swift\nlet a = 1\n```\n`b` and ~5 more"
+        XCTAssertEqual(said(code, every: 1), code, "other code as it was")
+    }
+
     func testOnlyWhatDrawsIsAskedForWhileACardIsWritten() {
         XCTAssertEqual(ReplyCards.askable("<Card title=\"a", isFinal: false), "")
         XCTAssertEqual(ReplyCards.askable("<Card><Text>Hel", isFinal: false), "<Card><Text>")

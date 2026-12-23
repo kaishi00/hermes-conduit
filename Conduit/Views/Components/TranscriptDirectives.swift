@@ -159,6 +159,13 @@ enum TranscriptDirectives {
         language.trimmingCharacters(in: .whitespaces).lowercased() == "ui"
     }
 
+    /// Whether a fence's opening line opens a card.
+    static func opensCard(_ line: String) -> Bool {
+        let opening = line.trimmingCharacters(in: .whitespaces)
+        guard let mark = opening.first else { return false }
+        return isCardLanguage(String(opening.drop { $0 == mark }))
+    }
+
     enum CardPiece: Equatable {
         case text(String)
         /// The markup in a `ui` block.
@@ -179,9 +186,7 @@ enum TranscriptDirectives {
         while index < lines.count {
             let isInside = fence.isOpen
             let isFenced = fence.isCode(lines[index])
-            let opening = lines[index].trimmingCharacters(in: .whitespaces)
-            guard !isInside, isFenced, let mark = opening.first,
-                  isCardLanguage(String(opening.drop { $0 == mark })) else {
+            guard !isInside, isFenced, opensCard(lines[index]) else {
                 run.append(lines[index])
                 index += 1
                 continue

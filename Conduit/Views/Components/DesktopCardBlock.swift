@@ -34,8 +34,11 @@ extension TranscriptDirectives {
     /// reply wrote is a short note, and tags go.
     static func readable(from text: String) -> String {
         rewriting(text, preview: { _ in nil }, card: { _ in DesktopCardDirective.spokenNote },
-                  written: { ($0 ?? AppLocalization.string("Card")) + "." }, page: ReplyHTML.spokenNote)
+                  written: writtenCardNote, page: ReplyHTML.spokenNote)
     }
+
+    /// Said where a card the reply wrote is.
+    static func writtenCardNote(_ title: String?) -> String { (title ?? AppLocalization.string("Card")) + "." }
 
     /// Shown where a card the reply wrote is in a preview line.
     static func cardPreviewNote(_ title: String?) -> String { "🗂 " + (title ?? AppLocalization.string("Card")) }
