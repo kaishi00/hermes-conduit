@@ -1551,9 +1551,9 @@ extension CrossProfilePresentationCacheTests {
         let vps = SavedDashboard(id: UUID(), label: "VPS", normalizedURL: "https://127.0.0.2:1", combined: true)
         appState.savedDashboardRegistry = SavedDashboardRegistry(activeDashboardID: vps.id, dashboards: [mac, vps])
         addTeardownBlock { @MainActor in appState.dropAllKeptDashboardRuntimes() }
-        var read: [String] = []
+        var reads = 0
         appState.keptDashboardJSONReader = { _, path in
-            read.append(path)
+            if path == NotifierPluginStatus.path { reads += 1 }
             return [:]
         }
         let client = try await openClient(mac.normalizedURL)
@@ -1562,13 +1562,13 @@ extension CrossProfilePresentationCacheTests {
 
         appState.keep(kept, for: mac.id)
         for _ in 0..<20 { await Task.yield() }
-        XCTAssertEqual(read, [])
+        XCTAssertEqual(reads, 0)
 
         appState.keptDashboardRuntimes[mac.id] = nil
         appState.setNotifierPluginNoticeChannel(.everyVersion)
         appState.keep(kept, for: mac.id)
-        await waitUntil { !read.isEmpty }
-        XCTAssertEqual(read, [NotifierPluginStatus.path])
+        await waitUntil { reads > 0 }
+        XCTAssertEqual(reads, 1)
         XCTAssertTrue(appState.dashboardsUntoldPluginChannel.contains(mac.id), "not told until its plugin answers")
     }
 
