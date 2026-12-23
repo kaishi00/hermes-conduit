@@ -16,18 +16,24 @@ enum BotWorkBarList {
     static let least = 3
 
     /// The workstreams the bar shows: what waits on the user, then what
-    /// runs, newest started first, which holds a name still while its work
-    /// moves on; then what the user pinned and the last finished. The one
-    /// open is always there, at the end when nothing else puts it there.
+    /// runs, then what the user pinned and the last finished. The one open
+    /// is always there, at the end when nothing else puts it there.
     static func items(_ all: [BotWorkItem], open: BotWorkItem? = nil) -> [BotWorkItem] {
-        let chats = all.filter { $0.kind == .workstream && $0.fromCall.isEmpty && !$0.isClosed && !$0.sessionID.isEmpty }
-        let going = chats.filter(isGoing).sorted { started($0) > started($1) }
+        let chats = inOrder(all.filter { $0.kind == .workstream && $0.fromCall.isEmpty && !$0.isClosed && !$0.sessionID.isEmpty })
+        let going = chats.filter(isGoing)
         var shown = going.filter(\.needsYou) + going.filter { !$0.needsYou }
-        let rest = chats.filter { !isGoing($0) }.sorted { $0.updatedAt > $1.updatedAt }
+        let rest = chats.filter { !isGoing($0) }
         shown += rest.filter(\.isPinned)
         shown += rest.filter { !$0.isPinned }.prefix(max(0, least - shown.count))
         if let open, !shown.contains(where: { $0.ref == open.ref }) { shown.append(open) }
         return shown
+    }
+
+    /// What's going, newest started first, which holds a name still while
+    /// its work moves on; then the finished, the last one first.
+    static func inOrder(_ items: [BotWorkItem]) -> [BotWorkItem] {
+        items.filter(isGoing).sorted { started($0) > started($1) }
+            + items.filter { !isGoing($0) }.sorted { $0.updatedAt > $1.updatedAt }
     }
 
     /// Under way, or stopped on the user. Work ready to look at is finished:
@@ -55,13 +61,14 @@ enum BotWorkBarList {
 
     /// Each workstream's name in the bar, by its ref: a long title's first
     /// part ("Contributor fixes: session titles, dictation" reads
-    /// "Contributor fixes"). Two that would read the same keep their titles.
+    /// "Contributor fixes"). Two that start the same would look the same,
+    /// cut to a name's width, so their numbers go first ("W12 · Release notes").
     static func names(_ items: [BotWorkItem]) -> [String: String] {
         let short = items.map { ($0.ref, shortName($0.shownTitle)) }
-        let counts = Dictionary(short.map { ($0.1.lowercased(), 1) }, uniquingKeysWith: +)
-        let titles = Dictionary(items.map { ($0.ref, $0.shownTitle) }, uniquingKeysWith: { first, _ in first })
+        func start(_ name: String) -> String { String(name.prefix(longName)).lowercased() }
+        let counts = Dictionary(short.map { (start($0.1), 1) }, uniquingKeysWith: +)
         return Dictionary(short.map { ref, name in
-            (ref, counts[name.lowercased(), default: 0] > 1 ? titles[ref] ?? name : name)
+            (ref, counts[start(name), default: 0] > 1 ? "\(ref) · \(name)" : name)
         }, uniquingKeysWith: { first, _ in first })
     }
 
@@ -85,6 +92,8 @@ enum BotWorkBarList {
     /// Where the row starts: on the name at `first`, cut to `cut` when it
     /// only fills what the ones after it leave, with `tail` of room left
     /// after the last name, which an open one too long for the row takes.
+    /// `cut` is always under the name's own width (it would be whole
+    /// otherwise), so the most a name may take leaves no gap there.
     struct Start: Equatable {
         var first = 0
         var cut: CGFloat?

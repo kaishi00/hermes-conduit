@@ -24,6 +24,7 @@ struct PendingVoiceCallLeft: Equatable {
 final class BotWorkStore: ObservableObject {
     @Published private(set) var snapshots: [String: BotWorkSnapshot] = [:] {
         didSet {
+            onWorkChanged?()
             let ids = snapshots.values.reduce(into: Set<String>()) { $0.formUnion($1.sessionIDs) }
             guard ids != workstreamSessionIDs else { return }
             workstreamSessionIDs = ids
@@ -34,6 +35,8 @@ final class BotWorkStore: ObservableObject {
     /// Called when the set of workstream chats changes, so lists already
     /// shown (All profiles, search, the Chats list) leave out one that just became known.
     var onWorkstreamsChanged: (@MainActor () -> Void)?
+    /// Called when any bot's work changes, for a search that names it.
+    var onWorkChanged: (@MainActor () -> Void)?
     /// What the last action on each bot's work said when it did nothing
     /// ("W3 can't continue while it's running"), for its panel to show.
     /// The last refusal per bot, with the workstream it was for.
@@ -206,14 +209,15 @@ final class BotWorkStore: ObservableObject {
         return !workstreamSessionIDs.isDisjoint(with: SessionContentSearch.identities(of: session))
     }
 
-    /// The workstream a chat is, with its bot's profile.
-    func workstream(forSession ids: Set<String>) -> (profile: String, item: BotWorkItem)? {
+    /// The workstream a chat is, with its bot's profile. Of `owner`'s only,
+    /// for a chat whose profile is known: two can hold the same chat id.
+    func workstream(forSession ids: Set<String>, of owner: String? = nil) -> (profile: String, item: BotWorkItem)? {
         guard !ids.isEmpty else { return nil }
-        for (profile, snapshot) in snapshots {
+        for (profile, snapshot) in snapshots where Self.isOwner(owner, profile) {
             if let item = snapshot.item(forSession: ids) { return (profile, item) }
         }
         // A resolved one, opened from the Resolved list.
-        for (profile, list) in resolvedLists {
+        for (profile, list) in resolvedLists where Self.isOwner(owner, profile) {
             if let item = list.items.first(where: { $0.kind == .workstream && $0.fromCall.isEmpty && ids.contains($0.sessionID) }) {
                 return (profile, item)
             }
@@ -224,12 +228,16 @@ final class BotWorkStore: ObservableObject {
     /// The bot whose workstream a chat is, also for one known only by the
     /// plugin's list of every workstream's chat (a resolved one whose
     /// Resolved list wasn't read). Nil for any other chat.
-    func workstreamProfile(forSession ids: Set<String>) -> String? {
+    func workstreamProfile(forSession ids: Set<String>, of owner: String? = nil) -> String? {
         guard !ids.isEmpty else { return nil }
-        if let found = workstream(forSession: ids) { return found.profile }
+        if let found = workstream(forSession: ids, of: owner) { return found.profile }
         return snapshots.keys.sorted().first { profile in
-            snapshots[profile].map { !$0.sessionIDs.isDisjoint(with: ids) } ?? false
+            Self.isOwner(owner, profile) && snapshots[profile].map { !$0.sessionIDs.isDisjoint(with: ids) } ?? false
         }
+    }
+
+    private static func isOwner(_ owner: String?, _ profile: String) -> Bool {
+        owner.map { AppState.profilesMatch($0, profile) } ?? true
     }
 }
 
@@ -918,6 +926,16 @@ extension AppState {
         onChatRuntimeValue(unreachable: nil) {
             botWork.workstream(forSession: ids.reduce(into: ids) { $0.formUnion(chatOwnSessionIDs(for: $1)) })
         }
+    }
+
+    /// Whether a workstream's chat is the one on screen: its bot's, on its
+    /// dashboard, since two can hold a chat of the same id. A resolved one
+    /// known only by its chat goes by that and the profile in use.
+    func isOnScreen(workstream session: String, profile: String, in farDashboardID: UUID?) -> Bool {
+        guard farDashboardID == farChatDashboardID, activeRoomSurface == nil else { return false }
+        let open = activeWorkstream
+        return (open?.item.sessionID ?? activeSessionId) == session
+            && Self.profilesMatch(open?.profile ?? activeProfile, profile)
     }
 
     /// The open workstream when the composer's Stop stops it: its turn runs

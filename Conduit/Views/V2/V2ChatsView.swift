@@ -1726,6 +1726,7 @@ struct V2ChatsView: View {
     }
 
     private func updateContentSearch(_ query: String) {
+        appState.followSearchedWork(!query.isEmpty)
         contentSearch.update(
             query: query,
             context: appState.sessionContentSearchContext(acrossAllProfiles: appState.isAllProfilesChatsOn)
@@ -1848,7 +1849,10 @@ struct V2ChatsView: View {
         let lookup = showingProjects || localOnly ? "" : searchText
         // A filter lists chats of its kind, and none of them is a workstream.
         let workMatches = search.exact || !selection.isEmpty ? [] : appState.workstreams(named: lookup)
-        let contentRows = lookup.isEmpty ? [] : contentSearchRows(displayed, named: workMatches).filter {
+        // One still behind Show more isn't drawn by name yet, so a message
+        // found in it shows below.
+        let namedWork = showsEveryWorkMatch ? workMatches : Array(workMatches.prefix(BotWorkSearch.shownFirst))
+        let contentRows = lookup.isEmpty ? [] : contentSearchRows(displayed, named: namedWork).filter {
             !search.exact || $0.hit.identities.contains(lookup.trimmingCharacters(in: .whitespacesAndNewlines))
         }
         let pageRows = search.exact ? [] : pageMatches
@@ -1961,11 +1965,11 @@ struct V2ChatsView: View {
             // neither buries the other.
             if layout.liveSections && !workMatches.isEmpty {
                 Section {
-                    ForEach(showsEveryWorkMatch ? workMatches : Array(workMatches.prefix(BotWorkSearch.shownFirst))) { match in
+                    ForEach(namedWork) { match in
                         workstreamRow(match)
                     }
-                    if !showsEveryWorkMatch, workMatches.count > BotWorkSearch.shownFirst {
-                        workstreamsShowMoreRow(hiddenCount: workMatches.count - BotWorkSearch.shownFirst)
+                    if workMatches.count > namedWork.count {
+                        workstreamsShowMoreRow(hiddenCount: workMatches.count - namedWork.count)
                     }
                 } header: {
                     sectionHeader(AppLocalization.string("Workstreams"))
@@ -2758,7 +2762,10 @@ struct V2ChatsView: View {
                 title: match.title,
                 time: match.place,
                 snippet: snippet ?? SessionSearchSnippet(runs: [.init(text: match.status, isMatch: false)]),
-                selection: .chat(isActive: match.sessionID == appState.activeSessionId, beside: openBeside)
+                selection: .chat(
+                    isActive: appState.isOnScreen(workstream: match.sessionID, profile: match.profile, in: match.farDashboardID),
+                    beside: openBeside
+                )
             )
         }
         .buttonStyle(.plain)

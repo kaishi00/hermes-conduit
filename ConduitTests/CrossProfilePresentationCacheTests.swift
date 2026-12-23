@@ -3886,9 +3886,23 @@ extension CrossProfilePresentationCacheTests {
         XCTAssertNil(appState.screenBotWork.workstream(forSession: ["far-w1"]))
         XCTAssertEqual(appState.shownBotChat(byOpenChatToo: true).workstreamOf, "atlas", "the bar over its composer stands there too")
         XCTAssertEqual(appState.shownBotChat(byOpenChatToo: true).workstream, "far-w1")
+        XCTAssertTrue(appState.isOnScreen(workstream: "far-w1", profile: "atlas", in: mac.id))
+        XCTAssertFalse(appState.isOnScreen(workstream: "far-w1", profile: "atlas", in: nil), "not one of that id here")
         appState.farChat = nil
         XCTAssertNil(appState.activeWorkstream, "the one on screen's chat of that id isn't it")
         appState.activeSessionId = nil
+
+        // The Chats search finds it there only, and says where: both
+        // dashboards can have a bot of that name.
+        func found(in dashboard: UUID?) -> BotWorkMatch? {
+            var hit = SessionContentSearchHit(sessionID: "far-w1", lineageRootID: nil, title: "Login bug",
+                                              snippet: SessionSearchSnippet(runs: []), lastActive: nil, isArchived: false)
+            hit.profile = "atlas"
+            hit.dashboardID = dashboard
+            return appState.workstream(of: SessionContentSearchRow(hit: hit, session: nil))
+        }
+        XCTAssertEqual(found(in: mac.id)?.place, "Mac · Atlas · W1")
+        XCTAssertNil(found(in: nil))
     }
 
     /// A far chat on another profile takes the kept socket on a client of

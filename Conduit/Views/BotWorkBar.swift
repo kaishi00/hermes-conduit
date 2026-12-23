@@ -91,6 +91,9 @@ struct BotWorkBarGate: View, Equatable {
 
     var body: some View {
         BotWorkBar(appState: appState, work: work, swapMotion: swapMotion, place: place, shows: shows, all: all)
+            // A new bar for another bot: names are measured by their
+            // numbers, and every bot has a W1.
+            .id("\(place.farDashboardID?.uuidString ?? "")\u{1F}\(place.profile)")
     }
 }
 
@@ -126,7 +129,7 @@ struct BotWorkBar: View {
         // A stack, not a Group, so the read runs while nothing shows.
         VStack(spacing: 0) {
             if shows, let snapshot, snapshot.isOn, snapshot.stripText != nil {
-                let open = place.openSession.flatMap { work.workstream(forSession: [$0])?.item }
+                let open = place.openSession.flatMap { work.workstream(forSession: [$0], of: place.profile)?.item }
                 let items = BotWorkBarList.items(snapshot.items, open: open)
                 if all != nil || !items.isEmpty {
                     bar(items, waiting: BotWorkBarList.waitingElsewhere(needsYouCount: snapshot.needsYouCount, shown: items))

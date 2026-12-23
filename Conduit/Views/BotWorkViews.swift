@@ -226,7 +226,7 @@ struct BotWorkPanel: View {
     /// Chat, else in the chat's own column.
     private func open(_ item: BotWorkItem) {
         // Opened over that workstream's own chat: it's under the list.
-        if !opensWorkstreamsBeside, appState.activeWorkstream?.item.sessionID == item.sessionID {
+        if !opensWorkstreamsBeside, appState.isOnScreen(workstream: item.sessionID, profile: profile, in: farDashboardID) {
             onClose()
             return
         }
