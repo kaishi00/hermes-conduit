@@ -49917,166 +49917,166 @@
         }
       }
     },
-    "Boards for explanations" : {
+    "Proactive boards" : {
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Boards für Erklärungen"
+            "value" : "Proaktive Boards"
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Tableros para explicaciones"
+            "value" : "Tableros proactivos"
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Tableaux pour les explications"
+            "value" : "Tableaux proactifs"
           }
         },
         "id" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Papan untuk penjelasan"
+            "value" : "Papan proaktif"
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Bacheche per le spiegazioni"
+            "value" : "Bacheche proattive"
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "説明用のボード"
+            "value" : "プロアクティブボード"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "설명용 보드"
+            "value" : "프로액티브 보드"
           }
         },
         "pl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Tablice do wyjaśnień"
+            "value" : "Tablice proaktywne"
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Quadros para explicações"
+            "value" : "Quadros proativos"
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Доски для объяснений"
+            "value" : "Проактивные доски"
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Açıklamalar için panolar"
+            "value" : "Proaktif panolar"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "解释用看板"
+            "value" : "主动看板"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "解釋用看板"
+            "value" : "主動看板"
           }
         }
       }
     },
-    "On, Hermes draws a board when a visual helps explain a system, a process or a set of states, keeping the explanation in its reply. Off, most explanations stay text." : {
+    "On, Hermes draws a board proactively when a visual materially improves understanding — weather, maps, plans, comparisons, architecture, workflows, UI states, checklists and diffs — even without an explicit request, and keeps the explanation in its reply. Off, boards appear only when the user asks or the answer would be hard to read without one." : {
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "An: Hermes zeichnet ein Board, wenn eine Grafik hilft, ein System, einen Prozess oder eine Reihe von Zuständen zu erklären, und behält die Erklärung in der Antwort. Aus: Die meisten Erklärungen bleiben Text."
+            "value" : "An: Hermes zeichnet ein Board proaktiv, wenn eine Grafik das Verständnis deutlich verbessert – Wetter, Karten, Pläne, Vergleiche, Architektur, Abläufe, UI-Zustände, Checklisten und Diffs –, selbst ohne ausdrückliche Anfrage, und behält die Erklärung in der Antwort. Aus: Boards erscheinen nur, wenn der Nutzer danach fragt oder die Antwort ohne sie schwer zu lesen wäre."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Activado: Hermes dibuja un tablero cuando una imagen ayuda a explicar un sistema, un proceso o un conjunto de estados, y mantiene la explicación en su respuesta. Desactivado: la mayoría de las explicaciones siguen siendo texto."
+            "value" : "Activado: Hermes dibuja un tablero de forma proactiva cuando una imagen mejora notablemente la comprensión —clima, mapas, planes, comparaciones, arquitectura, flujos de trabajo, estados de la interfaz, listas y diferencias—, incluso sin una solicitud explícita, y mantiene la explicación en su respuesta. Desactivado: los tableros aparecen solo cuando el usuario lo pide o la respuesta sería difícil de leer sin uno."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Activé : Hermes dessine un tableau quand une image aide à expliquer un système, un processus ou un ensemble d’états, et garde l’explication dans sa réponse. Désactivé : la plupart des explications restent du texte."
+            "value" : "Activé : Hermes dessine un tableau de façon proactive quand une image améliore nettement la compréhension — météo, cartes, plans, comparaisons, architecture, flux de travail, états de l’interface, listes et diffs —, même sans demande explicite, et garde l’explication dans sa réponse. Désactivé : les tableaux n’apparaissent que si l’utilisateur le demande ou si la réponse serait difficile à lire sans."
           }
         },
         "id" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Aktif: Hermes menggambar papan saat visual membantu menjelaskan sistem, proses, atau kumpulan status, dengan tetap menyertakan penjelasannya di balasan. Nonaktif: sebagian besar penjelasan tetap berupa teks."
+            "value" : "Aktif: Hermes menggambar papan secara proaktif saat visual sangat membantu pemahaman — cuaca, peta, rencana, perbandingan, arsitektur, alur kerja, status UI, daftar, dan diff —, bahkan tanpa permintaan eksplisit, dan tetap menyertakan penjelasannya di balasan. Nonaktif: papan hanya muncul saat pengguna memintanya atau jawabannya sulit dibaca tanpanya."
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Attivo: Hermes disegna una bacheca quando un elemento visivo aiuta a spiegare un sistema, un processo o un insieme di stati, mantenendo la spiegazione nella risposta. Spento: la maggior parte delle spiegazioni resta testo."
+            "value" : "Attivo: Hermes disegna una bacheca in modo proattivo quando un elemento visivo migliora sensibilmente la comprensione — meteo, mappe, piani, confronti, architettura, flussi di lavoro, stati dell’interfaccia, elenchi e diff —, anche senza una richiesta esplicita, e mantiene la spiegazione nella risposta. Spento: le bacheche compaiono solo quando l’utente lo chiede o la risposta sarebbe difficile da leggere senza."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "オン: 図がシステム、プロセス、状態のまとまりを説明するのに役立つとき、Hermes はボードを描き、説明は返信に残します。オフ: ほとんどの説明はテキストのままです。"
+            "value" : "オン: 天気、地図、計画、比較、アーキテクチャ、ワークフロー、UI の状態、チェックリスト、差分など、図が理解を大きく助けるとき、Hermes は明示的な依頼がなくても主体的にボードを描き、説明は返信に残します。オフ: ボードはユーザーが求めたとき、またはボードがないと回答が読みにくいときだけ表示されます。"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "켜짐: 시각 자료가 시스템, 프로세스 또는 상태 집합을 설명하는 데 도움이 되면 Hermes가 보드를 그리고 설명은 답장에 남깁니다. 꺼짐: 대부분의 설명은 텍스트로 유지됩니다."
+            "value" : "켜짐: 날씨, 지도, 계획, 비교, 아키텍처, 워크플로, UI 상태, 체크리스트, 변경 diff 등 시각 자료가 이해를 크게 돕는다면 명시적인 요청이 없어도 Hermes가 능동적으로 보드를 그리고 설명은 답장에 남깁니다. 꺼짐: 보드는 사용자가 요청하거나 보드 없이는 답장을 읽기 어려울 때만 나타납니다."
           }
         },
         "pl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Wł.: Hermes rysuje tablicę, gdy grafika pomaga wyjaśnić system, proces lub zbiór stanów, i zostawia wyjaśnienie w odpowiedzi. Wył.: większość wyjaśnień pozostaje tekstem."
+            "value" : "Wł.: Hermes rysuje tablicę z własnej inicjatywy, gdy grafika znacznie ułatwia zrozumienie — pogoda, mapy, plany, porównania, architektura, przepływy pracy, stany interfejsu, listy i diffy —, nawet bez wyraźnej prośby, i zostawia wyjaśnienie w odpowiedzi. Wył.: tablice pojawiają się tylko wtedy, gdy użytkownik o to poprosi lub odpowiedź byłaby bez nich trudna do odczytania."
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ativado: o Hermes desenha um quadro quando um visual ajuda a explicar um sistema, um processo ou um conjunto de estados, mantendo a explicação na resposta. Desativado: a maioria das explicações continua em texto."
+            "value" : "Ativado: o Hermes desenha um quadro de forma proativa quando um visual melhora muito a compreensão — clima, mapas, planos, comparações, arquitetura, fluxos de trabalho, estados da interface, listas e diffs —, mesmo sem um pedido explícito, e mantém a explicação na resposta. Desativado: os quadros aparecem apenas quando o usuário pede ou a resposta seria difícil de ler sem eles."
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Вкл.: Hermes рисует доску, когда визуализация помогает объяснить систему, процесс или набор состояний, и оставляет объяснение в ответе. Выкл.: большинство объяснений остаются текстом."
+            "value" : "Вкл.: Hermes проактивно рисует доску, когда визуал заметно улучшает понимание — погода, карты, планы, сравнения, архитектура, рабочие процессы, состояния интерфейса, списки и диффы —, даже без явной просьбы, и оставляет объяснение в ответе. Выкл.: доски появляются только когда пользователь просит или ответ без них трудно прочитать."
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Açık: bir görsel bir sistemi, süreci veya durumlar kümesini açıklamaya yardımcı olduğunda Hermes bir pano çizer ve açıklamayı yanıtında tutar. Kapalı: çoğu açıklama metin olarak kalır."
+            "value" : "Açık: hava durumu, haritalar, planlar, karşılaştırmalar, mimari, iş akışları, arayüz durumları, listeler ve diff'ler gibi bir görsel anlamayı belirgin biçimde iyileştirdiğinde Hermes açık bir istek olmadan bile proaktif olarak pano çizer ve açıklamayı yanıtında tutar. Kapalı: panolar yalnızca kullanıcı istediğinde veya yanıt onlar olmadan okunması zor olacaksa görünür."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "开启时，当图示有助于解释系统、流程或一组状态，Hermes 会绘制看板，并在回复中保留说明。关闭时，大多数说明仍为文本。"
+            "value" : "开启时，当图示能明显帮助理解——天气、地图、计划、对比、架构、工作流、界面状态、清单和差异——即使没有明确请求，Hermes 也会主动绘制看板，并在回复中保留说明。关闭时，只有用户要求或没有看板就难以读懂回复时，才会显示看板。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "開啟時，當圖示有助於解釋系統、流程或一組狀態，Hermes 會繪製看板，並在回覆中保留說明。關閉時，大多數說明仍為文字。"
+            "value" : "開啟時，當圖示能明顯幫助理解——天氣、地圖、計畫、對比、架構、工作流程、介面狀態、清單和差異——即使沒有明確要求，Hermes 也會主動繪製看板，並在回覆中保留說明。關閉時，只有使用者要求或沒有看板就難以讀懂回覆時，才會顯示看板。"
           }
         }
       }

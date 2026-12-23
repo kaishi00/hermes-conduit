@@ -643,21 +643,21 @@ extension ChatTypographyTests {
         XCTAssertFalse(defaultValue)
     }
 
-    /// Boards for explanations is Conduit's own key, off until switched on,
+    /// Proactive boards is Conduit's own key, off until switched on,
     /// and kept on the phone; what an older Conduit kept reads as off.
-    func testExplanationBoardsReadsItsKeyAndIsOffByDefault() throws {
-        XCTAssertEqual(ProfileDisplayPreferences.explanationBoardsConfigKey, "display.conduit_explanation_boards")
-        XCTAssertFalse(ProfileDisplayPreferences(display: [:]).explanationBoards)
-        var preferences = ProfileDisplayPreferences(display: ["conduit_explanation_boards": true])
-        XCTAssertTrue(preferences.explanationBoards)
+    func testProactiveBoardsReadsItsKeyAndIsOffByDefault() throws {
+        XCTAssertEqual(ProfileDisplayPreferences.proactiveBoardsConfigKey, "display.conduit_proactive_boards")
+        XCTAssertFalse(ProfileDisplayPreferences(display: [:]).proactiveBoards)
+        var preferences = ProfileDisplayPreferences(display: ["conduit_proactive_boards": true])
+        XCTAssertTrue(preferences.proactiveBoards)
         let round = try JSONDecoder().decode(ProfileDisplayPreferences.self, from: JSONEncoder().encode(preferences))
-        XCTAssertTrue(round.explanationBoards)
+        XCTAssertTrue(round.proactiveBoards)
         let older = #"{"showReasoning":true}"#
-        XCTAssertFalse(try JSONDecoder().decode(ProfileDisplayPreferences.self, from: Data(older.utf8)).explanationBoards)
-        preferences.applySaved(ProfileDisplayPreferences.explanationBoardsConfigKey, value: .bool(false))
-        XCTAssertFalse(preferences.explanationBoards)
-        let row = try XCTUnwrap(ChatSettingsDetail.fields.first { $0.key == ProfileDisplayPreferences.explanationBoardsConfigKey })
-        guard case .toggle(let defaultValue) = row.control else { return XCTFail("Boards for explanations is a toggle") }
+        XCTAssertFalse(try JSONDecoder().decode(ProfileDisplayPreferences.self, from: Data(older.utf8)).proactiveBoards)
+        preferences.applySaved(ProfileDisplayPreferences.proactiveBoardsConfigKey, value: .bool(false))
+        XCTAssertFalse(preferences.proactiveBoards)
+        let row = try XCTUnwrap(ChatSettingsDetail.fields.first { $0.key == ProfileDisplayPreferences.proactiveBoardsConfigKey })
+        guard case .toggle(let defaultValue) = row.control else { return XCTFail("Proactive boards is a toggle") }
         XCTAssertFalse(defaultValue)
     }
 }
