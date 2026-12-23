@@ -60,8 +60,10 @@ enum VoiceMessageArrival {
 
         /// What its bubble says: the message without its file's reference.
         var bubbleText: String {
-            guard !tookWordsAlone, let start = text.range(of: "[Voice message, ") else { return text }
-            return String(text[start.lowerBound...])
+            guard !tookWordsAlone else { return text }
+            if let start = text.range(of: "[Voice message, ") { return String(text[start.lowerBound...]) }
+            guard text.hasPrefix("@file:"), let end = text.firstIndex(of: "\n") else { return text }
+            return text[end...].trimmingCharacters(in: .whitespacesAndNewlines)
         }
     }
 

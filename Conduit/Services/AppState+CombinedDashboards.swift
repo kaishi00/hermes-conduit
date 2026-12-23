@@ -393,6 +393,9 @@ extension AppState {
             if isLiveCallUp { keepCallSessionsOnTheirProfile(voiceCallProfile, for: kept.client) }
             if kept.runtime.notifierPlugin.state == .unknown { readKeptPluginReport(kept, for: id) }
         }
+        // Which plugin versions to install, chosen while it was out of
+        // reach: its report's read tells it (keepPluginReport).
+        else if dashboardsUntoldPluginChannel.contains(id) { readKeptPluginReport(kept, for: id) }
         kept.client.onDisconnected = { [weak self, weak client = kept.client] in
             Task { @MainActor in
                 guard let self, let client,

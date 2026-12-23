@@ -313,7 +313,7 @@ extension AppState {
                     // to a Hermes that can't write it out does.
                     // Without all of its words, what was heard as it was
                     // recorded goes; another Hermes never gets its audio.
-                    let words = activeDashboardID == surfaceReportedOn
+                    let words = activeDashboardID == surfaceReportedOn && activeProfile == submissionContext.profile
                         ? await transcribeVoiceMessage(atAttachment: voice) : ""
                     written = VoiceMessage.promptText(
                         duration: seconds, transcript: words.isEmpty ? voice.voiceHeard ?? "" : words, complete: !words.isEmpty

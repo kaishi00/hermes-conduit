@@ -1541,6 +1541,37 @@ extension CrossProfilePresentationCacheTests {
         appState.minimisedLiveVoice = nil
     }
 
+    /// Which plugin versions to install, chosen while a combined dashboard
+    /// was out of reach: its plugin is read as it comes back, which tells it
+    /// (issue 5289). With nothing chosen since, nothing more is read.
+    func testACombinedDashboardThatComesBackIsReadForTheChannelChosenMeanwhile() async throws {
+        let operations = switchLifecycleOperations(workCatalog: []) { _ in [] }
+        let appState = makeHarness(lifecycleOperations: operations) { _ in }.appState
+        let mac = SavedDashboard(id: UUID(), label: "Mac", normalizedURL: "https://127.0.0.1:1", combined: true)
+        let vps = SavedDashboard(id: UUID(), label: "VPS", normalizedURL: "https://127.0.0.2:1", combined: true)
+        appState.savedDashboardRegistry = SavedDashboardRegistry(activeDashboardID: vps.id, dashboards: [mac, vps])
+        addTeardownBlock { @MainActor in appState.dropAllKeptDashboardRuntimes() }
+        var read: [String] = []
+        appState.keptDashboardJSONReader = { _, path in
+            read.append(path)
+            return [:]
+        }
+        let client = try await openClient(mac.normalizedURL)
+        let bridge = DashboardTicketBridge(baseURL: mac.normalizedURL, dashboardID: mac.id)
+        let kept = KeptDashboardRuntime(client: client, bridge: bridge, connection: client.connection, keptAt: Date())
+
+        appState.keep(kept, for: mac.id)
+        for _ in 0..<20 { await Task.yield() }
+        XCTAssertEqual(read, [])
+
+        appState.keptDashboardRuntimes[mac.id] = nil
+        appState.setNotifierPluginNoticeChannel(.everyVersion)
+        appState.keep(kept, for: mac.id)
+        await waitUntil { !read.isEmpty }
+        XCTAssertEqual(read, [NotifierPluginStatus.path])
+        XCTAssertTrue(appState.dashboardsUntoldPluginChannel.contains(mac.id), "not told until its plugin answers")
+    }
+
     /// CarPlay's Chats read keeps a far dashboard connected (off screen,
     /// and past the cap) without a start's hold: a call or chat on another
     /// profile of it takes the socket in place meanwhile. A dashboard that
