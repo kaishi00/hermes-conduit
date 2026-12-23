@@ -1176,7 +1176,9 @@ extension AppState {
     func retryOpenChatRead() {
         guard let sessionId = activeSessionId else { return }
         if showsOfflineChatCopy || messages.isEmpty {
-            requestOpenSession(sessionId)
+            // On the chat's own runtime: another combined dashboard's chat
+            // opens on its Hermes, never the screen's.
+            onChatRuntimeNow { _ = requestOpenSession(sessionId) }
         } else {
             Task { await self.refreshActiveSession() }
         }
