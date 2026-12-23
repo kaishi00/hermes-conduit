@@ -648,6 +648,7 @@ struct SettingsView: View {
             if let bridge = appState.dashboardTicketBridge {
                 // One decode per render, not one per seeded field.
                 let voicePreferences = appState.activeProfileVoicePreferences
+                let dashboardID = appState.activeDashboardID
                 VoiceSettingsRoute(
                     bridge: bridge,
                     profile: snapshot.profile,
@@ -768,9 +769,10 @@ struct SettingsView: View {
                         },
                         voice: appState.gptLiveVoice,
                         // A custom voice's ID is saved as its field goes, a
-                        // switch of profile included: never on the next one.
+                        // switch of profile or dashboard included: never on
+                        // the next one.
                         setVoice: { voice in
-                            guard appState.activeProfile == snapshot.profile else { return }
+                            guard appState.activeProfile == snapshot.profile, appState.activeDashboardID == dashboardID else { return }
                             appState.setGPTLiveVoice(voice)
                         },
                         memory: appState.gptLiveMemoryEnabled,
@@ -784,7 +786,7 @@ struct SettingsView: View {
                         setBilling: { appState.setGPTLiveBilling($0) },
                         apiVoice: appState.gptLiveAPIVoice,
                         setAPIVoice: { voice in
-                            guard appState.activeProfile == snapshot.profile else { return }
+                            guard appState.activeProfile == snapshot.profile, appState.activeDashboardID == dashboardID else { return }
                             appState.setGPTLiveAPIVoice(voice)
                         },
                         apiMaxMinutes: appState.gptLiveAPIMaxMinutes,
