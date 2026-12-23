@@ -1086,6 +1086,67 @@ extension AppStateVoiceCapabilityTests {
         guard case .nothing? = ReplyCardAccess.read(["cards": [NSNull()]], markup: "<Card>") else { return XCTFail("nothing draws") }
         XCTAssertNil(ReplyCardAccess.read(nil, markup: "<Card>"), "no answer")
         XCTAssertNil(ReplyCardAccess.read(["cards": [Any]()], markup: "<Card>"))
+        XCTAssertFalse(read.isFilling)
+        let filling: [String: Any] = ["card": card, "markdown": "a", "filled": ["temp"], "waiting": true]
+        guard case .card(let filled)? = ReplyCardAccess.read(["cards": [filling]], markup: "<Card>") else { return XCTFail("not read") }
+        XCTAssertEqual(filled.filled, ["temp"])
+        XCTAssertTrue(filled.isFilling)
+    }
+
+    @MainActor
+    func testACardStillBeingFilledIsAskedForAgainAndKeptOnceItIs() async {
+        let whole = "<Card><Data /></Card>"
+        var asks = 0
+        var isIn = false
+        let access = ReplyCardAccess { markup, _ in
+            asks += 1
+            return .card(ReplyCard(markup: markup, card: nil, markdown: isIn ? "41" : "72", filled: ["temp"], isFilling: !isIn))
+        }
+        let kept = ReplyCards()
+        let model = ReplyCardModel(kept: kept, fillAgain: Array(repeating: .milliseconds(10), count: 1000))
+        model.write(whole, isFinal: true, access: access)
+        await waitUntil("it shows its start") { model.shown?.markdown == "72" && asks > 1 }
+        XCTAssertTrue(kept.whole(whole) == nil, "one still being filled isn't kept as the whole card")
+        XCTAssertEqual(kept.earlier(whole)?.markdown, "72", "a row drawn again starts from it")
+        isIn = true
+        await waitUntil("it's filled") { model.shown?.markdown == "41" }
+        XCTAssertEqual(kept.whole(whole).flatMap { $0 }?.markdown, "41")
+        let made = asks
+        try? await Task.sleep(for: .milliseconds(60))
+        XCTAssertEqual(asks, made)
+    }
+
+    @MainActor
+    func testACardWhoseAnswerNeverComesIsntAskedForForever() async {
+        var asks = 0
+        let access = ReplyCardAccess { markup, _ in
+            asks += 1
+            return .card(ReplyCard(markup: markup, card: nil, markdown: "72", isFilling: true))
+        }
+        let model = ReplyCardModel(kept: ReplyCards(), fillAgain: [.milliseconds(5), .milliseconds(5)])
+        model.write("<Card><Data /></Card>", isFinal: true, access: access)
+        await waitUntil("it's asked for again") { asks == 3 }
+        try? await Task.sleep(for: .milliseconds(60))
+        XCTAssertEqual(asks, 3)
+        XCTAssertEqual(model.shown?.markdown, "72")
+    }
+
+    /// The host kept a number of people for this card (KeepingHost), and a
+    /// tool's answer is what gives it now.
+    @MainActor
+    func testASavedOrHeldValueNeverSetsBackOneAToolsAnswerGives() async throws {
+        let runtime = PlayedRuntime()
+        let host = KeepingHost()
+        let program = CardProgram(runtime: runtime)
+        let first = GrowingCard(markup: "<Card title=\"Filled\"></Card>", chat: "c", owner: program)
+        program.start(try XCTUnwrap(RichCard(normalized: codeCard, id: 0)), access: host.access, growing: first, filled: ["people"])
+        await waitUntil("it starts") { program.answers == 1 }
+        XCTAssertNil(runtime.savedPeople(0), "not what the host kept")
+        let second = GrowingCard(markup: "<Card title=\"Filled\"></Card>", chat: "c", owner: program)
+        program.start(try XCTUnwrap(RichCard(normalized: codeCard, id: 0)), access: host.access, growing: second, from: first, filled: ["people"])
+        await waitUntil("the filled card draws") { program.answers == 2 }
+        XCTAssertNil(runtime.savedPeople(1), "nor what the card held")
+        program.end()
     }
 
     @MainActor

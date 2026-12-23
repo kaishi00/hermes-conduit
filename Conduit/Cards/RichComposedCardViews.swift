@@ -18,6 +18,8 @@ struct RichComposedCard: View {
     var growing: String? = nil
     /// Its whole block, once that's written; nil while it may still grow.
     var whole: String? = nil
+    /// Its state values a tool's answer gives (ReplyCard.filled).
+    var filled: [String] = []
 
     @State private var values: [String: String] = [:]
     /// A card with state or code runs it (CardProgram): what it draws shows,
@@ -249,7 +251,7 @@ struct RichComposedCard: View {
     private func startCode(from before: GrowingCard? = nil) {
         // A live card that lost its code stops what ran for it.
         guard card.runsCode else { return program.end() }
-        program.start(card, access: context?.cardState, growing: grown, from: before)
+        program.start(card, access: context?.cardState, growing: grown, from: before, filled: filled)
     }
 
     private func startValues() {

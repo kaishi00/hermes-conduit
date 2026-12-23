@@ -274,6 +274,8 @@ final class CardProgram: ObservableObject {
     private var card: RichCard?
     private var json: [String: Any] = [:]
     private var access: RichCardStateAccess?
+    /// The state values a tool's answer gives the card.
+    private var filled: [String] = []
     private var worker: String?
     private var next = 0
     private var queue: Task<Void, Never>?
@@ -336,8 +338,10 @@ final class CardProgram: ObservableObject {
     /// Starts the card's code (again, after the card or the chat changed).
     /// A card a reply is still writing (`growing`) goes on from `before`,
     /// what it was, and shows that until the new one is drawn; any other
-    /// starts over.
-    func start(_ card: RichCard, access: RichCardStateAccess?, growing: GrowingCard? = nil, from before: GrowingCard? = nil) {
+    /// starts over. `filled` names the state values a tool's answer gives
+    /// it: one saved or held before never sets them back.
+    func start(_ card: RichCard, access: RichCardStateAccess?, growing: GrowingCard? = nil, from before: GrowingCard? = nil,
+               filled: [String] = []) {
         // One started again as it is (its chat's host begins to keep card
         // state) goes on with what its own code hadn't answered.
         let earlier = before ?? growing
@@ -357,6 +361,7 @@ final class CardProgram: ObservableObject {
         growing?.leftAt = nil
         self.card = card
         self.access = access
+        self.filled = filled
         json = (card.normalizedJSON.data(using: .utf8)
             .flatMap { try? JSONSerialization.jsonObject(with: $0) } as? [String: Any]) ?? [:]
         if let saving {
@@ -487,7 +492,7 @@ final class CardProgram: ObservableObject {
             self.growing?.declared = declared
             self.growing?.hostUnread = unread
             var message: [String: Any] = ["op": "load", "card": loaded]
-            if let saved { message["saved"] = saved }
+            if let saved { message["saved"] = saved.filter { !self.filled.contains($0.key) } }
             let answer = await self.ask(worker, message, limit: CardCode.loadLimit)
             guard self.worker == worker else { return }
             guard CardCode.drawnBy(answer), let answer else { return self.fail(card) }
