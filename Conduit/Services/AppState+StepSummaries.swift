@@ -47,7 +47,7 @@ extension AppState {
         reapStepSummaryQuestions()
         guard let sessionId = activeSessionId, !sessionId.isEmpty, canAskStepSummaries,
               let start = messages.firstIndex(where: { $0.id == firstMessageID }) else { return }
-        let run = messages[start...].prefix(while: ChatStepGroup.isStep)
+        let run = messages[start...].prefix(while: ChatStepGroup.isWork)
         let steps = run.compactMap { $0.role == .tool ? $0.tool : nil }
         guard !steps.isEmpty, !steps.contains(where: { $0.status == .running }),
               let toolID = ChatStepSummaries.key(toolIDs: run.map { $0.tool?.id }) else { return }

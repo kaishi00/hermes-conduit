@@ -580,4 +580,62 @@ extension ChatTypographyTests {
         // Its prompt past the rows drawn: every thought shown is the turn's.
         XCTAssertEqual(BesideChatTurn.runningThoughts(in: Array(rows.suffix(3)), isRunning: true), ["r2", "r3"])
     }
+
+    @MainActor
+    func testProgressNotesJoinTheirTurnsWorkedRun() throws {
+        let user = ChatMessage(id: "u", role: .user, content: "Check", timestamp: "2026-10-16T09:00:00Z")
+        var note = ChatMessage(id: "n1", role: .assistant, content: "Checking", timestamp: "2026-10-16T09:00:02Z")
+        note.historyCommentary = .init(sourceRowId: 5)
+        let call = ChatMessage(
+            id: "t1", role: .tool, content: "", timestamp: "2026-10-16T09:00:03Z",
+            tool: ToolActivity(id: "call_abcdef123456", name: "terminal", input: nil, output: nil, status: .complete)
+        )
+        var liveNote = ChatMessage(id: "n2", role: .assistant, content: "Still checking", timestamp: "2026-10-16T09:00:04Z")
+        liveNote.isLiveCommentary = true
+        var answer = ChatMessage(id: "a", role: .assistant, content: "Done.", timestamp: "2026-10-16T09:01:12Z")
+        answer.turnDuration = 72
+
+        var cache = ChatMessageScrollTargetCache()
+        cache.update(for: [user, note, call, liveNote, answer])
+        XCTAssertEqual(cache.targets.map { $0.step?.index }, [nil, 0, 1, 2, nil])
+        let group = try XCTUnwrap(cache.targets[1].step?.group)
+        XCTAssertEqual(group.members.map(\.messageID), ["n1", "t1", "n2"])
+        XCTAssertEqual(group.members.map(\.kind), [.progressNote, .tool, .progressNote])
+        XCTAssertEqual(group.visibleMembers(showReasoning: false, showTools: false).map(\.messageID), ["n1", "n2"])
+        XCTAssertEqual(group.turnKey, "u")
+        XCTAssertEqual(group.turnStartAt, "2026-10-16T09:00:00Z")
+        XCTAssertEqual(group.turnEndAt, "2026-10-16T09:01:12Z")
+        XCTAssertEqual(group.turnDuration, 72)
+        let counted = group.countedMembers(showReasoning: false, thinkingShown: false, showTools: true)
+        XCTAssertEqual(ChatStepTiming.workedSpan(of: group, counted: counted, isLive: false), 72)
+        XCTAssertTrue(ChatStepGroup.isWork(note))
+        XCTAssertTrue(ChatStepGroup.isWork(liveNote))
+        let reply = ChatMessage(id: "r", role: .assistant, content: "Done.", timestamp: "2026-10-16T09:01:12Z")
+        XCTAssertFalse(ChatStepGroup.isWork(reply))
+        XCTAssertTrue(note.isProgressNote)
+        XCTAssertFalse(note.isAssistantReply)
+        XCTAssertFalse(reply.isProgressNote)
+        XCTAssertTrue(reply.isAssistantReply)
+        XCTAssertFalse(cache.targets[1].step!.drawsRow(
+            messageID: "n2", preferences: ProfileDisplayPreferences(), isBusy: false, disclosure: ChatRowDisclosure()
+        ))
+    }
+
+    @MainActor
+    func testLiveWorkedTimeCountsFromTheTurnsStart() throws {
+        var note = ChatMessage(id: "n", role: .assistant, content: "Checking", timestamp: "2026-10-16T09:00:02Z")
+        note.isLiveCommentary = true
+        let group = ChatStepGroup(
+            members: [ChatStepGroupMember(note)], isTrailing: true,
+            turnKey: "u", turnStartAt: "2026-10-16T09:00:00Z"
+        )
+        let now = try XCTUnwrap(MessageTimestampFormatter.date(from: "2026-10-16T09:00:10Z"))
+        let counted = group.visibleMembers(showReasoning: false, showTools: true)
+        XCTAssertEqual(ChatStepTiming.workedSpan(of: group, counted: counted, isLive: true, now: now), 10)
+        let settled = ChatStepGroup(
+            members: [ChatStepGroupMember(note)], isTrailing: false,
+            turnKey: "u", turnStartAt: "2026-10-16T09:00:00Z", turnEndAt: "2026-10-16T09:00:12Z"
+        )
+        XCTAssertEqual(ChatStepTiming.workedSpan(of: settled, counted: counted, isLive: false, now: now), 12)
+    }
 }

@@ -135,7 +135,7 @@ enum ChatImageGallery {
                 }
                 items += (message.attachments ?? []).compactMap { ImageGalleryItem.attachment($0, resolver: resolver) }
             case .assistant, .partial:
-                guard message.historyCommentary == nil else { continue }
+                guard !message.isProgressNote else { continue }
                 items += markdownItems(message.content, resolver: resolver, recognizesGatewayMedia: resolver != nil)
             default:
                 if let tool = message.tool,

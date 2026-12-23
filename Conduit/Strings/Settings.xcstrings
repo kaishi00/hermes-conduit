@@ -46013,88 +46013,6 @@
         }
       }
     },
-    "Always keeps steps and tool details open. While running opens the steps Hermes is working on, then folds them when the reply is done. When I open them keeps steps folded until you open them." : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Immer lässt Schritte und Tool-Details geöffnet. Während der Ausführung öffnet die Schritte, an denen Hermes gerade arbeitet, und klappt sie zu, wenn die Antwort fertig ist. Wenn ich sie öffne lässt Schritte zugeklappt, bis du sie öffnest."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Siempre mantiene abiertos los pasos y los detalles de las herramientas. Mientras se ejecuta abre los pasos en los que trabaja Hermes y los pliega cuando termina la respuesta. Cuando las abra mantiene los pasos plegados hasta que los abras."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Toujours garde les étapes et les détails des outils ouverts. Pendant l'exécution ouvre les étapes sur lesquelles Hermes travaille, puis les replie à la fin de la réponse. Quand je les ouvre garde les étapes repliées jusqu'à ce que vous les ouvriez."
-          }
-        },
-        "id" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Selalu membiarkan langkah dan detail alat terbuka. Saat berjalan membuka langkah yang sedang dikerjakan Hermes, lalu melipatnya saat balasan selesai. Saat saya membukanya membiarkan langkah terlipat sampai Anda membukanya."
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Sempre tiene aperti i passaggi e i dettagli degli strumenti. Durante l'esecuzione apre i passaggi su cui Hermes sta lavorando e li chiude al termine della risposta. Quando le apro tiene chiusi i passaggi finché non li apri."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "「常に」はステップとツールの詳細を開いたままにします。「実行中のみ」はHermesが作業中のステップを開き、応答が終わると折りたたみます。「自分で開いたときだけ」は開くまでステップを折りたたんだままにします。"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "항상: 단계와 도구 세부 정보를 펼쳐 둡니다. 실행 중에만: Hermes가 작업 중인 단계를 펼치고 응답이 끝나면 접습니다. 직접 펼칠 때만: 펼치기 전까지 단계를 접어 둡니다."
-          }
-        },
-        "pl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Zawsze zostawia kroki i szczegóły narzędzi rozwinięte. Podczas działania rozwija kroki, nad którymi pracuje Hermes, i zwija je po zakończeniu odpowiedzi. Gdy je rozwinę zostawia kroki zwinięte, dopóki ich nie rozwiniesz."
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Sempre mantém as etapas e os detalhes das ferramentas abertos. Durante a execução abre as etapas em que o Hermes está trabalhando e as recolhe quando a resposta termina. Quando eu abrir mantém as etapas recolhidas até você abri-las."
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "«Всегда» держит шаги и подробности инструментов раскрытыми. «Во время работы» раскрывает шаги, над которыми работает Hermes, и сворачивает их, когда ответ готов. «Когда я их раскрою» держит шаги свёрнутыми, пока вы их не раскроете."
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Her zaman, adımları ve araç ayrıntılarını açık tutar. Çalışırken, Hermes'in üzerinde çalıştığı adımları açar ve yanıt bitince katlar. Ben açtığımda, siz açana kadar adımları katlı tutar."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "“始终”让步骤和工具详情保持展开。“运行时”展开 Hermes 正在处理的步骤，回复结束后收起。“仅在我展开时”让步骤保持收起，直到你展开。"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "「一律」讓步驟和工具詳細資料保持展開。「執行時」展開 Hermes 正在處理的步驟，回覆結束後收合。「僅在我展開時」讓步驟保持收合，直到你展開。"
-          }
-        }
-      }
-    },
     "Asks before every action that needs approval. Applies to every chat in this profile." : {
       "localizations" : {
         "de" : {
@@ -49749,6 +49667,94 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "首個 token"
+          }
+        }
+      }
+    },
+    "Always keeps a turn's progress notes, steps and tool details open. While running opens the worked section as Hermes works, then folds it into the worked row when the reply is done; individual tool details stay closed unless you open them. When I open them keeps the section folded until you open it." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hält die Fortschrittsnotizen, Schritte und Tooldetails eines Zuges immer offen. Während der Ausführung öffnet sie den Arbeitsbereich, sobald Hermes arbeitet, und faltet ihn in die Arbeitszeile, wenn die Antwort fertig ist; einzelne Tooldetails bleiben geschlossen, bis du sie öffnest. Bei „Wenn ich sie öffne“ bleibt der Bereich gefaltet, bis du ihn öffnest."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Always keeps a turn's progress notes, steps and tool details open. While running opens the worked section as Hermes works, then folds it into the worked row when the reply is done; individual tool details stay closed unless you open them. When I open them keeps the section folded until you open it."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mantiene siempre abiertas las notas de progreso, los pasos y los detalles de herramientas de un turno. Mientras se ejecuta, abre la sección de trabajo a medida que Hermes trabaja y la pliega en la fila de trabajo cuando la respuesta termina; los detalles individuales de las herramientas permanecen cerrados a menos que los abras. Con «Cuando los abro», la sección permanece plegada hasta que la abras."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Garde toujours ouverts les notes de progression, les étapes et les détails des outils d’un tour. Pendant l’exécution, ouvre la section de travail au fil du travail de Hermes, puis la replie dans la ligne de travail quand la réponse est prête ; les détails de chaque outil restent repliés sauf si vous les ouvrez. Avec « Quand je les ouvre », la section reste repliée jusqu’à ce que vous l’ouvriez."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Selalu membiarkan catatan kemajuan, langkah, dan detail alat dalam satu giliran tetap terbuka. Saat berjalan, membuka bagian hasil kerja selagi Hermes bekerja, lalu melipatnya ke baris hasil kerja setelah balasan selesai; detail alat masing-masing tetap tertutup kecuali Anda membukanya. Pada “Saat saya membukanya”, bagian tetap terlipat sampai Anda membukanya."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tiene sempre aperti note di avanzamento, passaggi e dettagli degli strumenti di un turno. Durante l’esecuzione, apre la sezione di lavoro mentre Hermes lavora, poi la ripiega nella riga del lavoro quando la risposta è pronta; i singoli dettagli degli strumenti restano chiusi finché non li apri. Con «Quando li apro», la sezione resta piegata finché non la apri."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "1ターンの進捗メモ、ステップ、ツールの詳細を常に開いたままにします。実行中はHermesが作業するにつれて作業セクションを開き、返信が完了すると作業行に折りたたみます。個々のツールの詳細は、自分で開くまで閉じたままです。「自分で開いたとき」では、開くまでセクションを折りたたんだままにします。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "한 턴의 진행 메모, 단계, 도구 세부 정보를 항상 열어 둡니다. 실행 중에는 Hermes가 작업하는 동안 작업 섹션을 열고, 답장이 끝나면 작업 행으로 접습니다. 개별 도구 세부 정보는 직접 열기 전까지 닫혀 있습니다. '내가 열 때'는 열기 전까지 섹션을 접어 둡니다."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zawsze pozostawia otwarte notatki o postępie, kroki i szczegóły narzędzi w turze. Podczas działania otwiera sekcję pracy w miarę pracy Hermesa, a po zakończeniu odpowiedzi zwija ją do wiersza pracy; poszczególne szczegóły narzędzi pozostają zwinięte, dopóki ich nie otworzysz. Przy „Gdy je otworzę” sekcja pozostaje zwinięta, dopóki jej nie otworzysz."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mantém sempre abertas as notas de progresso, etapas e detalhes das ferramentas de um turno. Durante a execução, abre a seção de trabalho conforme o Hermes trabalha e a recolhe na linha de trabalho quando a resposta termina; os detalhes de cada ferramenta ficam fechados, a menos que você os abra. Em “Quando eu abrir”, a seção fica recolhida até você abri-la."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Всегда держит открытыми заметки о ходе работы, шаги и подробности инструментов за ход. Во время выполнения открывает раздел работы по мере работы Hermes, а после завершения ответа сворачивает его в строку работы; отдельные подробности инструментов остаются свёрнутыми, пока вы их не откроете. При «Когда я открою» раздел остаётся свёрнутым, пока вы его не откроете."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bir turun ilerleme notlarını, adımlarını ve araç ayrıntılarını her zaman açık tutar. Çalışırken Hermes çalıştıkça çalışma bölümünü açar, yanıt bitince çalışma satırına katlar; tek tek araç ayrıntıları siz açana kadar kapalı kalır. “Kendim açtığımda” seçeneğinde bölüm, siz açana kadar katlı kalır."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "始终让一轮中的进度笔记、步骤和工具详情保持展开。运行时随着 Hermes 工作展开工作区段，回复完成后折叠进工作行；单个工具详情保持收起，除非你主动展开。选择“我自己展开”时，区段保持折叠，直到你展开。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "一律讓一輪中的進度筆記、步驟和工具詳細資料保持展開。執行時隨著 Hermes 工作展開工作區段，回覆完成後摺疊進工作列；個別工具詳細資料保持收合，除非你主動展開。選擇「我自己展開」時，區段保持摺疊，直到你展開。"
           }
         }
       }

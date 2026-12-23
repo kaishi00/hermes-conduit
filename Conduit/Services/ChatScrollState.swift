@@ -13,6 +13,8 @@ struct ChatMessageScrollTarget: Identifiable, Equatable {
     let isStep: Bool
     /// A self-improvement review's card, derived once like `isStep`.
     let isReview: Bool
+    /// A progress note, thinking or tool row: its turn's worked section.
+    var isWork: Bool { isStep || ChatStepGroup.isProgressNote(message) }
     /// Transcript-order position, maintained by the cache so views can
     /// iterate the targets collection directly (no Array(enumerated()) copy
     /// per body evaluation) and still report stable row order to the
@@ -249,14 +251,28 @@ struct ChatMessageScrollTargetCache: Equatable {
     /// that reaches it: a change at the end can grow that run, settle its
     /// steps, or end it.
     private mutating func placeSteps(from index: Int) {
-        var start = min(index, targets.count)
-        while start > 0, targets[start - 1].isStep {
-            start -= 1
+        let changed = min(index, targets.count)
+        // Recompute the turn that reaches the changed row: final timing or a
+        // settled step after a steer or approval updates earlier worked groups.
+        var boundary = changed - 1
+        while boundary >= 0, !targets[boundary].message.startsATurn {
+            boundary -= 1
         }
+        let start = boundary + 1
+        var promptCounts: [String: Int] = [:]
+        var turnOrdinalAt: [Int: Int] = [:]
+        for t in targets.indices where targets[t].message.startsATurn {
+            let prompt = targets[t].message.content.trimmingCharacters(in: .whitespacesAndNewlines)
+            let count = (promptCounts[prompt] ?? 0) + 1
+            promptCounts[prompt] = count
+            turnOrdinalAt[t] = count
+        }
+        var sectionsInTurn = 0
         var i = start
         var runAbove: ChatStepGroup?
         while i < targets.count {
-            guard targets[i].isStep else {
+            guard targets[i].isWork else {
+                if targets[i].message.startsATurn { sectionsInTurn = 0 }
                 if targets[i].step != nil { targets[i].step = nil }
                 let above = targets[i].message.role == .assistant && runAbove?.hasThinking == true ? runAbove : nil
                 if targets[i].stepsAbove != above { targets[i].stepsAbove = above }
@@ -265,18 +281,53 @@ struct ChatMessageScrollTargetCache: Equatable {
                 continue
             }
             var end = i
-            while end < targets.count, targets[end].isStep {
+            while end < targets.count, targets[end].isWork {
                 end += 1
+            }
+            var turnKey: String?
+            var turnPrompt: String?
+            var turnOrdinal = 1
+            var turnStartAt: String?
+            var turnBoundary = -1
+            for k in stride(from: i - 1, through: 0, by: -1) where targets[k].message.startsATurn {
+                turnBoundary = k
+                turnKey = targets[k].id
+                turnPrompt = targets[k].message.content.trimmingCharacters(in: .whitespacesAndNewlines)
+                turnOrdinal = turnOrdinalAt[k] ?? 1
+                turnStartAt = targets[k].message.timestamp
+                break
+            }
+            var turnEndAt: String?
+            var nextTurn = end
+            while nextTurn < targets.count, !targets[nextTurn].message.startsATurn {
+                let message = targets[nextTurn].message
+                if message.role == .assistant { turnEndAt = message.timestamp }
+                nextTurn += 1
+            }
+            var turnDuration: TimeInterval?
+            let turnStart = turnBoundary >= 0 ? turnBoundary + 1 : 0
+            if turnStart < nextTurn {
+                for t in turnStart..<nextTurn {
+                    if let duration = targets[t].message.turnDuration { turnDuration = duration }
+                }
             }
             let group = ChatStepGroup(
                 members: targets[i..<end].map { ChatStepGroupMember($0.message) },
-                isTrailing: end == targets.count
+                isTrailing: end == targets.count,
+                turnKey: turnKey,
+                turnPrompt: turnPrompt,
+                turnOrdinal: turnOrdinal,
+                sectionOrdinal: sectionsInTurn,
+                turnStartAt: turnStartAt,
+                turnEndAt: turnEndAt,
+                turnDuration: turnDuration
             )
             for k in i..<end {
                 let placement = ChatStepPlacement(group: group, index: k - i)
                 if targets[k].step != placement { targets[k].step = placement }
                 if targets[k].stepsAbove != nil { targets[k].stepsAbove = nil }
             }
+            sectionsInTurn += 1
             runAbove = group
             i = end
         }

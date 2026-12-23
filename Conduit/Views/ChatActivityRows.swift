@@ -627,13 +627,23 @@ struct ChatAwaitingAgentsLine: View {
 
 // MARK: - Runs of steps
 
-/// One thinking or tool step of a run, as the run's card needs it.
+/// One thinking, tool or progress-note item of a worked section, as its
+/// card needs it.
 struct ChatStepGroupMember: Equatable {
+    enum Kind: Equatable {
+        case thinking
+        case tool
+        case progressNote
+    }
+
+    let kind: Kind
     let messageID: String
-    /// Nil for thinking.
+    /// Nil for thinking and progress notes.
     let toolName: String?
     /// The tool call's own id, the same live and in history.
     let toolID: String?
+    /// Settled words for progress notes and thinking, empty for tools.
+    let words: String
     /// The run's card changes with it (placement equality re-renders the
     /// rows when a step settles).
     let running: Bool
@@ -644,32 +654,74 @@ struct ChatStepGroupMember: Equatable {
 
     init(_ message: ChatMessage) {
         messageID = message.id
-        thoughtKeys = message.role == .tool ? [] : ChatRowDisclosure.thoughtKeys(id: message.id, content: message.content)
-        toolName = message.role == .tool ? message.tool?.name : nil
-        toolID = message.role == .tool ? message.tool?.id : nil
-        running = message.tool?.status == .running
+        switch message.role {
+        case .reasoning: kind = .thinking
+        case .tool: kind = .tool
+        default: kind = .progressNote
+        }
+        thoughtKeys = kind == .thinking ? ChatRowDisclosure.thoughtKeys(id: message.id, content: message.content) : []
+        toolName = kind == .tool ? message.tool?.name : nil
+        toolID = kind == .tool ? message.tool?.id : nil
+        words = kind == .tool ? "" : message.content.trimmingCharacters(in: .whitespacesAndNewlines)
+        running = kind == .tool && message.tool?.status == .running
         timestamp = message.timestamp
         duration = message.tool?.duration ?? message.stepDuration
     }
 
-    var isThinking: Bool { toolName == nil }
+    var isThinking: Bool { kind == .thinking }
+    var isTool: Bool { kind == .tool }
+    var isProgressNote: Bool { kind == .progressNote }
 }
 
-/// A turn's consecutive thinking and tool rows. Two or more that show read
-/// as one card: collapsed to a line of their icons ("4 steps · 12s") once
-/// the turn is done, one row per step when opened.
+/// A turn's consecutive progress notes, thinking and tool rows, read as one
+/// worked card: collapsed to a line of their icons ("Worked for 1m 12s · 4 tools")
+/// once the turn is done, one row per item when opened.
 struct ChatStepGroup: Equatable {
     let members: [ChatStepGroupMember]
     /// Nothing loaded follows the run. Only with a running turn does that
     /// mean the turn may still add to it; a history window can end on a
     /// finished run too.
     let isTrailing: Bool
+    /// The user row that started the turn, for its elapsed timing.
+    var turnKey: String? = nil
+    /// That message's words, seeding the worked section’s stable fold key.
+    var turnPrompt: String? = nil
+    /// The occurrence of this turn's prompt among turns with the same prompt.
+    var turnOrdinal: Int? = nil
+    /// This worked section's ordinal among worked sections in its turn.
+    var sectionOrdinal: Int? = nil
+    var turnStartAt: String? = nil
+    var turnEndAt: String? = nil
+    /// Hermes' own turn duration in seconds (`_turnDuration`), when sent.
+    var turnDuration: TimeInterval? = nil
 
     /// The run's first row; it keeps the run's open or closed choice.
     var id: String { members.first?.messageID ?? "" }
 
     /// Where the run's summary is kept (ChatStepSummaries).
     var summaryKey: String? { ChatStepSummaries.key(toolIDs: members.map(\.toolID)) }
+
+    /// The section's stable identity when it has no distinct tool call name:
+    /// its turn's prompt occurrence, its ordinal among the turn's worked
+    /// sections, and its first settled note or thought. Those stay the same
+    /// live and in history, and distinguish sections with identical words.
+    var sectionKey: String? {
+        guard let first = members.first(where: { $0.kind != .tool && !$0.words.isEmpty }) else { return nil }
+        let seed = (turnPrompt ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        let firstWords = (first.kind == .thinking ? "thought:" : "note:") + first.words
+        let words = [seed, String(turnOrdinal ?? 1), String(sectionOrdinal ?? 0), firstWords]
+            .joined(separator: "\u{0}")
+        return "\(words.utf8.count):\(Self.stableHash(words))"
+    }
+
+    private static func stableHash(_ value: String) -> UInt64 {
+        var hash: UInt64 = 1_469_598_103_934_665_603
+        for byte in value.utf8 {
+            hash ^= UInt64(byte)
+            hash = hash &* 1_099_511_628_211
+        }
+        return hash
+    }
 
     static func isStep(_ message: ChatMessage) -> Bool {
         switch message.role {
@@ -685,9 +737,26 @@ struct ChatStepGroup: Equatable {
         }
     }
 
-    /// The steps the display settings show.
+    /// A live or saved progress note, when it has words to show.
+    static func isProgressNote(_ message: ChatMessage) -> Bool {
+        message.isProgressNote
+            && !message.content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    /// What a worked card folds: progress notes, thinking and tool steps.
+    static func isWork(_ message: ChatMessage) -> Bool {
+        isStep(message) || isProgressNote(message)
+    }
+
+    /// The items the display settings show; progress notes always show.
     func visibleMembers(showReasoning: Bool, showTools: Bool) -> [ChatStepGroupMember] {
-        members.filter { $0.isThinking ? showReasoning : showTools }
+        members.filter { member in
+            switch member.kind {
+            case .thinking: showReasoning
+            case .tool: showTools
+            case .progressNote: true
+            }
+        }
     }
 
     /// The steps a run's header counts: the ones Settings shows, thoughts
@@ -722,13 +791,13 @@ struct ChatStepPlacement: Equatable {
             || (preferences.offersShowThinking && disclosure.showsThinking(in: group))
         let visible = group.visibleMembers(showReasoning: showReasoning, showTools: preferences.showToolProgress)
         guard let position = visible.firstIndex(where: { $0.messageID == messageID }) else { return false }
-        guard visible.count >= 2, position > 0 else { return true }
+        guard position > 0 else { return true }
         return runIsOpen(preferences: preferences, isBusy: isBusy, disclosure: disclosure)
     }
 
-    /// Whether this run of two or more steps is open: the reader's pick,
-    /// else Settings > Chat's Open tool cards for a run live or done, or
-    /// its Open thinking for a run with a thought it shows. The
+    /// Whether this worked run is open: the reader's pick, else Settings >
+    /// Chat's Open tool cards for a run live or done, or its Open thinking
+    /// for a run with a thought it shows. The
     /// row body (ChatStepRowBody) and drawsRow both read it, so a run the
     /// transcript keeps rows for is the run the body opens.
     @MainActor
@@ -807,6 +876,34 @@ enum ChatStepTiming {
         return elapsed(from: start, to: endDate)
     }
 
+    /// A worked section's duration: Hermes' own turn duration, else the
+    /// turn's timestamps, else its work rows. Live, it counts from the turn's
+    /// start to `now`.
+    static func workedSpan(
+        of group: ChatStepGroup,
+        counted: [ChatStepGroupMember],
+        isLive: Bool,
+        now: Date = Date()
+    ) -> TimeInterval? {
+        if isLive {
+            guard let start = liveStart(of: group, counted: counted) else { return nil }
+            return max(0, now.timeIntervalSince(start))
+        }
+        if let duration = group.turnDuration, duration.isFinite, duration >= 0 {
+            return duration
+        }
+        if let start = group.turnStartAt, let end = group.turnEndAt,
+           let value = elapsed(from: start, to: end) {
+            return value
+        }
+        return span(of: counted)
+    }
+
+    private static func liveStart(of group: ChatStepGroup, counted: [ChatStepGroupMember]) -> Date? {
+        if let start = group.turnStartAt, let date = MessageTimestampFormatter.date(from: start) { return date }
+        return counted.compactMap { MessageTimestampFormatter.date(from: $0.timestamp) }.min()
+    }
+
     /// From the first step's start to the last one's end; nil when the
     /// steps carry no usable times.
     static func span(of members: [ChatStepGroupMember]) -> TimeInterval? {
@@ -849,6 +946,7 @@ enum ChatStepTiming {
 struct ChatStepRow: View {
     let message: ChatMessage
     let placement: ChatStepPlacement
+    var gatewayResolver: GatewayMediaDataURLResolver? = nil
     @Environment(\.chatRowState) private var rowState
     @Environment(\.chatRowDisclosure) private var disclosure
     @Environment(\.chatRowActions) private var actions
@@ -861,6 +959,7 @@ struct ChatStepRow: View {
                 message: message,
                 placement: placement,
                 disclosure: disclosure,
+                gatewayResolver: gatewayResolver,
                 toggles: disclosure.groupToggles,
                 profileShowsReasoning: preferences.showReasoning,
                 offersShowThinking: preferences.offersShowThinking,
@@ -874,8 +973,35 @@ struct ChatStepRow: View {
                 } : nil
             )
         } else {
-            ChatStepRowBody.single(message)
+            ChatStepRowBody.single(message, gatewayResolver: gatewayResolver)
         }
+    }
+}
+
+/// A progress note inside its worked card: the interim words Hermes sent
+/// while it worked, drawn as text rather than a reply bubble.
+private struct ChatProgressNoteRow: View {
+    let message: ChatMessage
+    var gatewayResolver: GatewayMediaDataURLResolver? = nil
+
+    var body: some View {
+        HStack(alignment: .top, spacing: ChatStepStyle.iconGap) {
+            Image(systemName: "text.bubble")
+                .scaledFont(.caption)
+                .foregroundStyle(.secondary)
+                .frame(width: ChatStepStyle.iconSize, height: ChatStepStyle.iconSize)
+                .accessibilityHidden(true)
+            MarkdownText(
+                source: message.content,
+                gatewayMediaDataURL: gatewayResolver.map { resolver in
+                    { path in await resolver.dataURL(for: path) }
+                }
+            )
+                .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .padding(.horizontal, ChatStepStyle.rowHorizontalPadding)
+        .padding(.vertical, ChatStepStyle.rowVerticalPadding)
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 
@@ -883,6 +1009,7 @@ private struct ChatStepRowBody: View {
     let message: ChatMessage
     let placement: ChatStepPlacement
     let disclosure: ChatRowDisclosure
+    var gatewayResolver: GatewayMediaDataURLResolver? = nil
     @ObservedObject var toggles: ChatStepGroupToggles
     /// Settings > Chat's Thinking is Show.
     let profileShowsReasoning: Bool
@@ -902,11 +1029,20 @@ private struct ChatStepRowBody: View {
     var explain: (() -> Void)?
 
     @ViewBuilder
-    static func single(_ message: ChatMessage, grouped: Bool = false, thinkingShown: Bool = false, live: Bool = false) -> some View {
-        if message.role == .reasoning {
+    static func single(
+        _ message: ChatMessage,
+        grouped: Bool = false,
+        thinkingShown: Bool = false,
+        live: Bool = false,
+        gatewayResolver: GatewayMediaDataURLResolver? = nil
+    ) -> some View {
+        switch message.role {
+        case .reasoning:
             ThinkingCard(message: message, grouped: grouped, shownAnyway: thinkingShown, live: live)
-        } else {
+        case .tool:
             ToolCard(message: message, grouped: grouped)
+        default:
+            ChatProgressNoteRow(message: message, gatewayResolver: gatewayResolver)
         }
     }
 
@@ -929,96 +1065,60 @@ private struct ChatStepRowBody: View {
         let visible = group.visibleMembers(showReasoning: profileShowsReasoning || thinkingShown, showTools: showTools)
         let counted = group.countedMembers(showReasoning: profileShowsReasoning, thinkingShown: thinkingShown, showTools: showTools)
         if let position = visible.firstIndex(where: { $0.messageID == message.id }) {
-            if visible.count < 2 {
-                // Whichever step is left showing carries the run's summary
-                // and menu, a thought too when Settings > Chat hides the
-                // tools (a run with no tool call has no Explain).
-                if summary != nil || lookingBack || explain != nil || thinkingReveal != nil {
-                    singleExplained(thinkingShown: thinkingShown)
-                } else {
-                    Self.single(message, thinkingShown: thinkingShown, live: group.isTrailing && isBusy)
-                }
-            } else {
-                // Open while the turn is still adding steps, so each one shows
-                // as it happens (unless Open tool cards is When I open them:
-                // the count grows on one line); one line once it is done.
-                let live = group.isTrailing && isBusy
-                // Not over a step still marked running, hidden ones included.
-                let offersExplain = !live && !group.members.contains(where: \.running)
-                let expanded = placement.runIsOpen(preferences: preferences, isBusy: isBusy, disclosure: disclosure)
-                let isFirst = position == 0
-                let isLast = position == visible.count - 1
-                if expanded {
-                    VStack(alignment: .leading, spacing: 0) {
-                        if isFirst {
-                            ChatStepGroupHeader(
-                                members: visible,
-                                isLive: live,
-                                expanded: true,
-                                summary: summary,
-                                lookingBack: lookingBack,
-                                explain: offersExplain ? explain : nil,
-                                thinking: thinkingReveal,
-                                counted: counted,
-                                toggle: { toggle(group, to: false) }
-                            )
-                        }
-                        Self.single(message, grouped: true, thinkingShown: thinkingShown, live: live)
+            // Open while the turn is still adding work, so each item shows
+            // as it happens (unless Open tool cards is When I open them);
+            // one line once it is done.
+            let live = group.isTrailing && isBusy
+            // Not over a step still marked running, hidden ones included.
+            let offersExplain = !live && !group.members.contains(where: \.running)
+            let expanded = placement.runIsOpen(preferences: preferences, isBusy: isBusy, disclosure: disclosure)
+            let isFirst = position == 0
+            let isLast = position == visible.count - 1
+            if expanded {
+                VStack(alignment: .leading, spacing: 0) {
+                    if isFirst {
+                        ChatStepGroupHeader(
+                            group: group,
+                            members: visible,
+                            isLive: live,
+                            expanded: true,
+                            summary: summary,
+                            lookingBack: lookingBack,
+                            explain: offersExplain ? explain : nil,
+                            thinking: thinkingReveal,
+                            counted: counted,
+                            toggle: { toggle(group, to: false) }
+                        )
                     }
-                    .background {
-                        ChatStepSegmentShape(roundsTop: isFirst, roundsBottom: isLast)
-                            .fill(Color.primary.opacity(0.05))
-                        ChatStepSegmentBorder(roundsTop: isFirst, roundsBottom: isLast)
-                            .stroke(Color.primary.opacity(0.07), lineWidth: 0.5)
-                    }
-                    // Close the transcript's gap to the row above: one card.
-                    .padding(.top, isFirst ? 0 : -ChatStepStyle.transcriptRowSpacing)
-                    // The run's open line doesn't fade over its folded one.
-                    .transition(.rowFoldSwap)
-                } else if isFirst {
-                    ChatStepGroupHeader(
-                        members: visible,
-                        isLive: live,
-                        expanded: false,
-                        summary: summary,
-                        lookingBack: lookingBack,
-                        explain: offersExplain ? explain : nil,
-                        thinking: thinkingReveal,
-                        counted: counted,
-                        toggle: { toggle(group, to: true) }
-                    )
-                    .chatStepCard()
-                    .transition(.rowFoldSwap)
+                    Self.single(message, grouped: true, thinkingShown: thinkingShown, live: live, gatewayResolver: gatewayResolver)
                 }
+                .background {
+                    ChatStepSegmentShape(roundsTop: isFirst, roundsBottom: isLast)
+                        .fill(Color.primary.opacity(0.05))
+                    ChatStepSegmentBorder(roundsTop: isFirst, roundsBottom: isLast)
+                        .stroke(Color.primary.opacity(0.07), lineWidth: 0.5)
+                }
+                // Close the transcript's gap to the row above: one card.
+                .padding(.top, isFirst ? 0 : -ChatStepStyle.transcriptRowSpacing)
+                // The run's open line doesn't fade over its folded one.
+                .transition(.rowFoldSwap)
+            } else if isFirst {
+                ChatStepGroupHeader(
+                    group: group,
+                    members: visible,
+                    isLive: live,
+                    expanded: false,
+                    summary: summary,
+                    lookingBack: lookingBack,
+                    explain: offersExplain ? explain : nil,
+                    thinking: thinkingReveal,
+                    counted: counted,
+                    toggle: { toggle(group, to: true) }
+                )
+                .chatStepCard()
+                .transition(.rowFoldSwap)
             }
         }
-    }
-
-    /// A lone step: its card, then what Hermes said about its run, if it
-    /// was asked (its menu).
-    private func singleExplained(thinkingShown: Bool) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Self.single(message, thinkingShown: thinkingShown, live: placement.group.isTrailing && isBusy)
-            if let summary {
-                Text(summary)
-                    .scaledFont(.subheadline)
-                    .foregroundStyle(.primary)
-                    .multilineTextAlignment(.leading)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal, ChatStepStyle.rowHorizontalPadding)
-            }
-            if lookingBack {
-                ChatStepLookingBack()
-                    .padding(.horizontal, ChatStepStyle.rowHorizontalPadding)
-            }
-        }
-        .chatStepMenu(
-            // Like the run's line: only once the turn is done with it.
-            explain: (lookingBack || placement.group.members.contains(where: \.running) || (placement.group.isTrailing && isBusy)) ? nil : explain,
-            title: summary == nil ? AppLocalization.string("Explain this step", table: .chat) : AppLocalization.string("Explain again", table: .chat),
-            thinking: thinkingReveal
-        )
     }
 
     private func toggle(_ group: ChatStepGroup, to expanded: Bool) {
@@ -1032,6 +1132,7 @@ private struct ChatStepRowBody: View {
 /// The run's line: its steps' icons (collapsed), how many and how long,
 /// and the chevron that opens or closes it.
 private struct ChatStepGroupHeader: View {
+    let group: ChatStepGroup
     let members: [ChatStepGroupMember]
     let isLive: Bool
     let expanded: Bool
@@ -1055,11 +1156,18 @@ private struct ChatStepGroupHeader: View {
     }
 
     private static func look(_ member: ChatStepGroupMember) -> Look {
-        guard let name = member.toolName else {
+        switch member.kind {
+        case .progressNote:
+            return Look(symbol: "text.bubble", tint: Color.secondary)
+        case .thinking:
             return Look(symbol: ChatStepStyle.thinking.symbol, tint: ChatStepStyle.thinking.tint)
+        case .tool:
+            guard let name = member.toolName else {
+                return Look(symbol: ChatStepStyle.thinking.symbol, tint: ChatStepStyle.thinking.tint)
+            }
+            let style = ChatStepStyle(toolName: name)
+            return Look(symbol: style.symbol, tint: style.tint)
         }
-        let style = ChatStepStyle(toolName: name)
-        return Look(symbol: style.symbol, tint: style.tint)
     }
 
     /// The steps the discs draw: the ones counted, so the folded line
@@ -1108,44 +1216,71 @@ private struct ChatStepGroupHeader: View {
 
     private static let maxStepIcons = 16
 
-    /// The run's count and, once it is done, its time (a running turn's
-    /// time is on the working line): shown, then spoken.
-    private var title: (shown: String, spoken: String) {
+    /// The worked row's words and time, shown then spoken: "Worked for 1m 12s
+    /// · 4 tools"; a running one counts from the turn's start.
+    private func workedTitle(at now: Date) -> (shown: String, spoken: String) {
         let counted = self.counted ?? members
-        let count = AppLocalization.string("\(counted.count) steps", table: .chat)
-        let span = isLive ? nil : ChatStepTiming.span(of: counted)
-        guard let time = ChatStepTiming.text(span),
-              let spoken = ChatStepTiming.spokenText(span) else { return (count, count) }
-        return ("\(count) · \(time)", "\(count), \(spoken)")
+        let toolCount = counted.filter(\.isTool).count
+        let span = ChatStepTiming.workedSpan(of: group, counted: counted, isLive: isLive, now: now)
+        let time = ChatStepTiming.text(span)
+        let spokenTime = ChatStepTiming.spokenText(span)
+        let worked: String
+        let workedSpoken: String
+        if isLive {
+            if let time, let spokenTime {
+                worked = AppLocalization.string("Working for \(time)", table: .chat)
+                workedSpoken = AppLocalization.string("Working for \(spokenTime)", table: .chat)
+            } else {
+                worked = AppLocalization.string("Working…")
+                workedSpoken = worked
+            }
+        } else if let time, let spokenTime {
+            worked = AppLocalization.string("Worked for \(time)", table: .chat)
+            workedSpoken = AppLocalization.string("Worked for \(spokenTime)", table: .chat)
+        } else {
+            worked = AppLocalization.string("Worked", table: .chat)
+            workedSpoken = worked
+        }
+        guard toolCount > 0 else { return (worked, workedSpoken) }
+        let count = AppLocalization.string("\(toolCount) tools")
+        return ("\(worked) · \(count)", "\(workedSpoken), \(count)")
+    }
+
+    private func titleContent(title: (shown: String, spoken: String)) -> some View {
+        Group {
+            if let summary, expanded {
+                VStack(alignment: .leading, spacing: 8) {
+                    countLayout(title)
+                    summaryText(summary)
+                    if lookingBack { lookingBackLine }
+                }
+                .accessibilityElement(children: .combine)
+            } else if let summary {
+                summaryLayout(summary, title: title)
+            } else if lookingBack {
+                VStack(alignment: .leading, spacing: 8) {
+                    countLayout(title)
+                    lookingBackLine
+                }
+                .accessibilityElement(children: .combine)
+            } else {
+                countLayout(title)
+            }
+        }
+        .padding(.horizontal, ChatStepStyle.rowHorizontalPadding)
+        .padding(.vertical, ChatStepStyle.rowVerticalPadding)
+        .contentShape(Rectangle())
     }
 
     var body: some View {
-        // Once: it parses every step's time.
-        let title = self.title
         Button(action: toggle) {
-            Group {
-                if let summary, expanded {
-                    VStack(alignment: .leading, spacing: 8) {
-                        countLayout(title)
-                        summaryText(summary)
-                        if lookingBack { lookingBackLine }
-                    }
-                    .accessibilityElement(children: .combine)
-                } else if let summary {
-                    summaryLayout(summary, title: title)
-                } else if lookingBack {
-                    VStack(alignment: .leading, spacing: 8) {
-                        countLayout(title)
-                        lookingBackLine
-                    }
-                    .accessibilityElement(children: .combine)
-                } else {
-                    countLayout(title)
+            if isLive {
+                TimelineView(.periodic(from: .now, by: 1)) { context in
+                    titleContent(title: workedTitle(at: context.date))
                 }
+            } else {
+                titleContent(title: workedTitle(at: Date()))
             }
-            .padding(.horizontal, ChatStepStyle.rowHorizontalPadding)
-            .padding(.vertical, ChatStepStyle.rowVerticalPadding)
-            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .accessibilityValue(expanded ? AppLocalization.string("Expanded") : AppLocalization.string("Collapsed"))

@@ -104,11 +104,10 @@ final class ChatRowDisclosure {
         return states[Self.groupKey(id)] ?? defaultValue
     }
 
-    /// A turn's run of steps: kept under its first tool call's id too
-    /// (ChatStepGroup.summaryKey), the same live and in history, since a
-    /// live row's id (`tool-start-…`) isn't the one history draws it under
-    /// when the chat opens again. A pick made before a call joined the run
-    /// moves to that key as it is read.
+    /// A worked section: its first tool call's id where that id is one of a
+    /// kind, and its prompt/occurrence/ordinal/first-settled-words key, both
+    /// the same live and in history. The section key stays as an alias when a
+    /// tool call joins, so a pick made before the call joined still finds it.
     func isGroupExpanded(_ group: ChatStepGroup, default defaultValue: Bool) -> Bool {
         followConversation()
         // A thought opened while it streamed is kept by its row id alone;
@@ -199,7 +198,7 @@ final class ChatRowDisclosure {
     }
 
     private static func runKey(_ group: ChatStepGroup) -> String {
-        group.summaryKey.map { "call:" + $0 } ?? group.id
+        group.summaryKey.map { "call:" + $0 } ?? group.sectionKey.map { "section:" + $0 } ?? group.id
     }
     private static func thinkingKeys(_ group: ChatStepGroup) -> [String] {
         [group.summaryKey.map { "thinking:call:" + $0 }, thinkingKey(group.id)].compactMap { $0 }
@@ -210,7 +209,9 @@ final class ChatRowDisclosure {
     }
     private static func groupKey(_ id: String) -> String { "steps:" + id }
     private static func groupKeys(_ group: ChatStepGroup) -> [String] {
-        [group.summaryKey.map { "steps:call:" + $0 }, groupKey(group.id)].compactMap { $0 }
+        [group.summaryKey.map { "steps:call:" + $0 },
+         group.sectionKey.map { "steps:section:" + $0 },
+         groupKey(group.id)].compactMap { $0 }
     }
     private static func thinkingKey(_ id: String) -> String { "thinking:" + id }
 
