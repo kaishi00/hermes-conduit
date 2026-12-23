@@ -2778,6 +2778,11 @@ extension CrossProfilePresentationCacheTests {
     /// finished one put away.
     func testAnotherDashboardsWorkstreamsStayOutOfTheMergedList() async throws {
         let (appState, mac, vps, _, _) = try await combinedDashboards(operations: switchLifecycleOperations(workCatalog: []) { _ in [] })
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("FarWorkWidgets.\(UUID().uuidString)", isDirectory: true)
+        addTeardownBlock { try? FileManager.default.removeItem(at: root) }
+        let widgets = WidgetSnapshotStore(directory: root)
+        appState.widgetSnapshotStoreOverride = widgets
+        appState.widgetSnapshotReloadOverride = {}
         await appState.switchDashboard(to: vps.id)
         let kept = try XCTUnwrap(appState.keptDashboardRuntimes[mac.id])
         final class Counts { var workReads = 0 }
@@ -2813,6 +2818,11 @@ extension CrossProfilePresentationCacheTests {
         await appState.readOtherCombinedDashboardsChats(force: true)
         XCTAssertEqual(appState.otherCombinedDashboardsChats(excluding: []).map(\.id), ["mac-w1", "mac-w2", "mac-new"],
                        "its bot's work isn't read yet")
+        func offered() -> Set<String>? {
+            widgets.read()?.workspaces.first { $0.id.dashboardID == mac.id && $0.id.profile == "atlas" }
+                .map { Set($0.choices.map(\.reference.sessionID)) }
+        }
+        XCTAssertEqual(offered(), ["mac-w1", "mac-w2", "mac-new"])
 
         // Its bots' work is read as their roster lands, Bots Home shown or
         // not, and once.
@@ -2820,6 +2830,8 @@ extension CrossProfilePresentationCacheTests {
         try await waitUntilOrFail("its bot's work") { appState.combinedDashboardBotWork[mac.id]?["atlas"] != nil }
         XCTAssertEqual(appState.otherCombinedDashboardsChats(excluding: []).map(\.id), ["mac-w2", "mac-new"])
         XCTAssertEqual(appState.combinedDashboardChats[mac.id]?.sessions.count, 3, "kept, so a link to it still opens it")
+        // The widgets were published with the roster, before that read ended.
+        try await waitUntilOrFail("the widgets without it") { offered() == ["mac-w2", "mac-new"] }
         await appState.readOtherCombinedDashboardsBots(force: true)
         XCTAssertEqual(counts.workReads, 1)
 
@@ -4485,6 +4497,19 @@ extension CrossProfilePresentationCacheTests {
         XCTAssertEqual(V2ChatsView.rows(rows, onFarProfile: focus).map(\.id), ["mac-atlas"],
                        "its profile's chats there, under any spelling, and none of this dashboard's")
         XCTAssertEqual(V2ChatsView.rows(rows, onFarProfile: nil).map(\.id), rows.map(\.id))
+        // A message match goes by where it was found: the list leaves a
+        // workstream's chat to its bot, and holds only the chats it loaded.
+        func match(_ profile: String?, on dashboard: UUID?) -> Bool {
+            var hit = SessionContentSearchHit(sessionID: "said-there", lineageRootID: nil, title: "",
+                                              snippet: SessionSearchSnippet(runs: []), lastActive: nil, isArchived: false)
+            hit.profile = profile
+            hit.dashboardID = dashboard
+            return focus.lists(hit)
+        }
+        XCTAssertTrue(match("Atlas", on: mac.id))
+        XCTAssertFalse(match("default", on: mac.id), "another profile there")
+        XCTAssertFalse(match("atlas", on: nil), "that name on this dashboard")
+        XCTAssertFalse(match(nil, on: nil), "the profile in use here")
 
         // All left: the far profile goes with it, and doesn't come back
         // with All.
