@@ -82,13 +82,16 @@ class CheckCardSchemaTests(unittest.TestCase):
 
     def github(self, runtime, history):
         """The check against a GitHub that has our schema and vectors, this
-        runtime on main, and these versions of it, newest first."""
+        runtime on main, and these versions of it, newest first (or what
+        reading the list of them raises or answers)."""
         files = {**self.copies(), RUNTIME: runtime}
 
         def fetch(url):
             if url == check.PLUGIN_COMMITS.format(path=RUNTIME):
                 if isinstance(history, Exception):
                     raise history
+                if isinstance(history, bytes):
+                    return history
                 return json.dumps([{"sha": str(index)} for index in range(len(history))]).encode()
             for index, version in enumerate(history if isinstance(history, list) else []):
                 if url == check.PLUGIN_RAW.format(ref=index, path=RUNTIME):
@@ -113,8 +116,10 @@ class CheckCardSchemaTests(unittest.TestCase):
         self.assertNotIn("::warning", self.output.getvalue())
 
     def test_a_history_github_cannot_give_warns_and_passes(self):
-        self.assertEqual(self.github(b"new", OSError("rate limited")), 0)
-        self.assertIn("not checked", self.output.getvalue())
+        for history in (OSError("rate limited"), check.Missing("404"), b"<html>", b""):
+            with self.subTest(history=history):
+                self.assertEqual(self.github(b"new", history), 0)
+                self.assertIn("not checked", self.output.getvalue())
 
     def test_only_githubs_api_gets_the_token(self):
         sent = []
