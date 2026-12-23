@@ -161,8 +161,8 @@ enum TranscriptDirectives {
 
     enum CardPiece: Equatable {
         case text(String)
-        /// A `ui` block, its fence lines included, and the markup in it.
-        case card(source: String, markup: String)
+        /// The markup in a `ui` block.
+        case card(String)
     }
 
     /// `text` cut at its `ui` blocks, one still open running to the end; one
@@ -196,7 +196,7 @@ enum TranscriptDirectives {
                 if !fence.isOpen { break }
             }
             let markup = lines[(start + 1)..<(fence.isOpen ? index : index - 1)]
-            pieces.append(.card(source: lines[start..<index].joined(separator: "\n"), markup: markup.joined(separator: "\n")))
+            pieces.append(.card(markup.joined(separator: "\n")))
         }
         if !run.isEmpty { pieces.append(.text(run.joined(separator: "\n"))) }
         return pieces
@@ -227,7 +227,7 @@ enum TranscriptDirectives {
         return pieces.compactMap { piece -> String? in
             switch piece {
             case .text(let words): return words
-            case .card(_, let markup): return said(cardTitle(markup))
+            case .card(let markup): return said(cardTitle(markup))
             }
         }.joined(separator: "\n")
     }

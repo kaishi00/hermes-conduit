@@ -334,6 +334,12 @@ final class CardProgram: ObservableObject {
     func start(_ card: RichCard, access: RichCardStateAccess?, growing: GrowingCard? = nil, from before: GrowingCard? = nil) {
         let unanswered = before?.unanswered ?? [:]
         let typing = before?.held ?? []
+        let runs = before?.runs ?? []
+        // A change on its way to the host as the card grows here still goes
+        // a second after the last one, and again if it fails.
+        let saving = before != nil && before === self.growing && saver?.isSettled == false ? saver : nil
+        let savedAs = CardCode.stateKey(json)
+        if saving != nil { saver = nil }
         end()
         self.growing = growing
         growing?.leftAt = nil
@@ -341,6 +347,9 @@ final class CardProgram: ObservableObject {
         self.access = access
         json = (card.normalizedJSON.data(using: .utf8)
             .flatMap { try? JSONSerialization.jsonObject(with: $0) } as? [String: Any]) ?? [:]
+        if let saving {
+            if CardCode.stateKey(json) == savedAs { saver = saving } else { saving.flush() }
+        }
         losses = 0
         busyLosses = 0
         hostUnread = false
@@ -362,6 +371,7 @@ final class CardProgram: ObservableObject {
         // it never moves as more of the card is written.
         for (fieldID, change) in unanswered { self.change(path: change.path, fieldID: fieldID, value: change.value) }
         for fieldID in typing { hold(fieldID: fieldID) }
+        for tapped in runs { run(path: tapped.path) }
     }
 
     /// Stops the card's code; a save waiting goes now.
@@ -390,7 +400,11 @@ final class CardProgram: ObservableObject {
 
     /// A run button tapped, at its place ("actions.0").
     func run(path: String) {
-        send(["path": path], done: {})
+        changes += 1
+        let mine = changes
+        let growing = growing
+        growing?.runs.append((mine, path))
+        send(["path": path]) { growing?.runs.removeAll { $0.id == mine } }
     }
 
     // MARK: The worker

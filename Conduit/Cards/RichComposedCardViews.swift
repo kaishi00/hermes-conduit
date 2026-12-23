@@ -16,6 +16,8 @@ struct RichComposedCard: View {
     /// The markup of a card its reply may still be writing (ReplyCards): as
     /// it grows, what the user did to it stays. Nil for any other card.
     var growing: String? = nil
+    /// Its whole block, once that's written; nil while it may still grow.
+    var whole: String? = nil
 
     @State private var values: [String: String] = [:]
     /// A card with state or code runs it (CardProgram): what it draws shows,
@@ -78,7 +80,9 @@ struct RichComposedCard: View {
         Binding(get: { values }, set: { new in
             let old = values
             values = new
-            guard card.runsCode, program.takesChanges else { return }
+            // A growing card with no code yet may still get some, which then
+            // hears what was typed before it.
+            guard card.runsCode ? program.takesChanges : grown != nil else { return }
             let paths = fieldPaths
             let fields = card.sections.flatMap(\.elements).compactMap(\.field)
             for (id, value) in new where old[id] != value {
@@ -87,15 +91,26 @@ struct RichComposedCard: View {
                 // one still being typed stays here until it is a number.
                 if let field = fields.first(where: { $0.id == id }), field.input == .number {
                     guard let number = field.numberText(value) else {
-                        program.hold(fieldID: id)
+                        if card.runsCode {
+                            program.hold(fieldID: id)
+                        } else {
+                            grown?.unanswered[id] = nil
+                            grown?.held.insert(id)
+                        }
                         continue
                     }
-                    program.change(path: path, fieldID: id, value: number)
+                    change(path, id, number)
                 } else {
-                    program.change(path: path, fieldID: id, value: value)
+                    change(path, id, value)
                 }
             }
         })
+    }
+
+    private func change(_ path: String, _ id: String, _ value: String) {
+        guard !card.runsCode else { return program.change(path: path, fieldID: id, value: value) }
+        grown?.held.remove(id)
+        grown?.unanswered[id] = (path, value)
     }
 
     var body: some View {
@@ -143,6 +158,7 @@ struct RichComposedCard: View {
         .onChange(of: card.normalizedJSON) { _, _ in
             if growing == nil { restart() } else { start() }
         }
+        .onChange(of: whole) { _, new in grown?.whole = new }
         // What the code drew shows in each field the user isn't moving now.
         .onChange(of: program.answers) { _, _ in
             guard card.runsCode, let drawn = program.drawn else { return }
@@ -213,7 +229,7 @@ struct RichComposedCard: View {
     /// in the row it takes the place of; nil when it grew from none.
     private func grow() -> GrowingCard? {
         guard let growing else { return nil }
-        let before = GrowingCards.before(growing, chat: chat, sameChat: sameChat)
+        let before = GrowingCards.before(growing, whole: whole, chat: chat, sameChat: sameChat)
         if let before, values.isEmpty {
             values = before.values
             open = before.open
@@ -221,6 +237,9 @@ struct RichComposedCard: View {
         let now = GrowingCard(markup: growing, chat: chat, owner: program)
         now.values = values
         now.open = open
+        now.whole = whole
+        // Its code, once it has some, takes these over as it starts.
+        if let before, !card.runsCode { now.takeOver(before) }
         GrowingCards.add(now)
         grown = now
         return before

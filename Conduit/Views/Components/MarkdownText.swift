@@ -55,6 +55,7 @@ struct MarkdownText: View {
     /// on the parent's re-render (settled-content gate, nightly 2026-11-13).
     @Environment(\.sizeCategory) private var sizeCategory
     @Environment(\.markdownJoinsProseRuns) private var joinsProseRuns
+    @Environment(\.markdownTapsCardsOnly) private var tapsCardsOnly
     @Environment(\.accessibilityVoiceOverEnabled) private var voiceOverEnabled
     @Environment(\.accessibilitySwitchControlEnabled) private var switchControlEnabled
 
@@ -133,6 +134,7 @@ struct MarkdownText: View {
                     keepsParagraphStyles: true
                 )
                 .frame(maxWidth: .infinity, alignment: .leading)
+                .allowsHitTesting(!tapsCardsOnly)
             } else if rendering.needsRichBounding {
                 // Byte-ordinary but structurally pathological rich content:
                 // identical block rendering behind a bounded mount budget
@@ -167,6 +169,7 @@ struct MarkdownText: View {
                                 blocks: Array(rendering.blocks[piece.blocks]),
                                 gatewayMediaDataURL: gatewayMediaDataURL
                             )
+                            .allowsHitTesting(!tapsCardsOnly)
                         } else if piece.isRun {
                             MarkdownProseRunView(
                                 text: rendering.proseRunText(
@@ -184,6 +187,7 @@ struct MarkdownText: View {
                                 selectionCoordinator: selectionCoordinator,
                                 selectionSegment: selectionSegments.first { $0.id == "block-\(index)" }
                             )
+                            .allowsHitTesting(!tapsCardsOnly)
                         } else {
                             MarkdownBlockView(
                                 block: rendering.blocks[index],
@@ -964,8 +968,21 @@ struct MarkdownBlockView: View {
     /// shows its source until it's done.
     var isStreamingTail = false
     @Environment(\.chatTextSize) private var chatTextSize
+    @Environment(\.markdownTapsCardsOnly) private var tapsCardsOnly
 
     var body: some View {
+        content.allowsHitTesting(!tapsCardsOnly || isCard)
+    }
+
+    /// A card the reply wrote (ReplyCards). Only what Hermes said draws one,
+    /// and it reads host files; words the user sent don't.
+    private var isCard: Bool {
+        guard case .code(let language, _) = block else { return false }
+        return ReplyCardBlock<EmptyView>.draws(language) && gatewayMediaDataURL != nil && !usesAccentSurface
+    }
+
+    @ViewBuilder
+    private var content: some View {
         switch block {
         case .heading(let level, let text):
             InlineMarkdown(
@@ -1124,9 +1141,7 @@ struct MarkdownBlockView: View {
             )
 
         case .code(let language, let source):
-            // A card the reply wrote (ReplyCards). Only what Hermes said
-            // draws one, and it reads host files; words the user sent don't.
-            if ReplyCardBlock<EmptyView>.draws(language), gatewayMediaDataURL != nil, !usesAccentSurface {
+            if isCard {
                 ReplyCardBlock(markup: source, isComplete: !isStreamingTail) { codeView(language: language, source: source) }
             } else {
                 codeView(language: language, source: source)
@@ -1243,7 +1258,18 @@ struct MarkdownReferencesKey: EnvironmentKey {
     static let defaultValue = MarkdownReferenceContext.empty
 }
 
+private struct MarkdownTapsCardsOnlyKey: EnvironmentKey {
+    static let defaultValue = false
+}
+
 extension EnvironmentValues {
+    /// Only the cards a reply writes take taps, not the words around them:
+    /// a chat kept beside the open one.
+    var markdownTapsCardsOnly: Bool {
+        get { self[MarkdownTapsCardsOnlyKey.self] }
+        set { self[MarkdownTapsCardsOnlyKey.self] = newValue }
+    }
+
     var markdownReferences: MarkdownReferenceContext {
         get { self[MarkdownReferencesKey.self] }
         set { self[MarkdownReferencesKey.self] = newValue }

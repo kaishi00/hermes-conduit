@@ -3280,24 +3280,10 @@ struct SettledAssistantMessageContent: View, Equatable {
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    /// The reply's words. In a chat kept beside they're cut at the cards the
-    /// reply writes, so those take taps and the words around them don't.
-    @ViewBuilder
+    /// The reply's words. In a chat kept beside, the cards the reply writes
+    /// take taps and the words around them don't.
     private func words(_ source: String) -> some View {
-        if keptChat == nil {
-            markdown(source)
-        } else {
-            VStack(alignment: .leading, spacing: 10) {
-                ForEach(Array(TranscriptDirectives.cardPieces(in: source).enumerated()), id: \.offset) { _, piece in
-                    switch piece {
-                    case .text(let text):
-                        markdown(text).allowsHitTesting(false)
-                    case .card(let block, _):
-                        markdown(block)
-                    }
-                }
-            }
-        }
+        markdown(source).environment(\.markdownTapsCardsOnly, keptChat != nil)
     }
 
     private func markdown(_ source: String) -> some View {

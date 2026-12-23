@@ -846,6 +846,58 @@ extension AppStateVoiceCapabilityTests {
         XCTAssertNil(GrowingCards.before(whole, chat: "c", sameChat: same), "one long gone")
     }
 
+    @MainActor
+    func testAWrittenCardIsOnlyTakenUpByItsOwnBlock() {
+        let program = CardProgram(runtime: PlayedRuntime())
+        let first = GrowingCard(markup: "<Card title=\"Twice\"><Text>a</Text>", chat: "c", owner: program)
+        first.whole = first.markup + "</Card>"
+        GrowingCards.add(first)
+        let same: @MainActor (String, String) -> Bool = { $0 == $1 }
+        let longer = first.markup + "<Text>b</Text>"
+        XCTAssertNil(GrowingCards.before(longer, chat: "c", sameChat: same), "a later card that starts the same")
+        XCTAssertNil(GrowingCards.before(longer, whole: longer + "</Card>", chat: "c", sameChat: same))
+        XCTAssertTrue(GrowingCards.before(first.markup, whole: first.whole, chat: "c", sameChat: same) === first, "its settled row")
+    }
+
+    @MainActor
+    func testWhatsDoneBeforeTheCodeAnswersReachesTheCodeItGrowsInto() async throws {
+        let runtime = PlayedRuntime()
+        let program = CardProgram(runtime: runtime)
+        let first = GrowingCard(markup: "<Card title=\"Early\">", chat: "c", owner: program)
+        first.unanswered["people"] = ("sections.0.items.2", "4")
+        first.runs = [(1, "actions.0")]
+        let second = GrowingCard(markup: "<Card title=\"Early\"><Text>a</Text>", chat: "c", owner: program)
+        program.start(try XCTUnwrap(RichCard(normalized: codeCard, id: 0)), access: nil, growing: second, from: first)
+        XCTAssertTrue(program.isPending("people"))
+        XCTAssertEqual(second.runs.map(\.path), ["actions.0"])
+        await waitUntil("the load, the change and the tap are answered") { program.answers == 3 }
+        XCTAssertFalse(program.isPending("people"))
+        XCTAssertTrue(second.unanswered.isEmpty)
+        XCTAssertTrue(second.runs.isEmpty)
+        program.end()
+    }
+
+    @MainActor
+    func testAnAskSentBeforeTheKeptCardShowsDoesntReplaceIt() async {
+        let kept = ReplyCards()
+        let whole = "<Card><Text>a</Text></Card>"
+        kept.keep(ReplyCard(markup: whole, card: nil, markdown: "whole"), markup: whole, isFinal: true)
+        var answered = false
+        let access = ReplyCardAccess { markup, _ in
+            try? await Task.sleep(for: .milliseconds(60))
+            answered = true
+            return .card(ReplyCard(markup: markup, card: nil, markdown: "part"))
+        }
+        let model = ReplyCardModel(kept: kept)
+        model.write("<Card><Text>a</Text>", isFinal: false, access: access)
+        try? await Task.sleep(for: .milliseconds(20))
+        model.write(whole, isFinal: true, access: access)
+        XCTAssertEqual(model.shown?.markdown, "whole")
+        await waitUntil("the part's answer comes") { answered }
+        try? await Task.sleep(for: .milliseconds(30))
+        XCTAssertEqual(model.shown?.markdown, "whole")
+    }
+
     func testAGrownCardKeepsWhatWasTypedInAFieldNoStateHolds() throws {
         let card: [String: Any] = ["type": "composed", "sections": [["items": [
             ["kind": "field", "id": "name", "input": "text"],
@@ -863,9 +915,9 @@ extension AppStateVoiceCapabilityTests {
         let block = "```ui\n<Card title=\"Bagels\">\n</Card>\n```"
         let text = "Here:\n\(block)\nDone."
         XCTAssertEqual(TranscriptDirectives.cardPieces(in: text), [
-            .text("Here:"), .card(source: block, markup: "<Card title=\"Bagels\">\n</Card>"), .text("Done."),
+            .text("Here:"), .card("<Card title=\"Bagels\">\n</Card>"), .text("Done."),
         ])
-        XCTAssertEqual(TranscriptDirectives.cardPieces(in: "~~~UI\n<Card>"), [.card(source: "~~~UI\n<Card>", markup: "<Card>")],
+        XCTAssertEqual(TranscriptDirectives.cardPieces(in: "~~~UI\n<Card>"), [.card("<Card>")],
                        "one still being written")
         let example = "````\n\(block)\n````"
         XCTAssertEqual(TranscriptDirectives.cardPieces(in: example), [.text(example)], "an example in another block")

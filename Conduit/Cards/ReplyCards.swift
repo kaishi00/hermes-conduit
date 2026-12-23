@@ -140,6 +140,9 @@ final class ReplyCardModel: ObservableObject {
     private var asking = false
     private var failures = 0
     private var misses = 0
+    /// Counts the whole cards shown from what was kept: an ask sent before
+    /// one is out of date when it answers.
+    private var settled = 0
     private let kept: ReplyCards
 
     init(kept: ReplyCards? = nil) {
@@ -153,6 +156,9 @@ final class ReplyCardModel: ObservableObject {
         guard !asked.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
         if isFinal, let whole = kept.whole(asked) {
             wanted = nil
+            settled += 1
+            misses = 0
+            if unreachable { unreachable = false }
             return show(whole, isFinal: true)
         }
         if shown == nil, let earlier = kept.earlier(asked) { shown = earlier }
@@ -178,7 +184,15 @@ final class ReplyCardModel: ObservableObject {
             return nil
         }
         wanted = nil
+        let before = settled
         let answer = await access.compile(next.markup, next.isFinal)
+        guard settled == before else {
+            guard wanted != nil else {
+                asking = false
+                return nil
+            }
+            return Self.askGap
+        }
         misses = answer == nil ? misses + 1 : 0
         let isUnreachable = misses >= Self.missesAllowed
         if unreachable != isUnreachable { unreachable = isUnreachable }
@@ -239,11 +253,23 @@ final class GrowingCard {
     var unanswered: [String: (path: String, value: String)] = [:]
     /// The fields holding a number not yet one (CardProgram.hold).
     var held: Set<String> = []
+    /// The run buttons tapped that its code hasn't answered.
+    var runs: [(id: Int, path: String)] = []
+    /// The whole block, once it's written: from then on only that same
+    /// block takes this up, not another card that starts the same.
+    var whole: String?
 
     init(markup: String, chat: String?, owner: CardProgram?) {
         self.markup = markup
         self.chat = chat
         self.owner = owner
+    }
+
+    /// Takes over what the user did to `before` that no code has answered.
+    func takeOver(_ before: GrowingCard) {
+        unanswered = before.unanswered
+        held = before.held
+        runs = before.runs
     }
 
     /// Whether it's still on screen, or was a moment ago.
@@ -261,10 +287,11 @@ enum GrowingCards {
     private static var cards: [GrowingCard] = []
 
     /// The card `markup` grew from: the newest one whose markup it starts
-    /// with, in this chat.
-    static func before(_ markup: String, chat: String?, sameChat: @MainActor (String, String) -> Bool) -> GrowingCard? {
+    /// with, in this chat. `whole` is its block once that's all written.
+    static func before(_ markup: String, whole: String? = nil, chat: String?, sameChat: @MainActor (String, String) -> Bool) -> GrowingCard? {
         cards.last { card in
             guard card.isCurrent(), markup.hasPrefix(card.markup) else { return false }
+            if let written = card.whole, written != whole { return false }
             guard let old = card.chat, let chat else { return card.chat == chat }
             return old == chat || sameChat(old, chat)
         }
@@ -310,9 +337,10 @@ struct ReplyCardBlock<Code: View>: View {
         let access = context?.replyCards
         let asked = ReplyCards.askable(markup, isFinal: isComplete)
         Group {
-            if let shown = model.shown {
+            // A whole block whose end never came back isn't shown as if it were all there.
+            if let shown = model.shown, !(isComplete && model.unreachable) {
                 if let card = shown.card {
-                    RichComposedCard(card: card, growing: shown.markup)
+                    RichComposedCard(card: card, growing: shown.markup, whole: isComplete ? markup : nil)
                 } else {
                     RichBoardMarkdown(markdown: shown.markdown)
                 }
@@ -325,6 +353,7 @@ struct ReplyCardBlock<Code: View>: View {
             }
         }
         .environment(\.richCardActions, context)
+        .environment(\.markdownTapsCardsOnly, false)
         .environment(\.richCardHostDashboard, keptChat?.dashboardID ?? rowActions?.appState.richCardHostDashboard)
         .frame(maxWidth: model.shown == nil ? nil : 560, alignment: .leading)
         .frame(maxWidth: .infinity, alignment: .leading)
