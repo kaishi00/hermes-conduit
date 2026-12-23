@@ -90,6 +90,12 @@ extension VoiceConversationControllerTests {
             _ = admission.input(at: 4.5)
             XCTAssertFalse(admission.takeChat("Read chat: 1", at: 4.6), "not while they speak")
             admission.finish()
+            // The Watch never asks what was said: any words over the found
+            // chats are a fresh turn there, and the read goes as that.
+            var watch = admission
+            XCTAssertFalse(watch.takeChat("Read chat: 1", at: at))
+            XCTAssertTrue(watch.take(at: at, ga: false))
+            XCTAssertEqual(WatchBridgeDelegation.groundedItem("Read chat: 1", userWords: "Okay."), "Read chat: 1")
             admission.userFinished(acknowledging: said)
             XCTAssertEqual(admission.takeChat("Read chat: 1", at: at), reads)
             admission.userFinished(acknowledging: true)

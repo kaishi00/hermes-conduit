@@ -67,6 +67,8 @@ struct LiveDelegationAdmission {
 
     /// The user's turn is over. An "okay" over the found chats leaves them
     /// to be read (issue 5128); anything else they said is about something new.
+    /// The phone's only: on the Watch the "okay" is a fresh turn, which
+    /// `take` spends on the read.
     mutating func userFinished(acknowledging: Bool) {
         if acknowledging, chat == nil { chat = heldChat }
         heldChat = nil
