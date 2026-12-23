@@ -1583,6 +1583,9 @@ struct MessageBubble: View, Equatable {
     private var appState: AppState { rowActions.required }
     @Environment(\.openURL) private var openURL
     @Environment(\.chatRowDisclosure) private var rowDisclosure
+    /// A chat kept beside: its work links open the open chat's lists, so
+    /// they take no taps there; only its cards do (#5261).
+    @Environment(\.chatRowsKeptChat) private var keptChat
 
     /// A reply's bubble; in a Bot Chat, one naming its work ("W50 found …")
     /// links each ref to that workstream's chat once the bot's work list has it.
@@ -1690,6 +1693,7 @@ struct MessageBubble: View, Equatable {
                         }
                     }
                     .frame(maxWidth: 560, alignment: .leading)
+                    .allowsHitTesting(keptChat == nil)
                 }
             }
         } else if let why = rowState.followUpReasons[message.id] {

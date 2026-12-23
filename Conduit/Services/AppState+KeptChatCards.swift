@@ -39,7 +39,9 @@ extension AppState {
                     path: RichCardActionContext.tapPath(profile: profile), method: "POST", body: body)
                 // The message goes into that chat while its own composer is
                 // empty, as on the open chat; otherwise the host forgets the tap.
-                guard self.canSendInKeptChat(chat), composer.isEmpty,
+                // A turn that started while the tap was on its way would
+                // take the words as a steer, so it waits for the chat to rest.
+                guard self.canSendInKeptChat(chat), composer.isEmpty, !chat.isRunning,
                       await self.sendInKeptChat(chat, text: message, returnsWordsIfItsPaneWent: false) else {
                     if let id = answer["id"] as? String, reportsDrops {
                         let _: [String: Any]? = try? await bridge.requestJSON(
@@ -76,7 +78,9 @@ extension AppState {
                     return answer?["states"] as? [String: Any]
                 },
                 save: { [weak self] body in
-                    guard let bridge = self?.keptChatCardBridge(chat) else { return false }
+                    // A pane closing ends its cards, and their last save goes
+                    // after the keep is gone: it still goes to its dashboard.
+                    guard let bridge = self?.keptChatCardSaveBridge(chat) else { return false }
                     var body = body
                     body["sessions"] = Array(sessionIDs.prefix(4))
                     let answer: [String: Any]? = try? await bridge.requestJSON(path: savePath, method: "POST", body: body)
@@ -132,6 +136,19 @@ extension AppState {
     /// the chat is kept no longer or its dashboard isn't connected.
     func keptChatCardBridge(_ chat: BackgroundChat) -> DashboardTicketBridge? {
         guard isKeptChat(chat), let runtime = keptChatRuntime(for: chat) else { return nil }
+        return act(onRuntime: runtime) { dashboardTicketBridge }
+    }
+
+    /// Where a kept chat's cards save, kept or not: its dashboard while it's
+    /// connected, so the save its cards make as its pane closes still lands.
+    func keptChatCardSaveBridge(_ chat: BackgroundChat) -> DashboardTicketBridge? {
+        let runtime: DashboardRuntime
+        if chat.dashboardID == dashboardIDOnScreen {
+            runtime = runtimeOnScreen
+        } else {
+            guard let kept = keptDashboardRuntimes[chat.dashboardID], kept.client.isConnected else { return nil }
+            runtime = kept.runtime
+        }
         return act(onRuntime: runtime) { dashboardTicketBridge }
     }
 }
