@@ -199,7 +199,13 @@ struct BotWorkItem: Identifiable, Equatable {
                       || !screenAsk.isEmpty)
     }
 
-    var isWorking: Bool { status == "starting" || status == "running" }
+    /// Its turn ended and it waits on something, such as a build or another
+    /// bot's answer: the plugin keeps it running, and it reads Waiting.
+    var isHeldUp: Bool {
+        kind == .workstream && status == "running" && ["waiting", "recovering"].contains(assignmentState)
+    }
+
+    var isWorking: Bool { (status == "starting" || status == "running") && !isHeldUp }
 
     /// Waiting on the user: an approval or a question in its chat, or a
     /// restart that left it for them to decide.
@@ -211,10 +217,12 @@ struct BotWorkItem: Identifiable, Equatable {
     /// else its checklist's step in progress, else the tool step it's on.
     var doing: String? {
         // Put away while it said it needed the user: nothing is going on in it.
-        guard !isClosed, isWorking || status == "needs_you" else { return nil }
-        if isWorking, awaitedAgentCount > 0 {
+        guard !isClosed, isWorking || isHeldUp || status == "needs_you" else { return nil }
+        if isWorking || isHeldUp, awaitedAgentCount > 0 {
             return AppLocalization.string("Waiting for \(awaitedAgentCount) background agents")
         }
+        // The step it stopped at isn't under way: it reads Waiting.
+        if isHeldUp { return nil }
         if let line = checklist.first(where: { $0.state == .doing }) { return line.text }
         return step.isEmpty ? nil : step
     }
@@ -276,10 +284,7 @@ struct BotWorkItem: Identifiable, Equatable {
         case .askIn:
             return status == "done" ? AppLocalization.string("Answered") : AppLocalization.string("\(otherBot) asks")
         case .workstream:
-            if status == "running", ["waiting", "recovering"].contains(assignmentState) {
-                return Self.statusWord("waiting")
-            }
-            return Self.statusWord(status)
+            return Self.statusWord(isHeldUp ? "waiting" : status)
         }
     }
 
@@ -489,6 +494,8 @@ struct BotWorkCoordination: Equatable {
                 return AppLocalization.string("\(ref) may affect \(with.joined(separator: ", "))", table: .bots)
             case .sent:
                 return AppLocalization.string("Sent to \(ref)", table: .bots)
+            case .passed where from.isEmpty:
+                return AppLocalization.string("Sent to \(ref)", table: .bots)
             case .passed:
                 return AppLocalization.string("Passed from \(from) to \(ref)", table: .bots)
             case .proposal:
@@ -542,9 +549,8 @@ struct BotWorkCoordination: Equatable {
         /// Who chose to pass a finding on; nil for anything else.
         var passedBy: String? {
             guard kind == .passed else { return nil }
-            return isByModel
-                ? AppLocalization.string("The decision model chose to pass this on.", table: .bots)
-                : AppLocalization.string("\(from) passed this on itself.", table: .bots)
+            if isByModel { return AppLocalization.string("The decision model chose to pass this on.", table: .bots) }
+            return from.isEmpty ? nil : AppLocalization.string("\(from) passed this on itself.", table: .bots)
         }
     }
 
@@ -1260,7 +1266,7 @@ final class BotWorkSettingsClient {
     /// question.
     @MainActor
     func testDecisionModel() async throws -> DecisionModelTest {
-        let path = DashboardPath.withProfile(Self.path + "/test-model", profile: profile, parameter: parameter)
+        let path = DashboardPath.withProfile(BotWorkstreamsClient.path + "/test-model", profile: profile, parameter: parameter)
         return DecisionModelTest(response: try await request(path, "POST", [:]))
     }
 
@@ -1699,21 +1705,23 @@ struct WorkstreamBrief: Equatable {
     }
 
     static func receipts(_ value: Any?, kinds: Set<String> = ["start", "send"]) -> [Int: Receipt] {
-        guard let rows = value as? [[String: Any]], rows.count <= 129 else { return [:] }
         var result: [Int: Receipt] = [:]
-        for row in rows {
-            guard let id = row["row_id"] as? Int, id > 0, result[id] == nil,
+        // One entry that can't be read proves nothing, and takes no other's proof with it.
+        for case let row as [String: Any] in value as? [Any] ?? [] {
+            guard let id = row["row_id"] as? Int, id > 0,
                   let kind = row["kind"] as? String, kinds.contains(kind),
-                  let bytes = row["bytes"] as? Int, bytes > 0 else { return [:] }
-            result[id] = Receipt(kind: kind, bytes: bytes)
+                  let bytes = row["bytes"] as? Int, bytes > 0 else { continue }
+            result[id] = result[id] == nil ? Receipt(kind: kind, bytes: bytes) : Receipt(kind: "", bytes: 0)
         }
         return result
     }
 
-    /// The card a user row draws as, if any. A host that proves none of its
-    /// rows (a plugin before `coordinator_rows`) has them known by their words.
+    /// The card a user row draws as, if any. A host that proves none of the
+    /// coordinator's rows (a plugin before `coordinator_rows`, which a newer
+    /// one leaves out when it has none) has them known by their words.
     static func shown(_ message: ChatMessage, rows: [Int: Receipt]) -> WorkstreamBrief? {
-        guard rows.isEmpty else { return attributed(message, rows: rows) }
+        if let card = attributed(message, rows: rows) { return card }
+        guard !rows.values.contains(where: { ["start", "send"].contains($0.kind) }) else { return nil }
         return message.isSteer ? nil : parse(message.content) ?? parseFollowUp(message.content)
     }
 
@@ -1754,10 +1762,12 @@ struct WorkstreamBrief: Equatable {
     /// read only ahead of the first ordinary mark: one in the task is the
     /// task's own text.
     static func taskMarkRange(in text: String) -> Range<String.Index>? {
-        let marker = text.contains(managedMark) ? managedMark : taskMark
-        guard let first = text.range(of: marker) else { return nil }
+        // Whichever comes first: the other one is then the task's own words.
+        let marks = [managedMark, taskMark]
+        guard let first = marks.compactMap({ text.range(of: $0) }).min(by: { $0.lowerBound < $1.lowerBound }) else { return nil }
         if let quoted = text.range(of: wordsMark), quoted.lowerBound < first.lowerBound,
-           let mark = text.range(of: "»" + marker, range: quoted.upperBound..<text.endIndex) {
+           let mark = marks.compactMap({ text.range(of: "»" + $0, range: quoted.upperBound..<text.endIndex) })
+               .min(by: { $0.lowerBound < $1.lowerBound }) {
             return text.index(after: mark.lowerBound)..<mark.upperBound
         }
         return first

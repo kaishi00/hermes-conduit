@@ -146,9 +146,9 @@ struct ChatRowState: Equatable {
         petProfile = appState.conversationIdentityProfile
         petDashboard = Self.petDashboard(inScope: appState.chatOnScreenIsInScope, chatDashboard: appState.chatOnScreenDashboardID)
         isBusy = appState.chatOnScreenIsBusy
-        if let work = appState.activeWorkstream, work.item.sessionID == appState.activeSessionId {
-            coordinatorRows = work.item.coordinatorRows
-        }
+        // By any id the chat answers to, as its workstream is found: a chat
+        // opened again runs under a new one.
+        coordinatorRows = appState.activeWorkstream?.item.coordinatorRows ?? [:]
         isBranchingChat = appState.isBranchingChat
         isOffline = appState.offlineChatPresentation != nil
         canQuoteIntoComposer = appState.canQuoteIntoComposer()
@@ -372,6 +372,7 @@ extension ChatRowState {
         // Its cards act on it (Eric, 2026-12-23): what they can do now
         // redraws them as it changes.
         if let chat {
+            state.coordinatorRows = appState.keptChatCoordinatorRows(chat)
             state.cardsCanSend = appState.canSendInKeptChat(chat) && !chat.isRunning
             state.keptCardReports = appState.keptChatCardReports(chat)
             state.cardTaps = state.keptCardReports.contains(RichCardActionContext.capability)

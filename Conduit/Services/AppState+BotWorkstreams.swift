@@ -629,6 +629,11 @@ extension AppState {
     /// Runs a change to the bots' work and tells the chat screen when the
     /// open chat's task title changed with it.
     private func whileKeepingTitle(_ change: () -> Void) {
+        // A workstream kept beside the chat draws its bot's words as cards
+        // once the host has proved them.
+        let beside = [workBesideChat, besideChat].compactMap { $0 }
+        let proved = beside.map { keptChatCoordinatorRows($0) }
+        defer { if proved != beside.map({ keptChatCoordinatorRows($0) }) { objectWillChange.send() } }
         guard botWorkIsTheChatOnScreens else { return change() }
         let receipts = activeWorkstream?.item.coordinatorRows
         let before = activeWorkstream?.item.shownTitle

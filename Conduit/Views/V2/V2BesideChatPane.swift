@@ -424,6 +424,7 @@ private struct V2BesideChatRows: View {
         let settled = chat.newestSettledRows(Self.rowLimit)
         let boards = placement.placement(in: settled)
         let hidden = boards.hiddenRows
+        let workRows = appState.keptChatCoordinatorRows(chat)
         let liveThoughts = BesideChatTurn.runningThoughts(in: settled, isRunning: isRunning)
         return ScrollView {
             LazyVStack(alignment: .leading, spacing: 16) {
@@ -439,7 +440,7 @@ private struct V2BesideChatRows: View {
                         // cards (MessageBubble reads chatRowsKeptChat).
                         MessageBubble(message: row, gatewayResolver: gatewayResolver)
                             .equatable()
-                            .allowsHitTesting(BesideChatCards.holdsCards(row, boards: boards))
+                            .allowsHitTesting(BesideChatCards.holdsCards(row, boards: boards, workRows: workRows))
                     }
                 }
                 if let thinking = chat.liveThinkingRow {
@@ -474,9 +475,13 @@ private struct V2BesideChatRows: View {
 /// (Eric, 2026-12-23).
 enum BesideChatCards {
     /// Whether `row` draws cards in the pane: Hermes' conduit_show with its
-    /// board, or a reply that writes a card or whose lines place boards the
-    /// pane holds.
-    static func holdsCards(_ row: ChatMessage, boards: LineBoards.Placement) -> Bool {
+    /// board, a reply that writes a card or whose lines place boards the
+    /// pane holds, or a workstream's card, which opens for the rest of its
+    /// words: its result, or what its bot told it (`workRows`).
+    static func holdsCards(_ row: ChatMessage, boards: LineBoards.Placement,
+                           workRows: [Int: WorkstreamBrief.Receipt] = [:]) -> Bool {
+        if row.role == .user { return WorkstreamBrief.shown(row, rows: workRows) != nil }
+        if row.role == .system, row.displayKind == "internal_notification" { return WorkResultNote.parse(row.content) != nil }
         if row.role == .tool, let tool = row.tool {
             return ClarifyActivity.historyRecord(for: tool, rowID: row.id) == nil && RichBoard.board(for: tool) != nil
         }

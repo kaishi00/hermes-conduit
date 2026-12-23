@@ -146,9 +146,10 @@ struct BotWorkSettingsView: View {
                 caption(Self.coordinationCaption(coordination, botName: botName))
                 if coordination != .off {
                     caption(AppLocalization.string("This doesn’t change what workstreams may do: their approvals stay as set under Safety.", table: .bots))
-                    if let decision = settings.decision {
-                        // Only Automatic passes anything on by itself.
-                        if coordination == .auto { decisionControls(decision) }
+                    // Only Automatic passes anything on by itself. Under Ask
+                    // Me First the same model reads along, as before.
+                    if coordination == .auto, let decision = settings.decision {
+                        decisionControls(decision)
                     } else if let watchSlot {
                         // The same slot as Models & providers > Helper
                         // models, in this bot's profile.

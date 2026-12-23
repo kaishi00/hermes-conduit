@@ -72,6 +72,14 @@ final class WorkNotesTests: XCTestCase {
         XCTAssertNil(WorkstreamBrief.shown(message, rows: [8: .init(kind: "send", bytes: 12)]))
         XCTAssertEqual(WorkstreamBrief.shown(message, rows: [7: .init(kind: "send", bytes: followUp.utf8.count)])?.task, "Keep the tests.")
         XCTAssertNil(WorkstreamBrief.shown(ChatMessage(id: "2", role: .user, content: "also check iOS", timestamp: ""), rows: [:]))
+        // Only another bot's answer proved: what the coordinator said is still known by its words.
+        XCTAssertEqual(WorkstreamBrief.shown(message, rows: [8: .init(kind: "answer", bytes: 12)])?.isFollowUp, true)
+    }
+
+    func testATaskThatQuotesTheOtherMarkKeepsItsStart() throws {
+        let task = "Explain this line:" + WorkstreamBrief.managedMark + "and why it's there."
+        let brief = try XCTUnwrap(WorkstreamBrief.parse(WorkstreamBrief.opening + "Herta, who coordinates it." + WorkstreamBrief.taskMark + task))
+        XCTAssertEqual(brief.task, task)
     }
 
     func testAQuotedMessageKeepsOnlyWhatTheUserSaid() throws {
@@ -107,6 +115,14 @@ final class WorkNotesTests: XCTestCase {
         ]))
         XCTAssertEqual(item.coordinatorRows.mapValues(\.kind), [1: "send", 2: "peer", 3: "answer"])
         XCTAssertTrue(WorkstreamBrief.receipts([["row_id": 2, "kind": "peer", "bytes": 6]]).isEmpty)
+        // One damaged entry, and one named twice, leave the rest proved.
+        let entries: [[String: Any]] = [["row_id": 1, "kind": "send", "bytes": 5], ["row_id": "x"],
+                                        ["row_id": 4, "kind": "send", "bytes": 5], ["row_id": 4, "kind": "send", "bytes": 9]]
+        let damaged: [Any] = (entries as [Any]) + ["?"]
+        let kept = WorkstreamBrief.receipts(damaged)
+        XCTAssertEqual(kept[1], WorkstreamBrief.Receipt(kind: "send", bytes: 5))
+        XCTAssertEqual(kept[4], WorkstreamBrief.Receipt(kind: "", bytes: 0))
+        XCTAssertEqual(kept.count, 2)
     }
 
     /// The cards as the phone draws them, kept with the test's results.

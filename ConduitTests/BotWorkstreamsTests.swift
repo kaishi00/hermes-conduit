@@ -26,6 +26,9 @@ extension BotModeTests {
         XCTAssertNil(try item(["kind": "sent", "state": "delivered"]).passedBy)
         XCTAssertFalse(chosen.canAnswer)
         XCTAssertEqual(try item(["kind": "flag", "ref": "W1"]).headline, "Noticed about W1")
+        let unnamed = try item(["kind": "passed", "ref": "W2", "by": "worker"])
+        XCTAssertEqual(unnamed.headline, "Sent to W2")
+        XCTAssertNil(unnamed.passedBy)
     }
 
     /// Work whose assignment is held up is waiting: it's no question for the user.
@@ -1251,6 +1254,13 @@ extension BotModeTests {
             XCTAssertTrue(item.actions.contains(.stop) && item.actions.contains(.send))
             XCTAssertEqual(item.statusText, BotWorkItem.statusWord(phase == "working" ? "running" : "waiting"))
             XCTAssertNil(app.workstreamStoppedByComposer)
+            // Held up, it isn't drawn at work, on the step it stopped at.
+            XCTAssertEqual(item.isWorking, phase == "working")
+            XCTAssertEqual(BotWorkLook.drawsOrb(item), phase == "working")
+            if phase != "working" {
+                XCTAssertEqual(item.titleStatus, BotWorkItem.statusWord("waiting"))
+                XCTAssertTrue(item.isActive)
+            }
             app.turnState = .idle
             XCTAssertEqual(app.composerAction(hasText: false, hasAttachments: false), .unavailable)
             XCTAssertEqual(app.composerAction(hasText: true, hasAttachments: false), .send)
@@ -2164,7 +2174,7 @@ extension BotModeTests {
         XCTAssertTrue(answer.works)
         XCTAssertEqual(asked.count, 1)
         XCTAssertEqual(asked[0].1, "POST")
-        XCTAssertTrue(asked[0].0.hasPrefix("/api/plugins/conduit_push/workstreams/settings/test-model?conduit_profile=herta"), asked[0].0)
+        XCTAssertTrue(asked[0].0.hasPrefix("/api/plugins/conduit_push/workstreams/test-model?conduit_profile=herta"), asked[0].0)
     }
 
     func testWatchBudgetPresetsCustomApplyAndCaptions() throws {

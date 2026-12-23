@@ -117,6 +117,7 @@ enum BotWorkLook {
         case "ready", "done": return "checkmark"
         case "stopped": return "stop.fill"
         case "waiting": return "hourglass"
+        case "running" where item.isHeldUp: return "hourglass"
         case "starting", "running": return workingSymbol
         default: return "circle"
         }

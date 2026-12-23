@@ -157,6 +157,14 @@ extension AppState {
         return act(onRuntime: runtime) { all.filter { notifierPlugin.reports($0) } }
     }
 
+    /// Which rows of a kept workstream's chat the bot wrote, as its host
+    /// proved them; empty for any other chat.
+    func keptChatCoordinatorRows(_ chat: BackgroundChat) -> [Int: WorkstreamBrief.Receipt] {
+        readingKeptChatRuntime(chat) {
+            botWork.workstream(forSession: Set(Self.keptChatCardSessionIDs(chat)), of: chat.profile)?.item.coordinatorRows ?? [:]
+        }
+    }
+
     /// The ids a kept chat's cards name to the host: every id it was known
     /// by, its stored one included.
     nonisolated static func keptChatCardSessionIDs(_ chat: BackgroundChat) -> [String] {

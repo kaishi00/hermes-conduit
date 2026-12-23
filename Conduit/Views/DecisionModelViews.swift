@@ -113,11 +113,20 @@ struct DecisionModelControls: View {
 
     @State private var tested: DecisionModelTest?
     @State private var isTesting = false
+    /// The test asked last: one asked of a model since changed says nothing.
+    @State private var testNumber = 0
 
     var body: some View {
         Toggle(AppLocalization.string("Let a Model Pass On Findings", table: .bots), isOn: $isOn)
             .tint(.conduitAccent)
             .accessibilityIdentifier("bot.work.decision.on")
+            // An answer is about the model it was asked of. Here, not beside
+            // the answer, so switching off counts too.
+            .onChange(of: decision) { _, _ in
+                testNumber += 1
+                tested = nil
+                isTesting = false
+            }
         caption(AppLocalization.string("When a workstream finds or changes something, this model decides which others should hear about it. It’s sent the finding and what the others are working on. Off: they only message each other themselves.", table: .bots))
         if decision.isOn {
             if let picker {
@@ -157,8 +166,6 @@ struct DecisionModelControls: View {
                 .disabled(isTesting || (decision.model.isEmpty && !decision.isAutomatic))
                 .accessibilityIdentifier("bot.work.decision.test")
             }
-            // An answer is about the model it was asked of.
-            .onChange(of: decision) { _, _ in tested = nil }
             if let tested {
                 caption(tested.text, tint: tested.works ? .secondary : .red)
                     .accessibilityIdentifier("bot.work.decision.tested")
@@ -169,13 +176,15 @@ struct DecisionModelControls: View {
     @MainActor
     private func runTest() async {
         guard !isTesting else { return }
-        let asked = decision
+        testNumber += 1
+        let asked = testNumber
         isTesting = true
         tested = nil
-        defer { isTesting = false }
         let answer = await test()
             ?? DecisionModelTest(works: false, text: AppLocalization.string("Couldn’t run the test. Try again.", table: .bots))
-        if asked == decision { tested = answer }
+        guard asked == testNumber else { return }
+        isTesting = false
+        tested = answer
     }
 
     private func caption(_ text: String, tint: Color = .secondary) -> some View {

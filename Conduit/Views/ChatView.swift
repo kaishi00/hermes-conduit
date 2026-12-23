@@ -1687,6 +1687,7 @@ struct MessageBubble: View, Equatable {
             ForEach(split?.links ?? [], id: \.ref) { written in
                 workLinkCard(written)
                     .frame(maxWidth: 560, alignment: .leading)
+                    .allowsHitTesting(keptChat == nil)
             }
         }
     }
