@@ -19,7 +19,7 @@ extension AppState {
     /// or its dashboard isn't connected here.
     func richCardActionContext(keptChat chat: BackgroundChat) -> RichCardActionContext? {
         guard isKeptChat(chat), keptChatRuntime(for: chat) != nil else { return nil }
-        let sessionIDs = Self.keptChatCardSessionIDs(chat)
+        let sessionIDs = keptChatCardSessions(chat)
         guard !sessionIDs.isEmpty,
               let chatKey = RichCardActionContext.chat(dashboard: "\(chat.dashboardID)", profile: chat.profile,
                                                        sessionID: chat.durableSessionID ?? sessionIDs.first) else { return nil }
@@ -94,7 +94,7 @@ extension AppState {
     /// as `richChecklistContext` is the open chat's.
     func richChecklistContext(keptChat chat: BackgroundChat) -> RichChecklistContext? {
         guard keptChatCardReports(chat).contains(RichChecklistContext.capability) else { return nil }
-        let sessionIDs = Self.keptChatCardSessionIDs(chat)
+        let sessionIDs = keptChatCardSessions(chat)
         guard !sessionIDs.isEmpty else { return nil }
         let profile = keptChatConversationProfile(chat)
         let scope = RichChecklistContext.scope(
@@ -131,6 +131,19 @@ extension AppState {
     /// by, its stored one included.
     nonisolated static func keptChatCardSessionIDs(_ chat: BackgroundChat) -> [String] {
         Array(Set(chat.sessionIDs + [chat.durableSessionID].compactMap { $0 }).filter { !$0.isEmpty }).sorted()
+    }
+
+    /// Those ids less any Hermes has since bound to another chat, as its
+    /// sends leave them out (`keptChatSendTarget`), so a card never names
+    /// another chat's turn or store.
+    func keptChatCardSessions(_ chat: BackgroundChat) -> [String] {
+        readingKeptChatRuntime(chat) {
+            let index = conversationIdentityIndex
+            return Self.keptChatCardSessionIDs(chat).filter { id in
+                guard let durable = index.durableID(forRuntime: id, profile: chat.profile) else { return true }
+                return chat.sessionIDs.contains(durable) || chat.durableSessionID == durable
+            }
+        }
     }
 
     /// The kept chat's own dashboard's plugin bridge: the screen's for a
