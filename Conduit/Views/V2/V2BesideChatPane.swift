@@ -57,6 +57,8 @@ struct V2BesideChatPane: View {
 /// What the pane or a chat window shows from AppState, read once per
 /// publish.
 struct V2BesideChatPaneInputs: Equatable {
+    /// The rows a workstream's bot wrote, as its host proved them.
+    let workRows: [Int: WorkstreamBrief.Receipt]
     /// Ignored by the chat's own equality, so read here.
     var title: String
     /// The backdrop's glow, the chat's profile's color. Drawn here rather
@@ -76,6 +78,7 @@ struct V2BesideChatPaneInputs: Equatable {
     @MainActor
     init(appState: AppState, chat: BackgroundChat) {
         title = chat.title
+        workRows = appState.keptChatCoordinatorRows(chat)
         glowTint = appState.readingKeptChatRuntime(chat) { appState.profileGlowTint(chat.profile) }
         if chat.dashboardID != appState.dashboardIDOnScreen,
            let badge = appState.combinedDashboardBadge(chat.dashboardID) {
@@ -114,7 +117,7 @@ private struct V2BesideChatPaneContent: View, Equatable {
                     canMoveToWindow: inputs.canMoveToWindow,
                     appState: appState
                 )
-                V2BesideChatRows(live: inputs.live, chat: chat, gatewayResolver: inputs.gatewayResolver)
+                V2BesideChatRows(live: inputs.live, chat: chat, gatewayResolver: inputs.gatewayResolver, workRows: inputs.workRows)
                 // Its draft is this chat's: Swap empties the box, including
                 // when another dashboard or profile owns the same session ids.
                 // Its own queue on the Webapp's listener, acted on here.
@@ -397,6 +400,8 @@ private struct V2BesideChatRows: View {
     @ObservedObject var live: BesideChatLive.Chat
     let chat: BackgroundChat
     let gatewayResolver: GatewayMediaDataURLResolver
+    /// The rows a workstream's bot wrote, whose cards open here.
+    let workRows: [Int: WorkstreamBrief.Receipt]
     @Environment(\.v2Shell) private var shell
 
     /// The newest rows it draws: Swap shows the whole chat.
@@ -424,7 +429,6 @@ private struct V2BesideChatRows: View {
         let settled = chat.newestSettledRows(Self.rowLimit)
         let boards = placement.placement(in: settled)
         let hidden = boards.hiddenRows
-        let workRows = appState.keptChatCoordinatorRows(chat)
         let liveThoughts = BesideChatTurn.runningThoughts(in: settled, isRunning: isRunning)
         return ScrollView {
             LazyVStack(alignment: .leading, spacing: 16) {
