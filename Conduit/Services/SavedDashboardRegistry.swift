@@ -278,7 +278,8 @@ enum SavedDashboardLabel {
         return Set(marks).count == marks.count ? marks : names.indices.map { String($0 + 1) }
     }
 
-    private static func unique(_ base: String, among existingLabels: [String]) -> String {
+    /// `base`, or "base 2", "base 3"… when another dashboard has it.
+    static func unique(_ base: String, among existingLabels: [String]) -> String {
         guard existingLabels.contains(base) else { return base }
         var candidate = base
         var counter = 2

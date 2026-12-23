@@ -39,6 +39,41 @@ extension LoginFieldNavigationTests {
         }
     }
 
+    func testConnectLinkReadsAnOptionalName() throws {
+        let named = try XCTUnwrap(DashboardConnectLink(url: XCTUnwrap(URL(string: "conduit://connect?url=https://192.168.1.20:9119&name=%20Kitchen%20Mac%20"))))
+        XCTAssertEqual(named.address, "https://192.168.1.20:9119")
+        XCTAssertEqual(named.name, "Kitchen Mac")
+
+        let unnamed = try XCTUnwrap(DashboardConnectLink(url: XCTUnwrap(URL(string: "conduit://connect?url=192.168.1.20:9119"))))
+        XCTAssertNil(unnamed.name)
+        let blank = try XCTUnwrap(DashboardConnectLink(url: XCTUnwrap(URL(string: "conduit://connect?url=192.168.1.20:9119&name=%20%0A%E2%80%AE"))))
+        XCTAssertNil(blank.name, "Nothing but spaces and controls is no name")
+
+        // A name given twice is as unreadable as any other field given twice.
+        XCTAssertNil(DashboardConnectLink(url: try XCTUnwrap(URL(string: "conduit://connect?url=a.example&name=One&name=Two"))))
+    }
+
+    func testConnectLinkNamesAreCleanedUpAndCut() {
+        // Line breaks read as spaces; a right-to-left override and other
+        // invisible formatting go; an emoji's joiner stays.
+        XCTAssertEqual(DashboardConnectLink.displayName("Kitchen\nMac\u{202E}\t 2"), "Kitchen Mac 2")
+        XCTAssertEqual(DashboardConnectLink.displayName("Den \u{1F468}\u{200D}\u{1F4BB}"), "Den \u{1F468}\u{200D}\u{1F4BB}")
+        XCTAssertEqual(DashboardConnectLink.displayName("a\u{2028}b\u{0000}c"), "a b c")
+        XCTAssertNil(DashboardConnectLink.displayName(nil))
+
+        // Cut to the longest name Rename keeps, whole characters only.
+        let long = String(repeating: "\u{1F1E8}\u{1F1E6}", count: 50)
+        let cut = DashboardConnectLink.displayName(long)
+        XCTAssertEqual(cut?.count, SavedDashboardLabel.maxLength)
+        XCTAssertEqual(cut, String(repeating: "\u{1F1E8}\u{1F1E6}", count: SavedDashboardLabel.maxLength))
+    }
+
+    func testAComputersNameForItsDashboardReachesTheCode() {
+        let host = ComputerSignIn.Host(url: "https://192.168.1.20:9119", method: "address", name: " Kitchen\nMac ")
+        XCTAssertEqual(host.connectLink.name, "Kitchen Mac")
+        XCTAssertNil(ComputerSignIn.Host(url: "https://192.168.1.20:9119", method: "address").connectLink.name)
+    }
+
     func testConnectLinkDescriptionLeavesOutThePassword() throws {
         let link = try XCTUnwrap(DashboardConnectLink(url: XCTUnwrap(URL(string: "conduit://connect?url=hermes.example&username=eric&password=hunter2"))))
         XCTAssertFalse(String(describing: link).contains("hunter2"))
