@@ -243,7 +243,7 @@ extension AppState {
                                                 timeoutMilliseconds: timeout, readsOnly: false,
                                                 beforeSend: { [weak self] in
                 try Task.checkCancellation()
-                guard let self, binding.matchesCall(self) else { throw CancellationError() }
+                guard let self, binding.matchesOffer(self) else { throw CancellationError() }
                 guard self.gptLiveMemoryRevision == revision else { throw GPTLiveSession.UnsentBriefingChanged() }
             })
         })

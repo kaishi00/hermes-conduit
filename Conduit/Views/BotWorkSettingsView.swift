@@ -25,9 +25,7 @@ struct BotWorkSettingsView: View {
     @State private var watchReads = 0
     /// The watch budget's Custom fields, shown only while Custom is picked
     /// and saved only by its Apply button.
-    @State private var editingCustomBudget = false
-    @State private var customBudgetReads = BotWorkSettings.WatchBudget.standard.reads
-    @State private var customBudgetWakeups = BotWorkSettings.WatchBudget.standard.wakeups
+    @State private var budgetDraft = WatchBudgetDraft()
 
     var body: some View {
         // Settings' own page: cards with their names over them, menus for
@@ -65,18 +63,13 @@ struct BotWorkSettingsView: View {
             Task { await readWatchSlot() }
         }
         .onChange(of: settings?.watchBudget, initial: true) { _, budget in
-            guard !editingCustomBudget, let budget else { return }
-            customBudgetReads = budget.reads
-            customBudgetWakeups = budget.wakeups
+            if let budget { budgetDraft.committed(budget) }
         }
         // Hidden with Work or Coordination off: steps not applied go, also
         // the ones moved from a saved Custom pair.
         .onChange(of: settings.map { Self.showsWatchBudget($0) }) { _, shown in
             guard shown != true else { return }
-            editingCustomBudget = false
-            let budget = settings?.watchBudget ?? .standard
-            customBudgetReads = budget.reads
-            customBudgetWakeups = budget.wakeups
+            budgetDraft = WatchBudgetDraft(settings?.watchBudget ?? .standard)
         }
     }
 
@@ -230,27 +223,38 @@ struct BotWorkSettingsView: View {
     /// legacy host: no controls, and no watch_budget change is ever sent.
     @ViewBuilder
     private func watchBudgetControls(_ settings: BotWorkSettings) -> some View {
-        if Self.showsWatchBudget(settings) {
+        if let budget = Self.shownWatchBudget(settings) {
+            let choice = budgetDraft.choice(over: budget)
             ConduitMenuPicker(
-                value: watchBudgetChoice(settings),
+                value: choice,
                 choices: Self.watchBudgetChoices(),
                 onSelect: { chooseWatchBudget($0) }
             ) {
                 Text(AppLocalization.string("Watch Budget", table: .bots)).foregroundStyle(.secondary)
             }
             .accessibilityIdentifier("bot.work.watchBudget")
+            if budgetDraft.saving != nil {
+                // The pick shows at once; the limits are the old ones until
+                // the plugin answers with this one.
+                HStack(spacing: 8) {
+                    ProgressView()
+                    caption(AppLocalization.string("Saving…"))
+                }
+                .accessibilityElement(children: .combine)
+                .accessibilityIdentifier("bot.work.watchBudget.saving")
+            }
             caption(Self.watchBudgetLimitsCaption())
             caption(Self.watchBudgetCaption())
-            if watchBudgetChoice(settings) == .custom {
-                Stepper(value: $customBudgetReads, in: BotWorkSettings.WatchBudget.readsRange) {
+            if choice == .custom {
+                Stepper(value: $budgetDraft.reads, in: BotWorkSettings.WatchBudget.readsRange) {
                     LabeledContent(AppLocalization.string("Helper Model Reads per Hour", table: .bots)) {
-                        Text(verbatim: "\(customBudgetReads)")
+                        Text(verbatim: "\(budgetDraft.reads)")
                     }
                 }
                 .accessibilityIdentifier("bot.work.watchBudget.reads")
-                Stepper(value: $customBudgetWakeups, in: BotWorkSettings.WatchBudget.wakeupsRange) {
+                Stepper(value: $budgetDraft.wakeups, in: BotWorkSettings.WatchBudget.wakeupsRange) {
                     LabeledContent(AppLocalization.string("Bot Chat Wakeups per Hour", table: .bots)) {
-                        Text(verbatim: "\(customBudgetWakeups)")
+                        Text(verbatim: "\(budgetDraft.wakeups)")
                     }
                 }
                 .accessibilityIdentifier("bot.work.watchBudget.wakeups")
@@ -264,55 +268,43 @@ struct BotWorkSettingsView: View {
         }
     }
 
-    private func watchBudgetChoice(_ settings: BotWorkSettings) -> BotWorkSettings.WatchBudget.Preset {
-        if editingCustomBudget { return .custom }
-        return settings.watchBudget?.preset ?? .standard
-    }
-
     private var customBudgetChange: BotWorkSettings? {
         guard let settings else { return nil }
-        return Self.customBudgetSettings(from: settings, reads: customBudgetReads, wakeups: customBudgetWakeups)
+        return Self.customBudgetSettings(from: settings, reads: budgetDraft.reads, wakeups: budgetDraft.wakeups)
     }
 
     private func chooseWatchBudget(_ choice: BotWorkSettings.WatchBudget.Preset) {
-        guard let old = settings, !isSaving else { return }
-        guard let budget = BotWorkSettings.WatchBudget.budget(for: choice) else {
-            if editingCustomBudget { return }
-            let current = old.watchBudget ?? .standard
-            customBudgetReads = current.reads
-            customBudgetWakeups = current.wakeups
-            editingCustomBudget = true
-            return
-        }
-        editingCustomBudget = false
-        guard budget != old.watchBudget else { return }
+        guard let old = settings, !isSaving, let current = Self.shownWatchBudget(old),
+              let budget = budgetDraft.pick(choice, over: current) else { return }
         var new = old
         new.watchBudget = budget
-        Haptics.light()
-        Task { await save(new, from: old) }
+        saveWatchBudget(new, from: old)
     }
 
     private func applyCustomBudget() {
-        guard let old = settings, !isSaving,
-              let new = Self.customBudgetSettings(from: old, reads: customBudgetReads, wakeups: customBudgetWakeups) else { return }
+        guard let old = settings, !isSaving, let new = customBudgetChange else { return }
+        budgetDraft.apply()
+        saveWatchBudget(new, from: old)
+    }
+
+    private func saveWatchBudget(_ new: BotWorkSettings, from old: BotWorkSettings) {
         Haptics.light()
-        // Keep a draft separate from the committed pair, even when the
-        // picker already displayed Custom before either stepper moved.
-        // A failed Apply must not trigger the budget observer and reset it.
-        editingCustomBudget = true
         Task {
-            if await save(new, from: old) {
-                editingCustomBudget = false
-            }
+            let saved = await save(new, from: old)
+            budgetDraft.finished(saved: saved)
         }
     }
 
     /// Whether the watch budget's controls show: Work on, Coordination not
     /// off, and a valid pair from a host that takes one.
     static func showsWatchBudget(_ settings: BotWorkSettings) -> Bool {
-        guard settings.isOn, let coordination = settings.coordination,
-              coordination != .off else { return false }
-        return settings.watchBudget != nil
+        shownWatchBudget(settings) != nil
+    }
+
+    /// The pair those controls start from, or nil where they don't show.
+    static func shownWatchBudget(_ settings: BotWorkSettings) -> BotWorkSettings.WatchBudget? {
+        guard settings.isOn, let coordination = settings.coordination, coordination != .off else { return nil }
+        return settings.watchBudget
     }
 
     static func watchBudgetChoices() -> [(id: BotWorkSettings.WatchBudget.Preset, title: String)] {
@@ -535,5 +527,65 @@ struct BotWorkSettingsView: View {
             settings = old
             return false
         }
+    }
+}
+
+/// What the watch budget's controls show over the pair the plugin confirmed:
+/// Custom's steppers until Apply lands, and a pick on its way.
+struct WatchBudgetDraft: Equatable {
+    typealias Budget = BotWorkSettings.WatchBudget
+
+    var reads: Int
+    var wakeups: Int
+    /// Custom's steppers are this device's, not the confirmed pair's.
+    private(set) var isEditing = false
+    /// The choice being saved, not confirmed yet.
+    private(set) var saving: Budget.Preset?
+
+    init(_ budget: Budget = .standard) {
+        reads = budget.reads
+        wakeups = budget.wakeups
+    }
+
+    func choice(over confirmed: Budget) -> Budget.Preset {
+        saving ?? (isEditing ? .custom : confirmed.preset)
+    }
+
+    /// The plugin's pair as it's read or saved; steps not applied stay.
+    mutating func committed(_ budget: Budget) {
+        guard !isEditing else { return }
+        reads = budget.reads
+        wakeups = budget.wakeups
+    }
+
+    /// A choice in the menu: the pair to save, or nil when there's nothing
+    /// to save (Custom opens its steppers, or the pair is already that one).
+    mutating func pick(_ choice: Budget.Preset, over confirmed: Budget) -> Budget? {
+        guard let budget = Budget.budget(for: choice) else {
+            if !isEditing {
+                reads = confirmed.reads
+                wakeups = confirmed.wakeups
+                isEditing = true
+            }
+            return nil
+        }
+        isEditing = false
+        reads = confirmed.reads
+        wakeups = confirmed.wakeups
+        guard budget != confirmed else { return nil }
+        saving = choice
+        return budget
+    }
+
+    /// Apply: the steppers stay a draft until it lands, even over a saved
+    /// Custom pair, so a failed one can be tried again as it was.
+    mutating func apply() {
+        isEditing = true
+        saving = .custom
+    }
+
+    mutating func finished(saved: Bool) {
+        if saved { isEditing = false }
+        saving = nil
     }
 }

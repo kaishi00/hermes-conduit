@@ -398,6 +398,7 @@ final class ConnectionFailureTests: XCTestCase {
         // Even a 401 at the ticket stage: the password was already accepted,
         // so credentials guidance would be wrong. 429 stays distinct too —
         // the ticket endpoint is not the rate-limited login endpoint.
+        // The detail says 503 on purpose: the typed status decides, never the words.
         let statuses: [Int?] = [nil, 200, 401, 403, 429, 499, 600]
         for status in statuses {
             let failure = ConnectionFailureClassifier.classify(AuthClientError.ticketFailed(status: status, detail: "HTTP 503"))

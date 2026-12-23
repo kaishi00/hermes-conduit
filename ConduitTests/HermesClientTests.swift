@@ -3011,6 +3011,36 @@ final class HermesClientTests: XCTestCase {
         client.disconnect()
     }
 
+    /// A server that never sends its ready, or a create cancelled while it waits, ends the wait
+    /// with nothing sent (issue 5134).
+    func testEarlyCreateWithRequestIDEndsAtItsDeadlineOrWhenCancelledWithNothingSent() async throws {
+        for cancels in [false, true] {
+            let (client, socket) = try await connectedClientForServerRequests()
+            defer { client.disconnect() }
+            client.gatewayReadyTimeout = cancels ? .seconds(60) : .milliseconds(20)
+            let early = Task {
+                try await client.createSession(requestID: "early-no-ready")
+            }
+            await flushMainActor()
+            if cancels { early.cancel() }
+            do {
+                _ = try await awaitResult(of: early, "the create that never heard a ready")
+                XCTFail("The create must not go out without the ready")
+            } catch is CancellationError {
+                XCTAssertTrue(cancels)
+            } catch HermesError.timeout {
+                XCTAssertFalse(cancels)
+            }
+            // A ready that comes after all finds nothing waiting to send.
+            try await deliverFrame([
+                "jsonrpc": "2.0", "method": "event",
+                "params": ["type": "gateway.ready", "payload": ["session_authority": true]]
+            ], to: socket)
+            await flushMainActor()
+            XCTAssertFalse(socket.sentTexts.contains { $0.contains("session.create") })
+        }
+    }
+
     func testCreateSessionWithCwdMarksCwdExplicitAndDropsItWhenTheGatewayRefusesTheKey() async throws {
         // Creating a chat inside a project must send `cwd_explicit: true` so
         // Hermes doesn't override the project folder with a named profile's

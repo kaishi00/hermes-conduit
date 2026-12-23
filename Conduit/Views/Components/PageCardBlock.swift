@@ -88,7 +88,14 @@ struct PageUnavailableCard: View {
     let reason: Reason
     var retry: (() -> Void)? = nil
 
-    private var detail: String? {
+    /// Try Again shows for a read that may work the next time; a page gone
+    /// from the host won't come back.
+    var offersRetry: Bool {
+        guard retry != nil, case .read(let failure) = reason else { return false }
+        return failure != .gone
+    }
+
+    var detail: String? {
         switch reason {
         case .notDrawn: return nil
         case .notAvailable: return AppLocalization.string("Live Pages need a newer Conduit plugin on your Hermes host.", table: .chat)
@@ -115,7 +122,7 @@ struct PageUnavailableCard: View {
                 }
             }
             Spacer(minLength: 0)
-            if let retry, case .read(let failure) = reason, failure != .gone {
+            if let retry, offersRetry {
                 Button("Try Again", action: retry)
                     .buttonStyle(.bordered)
                     .accessibilityIdentifier("livePages.retryCard")

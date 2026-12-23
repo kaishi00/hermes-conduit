@@ -38,7 +38,8 @@ a job. At most three jobs run at once.
   host mid-call" ruling allows it (feature map, "Job results during
   calls"). A start that fails
   or is abandoned isn't kept. Watch relay jobs are kept by the plugin itself
-  as they start.
+  as they start. A Watch start with no receipt keeps its slot and is checked,
+  never sent again (feature map, "Job results during calls").
 - Eric 2026-11-02: a call kept with the Bot Chat
   runs its jobs on that bot, as the coordinator's own workstreams, and the
   coordinator reports each in the Bot Chat once the call is saved. A call

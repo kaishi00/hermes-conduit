@@ -57,6 +57,8 @@ struct GuestsList: Equatable, Sendable {
     let complete: Bool
     /// Private guest chats: left out of the owner's chat lists.
     let privateSessions: Set<String>?
+    /// Every row's id, the unreadable ones' too.
+    let rowIDs: [String]
 }
 
 /// A guests route's refusal, by the plugin's code (dashboard/api/guests.py).
@@ -176,7 +178,8 @@ struct GuestsClient {
         let guests = rows.compactMap(Self.guest)
         guard !requireCompleteGuests || guests.count == rows.count else { throw HermesError.invalidResponse }
         return GuestsList(guests: guests, complete: guests.count == rows.count,
-                          privateSessions: (response["private_sessions"] as? [String]).map { Set($0) })
+                          privateSessions: (response["private_sessions"] as? [String]).map { Set($0) },
+                          rowIDs: rows.compactMap { $0["id"] as? String })
     }
 
     /// `{chat id: guest's name}` for the Shared chats among `ids` a guest started.

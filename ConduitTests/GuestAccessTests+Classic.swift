@@ -143,15 +143,17 @@ extension GuestAccessTests {
     /// The reply is read, then the microphone opens again; a new microphone partway keeps the words.
     @MainActor
     func testClassicCallReadsTheReplyAndListensAgain() async throws {
-        for (cut, silent) in [(false, false), (true, false), (true, true)] {
+        // The last: playback that lost its engine, which isn't a failed call either.
+        for (cut, silent, lost) in [(false, false, false), (true, false, false), (true, true, false), (false, false, true)] {
             try await classicCall(.reply("Hello"), cut: cut) { call, parts, mailbox in
                 parts.voice.silent = silent
+                parts.playback.losesEngine = lost
                 parts.speak(changingMicrophone: true)
                 try await self.waitUntil { parts.captures.count == 2 && call.phase == .listening }
                 XCTAssertEqual(parts.voice.spoken, ["Hello"])
                 XCTAssertEqual(mailbox.kinds.filter { $0 == "guest.classic" }.count, 1)
                 // A voice that went quiet before its end, or before a sound, is said, not passed over (issue 5204).
-                XCTAssertEqual(call.readbackCut, cut)
+                XCTAssertEqual(call.readbackCut, cut || lost)
             }
         }
     }

@@ -347,190 +347,57 @@ struct PagesListContent: View {
     }
 }
 
-/// A Live Page full screen: interactive, with its storage, a menu of its
-/// versions (an older one opens read-only), Share (the HTML file) and
-/// Reload. From the list or from a reply's card.
-struct PageViewerSheet: View {
-    @ObservedObject var appLanguage = AppLanguageStore.shared
-    @Environment(\.dismiss) private var dismiss
-    @Environment(\.colorScheme) private var colorScheme
-    @ScaledMetric(relativeTo: .body) private var slideControlFontSize: CGFloat = 16
-
+/// The page a viewer shows: its versions, the HTML of the one showing and why a read of it failed.
+@MainActor
+final class PageViewerModel: ObservableObject {
     let id: String
     let client: PagesClient
-    @State private var title: String
-    @State private var meta: PageMeta?
+    @Published private(set) var title: String
+    @Published private(set) var meta: PageMeta?
     /// The version showing; nil is the current one.
-    @State private var version: Int?
+    @Published private(set) var version: Int?
     /// The version is the one a reply named: shown as it was, read-only
     /// even when it's the current one, as the reply's card shows it. Picking
     /// a version in the menu ends that.
-    @State private var named: Bool
-    @State private var html: String?
-    @State private var failure: String?
+    @Published private(set) var named: Bool
+    @Published private(set) var html: String?
+    @Published private(set) var failure: String?
     /// Counts reloads, so Reload draws the page afresh even when its HTML
     /// is the same.
-    @State private var reloads = 0
-    @State private var storages = PageStorageCache()
-    @State private var shareFailed = false
-    @State private var presentation: PresentationDeck?
+    @Published private(set) var reloads = 0
+    private let storages = PageStorageCache()
     /// Counts loads, so only the newest one's answer is shown: another
     /// version picked, or Reload tapped again, while one is read.
-    @State private var loads = 0
-    /// From a reply's card: the app whose Live Pages the viewer's All Live
-    /// Pages lists, pushed in this sheet. Nil from the list itself.
-    private var listsAll: AppState?
+    private var loads = 0
 
-    init(summary: PageSummary, client: PagesClient) {
-        id = summary.id
+    init(id: String, client: PagesClient, title: String, version: Int? = nil, html: String? = nil) {
+        self.id = id
         self.client = client
-        _title = State(initialValue: summary.title)
-        _named = State(initialValue: false)
-    }
-
-    /// From a reply's card: the page it drew, at the version it named.
-    init(page: HostedPage, title: String, html: String, listsAll: AppState? = nil) {
-        id = page.id
-        client = page.client
-        self.listsAll = listsAll
-        _title = State(initialValue: title)
-        _version = State(initialValue: page.version)
-        _named = State(initialValue: page.version != nil)
-        _html = State(initialValue: html)
+        self.title = title
+        self.version = version
+        named = version != nil
+        self.html = html
     }
 
     /// An older version than the current one only reads its data, and so
     /// does the version a reply named.
-    private var isOlder: Bool {
+    var isOlder: Bool {
         if named { return true }
         guard let version, let current = meta?.summary.current else { return version != nil }
         return version < current
     }
 
-    var body: some View {
-        NavigationStack {
-            Group {
-                if let html {
-                    HTMLPreviewWebView(
-                        html: HTMLPreviewPage.framed(html, theme: HTMLPreviewTheme(light: colorScheme == .light),
-                                                     presentation: .fullScreen, storage: true),
-                        interactive: true,
-                        // WebKit kept ending the page: close rather than stay blank.
-                        onFailed: { dismiss() },
-                        storage: storages.storage(for: id, client: client, readOnly: isOlder, dashboard: nil)
-                    )
-                    .id("\(version ?? 0)|\(reloads)|\(isOlder)")
-                    .ignoresSafeArea(edges: .bottom)
-                } else if let failure {
-                    ContentUnavailableView {
-                        Label(AppLocalization.string("Live Page", table: .chat), systemImage: "macwindow")
-                    } description: {
-                        Text(verbatim: failure)
-                    } actions: {
-                        Button("Try Again") { Task { await load() } }
-                    }
-                } else {
-                    ProgressView()
-                }
-            }
-            .navigationTitle(Text(verbatim: title))
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Done") { dismiss() }
-                }
-                ToolbarItemGroup(placement: .topBarTrailing) {
-                    if let listsAll, listsAll.offersPages {
-                        NavigationLink {
-                            PagesBrowser(appState: listsAll)
-                        } label: {
-                            Label(AppLocalization.string("All Live Pages", table: .chat), systemImage: "square.stack")
-                        }
-                    }
-                    if let html, LivePresentation.recognizes(html) {
-                        Button { preparePresentation(html) } label: {
-                            Label("Present slides", systemImage: "play.rectangle")
-                        }
-                        .accessibilityIdentifier("livePages.presentSlides")
-                    }
-                    versionMenu
-                    Button {
-                        share()
-                    } label: {
-                        Label("Share", systemImage: "square.and.arrow.up")
-                    }
-                    .disabled(html == nil)
-                    Button {
-                        Task { await load(reloading: true) }
-                    } label: {
-                        Label(AppLocalization.string("Reload", table: .chat), systemImage: "arrow.clockwise")
-                    }
-                }
-            }
-            .safeAreaInset(edge: .top, spacing: 0) {
-                if html != nil, let failure {
-                    VStack(spacing: 4) {
-                        Text(AppLocalization.string("Couldn't reload this page. Showing the previous copy.", table: .chat))
-                            .scaledFont(.subheadline.weight(.semibold))
-                        Text(verbatim: failure).scaledFont(.caption)
-                        Button("Try Again") { Task { await load(reloading: true) } }
-                    }
-                    .frame(maxWidth: .infinity)
-                    .padding(8)
-                    .background(.bar)
-                }
-                if isOlder, let version {
-                    Text(AppLocalization.string("Version \(String(version)), read-only", table: .chat))
-                        .scaledFont(.caption.weight(.semibold))
-                        .foregroundStyle(.secondary)
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 4)
-                        .background(.bar)
-                }
-            }
-        }
-        .fullScreenCover(item: $presentation) { deck in
-            PresentedLivePage(deck: deck)
-        }
-        .task { await load(reloading: html != nil) }
-        .alert(Text("Couldn't open the share sheet. Try again."), isPresented: $shareFailed) {
-            Button("OK", role: .cancel) {}
-        }
+    /// Why a reload failed while the copy from before it still shows.
+    var reloadFailure: String? { html == nil ? nil : failure }
+
+    var storage: PageStorage {
+        storages.storage(for: id, client: client, readOnly: isOlder, dashboard: nil)
     }
 
-    private var versionMenu: some View {
-        Menu {
-            Picker(selection: Binding(
-                // Nothing is checked while a reply's version shows, so picking
-                // that same version counts as a pick and ends the read-only view.
-                get: { named ? 0 : version ?? meta?.summary.current ?? 0 },
-                set: { picked in
-                    named = false
-                    version = picked == meta?.summary.current ? nil : picked
-                    Task { await load() }
-                }
-            )) {
-                ForEach(meta?.versions ?? []) { entry in
-                    Text(Self.versionTitle(entry, current: meta?.summary.current)).tag(entry.number)
-                }
-            } label: {
-                Text("Version")
-            }
-        } label: {
-            Label("Version", systemImage: "clock.arrow.circlepath")
-        }
-        // One version is nothing to pick from, unless a reply named it: picking it ends the read-only view.
-        .disabled((meta?.versions.count ?? 0) < (named ? 1 : 2))
-    }
-
-    static func versionTitle(_ version: PageVersion, current: Int?) -> String {
-        var parts = [AppLocalization.string("Version \(String(version.number))", table: .chat)]
-        if version.number == current { parts.append(AppLocalization.string("Current")) }
-        if let date = version.createdAt {
-            parts.append(date.formatted(.dateTime.month(.abbreviated).day().hour().minute()
-                .locale(AppLocalization.formattingLocale)))
-        }
-        return parts.joined(separator: " · ")
+    /// A version picked in the menu; `load` reads it.
+    func show(_ picked: Int) {
+        named = false
+        version = picked == meta?.summary.current ? nil : picked
     }
 
     /// Whether the viewer draws a page this size: up to what a card or a written page draws.
@@ -539,9 +406,8 @@ struct PageViewerSheet: View {
     }
 
     /// The page's versions and the HTML of the one showing. `reloading`
-    /// reads both again over a page already drawn.
-
-    private func load(reloading: Bool = false) async {
+    /// reads both again over a page already drawn, which stays when that fails.
+    func load(reloading: Bool = false) async {
         failure = nil
         if !reloading { html = nil }
         let wanted = version
@@ -578,6 +444,159 @@ struct PageViewerSheet: View {
             failure = PagesListModel.describe(error)
         }
     }
+}
+
+/// A Live Page full screen: interactive, with its storage, a menu of its
+/// versions (an older one opens read-only), Share (the HTML file) and
+/// Reload. From the list or from a reply's card.
+struct PageViewerSheet: View {
+    @ObservedObject var appLanguage = AppLanguageStore.shared
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.colorScheme) private var colorScheme
+    @ScaledMetric(relativeTo: .body) private var slideControlFontSize: CGFloat = 16
+
+    @StateObject private var model: PageViewerModel
+    @State private var shareFailed = false
+    @State private var presentation: PresentationDeck?
+    /// From a reply's card: the app whose Live Pages the viewer's All Live
+    /// Pages lists, pushed in this sheet. Nil from the list itself.
+    private var listsAll: AppState?
+
+    init(summary: PageSummary, client: PagesClient) {
+        _model = StateObject(wrappedValue: PageViewerModel(id: summary.id, client: client, title: summary.title))
+    }
+
+    /// From a reply's card: the page it drew, at the version it named.
+    init(page: HostedPage, title: String, html: String, listsAll: AppState? = nil) {
+        self.listsAll = listsAll
+        _model = StateObject(wrappedValue: PageViewerModel(
+            id: page.id, client: page.client, title: title, version: page.version, html: html))
+    }
+
+    var body: some View {
+        NavigationStack {
+            Group {
+                if let html = model.html {
+                    HTMLPreviewWebView(
+                        html: HTMLPreviewPage.framed(html, theme: HTMLPreviewTheme(light: colorScheme == .light),
+                                                     presentation: .fullScreen, storage: true),
+                        interactive: true,
+                        // WebKit kept ending the page: close rather than stay blank.
+                        onFailed: { dismiss() },
+                        storage: model.storage
+                    )
+                    .id("\(model.version ?? 0)|\(model.reloads)|\(model.isOlder)")
+                    .ignoresSafeArea(edges: .bottom)
+                } else if let failure = model.failure {
+                    ContentUnavailableView {
+                        Label(AppLocalization.string("Live Page", table: .chat), systemImage: "macwindow")
+                    } description: {
+                        Text(verbatim: failure)
+                    } actions: {
+                        Button("Try Again") { Task { await model.load() } }
+                    }
+                } else {
+                    ProgressView()
+                }
+            }
+            .navigationTitle(Text(verbatim: model.title))
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Done") { dismiss() }
+                }
+                ToolbarItemGroup(placement: .topBarTrailing) {
+                    if let listsAll, listsAll.offersPages {
+                        NavigationLink {
+                            PagesBrowser(appState: listsAll)
+                        } label: {
+                            Label(AppLocalization.string("All Live Pages", table: .chat), systemImage: "square.stack")
+                        }
+                    }
+                    if let html = model.html, LivePresentation.recognizes(html) {
+                        Button { preparePresentation(html) } label: {
+                            Label("Present slides", systemImage: "play.rectangle")
+                        }
+                        .accessibilityIdentifier("livePages.presentSlides")
+                    }
+                    versionMenu
+                    Button {
+                        share()
+                    } label: {
+                        Label("Share", systemImage: "square.and.arrow.up")
+                    }
+                    .disabled(model.html == nil)
+                    Button {
+                        Task { await model.load(reloading: true) }
+                    } label: {
+                        Label(AppLocalization.string("Reload", table: .chat), systemImage: "arrow.clockwise")
+                    }
+                }
+            }
+            .safeAreaInset(edge: .top, spacing: 0) {
+                if let failure = model.reloadFailure {
+                    VStack(spacing: 4) {
+                        Text(AppLocalization.string("Couldn't reload this page. Showing the previous copy.", table: .chat))
+                            .scaledFont(.subheadline.weight(.semibold))
+                        Text(verbatim: failure).scaledFont(.caption)
+                        Button("Try Again") { Task { await model.load(reloading: true) } }
+                    }
+                    .frame(maxWidth: .infinity)
+                    .padding(8)
+                    .background(.bar)
+                }
+                if model.isOlder, let version = model.version {
+                    Text(AppLocalization.string("Version \(String(version)), read-only", table: .chat))
+                        .scaledFont(.caption.weight(.semibold))
+                        .foregroundStyle(.secondary)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 4)
+                        .background(.bar)
+                }
+            }
+        }
+        .fullScreenCover(item: $presentation) { deck in
+            PresentedLivePage(deck: deck)
+        }
+        .task { await model.load(reloading: model.html != nil) }
+        .alert(Text("Couldn't open the share sheet. Try again."), isPresented: $shareFailed) {
+            Button("OK", role: .cancel) {}
+        }
+    }
+
+    private var versionMenu: some View {
+        Menu {
+            Picker(selection: Binding(
+                // Nothing is checked while a reply's version shows, so picking
+                // that same version counts as a pick and ends the read-only view.
+                get: { model.named ? 0 : model.version ?? model.meta?.summary.current ?? 0 },
+                set: { picked in
+                    model.show(picked)
+                    Task { await model.load() }
+                }
+            )) {
+                ForEach(model.meta?.versions ?? []) { entry in
+                    Text(Self.versionTitle(entry, current: model.meta?.summary.current)).tag(entry.number)
+                }
+            } label: {
+                Text("Version")
+            }
+        } label: {
+            Label("Version", systemImage: "clock.arrow.circlepath")
+        }
+        // One version is nothing to pick from, unless a reply named it: picking it ends the read-only view.
+        .disabled((model.meta?.versions.count ?? 0) < (model.named ? 1 : 2))
+    }
+
+    static func versionTitle(_ version: PageVersion, current: Int?) -> String {
+        var parts = [AppLocalization.string("Version \(String(version.number))", table: .chat)]
+        if version.number == current { parts.append(AppLocalization.string("Current")) }
+        if let date = version.createdAt {
+            parts.append(date.formatted(.dateTime.month(.abbreviated).day().hour().minute()
+                .locale(AppLocalization.formattingLocale)))
+        }
+        return parts.joined(separator: " · ")
+    }
 
     private func preparePresentation(_ html: String) {
         let framedHTML = HTMLPreviewPage.framed(
@@ -591,13 +610,13 @@ struct PageViewerSheet: View {
                 controlFontSize: Double(slideControlFontSize)
             )
         )
-        presentation = PresentationDeck(title: title, framedHTML: framedHTML)
+        presentation = PresentationDeck(title: model.title, framedHTML: framedHTML)
     }
 
     /// The page's HTML as a file, for the share sheet.
     private func share() {
-        guard let html else { return }
-        let name = title.replacingOccurrences(of: "/", with: "-") + ".html"
+        guard let html = model.html else { return }
+        let name = model.title.replacingOccurrences(of: "/", with: "-") + ".html"
         guard let staged = MediaPreviewPresenter.stage(text: html, filename: name),
               MediaPreviewPresenter.shared.presentShare(stagedFile: staged.file, in: staged.directory) else {
             shareFailed = true

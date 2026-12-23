@@ -647,6 +647,7 @@ final class AVSpeechPlaybackService: NSObject, SpeechPlaybackService {
             if self.ownershipIntent == .standalonePlayback, self.lease != nil {
                 self.interruptedStandaloneStream = true
             }
+            if self.pendingBuffers > 0 { self.cutShort = true }
             self.trace("Audio interrupted (a call, an alarm or another app)")
             // Playback can no longer continue: settle buffers and drain
             // waiters so awaiting controllers never hang, and release session
@@ -662,6 +663,7 @@ final class AVSpeechPlaybackService: NSObject, SpeechPlaybackService {
         Task { @MainActor [weak self] in
             guard let self, self.playbackGeneration == generation else { return }
             self.trace("iOS reset its media services")
+            if self.pendingBuffers > 0 { self.cutShort = true }
             self.stop()
         }
     }
