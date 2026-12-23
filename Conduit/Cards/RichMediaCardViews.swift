@@ -162,7 +162,7 @@ struct RichCardImage<Content: View>: View {
             guard !Task.isCancelled else { return }
             let generation = TranscriptImageCache.generation
             guard let gatewayMediaFiles,
-                  case .dataURL(let dataURL) = await gatewayMediaFiles.cardImageRead(for: path),
+                  case .dataURL(let dataURL) = await CardPictureWait.read(path, read: { await gatewayMediaFiles.cardImageRead(for: path) }),
                   !Task.isCancelled else {
                 guard !Task.isCancelled else { return }
                 phase = .failure(URLError(.cannotLoadFromNetwork))
