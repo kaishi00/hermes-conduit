@@ -259,14 +259,14 @@ final class GatewayMediaDataURLResolver {
         }
         guard plugin?.reports(PagesClient.capability) == true else { return nil }
         let visit = appState.dashboardSwitchGeneration
-        return PagesClient(profile: profile) { [weak self, weak appState] path, method, body in
+        return PagesClient(profile: profile, request: { [weak self, weak appState] path, method, body in
             guard let self, let appState, visit == appState.dashboardSwitchGeneration,
                   self.currentAppState != nil, self.bridge(in: appState) === bridge else {
                 throw DashboardTicketBridgeError.notReady
             }
             return try await bridge.requestJSON(path: path, method: method, body: body,
                                                 timeoutMilliseconds: method == "GET" ? 30_000 : 20_000)
-        }
+        }, exports: plugin?.reports(CardExportAccess.capability) == true)
     }
 
     func dataURL(for path: String) async -> String? {

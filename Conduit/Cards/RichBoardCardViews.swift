@@ -208,18 +208,34 @@ struct RichTableCard: View {
     }
 }
 
+/// The column a table is sorted by, and which way.
+struct RichTableSort: Equatable {
+    let column: Int
+    let ascending: Bool
+}
+
 /// A table's rows, sorted by the column its user taps: a table card's, and
 /// one inside a composed card.
 struct RichTableView: View {
     let table: RichTable
+    /// Where it is in a composed card, for the card's picture.
+    var spot: [Int]? = nil
 
-    @State private var sort: (column: Int, ascending: Bool)?
+    @State private var tapped: RichTableSort?
     @State private var showsAll = false
     /// Columns past either edge: that edge fades, so a table wider than the
     /// card reads as one to scroll rather than one cut off (issue 4315).
     @State private var hiddenEdges = RichTableCard.HiddenEdges()
     /// In a card's picture nothing scrolls, so every row and column shows.
-    @Environment(\.isCardPicture) private var isPicture
+    @Environment(\.cardPicture) private var picture
+    @Environment(\.drawnCard) private var drawnCard
+
+    private var isPicture: Bool { picture != nil }
+
+    private var sort: RichTableSort? {
+        if let picture { return spot.flatMap { picture.sorts[$0] } }
+        return tapped
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -251,6 +267,9 @@ struct RichTableView: View {
                 .foregroundStyle(Color.conduitAccent)
                 .frame(minHeight: 44)
             }
+        }
+        .onChange(of: tapped, initial: true) { _, new in
+            if let spot { drawnCard?.sorts[spot] = new }
         }
     }
 
@@ -294,10 +313,10 @@ struct RichTableView: View {
     private func header(_ name: String, column: Int, numeric: Bool) -> some View {
         Button {
             if let current = sort, current.column == column {
-                sort = (column, !current.ascending)
+                tapped = RichTableSort(column: column, ascending: !current.ascending)
             } else {
                 // Numbers start biggest first, text from A.
-                sort = (column, !numeric)
+                tapped = RichTableSort(column: column, ascending: !numeric)
             }
         } label: {
             HStack(spacing: 3) {

@@ -1315,6 +1315,28 @@ extension AppStateVoiceCapabilityTests {
         XCTAssertGreaterThan(Set(shades).count, 8)
     }
 
+    /// The tab picked on screen, and a very tall card whole rather than cut.
+    @MainActor
+    func testACardsPictureIsAsTheCardLooks() async throws {
+        let card: [String: Any] = ["type": "composed", "title": "Plans", "sections": [
+            ["id": "plans", "layout": "tabs", "items": [[String: Any]]()],
+            ["in": "plans", "label": "Short", "items": [["kind": "text", "text": "One line"]]],
+            ["in": "plans", "label": "Long", "items": (1...12).map { ["kind": "text", "text": "Line \($0)"] }],
+        ]]
+        func height(_ look: CardLook) async throws -> Int {
+            let data = await CardPicture.png(of: card, as: look, in: EnvironmentValues())
+            return try XCTUnwrap(try XCTUnwrap(data).withUnsafeBytes { UIImage(data: Data($0)) }?.cgImage).height
+        }
+        let first = try await height(CardLook())
+        let second = try await height(CardLook(tabs: [0: 1]))
+        XCTAssertGreaterThan(second, first + 200)
+
+        XCTAssertEqual(CardPicture.fittingScale(height: 900), 2)
+        XCTAssertEqual(CardPicture.fittingScale(height: 16_000), 1)
+        XCTAssertNil(CardPicture.fittingScale(height: 40_000))
+        XCTAssertNil(CardPicture.fittingScale(height: 0))
+    }
+
     @MainActor
     func testABlockAsksOneAtATimeAndTheNewestWins() async throws {
         var asked: [String] = []

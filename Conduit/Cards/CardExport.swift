@@ -102,13 +102,30 @@ struct CardExportAccess {
 final class DrawnCard {
     /// Its JSON, with the fields' values as they stand.
     var json: (@MainActor () -> [String: Any])?
+    /// The earlier frame its picture is scrubbed to, if any.
+    var frame: (@MainActor () -> RichCardImageSource?)?
+    /// Kept by the card's parts as they're drawn.
+    var tabs: [Int: Int] = [:]
+    var sorts: [[Int]: RichTableSort] = [:]
+
+    var look: CardLook { CardLook(tabs: tabs, sorts: sorts, frame: frame?()) }
+}
+
+/// What the user picked on a card that its JSON doesn't say.
+struct CardLook {
+    /// The tab picked in a section, by the section's place.
+    var tabs: [Int: Int] = [:]
+    /// A table's sort, by its section's place and its own among what's drawn there.
+    var sorts: [[Int]: RichTableSort] = [:]
+    var frame: RichCardImageSource?
 }
 
 extension EnvironmentValues {
     /// Set over a card that can be exported.
     @Entry var drawnCard: DrawnCard?
-    /// A card being drawn for its picture: a table is shown whole.
-    @Entry var isCardPicture = false
+    /// Set over a card being drawn for its picture, as the one on screen
+    /// looks: a table is shown whole, and nothing is there to tap.
+    @Entry var cardPicture: CardLook?
 }
 
 /// Export under a card: its picture, its words, and each of its tables and
@@ -170,7 +187,7 @@ struct ExportCardMenu: View {
     }
 
     private func sharePicture() async throws {
-        guard let json = drawn.json?(), let png = await CardPicture.png(of: json, in: environment) else { throw PagesClient.Failure.malformed }
+        guard let json = drawn.json?(), let png = await CardPicture.png(of: json, as: drawn.look, in: environment) else { throw PagesClient.Failure.malformed }
         try await share(png, named: CardExport.filename(title, "png"))
     }
 
@@ -204,11 +221,22 @@ enum CardPicture {
     private static let width: CGFloat = 480
     /// A table wider than the card widens the picture, up to here.
     private static let maxWidth: CGFloat = 1_600
-    private static let maxHeight: CGFloat = 8_000
+    private static let scale: CGFloat = 2
+    /// A card too tall for this many pixels is drawn smaller, whole.
+    private static let maxPixels: CGFloat = 16_000
+    /// Any smaller and its words can't be read, so there's no picture.
+    private static let minScale: CGFloat = 0.5
     /// For the card's pictures, which come from the cache they were shown from.
     private static let settles: Duration = .milliseconds(600)
 
-    static func png(of json: [String: Any], in environment: EnvironmentValues) async -> Data? {
+    /// How large a card this tall is drawn; nil for one too tall to read once it fits.
+    static func fittingScale(height: CGFloat) -> CGFloat? {
+        guard height >= 1 else { return nil }
+        let fits = min(scale, maxPixels / height)
+        return fits >= minScale ? fits : nil
+    }
+
+    static func png(of json: [String: Any], as look: CardLook = CardLook(), in environment: EnvironmentValues) async -> Data? {
         guard let card = RichCard(normalized: CardExport.still(json), id: 0),
               let scene = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene })
                 .first(where: { $0.activationState == .foregroundActive }) else { return nil }
@@ -218,7 +246,7 @@ enum CardPicture {
                 .background(Color(uiColor: .systemBackground))
                 .environment(\.richCardActions, nil)
                 .environment(\.drawnCard, nil)
-                .environment(\.isCardPicture, true)
+                .environment(\.cardPicture, look)
                 // Outermost, so what's set above stands.
                 .environment(\.self, environment)))
         host.safeAreaRegions = []
@@ -237,13 +265,13 @@ enum CardPicture {
             window.rootViewController = nil
         }
         try? await Task.sleep(for: settles)
-        let tall = host.sizeThatFits(in: CGSize(width: wide, height: .greatestFiniteMagnitude)).height
-        guard tall >= 1 else { return nil }
-        let size = CGSize(width: wide, height: min(maxHeight, tall.rounded(.up)))
+        let tall = host.sizeThatFits(in: CGSize(width: wide, height: .greatestFiniteMagnitude)).height.rounded(.up)
+        guard let fits = fittingScale(height: tall) else { return nil }
+        let size = CGSize(width: wide, height: tall)
         window.frame = CGRect(origin: .zero, size: size)
         window.layoutIfNeeded()
         let format = UIGraphicsImageRendererFormat()
-        format.scale = 2
+        format.scale = fits
         format.opaque = true
         return UIGraphicsImageRenderer(size: size, format: format).pngData { _ in
             host.view.drawHierarchy(in: CGRect(origin: .zero, size: size), afterScreenUpdates: true)

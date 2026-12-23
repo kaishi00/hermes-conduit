@@ -32,8 +32,10 @@ struct RichComposedCard: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.richCardActions) private var context
     @Environment(\.drawnCard) private var drawnCard
+    @Environment(\.cardPicture) private var picture
 
     private var scrubbedFrameSource: RichCardImageSource? {
+        if let picture { return picture.frame }
         guard card.frames.count > 1, selectedFrameID != nil else { return nil }
         let idx = RichCardFrameScrubber.resolvedIndex(for: selectedFrameID, in: card.frames)
         guard card.frames.indices.contains(idx), idx < card.frames.count - 1 else { return nil }
@@ -131,7 +133,7 @@ struct RichComposedCard: View {
                 if card.frames.count > 1 {
                     RichCardFrameScrubber(frames: card.frames, selectedFrameID: $selectedFrameID)
                 }
-                if shown.sections.contains(where: \.more) {
+                if picture == nil, shown.sections.contains(where: \.more) {
                     Button {
                         withAnimation(ConduitMotion.ease(reduceMotion: reduceMotion)) { open.toggle() }
                     } label: {
@@ -237,6 +239,7 @@ struct RichComposedCard: View {
 
     private func start() {
         drawnCard?.json = onScreen
+        drawnCard?.frame = { scrubbedFrameSource }
         let before = grow()
         startValues()
         startCode(from: before)
@@ -295,6 +298,8 @@ private struct RichComposedNode: View {
     @Binding var values: [String: String]
     let run: ((_ path: String) -> Void)?
     @State private var tab = 0
+    @Environment(\.drawnCard) private var drawnCard
+    @Environment(\.cardPicture) private var picture
 
     var body: some View {
         let section = node.section
@@ -309,7 +314,7 @@ private struct RichComposedNode: View {
             if !inside.isEmpty {
                 switch section.layout {
                 case .tabs:
-                    let at = min(tab, inside.count - 1)
+                    let at = min(picture?.tabs[section.place] ?? tab, inside.count - 1)
                     // The picker shows the tab drawn, even once Show less folds the one picked.
                     Picker(selection: Binding(get: { at }, set: { tab = $0 })) {
                         ForEach(inside.indices, id: \.self) { index in
@@ -340,6 +345,8 @@ private struct RichComposedNode: View {
                 }
             }
         }
+        // For the card's picture, which starts from no pick of its own.
+        .onChange(of: tab, initial: true) { _, new in drawnCard?.tabs[section.place] = new }
     }
 
     /// A section inside this one (type-erased: the view holds itself).
@@ -397,6 +404,8 @@ private struct RichComposedSection: View {
         ForEach(elements, id: \.place) { element in
             RichElementView(
                 element: element,
+                // Among what's drawn, not its place: a card's picture has no buttons.
+                spot: [section.place, elements.firstIndex { $0.place == element.place } ?? 0],
                 inRow: inRow,
                 liveSlot: card.live.map { "\($0)#s\(section.place)e\(element.place)" },
                 overrideImageSource: element.place == overrideImageIndex ? overrideImageSource : nil,
@@ -408,6 +417,8 @@ private struct RichComposedSection: View {
 
 private struct RichElementView: View {
     let element: RichElement
+    /// Its section's place, and its own among what's drawn there.
+    let spot: [Int]
     /// Side by side in a row: takes its own width rather than the card's.
     var inRow = false
     /// Live card slot for smooth in-place frame swaps on composed images.
@@ -487,7 +498,7 @@ private struct RichElementView: View {
                 if let chart = element.chart {
                     RichChartView(chart: chart)
                 } else if let table = element.table {
-                    RichTableView(table: table)
+                    RichTableView(table: table, spot: spot)
                 }
             }
             .frame(width: inRow ? 240 : nil)

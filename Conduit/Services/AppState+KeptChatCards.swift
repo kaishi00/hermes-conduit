@@ -79,7 +79,7 @@ extension AppState {
             context.replyCards = .through(profile: profile) { [weak self] in self?.keptChatCardBridge(chat) }
         }
         if reports.contains(PagesClient.cardsCapability) {
-            context.keeping = CardKeeping(client: .through(profile: profile) { [weak self] in
+            context.keeping = CardKeeping(client: .through(profile: profile, exports: reports.contains(CardExportAccess.capability)) { [weak self] in
                 self?.keptChatCardBridge(chat)
             }, sessionIDs: sessionIDs)
         }

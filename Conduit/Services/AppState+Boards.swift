@@ -122,7 +122,7 @@ extension AppState {
             context.replyCards = .through(profile: profile) { [weak self] in try? self?.richChecklistBridge(for: dashboardID) }
         }
         if keepsCardState, notifierPlugin.reports(PagesClient.cardsCapability) {
-            context.keeping = CardKeeping(client: .through(profile: profile) { [weak self] in
+            context.keeping = CardKeeping(client: .through(profile: profile, exports: notifierPlugin.reports(CardExportAccess.capability)) { [weak self] in
                 try? self?.richChecklistBridge(for: dashboardID)
             }, sessionIDs: sessionIDs)
         }

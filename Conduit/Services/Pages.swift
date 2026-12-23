@@ -88,6 +88,8 @@ struct PagesClient {
 
     let profile: String
     let request: Request
+    /// Its plugin writes a card's words and tables out (CardExportAccess).
+    var exports = false
 
     @MainActor
     func list() async throws -> [PageSummary] {

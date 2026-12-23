@@ -51,12 +51,12 @@ extension PagesClient {
     static let cardStateKey = "card-state"
 
     /// Through a chat's own dashboard, its bridge taken as each request goes.
-    static func through(profile: String, bridge: @escaping @MainActor () -> DashboardTicketBridge?) -> PagesClient {
-        PagesClient(profile: profile) { path, method, body in
+    static func through(profile: String, exports: Bool = false, bridge: @escaping @MainActor () -> DashboardTicketBridge?) -> PagesClient {
+        PagesClient(profile: profile, request: { path, method, body in
             guard let bridge = bridge() else { throw DashboardTicketBridgeError.notReady }
             return try await bridge.requestJSON(path: path, method: method, body: body,
                                                 timeoutMilliseconds: method == "GET" ? 30_000 : 20_000)
-        }
+        }, exports: exports)
     }
 
     /// Where a card page keeps what the user sets in it. One shown
@@ -175,7 +175,7 @@ struct KeptCardView: View {
                         .environment(\.richCardActions, context(card))
                         .environment(\.richCardHostDashboard, gatewayMediaFiles?.dashboardID)
                         .environment(\.drawnCard, drawn)
-                    ExportCardMenu(title: card.title, drawn: drawn, access: .through(model.client))
+                    ExportCardMenu(title: card.title, drawn: drawn, access: model.client.exports ? .through(model.client) : nil)
                 } else {
                     RichBoardMarkdown(markdown: kept.shown.markdown)
                 }
