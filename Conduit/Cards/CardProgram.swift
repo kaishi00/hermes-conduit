@@ -634,8 +634,10 @@ final class CardProgram: ObservableObject {
 
 /// One card's saves on its chat's host: a second after the last change, one
 /// at a time, the newest state once the one on its way lands, and only what
-/// the host doesn't have yet. Its key and chat are fixed when it's made, so a
-/// card that replaces it never lends it either (each card has its own).
+/// the host doesn't have yet. Its key and chat are fixed when it's made. A
+/// card that replaces another makes its own, unless the other's still has a
+/// change to save: that one goes along in the growing card, so its saves stay
+/// in order.
 @MainActor
 final class CardStateSaver {
     private let access: RichCardStateAccess
