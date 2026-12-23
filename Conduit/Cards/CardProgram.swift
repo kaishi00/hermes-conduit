@@ -492,7 +492,7 @@ final class CardProgram: ObservableObject {
         enqueue { [weak self] in
             guard let self else { return }
             let answer = await self.ask(worker, ["op": "event", "event": event], limit: CardCode.eventLimit)
-            done(answer != nil || self.worker == worker)
+            done(self.worker == worker)
             guard self.worker == worker else { return }
             guard let answer else { return self.fail(card) }
             // An answer with only errors changes nothing, and the field shows
