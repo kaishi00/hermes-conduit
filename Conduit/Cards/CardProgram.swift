@@ -391,10 +391,10 @@ final class CardProgram: ObservableObject {
         let growing = growing
         growing?.unanswered[fieldID] = (path, value)
         growing?.held.remove(fieldID)
-        send(["path": path, "value": value]) { [weak self] in
+        send(["path": path, "value": value]) { [weak self] heard in
             guard let self, self.pending[fieldID] == mine else { return }
             self.pending[fieldID] = nil
-            growing?.unanswered[fieldID] = nil
+            if heard { growing?.unanswered[fieldID] = nil }
         }
     }
 
@@ -404,7 +404,9 @@ final class CardProgram: ObservableObject {
         let mine = changes
         let growing = growing
         growing?.runs.append((mine, path))
-        send(["path": path]) { growing?.runs.removeAll { $0.id == mine } }
+        send(["path": path]) { heard in
+            if heard { growing?.runs.removeAll { $0.id == mine } }
+        }
     }
 
     // MARK: The worker
@@ -483,12 +485,14 @@ final class CardProgram: ObservableObject {
         }
     }
 
-    private func send(_ event: [String: Any], done: @escaping () -> Void) {
-        guard let worker, !stopped, let card else { return done() }
+    /// `done` says whether the code heard it: not when its worker was stopped
+    /// first, as a card that grows in another row's does.
+    private func send(_ event: [String: Any], done: @escaping (_ heard: Bool) -> Void) {
+        guard let worker, !stopped, let card else { return done(true) }
         enqueue { [weak self] in
             guard let self else { return }
             let answer = await self.ask(worker, ["op": "event", "event": event], limit: CardCode.eventLimit)
-            done()
+            done(answer != nil || self.worker == worker)
             guard self.worker == worker else { return }
             guard let answer else { return self.fail(card) }
             // An answer with only errors changes nothing, and the field shows

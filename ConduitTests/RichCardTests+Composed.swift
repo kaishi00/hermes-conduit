@@ -878,6 +878,42 @@ extension AppStateVoiceCapabilityTests {
     }
 
     @MainActor
+    func testATapItsRowNeverSawAnsweredGoesWithTheCard() async throws {
+        let runtime = PlayedRuntime()
+        let program = CardProgram(runtime: runtime)
+        let row = GrowingCard(markup: "<Card title=\"Gone\">", chat: "c", owner: program)
+        program.start(try XCTUnwrap(RichCard(normalized: codeCard, id: 0)), access: nil, growing: row)
+        await waitUntil("it starts") { program.answers == 1 }
+        runtime.answers = false
+        program.run(path: "actions.0")
+        try? await Task.sleep(for: .milliseconds(30))
+        program.end()
+        try? await Task.sleep(for: .milliseconds(30))
+        XCTAssertEqual(row.runs.map(\.path), ["actions.0"], "the settled row's code hears it")
+    }
+
+    @MainActor
+    func testABlockWhoseEndIsntAnsweredSaysSoAndRecovers() async {
+        var answers = true
+        let access = ReplyCardAccess { markup, _ in
+            answers ? .card(ReplyCard(markup: markup, card: nil, markdown: markup)) : nil
+        }
+        let model = ReplyCardModel(kept: ReplyCards())
+        model.write("<Card><Text>a</Text>", isFinal: false, access: access)
+        await waitUntil("the part shows") { model.shown != nil }
+        answers = false
+        for part in 1...ReplyCardModel.missesAllowed {
+            model.write("<Card><Text>a</Text>" + String(repeating: "<Divider />", count: part), isFinal: false, access: access)
+            try? await Task.sleep(for: .milliseconds(300))
+        }
+        XCTAssertTrue(model.unreachable)
+        answers = true
+        model.write("<Card><Text>a</Text></Card>", isFinal: true, access: access)
+        await waitUntil("the whole card shows") { model.shown?.markdown == "<Card><Text>a</Text></Card>" }
+        XCTAssertFalse(model.unreachable)
+    }
+
+    @MainActor
     func testAnAskSentBeforeTheKeptCardShowsDoesntReplaceIt() async {
         let kept = ReplyCards()
         let whole = "<Card><Text>a</Text></Card>"
