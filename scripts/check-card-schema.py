@@ -13,10 +13,10 @@ here.
 A copy that is an earlier version of the plugin's file is only behind: the
 check warns and passes, since every plugin change to these files would
 otherwise turn main and every open PR red until its copy lands here. A copy
-that matches no version on hermes-conduit-notifier main fails: it was edited
-here, or the plugin's change isn't merged yet. A file missing on main fails
-too. If GitHub can't be reached the check warns and passes, so an outage
-doesn't block every PR.
+that matches no version on hermes-conduit-notifier main (of the newest 100)
+fails: it was edited here, or the plugin's change isn't merged yet. A file
+missing on main fails too. If GitHub can't be read the check warns and
+passes, so an outage doesn't block every PR.
 """
 
 import argparse
@@ -62,6 +62,7 @@ def fetch(url, attempts=3):
                 raise Missing(url) from error
             if attempt == attempts - 1:
                 raise
+            print(f"fetch failed ({error}), retrying", file=sys.stderr)
         except UNREACHABLE as error:
             if attempt == attempts - 1:
                 raise
@@ -129,9 +130,9 @@ def main(argv=None):
             continue
         try:
             behind = changes_behind(local, versions(plugin_path, args.plugin_root))
-        except UNREACHABLE as error:
+        except (Missing, ValueError, *UNREACHABLE) as error:  # ValueError: a list that isn't JSON
             print(f"::warning file={name}::{name} differs from {plugin_path} on hermes-conduit-notifier main, "
-                  f"and its earlier versions couldn't be read from GitHub ({error}); not checked.")
+                  f"and its earlier versions couldn't be read ({error}); not checked.")
             continue
         if behind == 0:
             # GitHub serves main's raw file up to five minutes old.
