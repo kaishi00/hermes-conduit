@@ -86,6 +86,89 @@ extension BotWorkSettings.DecisionModel {
     }
 }
 
+/// Who passes findings on between workstreams (Edit Bot > Work >
+/// Coordination): the switch, the model from the usual picker or entered by
+/// hand, and a test of it.
+struct DecisionModelControls: View {
+    @ObservedObject var appLanguage = AppLanguageStore.shared
+    let decision: BotWorkSettings.DecisionModel
+    @Binding var isOn: Bool
+    /// The usual model page, over the slot the model is kept in; nil until
+    /// that slot is read.
+    let picker: HelperModelPage?
+    let save: (DecisionModelEntry, _ confirmed: Bool) async -> HelperModelSaveResult
+    /// Nil when the host couldn't be asked.
+    let test: () async -> DecisionModelTest?
+
+    @State private var tested: DecisionModelTest?
+    @State private var isTesting = false
+
+    var body: some View {
+        Toggle(AppLocalization.string("Let a Model Pass On Findings", table: .bots), isOn: $isOn)
+            .tint(.conduitAccent)
+            .accessibilityIdentifier("bot.work.decision.on")
+        caption(AppLocalization.string("When a workstream finds or changes something, this model decides which others should hear about it. It’s sent the finding and what the others are working on. Off: they only message each other themselves.", table: .bots))
+        if decision.isOn {
+            if let picker {
+                NavigationLink {
+                    picker
+                } label: {
+                    ModelChooserLinkRow(
+                        title: AppLocalization.string("Decision Model", table: .bots),
+                        value: decision.model.isEmpty ? AppLocalization.string("Choose a Model", table: .bots) : decision.model,
+                        detail: decision.endpoint.isEmpty ? decision.provider : AppLocalization.string("Entered by Hand", table: .bots)
+                    )
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("bot.work.decision.model")
+            }
+            if !decision.endpoint.isEmpty { caption(decision.endpoint) }
+            if let words = decision.formatCaption { caption(words) }
+            AdaptiveStack(spacing: 10) {
+                NavigationLink {
+                    DecisionModelEntryPage(decision: decision, save: save)
+                } label: {
+                    Text(decision.endpoint.isEmpty
+                        ? AppLocalization.string("Enter One by Hand", table: .bots)
+                        : AppLocalization.string("Edit Endpoint", table: .bots))
+                }
+                .buttonStyle(.settings)
+                .accessibilityIdentifier("bot.work.decision.byHand")
+                Button {
+                    Task { @MainActor in await runTest() }
+                } label: {
+                    if isTesting { ProgressView() } else { Text(AppLocalization.string("Test", table: .bots)) }
+                }
+                .buttonStyle(.settings)
+                .disabled(isTesting || decision.model.isEmpty)
+                .accessibilityIdentifier("bot.work.decision.test")
+            }
+            // An answer is about the model it was asked of.
+            .onChange(of: decision) { _, _ in tested = nil }
+            if let tested {
+                caption(tested.text, tint: tested.works ? .secondary : .red)
+                    .accessibilityIdentifier("bot.work.decision.tested")
+            }
+        }
+    }
+
+    @MainActor
+    private func runTest() async {
+        guard !isTesting else { return }
+        let asked = decision
+        isTesting = true
+        tested = nil
+        defer { isTesting = false }
+        let answer = await test()
+            ?? DecisionModelTest(works: false, text: AppLocalization.string("Couldn’t run the test. Try again.", table: .bots))
+        if asked == decision { tested = answer }
+    }
+
+    private func caption(_ text: String, tint: Color = .secondary) -> some View {
+        Text(verbatim: text).scaledFont(.footnote).foregroundStyle(tint).fixedSize(horizontal: false, vertical: true)
+    }
+}
+
 /// Edit Bot > Work > Coordination > Enter One by Hand.
 struct DecisionModelEntryPage: View {
     @ObservedObject var appLanguage = AppLanguageStore.shared
