@@ -475,7 +475,7 @@ struct PageViewerSheet: View {
 
     var body: some View {
         NavigationStack {
-            Group {
+            ZStack {
                 if let html = model.html {
                     HTMLPreviewWebView(
                         html: HTMLPreviewPage.framed(html, theme: HTMLPreviewTheme(light: colorScheme == .light),
@@ -499,6 +499,10 @@ struct PageViewerSheet: View {
                     ProgressView()
                 }
             }
+            // A wide page can fill the phone turned sideways (issue 5184). On
+            // the page, not the stack: All Live Pages pushed over it is a
+            // list, which stays in portrait.
+            .turnsWithPhone()
             .navigationTitle(Text(verbatim: model.title))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -558,8 +562,6 @@ struct PageViewerSheet: View {
         .fullScreenCover(item: $presentation) { deck in
             PresentedLivePage(deck: deck)
         }
-        // A wide page can fill the phone turned sideways (issue 5184).
-        .turnsWithPhone()
         .task { await model.load(reloading: model.html != nil) }
         .alert(Text("Couldn't open the share sheet. Try again."), isPresented: $shareFailed) {
             Button("OK", role: .cancel) {}
