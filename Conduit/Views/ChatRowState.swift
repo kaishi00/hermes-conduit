@@ -22,6 +22,7 @@ struct ChatRowState: Equatable {
     /// The far combined dashboard the open chat is on (its bot's pet is read
     /// there), nil for the dashboard on screen's.
     var petDashboard: UUID?
+    var coordinatorRows: [Int: WorkstreamBrief.Receipt] = [:]
     var isBusy = false
     var isBranchingChat = false
     var isOffline = false
@@ -145,6 +146,9 @@ struct ChatRowState: Equatable {
         petProfile = appState.conversationIdentityProfile
         petDashboard = Self.petDashboard(inScope: appState.chatOnScreenIsInScope, chatDashboard: appState.chatOnScreenDashboardID)
         isBusy = appState.chatOnScreenIsBusy
+        if let work = appState.activeWorkstream, work.item.sessionID == appState.activeSessionId {
+            coordinatorRows = work.item.coordinatorRows
+        }
         isBranchingChat = appState.isBranchingChat
         isOffline = appState.offlineChatPresentation != nil
         canQuoteIntoComposer = appState.canQuoteIntoComposer()

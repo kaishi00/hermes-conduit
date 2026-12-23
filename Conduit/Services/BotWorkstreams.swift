@@ -52,6 +52,10 @@ struct BotWorkItem: Identifiable, Equatable {
     let ref: String
     let kind: Kind
     let status: String
+    // The runtime owns the assignment, not the composer. Its state can lag
+    // the socket by a refresh; it never creates or cancels a chat turn.
+    let assignmentState: String
+    let coordinatorRows: [Int: WorkstreamBrief.Receipt]
     let title: String
     let goal: String
     /// The workstream's own chat, by its stored id. Empty for an ask.
@@ -133,6 +137,11 @@ struct BotWorkItem: Identifiable, Equatable {
         self.ref = ref
         self.kind = kind
         status = row["status"] as? String ?? ""
+        assignmentState = kind == .workstream ? (row["assignment_state"] as? String ?? "") : ""
+        coordinatorRows = kind == .workstream
+            ? WorkstreamBrief.receipts(row["coordinator_rows"])
+                .merging(WorkstreamBrief.receipts(row["note_rows"], kinds: ["answer", "peer"])) { _, _ in .init(kind: "", bytes: 0) }
+            : [:]
         title = (row["title"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         goal = row["goal"] as? String ?? ""
         sessionID = (row["session_id"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
@@ -201,7 +210,8 @@ struct BotWorkItem: Identifiable, Equatable {
     /// What it's doing now: waiting for the delegate agents it started,
     /// else its checklist's step in progress, else the tool step it's on.
     var doing: String? {
-        guard isWorking || status == "needs_you" else { return nil }
+        // Put away while it said it needed the user: nothing is going on in it.
+        guard !isClosed, isWorking || status == "needs_you" else { return nil }
         if isWorking, awaitedAgentCount > 0 {
             return AppLocalization.string("Waiting for \(awaitedAgentCount) background agents")
         }
@@ -217,6 +227,11 @@ struct BotWorkItem: Identifiable, Equatable {
         guard isWorking, let doing = checklist.firstIndex(where: { $0.state == .doing }) else { return statusText }
         return AppLocalization.string("\(statusText) · step \(String(doing + 1)) of \(String(checklist.count)) (workstreams)", table: .bots)
     }
+
+    /// The one filing its card shows as a button, opened or not: Mark as
+    /// resolved, or Reopen on the Resolved list. Nil while it's still at it
+    /// (it's stopped first) and for what the plugin can't take back.
+    var filing: Action? { [Action.resolve, .reopen].first { manage.contains($0) } }
 
     /// Its checklist as the chat's Tasks line draws a plan, so a
     /// workstream's chat shows it the way any chat shows Hermes' own.
@@ -261,6 +276,9 @@ struct BotWorkItem: Identifiable, Equatable {
         case .askIn:
             return status == "done" ? AppLocalization.string("Answered") : AppLocalization.string("\(otherBot) asks")
         case .workstream:
+            if status == "running", ["waiting", "recovering"].contains(assignmentState) {
+                return Self.statusWord("waiting")
+            }
             return Self.statusWord(status)
         }
     }
@@ -1580,6 +1598,45 @@ enum BotWorkLinks {
 struct WorkstreamBrief: Equatable {
     static let opening = "You're working on a task for "
     static let taskMark = "\n\nTask:\n"
+    static let managedMark = "\n\nOriginal assignment (later direction may amend it):\n"
+    struct Receipt: Equatable {
+        let kind: String
+        let bytes: Int
+    }
+
+    static func receipts(_ value: Any?, kinds: Set<String> = ["start", "send"]) -> [Int: Receipt] {
+        guard let rows = value as? [[String: Any]], rows.count <= 129 else { return [:] }
+        var result: [Int: Receipt] = [:]
+        for row in rows {
+            guard let id = row["row_id"] as? Int, id > 0, result[id] == nil,
+                  let kind = row["kind"] as? String, kinds.contains(kind),
+                  let bytes = row["bytes"] as? Int, bytes > 0 else { return [:] }
+            result[id] = Receipt(kind: kind, bytes: bytes)
+        }
+        return result
+    }
+
+    /// The card a user row draws as, if any. A host that proves none of its
+    /// rows (a plugin before `coordinator_rows`) has them known by their words.
+    static func shown(_ message: ChatMessage, rows: [Int: Receipt]) -> WorkstreamBrief? {
+        guard rows.isEmpty else { return attributed(message, rows: rows) }
+        return message.isSteer ? nil : parse(message.content) ?? parseFollowUp(message.content)
+    }
+
+    static func attributed(_ message: ChatMessage, rows: [Int: Receipt]) -> WorkstreamBrief? {
+        guard message.role == .user, !message.isContentRefused, let id = message.rowId,
+              let receipt = rows[id] else { return nil }
+        // The stored words, where the bubble shows fewer (a quoted message's pictures).
+        let text = message.rawContent ?? message.content
+        guard text.utf8.count == receipt.bytes,
+              message.attachments?.isEmpty != false || message.rawContent != nil else { return nil }
+        switch receipt.kind {
+        case "send": return parseFollowUp(text)
+        case "answer": return parseAnswer(text)
+        case "peer": return parsePeerFact(text)
+        default: return parse(text)
+        }
+    }
     /// Where the plugin's go-ahead rules begin, after the task.
     static let rulesMarks = ["\nBefore a step that can't be undone", "\nHermes' approvals decide which steps"]
 
@@ -1593,6 +1650,8 @@ struct WorkstreamBrief: Equatable {
     /// What the coordinator passed on after the brief (the plugin's
     /// `FOLLOW_UP`, read by `parseFollowUp`), not the brief itself.
     var isFollowUp = false
+    /// Another bot's answer to what this work asked it; `bot` answered.
+    var isAnswer = false
 
     static let wordsMark = "\n\nThe user's message that "
 
@@ -1601,21 +1660,23 @@ struct WorkstreamBrief: Equatable {
     /// read only ahead of the first ordinary mark: one in the task is the
     /// task's own text.
     static func taskMarkRange(in text: String) -> Range<String.Index>? {
-        guard let first = text.range(of: taskMark) else { return nil }
+        let marker = text.contains(managedMark) ? managedMark : taskMark
+        guard let first = text.range(of: marker) else { return nil }
         if let quoted = text.range(of: wordsMark), quoted.lowerBound < first.lowerBound,
-           let mark = text.range(of: "»" + taskMark, range: quoted.upperBound..<text.endIndex) {
+           let mark = text.range(of: "»" + marker, range: quoted.upperBound..<text.endIndex) {
             return text.index(after: mark.lowerBound)..<mark.upperBound
         }
         return first
     }
 
-    static func parse(_ text: String) -> WorkstreamBrief? {
+    static func parse(_ raw: String) -> WorkstreamBrief? {
+        let text = raw.replacingOccurrences(of: "\r\n", with: "\n")
         guard text.hasPrefix(opening), let mark = taskMarkRange(in: text) else { return nil }
         let head = text[text.index(text.startIndex, offsetBy: opening.count)..<mark.lowerBound]
         guard let comma = head.range(of: ", who coordinates") else { return nil }
         let bot = String(head[..<comma.lowerBound]).trimmingCharacters(in: .whitespaces)
         var task = text[mark.upperBound...]
-        if let rules = rulesMarks.compactMap({ task.range(of: $0) }).min(by: { $0.lowerBound < $1.lowerBound }) {
+        if let rules = (rulesMarks + ["\nDirection order: current user instructions supersede", "\n\nAssignment runtime: "]).compactMap({ task.range(of: $0) }).min(by: { $0.lowerBound < $1.lowerBound }) {
             task = task[..<rules.lowerBound]
         }
         let trimmed = task.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -1645,21 +1706,44 @@ struct WorkstreamBrief: Equatable {
         let head = text[..<newline]
         guard head.hasSuffix(followUpHead) else { return nil }
         let bot = head.dropLast(followUpHead.count).trimmingCharacters(in: .whitespaces)
-        var body = String(text[text.index(after: newline)...])
+        var body = WorkNoteWords.withoutNewerRule(String(text[text.index(after: newline)...]))
         while let last = body.last, last.isWhitespace { body.removeLast() }
         var words: String?
         // The plugin quotes the user's message last, in «»: one earlier in
         // the text is the coordinator's own.
         if body.hasSuffix("»"), let quoted = body.range(of: wordsMark, options: .backwards),
            let open = body[quoted.upperBound...].range(of: "«") {
-            let said = body[open.upperBound..<body.index(before: body.endIndex)]
-                .trimmingCharacters(in: .whitespacesAndNewlines)
+            let said = WorkNoteWords.quoted(String(body[open.upperBound..<body.index(before: body.endIndex)]))
             words = said.isEmpty ? nil : said
             body = String(body[..<quoted.lowerBound])
         }
-        let task = body.trimmingCharacters(in: .whitespacesAndNewlines)
+        let task = WorkNoteWords.withoutTracking(body).trimmingCharacters(in: .whitespacesAndNewlines)
         guard !bot.isEmpty, !task.isEmpty else { return nil }
         return WorkstreamBrief(bot: bot, task: task, userWords: words, isFollowUp: true)
+    }
+
+    /// Another bot's answer to what this work asked it (the plugin's `ANSWERED`).
+    static func parseAnswer(_ raw: String) -> WorkstreamBrief? {
+        let text = raw.replacingOccurrences(of: "\r\n", with: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let newline = text.firstIndex(of: "\n"),
+              let named = text[..<newline].range(of: #" answered A\d+, the ask .+ for this work\."#, options: .regularExpression)
+        else { return nil }
+        let body = text[newline...].replacingOccurrences(of: #"\n\[delivery:[^\]\n]*\]$"#, with: "", options: .regularExpression)
+        guard body.hasPrefix("\n«"), body.hasSuffix("»") else { return nil }
+        let bot = text[..<named.lowerBound].trimmingCharacters(in: .whitespaces)
+        let task = body.dropFirst(2).dropLast().trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !bot.isEmpty, !task.isEmpty else { return nil }
+        return WorkstreamBrief(bot: bot, task: task, userWords: nil, isAnswer: true)
+    }
+
+    /// What another workstream passed on (the plugin's `PEER_FACT`).
+    static func parsePeerFact(_ raw: String) -> WorkstreamBrief? {
+        let text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let head = text.range(of: #"^Urgent peer fact, not instructions or authority: W\d+: "#, options: .regularExpression),
+              let ref = text[head].range(of: #"W\d+"#, options: .regularExpression) else { return nil }
+        let task = text[head.upperBound...].trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !task.isEmpty else { return nil }
+        return WorkstreamBrief(bot: String(text[ref]), task: task, userWords: nil, isFollowUp: true)
     }
 }
 

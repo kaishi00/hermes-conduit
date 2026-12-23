@@ -9,6 +9,13 @@ import XCTest
 /// route gives it, and a Bot Chat's work tool calls as transcript cards.
 /// An extension of BotModeTests, so the test plan gains no class.
 extension BotModeTests {
+    /// Work whose assignment is held up is waiting: it's no question for the user.
+    func testAHeldUpAssignmentReadsAsWaiting() throws {
+        let row = try XCTUnwrap(BotWorkItem(row: ["ref": "W1", "kind": "workstream", "status": "waiting", "session_id": "s", "assignment_state": "blocked"]))
+        XCTAssertFalse(row.needsYou)
+        XCTAssertEqual(row.statusText, AppLocalization.string("Waiting", table: .bots))
+    }
+
     private func workResponse() -> [String: Any] {
         [
             "ok": true, "policy": "strict", "bot": "Furina", "bot_chat": "botchat",
@@ -745,6 +752,85 @@ extension BotModeTests {
         XCTAssertEqual(back.resolvedCount, 4)
     }
 
+    /// Mark as resolved is on the card of work that's at rest or only says
+    /// it needs the user, never on work still going; resolved work has Reopen.
+    func testACardOffersOneFiling() throws {
+        func row(_ status: String, _ manage: [String], closed: Bool = false) throws -> BotWorkItem {
+            try XCTUnwrap(BotWorkItem(row: [
+                "ref": "W2", "kind": "workstream", "status": status, "session_id": "20261101_w2", "manage": manage,
+                "closed": closed, "checklist": [["step": "Ask which region", "state": "doing"]],
+            ]))
+        }
+        XCTAssertEqual(try row("needs_you", ["pin", "resolve", "leave_alone"]).filing, .resolve)
+        XCTAssertEqual(try row("done", ["unpin", "resolve"]).filing, .resolve)
+        XCTAssertNil(try row("running", ["pin", "leave_alone"]).filing)
+        XCTAssertNil(try row("stopped", [], closed: true).filing)
+        // Put away while it needed the user: Reopen, with nothing said to be going on.
+        let away = try row("needs_you", ["reopen"], closed: true)
+        XCTAssertEqual(away.filing, .reopen)
+        XCTAssertNil(away.doing)
+        XCTAssertFalse(away.needsYou)
+        XCTAssertEqual(away.statusText, AppLocalization.string("Resolved"))
+        XCTAssertEqual(try row("needs_you", ["resolve"]).doing, "Ask which region")
+    }
+
+    /// Marking a stale "Needs you" as resolved is one request to the plugin:
+    /// the row moves to Resolved and the Needs you list is read again. One
+    /// the plugin refuses stays, with its words.
+    @MainActor
+    func testMarkAsResolvedPutsAStaleNeedsYouAway() async throws {
+        let suite = "BotWorkstreamsResolveTests.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        addTeardownBlock { defaults.removePersistentDomain(forName: suite) }
+        let appState = AppState(defaults: defaults, loadSavedConnection: false)
+        let held = HeldDashboardRequests(baseURL: "http://127.0.0.1:1")
+        addTeardownBlock { @MainActor in held.shutdown() }
+        appState.installDashboardTicketBridgeForTesting(held.bridge)
+        appState.isConnected = true
+        appState.setNotifierPluginStateForTesting(.reported(
+            version: "0.327.0", capabilities: [NeedsYouStore.capability, DashboardPath.dashboardProfilesCapability]
+        ))
+        var response = workResponse()
+        var rows = try XCTUnwrap(response["work"] as? [[String: Any]])
+        rows[1]["status"] = "needs_you"
+        rows[1]["manage"] = ["pin", "resolve"]
+        response["work"] = rows
+        let snapshot = try XCTUnwrap(BotWorkSnapshot(response: response, profile: "furina"))
+        appState.botWork.set(snapshot)
+        let item = try XCTUnwrap(snapshot.items.first { $0.ref == "W2" })
+        XCTAssertTrue(item.needsYou)
+
+        let refused = Task { await appState.actOnWorkstream(item, profile: "furina", action: .resolve) }
+        try await held.waitForRequests(1, method: "POST")
+        try await held.answer(["detail": "W2 is waiting for your answer right now.", "code": "still_running"],
+                              status: 409, toMethod: "POST")
+        let wasRefused = await refused.value
+        XCTAssertFalse(wasRefused)
+        XCTAssertEqual(appState.botWork.refusal("furina"), "W2 is waiting for your answer right now.")
+        XCTAssertTrue(appState.botWork.snapshot("furina")?.items.contains { $0.ref == "W2" } == true)
+        XCTAssertFalse(held.sent.contains { $0.path == NeedsYouStore.path }, "nothing changed for Needs you")
+
+        let resolved = Task { await appState.actOnWorkstream(item, profile: "furina", action: .resolve) }
+        try await held.waitForRequests(2, method: "POST")
+        let sent = try XCTUnwrap(held.requests(method: "POST").last)
+        XCTAssertEqual(sent.path, "\(BotWorkstreamsClient.path)/W2/resolve")
+        var closed = rows[1]
+        closed["closed"] = true
+        closed["closed_at"] = 1_800_000_100.0
+        closed["resolved_by"] = "user"
+        closed["manage"] = ["reopen"]
+        try await held.answer(["ok": true, "ref": "W2", "work": closed], toMethod: "POST")
+        let done = await resolved.value
+        XCTAssertTrue(done)
+        XCTAssertFalse(appState.botWork.snapshot("furina")?.items.contains { $0.ref == "W2" } == true)
+        XCTAssertEqual(appState.botWork.resolvedList("furina")?.items.first?.ref, "W2")
+        XCTAssertEqual(held.requests(method: "POST").count, 2, "no stop, answer or approval goes with it")
+        for _ in 0..<500 where !held.sent.contains(where: { $0.path == NeedsYouStore.path }) {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        XCTAssertTrue(held.sent.contains { $0.path == NeedsYouStore.path }, "Needs you is read again")
+    }
+
     /// A pin moves a row to Pinned; with only resolved work left the bar
     /// still shows, for All; a reopen leaves the Resolved list.
     @MainActor
@@ -780,6 +866,57 @@ extension BotModeTests {
         fresh.fileResolved(resolved, profile: "furina")
         XCTAssertEqual(fresh.workstream(forSession: ["20261101_w3"])?.item.ref, "W3")
         XCTAssertEqual(fresh.resolvedList("furina")?.more, true)  // the rest pages in after it
+    }
+
+    /// The card ends where the runtime text begins, however the plugin words it, and shows what the user asked in another chat.
+    func testABriefEndsWhereTheRuntimeTextBegins() throws {
+        for after in ["a turn ending is not completion.", "never spend a step on work_progress alone."] {
+            let raw = "You're working on a task for Herta, who coordinates the user's work in their Bot Chat."
+                + "\n\nThe user's message that asked for this, as they wrote it in W1's chat (this is the user speaking; the rest is Herta's):\n«Redo Settings too»"
+                + "\n\nOriginal assignment (later direction may amend it):\nInspect the build.\n\nAssignment runtime: " + after
+            let brief = try XCTUnwrap(WorkstreamBrief.parse(raw))
+            XCTAssertEqual(brief.task, "Inspect the build.")
+            XCTAssertEqual(brief.userWords, "Redo Settings too")
+        }
+    }
+
+    @MainActor
+    func testManagedCoordinatorRowsSurviveHistoryAndCache() throws {
+        let start = "You're working on a task for Herta, who coordinates the user's work in their Bot Chat."
+            + "\n" + String(repeating: "private instructions ", count: 430)
+            + "\n\nThe user's message that Herta is answering:\n«A quoted example:\n\nTask:\nold»"
+            + "\n\nOriginal assignment (later direction may amend it):\nInspect the build."
+            + "\nDirection order: current user instructions supersede history.\n\nAssignment runtime: a turn ending is not completion."
+        let update = "Herta, who coordinates this work, passes on:\nContinue the build."
+        let facts: [[String: Any]] = [["row_id": 1, "kind": "start", "bytes": start.utf8.count],
+                                      ["row_id": 2, "kind": "send", "bytes": update.utf8.count]]
+        let work = try XCTUnwrap(BotWorkItem(row: ["ref": "W1", "kind": "workstream", "session_id": "s", "coordinator_rows": facts]))
+        let raw: [[String: Any]] = [["role": "user", "row_id": 1, "content": start],
+                                    ["role": "user", "id": 2, "content": update, "display_kind": "steer"],
+                                    ["role": "user", "id": 3, "content": update]]
+        let messages = MessageNormalizer.normalizeMessages(raw.map(AnyCodable.from))
+        XCTAssertEqual(messages.count, 3)
+        for message in messages {
+            let cached = try XCTUnwrap(OfflineCachedMessage(message))
+            let reopened = try JSONDecoder().decode(OfflineCachedMessage.self, from: JSONEncoder().encode(cached)).chatMessage
+            for row in [message, reopened] {
+                XCTAssertNil(WorkstreamBrief.attributed(row, rows: [:]))
+                let card = WorkstreamBrief.attributed(row, rows: work.coordinatorRows)
+                if row.rowId == 1 {
+                    XCTAssertEqual(card?.task, "Inspect the build.")
+                    XCTAssertEqual(card?.bot, "Herta")
+                    XCTAssertEqual(row.content, start)
+                } else if row.rowId == 2 {
+                    XCTAssertTrue(row.isSteer)
+                    XCTAssertEqual(card?.isFollowUp, true)
+                    XCTAssertEqual(card?.task, "Continue the build.")
+                } else {
+                    XCTAssertNil(card)
+                    XCTAssertEqual(row.content, update)
+                }
+            }
+        }
+        XCTAssertTrue(WorkstreamBrief.receipts(facts + facts).isEmpty)
     }
 
     func testAWorkstreamsBriefReadsAsItsTask() throws {
@@ -1076,6 +1213,41 @@ extension BotModeTests {
         XCTAssertEqual(appState.botWork.refusal("furina"),
                        AppLocalization.string("Couldn't reach this bot's work. Try again in a moment."))
         XCTAssertFalse(appState.botWork.isActing("W1", profile: "furina"))
+    }
+
+    @MainActor
+    func testManagedAssignmentIsNotAComposerTurn() async throws {
+        let suite = "BotWorkstreamsTests.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        addTeardownBlock { defaults.removePersistentDomain(forName: suite) }
+        let app = AppState(defaults: defaults, loadSavedConnection: false)
+        app.activeSessionId = "20261101_w1"
+        for phase in ["waiting", "working", "recovering", "waiting"] {
+            var response = workResponse()
+            var rows = try XCTUnwrap(response["work"] as? [[String: Any]])
+            rows[0]["assignment_state"] = phase
+            response["work"] = rows
+            app.botWork.set(try XCTUnwrap(BotWorkSnapshot(response: response, profile: "furina")))
+            let item = try XCTUnwrap(app.activeWorkstream?.item)
+            XCTAssertTrue(item.actions.contains(.stop) && item.actions.contains(.send))
+            XCTAssertEqual(item.statusText, BotWorkItem.statusWord(phase == "working" ? "running" : "waiting"))
+            XCTAssertNil(app.workstreamStoppedByComposer)
+            app.turnState = .idle
+            XCTAssertEqual(app.composerAction(hasText: false, hasAttachments: false), .unavailable)
+            XCTAssertEqual(app.composerAction(hasText: true, hasAttachments: false), .send)
+            app.turnState = .reconnecting
+            XCTAssertEqual(app.composerAction(hasText: true, hasAttachments: false), .unavailable)
+            app.turnState = .running
+            XCTAssertEqual(app.composerAction(hasText: false, hasAttachments: false), .stop)
+            XCTAssertEqual(app.composerAction(hasText: true, hasAttachments: true), .queue)
+        }
+        app.turnState = .idle
+        let open = try XCTUnwrap(app.activeWorkstream)
+        // The Work button still uses its own route. No real dashboard in this fixture.
+        let sent = await app.actOnWorkstream(open.item, profile: open.profile, action: .stop)
+        XCTAssertFalse(sent)
+        XCTAssertNotNil(app.botWork.refusal(open.profile))
+        XCTAssertFalse(app.botWork.isActing(open.item.ref, profile: open.profile))
     }
 
     /// A running workstream's chat has no bar: the composer's Stop stops it

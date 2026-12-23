@@ -89,7 +89,10 @@ enum StreamEventParser {
             // A user message another client of this session sent (only
             // some gateways announce it; the row is already stored). Text
             // only says it is someone else's: the transcript reads it.
-            let text = payload?["text"]?.stringValue ?? ""
+            // Words added to a running turn come without Hermes' wrapper,
+            // as the stored row reads.
+            let sent = payload?["text"]?.stringValue ?? ""
+            let text = payload?["display_kind"]?.stringValue == "steer" ? MessageNormalizer.steerText(fromMarker: sent) : sent
             guard !sessionId.isEmpty,
                   !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
             return .userMessage(
