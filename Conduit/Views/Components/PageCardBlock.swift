@@ -65,6 +65,9 @@ struct PageCardBlock: View {
     @State private var storages = PageStorageCache()
     /// Whether the page is a kept card; nil until the host says.
     @State private var readKind: Bool?
+    /// Why the host didn't say, until Try Again asks it once more.
+    @State private var unread: HTMLPreviewDocuments.Failure?
+    @State private var asks = 0
 
     var body: some View {
         if let client = gatewayMediaFiles?.pagesClient {
@@ -74,19 +77,28 @@ struct PageCardBlock: View {
                 if isCard == true, isComplete {
                     KeptCardBlock(directive: directive, client: client, listsAll: gatewayMediaFiles?.currentAppState)
                         .id("\(key)|\(directive.version ?? 0)")
+                } else if isCard == nil, isComplete, let unread {
+                    PageUnavailableCard(reason: .read(unread)) { asks += 1 }
                 } else {
                     // Until the kind is known it waits as it does for a line still being written.
                     page(client, isKnown: isCard != nil)
                 }
             }
-            .task(id: "\(key)|\(isComplete)") {
+            .task(id: "\(key)|\(isComplete)|\(asks)") {
                 guard isComplete, PageKinds.isCard(key) == nil else { return }
                 readKind = nil
-                let meta = try? await client.meta(directive.id)
-                guard !Task.isCancelled else { return }
-                if let meta { PageKinds.note(key, isCard: meta.summary.isCard) }
-                // Unread, it's drawn as a page, which says what's wrong.
-                readKind = meta?.summary.isCard ?? false
+                unread = nil
+                do {
+                    let isCard = try await client.meta(directive.id).summary.isCard
+                    guard !Task.isCancelled else { return }
+                    PageKinds.note(key, isCard: isCard)
+                    readKind = isCard
+                } catch {
+                    guard !Task.isCancelled else { return }
+                    // Never taken for an HTML page: a card would be drawn as one from then on.
+                    unread = error as? PagesClient.Failure == .gone ? .gone
+                        : .failed(String(PagesListModel.describe(error).prefix(512)))
+                }
             }
         } else {
             PageUnavailableCard(reason: .notAvailable)

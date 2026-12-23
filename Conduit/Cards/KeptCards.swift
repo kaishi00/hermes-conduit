@@ -83,7 +83,7 @@ struct CardKeeping {
     let sessionIDs: [String]
 }
 
-/// Under a reply's finished card: keeps it as a Live Page, then opens it.
+/// Under a reply's finished card: keeps it as a Live Page, and once kept it's the button that opens it.
 /// The same card kept again is the same page, with a new version when Hermes
 /// changed it since, so the button needn't know whether it was kept before.
 struct KeepCardButton: View {
@@ -150,7 +150,7 @@ struct KeptCardView: View {
     /// The page as its card's memory of what's typed knows it. A reload
     /// starts it over, on what the host keeps now.
     private var place: String {
-        ["page", model.client.profile, "\(model.id)|\(model.reloads)|\(model.isOlder ? "\(model.card?.version ?? 0)" : "")"]
+        ["page", gatewayMediaFiles?.dashboardID?.uuidString ?? "", model.client.profile, "\(model.id)|\(model.reloads)|\(model.isOlder ? "\(model.card?.version ?? 0)" : "")"]
             .joined(separator: "\u{1F}")
     }
 
