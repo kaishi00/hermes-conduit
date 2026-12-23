@@ -3340,7 +3340,10 @@ final class AppState: ObservableObject {
                 && !self.isCarPlayVoiceSurfaceActive && !self.isNativeHermesCallAnswered
         },
         // A refused transcript says why, as the live modes do.
-        submitRefusal: { [weak self] in self?.callRefusalMessageForOpenChat() }
+        submitRefusal: { [weak self] in self?.callRefusalMessageForOpenChat() },
+        onUseChanged: { [weak self] in
+            Task { @MainActor [weak self] in self?.classicVoiceUseChanged() }
+        }
     )
     /// Classic voice audio: the default capture and playback, or one
     /// echo-cancelling engine when speaker talk-over is on, chosen for each
@@ -3512,6 +3515,10 @@ final class AppState: ObservableObject {
                 guard let self else { return false }
                 return [thread.runtimeSessionID, thread.storedSessionID ?? ""]
                     .contains { !$0.isEmpty && self.botConversationProfile(for: $0) != nil }
+            },
+            isClassicCallChat: { [weak self] thread in
+                guard let self else { return false }
+                return self.isOpenChat(thread) && self.voiceConversationController.isConversationInUse
             },
             threadAwaitsSeveralPrompts: { [weak self] thread in
                 guard let self, self.isOpenChat(thread) else { return false }
@@ -4704,10 +4711,11 @@ final class AppState: ObservableObject {
     var hermesCallToldCards: Set<String> = []
     /// The engine of the live call whose work Hermes may call about.
     var hermesCallbackEngine: VoiceCallEngine?
-    /// Keeps the host's call presence while a live call runs (#449), and
-    /// the profile it was set for.
+    /// Keeps the host's call presence while a live or Classic call runs
+    /// (#449, issue 5271), and the profile and dashboard it was set for.
     var hermesCallPresenceTask: Task<Void, Never>?
     var hermesCallPresenceProfile: String?
+    var hermesCallPresenceDashboardID: UUID?
     /// The last call's "away", which a new call's presence goes after.
     var hermesCallPresenceRelease: Task<Void, Never>?
     /// A call from Hermes rings or runs in CallKit (HermesNativeCalls): like

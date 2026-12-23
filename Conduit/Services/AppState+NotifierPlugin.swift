@@ -132,6 +132,8 @@ extension AppState {
             before: next.managedBy ?? NotifierPluginStatus.Remembered.managedBy(for: activeDashboardID, in: defaults)
         )
         if next != notifierPlugin { notifierPlugin = next }
+        // A call begun before the report landed holds its presence now.
+        syncHermesCallPresence()
         NotifierPluginStatus.Remembered.remember(notifierPlugin.managedBy, for: activeDashboardID, in: defaults)
         NotifierPluginStatus.Remembered.remember(state, for: activeDashboardID, in: defaults)
         // Its Hermes' own name, for a dashboard whose address names nothing.
@@ -195,6 +197,8 @@ extension AppState {
         }
         next.managedBy = NotifierPluginStatus.managedBy(from: json)
         if next != notifierPlugin { notifierPlugin = next }
+        // A call begun before the report landed holds its presence now.
+        syncHermesCallPresence()
         NotifierPluginStatus.Remembered.remember(notifierPlugin.managedBy, for: activeDashboardID, in: defaults)
         NotifierPluginStatus.Remembered.remember(state, for: activeDashboardID, in: defaults)
         // An update that brings the name lands it with the report.

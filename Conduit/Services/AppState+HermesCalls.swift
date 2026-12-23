@@ -640,20 +640,44 @@ extension AppState {
     static let hermesCallPresenceSeconds = 90
     static let hermesCallPresenceRenewal: Duration = .seconds(30)
 
-    /// A live call is starting: nothing Hermes calls about rings over it
-    /// (it sends the usual notification instead). Renewed while voice is
-    /// in use.
+    /// Holds the presence while a live or Classic call runs, and lets go of
+    /// it otherwise. Run as Classic starts or stops being in use, and when
+    /// the plugin's report lands: a call begun before it (a CarPlay cold
+    /// start) couldn't tell yet that the host takes one (issue 5271).
+    func syncHermesCallPresence() {
+        if hermesCallbackEngine != nil {
+            // The report read is the dashboard on screen's.
+            if callDashboardOffScreen == nil { beginHermesCallPresence() }
+        } else if voiceConversationController.isConversationInUse {
+            beginHermesCallPresence()
+        } else {
+            endHermesCallPresence()
+        }
+    }
+
+    /// Classic started, ended, or went to or came back from the background.
+    func classicVoiceUseChanged() {
+        if !voiceConversationController.isConversationInUse {
+            voiceBackgroundJobSupervisor.classicCallPaused(ended: !voiceConversationController.hasConversationSession)
+        }
+        syncHermesCallPresence()
+    }
+
+    /// A call is starting: nothing Hermes calls about rings over it (it
+    /// sends the usual notification instead). Renewed while voice is in use.
     func beginHermesCallPresence() {
         guard supportsHermesCallPresence else { return }
-        // The call's profile, read once as it starts: the renewals keep
-        // naming it across a profile switch the call goes on over.
+        // The call's profile and dashboard, read once as it starts: the
+        // renewals and the "away" keep naming them across a switch.
         let profile = voiceCallProfile
+        let dashboardID = voiceCallDashboardID
         // The same call reconnecting keeps the presence it has.
-        if hermesCallPresenceTask != nil, hermesCallPresenceProfile == profile { return }
+        if hermesCallPresenceTask != nil, hermesCallPresenceProfile == profile,
+           hermesCallPresenceDashboardID == dashboardID { return }
         endHermesCallPresence()
         hermesCallPresenceProfile = profile
-        // On the call's own dashboard, which another may cover meanwhile.
-        let client = callHermesCallsClient
+        hermesCallPresenceDashboardID = dashboardID
+        let client = hermesCallPresenceClient(on: dashboardID)
         // A call started right after the last one hung up: its "away" lands
         // first, never over this call's presence.
         let release = hermesCallPresenceRelease
@@ -676,14 +700,15 @@ extension AppState {
         }
     }
 
-    /// The live call hung up: Hermes may call again. Sent after any renewal
-    /// still on its way, so it lands last.
+    /// The call hung up: Hermes may call again. Sent after any renewal still
+    /// on its way, so it lands last.
     func endHermesCallPresence() {
         guard let task = hermesCallPresenceTask, let profile = hermesCallPresenceProfile else { return }
         task.cancel()
+        let client = hermesCallPresenceClient(on: hermesCallPresenceDashboardID)
         hermesCallPresenceTask = nil
         hermesCallPresenceProfile = nil
-        let client = callHermesCallsClient
+        hermesCallPresenceDashboardID = nil
         let end = beginVoiceTranscriptBackgroundTask(named: "conduit.hermesCalls.presence")
         let previous = hermesCallPresenceRelease
         hermesCallPresenceRelease = Task {
@@ -692,6 +717,18 @@ extension AppState {
             try? await client.setPresence(profile: profile, seconds: 0)
             end()
         }
+    }
+
+    /// The presence route of one dashboard, whichever is on screen when the
+    /// request goes: a hang-up as the dashboard changes still tells the
+    /// Hermes that was told of the call, never the next one.
+    private func hermesCallPresenceClient(on dashboardID: UUID?) -> HermesCallsClient {
+        HermesCallsClient(request: { [weak self] path, method, body in
+            guard let self else { throw DashboardTicketBridgeError.notReady }
+            let bridge = dashboardID == nil ? self.callBridge : self.runtime(for: dashboardID)?.dashboardTicketBridge
+            guard let bridge else { throw DashboardTicketBridgeError.notReady }
+            return try await bridge.requestJSON(path: path, method: method, body: body)
+        })
     }
 
     // MARK: Answering by voice (#449 step 4)

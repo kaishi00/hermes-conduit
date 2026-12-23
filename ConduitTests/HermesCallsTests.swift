@@ -845,6 +845,50 @@ extension VoiceConversationControllerTests {
         XCTAssertFalse(fenced.instructionBlock(delegation: false).contains("x</reason>"), "A reason can't close its fence")
     }
 
+    /// Issue 5271: Classic holds the host's calls back while it's in use, a
+    /// call begun before the plugin's report included (a CarPlay cold start),
+    /// and lets go in the background and at its end, so no call is held back
+    /// after it.
+    func testClassicHoldsCallPresenceOnlyWhileInUse() async throws {
+        let suite = "HermesCallsTests.\(UUID().uuidString)"
+        guard let defaults = UserDefaults(suiteName: suite) else { return XCTFail("No test defaults") }
+        addTeardownBlock { defaults.removePersistentDomain(forName: suite) }
+        let appState = AppState(defaults: defaults, loadSavedConnection: false)
+        let held = HeldDashboardRequests(baseURL: "https://presence.example")
+        defer { held.shutdown() }
+        appState.installDashboardTicketBridgeForTesting(held.bridge)
+        func holds() throws -> [Int?] {
+            try held.requests(method: "PUT").filter { $0.path.hasSuffix("/calls/presence") }.map {
+                (try JSONSerialization.jsonObject(with: $0.body ?? Data()) as? [String: Any])?["hold_s"] as? Int
+            }
+        }
+        let controller = appState.voiceConversationController
+        defer { controller.stop() }
+
+        controller.beginVoiceTurn(sessionID: "session")
+        appState.classicVoiceUseChanged()
+        XCTAssertNil(appState.hermesCallPresenceTask, "the host hasn't said it takes one")
+        appState.applyNotifierPluginReport(["ok": true, "version": "0.326.0", "capabilities": ["hermes-call-presence"]])
+        try await held.waitForRequests(1, method: "PUT")
+        try await held.answer(["ok": true], toMethod: "PUT")
+        appState.classicVoiceUseChanged()  // the same call: nothing more to say
+
+        // Kept open in the background: Hermes may ring.
+        controller.suspendRuntimeForLifecycle()
+        try await held.waitForRequests(2, method: "PUT")
+        try await held.answer(["ok": true], toMethod: "PUT")
+
+        controller.stop()
+        controller.beginVoiceTurn(sessionID: "session")
+        try await held.waitForRequests(3, method: "PUT")
+        try await held.answer(["ok": true], toMethod: "PUT")
+        controller.stop()
+        try await held.waitForRequests(4, method: "PUT")
+        try await held.answer(["ok": true], toMethod: "PUT")
+        XCTAssertEqual(try holds(), [90, 0, 90, 0])
+        XCTAssertNil(appState.hermesCallPresenceTask)
+    }
+
     func testAnOlderCallSettingsReadNeverReplacesANewerSaveOrRead() async {
         let suite = "HermesCallsTests.\(UUID().uuidString)"
         guard let defaults = UserDefaults(suiteName: suite) else { return XCTFail("No test defaults") }
