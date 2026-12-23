@@ -33,8 +33,10 @@ extension AppState {
         if reportsTaps {
             tap = { [weak self] body, message in
                 guard let self, let bridge = self.keptChatCardBridge(chat) else { throw DashboardTicketBridgeError.notReady }
+                let ids = self.keptChatCardSessions(chat)
+                guard !ids.isEmpty else { throw DashboardTicketBridgeError.notReady }
                 var body = body
-                body["sessions"] = Array(sessionIDs.prefix(4))
+                body["sessions"] = Array(ids.prefix(4))
                 let answer: [String: Any] = try await bridge.requestJSON(
                     path: RichCardActionContext.tapPath(profile: profile), method: "POST", body: body)
                 // The message goes into that chat while its own composer is
@@ -71,20 +73,26 @@ extension AppState {
             tap: tap)
         context.storeProfile = profile
         if reportsState {
-            let readPath = RichCardStateAccess.readPath(profile: profile, sessionIDs: sessionIDs)
             let savePath = RichCardStateAccess.savePath(profile: profile)
+            // A running card keeps this access, so each read and save asks
+            // again which ids are still this chat's (#5265's review).
             context.cardState = RichCardStateAccess(
                 read: { [weak self] in
-                    guard let bridge = self?.keptChatCardBridge(chat) else { return nil }
+                    guard let self, let bridge = self.keptChatCardBridge(chat) else { return nil }
+                    let ids = self.keptChatCardSessions(chat)
+                    guard !ids.isEmpty else { return nil }
+                    let readPath = RichCardStateAccess.readPath(profile: profile, sessionIDs: ids)
                     let answer: [String: Any]? = try? await bridge.requestJSON(path: readPath, timeoutMilliseconds: 5000)
                     return answer?["states"] as? [String: Any]
                 },
                 save: { [weak self] body in
                     // A pane closing ends its cards, and their last save goes
                     // after the keep is gone: it still goes to its dashboard.
-                    guard let bridge = self?.keptChatCardSaveBridge(chat) else { return false }
+                    guard let self, let bridge = self.keptChatCardSaveBridge(chat) else { return false }
+                    let ids = self.keptChatCardSessions(chat)
+                    guard !ids.isEmpty else { return false }
                     var body = body
-                    body["sessions"] = Array(sessionIDs.prefix(4))
+                    body["sessions"] = Array(ids.prefix(4))
                     let answer: [String: Any]? = try? await bridge.requestJSON(path: savePath, method: "POST", body: body)
                     return answer != nil
                 })
