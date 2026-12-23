@@ -191,9 +191,20 @@ struct V2ConversationScreen: View {
     @Environment(\.botChatZoomed) private var botChatZoomed
     @Environment(\.dismiss) private var dismiss
 
-    /// The bot whose Work panel can open: the open Bot Chat's.
+    /// The bot whose Work panel can open: the open Bot Chat's, or the one
+    /// whose workstream's chat is open.
     private var workProfile: String? {
-        appState.activeRoomSurface == nil && appState.chatServesBotWorkstreams ? appState.chatBotChatProfile : nil
+        guard appState.activeRoomSurface == nil, appState.chatServesBotWorkstreams else { return nil }
+        return appState.chatBotChatProfile ?? appState.activeWorkstream?.profile
+    }
+    /// All in the bar over the composer (BotWorkBar).
+    private var allWork: BotWorkBarGate.All {
+        BotWorkBarGate.All(isOpen: showsWorkPanel, opensBeside: fitsSidePanel, toggle: toggleWorkPanel)
+    }
+    private func toggleWorkPanel() {
+        workPanelOpen.toggle()
+        // One column beside the chat: the Work panel takes Artifacts'.
+        if workPanelOpen, fitsSidePanel { sidePanelOpen = false }
     }
     private var showsWorkPanel: Bool {
         workPanelOpen && fitsSidePanel && panelHasRoom && workProfile != nil && appState.botChatComingOverAnother == nil
@@ -279,7 +290,7 @@ struct V2ConversationScreen: View {
             // A Bot Chat and its workstreams share this screen: one's
             // transcript slides in over the other's as a push or a pop
             // would.
-            ChatView(swapMotion: swapMotion, coverFade: coverFade)
+            ChatView(swapMotion: swapMotion, coverFade: coverFade, allWork: allWork)
                 .environment(\.v2ComposerRests, true)
                 .environment(\.composerStaysExpanded, composerStaysExpanded)
         }
@@ -368,13 +379,14 @@ struct V2ConversationScreen: View {
                     Divider()
                 }
                 // A workstream tapped here opens in the panel's place, the
-                // Bot Chat staying where it is (issue 3771, mockup A).
+                // Bot Chat staying where it is (issue 3771, mockup A);
+                // beside another workstream's chat, in that one's place.
                 BotWorkPanel(
                     work: appState.chatBotWork,
                     profile: workProfile,
                     farDashboardID: appState.farChatDashboardID,
                     onClose: { workPanelOpen = false },
-                    opensWorkstreamsBeside: true
+                    opensWorkstreamsBeside: appState.chatBotChatProfile != nil
                 )
                 .id("\(appState.farChatDashboardID?.uuidString ?? "")\u{1F}\(workProfile)")
                 .frame(width: sidePanelWidth)
@@ -541,7 +553,8 @@ struct V2ConversationScreen: View {
         }) {
             if let workProfile {
                 // On a phone, the bot's overview: the same Work list, its
-                // artifacts, and Chat, which is this chat.
+                // artifacts, and Chat, which is this chat or, over a
+                // workstream's, the Bot Chat it goes back to.
                 BotOverviewSheet(
                     work: appState.chatBotWork,
                     needsYou: appState.needsYou,
@@ -552,7 +565,10 @@ struct V2ConversationScreen: View {
                             editAfterOverview = bot
                             workPanelOpen = false
                         } : nil,
-                    onChat: { workPanelOpen = false },
+                    onChat: {
+                        workPanelOpen = false
+                        if appState.chatBotChatProfile == nil { appState.openCoordinator(profile: workProfile) }
+                    },
                     onClose: { workPanelOpen = false }
                 )
                 .environmentObject(appState)
@@ -651,8 +667,8 @@ struct V2ConversationScreen: View {
             )
             conversation
                 // The bar over a workstream's own chat while it needs a
-                // tap (Bot workstreams); a Bot Chat's work shows under
-                // its title.
+                // tap (Bot workstreams); a Bot Chat's work shows in the
+                // bar over its composer.
                 .safeAreaInset(edge: .top, spacing: 0) {
                     if appState.activeRoomSurface == nil, appState.chatServesBotWorkstreams {
                         BotWorkHeader(work: appState.chatBotWork, farDashboardID: appState.farChatDashboardID)
@@ -815,20 +831,9 @@ struct V2ConversationScreen: View {
         BotChatSwap.Watched(openChat: appState.activeSessionId, drawn: ChatView.drawnConversation(in: appState))
     }
 
-    /// The Bot Chat or workstream the transcript draws, placed by the
-    /// drawn chat's id: the open chat's id follows it by a few hundred
-    /// milliseconds on an open (a device trace, #2458: a slide asked for
-    /// by it came after the workstream's rows). `byOpenChatToo` places a
-    /// chat the drawn id doesn't by the open chat, once that changed.
+    /// The Bot Chat or workstream the transcript draws (`shownBotChat`).
     private func chatShown(byOpenChatToo: Bool) -> BotChatSwap.Shown {
-        guard appState.activeRoomSurface == nil else { return BotChatSwap.Shown() }
-        let drawn = ChatView.drawnOrFallbackScrollSessionKey(in: appState).sessionID
-        let ids = appState.chatOwnSessionIDs(for: drawn).union([drawn])
-        let work = appState.chatOnScreenWorkstream(forSession: ids) ?? (byOpenChatToo ? appState.activeWorkstream : nil)
-        let bot = appState.onChatRuntimeValue(unreachable: appState.farChatDashboardID.flatMap { appState.farBot(named: ids, in: $0)?.name }) {
-            appState.botScopeProfile(forSessionIDs: ids, workspaceProfile: appState.activeProfile)
-        } ?? (byOpenChatToo ? appState.chatBotChatProfile : nil)
-        return BotChatSwap.Shown(botChat: bot, workstreamOf: work?.profile, workstream: work?.item.sessionID)
+        appState.shownBotChat(byOpenChatToo: byOpenChatToo)
     }
 
     /// A Bot Chat and its workstream slide over one another: not beside
@@ -968,14 +973,10 @@ struct V2ConversationScreen: View {
                         .accessibilityLabel(AppLocalization.string("From \(parent.title)"))
                         .accessibilityHint(AppLocalization.string("Opens the conversation this one came from", table: .chat))
                     }
-                    // A Bot Chat's work, or whose work a workstream is.
+                    // Where a workstream stands; a Bot Chat's work is in
+                    // the bar over its composer.
                     if appState.chatServesBotWorkstreams {
-                        BotWorkTitleStatus(work: appState.chatBotWork, farDashboardID: appState.farChatDashboardID, isPanelOpen: workPanelOpen) {
-                            workPanelOpen.toggle()
-                            // One column beside the chat: the Work panel
-                            // takes Artifacts'.
-                            if workPanelOpen, fitsSidePanel { sidePanelOpen = false }
-                        }
+                        BotWorkTitleStatus(work: appState.chatBotWork, farDashboardID: appState.farChatDashboardID)
                     }
                     V2ConnectionLine()
                 }
