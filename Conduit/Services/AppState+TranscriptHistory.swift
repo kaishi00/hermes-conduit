@@ -184,6 +184,7 @@ extension AppState {
         } else {
             offlineChatCache.record(dashboardID: dashboard, profile: profile, sessionID: stored,
                                     identities: ids, title: title, messages: display, sessions: sessions,
+                                    listsEveryChat: savedChatListForActiveScope == nil,
                                     becomesLastOpened: false)
         }
         let snapshot = offlineChatPresentation?.snapshot ?? OfflineChatSnapshot(
