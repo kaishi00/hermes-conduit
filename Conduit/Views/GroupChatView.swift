@@ -3131,7 +3131,7 @@ struct GroupRoomSettingsSheet: View {
         } else {
             eventID = "context-\(UUID().uuidString.lowercased())"
         }
-        attempt = (eventID, context)
+        if context != original { attempt = (eventID, context) }
         let pushes = leadPushesChanged ? leadPushes : nil
         isSaving = true
         failure = nil
