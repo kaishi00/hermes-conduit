@@ -1483,90 +1483,90 @@
         }
       }
     },
-    "Conduit asks you to update only to the stable plugin version, the one this app came with." : {
+    "Conduit asks you to update only to the stable plugin version." : {
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Conduit bittet dich nur um das Update auf die stabile Plugin-Version, die mit dieser App kam."
+            "value" : "Conduit bittet dich nur um das Update auf die stabile Plugin-Version."
           }
         },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Conduit asks you to update only to the stable plugin version, the one this app came with."
+            "value" : "Conduit asks you to update only to the stable plugin version."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Conduit solo te pide actualizar a la versión estable del plugin, la que venía con esta app."
+            "value" : "Conduit solo te pide actualizar a la versión estable del plugin."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Conduit ne vous propose de mettre à jour que vers la version stable du plugin, celle fournie avec cette app."
+            "value" : "Conduit ne vous propose de mettre à jour que vers la version stable du plugin."
           }
         },
         "id" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Conduit hanya meminta Anda memperbarui ke versi plugin stabil, yaitu versi yang menyertai aplikasi ini."
+            "value" : "Conduit hanya meminta Anda memperbarui ke versi plugin stabil."
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Conduit ti chiede di aggiornare solo alla versione stabile del plugin, quella arrivata con questa app."
+            "value" : "Conduit ti chiede di aggiornare solo alla versione stabile del plugin."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Conduit がアップデートを促すのは、このアプリに付属するプラグインの安定版だけです。"
+            "value" : "Conduit がアップデートを促すのは、プラグインの安定版だけです。"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Conduit은 이 앱과 함께 나온 플러그인 안정 버전으로만 업데이트를 요청합니다."
+            "value" : "Conduit은 플러그인 안정 버전으로만 업데이트를 요청합니다."
           }
         },
         "pl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Conduit prosi tylko o aktualizację do stabilnej wersji wtyczki, tej, z którą wydano tę aplikację."
+            "value" : "Conduit prosi tylko o aktualizację do stabilnej wersji wtyczki."
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "O Conduit só pede para você atualizar para a versão estável do plugin, a que veio com este app."
+            "value" : "O Conduit só pede para você atualizar para a versão estável do plugin."
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Conduit просит обновиться только до стабильной версии плагина, с которой вышло это приложение."
+            "value" : "Conduit просит обновиться только до стабильной версии плагина."
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Conduit yalnızca eklentinin kararlı sürümüne, bu uygulamayla gelen sürüme güncellemenizi ister."
+            "value" : "Conduit yalnızca eklentinin kararlı sürümüne güncellemenizi ister."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Conduit 只会提醒你更新到插件的稳定版，即随此 App 发布的版本。"
+            "value" : "Conduit 只会提醒你更新到插件的稳定版。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Conduit 只會提醒你更新到外掛的穩定版，即隨此 App 發布的版本。"
+            "value" : "Conduit 只會提醒你更新到外掛的穩定版。"
           }
         }
       }

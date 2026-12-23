@@ -58,6 +58,32 @@ extension GatewayRestartTests {
         XCTAssertEqual(setup.appState.otherCombinedDashboards.map(\.id), [setup.far.id], "not the one on screen, nor one outside the group")
     }
 
+    /// Told a channel while its status was being read: the older answer
+    /// doesn't bring back the channel it had before.
+    func testAReadUnderWayWhenAnotherDashboardWasToldAChannelKeepsWhatItWasTold() async throws {
+        let setup = try otherDashboards()
+        let appState = setup.appState
+        _ = keepFar(setup)
+        var earlier = report("9.0.0")
+        earlier["update_channel"] = ["channel": "latest"]
+        var toldMeanwhile = false
+        appState.keptDashboardJSONReader = { [far = setup.far.id] _, path in
+            if path == NotifierPluginStatus.path, toldMeanwhile {
+                appState.otherDashboardPlugins[far]?.hostChannel = .stable(version: "9.0.0")
+                appState.otherDashboardPlugins[far]?.channelsTold += 1
+            }
+            return earlier
+        }
+
+        await appState.readOtherDashboardPlugin(setup.far.id)
+        XCTAssertEqual(appState.otherDashboardPlugins[setup.far.id]?.hostChannel, .latest)
+
+        toldMeanwhile = true
+        await appState.readOtherDashboardPlugin(setup.far.id)
+        XCTAssertEqual(appState.otherDashboardPlugins[setup.far.id]?.hostChannel, .stable(version: "9.0.0"))
+        XCTAssertEqual(appState.otherDashboardPlugins[setup.far.id]?.checking, false)
+    }
+
     func testAnotherDashboardsPluginIsOfferedTheVersionTheScreenKnows() throws {
         let setup = try otherDashboards()
         let appState = setup.appState

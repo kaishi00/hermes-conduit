@@ -292,7 +292,7 @@ struct ConduitPluginSettingsDetail: View {
             return AppLocalization.string("Conduit doesn't ask you to update, even for security fixes. An update you start still asks for its restart.", table: .notifications)
         }
         if appState.notifierPlugin.heldVersion != nil {
-            return AppLocalization.string("Conduit asks you to update only to the stable plugin version, the one this app came with.", table: .notifications)
+            return AppLocalization.string("Conduit asks you to update only to the stable plugin version.", table: .notifications)
         }
         return noticeChannel.followsMain
             ? AppLocalization.string("Conduit asks you to update whenever a new plugin version is out.", table: .notifications)

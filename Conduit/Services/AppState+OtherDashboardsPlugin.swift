@@ -21,6 +21,9 @@ struct OtherDashboardPlugin: Equatable {
     var runtime: NotifierPluginStatus.Runtime?
     var managedBy: String?
     var hostChannel: NotifierPluginHostChannel?
+    /// How many times its plugin was told a channel, so a read under way
+    /// meanwhile doesn't bring back the one before.
+    var channelsTold = 0
     /// A status read under way.
     var checking = false
     var update = NotifierPluginUpdateSlot()
@@ -71,10 +74,16 @@ extension AppState {
     func readOtherDashboardPlugin(_ id: UUID) async {
         guard let bridge = otherDashboardBridge(id) else { return }
         otherDashboardPlugins[id, default: OtherDashboardPlugin()].checking = true
+        let told = otherDashboardPlugins[id]?.channelsTold ?? 0
         do {
             let response = try await readKeptDashboardJSON(bridge, path: NotifierPluginStatus.path)
             // Signed out of meanwhile: its row is gone, and stays gone.
-            if otherDashboardBridge(id) === bridge { takeOtherDashboardPluginReport(response, for: id) }
+            if otherDashboardBridge(id) === bridge {
+                let before = otherDashboardPlugins[id]
+                takeOtherDashboardPluginReport(response, for: id)
+                // Told a channel while this was read: what it kept then stands.
+                if let before, before.channelsTold > told { otherDashboardPlugins[id]?.hostChannel = before.hostChannel }
+            }
         } catch {
             let state = NotifierPluginStatus.state(from: error)
             if state != .unknown, isCombinedDashboard(id), otherDashboardBridge(id) === bridge {
@@ -123,8 +132,9 @@ extension AppState {
         let answer = await tellNotifierPluginChannel(status, dashboardID: id) { body in
             try await bridge.requestJSON(path: NotifierPluginHostChannel.path, method: "POST", body: body)
         }
-        guard let answer, otherDashboardBridge(id) === bridge, isCombinedDashboard(id),
-              otherDashboardPlugins[id]?.hostChannel != answer else { return }
+        guard let answer, otherDashboardBridge(id) === bridge, isCombinedDashboard(id) else { return }
+        otherDashboardPlugins[id]?.channelsTold += 1
+        guard otherDashboardPlugins[id]?.hostChannel != answer else { return }
         otherDashboardPlugins[id]?.hostChannel = answer
         clearSettledOtherDashboardPluginOutcome(id)
     }
