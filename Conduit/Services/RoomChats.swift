@@ -155,6 +155,8 @@ struct RoomChatOpener {
             // replaces it, as a Bot Chat whose title didn't land isn't opened either.
             let taken = try await freeTitle(created.runtimeID, profile: profile, title: title)
             outcome = await open(chatID, profile, taken)
+            // Just registered as the room's: not found yet is only not open yet.
+            if outcome == .notFound { outcome = .failed }
             if outcome == .opened, wrapUp {
                 _ = await send(chatID, RoomChatText.wrapUpPrompt)
             }

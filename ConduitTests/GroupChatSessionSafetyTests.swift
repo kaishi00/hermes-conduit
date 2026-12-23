@@ -1542,6 +1542,64 @@ final class GroupChatSessionSafetyTests: XCTestCase {
         appState.closeGroupRoom()
     }
 
+    /// Notifier issue 1899: whether only the lead's replies in a room push.
+    func testTheLeadOnlyNotificationSettingIsReadAndSavedForItsRoom() async {
+        final class Box {
+            var calls: [(path: String, method: String, body: [String: Any]?)] = []
+            var answer: [String: Any] = ["ok": true, "room_id": "room-1", "lead_only": true]
+        }
+        let box = Box()
+        let room = self.room()
+        let operations = GroupChatLifecycleOperations(
+            capabilities: { _ in self.settingsCapabilities() },
+            list: { _ in ([room], nil) },
+            state: { _, _ in (room, nil) },
+            log: { _, _, sinceSeq, _ in
+                GroupLogPage(events: [], cursor: sinceSeq, latestSeq: 0, hasMore: false,
+                             authorityGatewayID: "gw-a", authorityEpoch: 1)
+            },
+            roomRoute: { path, method, body, _ in
+                if path.hasPrefix(RoomLeadPushes.path) { box.calls.append((path, method, body)) }
+                return path.hasPrefix(RoomLeadPushes.path) ? box.answer : ["ok": false]
+            }
+        )
+        let appState = makeAppState(operations: operations)
+        connect(appState)
+        await appState.refreshGroupChatSupport()
+        await appState.openGroupRoom(room)
+
+        // A plugin without the setting isn't asked, so the sheet offers no switch.
+        var kept = await appState.readRoomLeadPushes(roomID: "room-1")
+        XCTAssertNil(kept)
+        XCTAssertTrue(box.calls.isEmpty)
+
+        appState.notifierPlugin.state = .reported(version: nil, capabilities: [RoomLeadPushes.capability])
+        kept = await appState.readRoomLeadPushes(roomID: "room-1")
+        XCTAssertEqual(kept, true)
+        XCTAssertEqual(box.calls.last?.path, "\(RoomLeadPushes.path)?room_id=room-1")
+
+        let dashboardID = appState.activeRoomSurface?.dashboardID
+        XCTAssertNotNil(dashboardID)
+        var error = await appState.saveRoomLeadPushes(false, roomID: "room-1", dashboardID: dashboardID)
+        XCTAssertNil(error)
+        XCTAssertEqual(box.calls.last?.method, "PUT")
+        XCTAssertEqual(box.calls.last?.body?["room_id"] as? String, "room-1")
+        XCTAssertEqual(box.calls.last?.body?["lead_only"] as? Bool, false)
+
+        box.answer = ["ok": false]
+        error = await appState.saveRoomLeadPushes(true, roomID: "room-1", dashboardID: dashboardID)
+        XCTAssertNotNil(error)
+        // Drafted for another room: refused, nothing sent.
+        let count = box.calls.count
+        error = await appState.saveRoomLeadPushes(true, roomID: "room-2", dashboardID: dashboardID)
+        XCTAssertNotNil(error)
+        // As is another dashboard's room of the same id.
+        error = await appState.saveRoomLeadPushes(true, roomID: "room-1", dashboardID: UUID())
+        XCTAssertNotNil(error)
+        XCTAssertEqual(box.calls.count, count)
+        appState.closeGroupRoom()
+    }
+
     // MARK: - Members (issue 4704)
 
     private func membersCapabilities(seatable: [String]?) -> GroupCapabilities {

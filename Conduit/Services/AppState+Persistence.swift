@@ -834,6 +834,12 @@ extension AppState {
 
     func restoreActiveSessionState(for profile: String) {
         clearPendingDecisionRestorationGuard()
+        // A launch that opens a new chat brings none back (issue 5004).
+        guard !chatResumeCoordinator.opensNewChat else {
+            adoptSessionReference(nil, for: profile)
+            activeSessionTitle = AppLocalization.string("New conversation")
+            return
+        }
         // A switch to Pulse's profile doesn't open Pulse's hidden chat either.
         if let home = pulseHomeChat, showsPulseScreen {
             forgetResumedPulseChat(home, profile: profile, among: sessions)
@@ -990,7 +996,8 @@ extension AppState {
         // still standing in: never a workspace transcript that happens to
         // share its id.
         let resumesBotChat = activeSessionId.map { botConversationProfile(for: $0) != nil } ?? false
-        let displayed = resumesBotChat ? nil : Self.launchTranscriptID(in: snapshot, resuming: activeSessionId)
+        // Nor does a launch that opens a new chat show the last one.
+        let displayed = resumesBotChat || chatResumeCoordinator.opensNewChat ? nil : Self.launchTranscriptID(in: snapshot, resuming: activeSessionId)
         offlineChatPresentation = OfflineChatPresentation(
             dashboardID: dashboardID,
             profile: activeProfile,

@@ -229,7 +229,9 @@ extension AppState {
             // A notification tapped since this sync started is a chat going
             // ahead too, though it stops both picks: its open waits for no
             // cron rows (issue 5173).
+            // So does a launch's own new chat, which needs none either.
             let chatGoesAhead = savedChat != nil || readsNewestFirst
+                || (purpose == .automaticReturn && chatResumeCoordinator.pick == .newChat)
             let notificationTapped = PushNotificationService.shared.pendingTarget != nil
             async let catalogRead = profileCatalogNotingFailure(
                 using: client, failure: catalogReadFailed, cronFollowsTheChat: chatGoesAhead,
@@ -554,7 +556,7 @@ extension AppState {
                 aliases: storedReferenceAliases
             )
             let botSavedReference = purpose == .automaticReturn
-                && chatResumeCoordinator.behavior == .continueWhereLeftOff
+                && chatResumeCoordinator.pick == .continueWhereLeftOff
                 ? healedReference
                 : nil
             if let botSavedReference {
@@ -1477,8 +1479,8 @@ extension AppState {
         }
         guard purpose == .automaticReturn else { return waits("not an automatic return") }
         // Jump to latest activity reads the newest chats instead
-        // (`latestChatBeforeList`).
-        guard chatResumeCoordinator.behavior == .continueWhereLeftOff else { return nil }
+        // (`latestChatBeforeList`), and New chat opens none of them.
+        guard chatResumeCoordinator.pick == .continueWhereLeftOff else { return nil }
         guard PushNotificationService.shared.pendingTarget == nil,
               chatPickedFromSavedList == nil,
               pendingNewChat == nil else { return waits("another chat is waiting to open") }
@@ -1527,7 +1529,7 @@ extension AppState {
     /// automatic return with nothing else waiting to open (a notification,
     /// a chat picked in the saved list, a New Chat).
     func latestChatMayResumeBeforeList(purpose: ChatResumeSyncPurpose) -> Bool {
-        guard purpose == .automaticReturn, chatResumeCoordinator.behavior == .latestActivity else { return false }
+        guard purpose == .automaticReturn, chatResumeCoordinator.pick == .latestActivity else { return false }
         guard PushNotificationService.shared.pendingTarget == nil,
               chatPickedFromSavedList == nil,
               pendingNewChat == nil else {

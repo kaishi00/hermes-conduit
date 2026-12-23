@@ -5387,6 +5387,16 @@ final class HermesClient: ObservableObject {
         return id
     }
 
+    /// Changes an item in Hermes' own vault (`vault.update`). A field
+    /// `secret` leaves out keeps its saved value; no origin removes the
+    /// site. With the `revision` it was listed at, Hermes turns down an
+    /// edit over a change made since.
+    func updateVaultItem(id: String, revision: Int?, label: String, origin: String?, secret: [String: String]) async throws {
+        var params: [String: Any] = ["id": id, "label": label, "origin": origin ?? "", "secret": secret]
+        if let revision { params["expected_revision"] = revision }
+        _ = try await rpc("vault.update", params: params)
+    }
+
     /// Deletes an item from Hermes' own vault (`vault.remove`); false when
     /// it was already gone.
     func removeVaultItem(id: String) async throws -> Bool {

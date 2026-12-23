@@ -20,9 +20,10 @@ extension SidebarLayoutTests {
         lastChat: SessionReference.Kind? = .dashboard,
         hasSavedCopy: Bool = false,
         projects: [ProjectSummary] = [],
-        showsPulse: Bool = true
+        showsPulse: Bool = true,
+        opensNewChat: Bool = false
     ) -> V2ReopenedConversation.Launch? {
-        V2ReopenedConversation.launch(stored: stored, lastChat: lastChat, hasSavedCopy: hasSavedCopy, projects: projects, showsPulse: showsPulse)
+        V2ReopenedConversation.launch(stored: stored, lastChat: lastChat, hasSavedCopy: hasSavedCopy, projects: projects, showsPulse: showsPulse, opensNewChat: opensNewChat)
     }
 
     func testV2KeepsNothingWhileNoChatShows() {
@@ -54,6 +55,18 @@ extension SidebarLayoutTests {
         let stored = V2ReopenedConversation.record(showing: .bots, path: [.conversation], roomID: nil)
         XCTAssertEqual(reopenLaunch(stored, lastChat: .bot), .init(tab: .bots, path: [.conversation]))
         XCTAssertNil(reopenLaunch(stored, lastChat: .dashboard, hasSavedCopy: true))
+    }
+
+    /// Issue 5004: on New chat the chat that was showing isn't the one that
+    /// opens, so neither its tab nor its pages come back. A room still does.
+    func testV2OpensTheNewChatInChats() {
+        for tab in [V2Tab.bots, .chats] {
+            let stored = V2ReopenedConversation.record(showing: tab, path: [.pulse, .conversation], roomID: nil)
+            XCTAssertEqual(reopenLaunch(stored, lastChat: nil, opensNewChat: true), .init(tab: .chats, path: [.conversation]))
+        }
+        let room = V2ReopenedConversation.record(showing: .bots, path: [.conversation], roomID: "room-1")
+        XCTAssertEqual(reopenLaunch(room, opensNewChat: true)?.roomID, "room-1")
+        XCTAssertNil(reopenLaunch("", opensNewChat: true), "swiped away: it opens on the first tab")
     }
 
     func testV2ReopensAGroupRoomOnceConnected() {

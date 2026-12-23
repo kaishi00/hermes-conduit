@@ -1023,6 +1023,12 @@ extension AppState {
             cronIDs: outgoingCronIDs, work: outgoingWork, pluginReport: outgoingPluginReport, glows: outgoingGlows,
             lists: outgoingLists
         )
+        // Its floated live card goes with a connection that isn't kept, as at
+        // its sign-out: nothing would update it any more (issue 5240).
+        if let previousDashboardID, previousDashboardID != id, isFloatingLiveCardActive,
+           keptDashboardRuntimes[previousDashboardID] == nil {
+            floatingLiveCard.clearForDashboard(previousDashboardID)
+        }
         retireConnectionRuntimeForDashboardSwitch()
         if crossedServer || previousDashboardID != id {
             // Resume on the target's own profile, not the outgoing

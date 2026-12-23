@@ -134,6 +134,27 @@ final class ChatResumeStoreTests: XCTestCase {
         XCTAssertNil(store.snapshot(for: .init(profile: "default", sessionID: "stored-a")))
     }
 
+    /// A build from before the New chat choice starts over on a payload whose
+    /// `behavior` it doesn't know, so the choice is saved beside it.
+    func testNewChatIsSavedWhereAnEarlierBuildStillReadsTheRest() throws {
+        let (defaults, suite) = try defaults()
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let store = ChatResumeStore(defaults: defaults)
+        store.setLastSessionID("stored-a", for: "default")
+        store.setBehavior(.newChat)
+
+        let data = try XCTUnwrap(defaults.data(forKey: ChatResumeStore.defaultStorageKey))
+        let saved = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        XCTAssertEqual(saved["behavior"] as? String, "continueWhereLeftOff")
+
+        let reopened = ChatResumeStore(defaults: defaults)
+        XCTAssertEqual(reopened.behavior, .newChat)
+        XCTAssertEqual(reopened.lastSessionID(for: "default"), "stored-a")
+
+        reopened.setBehavior(.latestActivity)
+        XCTAssertEqual(ChatResumeStore(defaults: defaults).behavior, .latestActivity)
+    }
+
     /// Every chat open sets the last chat, and any write to the defaults
     /// redraws each `@AppStorage` view: setting the one already saved, or
     /// forgetting one that isn't, writes nothing.

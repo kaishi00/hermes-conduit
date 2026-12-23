@@ -7,7 +7,7 @@
 //  the password managers it may take logins from. Write-only: the page
 //  lists what Hermes describes (a label, the site, a login's email or
 //  username) and never a password, which Hermes doesn't send. What the
-//  Add form and the Unlock field hold lives only in their own view state.
+//  Add and Edit forms and the Unlock field hold lives only in their own view state.
 //
 
 import SwiftUI
@@ -23,6 +23,7 @@ struct CredentialVaultSettingsPage: View {
     /// Counts the reads, so one a later read overtook never lands.
     @State private var readCount = 0
     @State private var adding = false
+    @State private var editing: VaultItem?
     @State private var unlocking: VaultSource?
     @State private var removing: VaultItem?
     /// A source or item a call is out for: its controls wait.
@@ -51,8 +52,21 @@ struct CredentialVaultSettingsPage: View {
         .task { await reload() }
         .refreshable { await reload() }
         .sheet(isPresented: $adding) {
-            VaultItemAddSheet { request in
+            VaultItemSheet { request in
                 try await appState.addCredentialVaultItem(request)
+                await reload()
+            }
+        }
+        .sheet(item: $editing) { item in
+            VaultItemSheet(item: item) { request in
+                do {
+                    try await appState.editCredentialVaultItem(item, request)
+                } catch let failure {
+                    // It may have changed or gone since it was listed: the
+                    // page shows it as it is now.
+                    Task { await reload() }
+                    throw failure
+                }
                 await reload()
             }
         }
@@ -135,6 +149,17 @@ struct CredentialVaultSettingsPage: View {
                     .privacySensitive()
             }
             Spacer(minLength: 8)
+            if item.isEditable {
+                Button { editing = item } label: {
+                    Image(systemName: "pencil")
+                        .frame(minWidth: 44, minHeight: 44)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .foregroundStyle(.secondary)
+                .disabled(busy.contains(item.id))
+                .accessibilityLabel(AppLocalization.string("Edit \(item.label)"))
+            }
             if item.isLocal {
                 Button { removing = item } label: {
                     Image(systemName: "trash")
@@ -378,28 +403,44 @@ private struct VaultSourceUnlockSheet: View {
     }
 }
 
-/// Adds a login, card or address to Hermes' own vault. The fields live in
-/// this sheet's state and go once onto the socket.
-private struct VaultItemAddSheet: View {
+/// Adds a login, card or address to Hermes' own vault, or edits one. The
+/// fields live in this sheet's state and go once onto the socket. An edit
+/// opens on what Hermes describes; a secret field left blank keeps the
+/// saved one.
+private struct VaultItemSheet: View {
+    let item: VaultItem?
     let save: (VaultItemDraft.Request) async throws -> Void
     @Environment(\.dismiss) private var dismiss
-    @State private var draft = VaultItemDraft()
+    @State private var draft: VaultItemDraft
     @State private var working = false
     @State private var error: String?
+
+    init(item: VaultItem? = nil, save: @escaping (VaultItemDraft.Request) async throws -> Void) {
+        self.item = item
+        self.save = save
+        _draft = State(initialValue: item.map(VaultItemDraft.init(editing:)) ?? VaultItemDraft())
+    }
 
     var body: some View {
         NavigationStack {
             SettingsDetailContainer(compact: true) {
-                Picker(AppLocalization.string("Kind"), selection: $draft.kind) {
-                    ForEach(VaultItem.Kind.allCases) { Text($0.title).tag($0) }
+                if item == nil {
+                    Picker(AppLocalization.string("Kind"), selection: $draft.kind) {
+                        ForEach(VaultItem.Kind.allCases) { Text($0.title).tag($0) }
+                    }
+                    .pickerStyle(.segmented)
                 }
-                .pickerStyle(.segmented)
                 ConduitSettingsSection(title: AppLocalization.string("Name and site", table: .connection), symbol: "globe", tint: .conduitAccent) {
                     plainField(AppLocalization.string("Label, like GitHub work account", table: .connection), text: $draft.label)
                     plainField(draft.kind == .login ? AppLocalization.string("Site, like github.com", table: .connection) : AppLocalization.string("Site (optional)", table: .connection), text: $draft.origin, keyboard: .URL)
                     Text(AppLocalization.string("Saved encrypted on the Hermes computer. Conduit keeps none of it and never shows it again.", table: .connection))
                         .scaledFont(.caption).foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
+                    if item != nil {
+                        Text(AppLocalization.string("Hermes never sends back what it keeps secret, so those fields are empty. Leave one blank to keep what is saved.", table: .connection))
+                            .scaledFont(.caption).foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
                 }
                 switch draft.kind {
                 case .login: loginFields
@@ -408,7 +449,7 @@ private struct VaultItemAddSheet: View {
                 }
                 if let error { Text(error).scaledFont(.caption).foregroundStyle(.red) }
             }
-            .navigationTitle(AppLocalization.string("Add to vault", table: .connection))
+            .navigationTitle(item.map { AppLocalization.string("Edit \($0.label)") } ?? AppLocalization.string("Add to vault", table: .connection))
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button(AppLocalization.string("Cancel")) { dismiss() }
@@ -493,7 +534,7 @@ private struct VaultItemAddSheet: View {
 
     private func submit() {
         guard !working else { return }
-        switch draft.request() {
+        switch draft.request(editing: item != nil) {
         case .failure(let problem):
             error = problem.message
         case .success(let request):

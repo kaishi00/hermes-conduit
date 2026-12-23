@@ -74,6 +74,57 @@ final class CredentialVaultTests: XCTestCase {
         XCTAssertEqual(draft.request(), .failure(.origin), "A site typed wrong isn't dropped")
     }
 
+    /// Issue 5065: the form opens on what Hermes describes, and what's left
+    /// blank is left out, so Hermes keeps it.
+    func testAnEditSendsOnlyWhatWasTyped() throws {
+        let login = VaultItem(id: "a1", kind: "login", label: "Work", origin: "https://github.com", identifier: "me", identifierType: "username", revision: 2, hasOTP: true)
+        var draft = VaultItemDraft(editing: login)
+        XCTAssertEqual(draft.identifierType, .username)
+        draft.label = "Home"
+        let request = try draft.request(editing: true).get()
+        XCTAssertEqual(request.label, "Home")
+        XCTAssertEqual(request.origin, "https://github.com")
+        XCTAssertEqual(request.secret, ["identifier_type": "username", "identifier": "me"], "No password: Hermes keeps the saved one")
+        draft.identifier = " "
+        XCTAssertEqual(draft.request(editing: true), .failure(.identifier))
+        draft.identifier = "me"
+        draft.password = "new "
+        XCTAssertEqual(try draft.request(editing: true).get().secret["password"], "new ")
+
+        var card = VaultItemDraft(editing: VaultItem(id: "b2", kind: "payment", label: "Visa", origin: "https://shop.example"))
+        card.expMonth = "3"
+        XCTAssertEqual(card.request(editing: true), .failure(.expiry), "Half an expiry would pair with the saved other half")
+        card.expYear = "30"
+        card.origin = ""
+        let expiry = try card.request(editing: true).get()
+        XCTAssertNil(expiry.origin)
+        XCTAssertEqual(expiry.secret, ["exp_month": "03", "exp_year": "30"])
+
+        var address = VaultItemDraft(editing: VaultItem(id: "c3", kind: "address", label: "Home"))
+        address.addressLine1 = "2 Main St"
+        XCTAssertEqual(try address.request(editing: true).get().secret, ["address_line1": "2 Main St"])
+
+        XCTAssertTrue(login.isEditable)
+        XCTAssertFalse(VaultItem(id: "bw1", kind: "login", label: "Bank", source: "bitwarden").isEditable, "A manager's items are edited in the manager")
+        XCTAssertFalse(VaultItem(id: "p1", kind: "passkey", label: "Key").isEditable, "The form has no fields for this kind")
+    }
+
+    func testTheKeptListShowsAnEditHermesTook() throws {
+        var kept = CredentialVaultSnapshot(
+            items: [VaultItem(id: "a1", kind: "login", label: "Work", origin: "https://github.com", identifier: "me", identifierType: "username", created: "2026-11-07T19:22:43+00:00", revision: 2, hasOTP: true), VaultItem(id: "b2", kind: "payment", label: "Visa")],
+            sources: []
+        )
+        var draft = VaultItemDraft(editing: kept.items[0])
+        draft.label = "Home"
+        draft.password = "hunter2"
+        kept.edit(id: "a1", try draft.request(editing: true).get())
+        XCTAssertEqual(kept.items.map(\.label), ["Home", "Visa"])
+        XCTAssertEqual(kept.items[0].created, "2026-11-07T19:22:43+00:00")
+        XCTAssertTrue(kept.items[0].hasOTP, "Its authenticator key is still saved")
+        XCTAssertNil(kept.items[0].revision, "Hermes' next list says which revision this made")
+        XCTAssertFalse(String(decoding: try JSONEncoder().encode(kept), as: UTF8.self).contains("hunter2"))
+    }
+
     func testTheKeptListSurvivesTheStoresCredentialFilter() throws {
         // The page opens on the list kept as Conduit's own JSON, which the
         // store filters for credential-shaped names: none of its fields may

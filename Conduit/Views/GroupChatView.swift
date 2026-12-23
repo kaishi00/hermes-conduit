@@ -2711,14 +2711,20 @@ struct GroupRoomSettingsSheet: View {
     /// so another client's change while the sheet is open enables nothing.
     @State private var original = GroupRoomContext()
     @State private var loaded = false
+    /// Whether only the lead's replies push, as picked here and as the
+    /// room had it; nil until the plugin answers, or where it can't.
+    @State private var leadPushes: Bool?
+    @State private var originalLeadPushes: Bool?
     /// The save's retry key, kept while the settings sent with it are: a
     /// retry after an unclear failure returns the first save, and edited
     /// settings are another save with a key of their own.
     @State private var attempt: (eventID: String, context: GroupRoomContext)?
     @State private var isSaving = false
     @State private var failure: String?
-    /// The room the draft was read from.
+    /// The room the draft was read from, and its dashboard: another one's
+    /// room can carry the same id.
     @State private var roomID: String?
+    @State private var dashboardID: UUID?
     /// A change to the room's members on its way (issue 4704): one at a
     /// time, applied as it's picked, apart from Save.
     @State private var changingMembers = false
@@ -2748,8 +2754,22 @@ struct GroupRoomSettingsSheet: View {
     private var canSave: Bool {
         loaded && !isSaving && !changingMembers && !purposeTooLong && !notesTooLong
             && (draft.routing != .lead || GroupRoomTurns.member(withID: draft.leadMemberID, in: members) != nil)
-            && normalized(draft) != original
+            && (normalized(draft) != original || leadPushesChanged)
     }
+
+    /// Offered while one of this Hermes' own bots leads: a lead on another
+    /// Hermes sends no notifications here, so the plugin keeps every
+    /// member's.
+    private var offersLeadPushes: Bool {
+        leadPushes != nil && draft.routing == .lead
+            && GroupRoomTurns.member(withID: draft.leadMemberID, in: members)?.isPeer == false
+    }
+
+    private var canReadLeadPushes: Bool {
+        appState.readingRoomRuntime { appState.isConnected && appState.notifierPlugin.reports(RoomLeadPushes.capability) }
+    }
+
+    private var leadPushesChanged: Bool { offersLeadPushes && leadPushes != originalLeadPushes }
 
     var body: some View {
         NavigationStack {
@@ -2819,6 +2839,20 @@ struct GroupRoomSettingsSheet: View {
                                 leadRow(member)
                             }
                         }
+                        if offersLeadPushes {
+                            SettingsCard {
+                                Toggle(AppLocalization.string("Notify me only of the lead's replies", table: .rooms), isOn: Binding(
+                                    get: { leadPushes ?? false },
+                                    set: { leadPushes = $0 }
+                                ))
+                                .tint(.conduitAccent)
+                                .accessibilityIdentifier("room.settings.leadPushes")
+                                Text(AppLocalization.string(
+                                    "The other members' replies stay in the room. Their approvals, questions and failed turns still notify you.", table: .rooms
+                                ))
+                                .settingsCaption()
+                            }
+                        }
                     }
                 }
             }
@@ -2847,11 +2881,24 @@ struct GroupRoomSettingsSheet: View {
             draft = context
             original = context
             roomID = appState.activeRoomSurface?.room.roomID
+            dashboardID = appState.activeRoomSurface?.dashboardID
             loaded = true
+        }
+        // Again once the plugin says it has the setting: its report can land
+        // after the sheet opens.
+        .task(id: canReadLeadPushes) {
+            guard canReadLeadPushes, leadPushes == nil,
+                  let roomID = appState.activeRoomSurface?.room.roomID,
+                  let kept = await appState.readRoomLeadPushes(roomID: roomID) else { return }
+            leadPushes = kept
+            originalLeadPushes = kept
         }
         // The room closed, or another opened, under the sheet.
         .onChange(of: appState.activeRoomSurface?.room.roomID) { _, current in
             if current != roomID { dismiss() }
+        }
+        .onChange(of: appState.activeRoomSurface?.dashboardID) { _, current in
+            if current != dashboardID { dismiss() }
         }
     }
 
@@ -3084,13 +3131,23 @@ struct GroupRoomSettingsSheet: View {
         } else {
             eventID = "context-\(UUID().uuidString.lowercased())"
         }
-        attempt = (eventID, context)
+        if context != original { attempt = (eventID, context) }
+        let pushes = leadPushesChanged ? leadPushes : nil
         isSaving = true
         failure = nil
         Task {
-            let error = await appState.saveActiveRoomSettings(
-                context, eventID: eventID, roomID: roomID, original: original
-            )
+            var error: String?
+            if context != original {
+                error = await appState.saveActiveRoomSettings(
+                    context, eventID: eventID, roomID: roomID, original: original
+                )
+                // Saved, whatever the pushes' save says next: a change
+                // taken back before trying again is a save of its own.
+                if error == nil { original = context }
+            }
+            if error == nil, let pushes {
+                error = await appState.saveRoomLeadPushes(pushes, roomID: roomID, dashboardID: dashboardID)
+            }
             isSaving = false
             if let error {
                 failure = AppLocalization.string("Could not save this group chat's settings: \(error)", table: .rooms)

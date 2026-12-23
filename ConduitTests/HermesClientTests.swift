@@ -1253,6 +1253,17 @@ final class HermesClientTests: XCTestCase {
         XCTAssertEqual((addParams["secret"] as? [String: Any])?["password"] as? String, "hunter2")
         XCTAssertEqual(id, "c3")
 
+        let (updateRequest, _) = try await capturedCall(result: ["id": "a1"]) {
+            try await $0.updateVaultItem(id: "a1", revision: 2, label: "Work", origin: nil, secret: ["identifier": "me"])
+        }
+        XCTAssertEqual(updateRequest["method"] as? String, "vault.update")
+        let updateParams = try XCTUnwrap(updateRequest["params"] as? [String: Any])
+        XCTAssertEqual(updateParams["id"] as? String, "a1")
+        XCTAssertEqual(updateParams["label"] as? String, "Work")
+        XCTAssertEqual(updateParams["origin"] as? String, "", "An empty site removes the saved one")
+        XCTAssertEqual(updateParams["expected_revision"] as? Int, 2)
+        XCTAssertEqual(updateParams["secret"] as? [String: String], ["identifier": "me"])
+
         let (removeRequest, removed) = try await capturedCall(result: ["removed": true]) {
             try await $0.removeVaultItem(id: "a1")
         }
