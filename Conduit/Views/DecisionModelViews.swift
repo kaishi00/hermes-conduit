@@ -49,9 +49,14 @@ struct DecisionModelTest: Equatable {
 
     init(response: [String: Any]) {
         works = response["works"] as? Bool == true
-        text = works
-            ? AppLocalization.string("It works: \(response["model"] as? String ?? "") answered.", table: .bots)
-            : Self.reason(response["why"] as? String ?? "")
+        let model = response["model"] as? String ?? ""
+        if !works {
+            text = Self.reason(response["why"] as? String ?? "")
+        } else if model.isEmpty {
+            text = AppLocalization.string("It works: the helper model answered.", table: .bots)
+        } else {
+            text = AppLocalization.string("It works: \(model) answered.", table: .bots)
+        }
     }
 
     static func reason(_ code: String) -> String {
@@ -74,6 +79,12 @@ struct DecisionModelTest: Equatable {
 }
 
 extension BotWorkSettings.DecisionModel {
+    /// The model row's value.
+    var shownModel: String {
+        guard model.isEmpty else { return model }
+        return isAutomatic ? AppLocalization.string("Automatic") : AppLocalization.string("Choose a Model", table: .bots)
+    }
+
     var formatCaption: String? {
         switch format {
         case .systemone, .decisions:
@@ -115,7 +126,7 @@ struct DecisionModelControls: View {
                 } label: {
                     ModelChooserLinkRow(
                         title: AppLocalization.string("Decision Model", table: .bots),
-                        value: decision.model.isEmpty ? AppLocalization.string("Choose a Model", table: .bots) : decision.model,
+                        value: decision.shownModel,
                         detail: decision.endpoint.isEmpty ? decision.provider : AppLocalization.string("Entered by Hand", table: .bots)
                     )
                 }
@@ -124,6 +135,9 @@ struct DecisionModelControls: View {
             }
             if !decision.endpoint.isEmpty { caption(decision.endpoint) }
             if let words = decision.formatCaption { caption(words) }
+            if decision.isAutomatic {
+                caption(AppLocalization.string("Hermes chooses the helper model. Pick one to use a decision model instead.", table: .bots))
+            }
             AdaptiveStack(spacing: 10) {
                 NavigationLink {
                     DecisionModelEntryPage(decision: decision, save: save)
@@ -140,7 +154,7 @@ struct DecisionModelControls: View {
                     if isTesting { ProgressView() } else { Text(AppLocalization.string("Test", table: .bots)) }
                 }
                 .buttonStyle(.settings)
-                .disabled(isTesting || decision.model.isEmpty)
+                .disabled(isTesting || (decision.model.isEmpty && !decision.isAutomatic))
                 .accessibilityIdentifier("bot.work.decision.test")
             }
             // An answer is about the model it was asked of.

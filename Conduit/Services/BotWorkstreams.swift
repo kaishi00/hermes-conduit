@@ -1004,6 +1004,9 @@ struct BotWorkSettings: Equatable {
         var endpoint = ""
         var format: Format?
         var hasKey = false
+        /// Nothing picked, so Hermes chooses the helper, as before there was
+        /// a choice. False on a host that then has none.
+        var isAutomatic = false
 
         init(isOn: Bool, provider: String = "", model: String = "", endpoint: String = "", format: Format? = nil, hasKey: Bool = false) {
             self.isOn = isOn
@@ -1021,8 +1024,10 @@ struct BotWorkSettings: Equatable {
             isOn = route == "on"
             let provider = row["provider"] as? String ?? ""
             let model = row["model"] as? String ?? ""
-            // Hermes' "auto" is no pick: the bot's own model never decides.
-            guard !model.isEmpty, !provider.isEmpty, provider != "auto" else { return }
+            guard !model.isEmpty, !provider.isEmpty, provider != "auto" else {
+                isAutomatic = row["automatic"] as? Bool ?? false
+                return
+            }
             self.provider = provider
             self.model = model
             endpoint = row["endpoint"] as? String ?? ""

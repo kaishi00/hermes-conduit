@@ -2094,6 +2094,22 @@ extension BotModeTests {
         XCTAssertNil(unset.formatCaption)
     }
 
+    /// Nothing picked: Hermes chooses the helper, and only a host that
+    /// has one says so.
+    func testDecisionModelNotPickedIsHermesChoice() throws {
+        func model(_ row: [String: Any]) throws -> BotWorkSettings.DecisionModel {
+            try XCTUnwrap(BotWorkSettings(response: decisionResponse("on", row))?.decision)
+        }
+        let automatic = try model(["provider": "", "model": "", "automatic": true])
+        XCTAssertTrue(automatic.isAutomatic)
+        XCTAssertEqual(automatic.shownModel, "Automatic")
+        XCTAssertEqual(try model(["provider": "", "model": ""]).shownModel, "Choose a Model")
+        let picked = try model(["provider": "p", "model": "m", "automatic": true])
+        XCTAssertFalse(picked.isAutomatic)
+        XCTAssertEqual(picked.shownModel, "m")
+        XCTAssertEqual(DecisionModelTest(response: ["works": true, "model": ""]).text, "It works: the helper model answered.")
+    }
+
     func testDecisionModelSwitchIsTheOnlyPartThePluginIsSent() throws {
         let on = try XCTUnwrap(BotWorkSettings(response: decisionResponse("on", ["provider": "p", "model": "m"])))
         var off = on
