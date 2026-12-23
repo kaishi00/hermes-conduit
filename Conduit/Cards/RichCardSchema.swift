@@ -7,10 +7,11 @@
 //  checklists, lists, progress and callouts) are defined once, in hermes-conduit-notifier's
 //  cards/card-schema.json. This app ships a byte-identical copy
 //  (card-schema.json beside this file); scripts/check-card-schema.py fails
-//  CI when it differs from the plugin's main. Only the rules name a card's
-//  fields: the live models' show_on_screen parameter is built from the
-//  copy, and normalizing walks it, the same way the plugin's card_schema.py
-//  does. Both run the plugin's cards/card-vectors.json (RichCardSchemaTests):
+//  CI when it was never the plugin's, and warns when it's only behind the
+//  plugin's main. Only the rules name a card's fields: the live models'
+//  show_on_screen parameter is built from the copy, and normalizing walks
+//  it, the same way the plugin's card_schema.py does. Both run the
+//  plugin's cards/card-vectors.json (RichCardSchemaTests):
 //
 //  - a table's cells and column names are made text first, so each keeps
 //    its place (prepared);
