@@ -267,8 +267,8 @@ final class GrowingCard {
     var drawn: [String: Any]?
     var state: [String: Any] = [:]
     var hostUnread = false
-    /// The state values a tool's answer had given it.
-    var filled: [String] = []
+    /// The state values a tool's answer had given it, by name.
+    var filled: [String: String] = [:]
     /// Saves its state on the host, under the key `savedAs`.
     var saver: CardStateSaver?
     var savedAs: String?

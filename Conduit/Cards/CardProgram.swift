@@ -251,6 +251,15 @@ enum CardCode {
         answer?["card"] is [String: Any] && answer?["state"] is [String: Any]
     }
 
+    /// Each named state value as the card starts it, written out.
+    static func starts(_ card: [String: Any], of names: [String]) -> [String: String] {
+        let entries = (card["state"] as? [[String: Any]] ?? []).compactMap { entry -> (String, String)? in
+            guard let name = entry["name"] as? String, names.contains(name) else { return nil }
+            return (name, sortedJSON([entry]))
+        }
+        return Dictionary(entries, uniquingKeysWith: { first, _ in first })
+    }
+
     static func sortedJSON(_ value: Any) -> String {
         (try? JSONSerialization.data(withJSONObject: value, options: [.sortedKeys]))
             .flatMap { String(data: $0, encoding: .utf8) } ?? ""
@@ -386,9 +395,9 @@ final class CardProgram: ObservableObject {
         } else {
             drawn = nil
         }
-        let given = filled.filter { held?.filled.contains($0) != true }
-        launch(again: nil, grownFrom: held, given: given)
-        growing?.filled = filled
+        let gives = CardCode.starts(json, of: filled)
+        launch(again: nil, grownFrom: held, given: filled.filter { held?.filled[$0] == nil || held?.filled[$0] != gives[$0] })
+        growing?.filled = gives
         // A change made as the card grew goes to its code again: a place in
         // it never moves as more of the card is written. Changes and taps go
         // in the order the user made them.
