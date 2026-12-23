@@ -2,6 +2,25 @@ import XCTest
 @testable import Conduit
 
 @MainActor
+extension XCTestCase {
+    /// Waits until a new bridge has started its first page load. That load
+    /// begins after the bridge's cookie restore and clears whatever the page
+    /// settled on before it, so a test that puts the page in a state by hand
+    /// (a sign-in landing, an ended page process) does it after this. In the
+    /// app every such state comes from the page, so none precedes its load.
+    /// Call it straight after making the bridge, before anything else waits.
+    func waitForFirstLoad(of bridge: DashboardTicketBridge) async {
+        let started = expectation(description: "the bridge's first page load started")
+        started.assertForOverFulfill = false
+        bridge.onPageEvent = { event in
+            if event == "Dashboard page loading" { started.fulfill() }
+        }
+        await fulfillment(of: [started], timeout: 30)
+        bridge.onPageEvent = nil
+    }
+}
+
+@MainActor
 final class DashboardTicketBridgeTests: XCTestCase {
 
     func testInvalidatingPendingRequestsResumesThemWithNotReady() async {
@@ -85,6 +104,7 @@ final class DashboardTicketBridgeTests: XCTestCase {
             readinessPollInterval: .milliseconds(10)
         )
         bridge.webViewCanRun = { true }
+        await waitForFirstLoad(of: bridge)
         bridge.webViewWebContentProcessDidTerminate(bridge.webView)
         XCTAssertTrue(bridge.isLoadFailed)
 
@@ -189,6 +209,7 @@ final class DashboardTicketBridgeTests: XCTestCase {
             readinessPollInterval: .milliseconds(10)
         )
 
+        await waitForFirstLoad(of: bridge)
         bridge.webViewWebContentProcessDidTerminate(bridge.webView)
         XCTAssertTrue(bridge.isLoadFailed, "Termination must make the bridge reloadable")
 

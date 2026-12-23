@@ -126,6 +126,7 @@ final class DashboardProxySignOutTests: XCTestCase {
 
     func testARedirectToAnotherOriginIsCancelledAndSettlesOnSignIn() async {
         let bridge = makeBridge()
+        await waitForFirstLoad(of: bridge)
 
         XCTAssertEqual(
             bridge.mainFrameNavigationPolicy(for: URL(string: "https://sso.example.test/authorize?client_id=hermes")),
@@ -163,6 +164,7 @@ final class DashboardProxySignOutTests: XCTestCase {
 
     func testALandingOnAnotherOriginIsSignIn() async {
         let bridge = makeBridge()
+        await waitForFirstLoad(of: bridge)
 
         XCTAssertFalse(bridge.processLanding(at: URL(string: "https://sso.example.test/authorize")))
 
