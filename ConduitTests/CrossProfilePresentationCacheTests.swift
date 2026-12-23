@@ -468,6 +468,31 @@ final class CrossProfilePresentationCacheTests: XCTestCase {
         XCTAssertEqual(harness.appState.messages, fixtures.messages)
     }
 
+    /// A room's private chat with an agent of another profile, refused there
+    /// as the authority's `not_found`, is left for the opener to ask about:
+    /// neither gone nor said to have failed.
+    func testARoomChatInAnotherProfileNotFoundForAMomentIsAskedAbout() async {
+        let delay = AppState.resumeAskAgainDelay
+        AppState.resumeAskAgainDelay = .zero
+        defer { AppState.resumeAskAgainDelay = delay }
+        var operations = switchLifecycleOperations(workCatalog: []) { _ in [] }
+        operations.openSession = { _, _, _ in
+            throw RpcError(code: 4001, message: "not_found", reason: "not_found", method: "session.resume")
+        }
+        operations.botRoster = { _ in BotRosterSnapshot(bots: [], supportsBotProtocol: false) }
+        operations.findBotChat = { _, _ in [] }
+        let harness = makeHarness(lifecycleOperations: operations) { _ in }
+        let connection = HermesConnection(baseUrl: "https://127.0.0.1:1", ticket: "saved-ticket")
+        seedOutgoingTranscript(in: harness.appState, connection: connection, sessionID: "session-a")
+
+        let outcome = await harness.appState.openRoomChatSession("room-chat", profile: "work", title: "About Zoo trip")
+
+        XCTAssertEqual(harness.appState.activeProfile, "work")
+        XCTAssertEqual(outcome, .notFound)
+        XCTAssertNil(harness.appState.notificationRouteFailure)
+        XCTAssertNil(harness.appState.errorMessage)
+    }
+
     /// A failed switch rolls the outgoing profile's projects back with
     /// whether they are Hermes' newest read: rows a failed refresh kept
     /// stay marked so, and Projects' only project doesn't open from them
@@ -5841,6 +5866,9 @@ extension CrossProfilePresentationCacheTests {
     /// once. It goes through the switch while its bots are unread or nothing
     /// knows where its Pulse lives, and a wait's card lands in the far chat.
     func testAFarPushThatFailsIsTriedAgainUnlessRefusedAndItsCardLandsInPlace() async throws {
+        let delay = AppState.resumeAskAgainDelay
+        AppState.resumeAskAgainDelay = .zero
+        defer { AppState.resumeAskAgainDelay = delay }
         final class Script { var error: Error? }
         let script = Script()
         var operations = switchLifecycleOperations(workCatalog: []) { _ in [] }
