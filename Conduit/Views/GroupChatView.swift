@@ -3128,6 +3128,9 @@ struct GroupRoomSettingsSheet: View {
                 error = await appState.saveActiveRoomSettings(
                     context, eventID: eventID, roomID: roomID, original: original
                 )
+                // Saved, whatever the pushes' save says next: a change
+                // taken back before trying again is a save of its own.
+                if error == nil { original = context }
             }
             if error == nil, let pushes {
                 error = await appState.saveRoomLeadPushes(pushes, roomID: roomID)
