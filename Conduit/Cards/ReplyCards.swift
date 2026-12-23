@@ -27,11 +27,12 @@ struct ReplyCard: Equatable {
     /// it back.
     var filled: [String] = []
 
-    /// Whether it draws as `other` does: the same card, whatever was
-    /// written since that drew nothing.
+    /// Whether it draws as `other` does: the same card with the same values
+    /// given, whatever was written since that drew nothing.
     func looksLike(_ other: ReplyCard?) -> Bool {
         guard let other else { return false }
         return card?.normalizedJSON == other.card?.normalizedJSON && markdown == other.markdown
+            && filled == other.filled
     }
 }
 
@@ -266,6 +267,8 @@ final class GrowingCard {
     var drawn: [String: Any]?
     var state: [String: Any] = [:]
     var hostUnread = false
+    /// The state values a tool's answer had given it.
+    var filled: [String] = []
     /// Saves its state on the host, under the key `savedAs`.
     var saver: CardStateSaver?
     var savedAs: String?

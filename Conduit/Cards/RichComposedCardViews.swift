@@ -157,7 +157,9 @@ struct RichComposedCard: View {
             program.end()
             grown?.leftAt = Date()
         }
-        .onChange(of: card.normalizedJSON) { _, _ in
+        // One change for both: a tool's answer can give a value the card
+        // already started with.
+        .onChange(of: [card.normalizedJSON] + filled) { _, _ in
             if growing == nil { restart() } else { start() }
         }
         .onChange(of: whole) { _, new in grown?.whole = new }

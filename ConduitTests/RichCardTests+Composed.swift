@@ -1124,15 +1124,59 @@ extension AppStateVoiceCapabilityTests {
         let runtime = PlayedRuntime()
         let host = KeepingHost()
         let program = CardProgram(runtime: runtime)
-        let first = GrowingCard(markup: "<Card title=\"Filled\"></Card>", chat: "c", owner: program)
-        program.start(try XCTUnwrap(RichCard(normalized: codeCard, id: 0)), access: host.access, growing: first, filled: ["people"])
+        let card = try XCTUnwrap(RichCard(normalized: codeCard, id: 0))
+        let cards = (0..<3).map { _ in GrowingCard(markup: "<Card title=\"Filled\"></Card>", chat: "c", owner: program) }
+        program.start(card, access: host.access, growing: cards[0])
         await waitUntil("it starts") { program.answers == 1 }
-        XCTAssertNil(runtime.savedPeople(0), "not what the host kept")
-        let second = GrowingCard(markup: "<Card title=\"Filled\"></Card>", chat: "c", owner: program)
-        program.start(try XCTUnwrap(RichCard(normalized: codeCard, id: 0)), access: host.access, growing: second, from: first, filled: ["people"])
+        XCTAssertEqual(runtime.savedPeople(0), 3, "no tool gave it yet")
+        program.start(card, access: host.access, growing: cards[1], from: cards[0], filled: ["people"])
         await waitUntil("the filled card draws") { program.answers == 2 }
-        XCTAssertNil(runtime.savedPeople(1), "nor what the card held")
+        XCTAssertNil(runtime.savedPeople(1), "not what the card held")
+        program.change(path: "sections.0.items.0", fieldID: "people", value: "3")
+        await waitUntil("the user moves it") { program.answers == 3 }
+        program.start(card, access: host.access, growing: cards[2], from: cards[1], filled: ["people"])
+        await waitUntil("it goes on") { program.answers == 4 }
+        XCTAssertEqual(runtime.savedPeople(2), 3, "the user set it after the answer came")
         program.end()
+
+        let fresh = CardProgram(runtime: runtime)
+        host.people = 8
+        fresh.start(card, access: host.access, filled: ["people"])
+        await waitUntil("it starts") { fresh.answers == 1 }
+        XCTAssertNil(runtime.savedPeople(3), "not what the host kept")
+        fresh.end()
+    }
+
+    /// The page going down keeps what the user set, over the host's older
+    /// value, and its save still goes.
+    @MainActor
+    func testAFilledValueTheUserSetOutlivesThePage() async throws {
+        let runtime = PlayedRuntime()
+        let host = KeepingHost()
+        let program = CardProgram(runtime: runtime)
+        program.start(try XCTUnwrap(RichCard(normalized: codeCard, id: 0)), access: host.access, filled: ["people"])
+        await waitUntil("it starts") { program.answers == 1 }
+        runtime.loseThePage()
+        await waitUntil("it starts again") { program.answers == 2 }
+        XCTAssertEqual(runtime.savedPeople(1), 2, "the tool's, not the host's 3")
+        program.change(path: "sections.0.items.0", fieldID: "people", value: "3")
+        await waitUntil("the user moves it") { program.answers == 3 }
+        runtime.loseThePage()
+        await waitUntil("it starts again") { program.answers == 4 }
+        XCTAssertEqual(runtime.savedPeople(2), 3, "what the user set")
+        await waitUntil("and it's saved") { host.saves == [3] }
+        program.end()
+    }
+
+    /// An answer equal to the value the card started with draws the same
+    /// card, but its value is the tool's from then on.
+    @MainActor
+    func testAnAnswerEqualToTheStartStillReachesTheCard() {
+        let card = ReplyCard(markup: "<Card>", card: nil, markdown: "72")
+        var given = card
+        given.filled = ["t"]
+        XCTAssertFalse(given.looksLike(card))
+        XCTAssertTrue(given.looksLike(given))
     }
 
     @MainActor
