@@ -1859,7 +1859,8 @@ extension AppState {
         presentationMigrationSessionIDs: Set<String> = [],
         conversationProfile: String? = nil,
         widgetLease: WidgetLaunchLease? = nil,
-        listForUnprovenIdentity: CatalogReadFailure? = nil
+        listForUnprovenIdentity: CatalogReadFailure? = nil,
+        askedAgain: Bool = false
     ) async -> Bool {
         guard automaticChatResumeWorkIsCurrent(
             automaticWorkToken,
@@ -2043,7 +2044,7 @@ extension AppState {
                 do {
                     result = try await resumedSession
                 } catch {
-                    resumeRPCFailedSessionNotFound = (error as? RpcError)?.code == 4007
+                    resumeRPCFailedSessionNotFound = HermesClient.isResumeNotFoundError(error)
                     throw error
                 }
                 switch await transcriptOutcome {
@@ -2063,7 +2064,7 @@ extension AppState {
                         do {
                             result = try await resumeCarryingTranscript()
                         } catch {
-                            resumeRPCFailedSessionNotFound = (error as? RpcError)?.code == 4007
+                            resumeRPCFailedSessionNotFound = HermesClient.isResumeNotFoundError(error)
                             throw error
                         }
                     }
@@ -2074,7 +2075,7 @@ extension AppState {
                     do {
                         result = try await resumeCarryingTranscript()
                     } catch {
-                        resumeRPCFailedSessionNotFound = (error as? RpcError)?.code == 4007
+                        resumeRPCFailedSessionNotFound = HermesClient.isResumeNotFoundError(error)
                         throw error
                     }
                 case .failed(let error):
@@ -2086,7 +2087,7 @@ extension AppState {
                 do {
                     result = try await resumeCarryingTranscript()
                 } catch {
-                    resumeRPCFailedSessionNotFound = (error as? RpcError)?.code == 4007
+                    resumeRPCFailedSessionNotFound = HermesClient.isResumeNotFoundError(error)
                     throw error
                 }
             }
@@ -2692,6 +2693,46 @@ extension AppState {
                     widgetLease: widgetLease
                 )
             }
+            if resumeRPCFailedSessionNotFound, !askedAgain {
+                let again = await resumeAddressAfterNotFound(
+                    sessionId,
+                    refusal: error,
+                    conversationIdentity: conversationIdentity,
+                    conversationProfile: conversationProfile,
+                    askedProfile: conversationScopeProfile,
+                    workspaceProfile: profile,
+                    isOwnOpen: automaticWorkToken == nil && automaticSyncOperationID == nil
+                )
+                guard resumeRecoveryOwnsViewport(
+                    token: token,
+                    profile: profile,
+                    client: client,
+                    automaticWorkToken: automaticWorkToken,
+                    automaticSyncOperationID: automaticSyncOperationID,
+                    requiredViewportTransitionGeneration: requiredViewportTransitionGeneration
+                ), widgetLease?.isCurrent != false else {
+                    settleReconciliation(token, automaticSyncOperationID: automaticSyncOperationID)
+                    return false
+                }
+                if let again {
+                    return await reconcile(
+                        sessionId: again.sessionID,
+                        using: client,
+                        token: token,
+                        acceptedSessionIDs: acceptedSessionIDs.union([sessionId]),
+                        conversationIdentity: conversationIdentity,
+                        automaticWorkToken: automaticWorkToken,
+                        automaticSyncOperationID: automaticSyncOperationID,
+                        requiredViewportTransitionGeneration: requiredViewportTransitionGeneration,
+                        historySourceUnavailable: historySourceUnavailable,
+                        presentationMigrationSessionIDs: presentationMigrationSessionIDs,
+                        conversationProfile: again.profile,
+                        widgetLease: widgetLease,
+                        listForUnprovenIdentity: listForUnprovenIdentity,
+                        askedAgain: true
+                    )
+                }
+            }
             // Before the failure state, which the replayed prompts' running
             // edge must not overwrite.
             replayBufferedDecisionPrompts(for: token)
@@ -2721,6 +2762,50 @@ extension AppState {
             return false
         }
     }
+
+    /// How to ask once more for a chat `session.resume` just said isn't
+    /// there, or nil when that answer stands (issue 5227: opening the same
+    /// chat again worked).
+    ///
+    /// - An open of its own (a tap, a push, a link, a refresh) by a runtime
+    ///   id Hermes has dropped asks by the chat's stored id. An automatic
+    ///   sync does that itself (`resumeByStoredIDAfterNotFound`).
+    /// - One made before the bots were read may be a Bot Chat asked for in
+    ///   the dashboard's profile: the bots are read, and it goes to the
+    ///   bot's.
+    /// - The session authority answers `not_found` too while it lets a chat
+    ///   go or takes it back, so the same request goes once more after a
+    ///   moment, and only a second refusal counts as the chat being gone.
+    private func resumeAddressAfterNotFound(
+        _ sessionId: String,
+        refusal: Error,
+        conversationIdentity: ConversationIdentity?,
+        conversationProfile: String?,
+        askedProfile: String?,
+        workspaceProfile: String,
+        isOwnOpen: Bool
+    ) async -> (sessionID: String, profile: String?)? {
+        var target = sessionId
+        var scope = askedProfile
+        if isOwnOpen {
+            if let stored = conversationIdentity?.durableSessionID, !stored.isEmpty { target = stored }
+            if conversationProfile == nil {
+                await loadChatResumeBotRoster()
+                scope = botScopeProfile(forSessionIDs: [sessionId, target], workspaceProfile: workspaceProfile)
+                    ?? askedProfile
+            }
+        }
+        if target != sessionId || scope != askedProfile {
+            noteConnectionStep("Chat resume asked again by the chat's stored id or its bot's profile")
+            return (target, scope)
+        }
+        guard HermesClient.isAuthorityNotFound(refusal) else { return nil }
+        try? await Task.sleep(for: Self.resumeAskAgainDelay)
+        noteConnectionStep("Chat resume asked again: Hermes said the chat isn't there")
+        return (target, scope)
+    }
+
+    private static let resumeAskAgainDelay: Duration = .milliseconds(800)
 
     /// Whether the rows on screen are the chat these ids name: the open
     /// chat by any id it answers to (its durable id, a rotated runtime, the

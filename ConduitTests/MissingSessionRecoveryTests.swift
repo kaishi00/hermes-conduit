@@ -90,7 +90,8 @@ final class MissingSessionRecoveryTests: XCTestCase {
                 return try open(id)
             },
             persistedTranscript: persistedTranscript,
-            refreshContext: { _, _ in }
+            refreshContext: { _, _ in },
+            loadBotRoster: {}
         )
         operations.createSession = { [unowned requests] _, _ in
             requests.createCalls += 1
@@ -524,6 +525,102 @@ final class MissingSessionRecoveryTests: XCTestCase {
         XCTAssertEqual(requests.ids, ["kept"], "only session.resume 4007 is authoritative")
         XCTAssertEqual(f.store.lastSessionID(for: "default"), "kept")
         XCTAssertEqual(f.scheduler.scheduledCount, 1)
+    }
+
+    // MARK: - The session authority's not_found (issue 5227)
+
+    private let authorityNotFound = RpcError(code: 4001, message: "not_found", reason: "not_found", method: "session.resume")
+
+    /// Opening a chat said "Hermes refused session.resume (not_found)", and
+    /// opening it again worked: Conduit asks again itself.
+    func testAChatTheAuthorityDidNotFindOnceIsAskedForAgain() async {
+        let requests = Requests()
+        let f = makeFixture(
+            saved: "other",
+            catalog: [session("chat"), session("other")],
+            open: { id in
+                if requests.ids.count == 1 { throw self.authorityNotFound }
+                return self.resumed(id)
+            },
+            requests: requests
+        )
+        f.appState.sessions = [session("chat"), session("other")]
+
+        let opened = await f.appState.requestOpenSession("chat").value
+
+        XCTAssertTrue(opened)
+        XCTAssertEqual(requests.ids, ["chat", "chat"])
+        XCTAssertEqual(f.appState.activeSessionId, "chat")
+        XCTAssertNil(f.appState.errorMessage, "no banner for a refusal the second ask got past")
+    }
+
+    /// A second not_found is the chat gone: the open fails and says so.
+    func testAChatTheAuthorityDoesNotFindTwiceFailsItsOpen() async {
+        let requests = Requests()
+        let f = makeFixture(
+            saved: "other",
+            catalog: [session("chat"), session("other")],
+            open: { _ in throw self.authorityNotFound },
+            requests: requests
+        )
+        f.appState.sessions = [session("chat"), session("other")]
+        var wasNotFound: Bool?
+
+        let opened = await f.appState.requestOpenSession("chat", onFailure: { wasNotFound = $0 }).value
+
+        XCTAssertFalse(opened)
+        XCTAssertEqual(requests.ids, ["chat", "chat"], "asked once more, no further")
+        XCTAssertEqual(wasNotFound, true, "a link or a push says the chat is gone, as for 4007")
+        XCTAssertNotNil(f.appState.errorMessage)
+    }
+
+    /// The authority's not_found leads a cold launch to another chat, as the
+    /// dashboard's 4007 does, once it has said it twice.
+    func testAListedChatTheAuthorityDoesNotFindFallsBackToAnother() async {
+        let requests = Requests()
+        let f = makeFixture(
+            saved: "gone",
+            catalog: [session("gone"), session("other")],
+            open: { id in
+                if id == "gone" { throw self.authorityNotFound }
+                return self.resumed(id)
+            },
+            requests: requests
+        )
+
+        await coldLaunchSync(f)
+
+        XCTAssertEqual(requests.ids, ["gone", "gone", "other"])
+        XCTAssertEqual(f.appState.activeSessionId, "other")
+        XCTAssertNil(f.appState.errorMessage)
+        XCTAssertEqual(f.scheduler.scheduledCount, 0)
+    }
+
+    /// A tapped row whose runtime Hermes has dropped opens by its stored id.
+    func testATappedChatWhoseRuntimeIDIsGoneOpensByItsStoredID() async {
+        let requests = Requests()
+        let f = makeFixture(
+            saved: "other",
+            catalog: [session("runtime-old", storedID: "stored-a"), session("other")],
+            open: { id in
+                if id == "runtime-old" { throw self.notFound }
+                return SessionResumeResult(
+                    sessionId: "runtime-new",
+                    storedSessionId: "stored-a",
+                    messages: [ChatMessage(id: "a-m", role: .user, content: "hi", timestamp: "1")],
+                    snapshot: SessionRuntimeSnapshot(object: ["running": .bool(false)])
+                )
+            },
+            requests: requests
+        )
+        f.appState.sessions = [session("runtime-old", storedID: "stored-a"), session("other")]
+
+        let opened = await f.appState.requestOpenSession("runtime-old").value
+
+        XCTAssertTrue(opened)
+        XCTAssertEqual(requests.ids, ["runtime-old", "stored-a"])
+        XCTAssertEqual(f.appState.activeSessionId, "runtime-new")
+        XCTAssertNil(f.appState.errorMessage)
     }
 
     func testOpeningAnotherSessionFromSidebarWorksWhileSavedCopyIsUp() async {

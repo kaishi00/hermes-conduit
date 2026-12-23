@@ -3344,6 +3344,43 @@ final class BotModeTests: XCTestCase {
         XCTAssertEqual(harness.appState.activeSessionId, "ordinary-stored")
     }
 
+    /// Issue 5227: a Bot Chat opened before this connection's bots were read
+    /// (a push, a link) went out in the dashboard's profile, where Hermes has
+    /// no such chat. The bots are read and it opens in its bot's.
+    func testABotChatRefusedInTheDashboardsProfileOpensInItsBots() async {
+        var asked: [String] = []
+        weak var loading: AppState?
+        let bot = makeBot(name: "atlas", canonicalID: "stored-atlas")
+        let harness = makeBotHarness(lifecycleOperations: ChatResumeLifecycleOperations(
+            openSessionWithProfile: { _, id, _, profile in
+                asked.append("\(id):\(profile ?? "nil")")
+                guard profile == "atlas" else {
+                    throw RpcError(code: 4007, message: "session not found")
+                }
+                return SessionResumeResult(
+                    sessionId: "runtime-atlas",
+                    storedSessionId: "stored-atlas",
+                    messages: [],
+                    snapshot: SessionRuntimeSnapshot(object: ["running": .bool(false)])
+                )
+            },
+            refreshContext: { _, _ in },
+            loadBotRoster: { loading?.botRoster = [bot] }
+        ))
+        loading = harness.appState
+        harness.appState.client = HermesClient(
+            connection: HermesConnection(baseUrl: "https://one.example", ticket: "ticket"),
+            profile: "default"
+        )
+
+        let opened = await harness.appState.requestOpenSession("stored-atlas").value
+
+        XCTAssertTrue(opened)
+        XCTAssertEqual(asked, ["stored-atlas:nil", "stored-atlas:atlas"])
+        XCTAssertEqual(harness.appState.activeBotChatProfile, "atlas")
+        XCTAssertNil(harness.appState.errorMessage)
+    }
+
     /// The stored conversation was deleted while the app was away: the 4007
     /// answer drops it and the replacement is chosen by the AUTHORITATIVE
     /// activity instant — not by list position, which merges cached rows behind
