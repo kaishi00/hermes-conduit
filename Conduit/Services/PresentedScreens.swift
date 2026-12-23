@@ -704,8 +704,10 @@ final class PresentedScreensSync: ObservableObject {
     /// Hermes hears it may write one. "card-pictures": a card's picture the
     /// host is still finding is waited for (CardPictureWait). "card-data": a
     /// value a tool's answer gives a card is never set back to one saved
-    /// before (CardProgram.start's `filled`). "card-charts": charts and
-    /// tables inside a composed card, and every chart kind (RichChartView).
+    /// before (CardProgram.start's `filled`). "card-pages": a reply's card
+    /// can be kept, and a page that is one opens as it (KeptCards).
+    /// "card-charts": charts and tables inside a composed card, and every
+    /// chart kind (RichChartView).
     static let features = ["maps-navigate", "show-cards", "chat-cards", "info-cards", "media-cards", "live-cards",
                            "text-drafts", "email-texts", "board-cards", "room-boards", "diff-cards", "composed-cards", "review-cards", "room-asks", "link-asks",
                            "room-work", "pulse-looks", "pulse-more-shapes", "placed-boards", "reply-html", "pc-asks", "pulse-added", "local-card-media", "live-card-frames",
