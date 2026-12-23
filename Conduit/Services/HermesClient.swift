@@ -4069,8 +4069,11 @@ final class HermesClient: ObservableObject {
 
     /// `inProfile` creates the session in another profile on the same
     /// gateway (a voice job addressed to a bot); nil uses the client's own.
+    /// `reportsInfo` gets the settings the chat was created with, when
+    /// Hermes' answer carries them (`info`).
     func createSession(model: String? = nil, provider: String? = nil, reasoningEffort: String? = nil, fast: Bool? = nil, cwd: String? = nil, inProfile: String? = nil, requestID: String? = nil,
-                       stillCurrent: @MainActor () -> Bool = { true }) async throws -> (sessionId: String, storedSessionId: String?, profile: String?) {
+                       stillCurrent: @MainActor () -> Bool = { true },
+                       reportsInfo: @MainActor (SessionRuntimeSnapshot) -> Void = { _ in }) async throws -> (sessionId: String, storedSessionId: String?, profile: String?) {
         // A create that names its request_id is only deduplicated by the
         // session authority, and an early dashboard-shaped create is now
         // taken by the authority without learning the id (#5019). The
@@ -4127,6 +4130,7 @@ final class HermesClient: ObservableObject {
         let stored = object["stored_session_id"]?.stringValue
         let profile = object["profile"]?.stringValue ?? object["profile_id"]?.stringValue
         if let inProfile { noteSessionProfile(inProfile, for: [sid, stored]) }
+        if let info = object["info"]?.objectValue { reportsInfo(SessionRuntimeSnapshot(object: info)) }
         return (sid, stored, profile)
     }
 

@@ -3129,6 +3129,59 @@ final class HermesClientTests: XCTestCase {
         client.disconnect()
     }
 
+    /// Issue 5040: from Hermes 1.0.7 the create's answer carries the chat's
+    /// settings and no `session.info` comes before its first turn, so the
+    /// chip read "Model" until then. The new chat takes them from the
+    /// answer; an answer without any leaves them blank until session.info.
+    func testANewChatShowsTheModelItsCreateAnswered() async throws {
+        let (client, socket) = try await connectedClientForServerRequests()
+        let appState = AppState(defaults: makeScratchDefaults("NewChatModel"), loadSavedConnection: false)
+        appState.connection = HermesConnection(baseUrl: "https://test.example", ticket: "ticket")
+        appState.client = client
+        appState.isConnected = true
+
+        func newChat(_ id: String, info: [String: Any]?) async throws {
+            appState.runtime.model = "previous-model"
+            appState.runtime.provider = "previous"
+            appState.runtime.serviceTier = "ultrafast"
+            appState.runtime.reasoningEffort = "low"
+            let sentBefore = socket.sentTexts.count
+            let creating = Task<String?, Error> {
+                await appState.createAndReconcileSession(
+                    using: client, profile: appState.activeProfile, token: appState.beginReconciliation()
+                )
+            }
+            func createFrame() -> [String: Any]? {
+                socket.sentTexts.dropFirst(sentBefore).lazy
+                    .compactMap { try? JSONSerialization.jsonObject(with: Data($0.utf8)) as? [String: Any] }
+                    .first { $0["method"] as? String == "session.create" }
+            }
+            for _ in 0..<600 where createFrame() == nil { try await Task.sleep(for: .milliseconds(5)) }
+            let create = try XCTUnwrap(createFrame(), "session.create")
+            var result: [String: Any] = ["session_id": id, "stored_session_id": "stored-\(id)"]
+            result["info"] = info
+            try await deliverFrame(["jsonrpc": "2.0", "id": try XCTUnwrap(create["id"] as? Int), "result": result], to: socket)
+            let created = try await awaitResult(of: creating, "the new chat")
+            XCTAssertEqual(created, id)
+        }
+
+        try await newChat("rt-1", info: [
+            "model": "qwen4-test", "provider": "coder", "reasoning_effort": "high", "fast": true, "service_tier": "fast"
+        ])
+        XCTAssertEqual(appState.runtime.model, "qwen4-test")
+        XCTAssertEqual(appState.runtime.provider, "coder")
+        XCTAssertEqual(appState.runtime.reasoningEffort, "high")
+        XCTAssertTrue(appState.runtime.fast)
+        XCTAssertEqual(appState.runtime.serviceTier, "fast")
+        XCTAssertEqual(appState.sessions.first?.model, "qwen4-test", "its row in the list names it too")
+
+        try await newChat("rt-2", info: nil)
+        XCTAssertEqual(appState.runtime.model, "", "never the previous chat's")
+        XCTAssertEqual(appState.runtime.provider, "")
+        XCTAssertEqual(appState.runtime.serviceTier, "")
+        client.disconnect()
+    }
+
     func testBranchSessionWithCwdMarksCwdExplicitAndDropsItWhenTheGatewayRefusesTheKey() async throws {
         // A branch of a project chat is created in its folder like any other
         // (issue 4001, from 3910): the legacy `session.create` carries the

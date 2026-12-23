@@ -4769,6 +4769,58 @@ extension HermesVoiceGatewayTimeoutTests {
         XCTAssertEqual(socket.sent, ["t1"], "only the frame already on the socket went out")
     }
 
+    /// Issue 5207: a call with only the microphone to send never reaches
+    /// the text bound, so a send that hung left it on "Listening" with every
+    /// chunk dropped. The writer gives up on that socket too.
+    func testLiveVoiceSocketWriterGivesUpOnASocketThatStoppedTakingAudio() async {
+        let socket = StallingLiveSocket()
+        let writer = LiveVoiceSocketWriter(socket: socket, stallCheckInterval: .milliseconds(20))
+        var errors: [String: Error] = [:]
+        writer.enqueue(["a1"], isAudio: true) { errors["a1"] = $0 }
+        await settle(until: { socket.isStalled })
+        writer.enqueue(["a2"], isAudio: true) { errors["a2"] = $0 }
+        writer.enqueue(["turn"], isAudio: false) { errors["turn"] = $0 }
+
+        await settle(until: { errors.count == 2 })
+        XCTAssertTrue(errors["a2"] is LiveVoiceSocketWriter.Backlogged)
+        XCTAssertTrue(errors["turn"] is LiveVoiceSocketWriter.Backlogged, "a waiting turn is handed back")
+        writer.enqueue(["late"], isAudio: true) { errors["late"] = $0 }
+        XCTAssertTrue(errors["late"] is CancellationError, "the writer is closed")
+        socket.release()
+    }
+
+    /// A picture or a long turn may take a slow link longer than a
+    /// microphone chunk: only a chunk on the socket counts as stalled.
+    func testLiveVoiceSocketWriterWaitsForASlowTurn() async throws {
+        let socket = StallingLiveSocket()
+        let writer = LiveVoiceSocketWriter(socket: socket, stallCheckInterval: .milliseconds(5))
+        var outcomes: [String: Bool] = [:]
+        writer.enqueue(["picture"], isAudio: false) { outcomes["picture"] = $0 == nil }
+        await settle(until: { socket.isStalled })
+        writer.enqueue(["a1"], isAudio: true) { outcomes["a1"] = $0 == nil }
+        writer.enqueue(["a2"], isAudio: true) { outcomes["a2"] = $0 == nil }
+        try await Task.sleep(for: .milliseconds(200))
+        XCTAssertTrue(outcomes.isEmpty)
+
+        socket.release()
+        await settle(until: { outcomes.count == 3 })
+        XCTAssertEqual(outcomes, ["picture": true, "a1": true, "a2": true])
+    }
+
+    func testMicrophoneSendsStallOnlyWhenNoneCompletesForSeveralChecks() {
+        var stall = LiveSendStall()
+        XCTAssertFalse(stall.check(done: 5, waiting: true), "the first look only notes the count")
+        for _ in 1..<LiveSendStall.limit { XCTAssertFalse(stall.check(done: 5, waiting: true)) }
+        XCTAssertTrue(stall.check(done: 5, waiting: true))
+
+        // A slow link that still sends one now and then isn't stalled.
+        stall = LiveSendStall()
+        for done in 0..<20 { XCTAssertFalse(stall.check(done: done / 3, waiting: true)) }
+        // Nor is a socket with nothing waiting (Hermes talks, the call is muted).
+        stall = LiveSendStall()
+        for _ in 0..<20 { XCTAssertFalse(stall.check(done: 1, waiting: false)) }
+    }
+
     func testClosedLiveVoiceSocketWriterFailsWhatItStillHeld() async {
         let socket = StallingLiveSocket()
         let writer = LiveVoiceSocketWriter(socket: socket)

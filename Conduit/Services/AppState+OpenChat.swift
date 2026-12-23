@@ -1698,24 +1698,37 @@ extension AppState {
         // Unconfirmed until a listing says the newest page was the whole
         // list: a read that a later one beat lists nothing of its own.
         var olderPagesDeferred = true
+        // The scheduled runs don't hold the tap either: they're read after
+        // the open, or with the whole list when the page lacks the chat. A
+        // host with 3,965 of them took 10 s to answer (issue 5173). Only a
+        // scheduled run's own notification needs them first.
+        var cronDeferred = true
         let newestListed = await loadSessions(
             forceRefresh: true,
             requiredViewportTransitionGeneration: transitionGeneration,
             reportsFailure: false,
             deferringOlderPages: true,
-            listedNewestPageOnly: { olderPagesDeferred = $0 }
+            cronFollowsTheTap: !Self.notificationNamesACronRun(target),
+            listedNewestPageOnly: { olderPagesDeferred = $0 },
+            listedBeforeCron: { cronDeferred = $0 }
         )
         // A newer open took over meanwhile: it reads its own list.
         guard attemptIsCurrent(), chatViewportTransitionIsCurrent(generation: transitionGeneration) else { return .failed }
         if newestListed {
             // The whole list fit on that page: nothing more to read.
-            guard olderPagesDeferred else { return .fullList }
+            guard olderPagesDeferred || cronDeferred else { return .fullList }
             if !needsRead() { return .newestPage }
         }
         return await loadSessions(
             forceRefresh: true,
             requiredViewportTransitionGeneration: transitionGeneration
         ) ? .fullList : .failed
+    }
+
+    /// Whether a notification is a scheduled run's own: Hermes names each
+    /// run's chat `cron_<job>_<time>`.
+    nonisolated static func notificationNamesACronRun(_ target: ConduitNotificationTarget) -> Bool {
+        [target.sessionId, target.durableSessionID].contains { $0?.hasPrefix("cron_") == true }
     }
 
     /// Whether `sessionID` is a row's stored (durable) id.
@@ -2135,9 +2148,9 @@ extension AppState {
             openedFromListOnHand = true
         case .newestPage:
             traceStage = "session list (newest page)"
-            // The older pages weren't read: they are after it, whatever the
-            // open's outcome or route (a Bot Chat's returns before the
-            // check below).
+            // The older pages or the scheduled runs weren't read: they are
+            // after it, whatever the open's outcome or route (a Bot Chat's
+            // returns before the check below).
             readsListAfterOpen = true
         case .listedByTap:
             traceStage = "session list (row tapped in All)"

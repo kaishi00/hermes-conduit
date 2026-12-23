@@ -8860,6 +8860,10 @@ final class AppStateChatResumeTests: XCTestCase {
             query.contains("exclude_sources=") && query.contains("archived=exclude")
         }
         var livePagesSent: [Int] { held.sent.compactMap { $0.query }.filter(isLivePage).map(offset) }
+        func isCronRead(_ query: String) -> Bool {
+            query.contains("source=cron") && !query.contains("exclude_sources=")
+        }
+        var cronReadsSent: Int { held.sent.compactMap { $0.query }.filter(isCronRead).count }
         func target(_ id: String) -> ConduitNotificationTarget {
             let call = HermesCallRequest(id: "call-\(id)", kind: .done, title: nil, sessionIDs: [id])
             return ConduitNotificationTarget(profile: nil, sessionId: id, durableSessionID: id, type: HermesCallRequest.type, call: call)
@@ -8869,6 +8873,7 @@ final class AppStateChatResumeTests: XCTestCase {
         func read(
             _ id: String,
             failingFirstLivePage: Bool = false,
+            cronRows: [[String: Any]] = [],
             livePage: @escaping (Int) -> (rows: [[String: Any]], total: Int)
         ) async throws -> AppState.NotificationOpenListRead {
             let generation = appState.chatViewportTransitionGeneration
@@ -8882,6 +8887,8 @@ final class AppStateChatResumeTests: XCTestCase {
                         } else if isLivePage(query) {
                             let page = livePage(offset(query))
                             try await held.answer(["sessions": page.rows, "total": page.total])
+                        } else if isCronRead(query) {
+                            try await held.answer(["sessions": cronRows, "total": cronRows.count])
                         } else {
                             try await held.answer(["sessions": [Any](), "total": 0])
                         }
@@ -8900,6 +8907,7 @@ final class AppStateChatResumeTests: XCTestCase {
         XCTAssertEqual(newChat, .newestPage)
         XCTAssertEqual(livePagesSent, [0], "the newest page alone, never the 4303 rows behind it")
         XCTAssertTrue(appState.sessions.contains { $0.id == "new-chat" })
+        XCTAssertEqual(cronReadsSent, 0, "the tap never waits for the scheduled runs (issue 5173)")
 
         // Listed now: nothing is read.
         let listed = try await read("new-chat") { _ in ([], 0) }
@@ -8914,6 +8922,7 @@ final class AppStateChatResumeTests: XCTestCase {
         XCTAssertEqual(oldChat, .fullList)
         XCTAssertEqual(Array(livePagesSent.dropFirst(pagesBefore)), [0, 0, 200], "the newest page, then the whole list")
         XCTAssertTrue(appState.sessions.contains { $0.id == "much-older" })
+        XCTAssertEqual(cronReadsSent, 1, "read with the whole list, once the newest page lacks the chat")
 
         // The newest page's read fails: the whole list is read, and the
         // failure it recovered from says nothing in the composer.
@@ -8926,6 +8935,54 @@ final class AppStateChatResumeTests: XCTestCase {
         XCTAssertEqual(livePagesSent.dropFirst(failedBefore).last, 200, "the whole list after the failed newest page")
         XCTAssertTrue(appState.sessions.contains { $0.id == "oldest" })
         XCTAssertNil(appState.errorMessage, "the open's list read recovered: no failure shows")
+
+        // A scheduled run's own notification needs the runs: they're read
+        // beside the newest page, and the whole list isn't.
+        let runBefore = livePagesSent.count
+        let run = "cron_job1_20261222_080000"
+        var runRow = row(run)
+        runRow["source"] = "cron"
+        let ownRun = try await read(run, cronRows: [runRow]) { _ in (olderRows, 4_303) }
+        XCTAssertEqual(ownRun, .newestPage)
+        XCTAssertEqual(Array(livePagesSent.dropFirst(runBefore)), [0])
+        XCTAssertTrue(appState.cronSessions.contains { $0.id == run })
+    }
+
+    /// A tapped chat's sync sends no cron read before it, even with no cron
+    /// rows on hand yet (a launch from the notification) or on a forced
+    /// read, and says one is still owed (issue 5173).
+    func testATappedChatsListReadLeavesTheCronRowsForAfterIt() async throws {
+        let harness = makeHarness(configureDefaults: { $0.set("default", forKey: "conduit.activeProfile") })
+        let appState = harness.appState
+        let client = HermesClient(connection: HermesConnection(baseUrl: "https://one.example", ticket: "t"), profile: "default")
+        let held = HeldDashboardRequests(baseURL: "http://127.0.0.1:1")
+        defer { held.shutdown() }
+        appState.client = client
+        appState.dashboardTicketBridge = held.bridge
+        let rows: [String: Any] = ["sessions": [
+            ["id": "chat-1", "title": "Release prep", "message_count": 4, "profile": "default", "last_active": 2_000],
+        ], "total": 1]
+        let server = Task { @MainActor in
+            while !Task.isCancelled {
+                if held.waitingQueries.isEmpty {
+                    try await Task.sleep(for: .milliseconds(5))
+                } else {
+                    try await held.answer(rows)
+                }
+            }
+        }
+        defer { server.cancel() }
+        for forced in [false, true] {
+            let sentBefore = held.sent.count
+            let load = try await appState.profileCatalog(
+                using: client, forceRefresh: forced, deferringOlderPages: true, cronFollowsTheTap: true
+            )
+            XCTAssertTrue(load.cronDeferred, "forced: \(forced)")
+            XCTAssertTrue(load.sessions.contains { $0.id == "chat-1" })
+            XCTAssertFalse(held.sent.dropFirst(sentBefore).contains {
+                ($0.query ?? "").contains("source=cron") && !($0.query ?? "").contains("exclude_sources=")
+            }, "forced: \(forced)")
+        }
     }
 
     /// A tap on another profile's chat in All: once the route has switched
