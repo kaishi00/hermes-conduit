@@ -1579,7 +1579,14 @@ extension AppState {
         // The picked chat's saved copy has done its job: its own transcript
         // (or none, for an empty chat) is up, or the open failed. Unless it
         // failed only because Hermes couldn't be reached: then the copy is
-        // the chat until the reconnect resumes it in place.
+        // the chat until the reconnect resumes it in place. Or unless the
+        // restore failed for now over that copy: its rows are what the
+        // Couldn't-restore pill sits over, and the Retry re-opens.
+        let keepsCopyForRetry = !reconciled && !Task.isCancelled
+            && shownChat.reconciliationToken == token
+            && openChatOpenFailureCanBeRetried
+            && shownChat.chatErrorShown?.isRestoreFailure == true
+            && errorMessage == nil
         if chatViewportTransitionIsCurrent(generation: transitionGeneration) {
             if !reconciled, !Task.isCancelled, widgetLease?.isCurrent != false,
                openCouldNotReachHermes(token: token, client: openingClient) {
@@ -1588,7 +1595,8 @@ extension AppState {
                     listed: listedSession,
                     isBotChat: (conversationProfile ?? botConversationProfile(for: sessionId)) != nil
                 )
-            } else if offlineChatPresentation?.picked?.sessionIDs.contains(sessionId) == true {
+            } else if !keepsCopyForRetry,
+                      offlineChatPresentation?.picked?.sessionIDs.contains(sessionId) == true {
                 dismissOfflineChatPresentation()
             }
         }
