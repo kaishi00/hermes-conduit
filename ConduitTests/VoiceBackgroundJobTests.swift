@@ -5411,7 +5411,16 @@ final class FakeVoiceBackgroundJobs: VoiceBackgroundJobHandling {
         return true
     }
 
-    func hermesStartedLatestTurn(in sessionIDs: Set<String>) -> Bool { false }
+    /// Whether the turn under way is one Hermes started itself.
+    var hermesStartedTurn = false
+
+    func hermesStartedLatestTurn(in sessionIDs: Set<String>) -> Bool { hermesStartedTurn }
+}
+
+/// The open chat's turn, for a hand-back queued behind it.
+@MainActor
+private final class HandBackChat {
+    var isRunning = true
 }
 
 @MainActor
@@ -5419,7 +5428,8 @@ extension VoiceConversationControllerTests {
     private func makeJobController(
         transcript: String = "test",
         jobs: FakeVoiceBackgroundJobs?,
-        submitResult: Bool = true
+        submitResult: Bool = true,
+        queuesBehindRunningTurn: (@MainActor () -> Bool)? = nil
     ) -> (VoiceConversationController, MockCapture, MockGateway, SubmitSpy) {
         let capture = MockCapture(permissionGranted: true)
         let gateway = MockGateway(transcript: transcript, startsPlaybackOnOpen: true)
@@ -5434,6 +5444,7 @@ extension VoiceConversationControllerTests {
             gateway: gateway,
             submit: submitAction,
             interrupt: { true },
+            queuesBehindRunningTurn: queuesBehindRunningTurn,
             backgroundJobs: jobs
         )
         return (controller, capture, gateway, spy)
@@ -5690,6 +5701,27 @@ extension VoiceConversationControllerTests {
         // A reply that turns up after the release stays unowned.
         controller.receiveAssistantEvent(.started(sessionID: "session"))
         controller.receiveAssistantEvent(.delta(sessionID: "session", text: "Late."))
+        XCTAssertEqual(gateway.stream?.appended, ["Open it in Conduit."])
+    }
+
+    /// #5284's review: queued behind a turn Hermes started, a hand-back waits
+    /// for it, but not for good when that turn ends without telling the call.
+    func testAHandBackBehindATurnThatEndedUnheardIsReleased() async {
+        let jobs = FakeVoiceBackgroundJobs()
+        jobs.hermesStartedTurn = true
+        jobs.pending = [.submit(prompt: "HAND-BACK", fallback: "Open it in Conduit.")]
+        let chat = HandBackChat()
+        let (controller, _, gateway, spy) = makeJobController(jobs: jobs, queuesBehindRunningTurn: { chat.isRunning })
+        controller.backgroundHandBackStartTimeout = .milliseconds(50)
+
+        controller.beginVoiceTurn(sessionID: "session")
+        await controller.startListening()
+        await spy.waitUntilSubmitted(1)
+        try? await Task.sleep(for: .milliseconds(200))
+        XCTAssertNil(gateway.stream, "the turn ahead of it still runs")
+
+        chat.isRunning = false
+        await gateway.waitUntilSpeechAppended(1)
         XCTAssertEqual(gateway.stream?.appended, ["Open it in Conduit."])
     }
 

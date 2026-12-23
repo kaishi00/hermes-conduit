@@ -2949,19 +2949,19 @@
               "one" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "%lld actif"
+                  "value" : "%lld active"
                 }
               },
               "many" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "%lld actifs"
+                  "value" : "%lld actives"
                 }
               },
               "other" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "%lld actifs"
+                  "value" : "%lld actives"
                 }
               }
             }
@@ -3759,19 +3759,19 @@
               "one" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "%lld inactif"
+                  "value" : "%lld inactive"
                 }
               },
               "many" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "%lld inactifs"
+                  "value" : "%lld inactives"
                 }
               },
               "other" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "%lld inactifs"
+                  "value" : "%lld inactives"
                 }
               }
             }

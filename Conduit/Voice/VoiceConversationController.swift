@@ -2378,8 +2378,9 @@ final class VoiceConversationController: ObservableObject {
                   self.state == .thinking,
                   self.isAwaitingVoiceAssistant,
                   !self.awaitedAssistantResponseStarted else { return }
-            // Queued behind a turn of Hermes' own: its time starts after that one.
-            guard !self.waitsBehindUnaskedTurn else {
+            // Queued behind a turn of Hermes' own still running: its time starts
+            // after that one, also when nothing told the call it ended.
+            guard !self.waitsBehindUnaskedTurn || !self.wouldWaitBehindUnaskedTurn() else {
                 self.startBackgroundHandBackWatchdog(generation: generation, fallback: fallback)
                 return
             }

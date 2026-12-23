@@ -692,7 +692,7 @@ extension VoiceConversationSheet {
         ScrollView {
             LazyVStack(spacing: 10) {
                 if controller.conversationTranscript.isEmpty, controller.liveTranscript.isEmpty {
-                    Text("What you and the assistant say will appear here.")
+                    Text(verbatim: AppLocalization.string("What you and \(botName) say will appear here.", table: .voice))
                         .scaledFont(.footnote)
                         .foregroundStyle(.secondary)
                         .multilineTextAlignment(.center)
