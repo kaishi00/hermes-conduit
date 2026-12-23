@@ -1622,6 +1622,14 @@ extension AppState {
             if let leftReply, verdictIsOwn && shownChat.reconciliationListedSessionIsGone {
                 releaseFollowedChat(answering: leftReply.sessionIDs)
             }
+            // A restore that failed for now over rows on screen leaves the
+            // chat where it is: its pill offers the Retry, and walking the
+            // person back out of the chat took that away. A chat Hermes
+            // refused or no longer has still ends the open.
+            if verdictIsOwn, !Task.isCancelled, openChatOpenFailureCanBeRetried,
+               shownChat.chatErrorShown?.isRestoreFailure == true, errorMessage == nil {
+                return (.opened, false, false)
+            }
             return (
                 .failed,
                 verdictIsOwn && (shownChat.reconciliationWasIdentityRejected || shownChat.reconciliationSessionWasNotFound),

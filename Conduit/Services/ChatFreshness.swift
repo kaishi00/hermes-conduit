@@ -29,6 +29,10 @@ enum ChatFreshness: Equatable {
     /// may be behind Hermes. The one state that says so in words and offers
     /// a retry.
     case couldNotCheck
+    /// Opening the chat failed for now (Hermes was slow or dropped the
+    /// read) while its saved rows are on screen. Says so, and offers to
+    /// try again, rather than leaving the chat.
+    case couldNotRestore
 
     struct Inputs: Equatable {
         /// The chat has at least one row to show.
@@ -38,6 +42,9 @@ enum ChatFreshness: Equatable {
         var offlineBannerShown: Bool
         /// The chat's open failed and its error is up.
         var openFailed: Bool
+        /// That failure can pass on another try (not a chat Hermes no
+        /// longer has, a refusal, or a Kanban worker's).
+        var openFailedRetryable: Bool
         /// The live chat is synchronizing or reconnecting, or a reconcile
         /// is in flight.
         var isSynchronizing: Bool
@@ -56,6 +63,7 @@ enum ChatFreshness: Equatable {
             hasRows: Bool,
             offlineBannerShown: Bool = false,
             openFailed: Bool = false,
+            openFailedRetryable: Bool = false,
             isSynchronizing: Bool = false,
             savedCopyOnScreen: Bool = false,
             liveTurnRunning: Bool = false,
@@ -65,6 +73,7 @@ enum ChatFreshness: Equatable {
             self.hasRows = hasRows
             self.offlineBannerShown = offlineBannerShown
             self.openFailed = openFailed
+            self.openFailedRetryable = openFailedRetryable
             self.isSynchronizing = isSynchronizing
             self.savedCopyOnScreen = savedCopyOnScreen
             self.liveTurnRunning = liveTurnRunning
@@ -80,7 +89,10 @@ enum ChatFreshness: Equatable {
         // A chat with nothing on screen has its own opening and empty
         // states; a banner or an error already says what's wrong, and a
         // running turn draws its own working row at the transcript's end.
-        guard input.hasRows, !input.offlineBannerShown, !input.openFailed, !input.liveTurnRunning else { return .hidden }
+        guard input.hasRows, !input.offlineBannerShown, !input.liveTurnRunning else { return .hidden }
+        // A failed open with rows to keep says so with a Retry when trying
+        // again can help; any other failure has its own error up.
+        if input.openFailed { return input.openFailedRetryable ? .couldNotRestore : .hidden }
         if input.isSynchronizing || input.savedCopyOnScreen { return .checking }
         if input.isStale { return .couldNotCheck }
         if let confirmedAt = input.confirmedAt {

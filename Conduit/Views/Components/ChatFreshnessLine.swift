@@ -70,7 +70,10 @@ struct ChatFreshnessLine: View {
                     .accessibilityHidden(true)
                     .accessibilityIdentifier("chat.freshness.confirmed")
             case .couldNotCheck:
-                couldNotCheckPill
+                failurePill(AppLocalization.string("Couldn’t check for new messages"), id: "chat.freshness.failed")
+                    .transition(.opacity)
+            case .couldNotRestore:
+                failurePill(AppLocalization.string("Couldn’t restore this conversation"), id: "chat.freshness.restoreFailed")
                     .transition(.opacity)
             }
         }
@@ -99,13 +102,13 @@ struct ChatFreshnessLine: View {
         .accessibilityIdentifier("chat.freshness.checking")
     }
 
-    private var couldNotCheckPill: some View {
+    private func failurePill(_ message: String, id: String) -> some View {
         HStack(spacing: 8) {
             Image(systemName: "exclamationmark.triangle")
                 .font(.caption.weight(.semibold))
                 .foregroundStyle(Color.orange)
                 .accessibilityHidden(true)
-            Text(AppLocalization.string("Couldn’t check for new messages"))
+            Text(message)
                 .scaledFont(.caption.weight(.medium))
                 .foregroundStyle(.secondary)
                 .lineLimit(2)
@@ -125,7 +128,7 @@ struct ChatFreshnessLine: View {
         .background(.regularMaterial, in: Capsule())
         .dynamicTypeSize(...DynamicTypeSize.pinnedChromeCap)
         .accessibilityElement(children: .contain)
-        .accessibilityIdentifier("chat.freshness.failed")
+        .accessibilityIdentifier(id)
     }
 
     // MARK: - Pacing
@@ -149,10 +152,10 @@ struct ChatFreshnessLine: View {
             try? await Task.sleep(for: .seconds(ChatFreshness.confirmationLinger))
             guard !Task.isCancelled else { return }
             show(.hidden, fadeDuration: Self.fadeOut)
-        case .couldNotCheck:
+        case .couldNotCheck, .couldNotRestore:
             await holdCheckingBriefly()
             guard !Task.isCancelled else { return }
-            show(.couldNotCheck)
+            show(target)
         }
     }
 
@@ -180,6 +183,7 @@ struct ChatFreshnessLine: View {
         case .checking: text = AppLocalization.string("Checking for new messages…")
         case .upToDate: text = AppLocalization.string("Messages are up to date")
         case .couldNotCheck: text = AppLocalization.string("Couldn’t check for new messages")
+        case .couldNotRestore: text = AppLocalization.string("Couldn’t restore this conversation")
         case .hidden: return
         }
         AccessibilityNotification.Announcement(text).post()

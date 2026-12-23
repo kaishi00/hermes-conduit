@@ -1140,6 +1140,7 @@ struct ChatView: View {
             hasRows: !appState.chatRowsOnScreen.isEmpty,
             offlineBannerShown: showsOfflineBanner,
             openFailed: appState.openChatOpenFailed,
+            openFailedRetryable: appState.openChatOpenFailureCanBeRetried,
             isSynchronizing: appState.liveChatIsOnItsWay || appState.reconciliation != nil,
             savedCopyOnScreen: showsOfflineCopy && !showsOfflineBanner,
             liveTurnRunning: appState.turnState == .running,

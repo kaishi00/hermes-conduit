@@ -660,6 +660,17 @@ extension AppState {
             && shownChat.chatErrorShown?.isRestoreFailure == true
     }
 
+    /// The failed open can pass on another try: Hermes still has the chat
+    /// and nothing refused it (a slow or dropped read, a timeout). Not a
+    /// chat that is gone, another workspace's, a different one resumed, or
+    /// a Kanban worker's, which the same open would hear again.
+    var openChatOpenFailureCanBeRetried: Bool {
+        openChatOpenFailed
+            && !shownChat.reconciliationSessionWasNotFound
+            && !shownChat.reconciliationWasIdentityRejected
+            && !shownChat.reconciliationWasKanbanWorker
+    }
+
     /// Every id the live chat on screen answers to.
     func liveChatSessionIDs() -> Set<String> {
         guard var ids = offlineChatIdentities() else { return [] }

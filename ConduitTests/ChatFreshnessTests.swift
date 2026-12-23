@@ -48,6 +48,38 @@ final class ChatFreshnessTests: XCTestCase {
         XCTAssertEqual(resolve(.init(hasRows: true, openFailed: true, isStale: true)), .hidden)
     }
 
+    func testAFailedOpenOverRowsOffersARetryWhenAnotherTryCanHelp() {
+        // A restore that failed for now keeps the chat and says so, with a
+        // Retry, instead of leaving only a red line or walking out.
+        XCTAssertEqual(
+            resolve(.init(hasRows: true, openFailed: true, openFailedRetryable: true)),
+            .couldNotRestore
+        )
+        // Outranks the checking and stale states the failure leaves behind.
+        XCTAssertEqual(
+            resolve(.init(hasRows: true, openFailed: true, openFailedRetryable: true,
+                          isSynchronizing: true, isStale: true)),
+            .couldNotRestore
+        )
+    }
+
+    func testAFailedOpenThatRetryingCannotFixStaysQuiet() {
+        // Gone, refused or a Kanban worker's: the error says it.
+        XCTAssertEqual(resolve(.init(hasRows: true, openFailed: true, openFailedRetryable: false)), .hidden)
+    }
+
+    func testARetryableFailureNeedsRowsAndGivesWayToTheBannerAndALiveTurn() {
+        XCTAssertEqual(resolve(.init(hasRows: false, openFailed: true, openFailedRetryable: true)), .hidden)
+        XCTAssertEqual(
+            resolve(.init(hasRows: true, offlineBannerShown: true, openFailed: true, openFailedRetryable: true)),
+            .hidden
+        )
+        XCTAssertEqual(
+            resolve(.init(hasRows: true, openFailed: true, openFailedRetryable: true, liveTurnRunning: true)),
+            .hidden
+        )
+    }
+
     func testAStaleChatThatIsNotBeingCheckedCouldNotBeChecked() {
         XCTAssertEqual(resolve(.init(hasRows: true, isStale: true)), .couldNotCheck)
     }
