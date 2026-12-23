@@ -8,8 +8,8 @@ extension XCTestCase {
     /// settled on before it, so a test that puts the page in a state by hand
     /// (a sign-in landing, an ended page process) waits for this first. In
     /// the app every such state comes from the page, so none precedes its
-    /// load. Not async, and called straight after making the bridge: the
-    /// load can start as soon as the test waits for anything.
+    /// load. Call it straight after making the bridge: the load can start as
+    /// soon as the test waits for anything.
     func firstLoadStarted(of bridge: DashboardTicketBridge) -> XCTestExpectation {
         let started = expectation(description: "the bridge's first page load started")
         started.assertForOverFulfill = false
