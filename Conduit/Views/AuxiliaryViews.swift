@@ -333,6 +333,8 @@ struct ContextWindowBar: View {
 struct SettingsSnapshot: Identifiable {
     let id = UUID()
     let server: String?
+    /// The dashboard `profile` is on: two can both have a "default".
+    let dashboardID: UUID?
     let profile: String
     let defaultProfileName: String
     /// The active profile as people see it: Hermes' display name when set.
@@ -767,7 +769,13 @@ struct SettingsView: View {
                             }
                         },
                         voice: appState.gptLiveVoice,
-                        setVoice: { appState.setGPTLiveVoice($0) },
+                        // A custom voice's ID is saved as its field goes, a
+                        // switch of profile or dashboard included: never on
+                        // the next one.
+                        setVoice: { voice in
+                            guard appState.activeProfile == snapshot.profile, appState.activeDashboardID == snapshot.dashboardID else { return }
+                            appState.setGPTLiveVoice(voice)
+                        },
                         memory: appState.gptLiveMemoryEnabled,
                         setMemory: { appState.setGPTLiveMemoryEnabled($0) },
                         watchMemoryPending: appState.watchMemorySyncPending(.gptLive),
@@ -778,7 +786,10 @@ struct SettingsView: View {
                         billing: appState.gptLiveBilling,
                         setBilling: { appState.setGPTLiveBilling($0) },
                         apiVoice: appState.gptLiveAPIVoice,
-                        setAPIVoice: { appState.setGPTLiveAPIVoice($0) },
+                        setAPIVoice: { voice in
+                            guard appState.activeProfile == snapshot.profile, appState.activeDashboardID == snapshot.dashboardID else { return }
+                            appState.setGPTLiveAPIVoice(voice)
+                        },
                         apiMaxMinutes: appState.gptLiveAPIMaxMinutes,
                         setAPIMaxMinutes: { appState.setGPTLiveAPIMaxMinutes($0) },
                         apiHermesCalls: appState.gptLiveAPIHermesCalls,
@@ -861,6 +872,10 @@ struct SettingsView: View {
                         enabled: appState.voicePushToTalkEnabled,
                         setEnabled: { appState.setVoicePushToTalk($0) }
                     ),
+                    turnPause: VoiceTurnPauseSettingsModel(
+                        choice: appState.voiceTurnPause,
+                        setChoice: { appState.setVoiceTurnPause($0) }
+                    ),
                     // Only V2 has the big button beside a chat.
                     chatVoiceButton: V2ShellPreference.isOn ? ChatVoiceButtonSettingsModel(
                         choice: ChatVoiceButtonAction.offeredChoice(appState.chatVoiceButtonOverride),
@@ -886,8 +901,10 @@ struct SettingsView: View {
                         ? { Task { await appState.syncAgentSettings() } }
                         : nil
                 )
-                // A change Hermes made reseeds the page's values.
-                .id(appState.agentSettings.revision)
+                // A change Hermes made reseeds the page's values. A switch of
+                // profile or dashboard ends the page as it was, so what it
+                // saves as it goes still checks the ones it opened on.
+                .id("\(snapshot.id)|\(appState.agentSettings.revision)")
                 .task { await appState.syncAgentSettings() }
             } else {
                 SettingsDetailContainer {
@@ -1683,7 +1700,7 @@ private struct SettingsHomeRowLabel: View {
 
     var body: some View {
         HStack(spacing: 12) {
-            Image(systemName: row.icon).scaledFont(.subheadline.weight(.semibold)).conduitFixedGlyph().foregroundStyle(.conduitAccent).frame(width: 25)
+            Image(systemName: row.icon).scaledFont(.subheadline.weight(.semibold)).conduitFixedGlyph().foregroundStyle(.conduitAccent).frame(width: 25).accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
                 Text(row.title).scaledFont(.subheadline.weight(.semibold))
                 HStack(spacing: 5) {
@@ -1694,7 +1711,7 @@ private struct SettingsHomeRowLabel: View {
                 }
             }
             Spacer(minLength: 8)
-            Image(systemName: "chevron.right").scaledFont(.caption.weight(.semibold)).foregroundStyle(.conduitTertiary)
+            Image(systemName: "chevron.right").scaledFont(.caption.weight(.semibold)).foregroundStyle(.conduitTertiary).accessibilityHidden(true)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.vertical, 5)
@@ -1864,11 +1881,12 @@ struct ChatSettingsDetail: View {
     static var fields: [ProfileSettingField] { [
         .init(key: "display.personality", label: AppLocalization.string("Personality"), help: AppLocalization.string("Default response style for new conversations.", table: .settings), control: .options([], defaultValue: "")),
         .init(key: ProfileTimeZone.configKey, label: AppLocalization.string("Timezone", table: .settings), help: AppLocalization.string("Used for dates, reminders, and scheduled work.", table: .settings), control: .timeZone),
-        .init(key: ReasoningDisplayMode.settingKey, label: AppLocalization.string("Thinking"), help: AppLocalization.string("Show puts Hermes' thinking in every chat. On request hides it, with Show thinking in a run's menu and a reply's ⋯. Off hides it everywhere.", table: .settings), control: .labeledOptions([(value: ReasoningDisplayMode.show.rawValue, label: AppLocalization.string("Show in every chat", table: .settings)), (value: ReasoningDisplayMode.onRequest.rawValue, label: AppLocalization.string("On request", table: .settings)), (value: ReasoningDisplayMode.off.rawValue, label: AppLocalization.string("Off"))], defaultValue: ReasoningDisplayMode.show.rawValue)),
+        .init(key: ReasoningDisplayMode.settingKey, label: AppLocalization.string("Thinking (setting)"), help: AppLocalization.string("Show puts Hermes' thinking in every chat. On request hides it, with Show thinking in a run's menu and a reply's ⋯. Off hides it everywhere.", table: .settings), control: .labeledOptions([(value: ReasoningDisplayMode.show.rawValue, label: AppLocalization.string("Show in every chat", table: .settings)), (value: ReasoningDisplayMode.onRequest.rawValue, label: AppLocalization.string("On request", table: .settings)), (value: ReasoningDisplayMode.off.rawValue, label: AppLocalization.string("Off"))], defaultValue: ReasoningDisplayMode.show.rawValue)),
         .init(key: ThinkingOpenMode.configKey, label: AppLocalization.string("Open thinking", table: .settings), help: AppLocalization.string("Always keeps Hermes' thinking open. While running opens it as Hermes thinks, then folds it when the reply is done. When I open them keeps it folded until you open it. Tool cards follow Open tool cards.", table: .settings), control: .labeledOptions([(value: ThinkingOpenMode.always.rawValue, label: AppLocalization.string("Always")), (value: ThinkingOpenMode.running.rawValue, label: AppLocalization.string("While running", table: .settings)), (value: ThinkingOpenMode.never.rawValue, label: AppLocalization.string("When I open them", table: .settings))], defaultValue: ThinkingOpenMode.never.rawValue)),
         .init(key: "display.tool_progress", label: AppLocalization.string("Tool cards", table: .settings), help: AppLocalization.string("Show tool calls and expandable details in conversations.", table: .settings), control: .textToggle(onValue: "all", offValue: "off", defaultValue: true)),
         .init(key: ToolCardsOpenMode.settingKey, label: AppLocalization.string("Open tool cards", table: .settings), help: AppLocalization.string("Always keeps steps and tool details open. While running opens the steps Hermes is working on, then folds them when the reply is done. When I open them keeps steps folded until you open them.", table: .settings), control: .labeledOptions([(value: ToolCardsOpenMode.always.rawValue, label: AppLocalization.string("Always")), (value: ToolCardsOpenMode.running.rawValue, label: AppLocalization.string("While running", table: .settings)), (value: ToolCardsOpenMode.never.rawValue, label: AppLocalization.string("When I open them", table: .settings))], defaultValue: ToolCardsOpenMode.running.rawValue)),
         .init(key: ProfileDisplayPreferences.foldNotesConfigKey, label: AppLocalization.string("Fold progress notes", table: .settings), help: AppLocalization.string("Folds what Hermes says while it works, with its steps, into one row that shows how long it worked. The reply stays out. Open tool cards decides when the row opens.", table: .settings), control: .toggle(defaultValue: false)),
+        .init(key: ProfileDisplayPreferences.proactiveBoardsConfigKey, label: AppLocalization.string("Proactive boards", table: .settings), help: AppLocalization.string("Hermes draws a board or a diagram without being asked when a picture makes an answer easier to understand, like how a system fits together or the steps of a process. The explanation stays in its reply. Off, it draws only when you ask or an answer would be hard to read without one. Needs a Conduit plugin update.", table: .settings), control: .toggle(defaultValue: false)),
         .init(key: "display.memory_notifications", label: AppLocalization.string("Self-improvement updates", table: .settings), help: AppLocalization.string("Choose whether Conduit follows Hermes, always shows, or never shows maintenance updates.", table: .settings), control: .labeledOptions([(value: "default", label: AppLocalization.string("Use Hermes default", table: .settings)), (value: "on", label: AppLocalization.string("Always show", table: .settings)), (value: "off", label: AppLocalization.string("Never show", table: .settings))], defaultValue: "default")),
         .init(key: "agent.image_input_mode", label: AppLocalization.string("Image attachments", table: .settings), help: AppLocalization.string("How Hermes supplies images to a model.", table: .settings), control: .options(["auto", "native", "text"], defaultValue: "auto")),
         .init(key: "sessions.auto_archive", label: AppLocalization.string("Auto-archive stale chats", table: .settings), help: AppLocalization.string("Archive chats nobody has touched for a while. Pinned chats stay, and nothing is deleted.", table: .settings), control: .toggle(defaultValue: false), requiresSchema: true),

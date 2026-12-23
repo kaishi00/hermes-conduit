@@ -450,7 +450,7 @@ extension AppStateVoiceCapabilityTests {
             sent = body
             return ["ok": true, "prompts": []]
         }
-        XCTAssertEqual(sent["features"] as? [String], ["maps-navigate", "show-cards", "chat-cards", "info-cards", "media-cards", "live-cards", "text-drafts", "email-texts", "board-cards", "room-boards", "diff-cards", "composed-cards", "review-cards", "room-asks", "link-asks", "room-work", "pulse-looks", "pulse-more-shapes", "placed-boards", "reply-html", "pc-asks", "pulse-added", "local-card-media", "live-card-frames", "pulse-prep", "card-code"])
+        XCTAssertEqual(sent["features"] as? [String], ["maps-navigate", "show-cards", "chat-cards", "info-cards", "media-cards", "live-cards", "text-drafts", "email-texts", "board-cards", "room-boards", "diff-cards", "composed-cards", "review-cards", "room-asks", "link-asks", "room-work", "pulse-looks", "pulse-more-shapes", "placed-boards", "reply-html", "pc-asks", "pulse-added", "local-card-media", "live-card-frames", "pulse-prep", "card-code", "ui-cards", "card-pictures", "card-data", "card-pages"])
     }
 
     func testRunWorksAskIsARoomsAskToStartWork() throws {
@@ -1263,8 +1263,7 @@ extension AppStateVoiceCapabilityTests {
 
     func testNoProfilesExchangeStartsAfterThePushWakesDeadline() async throws {
         let (appState, held) = try presentedScheduleApp(profiles: ["default", "a", "b", "c", "d", "e"])
-        // Past the cookie lookups' worst case (2 s each, the first alone,
-        // then four at once), so all five start before it.
+        // Long enough that all five start before it, on a loaded runner too.
         let deadline = Date().addingTimeInterval(8)
         let sweep = Task { await appState.syncPresentedScreens(everyProfile: true, deadline: deadline) }
         try await held.waitForRequests(1)

@@ -165,6 +165,7 @@ extension AppState {
             ToolCardsOpenMode.settingKey: .text(kept.toolCardsOpenMode.rawValue),
             ThinkingOpenMode.configKey: .text(kept.openThinking.rawValue),
             ProfileDisplayPreferences.foldNotesConfigKey: .bool(kept.foldsProgressNotes),
+            ProfileDisplayPreferences.proactiveBoardsConfigKey: .bool(kept.proactiveBoards),
         ]
         if !kept.showReviews { values["display.memory_notifications"] = .text("off") }
         return values.filter { keys.contains($0.key) }
@@ -374,9 +375,10 @@ extension AppState {
         config["reasoning"] = nil
     }
 
-    /// One GET, change and PUT of the whole profile config, run after any
-    /// earlier one finishes (ProfileConfigWriteQueue, shared with the
-    /// voice settings' own service). Settings pages save independently
+    /// One GET of the profile config, a change to it and a PUT of what
+    /// changed (ProfileConfigChanges), run after any earlier one finishes
+    /// (ProfileConfigWriteQueue, shared with the voice settings' own
+    /// service). Settings pages save independently
     /// (the Model page has three savers), and two overlapping round trips
     /// would let the later PUT put back what the earlier one changed.
     private func updateProfileConfig(
@@ -399,12 +401,19 @@ extension AppState {
                 throw CancellationError()
             }
             guard self.ownsDashboardRuntime(owner) else { throw CancellationError() }
+            let read = config
             change(&config)
+            let changes = ProfileConfigChanges.from(read, to: config)
+            // Hermes already has it as asked.
+            guard !changes.isEmpty else {
+                self.keepWrittenAnswer(config, for: KeptRoute.config, profile: profile, owner: owner, removals: removals)
+                return
+            }
             do {
                 _ = try await bridge.requestJSON(
                     path: self.dashboardPath(KeptRoute.config, profile: profile),
                     method: "PUT",
-                    body: ["config": config, "profile": profile]
+                    body: ["config": changes, "profile": profile]
                 )
             } catch DashboardTicketBridgeError.answeredAfterSwitch {
                 // Its own dashboard took it, after a switch away: what's kept
@@ -807,6 +816,8 @@ extension ProfileDisplayPreferences {
             openThinking = ThinkingOpenMode(configValue: value.textValue)
         case Self.foldNotesConfigKey:
             if let folds = value.boolValue { foldsProgressNotes = folds }
+        case Self.proactiveBoardsConfigKey:
+            if let boards = value.boolValue { proactiveBoards = boards }
         case "display.expand_tools":
             if let expand = value.boolValue { expandToolsByDefault = expand }
         case ToolCardsOpenMode.settingKey:

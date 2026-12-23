@@ -397,6 +397,9 @@ struct V2ChatsView: View {
     /// Hermes' full-text search behind the field, for chats whose messages
     /// match ("In messages").
     @StateObject private var contentSearch = SessionContentSearchModel()
+    /// The face whose search shows its workstreams past the first few,
+    /// until the query changes.
+    @State private var everyWorkMatchOf: String?
     /// The Live Pages the search finds by title, read once a search starts.
     @StateObject private var pageSearch = PagesListModel()
     /// A found page, open full screen over the list.
@@ -899,6 +902,7 @@ struct V2ChatsView: View {
         }
         // Searching is looking at the list: it catches up at once.
         .onChange(of: searchText) { _, _ in
+            everyWorkMatchOf = nil
             if isShown { appState.noteChatListInteraction() }
         }
         // Back in the app over the list: it reads the catalog again if its
@@ -1712,17 +1716,33 @@ struct V2ChatsView: View {
         !searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
-    /// What the content search follows: the query, and where it goes.
+    /// Whose chats the list shows: All's, the profile in use's, or those of
+    /// another combined dashboard's profile picked on the strip.
+    private var searchedFace: String {
+        appState.chatsFarProfileInEffect?.chipID ?? (appState.isAllProfilesChatsOn ? "" : appState.activeProfile)
+    }
+
+    /// Whether the search keeps up with its bots' work: while the list shows
+    /// what it finds. Under a chat opened from it, each step of that chat's
+    /// work would redraw the whole app; a filter lists no workstreams.
+    private func followsWork(_ query: String) -> Bool {
+        !query.isEmpty && selection.isEmpty && isShown
+    }
+
+    /// What the content search follows: the query, where it goes, and whose
+    /// work it keeps up with.
     private func contentSearchKey(_ query: String) -> String {
         let bridge = appState.dashboardTicketBridge.map { String(describing: ObjectIdentifier($0)) } ?? "-"
         let others = appState.isAllProfilesChatsOn ? appState.allProfilesIncluded.joined(separator: ",") : ""
         // The other combined dashboards searched with All, by connection.
         let far = appState.isAllProfilesChatsOn ? appState.farContentSearches.map(\.key).joined(separator: ",") : ""
-        return [query, appState.activeProfile, others, String(appState.isConnected), bridge, far]
+        let work = followsWork(query) ? appState.searchedWorkKey : ""
+        return [query, appState.activeProfile, others, String(appState.isConnected), bridge, far, work]
             .joined(separator: "\u{1F}")
     }
 
     private func updateContentSearch(_ query: String) {
+        appState.followSearchedWork(followsWork(query))
         contentSearch.update(
             query: query,
             context: appState.sessionContentSearchContext(acrossAllProfiles: appState.isAllProfilesChatsOn)
@@ -1753,9 +1773,10 @@ struct V2ChatsView: View {
         return PagesListModel.titled(pageSearch.rows, query: searchText)
     }
 
-    /// Chats whose messages match and the list above (`displayed`) doesn't
-    /// already show. Under a filter, only chats that filter lists.
-    private func contentSearchRows(_ displayed: [SessionSummary]) -> [SessionContentSearchRow] {
+    /// Chats whose messages match and the list above (`displayed`, and the
+    /// workstreams found by `named`) doesn't already show. Under a filter,
+    /// only chats that filter lists.
+    private func contentSearchRows(_ displayed: [SessionSummary], named: [BotWorkMatch]) -> [SessionContentSearchRow] {
         guard isSearching, !contentSearch.hits.isEmpty else { return [] }
         let known = appState.activeProfileSessions + appState.activeProfileCronSessions
             + (appState.isAllProfilesChatsOn
@@ -1776,9 +1797,13 @@ struct V2ChatsView: View {
                 return appState.rowProfile(session)
             }
         )
-        // A bot's workstreams belong to its Work panel, as its Bot Chat does.
-        let shown = rows.filter { row in
-            !(row.session.map(appState.isWorkstreamRow) ?? appState.isWorkstreamSession(row.hit.sessionID))
+        // A bot's workstream shows as one: its name and its bot's, and no
+        // row actions, since its chat is its bot's to manage.
+        let alreadyNamed = Set(named.map(\.id))
+        let shown = rows.compactMap { row -> SessionContentSearchRow? in
+            guard let match = appState.workstream(of: row) else { return row }
+            return alreadyNamed.contains(match.id)
+                ? nil : SessionContentSearchRow(hit: row.hit, session: nil, workstream: match)
         }
         // Pulse's chat stays behind the Pulse screen, message matches too.
         guard appState.showsPulseScreen, let home = appState.pulseHomeChat else { return shown }
@@ -1838,7 +1863,12 @@ struct V2ChatsView: View {
         // to every dashboard when a local row or the selection settles the lookup.
         let localOnly = search.exact && (!displayed.isEmpty || !selection.isEmpty || appState.chatsFarProfileInEffect != nil)
         let lookup = showingProjects || localOnly ? "" : searchText
-        let contentRows = lookup.isEmpty ? [] : contentSearchRows(displayed).filter {
+        // A filter lists chats of its kind, and none of them is a workstream.
+        let workMatches = search.exact || !selection.isEmpty ? [] : appState.workstreams(named: lookup)
+        // One still behind Show more isn't drawn by name yet, so a message
+        // found in it shows below.
+        let namedWork = everyWorkMatchOf == searchedFace ? workMatches : Array(workMatches.prefix(BotWorkSearch.shownFirst))
+        let contentRows = lookup.isEmpty ? [] : contentSearchRows(displayed, named: namedWork).filter {
             !search.exact || $0.hit.identities.contains(lookup.trimmingCharacters(in: .whitespacesAndNewlines))
         }
         let pageRows = search.exact ? [] : pageMatches
@@ -1846,7 +1876,7 @@ struct V2ChatsView: View {
         let expanded = expandedNestIDs
         let layout = SidebarOfflineLayout.visibility(
             showingProjects: false,
-            displayedSessionsEmpty: displayed.isEmpty && contentRows.isEmpty && pageRows.isEmpty,
+            displayedSessionsEmpty: displayed.isEmpty && workMatches.isEmpty && contentRows.isEmpty && pageRows.isEmpty,
             isLoadingList: appState.isLoadingChatList
         )
         // The sections the list draws, worked out once: the rows read
@@ -1947,6 +1977,21 @@ struct V2ChatsView: View {
                 .listRowSeparator(.hidden)
             }
 
+            // Over the chats, which can run long, and a few until asked for:
+            // neither buries the other.
+            if layout.liveSections && !workMatches.isEmpty {
+                Section {
+                    ForEach(namedWork) { match in
+                        workstreamRow(match)
+                    }
+                    if workMatches.count > namedWork.count {
+                        workstreamsShowMoreRow(hiddenCount: workMatches.count - namedWork.count)
+                    }
+                } header: {
+                    sectionHeader(AppLocalization.string("Workstreams"))
+                }
+            }
+
             if byProfile {
                 // A section per profile, its pinned chats first; then a
                 // section per other combined dashboard's profile, under its
@@ -1979,7 +2024,11 @@ struct V2ChatsView: View {
             if layout.liveSections && (!contentRows.isEmpty || contentSearch.isSearching) {
                 Section {
                     ForEach(contentRows) { row in
-                        contentSearchRow(row)
+                        if let match = row.workstream {
+                            workstreamRow(match, snippet: row.hit.snippet)
+                        } else {
+                            contentSearchRow(row)
+                        }
                     }
                 } header: {
                     contentSearchHeader
@@ -2070,7 +2119,7 @@ struct V2ChatsView: View {
             pageSearch.reset()
         }
         .sheet(item: $openPage) { row in
-            PageViewerSheet(summary: row.page, client: appState.pagesClient(for: row.source))
+            appState.pageViewer(row)
         }
         .onChange(of: appState.activeSessionId) { _, _ in revealActiveNestAncestors() }
         .onChange(of: displayed) { _, _ in
@@ -2715,6 +2764,46 @@ struct V2ChatsView: View {
             Spacer(minLength: 0)
         }
         .listRowInsets(EdgeInsets())
+    }
+
+    /// A bot's workstream the search found: its name, whose it is, and where
+    /// it stands, or the matching line when its messages were what matched.
+    private func workstreamRow(_ match: BotWorkMatch, snippet: SessionSearchSnippet? = nil) -> some View {
+        Button {
+            Haptics.light()
+            appState.dismissSidebarDrawer(opening: true)
+            appState.openWorkstream(session: match.sessionID, profile: match.profile, in: match.farDashboardID)
+        } label: {
+            V2ContentMatchRow(
+                title: match.title,
+                time: match.place,
+                snippet: snippet ?? SessionSearchSnippet(runs: [.init(text: match.status, isMatch: false)]),
+                selection: .chat(
+                    isActive: appState.isOnScreen(workstream: match.sessionID, profile: match.profile, in: match.farDashboardID),
+                    beside: openBeside
+                )
+            )
+        }
+        .buttonStyle(.plain)
+        .v2ListRow()
+    }
+
+    private func workstreamsShowMoreRow(hiddenCount: Int) -> some View {
+        Button {
+            Haptics.selection()
+            withSectionToggleAnimation(rows: hiddenCount) { everyWorkMatchOf = searchedFace }
+        } label: {
+            Label(AppLocalization.string("Show \(hiddenCount) more"), systemImage: "chevron.down")
+                .scaledFont(.subheadline.weight(.medium))
+                .foregroundStyle(Color.conduitAccent)
+                .padding(.horizontal, 16)
+                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .listRowInsets(EdgeInsets())
+        .listRowBackground(Color.clear)
+        .listRowSeparator(.hidden)
     }
 
     /// A chat Hermes found by its messages: its title, then the matching

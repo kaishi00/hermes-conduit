@@ -925,7 +925,9 @@ extension AppState {
             profile: copy.profile,
             sessionIDs: ids,
             openID: transcript.sessionID,
-            rowID: copy.snapshot.sessions.first { $0.matches([transcript.sessionID]) }?.id ?? transcript.sessionID
+            rowID: SavedRowIdentity.row(
+                of: transcript.sessionID, identities: [], in: copy.snapshot.sessions, ownIDs: { [$0.id] }, aliases: \.aliases
+            )?.id ?? transcript.sessionID
         )
         offlineChatPresentation?.picked = OfflineChatPresentation.PickedChat(
             title: transcript.title,

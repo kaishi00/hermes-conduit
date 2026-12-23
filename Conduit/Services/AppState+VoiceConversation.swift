@@ -70,6 +70,14 @@ extension AppState {
         return sent
     }
 
+    /// Words `submitVoiceTranscript` sends now wait for a turn of their own
+    /// behind the running one. Not when they answer a card that turn waits
+    /// on, nor on a gateway without Queue, known once it refused them.
+    var voiceWordsQueueBehindRunningTurn: Bool {
+        turnState.isRunning && chatBusyInputMode == .queue && !openChatWaitsOnUserAnswer
+            && client?.refusesQueuedPrompts != true
+    }
+
     /// Speech while Hermes thinks: the words steer the running turn, as
     /// the composer's Steer does, whatever the composer's busy mode is.
     /// With no running turn the controller sends them as a new turn; a
@@ -506,7 +514,10 @@ extension AppState {
     func refreshVoiceCapabilities() async {
         let profile = activeProfile
         guard isConnected, let bridge = dashboardTicketBridge else {
-            voiceCapabilitySnapshot = .unavailable
+            // A drop says nothing about the host's voice: the last answer
+            // stands until the reconnect's, so a reply played before that one
+            // is in isn't read in this iPhone's voice instead (issue 5291).
+            if !keepsVoiceThroughDrop { voiceCapabilitySnapshot = .unavailable }
             isVoiceEnabled = false
             voiceConversationController.setGateway(nil)
             refreshReadAloudGateway()
@@ -540,7 +551,11 @@ extension AppState {
             objectWillChange.send()
         }
         let capability = service.snapshot.capability
-        if voiceCapabilitySnapshot != capability { voiceCapabilitySnapshot = capability }
+        // Dropped again while it was read: no answer, so the last one stands.
+        if capability.isGatewayConnected || isConnected || !keepsVoiceThroughDrop {
+            if voiceCapabilitySnapshot != capability { voiceCapabilitySnapshot = capability }
+            voiceCapabilityProfile = profile
+        }
         var preferences = loadVoiceProfilePreferences(profile: profile)
         // PR #159 authority, enforced centrally: while the controller owns a
         // live Voice session for THIS profile, its live mute is
@@ -564,6 +579,7 @@ extension AppState {
         if voicePushToTalkEnabled != (preferences.pushToTalk ?? false) {
             voicePushToTalkEnabled = preferences.pushToTalk ?? false
         }
+        if voiceTurnPause != (preferences.turnPause ?? .standard) { voiceTurnPause = preferences.turnPause ?? .standard }
         if chatVoiceButtonOverride != preferences.chatVoiceButton { chatVoiceButtonOverride = preferences.chatVoiceButton }
         voiceConversationController.setProfilePreferences(preferences)
         // Voice settings shows this profile's unsaved calls, not the last one's.
@@ -687,6 +703,16 @@ extension AppState {
         guard isConnected else { return false }
         updateActiveProfileVoicePreferences { $0.pushToTalk = enabled ? true : nil }
         voicePushToTalkEnabled = enabled
+        return true
+    }
+
+    /// How long a pause ends a turn in Classic voice (issue 5268). Applies
+    /// at once, also in an open conversation.
+    @discardableResult
+    func setVoiceTurnPause(_ pause: VoiceTurnPause) -> Bool {
+        guard isConnected else { return false }
+        updateActiveProfileVoicePreferences { $0.turnPause = pause == .standard ? nil : pause }
+        voiceTurnPause = pause
         return true
     }
 
@@ -1842,6 +1868,7 @@ extension AppState {
     /// `speakingAs`: a room bot's or a Bot Chat's profile, so Hermes reads
     /// its message with that profile's own voice. Nil is the active profile.
     private func assignReadAloudGateway(speakingAs profile: String? = nil) {
+        readAloudGatewayKeptThroughDrop = false
         readAloudSpeaker = profile.map { ($0, activeProfile) }
         if let factory = readAloudGatewayFactoryForTesting {
             messageReadAloudController.setGateway(factory(profile ?? activeProfile))
@@ -1851,14 +1878,34 @@ extension AppState {
         readAloudGatewayBridge = dashboardTicketBridge
     }
 
+    /// Only the connection is gone: the same dashboard and profile as the
+    /// voice answer in hand, which comes back with it.
+    private var keepsVoiceThroughDrop: Bool {
+        !isConnected && connection != nil && dashboardTicketBridge != nil && voiceCapabilityProfile == activeProfile
+    }
+
     func refreshReadAloudGateway(rebuild: Bool = false) {
         if readAloudCapabilityUnavailableReason != nil {
+            // The speech Hermes already sent plays on through a drop, and one
+            // still arriving comes over its own request, not the chat's
+            // socket. A new tap waits for the connection (issue 5291).
+            if keepsVoiceThroughDrop, readAloudGatewayIsCurrent {
+                readAloudGatewayKeptThroughDrop = true
+                return
+            }
             messageReadAloudController.setGateway(nil)
             readAloudGatewayBridge = nil
             readAloudSpeaker = nil
             return
         }
-        guard rebuild || !readAloudGatewayIsCurrent else { return }
+        let reconnected = readAloudGatewayKeptThroughDrop
+        readAloudGatewayKeptThroughDrop = false
+        guard rebuild || !readAloudGatewayIsCurrent else {
+            // Hermes gets another try after a reconnect, as a new gateway
+            // gives it: what failed may have been the connection.
+            if reconnected { (messageReadAloudController.gateway as? HermesVoiceGateway)?.letHermesSpeakAgain() }
+            return
+        }
         assignReadAloudGateway()
     }
 

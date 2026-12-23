@@ -504,6 +504,7 @@ extension AppState {
             )
             // A bot first seen there starts with its Bot Chat read (issue 4349).
             seedBotsHomeReadBaselines(bots: bots, dashboardID: id)
+            readUnreadBotsWork(on: id, bots: snapshot.bots)
             // Its Bot Chats in Siri, Spotlight and the widgets.
             publishCombinedWidgetWorkspaces()
         }

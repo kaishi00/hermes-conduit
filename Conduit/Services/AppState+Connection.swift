@@ -1300,11 +1300,13 @@ extension AppState {
         showVoiceSheet = false
         clearClassicVoiceCards()
         voiceCapabilitySnapshot = .unavailable
+        voiceCapabilityProfile = nil
         isVoiceEnabled = false
         voiceTranscriptionMode = .hermes
         continuousConversationEnabled = true
         keepVoiceListeningWhenLocked = false
         voicePushToTalkEnabled = false
+        voiceTurnPause = .standard
         chatVoiceButtonOverride = nil
         voiceCallSaveBlockedKeys = []
         pendingVoiceCallSaves = 0

@@ -446,6 +446,25 @@ extension HermesVoiceGatewayTimeoutTests {
         XCTAssertEqual(GPTLiveVoice.all.first { $0.name == "cove" }?.label.hasPrefix("Cove · "), true)
     }
 
+    /// Desktop issue 2301: a voice made in the user's OpenAI account is named
+    /// by its ID, kept and sent as it is.
+    func testGPTLiveTakesACustomVoiceByItsID() throws {
+        let id = "voice_AbC-123_x"
+        XCTAssertTrue(GPTLiveVoice.isCustom(id))
+        for other in ["cove", "", "voice_", "Voice_abc", "voice_a b", "voice_abc\n", "voice_" + String(repeating: "a", count: 65)] {
+            XCTAssertFalse(GPTLiveVoice.isCustom(other), "\(other) isn't a custom voice's ID")
+        }
+        XCTAssertEqual(GPTLiveVoice.displayName(id), id, "an ID is shown as it is")
+        XCTAssertEqual(GPTLiveVoice.displayName("cove"), "Cove")
+        XCTAssertNil(GPTLiveSession.voiceNote(requested: id, applied: id))
+        var preferences = VoiceProfilePreferences()
+        preferences.gptLiveVoice = id
+        preferences.gptLiveAPIVoice = id
+        let kept = try JSONDecoder().decode(VoiceProfilePreferences.self, from: JSONEncoder().encode(preferences))
+        XCTAssertEqual(kept.gptLiveVoice, id)
+        XCTAssertEqual(kept.gptLiveAPIVoice, id)
+    }
+
     func testGPTLiveOffersChatGPTsKoreanVoicesAndNamesAChosenVoiceWhenACallNeverStarts() {
         // Issue 2388: Codex's endpoint started calls with these IDs (a made-up one never connected).
         for name in ["haetsal", "hanul"] {

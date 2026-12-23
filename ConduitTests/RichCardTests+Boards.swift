@@ -148,6 +148,8 @@ extension AppStateVoiceCapabilityTests {
         XCTAssertTrue(BesideChatCards.holdsCards(board, boards: boards), "Hermes' conduit_show with its board")
         XCTAssertFalse(BesideChatCards.holdsCards(other, boards: boards), "another tool's row")
         XCTAssertFalse(BesideChatCards.holdsCards(reply, boards: boards), "a reply placing no board")
+        let writing = ChatMessage(id: "a3", role: .assistant, content: "```ui\n<Card>\n</Card>\n```", timestamp: "2026-11-03T22:00:03Z")
+        XCTAssertTrue(BesideChatCards.holdsCards(writing, boards: boards), "a reply that writes a card")
         boards.placed = ["a2": ["k1"]]
         XCTAssertFalse(BesideChatCards.holdsCards(placing, boards: boards), "a board the pane doesn't hold")
         boards.shown = ["k1": try XCTUnwrap(RichBoard.board(for: try boardTool(answer)))]

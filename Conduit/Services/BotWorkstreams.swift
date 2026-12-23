@@ -211,6 +211,13 @@ struct BotWorkItem: Identifiable, Equatable {
 
     var doneCount: Int { checklist.filter { $0.state == .done }.count }
 
+    /// Where it stands under its chat's title: with a checklist under way,
+    /// the step it's on too ("Working · step 2 of 4").
+    var titleStatus: String {
+        guard isWorking, let doing = checklist.firstIndex(where: { $0.state == .doing }) else { return statusText }
+        return AppLocalization.string("\(statusText) · step \(String(doing + 1)) of \(String(checklist.count)) (workstreams)", table: .bots)
+    }
+
     /// Its checklist as the chat's Tasks line draws a plan, so a
     /// workstream's chat shows it the way any chat shows Hermes' own.
     /// Nil when it keeps none.

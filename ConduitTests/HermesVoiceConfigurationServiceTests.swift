@@ -926,9 +926,9 @@ final class HermesVoiceConfigurationServiceTests: XCTestCase {
         XCTAssertTrue(openai?.fields.contains { $0.key == "tts.openai.speed" } ?? false)
     }
 
-    /// Field saves flow through the profile-scoped full-document config
-    /// write — the exact dotted key, under the profile's request scope, with
-    /// pre-existing provider values preserved.
+    /// Field saves send the exact dotted key alone, under the profile's
+    /// request scope: Hermes merges it over the file, and the rest of the
+    /// document would put back another client's save (issue 5282).
     func testSavingOpenAIBaseURLWritesProfileScopedConfigKey() async throws {
         let requester = MockVoiceConfigurationRequester()
         requester.routes = [
@@ -949,7 +949,9 @@ final class HermesVoiceConfigurationServiceTests: XCTestCase {
         let tts = try XCTUnwrap((configPUT?.body?["config"] as? [String: Any])?["tts"] as? [String: Any])
         let openai = try XCTUnwrap(tts["openai"] as? [String: Any])
         XCTAssertEqual(openai["base_url"] as? String, "https://tts.example.com/v1")
-        XCTAssertEqual(openai["voice"] as? String, "alloy")
+        XCTAssertEqual(Array(openai.keys), ["base_url"])
+        XCTAssertEqual(Array(tts.keys), ["openai"])
+        XCTAssertEqual((configPUT?.body?["config"] as? [String: Any]).map { Array($0.keys) }, ["tts"])
         XCTAssertEqual(service.snapshot.values["tts.openai.base_url"], "https://tts.example.com/v1")
     }
 
@@ -1042,7 +1044,8 @@ final class HermesVoiceConfigurationServiceTests: XCTestCase {
     /// plugin reads as unset; the unset route takes only stt and tts.
     func testClearingAValueThePluginReadsStaysInHermesSave() async throws {
         for (key, path) in [("voice.speech_server.model", ["speech_server", "model"]),
-                            ("voice.local_live.front_model.api_key", ["local_live", "front_model", "api_key"])] {
+                            ("voice.local_live.front_model.api_key", ["local_live", "front_model", "api_key"]),
+                            (LocalLiveFrontModelSettingsView.reasoningEffortKey, ["local_live", "front_model", "reasoning_effort"])] {
             let requester = MockVoiceConfigurationRequester()
             requester.routes = [
                 "/api/config": ["voice": ["speech_server": ["model": "own"], "local_live": ["front_model": ["api_key": "sk-old"]]]],
@@ -1061,6 +1064,31 @@ final class HermesVoiceConfigurationServiceTests: XCTestCase {
             for part in path { value = (value as? [String: Any])?[part] }
             XCTAssertEqual(try XCTUnwrap(value as? String, key), "", key)
         }
+    }
+
+    /// Local's fast model says how much it thinks: "" leaves it to the
+    /// model, and nil is a plugin without the setting, which gets no choice.
+    func testTheFastModelsThinkingIsReadFromItsStatus() {
+        func effort(_ row: [String: Any]) -> String? { LocalLiveFrontModelStatus(response: row).reasoningEffort }
+        XCTAssertNil(effort(["configured": true]))
+        XCTAssertEqual(effort(["reasoning_effort": NSNull()]), "")
+        XCTAssertEqual(effort(["reasoning_effort": "none"]), "none")
+        XCTAssertEqual(effort(["reasoning_effort": " Off "]), "none")
+        XCTAssertEqual(effort(["reasoning_effort": "very hard"]), "very hard")
+    }
+
+    /// Thinking offers the model's own default and four levels; one set by
+    /// hand in the config is kept, in its place among them.
+    func testTheFastModelsThinkingChoicesKeepALevelSetByHand() {
+        func choices(_ effort: String) -> [String] {
+            LocalLiveFrontModelSettingsView.thinkingChoices(keeping: effort).map(\.id)
+        }
+        XCTAssertEqual(choices(""), ["", "none", "low", "medium", "high"])
+        XCTAssertEqual(choices("high"), ["", "none", "low", "medium", "high"])
+        XCTAssertEqual(choices("minimal"), ["", "none", "minimal", "low", "medium", "high"])
+        XCTAssertEqual(choices("very hard"), ["", "none", "low", "medium", "high", "very hard"])
+        XCTAssertEqual(LocalLiveFrontModelSettingsView.thinkingChoices(keeping: "").map(\.title),
+                       ["Model default", "Off", "Low", "Medium", "High"])
     }
 
     /// The plugin has the route but the removal fails: the pick says so

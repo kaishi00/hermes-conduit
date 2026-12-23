@@ -33,6 +33,8 @@ struct ChatView: View {
     /// V2: the composer floats over the transcript, which scrolls on under
     /// it and fades, instead of ending at a hard edge above it.
     @Environment(\.v2ComposerRests) private var composerFloats
+    /// A window wide enough that the composer keeps its controls showing.
+    @Environment(\.composerStaysExpanded) private var composerStaysExpanded
     /// A Duo half open as a laptop: the bar under the transcript fills the
     /// half under the crease (issue 3593, mockups D and E1).
     @State private var foldDeck: ChatFoldDeck?
@@ -336,6 +338,14 @@ struct ChatView: View {
         !composerTyping || besideList
     }
 
+    /// Whether the bar with a bot's workstreams shows over its composer:
+    /// not while words are typed on a phone, where the keyboard leaves the
+    /// chat few lines and a tap meant for the field could change chats. A
+    /// wide window has the room.
+    static func showsWorkBar(composerTyping: Bool, hasRoom: Bool) -> Bool {
+        !composerTyping || hasRoom
+    }
+
     /// The minimised call bar and the composer, below the transcript.
     @ViewBuilder
     private var bottomBar: some View {
@@ -364,12 +374,6 @@ struct ChatView: View {
                         // doesn't take focus back on the coming chat.
                         ReturnKeyTextView.putAwayFocus()
                     }
-            }
-            // In a Bot Chat's deck, its running workstreams, a chip each
-            // (mockup E1); not out of the deck, where the title's work
-            // line and the Work panel have them.
-            if foldDeck != nil, let profile = appState.chatBotChatProfile {
-                ChatDeckWorkRow(work: appState.chatBotWork, profile: profile, farDashboardID: appState.farChatDashboardID)
             }
             // A live call swiped down keeps running; its bar sits here
             // (in V2, not while someone types in the composer). Beside the
@@ -425,6 +429,21 @@ struct ChatView: View {
             // their turn, and a turn a gateway restart cut off; on hermes
             // dashboard, the gateway's queue as the plugin reads it.
             AuthorityQueueDock(store: appState.authorityQueue, appState: appState, openChatID: appState.activeSessionId)
+            // A bot's chat and its workstreams', a tap apart. Next to the
+            // composer, so nothing that comes and goes above it moves it.
+            if let place = appState.botWorkPlace {
+                BotWorkBarGate(
+                    appState: appState,
+                    work: appState.chatBotWork,
+                    swapMotion: swapMotion,
+                    place: place,
+                    shows: Self.showsWorkBar(
+                        composerTyping: composerTyping, hasRoom: composerStaysExpanded || shell.hasChatBeside
+                    ),
+                    all: allWork
+                )
+                .equatable()
+            }
             // Composer + control bar. Equatable: it redraws for what it
             // shows, not for every redraw of this view.
             ComposerBarGate(appState: appState).equatable()
@@ -512,6 +531,9 @@ struct ChatView: View {
     /// The Bot Chat cover over this chat (V2's screen): while it hides the
     /// chat open before, the transcript builds no rows.
     var coverFade: BotChatCoverFade? = nil
+    /// All in the bar over a bot's composer: its Work list, which the screen
+    /// around the chat shows (V2's; the classic shell has none).
+    var allWork: BotWorkBarGate.All? = nil
 
     /// The chat-only text-size preference (issue #85). Local, device-only
     /// @AppStorage like ComposerReturnKey — never synced to Hermes or the
@@ -3303,7 +3325,7 @@ struct SettledAssistantMessageContent: View, Equatable {
 
             if !message.content.isEmpty {
                 if placedBoards.isEmpty {
-                    markdown(message.content)
+                    words(message.content)
                 } else {
                     // Cut at the lines that place a board, each board drawn
                     // where its line was.
@@ -3312,8 +3334,7 @@ struct SettledAssistantMessageContent: View, Equatable {
                         ForEach(Array(pieces.enumerated()), id: \.offset) { _, piece in
                             switch piece {
                             case .text(let text):
-                                markdown(text)
-                                    .allowsHitTesting(keptChat == nil)
+                                words(text)
                             case .board(let id):
                                 PlacedBoardView(id: id, reply: message.id)
                             }
@@ -3329,6 +3350,12 @@ struct SettledAssistantMessageContent: View, Equatable {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    /// The reply's words. In a chat kept beside, the cards the reply writes
+    /// take taps and the words around them don't.
+    private func words(_ source: String) -> some View {
+        markdown(source).environment(\.markdownTapsCardsOnly, keptChat != nil)
     }
 
     private func markdown(_ source: String) -> some View {
@@ -4619,7 +4646,7 @@ private struct SettledToolCardContent: View, Equatable {
     /// The readable part of a finished call's result, if Conduit has one.
     private var presentation: ToolResultPresentation? {
         guard let tool = message.tool, tool.status == .complete else { return nil }
-        return ToolResultPresentation.cached(toolName: tool.name, output: tool.output)
+        return ToolResultPresentation.cached(toolName: tool.name, input: tool.input, output: tool.output)
     }
 
     var body: some View {

@@ -47,16 +47,20 @@ extension AppState {
     /// Saves the Chats list as it shows now, for the next launch or switch
     /// to this profile. Only a list Hermes sent since the saved files were
     /// last wiped is saved, and only while signed in: a list still in memory
-    /// from before a sign-in failure may be another account's.
+    /// from before a sign-in failure may be another account's. A row kept
+    /// from the last saved list while the older chats load is saved again
+    /// only when the phone or Hermes still pins it: saved on the list's own
+    /// word, a chat gone from Hermes would stay pinned in it (issue 5286).
     func recordSavedChatList() {
         guard connection != nil, !showLogin,
               let dashboardID = activeDashboardID,
               savableChatListScope == WidgetWorkspaceID(dashboardID: dashboardID, profile: activeProfile),
               !isShowingSavedChatList else { return }
+        let live = Set(activeProfileSessions.map(\.id))
         let list = SavedChatList.capture(
-            sessions: listedSessions,
+            sessions: listedSessions.filter { live.contains($0.id) || isPinnedWithoutTheSavedList($0) },
             cronSessions: activeProfileCronSessions,
-            isPinned: isSessionPinned,
+            isPinned: isPinnedWithoutTheSavedList,
             voiceTags: voiceSessionTagsByKey[voiceHistoryKey(profile: activeProfile)] ?? [:],
             projects: projects,
             supportsProjects: supportsProjects
@@ -849,13 +853,18 @@ extension AppState {
         }
         if connection == nil, let copy = offlineChatPresentation {
             // Until this launch's sign-in goes through, the copy is what keeps
-            // the app and its Retry up: it stays, with nothing saved in it.
-            offlineChatPresentation = OfflineChatPresentation(
+            // the app and its Retry up: it stays, with nothing saved in it,
+            // still the chat picked or waiting for Hermes (issue 5287).
+            var emptied = OfflineChatPresentation(
                 dashboardID: copy.dashboardID,
                 profile: copy.profile,
                 snapshot: OfflineChatSnapshot(lastSessionID: nil, sessions: [], transcripts: []),
-                displayedTranscript: nil
+                displayedTranscript: nil,
+                picked: copy.picked
             )
+            emptied.isBackgroundReply = copy.isBackgroundReply
+            emptied.waitsForHermes = copy.waitsForHermes
+            offlineChatPresentation = emptied
         } else {
             dismissOfflineChatPresentation()
         }

@@ -523,6 +523,8 @@ struct RichDiffSheet: View {
             .navigationTitle(Text(verbatim: card.title ?? AppLocalization.string("Changes", table: .chat)))
             .navigationBarTitleDisplayMode(.inline)
         }
+        // Long lines read better sideways (issue 5184).
+        .turnsWithPhone()
     }
 
     @ViewBuilder

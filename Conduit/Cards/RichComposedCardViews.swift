@@ -13,6 +13,13 @@ import UIKit
 
 struct RichComposedCard: View {
     let card: RichCard
+    /// The markup of a card its reply may still be writing (ReplyCards): as
+    /// it grows, what the user did to it stays. Nil for any other card.
+    var growing: String? = nil
+    /// Its whole block, once that's written; nil while it may still grow.
+    var whole: String? = nil
+    /// Its state values a tool's answer gives (ReplyCard.filled).
+    var filled: [String] = []
 
     @State private var values: [String: String] = [:]
     /// A card with state or code runs it (CardProgram): what it draws shows,
@@ -20,6 +27,8 @@ struct RichComposedCard: View {
     @StateObject private var program = CardProgram()
     @State private var open = false
     @State private var selectedFrameID: String?
+    /// What this row keeps of a growing card.
+    @State private var grown: GrowingCard?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.richCardActions) private var context
 
@@ -73,7 +82,9 @@ struct RichComposedCard: View {
         Binding(get: { values }, set: { new in
             let old = values
             values = new
-            guard card.runsCode, program.takesChanges else { return }
+            // A growing card with no code yet may still get some, which then
+            // hears what was typed before it.
+            guard card.runsCode ? program.takesChanges : grown != nil else { return }
             let paths = fieldPaths
             let fields = card.sections.flatMap(\.elements).compactMap(\.field)
             for (id, value) in new where old[id] != value {
@@ -82,15 +93,26 @@ struct RichComposedCard: View {
                 // one still being typed stays here until it is a number.
                 if let field = fields.first(where: { $0.id == id }), field.input == .number {
                     guard let number = field.numberText(value) else {
-                        program.hold(fieldID: id)
+                        if card.runsCode {
+                            program.hold(fieldID: id)
+                        } else {
+                            grown?.unanswered[id] = nil
+                            grown?.held.insert(id)
+                        }
                         continue
                     }
-                    program.change(path: path, fieldID: id, value: number)
+                    change(path, id, number)
                 } else {
-                    program.change(path: path, fieldID: id, value: value)
+                    change(path, id, value)
                 }
             }
         })
+    }
+
+    private func change(_ path: String, _ id: String, _ value: String) {
+        guard !card.runsCode else { return program.change(path: path, fieldID: id, value: value) }
+        grown?.held.remove(id)
+        grown?.unanswered[id] = (path, value, CardProgram.nextChange())
     }
 
     var body: some View {
@@ -130,12 +152,17 @@ struct RichComposedCard: View {
                 }
             }
         }
-        .onAppear {
-            startValues()
-            startCode()
+        .onAppear { start() }
+        .onDisappear {
+            program.end()
+            grown?.leftAt = Date()
         }
-        .onDisappear { program.end() }
-        .onChange(of: card.normalizedJSON) { _, _ in restart() }
+        // One change for both: a tool's answer can give a value the card
+        // already started with.
+        .onChange(of: [card.normalizedJSON] + filled) { _, _ in
+            if growing == nil { restart() } else { start() }
+        }
+        .onChange(of: whole) { _, new in grown?.whole = new }
         // What the code drew shows in each field the user isn't moving now.
         .onChange(of: program.answers) { _, _ in
             guard card.runsCode, let drawn = program.drawn else { return }
@@ -165,6 +192,7 @@ struct RichComposedCard: View {
         // A board's tabs draw one card at a time, so a tab switch remounts
         // this view: what was typed and folded is kept for when it's back.
         .onChange(of: values) { old, new in
+            grown?.values = new
             // Seeding a card's starting values on mount isn't typing: only
             // a change to a filled card counts, so scrolling past cards
             // doesn't push out the one typed in.
@@ -172,6 +200,7 @@ struct RichComposedCard: View {
             RichCardFieldMemory.shared.keep(card: card, chat: chat, values: new, open: open, sameChat: sameChat)
         }
         .onChange(of: open) { _, new in
+            grown?.open = new
             RichCardFieldMemory.shared.keep(card: card, chat: chat, values: values, open: new, sameChat: sameChat)
         }
     }
@@ -190,15 +219,41 @@ struct RichComposedCard: View {
     private func restart() {
         values = [:]
         open = false
+        grown = nil
+        start()
+    }
+
+    private func start() {
+        let before = grow()
         startValues()
-        startCode()
+        startCode(from: before)
+    }
+
+    /// Takes up what the user did to the card this one grew from, here or
+    /// in the row it takes the place of; nil when it grew from none.
+    private func grow() -> GrowingCard? {
+        guard let growing else { return nil }
+        let before = GrowingCards.before(growing, whole: whole, chat: chat, sameChat: sameChat)
+        if let before, values.isEmpty {
+            values = before.values
+            open = before.open
+        }
+        let now = GrowingCard(markup: growing, chat: chat, owner: program)
+        now.values = values
+        now.open = open
+        now.whole = whole
+        // Its code, once it has some, takes these over as it starts.
+        if let before, !card.runsCode { now.takeOver(before) }
+        GrowingCards.add(now)
+        grown = now
+        return before
     }
 
     /// Runs the card's code, saving its state on the chat's host.
-    private func startCode() {
+    private func startCode(from before: GrowingCard? = nil) {
         // A live card that lost its code stops what ran for it.
         guard card.runsCode else { return program.end() }
-        program.start(card, access: context?.cardState)
+        program.start(card, access: context?.cardState, growing: grown, from: before, filled: filled)
     }
 
     private func startValues() {
@@ -692,7 +747,7 @@ struct RichCardButtonRow: View {
         switch button.action {
         case .open: return button.openURL != nil
         case .copy: return true
-        case .send: return context != nil
+        case .send: return context?.sends == true
         case .tap: return context?.tap != nil
         case .run: return true
         }

@@ -52,8 +52,12 @@ final class HermesVoiceGateway: VoiceGatewayService {
     /// iPhone instead. Off for Settings' speech test, which checks Hermes.
     private let fallsBackToOnDeviceSpeech: Bool
     /// Set once Hermes speech failed and this iPhone spoke instead: later
-    /// replies go straight to the iPhone rather than waiting on Hermes.
+    /// replies go straight to the iPhone rather than waiting on Hermes, until
+    /// a new gateway or a reconnect (`refreshReadAloudGateway`).
     private(set) var hermesSpeechFailed = false
+    /// Counts the reconnects Hermes got another try after, so a reading begun
+    /// before one that fails after it doesn't take that try away.
+    private(set) var hermesSpeechRound = 0
 
     init(
         bridge: DashboardTicketBridge,
@@ -147,6 +151,7 @@ final class HermesVoiceGateway: VoiceGatewayService {
         guard fallsBackToOnDeviceSpeech else {
             return try await openHermesSpeechStream(onStart: onStart, onPCM16: onPCM16, onEncodedAudio: onEncodedAudio)
         }
+        let round = hermesSpeechRound
         return try await FallbackSpeechStream.open(
             hermes: { [weak self] start, pcm, encoded in
                 guard let self else { throw CancellationError() }
@@ -154,13 +159,24 @@ final class HermesVoiceGateway: VoiceGatewayService {
             },
             onDevice: makeOnDeviceSpeech,
             onFallback: { [weak self] error in
-                self?.hermesSpeechFailed = true
+                self?.noteHermesSpeechFailed(in: round)
                 hermesSpeechFallbackLog.notice("Hermes speech failed, speaking on this iPhone: \(String(describing: error), privacy: .private)")
             },
             onStart: onStart,
             onPCM16: onPCM16,
             onEncodedAudio: onEncodedAudio
         )
+    }
+
+    /// A reconnect: what failed before it may have been the connection.
+    func letHermesSpeakAgain() {
+        hermesSpeechRound += 1
+        hermesSpeechFailed = false
+    }
+
+    func noteHermesSpeechFailed(in round: Int) {
+        guard round == hermesSpeechRound else { return }
+        hermesSpeechFailed = true
     }
 
     private func openHermesSpeechStream(

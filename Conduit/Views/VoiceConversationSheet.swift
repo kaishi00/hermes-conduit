@@ -141,7 +141,7 @@ struct VoiceConversationSheet: View {
     private var conversationCard: some View {
         ConduitSettingsSection(title: AppLocalization.string("Conversation"), symbol: "text.bubble", tint: .conduitAura) {
             if controller.conversationTranscript.isEmpty, controller.liveTranscript.isEmpty {
-                Text("Your spoken words and Hermes' replies will appear here.")
+                Text(verbatim: AppLocalization.string("What you and \(botName) say will appear here.", table: .voice))
                     .scaledFont(.footnote)
                     .foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity, minHeight: 52, alignment: .leading)
@@ -149,13 +149,14 @@ struct VoiceConversationSheet: View {
             } else {
                 LazyVStack(alignment: .leading, spacing: 10) {
                     ForEach(controller.conversationTranscript) { entry in
-                        VoiceConversationTranscriptBubble(entry: entry)
+                        VoiceConversationTranscriptBubble(entry: entry, botName: botName)
                     }
                     // Words Hermes has heard so far, while the user is
                     // still talking (live speech-to-text).
                     if !controller.liveTranscript.isEmpty {
                         VoiceConversationTranscriptBubble(
-                            entry: VoiceConversationTranscriptEntry(speaker: .user, text: controller.liveTranscript)
+                            entry: VoiceConversationTranscriptEntry(speaker: .user, text: controller.liveTranscript),
+                            botName: botName
                         )
                         .opacity(0.6)
                         .accessibilityHint("Still listening")
@@ -235,7 +236,7 @@ struct VoiceConversationSheet: View {
         ConduitSettingsSection(title: AppLocalization.string("Microphone and audio", table: .voice), symbol: "slider.horizontal.3", tint: .conduitAccent) {
             AdaptiveStack(spacing: 10) {
                 if controller.isPushToTalkActive {
-                    VoicePushToTalkControl(controller: controller) { cancelling in
+                    VoicePushToTalkControl(controller: controller, botName: botName) { cancelling in
                         Label(pushToTalkTitle(cancelling: cancelling), systemImage: pushToTalkSymbol(cancelling: cancelling))
                             .frame(maxWidth: .infinity)
                             .padding(.vertical, 6).frame(minHeight: 48)
@@ -296,6 +297,12 @@ struct VoiceConversationSheet: View {
     /// for the next turn (`AppState.addVoicePhoto`).
     private var showsPhoto: Bool { appState != nil && CameraCapture.isAvailable }
 
+    /// Who answers: the call's bot, "Hermes" for the main one unless it was
+    /// renamed (issue 5269).
+    private var botName: String {
+        appState?.profileDisplayName(profile) ?? ProfileAppearanceStore.defaultName
+    }
+
     private var profileDisplayName: String {
         if let appState { return appState.profileDisplayName(profile) }
         return profile == "default" ? AppLocalization.string("Default profile", table: .voice) : profile.replacingOccurrences(of: "_", with: " ").capitalized
@@ -339,7 +346,7 @@ struct VoiceConversationSheet: View {
     }
 
     private var microphoneHint: String {
-        if isInterruptAvailable { return AppLocalization.string("Stops Hermes' speech and starts listening right away", table: .voice) }
+        if isInterruptAvailable { return AppLocalization.string("Stops \(botName) speaking and starts listening right away", table: .voice) }
         return microphoneIsActive ? AppLocalization.string("Pauses microphone capture while keeping the voice session open", table: .voice) : AppLocalization.string("Starts or resumes microphone capture", table: .voice)
     }
 
@@ -353,17 +360,17 @@ struct VoiceConversationSheet: View {
 
     private var statusTitle: String {
         if let title = pushToTalkStatusTitle { return title }
-        if isInterruptAvailable { return AppLocalization.string("Hermes is speaking", table: .voice) }
+        if isInterruptAvailable { return AppLocalization.string("\(botName) is speaking", table: .voice) }
         if controller.isMicrophonePaused { return AppLocalization.string("Microphone paused", table: .voice) }
         if controller.isSteeringTurn, controller.state == .listening || controller.state == .transcribing {
-            return AppLocalization.string("Steering Hermes", table: .voice)
+            return AppLocalization.string("Steering \(botName)", table: .voice)
         }
         switch controller.state {
         case .idle: return AppLocalization.string("Ready to listen", table: .voice)
         case .listening: return AppLocalization.string("Listening")
         case .transcribing: return AppLocalization.string("Transcribing")
-        case .thinking: return AppLocalization.string("Hermes is thinking", table: .voice)
-        case .speaking: return AppLocalization.string("Hermes is speaking", table: .voice)
+        case .thinking: return AppLocalization.string("\(botName) is thinking", table: .voice)
+        case .speaking: return AppLocalization.string("\(botName) is speaking", table: .voice)
         case .muted: return AppLocalization.string("Assistant audio muted", table: .voice)
         case .failed: return AppLocalization.string("Voice needs attention", table: .voice)
         }
@@ -374,14 +381,14 @@ struct VoiceConversationSheet: View {
         if isInterruptAvailable { return AppLocalization.string("Tap Interrupt to speak.", table: .voice) }
         if controller.isMicrophonePaused { return AppLocalization.string("Tap Listen when you are ready to resume.", table: .voice) }
         if controller.isSteeringTurn, controller.state == .listening || controller.state == .transcribing {
-            return AppLocalization.string("Hermes keeps working with your words added.", table: .voice)
+            return AppLocalization.string("\(botName) keeps working with your words added.", table: .voice)
         }
         switch controller.state {
         case .idle: return AppLocalization.string("Tap Listen when you are ready.", table: .voice)
         case .listening: return AppLocalization.string("Pause the microphone whenever you need a break.", table: .voice)
         case .transcribing: return AppLocalization.string("Sending your speech to Hermes.", table: .voice)
-        case .thinking: return AppLocalization.string("Speak to steer Hermes while it works.", table: .voice)
-        case .speaking: return AppLocalization.string("Speak over Hermes to start a new turn.", table: .voice)
+        case .thinking: return AppLocalization.string("Speak to steer \(botName) without stopping the work.", table: .voice)
+        case .speaking: return AppLocalization.string("Speak over \(botName) to start a new turn.", table: .voice)
         case .muted: return AppLocalization.string("Assistant text is still continuing in chat.", table: .voice)
         case .failed(let detail): return detail
         }
@@ -429,7 +436,7 @@ struct VoiceConversationSheet: View {
         guard controller.isPushToTalkActive else { return nil }
         if controller.isPushToTalkHeld, controller.state == .listening {
             return controller.isSteeringTurn
-                ? AppLocalization.string("Steering Hermes", table: .voice)
+                ? AppLocalization.string("Steering \(botName)", table: .voice)
                 : AppLocalization.string("Listening… let go to send", table: .voice)
         }
         if controller.state == .idle { return AppLocalization.string("Hold to talk", table: .voice) }
@@ -442,14 +449,14 @@ struct VoiceConversationSheet: View {
             return AppLocalization.string("Slide away before letting go to cancel.", table: .voice)
         }
         if isInterruptAvailable || controller.state == .speaking {
-            return AppLocalization.string("Hold to talk over Hermes.", table: .voice)
+            return AppLocalization.string("Hold to talk over \(botName).", table: .voice)
         }
         switch controller.state {
         case .idle: return AppLocalization.string("Hold the button while you speak, then let go to send.", table: .voice)
         case .thinking, .muted:
             return controller.canPushToTalkNow
-                ? AppLocalization.string("Hold to talk to steer Hermes while it works.", table: .voice)
-                : AppLocalization.string("Hold to talk once Hermes answers.", table: .voice)
+                ? AppLocalization.string("Hold to talk to steer \(botName) without stopping the work.", table: .voice)
+                : AppLocalization.string("Hold to talk once \(botName) answers.", table: .voice)
         default: return nil
         }
     }
@@ -609,7 +616,7 @@ extension VoiceConversationSheet {
     private func v2Label(for entry: VoiceConversationTranscriptEntry) -> String {
         entry.speaker == .user
             ? AppLocalization.string("You: \(entry.text)")
-            : "\(AppLocalization.string("Hermes")): \(entry.text)"
+            : "\(botName): \(entry.text)"
     }
 
     private var v2Stage: some View {
@@ -685,7 +692,7 @@ extension VoiceConversationSheet {
         ScrollView {
             LazyVStack(spacing: 10) {
                 if controller.conversationTranscript.isEmpty, controller.liveTranscript.isEmpty {
-                    Text("What you and the assistant say will appear here.")
+                    Text(verbatim: AppLocalization.string("What you and \(botName) say will appear here.", table: .voice))
                         .scaledFont(.footnote)
                         .foregroundStyle(.secondary)
                         .multilineTextAlignment(.center)
@@ -693,11 +700,12 @@ extension VoiceConversationSheet {
                         .padding(.top, 24)
                 }
                 ForEach(controller.conversationTranscript) { entry in
-                    VoiceConversationTranscriptBubble(entry: entry)
+                    VoiceConversationTranscriptBubble(entry: entry, botName: botName)
                 }
                 if !controller.liveTranscript.isEmpty {
                     VoiceConversationTranscriptBubble(
-                        entry: VoiceConversationTranscriptEntry(speaker: .user, text: controller.liveTranscript)
+                        entry: VoiceConversationTranscriptEntry(speaker: .user, text: controller.liveTranscript),
+                        botName: botName
                     )
                     .opacity(0.6)
                     .accessibilityHint("Still listening")
@@ -716,7 +724,7 @@ extension VoiceConversationSheet {
     private var v2Controls: some View {
         HStack(alignment: .top, spacing: 0) {
             if controller.isPushToTalkActive {
-                VoicePushToTalkControl(controller: controller) { cancelling in
+                VoicePushToTalkControl(controller: controller, botName: botName) { cancelling in
                     LiveVoiceCallButtonFace(
                         symbol: pushToTalkSymbol(cancelling: cancelling),
                         title: pushToTalkTitle(cancelling: cancelling),
@@ -778,6 +786,8 @@ extension VoiceConversationSheet {
 /// double-taps once to start talking and again to send.
 struct VoicePushToTalkControl<Face: View>: View {
     @ObservedObject var controller: VoiceConversationController
+    /// Who the call is with, for VoiceOver.
+    let botName: String
     /// Draws the button; true while a slide away would cancel.
     @ViewBuilder let face: (_ cancelling: Bool) -> Face
 
@@ -859,7 +869,7 @@ struct VoicePushToTalkControl<Face: View>: View {
             .accessibilityAddTraits(.isButton)
             .accessibilityLabel(Text(verbatim: accessibilityTitle))
             .accessibilityHint(Text(verbatim: controller.isPushToTalkHeld
-                ? AppLocalization.string("Sends what you said to Hermes", table: .voice)
+                ? AppLocalization.string("Sends what you said to \(botName)", table: .voice)
                 : AppLocalization.string("Listens until you double-tap again to send", table: .voice)))
             .accessibilityAction {
                 if controller.isPushToTalkHeld {
@@ -899,6 +909,7 @@ struct VoicePushToTalkControl<Face: View>: View {
 
 private struct VoiceConversationTranscriptBubble: View {
     let entry: VoiceConversationTranscriptEntry
+    let botName: String
 
     private var isUser: Bool { entry.speaker == .user }
     /// Hermes' `@session:<id>` chat links read as the chat's name; the reply
@@ -907,7 +918,7 @@ private struct VoiceConversationTranscriptBubble: View {
 
     var body: some View {
         VStack(alignment: isUser ? .trailing : .leading, spacing: 4) {
-            Text(isUser ? AppLocalization.string("You") : AppLocalization.string("Hermes"))
+            Text(isUser ? AppLocalization.string("You") : botName)
                 .scaledFont(.caption.weight(.semibold))
                 .foregroundStyle(.secondary)
             Text(shownText)
@@ -921,7 +932,7 @@ private struct VoiceConversationTranscriptBubble: View {
         .background((isUser ? Color.conduitAccent : Color.conduitAura).opacity(0.12), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
         .frame(maxWidth: .infinity, alignment: isUser ? .trailing : .leading)
         .accessibilityElement(children: .combine)
-        .accessibilityLabel("\(isUser ? AppLocalization.string("You") : AppLocalization.string("Hermes")): \(shownText)")
+        .accessibilityLabel("\(isUser ? AppLocalization.string("You") : botName): \(shownText)")
     }
 }
 

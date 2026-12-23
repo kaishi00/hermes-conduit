@@ -288,15 +288,17 @@ extension MarkdownLargeDocumentTests {
 
     // MARK: - Turning with the phone
 
-    /// Issue 4641: a video's preview turns with an iPhone; a picture, a
-    /// recording or a document keeps the app's portrait.
-    func testMediaPreview_OnlyAVideoTurnsWithThePhone() {
+    /// Issues 4641 and 5184: a video's, a picture's or a document's preview
+    /// turns with an iPhone; a recording keeps the app's portrait.
+    func testMediaPreview_AllButASoundTurnsWithThePhone() {
         XCTAssertTrue(MediaPreviewPresenter.turnsWithPhone(URL(fileURLWithPath: "/tmp/a/clip.mp4")))
         XCTAssertTrue(MediaPreviewPresenter.turnsWithPhone(URL(fileURLWithPath: "/tmp/a/Trip.MOV")))
         XCTAssertTrue(MediaPreviewPresenter.turnsWithPhone(URL(fileURLWithPath: "/tmp/a/talk.webm")))
         XCTAssertFalse(MediaPreviewPresenter.turnsWithPhone(URL(fileURLWithPath: "/tmp/a/song.m4a")))
-        XCTAssertFalse(MediaPreviewPresenter.turnsWithPhone(URL(fileURLWithPath: "/tmp/a/report.pdf")))
-        XCTAssertFalse(MediaPreviewPresenter.turnsWithPhone(URL(fileURLWithPath: "/tmp/a/photo.png")))
+        XCTAssertFalse(MediaPreviewPresenter.turnsWithPhone(URL(fileURLWithPath: "/tmp/a/voice.aifc")))
+        XCTAssertTrue(MediaPreviewPresenter.turnsWithPhone(URL(fileURLWithPath: "/tmp/a/report.pdf")))
+        XCTAssertTrue(MediaPreviewPresenter.turnsWithPhone(URL(fileURLWithPath: "/tmp/a/photo.png")))
+        XCTAssertTrue(MediaPreviewPresenter.turnsWithPhone(URL(fileURLWithPath: "/tmp/a/notes")))
     }
 
     // MARK: - Content policy

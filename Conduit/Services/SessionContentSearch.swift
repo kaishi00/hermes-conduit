@@ -194,6 +194,8 @@ struct SessionContentSearchHit: Identifiable, Equatable {
 struct SessionContentSearchRow: Identifiable, Equatable {
     let hit: SessionContentSearchHit
     let session: SessionSummary?
+    /// The bot's workstream it was found in: it shows and opens as one.
+    var workstream: BotWorkMatch? = nil
 
     /// Another profile's match carries its profile, as All's list rows do:
     /// two profiles can hold the same chat id.

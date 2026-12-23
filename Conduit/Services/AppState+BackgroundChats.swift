@@ -857,6 +857,7 @@ extension AppState {
             // The list on screen is another scope's when the chat was left
             // by a profile switch: the copy then keeps its scope's own list.
             sessions: chat.profile == activeProfile ? sessions : [],
+            listsEveryChat: chat.profile != activeProfile || savedChatListForActiveScope == nil,
             becomesLastOpened: false
         )
     }

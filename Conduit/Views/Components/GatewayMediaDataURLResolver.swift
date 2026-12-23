@@ -25,6 +25,37 @@
 import AVFoundation
 import SwiftUI
 
+/// A picture the plugin finds for a card by what it shows
+/// (card_pictures.py): the card comes first, and its file is there once a
+/// search has found it, so a read waits for it instead of taking the first
+/// "no such file".
+enum CardPictureWait {
+    /// The waits between its reads: the search gives up after about half a minute.
+    static let seconds: [Double] = [1, 2, 3, 4, 6, 8, 12]
+
+    static func waits(for path: String) -> Bool {
+        let parts = path.split(whereSeparator: { $0 == "/" || $0 == "\\" })
+        return parts.count > 2 && Array(parts.suffix(3).prefix(2)) == ["cache", "conduit-pictures"]
+    }
+
+    /// `read`, again after each wait while Hermes says the file isn't there.
+    @MainActor
+    static func read(
+        _ path: String,
+        pause: (Double) async throws -> Void = { try await Task.sleep(nanoseconds: UInt64($0 * 1_000_000_000)) },
+        read: () async -> GatewayMediaRead
+    ) async -> GatewayMediaRead {
+        var answer = await read()
+        guard waits(for: path) else { return answer }
+        for wait in seconds {
+            guard case .gone = answer else { return answer }
+            do { try await pause(wait) } catch { return .failed }
+            answer = await read()
+        }
+        return answer
+    }
+}
+
 /// A gateway file read: its data URL, or why there's none.
 enum GatewayMediaRead: Equatable, Sendable {
     case dataURL(String)

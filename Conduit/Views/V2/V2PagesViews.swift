@@ -219,7 +219,7 @@ struct PagesListContent: View {
                 model.reset()
             }
             .sheet(item: $open) { row in
-                PageViewerSheet(summary: row.page, client: appState.pagesClient(for: row.source))
+                appState.pageViewer(row)
             }
             .confirmationDialog(
                 Text(AppLocalization.string("Delete this page?", table: .chat)),
@@ -361,7 +361,13 @@ final class PageViewerModel: ObservableObject {
     /// a version in the menu ends that.
     @Published private(set) var named: Bool
     @Published private(set) var html: String?
+    /// The card itself, for a page that is one (KeptCards); `html` is nil then.
+    @Published private(set) var card: KeptCard?
+    /// Its live values couldn't be asked again: they show as they last were.
+    @Published private(set) var valuesFailed = false
     @Published private(set) var failure: String?
+    /// The host no longer has the page, or this version of it.
+    @Published private(set) var isGone = false
     /// Counts reloads, so Reload draws the page afresh even when its HTML
     /// is the same.
     @Published private(set) var reloads = 0
@@ -369,6 +375,8 @@ final class PageViewerModel: ObservableObject {
     /// Counts loads, so only the newest one's answer is shown: another
     /// version picked, or Reload tapped again, while one is read.
     private var loads = 0
+    /// The load whose card's values are being asked again.
+    private var refreshing: Int?
 
     init(id: String, client: PagesClient, title: String, version: Int? = nil, html: String? = nil) {
         self.id = id
@@ -388,7 +396,12 @@ final class PageViewerModel: ObservableObject {
     }
 
     /// Why a reload failed while the copy from before it still shows.
-    var reloadFailure: String? { html == nil ? nil : failure }
+    var reloadFailure: String? { isDrawn ? failure : nil }
+
+    /// Whether there's a page or a card to show.
+    var isDrawn: Bool { html != nil || card != nil }
+
+    var hasStaleValues: Bool { valuesFailed || card?.problems.isEmpty == false }
 
     var storage: PageStorage {
         storages.storage(for: id, client: client, readOnly: isOlder, dashboard: nil)
@@ -407,9 +420,15 @@ final class PageViewerModel: ObservableObject {
 
     /// The page's versions and the HTML of the one showing. `reloading`
     /// reads both again over a page already drawn, which stays when that fails.
-    func load(reloading: Bool = false) async {
+    /// A card's live values are asked again after it, unless they're younger
+    /// than `maxAge` seconds (a few minutes as it opens, now on Reload).
+    func load(reloading: Bool = false, maxAge: TimeInterval? = nil) async {
         failure = nil
-        if !reloading { html = nil }
+        isGone = false
+        if !reloading {
+            html = nil
+            card = nil
+        }
         let wanted = version
         loads += 1
         let load = loads
@@ -418,6 +437,18 @@ final class PageViewerModel: ObservableObject {
             // A later load reads the page itself: this one's answer, the
             // versions and title included, may be the older of the two.
             guard load == loads else { return }
+            if read.summary.isCard {
+                let kept = try await client.card(id, version: wanted)
+                guard load == loads else { return }
+                meta = read
+                title = read.summary.title
+                html = nil
+                card = kept
+                valuesFailed = false
+                if reloading { reloads += 1 }
+                if kept.isLive { await refreshValues(maxAge: maxAge ?? (reloading ? 0 : PagesClient.cardFreshFor)) }
+                return
+            }
             let page = try await client.html(id, version: wanted)
             guard load == loads else { return }
             // Past what a card draws, the viewer doesn't draw it either: it's framed again on
@@ -437,12 +468,41 @@ final class PageViewerModel: ObservableObject {
         } catch PagesClient.Failure.gone {
             guard load == loads else { return }
             html = nil
+            card = nil
+            isGone = true
             failure = AppLocalization.string("Page no longer on the host", table: .chat)
         } catch is CancellationError {
         } catch {
             guard load == loads, !Task.isCancelled else { return }
             failure = PagesListModel.describe(error)
         }
+    }
+
+    /// Asks the current card's live values again, unless they're younger than
+    /// `maxAge` seconds. An older version stays as it was.
+    func refreshValues(maxAge: TimeInterval) async {
+        let load = loads
+        guard card?.isLive == true, version == nil, refreshing != load else { return }
+        refreshing = load
+        defer { if refreshing == load { refreshing = nil } }
+        do {
+            let kept = try await client.refresh(id, maxAge: maxAge)
+            guard load == loads else { return }
+            card = kept
+            valuesFailed = false
+        } catch is CancellationError {
+        } catch {
+            guard load == loads, !Task.isCancelled else { return }
+            valuesFailed = true
+        }
+    }
+}
+
+extension AppState {
+    /// A listed page's viewer, which reads a kept card's pictures on the host that keeps the page.
+    func pageViewer(_ row: PageRow) -> some View {
+        PageViewerSheet(summary: row.page, client: pagesClient(for: row.source))
+            .environment(\.gatewayMediaFiles, gatewayMediaResolver(forDashboard: row.source.dashboardID, profile: row.source.profile))
     }
 }
 
@@ -473,9 +533,16 @@ struct PageViewerSheet: View {
             id: page.id, client: page.client, title: title, version: page.version, html: html))
     }
 
+    /// From a reply's card page: the same page, with a card of its own.
+    init(kept: PageViewerModel, listsAll: AppState? = nil) {
+        self.listsAll = listsAll
+        _model = StateObject(wrappedValue: PageViewerModel(
+            id: kept.id, client: kept.client, title: kept.title, version: kept.named ? kept.version : nil))
+    }
+
     var body: some View {
         NavigationStack {
-            Group {
+            ZStack {
                 if let html = model.html {
                     HTMLPreviewWebView(
                         html: HTMLPreviewPage.framed(html, theme: HTMLPreviewTheme(light: colorScheme == .light),
@@ -487,6 +554,12 @@ struct PageViewerSheet: View {
                     )
                     .id("\(model.version ?? 0)|\(model.reloads)|\(model.isOlder)")
                     .ignoresSafeArea(edges: .bottom)
+                } else if model.card != nil {
+                    ScrollView {
+                        KeptCardView(model: model)
+                            .padding(16)
+                    }
+                    .scrollDismissesKeyboard(.interactively)
                 } else if let failure = model.failure {
                     ContentUnavailableView {
                         Label(AppLocalization.string("Live Page", table: .chat), systemImage: "macwindow")
@@ -499,6 +572,10 @@ struct PageViewerSheet: View {
                     ProgressView()
                 }
             }
+            // A wide page can fill the phone turned sideways (issue 5184). On
+            // the page, not the stack: All Live Pages pushed over it is a
+            // list, which stays in portrait.
+            .turnsWithPhone()
             .navigationTitle(Text(verbatim: model.title))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -558,7 +635,7 @@ struct PageViewerSheet: View {
         .fullScreenCover(item: $presentation) { deck in
             PresentedLivePage(deck: deck)
         }
-        .task { await model.load(reloading: model.html != nil) }
+        .task { await model.load(reloading: model.isDrawn) }
         .alert(Text("Couldn't open the share sheet. Try again."), isPresented: $shareFailed) {
             Button("OK", role: .cancel) {}
         }
@@ -655,6 +732,8 @@ private struct PresentedLivePage: View {
                 ToolbarItem(placement: .cancellationAction) { Button("Done") { dismiss() } }
             }
         }
+        // Slides are wide (issue 5184).
+        .turnsWithPhone()
     }
 }
 

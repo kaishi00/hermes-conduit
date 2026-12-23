@@ -724,6 +724,7 @@ extension AppState {
         messageReadAloudController.setGateway(nil)
         readAloudGatewayBridge = nil
         readAloudSpeaker = nil
+        voiceCapabilityProfile = nil
         // Forced sign-out supersedes any suspended Voice conversation (the
         // restore-time connection identity check would fail closed anyway);
         // stop the controller and drop the sheet immediately like

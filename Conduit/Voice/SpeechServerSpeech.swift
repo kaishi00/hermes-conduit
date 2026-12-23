@@ -439,6 +439,9 @@ struct LocalLiveFrontModelStatus: Equatable {
     var baseURL: String?
     var model: String?
     var hasKey: Bool
+    /// How much the model thinks before it answers (`reasoning_effort`):
+    /// "" leaves it to the model, nil is a plugin without the setting.
+    var reasoningEffort: String?
     var reason: String?
 
     init(response: [String: Any]) {
@@ -447,6 +450,11 @@ struct LocalLiveFrontModelStatus: Equatable {
         baseURL = (response["base_url"] as? String).flatMap { $0.isEmpty ? nil : $0 }
         model = (response["model"] as? String).flatMap { $0.isEmpty ? nil : $0 }
         hasKey = response["has_key"] as? Bool ?? false
+        reasoningEffort = response["reasoning_effort"].map { raw in
+            let word = (raw as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            // An empty word means off to ReasoningEffortLevel, and unset here.
+            return word.isEmpty ? "" : ReasoningEffortLevel(runtimeEffort: word)?.rawValue ?? word
+        }
         reason = (response["reason"] as? String).flatMap { $0.isEmpty ? nil : $0 }
     }
 }

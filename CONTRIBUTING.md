@@ -63,8 +63,12 @@ Open a PR from a fork as a draft, and mark it ready when you've finished
 pushing. The opencode reviews run on a trusted contributor's PR (the list in
 `.github/workflows/opencode-review.yml`) once it's ready and on every push
 after that, never while it's a draft. Anyone else's fork PR is reviewed after
-a maintainer adds the `run-review` label. CI builds every push, once GitHub
-no longer asks a maintainer to approve a first-time contributor's runs.
+a maintainer adds the `run-review` label. CI checks every push, once GitHub
+no longer asks a maintainer to approve a first-time contributor's runs. The
+Mac build waits for that same label, unless you're on the trusted list, since
+all the repos share five Mac runners (Eric, 2026-12-23). Until then `CI Gate`
+is red on a PR that needs that build and says so, which doesn't mean anything
+is wrong with the PR. Adding the label starts the build.
 
 ## Review labels
 

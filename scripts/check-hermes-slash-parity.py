@@ -49,7 +49,9 @@ ACKNOWLEDGED_WORDS = {
     "fast": {"auto", "cold", "ultra", "status", "on", "off", "--global"},
     # Display toggles for terminals, not effort levels.
     "reasoning": {"show", "hide", "on", "off", "full", "clamp", "--global"},
-    "approvals": set(),
+    # One chat's own mode, typed in that chat: Hermes answers it there and
+    # writes nothing to the profile, whose modes are the ones Conduit lists.
+    "approvals": {"preapproved"},
 }
 
 # Commands Conduit runs only in some forms, so they stay hidden while

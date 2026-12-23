@@ -3350,6 +3350,7 @@ private struct BotModeNoticeRow: View {
         HStack(alignment: .top, spacing: 10) {
             Image(systemName: icon)
                 .foregroundStyle(.yellow)
+                .accessibilityHidden(true)
             Text(message)
                 .scaledFont(.footnote)
                 .foregroundStyle(.secondary)
@@ -3441,6 +3442,7 @@ struct RosterGlyphRow: View {
                     .scaledFont(ScaledFont.caption.weight(isAction ? .bold : .regular))
                     .foregroundStyle(Color.conduitAccent)
             }
+            .accessibilityHidden(true)
         }
     }
 }

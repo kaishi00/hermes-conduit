@@ -3,15 +3,15 @@ import UIKit
 
 /// Which way the iPhone app may turn. Conduit stays in portrait on an
 /// iPhone; a bot's screen in full screen turns sideways too, so a wide
-/// desktop fills the phone (Eric 2026-11-11), and a video playing full
-/// screen turns with the phone, so a wide one fills it (issue 4641). The
-/// iPad turns everywhere, as
-/// it always has. Info.plist lists landscape for the iPhone only so this
+/// desktop fills the phone (Eric 2026-11-11), and what is opened to be
+/// looked at (a video, a picture, a document, an artifact or a Live Page)
+/// turns with the phone, so a wide one fills it (issues 4641, 5184). The
+/// iPad turns everywhere, as it always has. Info.plist lists landscape for the iPhone only so this
 /// can allow it; `ConduitAppDelegate` asks here.
 @MainActor
 enum InterfaceOrientationGate {
-    /// The full screens that may turn sideways now open: a bot's screen
-    /// and the video players.
+    /// The screens that may turn sideways now open: a bot's screen, and the
+    /// viewers `allowTurning` names.
     private(set) static var landscapeHolders = 0
     /// The bot's screens open (a sheet, its full screen inside it): while
     /// one is, the screens under it keep their width, so Exit Full Screen
@@ -43,17 +43,17 @@ enum InterfaceOrientationGate {
         apply(turnTo: UIDevice.current.orientation == .landscapeRight ? .landscapeLeft : .landscapeRight)
     }
 
-    /// A video player opened full screen: it stays as the phone is held,
-    /// and turns sideways with it while it's open (issue 4641). Unlike a
-    /// bot's screen it isn't turned for the user: a video starts where the
-    /// phone already is.
+    /// A video, picture, document, artifact or Live Page opened: it stays
+    /// as the phone is held, and turns sideways with it while it's open
+    /// (issues 4641, 5184). Unlike a bot's screen it isn't turned for the
+    /// user: it starts where the phone already is.
     static func allowTurning() {
         landscapeHolders += 1
         guard landscapeHolders == 1 else { return }
         updateSupported()
     }
 
-    /// A bot's screen or a video player closed: back to portrait once none is open.
+    /// A bot's screen or a viewer closed: back to portrait once none is open.
     static func endLandscape() {
         guard landscapeHolders > 0 else { return }
         landscapeHolders -= 1
@@ -143,9 +143,9 @@ enum InterfaceOrientationGate {
     }
 }
 
-/// A full-screen video player that turns with the phone while it's on
-/// screen (`InterfaceOrientationGate.allowTurning`), and lets the phone turn
-/// back to portrait once it goes (issue 4641).
+/// A viewer that turns with the phone while it's on screen
+/// (`InterfaceOrientationGate.allowTurning`), and lets the phone turn back to
+/// portrait once it goes (issues 4641, 5184).
 private struct TurnsWithPhone: ViewModifier {
     let active: Bool
     @State private var holds = false
@@ -166,8 +166,9 @@ private struct TurnsWithPhone: ViewModifier {
 }
 
 extension View {
-    /// See `TurnsWithPhone`: for a video player's sheet or full screen,
-    /// never a page with other work on it.
+    /// See `TurnsWithPhone`: for the sheet or full screen of something opened
+    /// to be looked at (a video, a picture, a document, a page), never a
+    /// chat, a list or settings.
     func turnsWithPhone(_ active: Bool = true) -> some View {
         modifier(TurnsWithPhone(active: active))
     }

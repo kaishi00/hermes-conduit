@@ -10,7 +10,8 @@
 //  "media." back as the user. The chat keeps the tag and shows the file;
 //  Local Live puts it on the call's screen (`files`). Hermes Desktop's
 //  directives are left out the same way: a preview says nothing, a Desktop
-//  plugin's card (`::richui{id="…"}`) is a short note (#1522).
+//  plugin's card (`::richui{id="…"}`) is a short note (#1522). A card the
+//  reply writes (a fenced `ui` block, ReplyCards) is said by its title.
 //
 
 import Foundation
@@ -30,6 +31,9 @@ struct SpokenMediaTagFilter {
     private(set) var files: [String] = []
     /// A fenced code block the reply is in: its directives are said as written.
     private var fence = CodeFence()
+    /// The markup of the card the reply is writing, said by its title once
+    /// its block ends.
+    private var card: [String]?
 
     mutating func reset() {
         self = SpokenMediaTagFilter()
@@ -58,7 +62,10 @@ struct SpokenMediaTagFilter {
     mutating func finish() -> String {
         let rest = clean(held, ended: false)
         held = ""
-        return rest
+        // One the reply never closed.
+        guard let markup = card else { return rest }
+        card = nil
+        return TranscriptDirectives.writtenCardNote(TranscriptDirectives.cardTitle(markup.joined(separator: "\n")))
     }
 
     /// The files found since the last call.
@@ -79,7 +86,20 @@ struct SpokenMediaTagFilter {
         said = ""
         let line = earlier + part
         // A quoted directive is an example, said as written, as is one in code.
+        let wasOpen = fence.isOpen
         let isCode = fence.isCode(line)
+        if let markup = card {
+            guard !fence.isOpen else {
+                card = markup + [line]
+                return ""
+            }
+            card = nil
+            return TranscriptDirectives.writtenCardNote(TranscriptDirectives.cardTitle(markup.joined(separator: "\n"))) + newline
+        }
+        if !wasOpen, isCode, TranscriptDirectives.opensCard(line) {
+            card = []
+            return ""
+        }
         let directives = isCode || line.trimmingCharacters(in: .whitespaces).hasPrefix(">") ? nil : TranscriptDirectives.segments(in: line)
         guard directives != nil || GatewayMediaTags.segments(in: line) != nil else { return part + newline }
         var kept: [String] = []
@@ -124,6 +144,9 @@ struct SpokenMediaTagFilter {
     /// Where the held part of a line starts: at a tag or directive, or at
     /// what may still become one; the end when there's none.
     private func heldFrom(_ text: String) -> String.Index {
+        // A card's markup is never said, and a line that may be a fence
+        // waits for its end: it may open a card.
+        if card != nil || (said.isEmpty && Self.mayBeFence(text)) { return text.startIndex }
         // A "\r" waits for the "\n" that may follow it.
         var held = text.last == "\r" ? text.index(before: text.endIndex) : text.endIndex
         var search = text.startIndex
@@ -192,6 +215,14 @@ struct SpokenMediaTagFilter {
             return text.startIndex
         }
         return held
+    }
+
+    /// Whether a line's start is a fence, or its marks may still become one.
+    private static func mayBeFence(_ text: String) -> Bool {
+        let line = text.drop { $0 == " " || $0 == "\t" }
+        guard let mark = line.first, mark == "`" || mark == "~" else { return false }
+        let run = line.prefix { $0 == mark }
+        return run.count >= 3 || run.count == line.count
     }
 
     /// Emphasis or quotes the grammar takes as part of a tag.

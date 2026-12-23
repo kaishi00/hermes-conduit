@@ -1136,6 +1136,9 @@ final class AppState: ObservableObject {
     /// The list on screen was read before the app last went to the
     /// background: it may be out of date until the next read lands.
     var chatListPredatesBackground = false
+    /// Whose work the Chats search follows, none while it's empty
+    /// (BotWorkSearch.swift).
+    var searchedWorkFollowed: Set<String> = []
     /// Whether `sessions` is the catalog Hermes answered for the dashboard
     /// profile on screen (see SessionCatalogLoad.swift).
     @Published var sessionCatalogLoadState = SessionCatalogLoadState()
@@ -2588,6 +2591,10 @@ final class AppState: ObservableObject {
     /// Test seam: answers `POST /predict` in place of the dashboard.
     var predictiveSender: (([String: Any]) async throws -> [String: Any])?
     @Published var voiceCapabilitySnapshot = VoiceCapabilitySnapshot.unavailable
+    /// The profile `voiceCapabilitySnapshot` was read for.
+    var voiceCapabilityProfile: String?
+    /// Read Aloud's gateway stayed through a dropped connection.
+    var readAloudGatewayKeptThroughDrop = false
     @Published var isVoiceEnabled = false
     @Published var voiceTranscriptionMode: VoiceTranscriptionMode = .hermes
     /// The active profile's saved choice of who speaks Classic voice
@@ -2598,6 +2605,8 @@ final class AppState: ObservableObject {
     @Published var keepVoiceListeningWhenLocked = false
     /// Push to talk in Classic voice (#886), for the active profile.
     @Published var voicePushToTalkEnabled = false
+    /// How long a pause ends a turn in Classic voice, for the active profile.
+    @Published var voiceTurnPause = VoiceTurnPause.standard
     /// The active profile's own choice for the mic in a chat's
     /// composer (`ChatVoiceButtonAction` raw value); nil follows the app's.
     @Published var chatVoiceButtonOverride: String?
@@ -3346,6 +3355,7 @@ final class AppState: ObservableObject {
             guard let self else { return .failed }
             return await self.steerForVoice(text)
         },
+        queuesBehindRunningTurn: { [weak self] in self?.voiceWordsQueueBehindRunningTurn ?? false },
         onEndConversation: { [weak self] in
             self?.closeVoiceConversation()
         },
@@ -3358,7 +3368,12 @@ final class AppState: ObservableObject {
                 && !self.isCarPlayVoiceSurfaceActive && !self.isNativeHermesCallAnswered
         },
         // A refused transcript says why, as the live modes do.
-        submitRefusal: { [weak self] in self?.callRefusalMessageForOpenChat() }
+        submitRefusal: { [weak self] in self?.callRefusalMessageForOpenChat() },
+        onUseChanged: { [weak self] in
+            // At once: another call may begin before the task below runs.
+            self?.forgetPausedClassicCall()
+            Task { @MainActor [weak self] in self?.syncHermesCallPresence() }
+        }
     )
     /// Classic voice audio: the default capture and playback, or one
     /// echo-cancelling engine when speaker talk-over is on, chosen for each
@@ -3530,6 +3545,10 @@ final class AppState: ObservableObject {
                 guard let self else { return false }
                 return [thread.runtimeSessionID, thread.storedSessionID ?? ""]
                     .contains { !$0.isEmpty && self.botConversationProfile(for: $0) != nil }
+            },
+            isClassicCallChat: { [weak self] thread in
+                guard let self else { return false }
+                return self.isOpenChat(thread) && self.voiceConversationController.isConversationInUse
             },
             threadAwaitsSeveralPrompts: { [weak self] thread in
                 guard let self, self.isOpenChat(thread) else { return false }
@@ -4722,10 +4741,11 @@ final class AppState: ObservableObject {
     var hermesCallToldCards: Set<String> = []
     /// The engine of the live call whose work Hermes may call about.
     var hermesCallbackEngine: VoiceCallEngine?
-    /// Keeps the host's call presence while a live call runs (#449), and
-    /// the profile it was set for.
+    /// Keeps the host's call presence while a live or Classic call runs
+    /// (#449, issue 5271), and the profile and dashboard it was set for.
     var hermesCallPresenceTask: Task<Void, Never>?
     var hermesCallPresenceProfile: String?
+    var hermesCallPresenceDashboardID: UUID?
     /// The last call's "away", which a new call's presence goes after.
     var hermesCallPresenceRelease: Task<Void, Never>?
     /// A call from Hermes rings or runs in CallKit (HermesNativeCalls): like
@@ -5472,6 +5492,7 @@ final class AppState: ObservableObject {
     lazy var screenBotWork: BotWorkStore = {
         let store = BotWorkStore()
         store.onWorkstreamsChanged = { [weak self] in self?.workstreamsChanged() }
+        store.onWorkChanged = { [weak self] in self?.searchedWorkChanged() }
         return store
     }()
     /// An empty inert store used when a far chat's kept connection dropped,
