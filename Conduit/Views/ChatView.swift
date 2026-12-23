@@ -1467,8 +1467,9 @@ private struct ChatJumpControls: View {
         VStack(spacing: 0) {
             // The end of the transcript is on screen: its glyph. Off screen
             // only a failure stays, above the button, since nothing else
-            // says it. One line in both places, so scrolling between them
-            // neither restarts nor announces it again.
+            // says it. One line in both places, so scrolling leaves a
+            // failure as it is; a check or confirmation hidden off screen
+            // starts over, announcement and all, when the end returns.
             ChatFreshnessLine(
                 freshness: showsButton && !freshness.isFailure ? .hidden : freshness,
                 confirmedAt: confirmedAt,
