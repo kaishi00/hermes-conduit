@@ -514,7 +514,10 @@ extension AppState {
     func refreshVoiceCapabilities() async {
         let profile = activeProfile
         guard isConnected, let bridge = dashboardTicketBridge else {
-            voiceCapabilitySnapshot = .unavailable
+            // A drop says nothing about the host's voice: the last answer
+            // stands until the reconnect's, so a reply played before that one
+            // is in isn't read in this iPhone's voice instead (issue 5291).
+            if !keepsVoiceThroughDrop { voiceCapabilitySnapshot = .unavailable }
             isVoiceEnabled = false
             voiceConversationController.setGateway(nil)
             refreshReadAloudGateway()
@@ -548,7 +551,11 @@ extension AppState {
             objectWillChange.send()
         }
         let capability = service.snapshot.capability
-        if voiceCapabilitySnapshot != capability { voiceCapabilitySnapshot = capability }
+        // Dropped again while it was read: no answer, so the last one stands.
+        if capability.isGatewayConnected || isConnected || !keepsVoiceThroughDrop {
+            if voiceCapabilitySnapshot != capability { voiceCapabilitySnapshot = capability }
+            voiceCapabilityProfile = profile
+        }
         var preferences = loadVoiceProfilePreferences(profile: profile)
         // PR #159 authority, enforced centrally: while the controller owns a
         // live Voice session for THIS profile, its live mute is
@@ -1870,8 +1877,18 @@ extension AppState {
         readAloudGatewayBridge = dashboardTicketBridge
     }
 
+    /// Only the connection is gone: the same dashboard and profile as the
+    /// voice answer in hand, which comes back with it.
+    private var keepsVoiceThroughDrop: Bool {
+        !isConnected && connection != nil && dashboardTicketBridge != nil && voiceCapabilityProfile == activeProfile
+    }
+
     func refreshReadAloudGateway(rebuild: Bool = false) {
         if readAloudCapabilityUnavailableReason != nil {
+            // The speech Hermes already sent plays on through a drop, and one
+            // still arriving comes over its own request, not the chat's
+            // socket. A new tap waits for the connection (issue 5291).
+            if keepsVoiceThroughDrop, readAloudGatewayIsCurrent { return }
             messageReadAloudController.setGateway(nil)
             readAloudGatewayBridge = nil
             readAloudSpeaker = nil

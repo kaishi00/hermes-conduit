@@ -386,7 +386,6 @@ extension AppState {
               let owner = currentDashboardRuntimeOwner() else { return false }
         let mutationToken = beginSessionMutation(session.id)
         defer { endSessionMutation(session.id, token: mutationToken) }
-        let deletedSessionIDs = Set(session.nestingIDs)
         // What is kept under its ids alone, by the rows on hand.
         let stateSessionIDs = idsNoOtherChatHereLists(session)
         // What a call hears of it: another profile's rows aren't on hand
@@ -397,7 +396,7 @@ extension AppState {
             // Hermes deleted it: its saved copy and pinned replies go too,
             // whatever the screen shows now (#1040).
             if let dashboardID {
-                removeSavedCopies(ofDeleted: deletedSessionIDs, dashboardID: dashboardID, profile: profile)
+                removeSavedCopies(ofDeleted: stateSessionIDs, dashboardID: dashboardID, profile: profile)
             }
             dropPinnedReplies(forDeleted: session, profile: profile, dashboard: Self.dashboardPreferenceBucket(dashboardID))
             // Its star, from its own dashboard's stars (issue 3252).
@@ -426,7 +425,7 @@ extension AppState {
             return true
         } catch DashboardTicketBridgeError.answeredAfterSwitch {
             if let dashboardID {
-                removeSavedCopies(ofDeleted: deletedSessionIDs, dashboardID: dashboardID, profile: profile)
+                removeSavedCopies(ofDeleted: stateSessionIDs, dashboardID: dashboardID, profile: profile)
             }
             dropPinnedReplies(forDeleted: session, profile: profile, dashboard: Self.dashboardPreferenceBucket(dashboardID))
             // Its star, from its own dashboard's stars (issue 3252).

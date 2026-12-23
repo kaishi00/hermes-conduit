@@ -268,7 +268,7 @@ final class AppStateMultiDashboardTests: XCTestCase {
         let body = try XCTUnwrap(JSONSerialization.jsonObject(with: put.body ?? Data()) as? [String: Any])
         let config = try XCTUnwrap(body["config"] as? [String: Any])
         XCTAssertEqual((config["display"] as? [String: Any])?["busy_input_mode"] as? String, "steer")
-        XCTAssertEqual(config["model"] as? String, "m", "the rest of the config goes back as read")
+        XCTAssertEqual(Array(config.keys), ["display"], "only what changed: another client may have saved the rest since (issue 5282)")
         XCTAssertEqual(body["profile"] as? String, "work")
         XCTAssertEqual(defaults.string(forKey: workKey), BusyInputMode.steer.rawValue)
 

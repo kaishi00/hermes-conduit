@@ -1300,6 +1300,7 @@ extension AppState {
         showVoiceSheet = false
         clearClassicVoiceCards()
         voiceCapabilitySnapshot = .unavailable
+        voiceCapabilityProfile = nil
         isVoiceEnabled = false
         voiceTranscriptionMode = .hermes
         continuousConversationEnabled = true

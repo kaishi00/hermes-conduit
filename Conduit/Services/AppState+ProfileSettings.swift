@@ -74,6 +74,8 @@ extension AppState {
         voiceConversationController.setGateway(nil)
         readAloudGatewayBridge = nil
         readAloudSpeaker = nil
+        // Nor does the outgoing server's voice answer stand for the next one's.
+        voiceCapabilityProfile = nil
         // Server replacement is a destructive Voice boundary: a suspended
         // conversation from the outgoing server must never be restored.
         suspendedVoiceConversation = nil
