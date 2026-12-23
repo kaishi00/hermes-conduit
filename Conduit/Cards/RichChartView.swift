@@ -110,42 +110,52 @@ struct RichChartView: View {
 
     private var isSingle: Bool { chart.series.count == 1 || chart.kind == .range }
 
+    // In parts, each with its types written out: the compiler gives up on
+    // the whole chart as one expression.
     private var plot: some View {
         let names = names
-        let count = chart.series.count
-        return Chart {
-            switch chart.kind {
-            case .waterfall:
-                waterfallMarks
-            case .range:
-                rangeMarks
-            case .combo:
-                barMarks(points(0..<1), names: names, beside: false)
-                lineMarks(points(1..<count), names: names)
-            case .bar:
-                barMarks(points(0..<count), names: names, beside: true)
-            case .stacked:
-                barMarks(points(0..<count), names: names, beside: false)
-            case .area:
-                areaMarks(points(0..<count), names: names)
-            case .line:
-                lineMarks(points(0..<count), names: names)
-            case .histogram, .pie, .donut, .scatter, .heatmap:
-                histogramMarks
+        let colors: [Color] = names.indices.map { Self.color($0) }
+        let base = Chart { plotMarks(names: names) }
+            .chartForegroundStyleScale(domain: names, range: colors)
+            .chartLegend(isSingle ? Visibility.hidden : Visibility.visible)
+        return base
+            .chartXScale(domain: places)
+            .chartXAxis { labelAxis(every: (chart.labels.count + 7) / 8) }
+            .chartXSelection(value: $held)
+            .chartYAxisLabel {
+                if let unit = chart.unit {
+                    Text(verbatim: unit)
+                }
             }
-            if let place = heldPlace {
-                rule(at: String(place), place: place)
-            }
+    }
+
+    /// The labels' places, as the axis names them.
+    private var places: [String] { chart.labels.indices.map { String($0) } }
+
+    @ChartContentBuilder
+    private func plotMarks(names: [String]) -> some ChartContent {
+        let count: Int = chart.series.count
+        switch chart.kind {
+        case .waterfall:
+            waterfallMarks
+        case .range:
+            rangeMarks
+        case .combo:
+            barMarks(points(0..<1), names: names, beside: false)
+            lineMarks(points(1..<count), names: names)
+        case .bar:
+            barMarks(points(0..<count), names: names, beside: true)
+        case .stacked:
+            barMarks(points(0..<count), names: names, beside: false)
+        case .area:
+            areaMarks(points(0..<count), names: names)
+        case .line:
+            lineMarks(points(0..<count), names: names)
+        case .histogram, .pie, .donut, .scatter, .heatmap:
+            histogramMarks
         }
-        .chartForegroundStyleScale(domain: names, range: names.indices.map(Self.color))
-        .chartLegend(isSingle ? .hidden : .visible)
-        .chartXScale(domain: chart.labels.indices.map { String($0) })
-        .chartXAxis { labelAxis(every: (chart.labels.count + 7) / 8) }
-        .chartXSelection(value: $held)
-        .chartYAxisLabel {
-            if let unit = chart.unit {
-                Text(verbatim: unit)
-            }
+        if let place = heldPlace {
+            rule(at: String(place), place: place)
         }
     }
 
@@ -313,65 +323,57 @@ struct RichChartView: View {
 
     /// The first series across, the others up.
     private var scatter: some View {
-        let names = names
-        let across = chart.series[0].values
-        let single = chart.series.count == 2
-        // The point nearest the finger, sideways.
-        let near = heldAcross.flatMap { at in across.indices.min { abs(across[$0] - at) < abs(across[$1] - at) } }
-        return Chart {
-            ForEach(points(1..<chart.series.count)) { point in
-                PointMark(x: .value(Self.labelName, across[point.place]), y: .value(valueName, point.value))
-                    .symbolSize(point.place == near ? 110 : 60)
-                    .foregroundStyle(by: .value(Self.seriesName, names[point.line]))
-            }
-            if let near {
-                rule(at: across[near], place: near)
-            }
+        let single: Bool = chart.series.count == 2
+        let shown: [String] = Array(names.dropFirst())
+        let colors: [Color] = shown.indices.map { single ? Color.conduitAccent : Self.color($0) }
+        let up: String = [single ? chart.series[1].name : nil, chart.unit].compactMap { $0 }.joined(separator: ", ")
+        let base = Chart { scatterMarks(names: names) }
+            .chartForegroundStyleScale(domain: shown, range: colors)
+            .chartLegend(single ? Visibility.hidden : Visibility.visible)
+        return base
+            .chartXSelection(value: $heldAcross)
+            .chartXScale(domain: .automatic(includesZero: false))
+            .chartYScale(domain: .automatic(includesZero: false))
+            .chartXAxisLabel { Text(verbatim: chart.series[0].name ?? "") }
+            .chartYAxisLabel { Text(verbatim: up) }
+    }
+
+    /// The point nearest the finger, sideways.
+    private var nearPlace: Int? {
+        guard let at = heldAcross else { return nil }
+        let across: [Double] = chart.series[0].values
+        return across.indices.min { abs(across[$0] - at) < abs(across[$1] - at) }
+    }
+
+    @ChartContentBuilder
+    private func scatterMarks(names: [String]) -> some ChartContent {
+        let across: [Double] = chart.series[0].values
+        let near: Int? = nearPlace
+        ForEach(points(1..<chart.series.count)) { point in
+            PointMark(x: .value(Self.labelName, across[point.place]), y: .value(valueName, point.value))
+                .symbolSize(point.place == near ? 110 : 60)
+                .foregroundStyle(by: .value(Self.seriesName, names[point.line]))
         }
-        .chartXSelection(value: $heldAcross)
-        .chartForegroundStyleScale(domain: Array(names.dropFirst()),
-                                   range: names.dropFirst().indices.map { single ? Color.conduitAccent : Self.color($0 - 1) })
-        .chartLegend(single ? .hidden : .visible)
-        .chartXScale(domain: .automatic(includesZero: false))
-        .chartYScale(domain: .automatic(includesZero: false))
-        .chartXAxisLabel { Text(verbatim: chart.series[0].name ?? "") }
-        .chartYAxisLabel { Text(verbatim: [single ? chart.series[1].name : nil, chart.unit].compactMap(\.self).joined(separator: ", ")) }
+        if let near {
+            rule(at: across[near], place: near)
+        }
     }
 
     // MARK: Heatmap
 
     /// A row for each series, stronger where there's more.
     private var heatmap: some View {
-        let all = chart.series.flatMap(\.values)
-        let low = all.min() ?? 0, high = all.max() ?? 0
-        let names = names
+        let all: [Double] = chart.series.flatMap(\.values)
+        let low: Double = all.min() ?? 0, high: Double = all.max() ?? 0
+        let rows: [String] = chart.series.indices.map { String($0) }
         return VStack(alignment: .leading, spacing: 8) {
-            Chart {
-                ForEach(points(0..<chart.series.count)) { point in
-                    RectangleMark(x: .value(Self.labelName, point.key), y: .value(Self.seriesName, String(point.line)),
-                                  width: .ratio(0.94), height: .ratio(0.9))
-                        .foregroundStyle(Color.conduitAccent.opacity(high > low ? 0.08 + 0.92 * (point.value - low) / (high - low) : 0.6))
-                        .cornerRadius(3)
-                }
-                if let place = heldPlace {
-                    rule(at: String(place), place: place)
-                }
-            }
-            .chartXSelection(value: $held)
-            .chartXScale(domain: chart.labels.indices.map { String($0) })
-            .chartYScale(domain: chart.series.indices.map { String($0) })
-            .chartXAxis { labelAxis(every: (chart.labels.count + 7) / 8) }
-            .chartYAxis {
-                AxisMarks(position: .leading) { value in
-                    AxisValueLabel {
-                        if let line = value.as(String.self).flatMap(Int.init), chart.series.indices.contains(line) {
-                            // One row alone needs no number.
-                            Text(verbatim: chart.series.count > 1 ? names[line] : chart.series[line].name ?? "").lineLimit(1)
-                        }
-                    }
-                }
-            }
-            .frame(height: rowHeight * CGFloat(chart.series.count) + 24)
+            Chart { heatmapMarks(low: low, high: high) }
+                .chartXSelection(value: $held)
+                .chartXScale(domain: places)
+                .chartYScale(domain: rows)
+                .chartXAxis { labelAxis(every: (chart.labels.count + 7) / 8) }
+                .chartYAxis { rowAxis }
+                .frame(height: rowHeight * CGFloat(chart.series.count) + 24)
             HStack(spacing: 6) {
                 Text(verbatim: written(low))
                 Capsule()
@@ -381,6 +383,37 @@ struct RichChartView: View {
             }
             .scaledFont(.caption)
             .foregroundStyle(.secondary)
+        }
+    }
+
+    @ChartContentBuilder
+    private func heatmapMarks(low: Double, high: Double) -> some ChartContent {
+        ForEach(points(0..<chart.series.count)) { point in
+            RectangleMark(x: .value(Self.labelName, point.key), y: .value(Self.seriesName, String(point.line)),
+                          width: .ratio(0.94), height: .ratio(0.9))
+                .foregroundStyle(Color.conduitAccent.opacity(Self.strength(point.value, low: low, high: high)))
+                .cornerRadius(3)
+        }
+        if let place = heldPlace {
+            rule(at: String(place), place: place)
+        }
+    }
+
+    private static func strength(_ value: Double, low: Double, high: Double) -> Double {
+        guard high > low else { return 0.6 }
+        let part: Double = (value - low) / (high - low)
+        return 0.08 + 0.92 * part
+    }
+
+    /// The rows' names; one row alone needs no number.
+    private var rowAxis: some AxisContent {
+        let rows: [String] = chart.series.count > 1 ? names : [chart.series.first?.name ?? ""]
+        return AxisMarks(position: .leading) { value in
+            AxisValueLabel {
+                if let line = value.as(String.self).flatMap(Int.init), rows.indices.contains(line) {
+                    Text(verbatim: rows[line]).lineLimit(1)
+                }
+            }
         }
     }
 
