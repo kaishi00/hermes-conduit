@@ -69,6 +69,9 @@ extension AppState {
         let quotas = answer.map(ProviderQuota.list(from:))
         // So do the context ring and the Context sheet (issue 3847).
         if let quotas { notePlanLimitsAnswer(quotas, dashboardID: dashboardID, profile: profile) }
+        // And the composer's reasoning menu, for the models it lists.
+        let asked = PlanLimitsOwner(dashboardID: dashboardID, profile: profile)
+        if let answer, asked == planLimitsOwnerInScope { noteReasoningLevels(in: answer, for: asked) }
         return quotas
     }
 

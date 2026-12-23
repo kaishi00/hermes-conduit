@@ -2117,6 +2117,10 @@ final class AppState: ObservableObject {
     /// for, so a read for one never takes another's place
     /// (AppState+PlanLimits.swift).
     @Published var planLimits: [PlanLimitsOwner: PlanLimitsRead] = [:]
+    /// The providers with a model that takes fewer reasoning levels than
+    /// Hermes' full ladder, as each dashboard and profile's catalog last
+    /// said, for the composer's reasoning menu (AppState+ReasoningLevels.swift).
+    @Published var narrowedReasoning: [PlanLimitsOwner: [ProviderInfo]] = [:]
     /// The listed chat whose Usage Details sheet is open (issue 2699),
     /// from any chat list's long-press menu.
     @Published var sessionUsageTarget: SessionSummary?

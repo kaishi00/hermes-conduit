@@ -102,6 +102,17 @@ final class ModelQuickPicksTests: XCTestCase {
         XCTAssertEqual(ReasoningEffortSteps.level(stepping: nil, by: 1), .high)
     }
 
+    /// A level the model doesn't take steps to the nearest one it does, on
+    /// the side asked for.
+    func testReasoningStepsStepFromALevelTheModelDoesntTake() {
+        let levels: [ReasoningEffortLevel] = [.off, .low, .high]
+        XCTAssertEqual(ReasoningEffortSteps.level(stepping: .medium, by: 1, levels: levels), .high)
+        XCTAssertEqual(ReasoningEffortSteps.level(stepping: .medium, by: -1, levels: levels), .low)
+        XCTAssertEqual(ReasoningEffortSteps.level(stepping: .max, by: 1, levels: levels), .high)
+        XCTAssertEqual(ReasoningEffortSteps.level(stepping: .max, by: -1, levels: levels), .high)
+        XCTAssertEqual(ReasoningEffortSteps.level(stepping: .off, by: -1, levels: [.low, .high]), .low)
+    }
+
     /// A setting whose reasoning has fewer levels (a helper's slot, no
     /// Ultra) splits the strip among those, and VoiceOver stops at its last.
     func testReasoningStepsTakeASettingsOwnLevels() {

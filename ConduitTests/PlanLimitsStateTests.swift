@@ -117,6 +117,38 @@ final class PlanLimitsStateTests: XCTestCase {
         XCTAssertNotNil(appState.planLimits[owner])
     }
 
+    /// The composer's reasoning menu lists the levels the chat's model takes
+    /// on its own dashboard and profile, and the full ladder where nothing
+    /// narrower was read.
+    func testTheReasoningMenuListsTheLevelsTheChatsModelTakes() {
+        let appState = makeAppState()
+        appState.updateChatRuntimeState {
+            $0.provider = "custom:gufo"
+            $0.model = "Qwen4-35B-A3B"
+        }
+        let answer: [String: Any] = ["providers": [[
+            "slug": "gufo", "name": "Gufo", "aliases": ["custom:gufo", "gufo"],
+            "capabilities": ["Qwen4-35B-A3B": ["reasoning": true, "reasoning_efforts": ["none", "low", "high"]] as [String: Any]],
+        ] as [String: Any]]]
+        XCTAssertEqual(appState.reasoningLevelsOnScreen, ReasoningEffortLevel.allCases)
+
+        let onScreen = PlanLimitsOwner(dashboardID: appState.activeDashboardID, profile: appState.activeProfile)
+        appState.noteReasoningLevels(in: answer, for: PlanLimitsOwner(dashboardID: onScreen.dashboardID, profile: onScreen.profile + "-other"))
+        XCTAssertEqual(appState.reasoningLevelsOnScreen, ReasoningEffortLevel.allCases, "another profile's never narrows this one")
+
+        appState.noteReasoningLevels(in: answer, for: onScreen)
+        XCTAssertEqual(appState.reasoningLevelsOnScreen, [.off, .low, .high])
+        XCTAssertEqual(ComposerInputs(appState, chat: appState).reasoningLevels, [.off, .low, .high], "the composer redraws when an answer lands")
+
+        appState.updateChatRuntimeState { $0.model = "deepseek-local" }
+        XCTAssertEqual(appState.reasoningLevelsOnScreen, ReasoningEffortLevel.allCases)
+
+        // The declaration taken out of config.yaml gives the ladder back.
+        appState.updateChatRuntimeState { $0.model = "Qwen4-35B-A3B" }
+        appState.noteReasoningLevels(in: ["providers": [["slug": "gufo"]]], for: onScreen)
+        XCTAssertEqual(appState.reasoningLevelsOnScreen, ReasoningEffortLevel.allCases)
+    }
+
     func testTheSheetReadsSoonerThanTheRing() {
         XCTAssertLessThan(AppState.planLimitsSheetMaxAge, AppState.planLimitsRingMaxAge)
         XCTAssertEqual(AppState.planLimitsRingMaxAge, 300)

@@ -98,6 +98,7 @@ struct KanbanTaskComposerView: View {
             .sheet(isPresented: $showModelSheet) {
                 KanbanModelOverrideSheet(value: modelOverrideBinding)
                     .environment(store)
+                    .environment(\.readsFarTasks, readsFarTasks)
                     .environmentObject(appState)
                     .foldAwareDetents([.medium, .large])
             }
@@ -466,8 +467,11 @@ struct KanbanTaskComposerView: View {
 /// inventory is unavailable. Entirely detached from any live session model.
 struct KanbanModelOverrideSheet: View {
     @ObservedObject var appLanguage = AppLanguageStore.shared
+    @EnvironmentObject private var appState: AppState
     @Environment(KanbanStore.self) private var store
     @Environment(\.dismiss) private var dismiss
+    /// On Tasks' Board: the board Tasks shows may be another dashboard's.
+    @Environment(\.readsFarTasks) private var readsFarTasks
     @Binding var value: TaskModelOverride
 
     @State private var providers: [KanbanModelProviderOption] = []
@@ -482,6 +486,10 @@ struct KanbanModelOverrideSheet: View {
     @State private var loadFailed = false
     @State private var customProvider = ""
     @State private var customModel = ""
+    /// The board's dashboard's models as last read, kept on the phone: the
+    /// plugin's roster names models alone, not the reasoning levels each
+    /// one takes.
+    @State private var keptProviders: [ProviderInfo] = []
 
     private var inheritCopy: String { AppLocalization.string("Inherit from profile", table: .tasks) }
 
@@ -528,6 +536,7 @@ struct KanbanModelOverrideSheet: View {
             .onAppear {
                 seedCustomFields()
                 showKept()
+                keptProviders = appState.readingTasksRuntime(if: readsFarTasks) { appState.keptModelProviders() }
             }
         }
     }
@@ -541,7 +550,8 @@ struct KanbanModelOverrideSheet: View {
                 ProviderInfo(
                     name: option.slug,
                     models: option.models.map { ModelInfo(id: $0, label: nil, reasoningCapable: false) },
-                    displayName: option.label
+                    displayName: option.label,
+                    reasoningCapabilities: keptProviders.row(named: option.slug)?.reasoningCapabilities ?? [:]
                 )
             },
             loaded: showsKept || optionsAnswered,

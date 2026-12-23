@@ -51,6 +51,7 @@ func modelProvidersIncludingCurrentSelection(
             aliases: row.aliases,
             isCurrent: row.isCurrent,
             speedCapabilities: row.speedCapabilities,
+            reasoningCapabilities: row.reasoningCapabilities,
             quota: row.quota
         ) : row
     }
@@ -821,6 +822,7 @@ struct ModelPickerView: View {
                 // One write at a time: a model switch may change the
                 // level under it.
                 disabled: switchingRow != nil || (appState.isWritingReasoningEffort && !isApplyingReasoning),
+                levels: offeredReasoningLevels,
                 onCommit: { level in Task { @MainActor in await applyReasoning(level) } }
             )
             .padding(16)
@@ -1378,6 +1380,12 @@ struct ModelPickerView: View {
     /// capabilities. Nil until the catalog says.
     private var ultrafastOffered: Bool? {
         catalog.providers.first { $0.matches(selectedProvider) }?.offersUltrafast(selectedModel)
+    }
+
+    /// The levels the selected model takes on its route, or all of them
+    /// where the catalog names none.
+    private var offeredReasoningLevels: [ReasoningEffortLevel] {
+        catalog.providers.row(named: selectedProvider)?.reasoningLevels(for: selectedModel) ?? ReasoningEffortLevel.allCases
     }
 
     private var rowFoundation: Color {

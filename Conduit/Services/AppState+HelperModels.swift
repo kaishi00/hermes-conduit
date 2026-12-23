@@ -51,6 +51,7 @@ extension AppState {
     /// list first (issue 1807).
     func loadModelProviders(sessionId: String? = nil, refresh: Bool = false) async -> [ProviderInfo]? {
         let profile = activeProfile
+        let asked = planLimitsOwnerInScope
         guard let client else { return nil }
         let read = { try await client.modelOptionsAnswer(sessionId: sessionId, refresh: refresh) }
         let answer: [String: Any]?
@@ -60,6 +61,8 @@ extension AppState {
             answer = try? await read()
         }
         guard let answer, profile == activeProfile else { return nil }
+        // The composer's reasoning menu follows what the picker now shows.
+        if asked == planLimitsOwnerInScope { noteReasoningLevels(in: answer, for: asked) }
         return Self.modelProviders(in: answer)
     }
 

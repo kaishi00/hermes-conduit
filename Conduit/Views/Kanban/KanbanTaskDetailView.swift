@@ -33,6 +33,8 @@ struct KanbanTaskDetailView: View {
     @Environment(KanbanStore.self) private var store
     @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var scenePhase
+    /// On Tasks' Board: the board Tasks shows may be another dashboard's.
+    @Environment(\.readsFarTasks) private var readsFarTasks
     /// Rows estimate how many columns a line holds at this text size.
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
@@ -415,6 +417,7 @@ struct KanbanTaskDetailView: View {
             .sheet(isPresented: $showModelSheet) {
                 KanbanModelOverrideSheet(value: $modelOverrideDraft)
                     .environment(store)
+                    .environment(\.readsFarTasks, readsFarTasks)
                     .environmentObject(appState)
                     .foldAwareDetents([.medium, .large])
             }
