@@ -11,6 +11,7 @@
 
 import Combine
 import JavaScriptCore
+import SwiftUI
 import WebKit
 import XCTest
 @testable import Conduit
@@ -291,7 +292,14 @@ extension AppStateVoiceCapabilityTests {
         let section = try XCTUnwrap((sections["items"] as? [String: Any])?["properties"] as? [String: Any])
         let element = try XCTUnwrap(((section["items"] as? [String: Any])?["items"] as? [String: Any])?["properties"]
             as? [String: Any])
-        XCTAssertFalse(((element["kind"] as? [String: Any])?["enum"] as? [String] ?? []).contains("field"))
+        let kinds = (element["kind"] as? [String: Any])?["enum"] as? [String] ?? []
+        XCTAssertFalse(kinds.isEmpty)
+        let words = try XCTUnwrap(((section["items"] as? [String: Any])?["items"] as? [String: Any])?["description"] as? String)
+        for kind in ["field", "chart", "table"] {
+            XCTAssertFalse(kinds.contains(kind), kind)
+            XCTAssertFalse(words.contains(kind), kind)
+        }
+        for kind in kinds { XCTAssertTrue(words.contains(kind + ": "), kind) }
         XCTAssertEqual((element["action"] as? [String: Any])?["enum"] as? [String], ["open", "copy"])
         // Interactive cards' parts never reach a live model (#4990).
         XCTAssertNil(properties["state"])
@@ -487,6 +495,70 @@ extension AppStateVoiceCapabilityTests {
         XCTAssertTrue(CardRuntime.pageHTML(script: script).contains(policy))
         // The page checks an answer's size, before the app holds it.
         XCTAssertTrue(script.contains("const MAX=\(CardRuntime.maxAnswerBytes);"))
+    }
+
+    // MARK: Charts and tables among a card's elements
+
+    private var chartCard: [String: Any] {
+        ["type": "composed", "code": "x", "sections": [["items": [
+            ["kind": "chart", "label": "Balance", "bind": [["to": "labels", "expr": "l"], ["to": "values", "expr": "v"]],
+             "chart": ["kind": "area", "labels": ["a", "b"], "series": [["name": "S", "values": [1, 2]]], "unit": "km"]],
+            ["kind": "table", "bind": [["to": "rows", "expr": "r"]], "table": ["columns": ["A", "B"], "rows": [["x", "1"]]]],
+        ]]]]
+    }
+
+    private func drawn(_ chart: Any, _ table: Any) throws -> [RichElement] {
+        let answer: [String: Any] = ["sections": [["items": [["chart": chart], ["table": table]]]]]
+        let card = try XCTUnwrap(RichCard(normalized: CardCode.checkedCard(chartCard, drawn: answer), id: 0))
+        return try XCTUnwrap(card.sections.first?.elements)
+    }
+
+    func testAChartAndATableInACardTakeWhatItsCodeWorkedOut() throws {
+        let elements = try drawn(["kind": "pie", "labels": ["a", "b", "c"], "series": [["name": "no", "values": [1, 2.5, -3]]]],
+                                 ["columns": ["no"], "rows": [["y", "2"], ["z", "3"]]])
+        XCTAssertEqual(elements.map(\.kind), [.chart, .table])
+        XCTAssertEqual(elements[0].label, "Balance")
+        XCTAssertEqual(elements[0].chart?.kind, .area, "only what a bind sets changes")
+        XCTAssertEqual(elements[0].chart?.labels, ["a", "b", "c"])
+        XCTAssertEqual(elements[0].chart?.series, [RichChart.Series(name: "S", values: [1, 2.5, -3])])
+        XCTAssertEqual(elements[1].table, RichTable(columns: ["A", "B"], rows: [["y", "2"], ["z", "3"]]))
+        let none = try drawn([String: Any](), ["rows": [Any]()])
+        XCTAssertEqual(none[1].table?.rows, [], "a filter can leave none")
+    }
+
+    func testAChartAndATableStayAsTheyCameWhenTheValuesDontFit() throws {
+        let charts: [Any] = [
+            NSNull(), ["labels": ["a"], "series": [["values": [1, 2]]]], ["labels": ["a", "b"], "series": [["values": [1, "x"]]]],
+            ["labels": ["a", "b"], "series": [Any]()],
+            ["labels": Array(repeating: "a", count: 61), "series": [["values": Array(repeating: 1, count: 61)]]],
+        ]
+        for chart in charts {
+            XCTAssertEqual(try drawn(chart, NSNull())[0].chart?.series.first?.values, [1, 2])
+        }
+        let tables: [Any] = [["rows": [["x"]]], ["rows": "x"], ["rows": [["x", 1]]], ["rows": Array(repeating: ["x", "1"], count: 51)]]
+        for table in tables {
+            XCTAssertEqual(try drawn(NSNull(), table)[1].table?.rows, [["x", "1"]])
+        }
+    }
+
+    func testAWaterfallGoesOnFromEachChange() throws {
+        let chart = try XCTUnwrap(RichChart(json: ["kind": "waterfall", "labels": ["a", "b", "c"], "series": [["values": [5, -2, 4]], ["values": [1, 1, 1]]]]))
+        XCTAssertEqual(chart.series.count, 1)
+        XCTAssertEqual(chart.runningTotals.map(\.from), [0, 5, 3])
+        XCTAssertEqual(chart.runningTotals.map(\.to), [5, 3, 7])
+    }
+
+    /// Every kind draws something as wide as it's given.
+    @MainActor
+    func testEveryKindOfChartDraws() throws {
+        for kind in ["line", "bar", "area", "pie", "stacked", "donut", "scatter", "range", "waterfall", "histogram", "combo", "heatmap"] {
+            let chart = try XCTUnwrap(RichChart(json: ["kind": kind, "labels": ["M", "T", "T"], "unit": "km",
+                                                       "series": [["name": "A", "values": [3, 1, 2]], ["name": "A", "values": [4, 5, 6]]]]))
+            let renderer = ImageRenderer(content: RichChartView(chart: chart).frame(width: 300))
+            let size = try XCTUnwrap(renderer.uiImage?.size, kind)
+            XCTAssertEqual(size.width, 300, accuracy: 1, kind)
+            XCTAssertGreaterThan(size.height, 60, kind)
+        }
     }
 
     /// WebKit compiles the page's no-network rules: a list it refuses (one
