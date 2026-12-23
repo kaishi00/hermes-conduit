@@ -922,10 +922,7 @@ struct VoiceSettingsView: View {
             }
         case .gpt:
             if let gptLive {
-                // Keyed by profile, as the wake phrase is: its state is
-                // seeded once, a custom voice being typed included.
                 GPTLiveSettingsSection(model: gptLive, showsModeToggle: false)
-                    .id(service.profile)
                 liveModeKey(Self.openAIVoiceKeys, note: AppLocalization.string("Only used for calls billed to the API key. Calls on your ChatGPT plan don't need it.", table: .voice))
             }
         case .grok:
