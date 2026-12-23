@@ -2725,7 +2725,10 @@ extension AppState {
                 && Self.couldNotReachHermes(error)
             // Hermes answered, and this chat isn't coming: a copy that waited
             // for it doesn't stay up read-only with nothing on its way.
-            if !shownChat.reconciliationCouldNotReachHermes { dropCopyWaitingForHermes() }
+            if !shownChat.reconciliationCouldNotReachHermes {
+                dropCopyWaitingForHermes()
+                if let conversationProfile { botChatOpenRefused = conversationProfile }
+            }
             switch error {
             case is LegacyTranscriptOversizedError, DashboardTicketBridgeError.oversizedResponse:
                 // Oversized history responses carry their own user-facing

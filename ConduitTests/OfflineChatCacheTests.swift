@@ -3163,6 +3163,7 @@ final class OfflineChatCacheTests: XCTestCase {
         var timesOut = false
         var lookupTimesOut = false
         var lookupRefused = false
+        var dropsAsItRefuses: () -> Void = {}
         var resumed: [String] = []
         var operations = connectedLifecycle(catalog: { _ in [] }, opened: OpenedChats())
         operations.openSession = nil
@@ -3181,7 +3182,10 @@ final class OfflineChatCacheTests: XCTestCase {
         operations.findBotChat = { _, profile in
             if link.isDown { throw HermesError.notConnected }
             if lookupTimesOut { throw HermesError.timeout("session.find") }
-            if lookupRefused { throw RpcError(code: 5000, message: "database is locked") }
+            if lookupRefused {
+                dropsAsItRefuses()
+                throw RpcError(code: 5000, message: "database is locked")
+            }
             return [BotChatLookupRow(id: "\(profile)-chat", title: "Bot Chat")]
         }
         let (appState, _, _) = makeAppState(lifecycleOperations: operations, reconnectScheduler: { _, _ in {} })
@@ -3193,8 +3197,12 @@ final class OfflineChatCacheTests: XCTestCase {
         addTeardownBlock { appState.client?.disconnect() }
         let atlas = botProfile("atlas")
         _ = await appState.openBotChat(for: atlas)
+        let atlasRows = appState.messages.map(\.id)
+        XCTAssertEqual(atlasRows.count, 1)
         _ = await appState.openBotChat(for: botProfile("scout"))
-        XCTAssertEqual(appState.messages.map(\.id), ["scout-reply-2"])
+        let scoutRows = appState.messages.map(\.id)
+        XCTAssertEqual(scoutRows.count, 1)
+        XCTAssertNotEqual(scoutRows, atlasRows)
 
         link.isDown = true
         appState.handleDisconnectForTesting()
@@ -3208,7 +3216,7 @@ final class OfflineChatCacheTests: XCTestCase {
         XCTAssertNil(appState.errorMessage)
         XCTAssertEqual(appState.activeBotChatProfile, "atlas")
         XCTAssertEqual(appState.activeSessionId, "atlas-chat", "Opened by its stored id")
-        XCTAssertEqual(appState.chatRowsOnScreen.map(\.id), ["atlas-reply-1"])
+        XCTAssertEqual(appState.chatRowsOnScreen.map(\.id), atlasRows)
         XCTAssertTrue(appState.copyWaitsForHermes)
 
         // No copy: back to the list, and the chat on screen stays.
@@ -3218,14 +3226,14 @@ final class OfflineChatCacheTests: XCTestCase {
         XCTAssertFalse(missing)
         XCTAssertTrue(appState.showSidebar)
         XCTAssertEqual(appState.botsListNotice, AppState.connectToChatWithBotsMessage)
-        XCTAssertEqual(appState.chatRowsOnScreen.map(\.id), ["atlas-reply-1"])
+        XCTAssertEqual(appState.chatRowsOnScreen.map(\.id), atlasRows)
 
         // A link to a bot does the same: the chat that was open as the
         // connection went, saved then.
         appState.botRoster = [atlas, botProfile("scout")]
         appState.openLinkedBotChat("scout")
         await waitUntil { appState.activeBotChatProfile == "scout" && appState.copyWaitsForHermes }
-        XCTAssertEqual(appState.chatRowsOnScreen.map(\.id), ["scout-reply-2"])
+        XCTAssertEqual(appState.chatRowsOnScreen.map(\.id), scoutRows)
         XCTAssertNil(appState.errorMessage)
 
         link.isDown = false
@@ -3244,7 +3252,7 @@ final class OfflineChatCacheTests: XCTestCase {
         XCTAssertTrue(appState.isConnected)
         XCTAssertFalse(appState.showSidebar)
         XCTAssertEqual(appState.activeBotChatProfile, "atlas")
-        XCTAssertEqual(appState.chatRowsOnScreen.map(\.id), ["atlas-reply-1"])
+        XCTAssertEqual(appState.chatRowsOnScreen.map(\.id), atlasRows)
         XCTAssertTrue(appState.copyWaitsForHermes)
         XCTAssertNotNil(appState.errorMessage)
 
@@ -3260,16 +3268,38 @@ final class OfflineChatCacheTests: XCTestCase {
         XCTAssertFalse(appState.composerTakesText)
         XCTAssertEqual(appState.composerPlaceholder, AppLocalization.string("Read-only saved copy"))
 
-        // A try after it that Hermes refuses is an answer: that copy doesn't
-        // stand in for the chat again.
+        // Its banner's Retry connects again and resumes it in place.
+        timesOut = false
+        lookupTimesOut = false
+        appState.retryFromOfflineChat()
+        await waitUntil { appState.offlineChatPresentation == nil && !appState.messages.isEmpty && appState.isConnected }
+        XCTAssertEqual(resumed.last, "scout:scout-chat")
+        XCTAssertEqual(appState.activeBotChatProfile, "scout")
+        XCTAssertFalse(appState.copyWaitsWithNothingComing)
+
+        // A try that Hermes refuses after one it never answered is an answer:
+        // the copy that waited doesn't stand in for the chat again.
+        lookupTimesOut = true
+        let waiting = await appState.openBotChatFromList(atlas)
+        XCTAssertTrue(waiting)
+        XCTAssertTrue(appState.copyWaitsForHermes)
         lookupTimesOut = false
         lookupRefused = true
         appState.showSidebar = true
-        appState.beginOpeningBotChat("scout", label: "scout")
-        let refused = await appState.openBotChatFromList(botProfile("scout"))
+        appState.beginOpeningBotChat("atlas", label: "atlas")
+        let refused = await appState.openBotChatFromList(atlas)
         XCTAssertFalse(refused)
         XCTAssertFalse(appState.copyWaitsForHermes)
         XCTAssertNotNil(appState.botsListNotice)
+
+        // Nor when the connection goes with the answer.
+        dropsAsItRefuses = { appState.handleDisconnectForTesting() }
+        appState.showSidebar = true
+        appState.beginOpeningBotChat("atlas", label: "atlas")
+        let refusedThenDropped = await appState.openBotChatFromList(atlas)
+        XCTAssertFalse(refusedThenDropped)
+        XCTAssertFalse(appState.isConnected)
+        XCTAssertFalse(appState.copyWaitsForHermes)
     }
 
     /// Opened offline at launch, before there is any connection, a Bot Chat

@@ -340,8 +340,11 @@ extension AppState {
     func openBotChatOrShowItsCopy(_ bot: BotProfile) async -> BotChatOpenOutcome {
         let writes = errorMessageWrites
         botChatLookupUnanswered = nil
+        botChatOpenRefused = nil
         let opened = await openBotChatOutcome(for: bot)
         guard opened == .failed else { return opened }
+        // Hermes' answer stands even when the connection went right after it.
+        guard botChatOpenRefused.map({ profilesMatch($0, bot.name) }) != true else { return .failed }
         let copyStandsIn = copyWaitsForHermes && activeBotChatProfile.map { profilesMatch($0, bot.name) } == true
         guard !isConnected || copyStandsIn || botChatLookupUnanswered == bot.name else { return .failed }
         let reason = errorMessageWrites != writes ? errorMessage : nil
@@ -815,6 +818,7 @@ extension AppState {
     /// Hermes answered an open of `bot`'s Bot Chat and didn't open it: the
     /// copy an earlier try left waiting on screen doesn't stand in for it.
     private func dropBotChatCopyHermesAnsweredFor(_ bot: BotProfile) {
+        botChatOpenRefused = bot.name
         guard activeBotChatProfile.map({ profilesMatch($0, bot.name) }) == true else { return }
         dropCopyWaitingForHermes()
     }

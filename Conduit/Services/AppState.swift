@@ -2022,6 +2022,9 @@ final class AppState: ObservableObject {
     /// The bot whose last open Hermes never answered at its lookup, which
     /// says nothing about the chat (`openBotChatOrShowItsCopy`).
     var botChatLookupUnanswered: String?
+    /// The bot whose last open Hermes answered and refused, whatever the
+    /// connection did since: no saved copy stands in for that answer.
+    var botChatOpenRefused: String?
     @Published var showModelPicker = false
     /// A model selected on the empty New Conversation composer. It is sent in
     /// session.create rather than switched after creation, which avoids the
