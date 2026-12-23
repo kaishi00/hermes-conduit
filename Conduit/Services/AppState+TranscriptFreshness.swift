@@ -518,6 +518,7 @@ extension AppState {
             // ordering frontier — pure metadata the NEXT locally-owned turn
             // anchors against.
             transcriptFreshnessIsStale = false
+            noteChatTranscriptConfirmed()
             // Re-anchor the ordering frontier on this read's own validated
             // observation (see PersistedOrderingFrontier for the
             // non-monotonicity rationale).
