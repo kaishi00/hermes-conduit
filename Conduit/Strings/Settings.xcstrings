@@ -49916,6 +49916,170 @@
           }
         }
       }
+    },
+    "Boards for explanations" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Boards für Erklärungen"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tableros para explicaciones"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tableaux pour les explications"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Papan untuk penjelasan"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bacheche per le spiegazioni"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "説明用のボード"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "설명용 보드"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tablice do wyjaśnień"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Quadros para explicações"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Доски для объяснений"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Açıklamalar için panolar"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "解释用看板"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "解釋用看板"
+          }
+        }
+      }
+    },
+    "On, Hermes draws a board when a visual helps explain a system, a process or a set of states, keeping the explanation in its reply. Off, most explanations stay text." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "An: Hermes zeichnet ein Board, wenn eine Grafik hilft, ein System, einen Prozess oder eine Reihe von Zuständen zu erklären, und behält die Erklärung in der Antwort. Aus: Die meisten Erklärungen bleiben Text."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Activado: Hermes dibuja un tablero cuando una imagen ayuda a explicar un sistema, un proceso o un conjunto de estados, y mantiene la explicación en su respuesta. Desactivado: la mayoría de las explicaciones siguen siendo texto."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Activé : Hermes dessine un tableau quand une image aide à expliquer un système, un processus ou un ensemble d’états, et garde l’explication dans sa réponse. Désactivé : la plupart des explications restent du texte."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aktif: Hermes menggambar papan saat visual membantu menjelaskan sistem, proses, atau kumpulan status, dengan tetap menyertakan penjelasannya di balasan. Nonaktif: sebagian besar penjelasan tetap berupa teks."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Attivo: Hermes disegna una bacheca quando un elemento visivo aiuta a spiegare un sistema, un processo o un insieme di stati, mantenendo la spiegazione nella risposta. Spento: la maggior parte delle spiegazioni resta testo."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "オン: 図がシステム、プロセス、状態のまとまりを説明するのに役立つとき、Hermes はボードを描き、説明は返信に残します。オフ: ほとんどの説明はテキストのままです。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "켜짐: 시각 자료가 시스템, 프로세스 또는 상태 집합을 설명하는 데 도움이 되면 Hermes가 보드를 그리고 설명은 답장에 남깁니다. 꺼짐: 대부분의 설명은 텍스트로 유지됩니다."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wł.: Hermes rysuje tablicę, gdy grafika pomaga wyjaśnić system, proces lub zbiór stanów, i zostawia wyjaśnienie w odpowiedzi. Wył.: większość wyjaśnień pozostaje tekstem."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ativado: o Hermes desenha um quadro quando um visual ajuda a explicar um sistema, um processo ou um conjunto de estados, mantendo a explicação na resposta. Desativado: a maioria das explicações continua em texto."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Вкл.: Hermes рисует доску, когда визуализация помогает объяснить систему, процесс или набор состояний, и оставляет объяснение в ответе. Выкл.: большинство объяснений остаются текстом."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Açık: bir görsel bir sistemi, süreci veya durumlar kümesini açıklamaya yardımcı olduğunda Hermes bir pano çizer ve açıklamayı yanıtında tutar. Kapalı: çoğu açıklama metin olarak kalır."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "开启时，当图示有助于解释系统、流程或一组状态，Hermes 会绘制看板，并在回复中保留说明。关闭时，大多数说明仍为文本。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "開啟時，當圖示有助於解釋系統、流程或一組狀態，Hermes 會繪製看板，並在回覆中保留說明。關閉時，大多數說明仍為文字。"
+          }
+        }
+      }
     }
   },
   "version" : "1.0"
