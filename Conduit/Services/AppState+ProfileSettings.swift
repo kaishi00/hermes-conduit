@@ -214,6 +214,7 @@ extension AppState {
     func makeSettingsSnapshot() -> SettingsSnapshot {
         SettingsSnapshot(
             server: connection?.baseUrl,
+            dashboardID: activeDashboardID,
             profile: activeProfile,
             defaultProfileName: defaultProfileName,
             profileDisplayName: profileDisplayName(activeProfile),

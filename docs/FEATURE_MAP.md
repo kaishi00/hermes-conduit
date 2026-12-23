@@ -876,7 +876,7 @@ notifier README.md and CHANGELOG.md
 - Whether a ChatGPT account without a voice in its apps is refused it the same way is unverified: .52's account was the only one probed.
 - Codex's GA endpoint (accounts ChatGPT has moved, issue 2236) wasn't probed: whether it takes the same voice IDs, and refuses an unknown one the same way, is unverified.
 
-**Checked:** 2026-12-23, #5302 (desktop issue 2301: a custom voice by its ID on both paths, with notifier #1936 and desktop#2452; CarPlay, calls from Hermes and the Watch send the same pick); 2026-11-14, #2415 (the connection-lost gate tested before and after the host answers); 2026-11-14, #2411 (from its reviews: a connection lost before the host answered never names the voice, the watchdog's message tested through a session, the GA endpoint's voices an open gap); 2026-11-14, #2411 (added: Haetsal and Hanul on the ChatGPT plan, a call that never starts names the chosen voice, notifier #787; issue 2388).
+**Checked:** 2026-12-23, #5307 (an ID typed as the dashboard changes is not saved on the next one, on both paths; the desktop saves it as it's typed, and CarPlay, calls from Hermes and the Watch only read the pick); 2026-12-23, #5302 (desktop issue 2301: a custom voice by its ID on both paths, with notifier #1936 and desktop#2452; CarPlay, calls from Hermes and the Watch send the same pick); 2026-11-14, #2415 (the connection-lost gate tested before and after the host answers); 2026-11-14, #2411 (from its reviews: a connection lost before the host answered never names the voice, the watchdog's message tested through a session, the GA endpoint's voices an open gap); 2026-11-14, #2411 (added: Haetsal and Hanul on the ChatGPT plan, a call that never starts names the chosen voice, notifier #787; issue 2388).
 
 ## Starting a call
 
@@ -6826,9 +6826,10 @@ a Live Page and its slides · the screens under them, which keep their width whi
 - While any of them is open, and for two seconds after, the screens under it keep the width they had, so a sideways phone doesn't split the tabs or rebuild the chat it opened from (#2229, see Bot Screen).
 
 **Open gaps**
+- All Live Pages still turns when the page under it was opened from a document that turns: that document keeps its hold (#5307).
 - Turning isn't tried on a device yet, for videos (#4643) or for pictures, documents, artifacts and Live Pages (#5302).
 
-**Checked:** 2026-12-23, #5302 (issue 5184: pictures, documents, artifacts and Live Pages turn too; tested in testThePictureViewerHoldsTheTurningUntilItCloses; the Watch and CarPlay have none of these screens); 2026-12-16, #4743 (#4740: the streamed player tells a sound by its file's name, not its title); 2026-12-16, #4736 (a streamed video's player turns with the phone; see Videos stream); 2026-12-15, #4643.
+**Checked:** 2026-12-23, #5307 (the All Live Pages gap written down, no behavior changed); 2026-12-23, #5302 (issue 5184: pictures, documents, artifacts and Live Pages turn too; tested in testThePictureViewerHoldsTheTurningUntilItCloses; the Watch and CarPlay have none of these screens); 2026-12-16, #4743 (#4740: the streamed player tells a sound by its file's name, not its title); 2026-12-16, #4736 (a streamed video's player turns with the phone; see Videos stream); 2026-12-15, #4643.
 
 ## Videos stream
 
