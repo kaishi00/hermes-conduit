@@ -1853,6 +1853,49 @@ extension AppState {
         }
     }
 
+    /// Whether only the lead's replies in the open room push
+    /// (`GET /rooms/pushes`, notifier issue 1899); nil on a plugin without
+    /// the setting, or when it couldn't be read.
+    func readRoomLeadPushes(roomID: String) async -> Bool? {
+        // A far room acts on its own dashboard's runtime.
+        if let runtime = roomRuntimeToEnter {
+            return await actAcrossAwaits(onRuntime: runtime) { await readRoomLeadPushes(roomID: roomID) }
+        }
+        guard notifierPlugin.reports(RoomLeadPushes.capability), isConnected,
+              let room = DashboardPath.encodedQueryComponent(roomID),
+              let response = try? await roomRouteJSON(
+                path: "\(RoomLeadPushes.path)?room_id=\(room)", method: "GET", body: nil, timeoutMilliseconds: nil),
+              response["ok"] as? Bool == true else { return nil }
+        return response["lead_only"] as? Bool
+    }
+
+    /// Sets whether only the lead's replies in a room push. `dashboardID` is
+    /// the open room's: ids are a host's own, so another dashboard's room
+    /// can carry the same one. Returns the error to show, or nil once the
+    /// host took it.
+    func saveRoomLeadPushes(_ leadOnly: Bool, roomID: String, dashboardID: UUID?) async -> String? {
+        // A far room acts on its own dashboard's runtime.
+        if let runtime = roomRuntimeToEnter {
+            return await actAcrossAwaits(onRuntime: runtime) { await saveRoomLeadPushes(leadOnly, roomID: roomID, dashboardID: dashboardID) }
+        }
+        guard isConnected else {
+            return AppLocalization.string("Connect to Hermes to change this group chat's settings.")
+        }
+        // Drafted for one room, as its other settings (saveActiveRoomSettings).
+        guard let surface = activeRoomSurface, surface.room.roomID == roomID, surface.dashboardID == dashboardID else {
+            return AppLocalization.string("That chat is no longer available.")
+        }
+        do {
+            let response = try await roomRouteJSON(
+                path: RoomLeadPushes.path, method: "PUT", body: ["room_id": roomID, "lead_only": leadOnly],
+                timeoutMilliseconds: nil)
+            guard response["ok"] as? Bool == true else { throw HermesError.invalidResponse }
+            return nil
+        } catch {
+            return UserFacingError.message(for: error)
+        }
+    }
+
     /// Answer one member's pending approval in the open room
     /// (`groups.approve`). The room's driver resumes the member's turn on
     /// its own; the poll that follows picks up the new status.

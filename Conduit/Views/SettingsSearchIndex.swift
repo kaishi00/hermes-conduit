@@ -32,7 +32,7 @@ extension SettingsSearch {
         Card(page: .model, title: .key("All providers", .settings), within: [.key("Providers", .settings), .key("Custom endpoint"), .key("Models", .settings)], rows: []),
         Card(page: .model, title: .key("Pinned and recent", .settings), within: [.key("Helper models", .bots)], rows: []),
         Card(page: .model, title: .key("All providers", .settings), within: [.key("Helper models", .bots)], rows: []),
-        Card(page: .chat, title: .key("When returning to Conduit", .settings), within: [], rows: [.key("Open to"), .key("Conversation")], choices: [.key("Conversation"): [.key("Continue"), .key("Latest")]]),
+        Card(page: .chat, title: .key("When returning to Conduit", .settings), within: [], rows: [.key("Open to"), .key("Conversation")], choices: [.key("Conversation"): [.key("Continue"), .key("Latest"), .key("New chat")]]),
         Card(page: .chat, title: .key("During a response", .settings), within: [], rows: [.key("Messages during a response")], choices: [.key("Messages during a response"): [.key("Steer"), .key("Queue"), .key("Interrupt")]]),
         Card(page: .chat, title: .key("Chat text size"), within: [], rows: []),
         Card(page: .chat, title: .key("Chat text style"), within: [], rows: [.key("Chat text style")]),

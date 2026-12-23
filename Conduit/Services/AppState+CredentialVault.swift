@@ -17,6 +17,8 @@ enum CredentialVaultError: Error, Equatable, LocalizedError {
     case notConnected
     /// This Hermes has no vault calls (before 0.23).
     case unsupported
+    /// This Hermes has the vault but can't edit an item in it (before 1.0).
+    case editUnsupported
     /// Another connection or profile took over while Hermes answered: the
     /// answer was about the one before.
     case superseded
@@ -25,6 +27,7 @@ enum CredentialVaultError: Error, Equatable, LocalizedError {
         switch self {
         case .notConnected: AppLocalization.string("Connect to Hermes to see its saved logins.", table: .connection)
         case .unsupported: AppLocalization.string("This Hermes has no credential vault yet. Update Hermes to 0.23 or later to keep logins here.", table: .connection)
+        case .editUnsupported: AppLocalization.string("This Hermes can't edit saved items yet. Update Hermes, or remove this one and add it again.", table: .connection)
         case .superseded: AppLocalization.string("That was interrupted before it finished. Try again.")
         }
     }
@@ -59,6 +62,21 @@ extension AppState {
             try await $0.addVaultItem(kind: request.kind, label: request.label, origin: request.origin, secret: request.secret)
         } keep: { id, kept in
             kept.add(id: id, request)
+        }
+    }
+
+    /// Changes an item in Hermes' own vault. A secret the request leaves out
+    /// stays as saved, and an edit over a change made since the item was
+    /// listed is turned down.
+    func editCredentialVaultItem(_ item: VaultItem, _ request: VaultItemDraft.Request) async throws {
+        do {
+            try await writeVault {
+                try await $0.updateVaultItem(id: item.id, revision: item.revision, label: request.label, origin: request.origin, secret: request.secret)
+            } keep: { _, kept in
+                kept.edit(id: item.id, request)
+            }
+        } catch CredentialVaultError.unsupported {
+            throw CredentialVaultError.editUnsupported
         }
     }
 

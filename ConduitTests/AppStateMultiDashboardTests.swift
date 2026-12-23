@@ -712,6 +712,26 @@ final class AppStateMultiDashboardTests: XCTestCase {
         XCTAssertEqual(appState.backgroundChats.map(\.sessionIDs), [["busy"]], "Only the reply still coming stays followed")
     }
 
+    /// Issue 5240: the switch closes the connection a floated live card is
+    /// updated through, so the card goes too. The target's own card stays.
+    func testADashboardSwitchTakesDownTheFloatingCardOfTheOneLeft() async throws {
+        let mac = dashboard("Mac", "https://mac.tailnet.ts.net")
+        let vps = dashboard("VPS", "https://hermes.example.com")
+        let card = try XCTUnwrap(RichCard.cards(raw: [[
+            "type": "status", "title": "Deploy", "live": "deploy",
+            "status": ["state": "Step 1", "phase": "active"],
+        ]]).first)
+        for (owner, stays) in [(mac.id, false), (vps.id, true)] {
+            let appState = makeAppState(registry: SavedDashboardRegistry(activeDashboardID: mac.id, dashboards: [mac, vps]))
+            addTeardownBlock { @MainActor in appState.floatingLiveCard.dismiss() }
+            appState.floatingLiveCard.float(
+                card, dashboardID: owner, profile: "default", sessionID: "s1", sessionIDs: ["s1"], durableSessionID: "s1"
+            )
+            await appState.switchDashboard(to: vps.id)
+            XCTAssertEqual(appState.floatingLiveCard.active != nil, stays)
+        }
+    }
+
     func testSwitchToUnknownDashboardIsInert() async {
         let mac = dashboard("Mac", "https://mac.tailnet.ts.net")
         let appState = makeAppState(registry: SavedDashboardRegistry(activeDashboardID: mac.id, dashboards: [mac]))

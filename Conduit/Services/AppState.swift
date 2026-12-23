@@ -5578,6 +5578,14 @@ final class AppState: ObservableObject {
             }
             return self.conversationIdentityIndex.durableID(forRuntime: sessionID, profile: profile)
         }
+        controller.firstNamedDurableID = { [weak self] sessionID, dashboardID, profile in
+            guard let self else { return nil }
+            if let dashboardID, dashboardID != self.dashboardIDOnScreen,
+               let kept = self.keptDashboardRuntimes[dashboardID] {
+                return kept.runtime.conversationIdentityIndex.firstNamedDurableID(forRuntime: sessionID, profile: profile)
+            }
+            return self.conversationIdentityIndex.firstNamedDurableID(forRuntime: sessionID, profile: profile)
+        }
         controller.catalogDurableOwner = { [weak self] sessionID, dashboardID, profile in
             guard let self else { return nil }
             let rows: [SessionSummary]

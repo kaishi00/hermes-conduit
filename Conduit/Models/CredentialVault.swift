@@ -5,8 +5,8 @@
 //  Settings > Passwords & logins: Hermes' credential vault (`vault.*`, the
 //  gateway's Settings > Credential Vault in Hermes Desktop). Hermes keeps
 //  the logins, cards and addresses it signs in and fills pages with, and
-//  answers with their metadata only. What the user types into the Add
-//  form or an Unlock field goes once onto the socket and nowhere else.
+//  answers with their metadata only. What the user types into the Add or
+//  Edit form or an Unlock field goes once onto the socket and nowhere else.
 //
 
 import Foundation
@@ -38,6 +38,9 @@ struct VaultItem: Identifiable, Equatable, Codable, Sendable {
     let identifierType: String?
     /// As Hermes wrote it (ISO 8601, microseconds and all).
     let created: String?
+    /// How many times Hermes changed it (1.0.7 and later); nil on an older
+    /// one, or after an edit here until the list is read again.
+    let revision: Int?
     /// An authenticator key is saved: Hermes makes the 2FA codes itself.
     let hasOTP: Bool
     /// Where it lives: `local` for Hermes' own vault, else the password
@@ -45,9 +48,11 @@ struct VaultItem: Identifiable, Equatable, Codable, Sendable {
     let source: String
 
     var knownKind: Kind? { Kind(rawValue: kind) }
-    /// Only Hermes' own vault removes items; a password manager's are
-    /// managed in that manager.
+    /// Only Hermes' own vault removes and edits items; a password manager's
+    /// are managed in that manager.
     var isLocal: Bool { source == VaultSource.localName }
+    /// A kind the form has no fields for can only be removed.
+    var isEditable: Bool { isLocal && knownKind != nil }
 
     var createdAt: Date? {
         guard let created else { return nil }
@@ -64,7 +69,7 @@ struct VaultItem: Identifiable, Equatable, Codable, Sendable {
         return host == label ? nil : host
     }
 
-    init(id: String, kind: String, label: String, origin: String? = nil, identifier: String? = nil, identifierType: String? = nil, created: String? = nil, hasOTP: Bool = false, source: String = VaultSource.localName) {
+    init(id: String, kind: String, label: String, origin: String? = nil, identifier: String? = nil, identifierType: String? = nil, created: String? = nil, revision: Int? = nil, hasOTP: Bool = false, source: String = VaultSource.localName) {
         self.id = id
         self.kind = kind
         self.label = label
@@ -72,6 +77,7 @@ struct VaultItem: Identifiable, Equatable, Codable, Sendable {
         self.identifier = identifier
         self.identifierType = identifierType
         self.created = created
+        self.revision = revision
         self.hasOTP = hasOTP
         self.source = source
     }
@@ -89,6 +95,7 @@ struct VaultItem: Identifiable, Equatable, Codable, Sendable {
             identifier: identifier?.isEmpty == true ? nil : identifier,
             identifierType: object["identifier_type"]?.stringValue,
             created: object["created_at"]?.stringValue,
+            revision: object["revision"]?.intValue,
             hasOTP: object["has_otp"]?.boolValue ?? false,
             source: object["backend"]?.stringValue ?? VaultSource.localName
         )
@@ -174,6 +181,19 @@ struct CredentialVaultSnapshot: Equatable, Codable, Sendable {
         ))
     }
 
+    /// An item Hermes changed: what the form sent over what was listed. An
+    /// authenticator key left blank keeps the saved one, if there is one.
+    mutating func edit(id: String, _ request: VaultItemDraft.Request) {
+        items = items.map { item in
+            guard item.id == id else { return item }
+            return VaultItem(
+                id: id, kind: item.kind, label: request.label, origin: request.origin,
+                identifier: request.secret["identifier"], identifierType: request.secret["identifier_type"],
+                created: item.created, hasOTP: item.hasOTP || request.secret["otp_secret"] != nil, source: item.source
+            )
+        }
+    }
+
     /// A source as Hermes holds it after a change it took. An off or
     /// locked manager's items aren't listed, so they go with it.
     mutating func changeSource(_ name: String, enabled: Bool? = nil, unlocked: Bool? = nil) {
@@ -204,7 +224,7 @@ struct VaultItemDraft: Equatable {
         }
     }
 
-    /// What `vault.add` takes.
+    /// What `vault.add` takes, and `vault.update` with the item's id.
     struct Request: Equatable {
         let kind: String
         let label: String
@@ -231,9 +251,22 @@ struct VaultItemDraft: Equatable {
     var state = ""
     var country = ""
 
+    init() {}
+
+    /// The Edit form's start: what Hermes describes. The secret fields stay
+    /// empty, since Hermes never sends them.
+    init(editing item: VaultItem) {
+        kind = item.knownKind ?? .login
+        label = item.label
+        origin = item.origin ?? ""
+        identifierType = item.identifierType.flatMap(IdentifierType.init(rawValue:)) ?? .email
+        identifier = item.identifier ?? ""
+    }
+
     /// The request this draft makes, or why it can't be saved yet, in the
-    /// words the form shows.
-    func request() -> Result<Request, DraftProblem> {
+    /// words the form shows. `editing`: a secret field left blank is left
+    /// out, so Hermes keeps the saved one.
+    func request(editing: Bool = false) -> Result<Request, DraftProblem> {
         let typedOrigin = origin.trimmingCharacters(in: .whitespacesAndNewlines)
         let normalizedOrigin = Self.normalizedOrigin(typedOrigin)
         if !typedOrigin.isEmpty, normalizedOrigin == nil { return .failure(.origin) }
@@ -253,24 +286,30 @@ struct VaultItemDraft: Equatable {
         case .login:
             let id = identifier.trimmingCharacters(in: .whitespacesAndNewlines)
             // The password goes as typed; spaces alone are no password.
-            guard !id.isEmpty, !password.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return .failure(.login) }
+            let hasPassword = !password.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            guard !id.isEmpty, hasPassword || editing else { return .failure(editing ? .identifier : .login) }
             secret["identifier_type"] = identifierType.rawValue
             secret["identifier"] = id
-            secret["password"] = password
+            if hasPassword { secret["password"] = password }
             // Sites show the key in groups; Hermes takes it without the
             // spaces and dashes (an otpauth:// link has neither).
             let key = otpSecret.trimmingCharacters(in: .whitespacesAndNewlines)
             put("otp_secret", key.lowercased().hasPrefix("otpauth://") ? key : key.filter { !$0.isWhitespace && $0 != "-" })
         case .payment:
             let digits = cardNumber.filter { !$0.isWhitespace && $0 != "-" }
-            guard !digits.isEmpty, digits.allSatisfy(\.isNumber) else { return .failure(.cardNumber) }
-            guard let month = Int(expMonth.trimmingCharacters(in: .whitespacesAndNewlines)), (1...12).contains(month) else { return .failure(.expiry) }
+            guard !digits.isEmpty || editing, digits.allSatisfy(\.isNumber) else { return .failure(.cardNumber) }
+            let typedMonth = expMonth.trimmingCharacters(in: .whitespacesAndNewlines)
             let year = expYear.trimmingCharacters(in: .whitespacesAndNewlines)
-            guard [2, 4].contains(year.count), year.allSatisfy(\.isNumber) else { return .failure(.expiry) }
-            guard !cvc.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return .failure(.cvc) }
-            secret["card_number"] = digits
-            secret["exp_month"] = String(format: "%02d", month)
-            secret["exp_year"] = year
+            // A new expiry is a month and a year; one alone would pair with
+            // the saved other half.
+            if !editing || !typedMonth.isEmpty || !year.isEmpty {
+                guard let month = Int(typedMonth), (1...12).contains(month) else { return .failure(.expiry) }
+                guard [2, 4].contains(year.count), year.allSatisfy(\.isNumber) else { return .failure(.expiry) }
+                secret["exp_month"] = String(format: "%02d", month)
+                secret["exp_year"] = year
+            }
+            guard editing || !cvc.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return .failure(.cvc) }
+            put("card_number", digits)
             put("cvc", cvc)
             put("cardholder_name", cardholderName)
             put("billing_postal_code", postalCode)
@@ -281,19 +320,20 @@ struct VaultItemDraft: Equatable {
             put("state", state)
             put("postal_code", postalCode)
             put("country", country)
-            guard ["address_line1", "city", "postal_code", "country"].allSatisfy({ secret[$0] != nil }) else { return .failure(.address) }
+            guard editing || ["address_line1", "city", "postal_code", "country"].allSatisfy({ secret[$0] != nil }) else { return .failure(.address) }
         }
         return .success(Request(kind: kind.rawValue, label: name, origin: normalizedOrigin, secret: secret))
     }
 
     enum DraftProblem: Error, Equatable {
-        case label, origin, login, cardNumber, expiry, cvc, address
+        case label, origin, login, identifier, cardNumber, expiry, cvc, address
 
         var message: String {
             switch self {
             case .label: AppLocalization.string("Give it a label.", table: .connection)
             case .origin: AppLocalization.string("Enter the site's address, like github.com.", table: .connection)
             case .login: AppLocalization.string("Enter the login's email or username and its password.", table: .connection)
+            case .identifier: AppLocalization.string("Enter the login's email or username.", table: .connection)
             case .cardNumber: AppLocalization.string("Enter the card number.", table: .connection)
             case .expiry: AppLocalization.string("Enter the expiry month (1 to 12) and year.", table: .connection)
             case .cvc: AppLocalization.string("Enter the security code.", table: .connection)

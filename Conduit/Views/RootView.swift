@@ -522,7 +522,8 @@ struct MainView: View {
             hasSavedCopy: appState.offlineChatPresentation?.displayedTranscript != nil,
             projects: appState.projects,
             showsPulse: appState.showsPulseScreen,
-            showsInbox: appState.inboxScreenAvailability != .unsupported
+            showsInbox: appState.inboxScreenAvailability != .unsupported,
+            opensNewChat: appState.chatResumeCoordinator.opensNewChat
         )
     }
 
