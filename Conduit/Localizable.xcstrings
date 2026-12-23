@@ -161761,7 +161761,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Denkt nach"
+            "value" : "Nachdenken"
           }
         },
         "es" : {
@@ -161809,7 +161809,7 @@
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Pensando"
+            "value" : "Raciocínio"
           }
         },
         "ru" : {
@@ -161821,19 +161821,19 @@
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Düşünüyor"
+            "value" : "Düşünme"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "思考中"
+            "value" : "思考"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "思考中"
+            "value" : "思考"
           }
         }
       }
