@@ -483,6 +483,8 @@ struct BotWorkCoordination: Equatable {
         /// What happened, in a line.
         var headline: String {
             switch kind {
+            case .flag where with.isEmpty:
+                return AppLocalization.string("Noticed about \(ref)", table: .bots)
             case .flag:
                 return AppLocalization.string("\(ref) may affect \(with.joined(separator: ", "))", table: .bots)
             case .sent:

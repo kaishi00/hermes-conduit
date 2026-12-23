@@ -25,6 +25,7 @@ extension BotModeTests {
         XCTAssertEqual(own.passedBy, "W1 passed this on itself.")
         XCTAssertNil(try item(["kind": "sent", "state": "delivered"]).passedBy)
         XCTAssertFalse(chosen.canAnswer)
+        XCTAssertEqual(try item(["kind": "flag", "ref": "W1"]).headline, "Noticed about W1")
     }
 
     /// Work whose assignment is held up is waiting: it's no question for the user.
