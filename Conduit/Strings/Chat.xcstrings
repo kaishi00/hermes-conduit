@@ -10506,7 +10506,7 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Supprimer le job"
+            "value" : "Supprimer la tâche"
           }
         },
         "id" : {
@@ -11818,7 +11818,7 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Tous les jobs planifiés sont actifs."
+            "value" : "Toutes les tâches planifiées sont actives."
           }
         },
         "id" : {
@@ -11900,7 +11900,7 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Tous les jobs planifiés sont en pause ou terminés."
+            "value" : "Toutes les tâches planifiées sont en pause ou terminées."
           }
         },
         "id" : {
@@ -19391,7 +19391,7 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Aucun job actif"
+            "value" : "Aucune tâche active"
           }
         },
         "id" : {
@@ -19473,7 +19473,7 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Aucun job inactif"
+            "value" : "Aucune tâche inactive"
           }
         },
         "id" : {
@@ -19555,7 +19555,7 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Aucun job correspondant"
+            "value" : "Aucune tâche correspondante"
           }
         },
         "id" : {
@@ -19801,7 +19801,7 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Aucun job planifié"
+            "value" : "Aucune tâche planifiée"
           }
         },
         "id" : {
@@ -26544,7 +26544,7 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Les jobs planifiés d'Hermes apparaissent ici."
+            "value" : "Les tâches planifiées d'Hermes apparaissent ici."
           }
         },
         "id" : {
@@ -27200,7 +27200,7 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Rechercher des jobs planifiés"
+            "value" : "Rechercher des tâches planifiées"
           }
         },
         "id" : {

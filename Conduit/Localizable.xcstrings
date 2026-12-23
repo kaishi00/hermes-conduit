@@ -38625,7 +38625,7 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Impossible de supprimer le job planifié : %@"
+            "value" : "Impossible de supprimer la tâche planifiée : %@"
           }
         },
         "id" : {
@@ -39609,7 +39609,7 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Impossible de charger les jobs planifiés : %@"
+            "value" : "Impossible de charger les tâches planifiées : %@"
           }
         },
         "id" : {
@@ -39691,7 +39691,7 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Impossible de charger les exécutions des jobs planifiés : %@"
+            "value" : "Impossible de charger les exécutions des tâches planifiées : %@"
           }
         },
         "id" : {
@@ -40183,7 +40183,7 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Impossible de mettre en pause le job planifié : %@"
+            "value" : "Impossible de mettre en pause la tâche planifiée : %@"
           }
         },
         "id" : {
@@ -41003,7 +41003,7 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Impossible de reprendre le job planifié : %@"
+            "value" : "Impossible de reprendre la tâche planifiée : %@"
           }
         },
         "id" : {
@@ -41085,7 +41085,7 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Impossible d'exécuter le job planifié : %@"
+            "value" : "Impossible d'exécuter la tâche planifiée : %@"
           }
         },
         "id" : {
@@ -49555,7 +49555,7 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Supprimer le job planifié ?"
+            "value" : "Supprimer la tâche planifiée ?"
           }
         },
         "id" : {
@@ -130900,7 +130900,7 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Job planifié"
+            "value" : "Tâche planifiée"
           }
         },
         "id" : {
@@ -130982,7 +130982,7 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Jobs planifiés"
+            "value" : "Tâches planifiées"
           }
         },
         "id" : {
@@ -164485,7 +164485,7 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ce job ne s'est pas encore exécuté."
+            "value" : "Cette tâche ne s'est pas encore exécutée."
           }
         },
         "id" : {
@@ -232494,6 +232494,88 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "標準"
+          }
+        }
+      }
+    },
+    "recently" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "kürzlich"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "hace poco"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "récemment"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "baru-baru ini"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "di recente"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "最近"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "최근"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "niedawno"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "recentemente"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "недавно"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "yakın zamanda"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "最近"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "最近"
           }
         }
       }
