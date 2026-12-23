@@ -1136,6 +1136,9 @@ final class AppState: ObservableObject {
     /// The list on screen was read before the app last went to the
     /// background: it may be out of date until the next read lands.
     var chatListPredatesBackground = false
+    /// Whose work the Chats search follows, none while it's empty
+    /// (BotWorkSearch.swift).
+    var searchedWorkFollowed: Set<String> = []
     /// Whether `sessions` is the catalog Hermes answered for the dashboard
     /// profile on screen (see SessionCatalogLoad.swift).
     @Published var sessionCatalogLoadState = SessionCatalogLoadState()
@@ -5467,6 +5470,7 @@ final class AppState: ObservableObject {
     lazy var screenBotWork: BotWorkStore = {
         let store = BotWorkStore()
         store.onWorkstreamsChanged = { [weak self] in self?.workstreamsChanged() }
+        store.onWorkChanged = { [weak self] in self?.searchedWorkChanged() }
         return store
     }()
     /// An empty inert store used when a far chat's kept connection dropped,

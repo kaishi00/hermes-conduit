@@ -22,12 +22,17 @@ struct ReplyCard: Equatable {
     let markup: String
     let card: RichCard?
     let markdown: String
+    /// The state values a tool's answer gives it (`<Data tool>`), written
+    /// into the reply as it ends: what was saved or held for one never sets
+    /// it back.
+    var filled: [String] = []
 
-    /// Whether it draws as `other` does: the same card, whatever was
-    /// written since that drew nothing.
+    /// Whether it draws as `other` does: the same card with the same values
+    /// given, whatever was written since that drew nothing.
     func looksLike(_ other: ReplyCard?) -> Bool {
         guard let other else { return false }
         return card?.normalizedJSON == other.card?.normalizedJSON && markdown == other.markdown
+            && filled == other.filled
     }
 }
 
@@ -69,7 +74,8 @@ struct ReplyCardAccess {
         guard let entry = first as? [String: Any], let json = entry["card"] as? [String: Any],
               json["type"] as? String == RichCard.Kind.composed.rawValue else { return .nothing }
         return .card(ReplyCard(markup: markup, card: RichCard(normalized: json, id: 0),
-                               markdown: entry["markdown"] as? String ?? ""))
+                               markdown: entry["markdown"] as? String ?? "",
+                               filled: (entry["filled"] as? [Any] ?? []).compactMap { $0 as? String }))
     }
 }
 
@@ -102,9 +108,20 @@ final class ReplyCards {
     }
 
     /// The card of what was written of a block before this much of it: a
-    /// reply that settles, or a row scrolled back, starts from it.
+    /// reply that settles, or a row scrolled back, starts from it. A block
+    /// whose values are in starts from the whole one before they were.
     func earlier(_ markup: String) -> ReplyCard? {
-        entries.last { !$0.isFinal && $0.card != nil && markup.hasPrefix($0.markup) }?.card
+        let bare = Self.unfilled(markup)
+        return entries.last {
+            $0.card != nil && ($0.isFinal ? bare != markup && $0.markup == bare : bare.hasPrefix($0.markup))
+        }?.card
+    }
+
+    /// A block as it was written, before the plugin put what each tool
+    /// answered into its Data tags (its card_markup.py, Fills): the same
+    /// card, whose user may have moved something meanwhile.
+    nonisolated static func unfilled(_ markup: String) -> String {
+        markup.replacingOccurrences(of: #"(<data) got=\{[^<>}]*\}{1,2}"#, with: "$1", options: [.regularExpression, .caseInsensitive])
     }
 
     /// What's asked for a block: while it's being written, up to its last
@@ -126,6 +143,7 @@ final class ReplyCardModel: ObservableObject {
     static let codeAfter: Duration = .seconds(5)
     /// When a whole block's ask that failed goes again.
     static let again: [Duration] = [.seconds(1), .seconds(4), .seconds(15)]
+
 
     @Published private(set) var shown: ReplyCard?
     /// The whole block was compiled, and nothing in it draws.
@@ -249,6 +267,8 @@ final class GrowingCard {
     var drawn: [String: Any]?
     var state: [String: Any] = [:]
     var hostUnread = false
+    /// The state values a tool's answer had given it, by name.
+    var filled: [String: String] = [:]
     /// Saves its state on the host, under the key `savedAs`.
     var saver: CardStateSaver?
     var savedAs: String?
@@ -358,7 +378,8 @@ struct ReplyCardBlock<Code: View>: View {
             // A whole block whose end never came back isn't shown as if it were all there.
             if let shown = model.shown, !(isComplete && model.unreachable) {
                 if let card = shown.card {
-                    RichComposedCard(card: card, growing: shown.markup, whole: isComplete ? markup : nil)
+                    RichComposedCard(card: card, growing: ReplyCards.unfilled(shown.markup),
+                                     whole: isComplete ? ReplyCards.unfilled(markup) : nil, filled: shown.filled)
                 } else {
                     RichBoardMarkdown(markdown: shown.markdown)
                 }

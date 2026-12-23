@@ -1,3 +1,5 @@
+import Combine
+import SwiftUI
 import UIKit
 import XCTest
 
@@ -217,32 +219,321 @@ extension BotModeTests {
         XCTAssertNil(off?.stripText)
     }
 
-    func testALaptopDeckShowsTheRunningWorkstreams() throws {
-        // A Duo half open as a laptop: the deck's chips are the work still
-        // going or waiting, each with a chat to open.
-        let response: [String: Any] = [
-            "ok": true, "policy": "open", "bot": "Furina",
-            "work": [
-                ["ref": "w1", "kind": "workstream", "status": "running", "title": "Fix the build", "session_id": "s1"],
-                ["ref": "w2", "kind": "workstream", "status": "needs_you", "title": "Sign in", "session_id": "s2"],
-                ["ref": "w3", "kind": "workstream", "status": "done", "title": "Old", "session_id": "s3"],
-                ["ref": "w4", "kind": "workstream", "status": "running", "title": "No chat yet", "session_id": ""],
-                ["ref": "a1", "kind": "ask_out", "status": "waiting", "title": "Ask Nahida", "session_id": "s5"],
-                ["ref": "w6", "kind": "workstream", "status": "running", "title": "", "goal": "Tidy the notes", "session_id": "s6"],
-            ],
-            "counts": ["working": 2, "needs_you": 1],
-        ]
-        let snapshot = try XCTUnwrap(BotWorkSnapshot(response: response, profile: "furina"))
-        // What waits on the user first, as the Work panel's Active.
-        let items = ChatDeckWorkRow.items(snapshot)
-        XCTAssertEqual(items.map(\.ref), ["w2", "w1", "w6"])
+    private func barRow(_ ref: String, _ status: String, at: Double = 0, _ more: [String: Any] = [:]) -> [String: Any] {
+        ["ref": ref, "kind": "workstream", "status": status, "title": "Task \(ref)", "session_id": "s-\(ref)", "updated_at": at]
+            .merging(more) { $1 }
+    }
+
+    private func barRefs(_ rows: [[String: Any]], open: String? = nil) -> [String] {
+        let items = rows.compactMap(BotWorkItem.init(row:))
+        return BotWorkBarList.items(items, open: items.first { $0.ref == open }).map(\.ref)
+    }
+
+    /// The bar over a bot's composer (Eric 2026-12-23): what waits on the
+    /// user, what runs, then the last finished, three names at least.
+    func testTheWorkBarListsWhatRunsThenTheLastFinished() {
+        // Nothing running, as most bots are most of the time: it stays, with
+        // the last three finished. Old work left ready doesn't crowd them out.
+        let quiet = (1...6).map { barRow("W\($0)", $0 % 2 == 0 ? "ready" : "done", at: Double($0)) }
+        XCTAssertEqual(barRefs(quiet), ["W6", "W5", "W4"])
+        XCTAssertEqual(barRefs(quiet, open: "W1"), ["W6", "W5", "W4", "W1"], "an old one opened joins them")
+        XCTAssertEqual(barRefs(quiet, open: "W5"), ["W6", "W5", "W4"])
+        XCTAssertEqual(barRefs(quiet + [barRow("W9", "running")]), ["W9", "W6", "W5"])
+        XCTAssertEqual(barRefs(quiet + [barRow("W7", "done", ["pinned": true])]), ["W7", "W6", "W5"], "a pin keeps its place")
+        let busy = [barRow("W9", "running", at: 1), barRow("W12", "running", at: 99),
+                    barRow("W10", "needs_you", at: 5), barRow("W11", "waiting", at: 7)]
+        XCTAssertEqual(barRefs(quiet + busy), ["W10", "W12", "W11", "W9"], "the user's first, then the newest started")
+        // A job at its next step was changed last, and no name moves.
+        let moved = [barRow("W9", "running", at: 500)] + busy.dropFirst()
+        XCTAssertEqual(barRefs(quiet + moved), barRefs(quiet + busy))
+        // Only workstreams with a chat to open, and none of a call's jobs.
+        XCTAssertEqual(barRefs([
+            barRow("W1", "running", ["session_id": ""]), barRow("A2", "waiting", ["kind": "ask_out"]),
+            barRow("W3", "running", ["from_call": "phone"]), barRow("W4", "running", ["closed": true]),
+        ]), [])
+        XCTAssertEqual(barRefs([barRow("W4", "done", ["closed": true])], open: "W4"), ["W4"], "a resolved one, while it's open")
+        XCTAssertEqual(barRefs([]), [])
+    }
+
+    /// All says what waits on the user that the bar has no name for: a
+    /// question the bot asked in its chat.
+    func testTheWorkBarSaysWhatWaitsElsewhere() {
+        let shown = [barRow("W1", "needs_you"), barRow("W2", "running")].compactMap(BotWorkItem.init(row:))
+        XCTAssertEqual(BotWorkBarList.waitingElsewhere(needsYouCount: 3, shown: shown), 2)
+        XCTAssertEqual(BotWorkBarList.waitingElsewhere(needsYouCount: 1, shown: shown), 0)
+        XCTAssertEqual(BotWorkBarList.waitingElsewhere(needsYouCount: 0, shown: shown), 0)
+    }
+
+    func testTheWorkBarsNamesAreALongTitlesFirstPart() {
+        XCTAssertEqual(BotWorkBarList.shortName("Login bug"), "Login bug")
+        XCTAssertEqual(BotWorkBarList.shortName("Contributor fixes: session titles, dictation"), "Contributor fixes")
+        XCTAssertEqual(BotWorkBarList.shortName("Conduit build 297 - opens the 2.7.0 train"), "Conduit build 297")
+        XCTAssertEqual(BotWorkBarList.shortName("Guest access, Classic calls and dashboards"), "Guest access")
+        XCTAssertEqual(BotWorkBarList.shortName("Conduit: rebuild the sidebar and the search"),
+                       "Conduit: rebuild the sidebar and the search", "one short word could be any of its work")
+        XCTAssertEqual(BotWorkBarList.shortName("Submit Conduit-chan for unlisted Devvit review"),
+                       "Submit Conduit-chan for unlisted Devvit review", "a hyphen isn't a dash")
+        // Two that would look the same, cut to a name's width, go by number.
+        let alike = [barRow("W1", "done", ["title": "Release notes: the iPhone app this week"]),
+                     barRow("W2", "done", ["title": "Release notes: the computer app this week"]),
+                     barRow("W4", "done", ["title": "Submit Conduit-chan for unlisted Devvit review"]),
+                     barRow("W5", "done", ["title": "submit Conduit-chan for listed review"]),
+                     barRow("W6", "done", ["title": "Login bug"])]
+            .compactMap(BotWorkItem.init(row:))
+        XCTAssertEqual(BotWorkBarList.names(alike), [
+            "W1": "W1 · Release notes", "W2": "W2 · Release notes",
+            "W4": "W4 · Submit Conduit-chan for unlisted Devvit review", "W5": "W5 · submit Conduit-chan for listed review",
+            "W6": "Login bug"
+        ])
+        XCTAssertEqual(BotWorkBarList.names([alike[0]])["W1"], "Release notes")
+        // One of the bot's that isn't in the bar could be taken for it too,
+        // so it has the same name without the other beside it.
+        XCTAssertEqual(BotWorkBarList.names([alike[0]], among: alike), ["W1": "W1 · Release notes"])
+        let away = [barRow("W2", "done", ["title": "Release notes: the computer app this week", "closed": true])]
+            .compactMap(BotWorkItem.init(row:))
+        XCTAssertEqual(BotWorkBarList.names([alike[0]], among: [alike[0]] + away), ["W1": "Release notes"], "that one was put away")
         // An untitled hand-off reads by its goal, as in the Work panel.
-        XCTAssertEqual(items.last?.shownTitle, "Tidy the notes")
-        // Workstreams off, or nothing read yet: no chips.
-        var off = response
-        off["policy"] = "off"
-        XCTAssertTrue(ChatDeckWorkRow.items(try XCTUnwrap(BotWorkSnapshot(response: off, profile: "furina"))).isEmpty)
-        XCTAssertTrue(ChatDeckWorkRow.items(nil).isEmpty)
+        let untitled = [barRow("W3", "running", ["title": "", "goal": "Tidy the notes"])].compactMap(BotWorkItem.init(row:))
+        XCTAssertEqual(BotWorkBarList.names(untitled)["W3"], "Tidy the notes")
+    }
+
+    /// The bar's row starts on a name, with the open workstream whole, and
+    /// is never left half empty beside it.
+    func testTheWorkBarsRowStartsOnANameAndFills() {
+        func start(_ widths: [CGFloat], _ open: Int?, _ room: CGFloat) -> BotWorkBarList.Start {
+            BotWorkBarList.start(widths: widths, open: open, room: room, shortest: 60)
+        }
+        XCTAssertEqual(start([80, 90, 100], 2, 300), .init(), "all fit: it stays put")
+        XCTAssertEqual(start([110, 90, 115], 1, 212), .init(), "in reach beside the first")
+        XCTAssertEqual(start([110, 90, 115], 2, 212), .init(first: 1, tail: 7), "from the second, whole")
+        XCTAssertEqual(start([110, 120, 115], 2, 212), .init(first: 1, cut: 97), "the one before fills the gap, cut")
+        XCTAssertEqual(start([110, 150, 90, 40], 2, 230), .init(first: 1, cut: 100), "with names after it too")
+        XCTAssertEqual(start([110, 150, 90, 200], 2, 230), .init(first: 2), "the next one fills it")
+        XCTAssertEqual(start([110, 120, 160], 2, 212), .init(first: 2, tail: 52), "too little to know a name by")
+        XCTAssertEqual(start([110, 90, 250], 2, 212), .init(first: 2), "wider than the row: itself first")
+        XCTAssertEqual(start([110, 90, 115], nil, 212), .init(), "in the Bot Chat")
+        XCTAssertEqual(start([110], 4, 50), .init())
+        // Not measured yet: it starts at the front, so the measured answer
+        // is a change even when only the open one fits.
+        XCTAssertEqual(start([0, 0, 0], 2, -12), .init())
+        XCTAssertEqual(start([110, 90, 115], 2, 120), .init(first: 2, tail: 5))
+    }
+
+    /// The bar goes while someone types and comes back on the workstream
+    /// they're in, not on the first name with that one out of sight.
+    @MainActor
+    func testTheWorkBarComesBackOnTheOpenWorkstream() throws {
+        let suite = "BotWorkstreamsTests.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        addTeardownBlock { defaults.removePersistentDomain(forName: suite) }
+        let appState = AppState(defaults: defaults, loadSavedConnection: false)
+        appState.botWork.set(try XCTUnwrap(BotWorkSnapshot(response: [
+            "ok": true, "policy": "strict", "bot": "Herta", "bot_chat": "botchat",
+            "counts": ["working": 1, "needs_you": 1, "ready": 1, "waiting": 0],
+            "work": [
+                barRow("W5", "needs_you", at: 9, ["title": "Faster startup"]), barRow("W6", "running", at: 8, ["title": "Login bug"]),
+                barRow("W4", "ready", at: 7, ["title": "Release notes"]), barRow("W3", "done", at: 6, ["title": "Tidy the inbox"]),
+            ],
+        ], profile: "herta")))
+        let typing = WorkBarTyping()
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let window = UIWindow(windowScene: scene)
+        window.frame = CGRect(x: 0, y: 0, width: 393, height: 300)
+        window.rootViewController = UIHostingController(rootView: WorkBarHost(
+            typing: typing, appState: appState,
+            place: BotWorkPlace(profile: "herta", openSession: "s-W3", farDashboardID: nil, botName: "Herta", picture: nil)
+        ))
+        window.makeKeyAndVisible()
+        defer {
+            window.isHidden = true
+            window.rootViewController = nil
+        }
+        func row(in view: UIView) -> UIScrollView? {
+            (view as? UIScrollView) ?? view.subviews.lazy.compactMap { row(in: $0) }.first
+        }
+        /// At its end, where the open one, the last, is whole.
+        func isOnTheOpenOne() -> Bool {
+            guard let names = row(in: window), names.contentOffset.x > 1 else { return false }
+            return abs(names.contentOffset.x + names.bounds.width - names.contentSize.width) < 1
+        }
+        func settle(until done: @MainActor () -> Bool) {
+            let end = Date().addingTimeInterval(3)
+            while !done(), Date() < end {
+                window.layoutIfNeeded()
+                RunLoop.main.run(until: Date().addingTimeInterval(0.02))
+            }
+        }
+        settle(until: isOnTheOpenOne)
+        XCTAssertTrue(isOnTheOpenOne(), "opened on it")
+        typing.isTyping = true
+        settle(until: { row(in: window) == nil })
+        XCTAssertNil(row(in: window), "gone while words are typed")
+        typing.isTyping = false
+        settle(until: isOnTheOpenOne)
+        XCTAssertTrue(isOnTheOpenOne(), "back on it, not on the first name")
+    }
+
+    /// On a phone the bar steps aside while words are typed; a wide window
+    /// has the room.
+    func testTheWorkBarStepsAsideWhileTypingOnAPhone() {
+        XCTAssertTrue(ChatView.showsWorkBar(composerTyping: false, hasRoom: false))
+        XCTAssertFalse(ChatView.showsWorkBar(composerTyping: true, hasRoom: false))
+        XCTAssertTrue(ChatView.showsWorkBar(composerTyping: true, hasRoom: true))
+    }
+
+    /// The bar stands where the transcript is: a Bot Chat, a workstream of
+    /// its bot, and nowhere in an ordinary chat or without workstreams.
+    @MainActor
+    func testTheWorkBarStandsWhereTheTranscriptIs() throws {
+        let suite = "BotWorkstreamsTests.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        addTeardownBlock { defaults.removePersistentDomain(forName: suite) }
+        let appState = AppState(defaults: defaults, loadSavedConnection: false)
+        appState.botWork.set(try XCTUnwrap(BotWorkSnapshot(response: workResponse(), profile: "furina")))
+        appState.botChatSessionProfiles["botchat"] = "furina"
+        appState.activeSessionId = "botchat"
+        XCTAssertNil(appState.botWorkPlace, "a host without workstreams")
+        appState.notifierPlugin = NotifierPluginStatus(state: .reported(
+            version: NotifierPluginStatus.recommendedVersion, capabilities: [BotWorkstreamsClient.capability]))
+        XCTAssertEqual(appState.botWorkPlace?.profile, "furina")
+        XCTAssertNil(appState.botWorkPlace?.openSession, "Main")
+        XCTAssertEqual(appState.botWorkPlace?.botName, "Furina")
+        appState.activeSessionId = "20261101_w1"
+        XCTAssertEqual(appState.botWorkPlace?.profile, "furina")
+        XCTAssertEqual(appState.botWorkPlace?.openSession, "20261101_w1")
+        appState.activeSessionId = "20261101_plain"
+        XCTAssertNil(appState.botWorkPlace)
+        appState.activeSessionId = nil
+    }
+
+    /// The Chats search finds a bot's workstreams by name or number; not a
+    /// call's job, which has its own chat, or one with no chat to open.
+    func testTheSearchFindsWorkstreamsByName() throws {
+        let items = [barRow("W1", "running", ["title": "Login bug"]), barRow("W12", "done", ["title": "Café notes"]),
+                     barRow("W3", "running", ["title": "Login call", "from_call": "phone"]),
+                     barRow("A4", "waiting", ["title": "Login ask", "kind": "ask_out"]),
+                     barRow("W5", "starting", ["title": "Login later", "session_id": ""])]
+            .compactMap(BotWorkItem.init(row:))
+        XCTAssertEqual(BotWorkSearch.named(items, query: "login ").map(\.ref), ["W1"])
+        XCTAssertEqual(BotWorkSearch.named(items, query: "cafe").map(\.ref), ["W12"], "without its accent")
+        XCTAssertEqual(BotWorkSearch.named(items, query: "w12").map(\.ref), ["W12"])
+        XCTAssertEqual(BotWorkSearch.named(items, query: "  "), [])
+        // What runs keeps its place as it moves on, over the last finished.
+        let order = [barRow("W1", "running", at: 90), barRow("W2", "waiting", at: 5), barRow("W3", "done", at: 7), barRow("W4", "ready", at: 6)]
+            .compactMap(BotWorkItem.init(row:))
+        XCTAssertEqual(BotWorkSearch.named(order, query: "task").map(\.ref), ["W2", "W1", "W3", "W4"])
+        // Hermes' name for its chat ends in a code nobody typed.
+        XCTAssertEqual(BotWorkSearch.name(fromChat: "Login bug · 6e69f0b9322f"), "Login bug")
+        XCTAssertEqual(BotWorkSearch.name(fromChat: "Login bug · part two"), "Login bug · part two")
+    }
+
+    /// A message found in a workstream shows as that workstream, a resolved
+    /// one known only by its chat too; a chat's match stays a chat's.
+    @MainActor
+    func testAMessageMatchInAWorkstreamShowsAsIt() throws {
+        let suite = "BotWorkstreamsTests.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        addTeardownBlock { defaults.removePersistentDomain(forName: suite) }
+        let appState = AppState(defaults: defaults, loadSavedConnection: false)
+        var response = workResponse()
+        response["workstream_sessions"] = ["20261101_w1", "20261101_w2", "20261101_w3", "20261101_w9"]
+        appState.botWork.set(try XCTUnwrap(BotWorkSnapshot(response: response, profile: "furina")))
+        func found(_ id: String, _ title: String, root: String? = nil, in profile: String? = "furina") -> BotWorkMatch? {
+            var hit = SessionContentSearchHit(sessionID: id, lineageRootID: root, title: title,
+                                              snippet: SessionSearchSnippet(runs: []), lastActive: nil, isArchived: false)
+            hit.profile = profile
+            return appState.workstream(of: SessionContentSearchRow(hit: hit, session: nil))
+        }
+        let open = try XCTUnwrap(found("20261101_w1", "Login bug · 6e69f0b9322f"))
+        XCTAssertEqual(open.title, "Login bug")
+        XCTAssertEqual(open.place, "Furina · W1")
+        XCTAssertEqual(open.profile, "furina")
+        XCTAssertEqual(found("compacted", "Login bug", root: "20261101_w1")?.sessionID, "20261101_w1", "by its first chat's id")
+        let resolved = try XCTUnwrap(found("20261101_w9", "Old job · 91065264efe7"))
+        XCTAssertEqual(resolved.title, "Old job")
+        XCTAssertEqual(resolved.place, "Furina")
+        XCTAssertEqual(resolved.sessionID, "20261101_w9")
+        XCTAssertNil(found("20261101_plain", "A chat"))
+        // Two profiles can hold the same chat id: another's is a chat there.
+        XCTAssertNil(found("20261101_w1", "A chat", in: "atlas"))
+        XCTAssertNil(found("20261101_w9", "A chat", in: "atlas"), "nor by the list of every workstream's chat")
+        XCTAssertNil(found("20261101_w1", "A chat", in: nil), "found in the profile in use, which isn't its bot's")
+        // By name, only the bots whose chats the list is searching.
+        XCTAssertEqual(appState.workstreams(named: "login"), [], "another bot's profile is shown")
+        appState.activeProfile = "furina"
+        XCTAssertEqual(found("20261101_w1", "Login bug", in: nil)?.place, "Furina · W1")
+        XCTAssertEqual(appState.workstreams(named: "login").map(\.place), ["Furina · W1"])
+        XCTAssertEqual(appState.workstreams(named: "login").first?.status, "Working · step 2 of 2")
+        XCTAssertEqual(appState.workstreams(named: ""), [])
+    }
+
+    /// The Chats list works a search's rows out as it draws, so work that
+    /// moves on while it's searched has it draw again. With no search on, a
+    /// bot's every step redraws nothing.
+    @MainActor
+    func testAChatsSearchHearsItsWorkstreamsMoveOn() throws {
+        let suite = "BotWorkstreamsTests.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        addTeardownBlock { defaults.removePersistentDomain(forName: suite) }
+        let appState = AppState(defaults: defaults, loadSavedConnection: false)
+        appState.activeProfile = "furina"
+        func work(_ status: String) throws -> BotWorkSnapshot {
+            try XCTUnwrap(BotWorkSnapshot(response: [
+                "ok": true, "policy": "strict", "bot": "Furina", "bot_chat": "botchat",
+                "work": [barRow("W1", status, ["title": "Login bug"])],
+            ], profile: "furina"))
+        }
+        appState.followSearchedWork(true)
+        XCTAssertTrue(appState.searchedWorkFollowed.isEmpty, "read once it's connected")
+        appState.isConnected = true
+        appState.botWork.set(try work("starting"))
+        var draws = 0
+        let watch = appState.objectWillChange.sink { draws += 1 }
+        defer { watch.cancel() }
+        appState.botWork.set(try work("running"))
+        XCTAssertEqual(draws, 0, "nothing searches")
+        appState.followSearchedWork(true)
+        appState.botWork.set(try work("done"))
+        XCTAssertEqual(draws, 1)
+        XCTAssertEqual(appState.workstreams(named: "login").first?.status, "Done")
+        appState.botWork.set(try work("done"))
+        XCTAssertEqual(draws, 1, "it says the same")
+        appState.followSearchedWork(false)
+        appState.botWork.set(try work("running"))
+        XCTAssertEqual(draws, 1)
+    }
+
+    /// The Work list closes only over the chat it was opened on, and a
+    /// search marks only that one: another bot, or another dashboard, can
+    /// hold a chat of the same id.
+    @MainActor
+    func testAWorkstreamOnScreenIsItsOwnBots() throws {
+        let suite = "BotWorkstreamsTests.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        addTeardownBlock { defaults.removePersistentDomain(forName: suite) }
+        let appState = AppState(defaults: defaults, loadSavedConnection: false)
+        XCTAssertFalse(appState.isOnScreen(workstream: "20261101_w1", profile: "furina", in: nil))
+        appState.botWork.set(try XCTUnwrap(BotWorkSnapshot(response: workResponse(), profile: "furina")))
+        appState.activeProfile = "furina"
+        appState.activeSessionId = "20261101_w1"
+        XCTAssertTrue(appState.isOnScreen(workstream: "20261101_w1", profile: "Furina", in: nil))
+        XCTAssertFalse(appState.isOnScreen(workstream: "20261101_w2", profile: "furina", in: nil))
+        XCTAssertFalse(appState.isOnScreen(workstream: "20261101_w1", profile: "atlas", in: nil))
+        XCTAssertFalse(appState.isOnScreen(workstream: "20261101_w1", profile: "furina", in: UUID()))
+        // One put away before this list was read, known only by its chat.
+        appState.activeSessionId = "20261101_old"
+        XCTAssertTrue(appState.isOnScreen(workstream: "20261101_old", profile: "furina", in: nil))
+        XCTAssertFalse(appState.isOnScreen(workstream: "20261101_old", profile: "atlas", in: nil))
+    }
+
+    /// Under a workstream's title: the step its checklist is on while it
+    /// works, else where it stands.
+    func testAWorkstreamsTitleSaysTheStepItIsOn() throws {
+        let items = try XCTUnwrap(BotWorkSnapshot(response: workResponse(), profile: "furina")).items
+        XCTAssertEqual(items[0].titleStatus, "Working · step 2 of 2")
+        XCTAssertEqual(items[1].titleStatus, "Interrupted")
+        let noList = try XCTUnwrap(BotWorkItem(row: barRow("W5", "running")))
+        XCTAssertEqual(noList.titleStatus, "Working")
     }
 
     /// A Stop moves the strip's counts at once, before the next read.
@@ -454,8 +745,8 @@ extension BotModeTests {
         XCTAssertEqual(back.resolvedCount, 4)
     }
 
-    /// A pin moves a row to Pinned; with only resolved work left the
-    /// title line still opens the panel; a reopen leaves the Resolved list.
+    /// A pin moves a row to Pinned; with only resolved work left the bar
+    /// still shows, for All; a reopen leaves the Resolved list.
     @MainActor
     func testPinnedAndResolvedWorkStayReachable() throws {
         let snapshot = try XCTUnwrap(BotWorkSnapshot(response: workResponse(), profile: "furina"))
@@ -4067,5 +4358,29 @@ private final class SwapStageRecorder: TranscriptSwapStage {
         showsChatRows = false
         rowsAreAway = false
         played = []
+    }
+}
+
+/// Whether someone is typing, as the chat screen tells the bar.
+private final class WorkBarTyping: ObservableObject {
+    @Published var isTyping = false
+}
+
+/// The bar over a bot's composer alone, at the foot of a phone's width.
+private struct WorkBarHost: View {
+    @ObservedObject var typing: WorkBarTyping
+    let appState: AppState
+    let place: BotWorkPlace
+
+    var body: some View {
+        VStack(spacing: 0) {
+            Spacer()
+            BotWorkBarGate(
+                appState: appState, work: appState.botWork, swapMotion: nil, place: place, shows: !typing.isTyping,
+                all: BotWorkBarGate.All(isOpen: false, opensBeside: false, toggle: {})
+            )
+            .equatable()
+        }
+        .environmentObject(appState)
     }
 }

@@ -251,6 +251,15 @@ enum CardCode {
         answer?["card"] is [String: Any] && answer?["state"] is [String: Any]
     }
 
+    /// Each named state value as the card starts it, written out.
+    static func starts(_ card: [String: Any], of names: [String]) -> [String: String] {
+        let entries = (card["state"] as? [[String: Any]] ?? []).compactMap { entry -> (String, String)? in
+            guard let name = entry["name"] as? String, names.contains(name) else { return nil }
+            return (name, sortedJSON([entry]))
+        }
+        return Dictionary(entries, uniquingKeysWith: { first, _ in first })
+    }
+
     static func sortedJSON(_ value: Any) -> String {
         (try? JSONSerialization.data(withJSONObject: value, options: [.sortedKeys]))
             .flatMap { String(data: $0, encoding: .utf8) } ?? ""
@@ -274,6 +283,8 @@ final class CardProgram: ObservableObject {
     private var card: RichCard?
     private var json: [String: Any] = [:]
     private var access: RichCardStateAccess?
+    /// The state values a tool's answer gives the card.
+    private var filled: [String] = []
     private var worker: String?
     private var next = 0
     private var queue: Task<Void, Never>?
@@ -336,8 +347,11 @@ final class CardProgram: ObservableObject {
     /// Starts the card's code (again, after the card or the chat changed).
     /// A card a reply is still writing (`growing`) goes on from `before`,
     /// what it was, and shows that until the new one is drawn; any other
-    /// starts over.
-    func start(_ card: RichCard, access: RichCardStateAccess?, growing: GrowingCard? = nil, from before: GrowingCard? = nil) {
+    /// starts over. `filled` names the state values a tool's answer gives
+    /// it: one the host kept never sets them back, nor one held from before
+    /// the answer came. What the user set since does.
+    func start(_ card: RichCard, access: RichCardStateAccess?, growing: GrowingCard? = nil, from before: GrowingCard? = nil,
+               filled: [String] = []) {
         // One started again as it is (its chat's host begins to keep card
         // state) goes on with what its own code hadn't answered.
         let earlier = before ?? growing
@@ -357,6 +371,7 @@ final class CardProgram: ObservableObject {
         growing?.leftAt = nil
         self.card = card
         self.access = access
+        self.filled = filled
         json = (card.normalizedJSON.data(using: .utf8)
             .flatMap { try? JSONSerialization.jsonObject(with: $0) } as? [String: Any]) ?? [:]
         if let saving {
@@ -380,7 +395,9 @@ final class CardProgram: ObservableObject {
         } else {
             drawn = nil
         }
-        launch(again: nil, grownFrom: held)
+        let gives = CardCode.starts(json, of: filled)
+        launch(again: nil, grownFrom: held, given: filled.filter { held?.filled[$0] == nil || held?.filled[$0] != gives[$0] })
+        growing?.filled = gives
         // A change made as the card grew goes to its code again: a place in
         // it never moves as more of the card is written. Changes and taps go
         // in the order the user made them.
@@ -436,8 +453,10 @@ final class CardProgram: ObservableObject {
     ///
     /// `grownFrom` is the card this one grew from as its reply was written:
     /// it goes on from the values that one held, and the host is read only
-    /// for a value it didn't have.
-    private func launch(again: [String: Any]?, grownFrom before: GrowingCard? = nil) {
+    /// for a value it didn't have. `given` names those a tool's answer gave
+    /// since: they're the card's, not what that one held.
+    private func launch(again: [String: Any]?, grownFrom before: GrowingCard? = nil,
+                        given: [String] = []) {
         guard let card else { return }
         let worker = UUID().uuidString
         self.worker = worker
@@ -460,7 +479,11 @@ final class CardProgram: ObservableObject {
             } else if readsHost, let access, !CardCode.declaredState(json).isEmpty {
                 if let states = await access.read() {
                     if let kept = states[CardCode.stateKey(json)] {
-                        saved = CardCode.savedState(kept)
+                        // Never the host's for a value a tool gave: this
+                        // card's own, once it had one.
+                        let filled = self?.filled ?? []
+                        saved = CardCode.savedState(kept).filter { !filled.contains($0.key) }
+                            .merging((again ?? [:]).filter { filled.contains($0.key) }) { _, own in own }
                         fromHost = true
                     }
                 } else {
@@ -481,7 +504,7 @@ final class CardProgram: ObservableObject {
             }
             var loaded = json
             if let held {
-                saved = (saved ?? [:]).merging(held.state) { _, own in own }
+                saved = (saved ?? [:]).merging(held.state.filter { !given.contains($0.key) }) { _, own in own }
                 loaded = CardCode.withFields(json, from: held.drawn)
             }
             self.growing?.declared = declared

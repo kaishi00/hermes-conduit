@@ -24,6 +24,7 @@ struct PendingVoiceCallLeft: Equatable {
 final class BotWorkStore: ObservableObject {
     @Published private(set) var snapshots: [String: BotWorkSnapshot] = [:] {
         didSet {
+            onWorkChanged?()
             let ids = snapshots.values.reduce(into: Set<String>()) { $0.formUnion($1.sessionIDs) }
             guard ids != workstreamSessionIDs else { return }
             workstreamSessionIDs = ids
@@ -34,6 +35,8 @@ final class BotWorkStore: ObservableObject {
     /// Called when the set of workstream chats changes, so lists already
     /// shown (All profiles, search, the Chats list) leave out one that just became known.
     var onWorkstreamsChanged: (@MainActor () -> Void)?
+    /// Called when any bot's work changes, for a search that names it.
+    var onWorkChanged: (@MainActor () -> Void)?
     /// What the last action on each bot's work said when it did nothing
     /// ("W3 can't continue while it's running"), for its panel to show.
     /// The last refusal per bot, with the workstream it was for.
@@ -206,14 +209,15 @@ final class BotWorkStore: ObservableObject {
         return !workstreamSessionIDs.isDisjoint(with: SessionContentSearch.identities(of: session))
     }
 
-    /// The workstream a chat is, with its bot's profile.
-    func workstream(forSession ids: Set<String>) -> (profile: String, item: BotWorkItem)? {
+    /// The workstream a chat is, with its bot's profile. Of `owner`'s only,
+    /// for a chat whose profile is known: two can hold the same chat id.
+    func workstream(forSession ids: Set<String>, of owner: String? = nil) -> (profile: String, item: BotWorkItem)? {
         guard !ids.isEmpty else { return nil }
-        for (profile, snapshot) in snapshots {
+        for (profile, snapshot) in snapshots where Self.isOwner(owner, profile) {
             if let item = snapshot.item(forSession: ids) { return (profile, item) }
         }
         // A resolved one, opened from the Resolved list.
-        for (profile, list) in resolvedLists {
+        for (profile, list) in resolvedLists where Self.isOwner(owner, profile) {
             if let item = list.items.first(where: { $0.kind == .workstream && $0.fromCall.isEmpty && ids.contains($0.sessionID) }) {
                 return (profile, item)
             }
@@ -224,12 +228,16 @@ final class BotWorkStore: ObservableObject {
     /// The bot whose workstream a chat is, also for one known only by the
     /// plugin's list of every workstream's chat (a resolved one whose
     /// Resolved list wasn't read). Nil for any other chat.
-    func workstreamProfile(forSession ids: Set<String>) -> String? {
+    func workstreamProfile(forSession ids: Set<String>, of owner: String? = nil) -> String? {
         guard !ids.isEmpty else { return nil }
-        if let found = workstream(forSession: ids) { return found.profile }
+        if let found = workstream(forSession: ids, of: owner) { return found.profile }
         return snapshots.keys.sorted().first { profile in
-            snapshots[profile].map { !$0.sessionIDs.isDisjoint(with: ids) } ?? false
+            Self.isOwner(owner, profile) && snapshots[profile].map { !$0.sessionIDs.isDisjoint(with: ids) } ?? false
         }
+    }
+
+    private static func isOwner(_ owner: String?, _ profile: String) -> Bool {
+        owner.map { AppState.profilesMatch($0, profile) } ?? true
     }
 }
 
@@ -920,6 +928,16 @@ extension AppState {
         }
     }
 
+    /// Whether a workstream's chat is the one on screen: its bot's, on its
+    /// dashboard, since two can hold a chat of the same id. A resolved one
+    /// known only by its chat goes by that and the profile it's open on.
+    func isOnScreen(workstream session: String, profile: String, in farDashboardID: UUID?) -> Bool {
+        guard farDashboardID == farChatDashboardID, activeRoomSurface == nil else { return false }
+        let open = activeWorkstream
+        return (open?.item.sessionID ?? activeSessionId) == session
+            && Self.profilesMatch(open?.profile ?? farChat?.profile ?? activeProfile, profile)
+    }
+
     /// The open workstream when the composer's Stop stops it: its turn runs
     /// in the plugin, not on this chat's socket, so the plugin stops it.
     var workstreamStoppedByComposer: (profile: String, item: BotWorkItem)? {
@@ -929,13 +947,19 @@ extension AppState {
 
     /// A workstream's chat, on its bot's profile, as its link opens it.
     func openWorkstream(_ item: BotWorkItem, profile: String, in dashboardID: UUID? = nil) {
-        guard !item.sessionID.isEmpty else { return }
+        openWorkstream(session: item.sessionID, profile: profile, in: dashboardID)
+    }
+
+    /// The same by its chat's id, for one known only by that (a resolved
+    /// one the search found).
+    func openWorkstream(session: String, profile: String, in dashboardID: UUID? = nil) {
+        guard !session.isEmpty else { return }
         let target = dashboardID ?? (activeDashboardID != dashboardIDOnScreen ? activeDashboardID : nil)
         if let target, target != dashboardIDOnScreen {
-            _ = openFarWorkstreamInPlace(item.sessionID, profile: profile, in: target)
+            _ = openFarWorkstreamInPlace(session, profile: profile, in: target)
             return
         }
-        openAppLink(.session(id: item.sessionID, profile: profile))
+        openAppLink(.session(id: session, profile: profile))
     }
 
     /// Opens a workstream's hidden chat on another combined dashboard in
@@ -1005,10 +1029,11 @@ extension AppState {
         openAppLink(.bot(profile: profile))
     }
 
-    /// Whether a row is one of a bot's workstreams, left out of Chats,
-    /// search and All profiles here, as a Bot Chat is. Hermes hides an open
-    /// one; a resolved one is shown there so Desktop's links open it
-    /// (notifier #540), so these lists go by the plugin's list of them.
+    /// Whether a row is one of a bot's workstreams, left out of Chats and
+    /// All profiles here, as a Bot Chat is; the search finds them on its own
+    /// (BotWorkSearch). Hermes hides an open one; a resolved one is shown
+    /// there so Desktop's links open it (notifier #540), so these lists go by
+    /// the plugin's list of them.
     func isWorkstreamRow(_ session: SessionSummary) -> Bool {
         botWork.isWorkstream(session)
     }
@@ -1022,6 +1047,23 @@ extension AppState {
         for bot in botRoster where botWork.snapshot(bot.name) == nil {
             Task { await refreshBotWork(profile: bot.name) }
         }
+    }
+
+    /// The same for another combined dashboard's bots as its roster lands,
+    /// one after another: Bots Home reads only the ones it draws.
+    func readUnreadBotsWork(on dashboardID: UUID, bots: [BotProfile]) {
+        let unread = bots.filter { combinedDashboardBotWork[dashboardID]?[$0.name.lowercased()] == nil }
+        guard !unread.isEmpty else { return }
+        Task {
+            for bot in unread { await refreshCombinedDashboardBotWork(dashboardID, profile: bot.name) }
+        }
+    }
+
+    /// Another combined dashboard's workstreams' chats, as far as its bots'
+    /// work was read, for Bots Home or for a chat or a search there.
+    func knownWorkstreams(on dashboardID: UUID) -> Set<String> {
+        (combinedDashboardBotWork[dashboardID] ?? [:]).values
+            .reduce(into: workStore(for: dashboardID).workstreamSessionIDs) { $0.formUnion($1.sessionIDs) }
     }
 
     func isWorkstreamSession(_ id: String) -> Bool {
