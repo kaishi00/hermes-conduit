@@ -1389,7 +1389,11 @@ extension AppState {
     func handleDisconnect() {
         let wasRunning = isBusy
         let wasConnected = isConnected
+        // The chat on screen as it stands, saved while it still counts as
+        // connected: leaving it offline and coming back shows these rows.
+        if wasConnected, connection != nil { flushPendingPresentationCache() }
         isConnected = false
+        hideRestoreErrorUnderCopyWaitingForHermes()
         settleKeptChatTurnsAfterDisconnect()
         // Gateway compaction lifecycle state is unverifiable across a socket
         // loss (the orphan reaper may have torn the compressing session
