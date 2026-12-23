@@ -119,6 +119,20 @@ final class ChatMessageScrollTargetCacheIncrementalTests: XCTestCase {
         XCTAssertEqual(folded([saved, card]).targets.map { $0.step?.index }, [nil, nil], "the live question's card")
     }
 
+    /// A board still being drawn counts as one, so the words before it
+    /// don't fold and then come back out.
+    func testWordsBeforeAShowStillRunningStayOut() {
+        var said = message("s", "Here is the plan")
+        said.aside = .live
+        let thought = ChatMessage(id: "th", role: .reasoning, content: "Lay it out", timestamp: "2026-01-01T00:00:01Z")
+        func call(_ name: String) -> ChatMessage {
+            ChatMessage(id: "t", role: .tool, content: "", timestamp: "2026-01-01T00:00:02Z",
+                        tool: ToolActivity(id: "call-1", name: name, input: nil, output: nil, status: .running))
+        }
+        XCTAssertNil(folded([said, thought, call(RichCard.toolName)]).targets.first?.step)
+        XCTAssertNotNil(folded([said, thought, call("search")]).targets.first?.step, "another call folds them")
+    }
+
     func testReplyAfterSteerRefreshesEarlierGroupsTiming() {
         let user = message("u", "Check the build", role: .user)
         var note = message("n", "Checking")

@@ -454,6 +454,26 @@ extension ChatScrollStateTests {
         XCTAssertFalse(again.isGroupExpanded(history, default: true), "the section key keeps the pick after live ids give way to history")
     }
 
+    /// Show thinking on a worked section with no tool call yet is found by
+    /// its section once history draws it under other ids.
+    @MainActor
+    func testShowThinkingOnASectionWithoutACallSurvivesHistoryIDs() {
+        let memory = ChatRowDisclosureMemory()
+        func section(note noteID: String, thought thoughtID: String) -> ChatStepGroup {
+            var note = ChatMessage(id: noteID, role: .assistant, content: "Checking", timestamp: "now")
+            note.aside = .live
+            let thought = ChatMessage(id: thoughtID, role: .reasoning, content: "Look first.", timestamp: "now")
+            return ChatStepGroup(members: [ChatStepGroupMember(note), ChatStepGroupMember(thought)],
+                                 isTrailing: false, worked: worked("Check the build", 1, 0))
+        }
+        let first = ChatRowDisclosure(memory: memory)
+        first.currentConversation = { self.conversation("a") }
+        first.willShowThinking(in: section(note: "interim-1", thought: "reasoning-1"), true)
+        let again = ChatRowDisclosure(memory: memory)
+        again.currentConversation = { self.conversation("a") }
+        XCTAssertTrue(again.showsThinking(in: section(note: "msg-1-commentary-0", thought: "msg-1-reasoning")))
+    }
+
     @MainActor
     func testTwoProgressNoteSectionsInOneTurnKeepIndependentChoices() {
         let memory = ChatRowDisclosureMemory()
