@@ -490,7 +490,7 @@ struct CodeTerminalPage: View {
                             .frame(width: 44, height: 44)
                     }
                     .accessibilityLabel(Text(display.view.isFirstResponder
-                        ? AppLocalization.string("Hide Keyboard") : AppLocalization.string("Keyboard")))
+                        ? AppLocalization.string("Hide Keyboard", table: .bots) : AppLocalization.string("Keyboard")))
                     .accessibilityIdentifier("code.keyboard.toggle")
                 } else if session.phase == .connecting || (active && connected && supported && !hostWatch.watching) {
                     ProgressView()
@@ -637,7 +637,7 @@ struct CodeTerminalPage: View {
             Button(action: hideKeyboard) {
                 HStack(spacing: 5) {
                     Image(systemName: "keyboard.chevron.compact.down")
-                    Text(AppLocalization.string("Hide")).lineLimit(1).minimumScaleFactor(0.75)
+                    Text(AppLocalization.string("Hide", table: .bots)).lineLimit(1).minimumScaleFactor(0.75)
                 }
                 .scaledFont(.footnote)
                 .padding(.horizontal, 10)
@@ -646,7 +646,7 @@ struct CodeTerminalPage: View {
             }
             .buttonStyle(.borderedProminent)
             .controlSize(.small)
-            .accessibilityLabel(Text(AppLocalization.string("Hide Keyboard")))
+            .accessibilityLabel(Text(AppLocalization.string("Hide Keyboard", table: .bots)))
             .accessibilityIdentifier("code.keyboard.hide")
         }.background(.bar)
     }
