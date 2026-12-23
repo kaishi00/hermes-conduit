@@ -49916,6 +49916,170 @@
           }
         }
       }
+    },
+    "Proactive boards" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Proaktive Boards"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tableros proactivos"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tableaux proactifs"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Papan proaktif"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bacheche proattive"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "プロアクティブボード"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "프로액티브 보드"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tablice proaktywne"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Quadros proativos"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Проактивные доски"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Proaktif panolar"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "主动看板"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "主動看板"
+          }
+        }
+      }
+    },
+    "Hermes draws a board or a diagram without being asked when a picture makes an answer easier to understand, like how a system fits together or the steps of a process. The explanation stays in its reply. Off, it draws only when you ask or an answer would be hard to read without one. Needs a Conduit plugin update." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hermes zeichnet unaufgefordert ein Board oder ein Diagramm, wenn ein Bild eine Antwort leichter verständlich macht, etwa wie ein System zusammenhängt oder welche Schritte ein Ablauf hat. Die Erklärung bleibt in der Antwort. Aus: Es zeichnet nur, wenn du danach fragst oder eine Antwort sonst schwer zu lesen wäre. Erfordert ein Update des Conduit-Plugins."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hermes dibuja un tablero o un diagrama sin que se lo pidas cuando una imagen hace que una respuesta se entienda mejor, como la forma en que encaja un sistema o los pasos de un proceso. La explicación sigue en su respuesta. Desactivado, solo dibuja cuando lo pides o cuando una respuesta sería difícil de leer sin uno. Requiere actualizar el plugin de Conduit."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hermes dessine un tableau ou un schéma sans qu’on le lui demande quand une image rend une réponse plus facile à comprendre, comme l’organisation d’un système ou les étapes d’un processus. L’explication reste dans sa réponse. Désactivé, il ne dessine que si vous le demandez ou si une réponse serait difficile à lire sans. Nécessite une mise à jour du plugin Conduit."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hermes menggambar papan atau diagram tanpa diminta saat gambar membuat jawaban lebih mudah dipahami, seperti cara sebuah sistem saling terhubung atau langkah-langkah suatu proses. Penjelasannya tetap ada di balasan. Jika nonaktif, Hermes hanya menggambar saat Anda meminta atau saat jawaban sulit dibaca tanpanya. Perlu pembaruan plugin Conduit."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hermes disegna una bacheca o un diagramma senza che tu lo chieda quando un’immagine rende una risposta più facile da capire, come il modo in cui è composto un sistema o i passaggi di un processo. La spiegazione resta nella risposta. Se disattivato, disegna solo quando lo chiedi o quando una risposta sarebbe difficile da leggere senza. Richiede un aggiornamento del plugin Conduit."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "システムの構成や手順の流れなど、図があると回答がわかりやすくなるとき、Hermes は頼まれなくてもボードや図を描きます。説明は返信に残ります。オフにすると、あなたが求めたとき、またはボードがないと回答が読みにくいときだけ描きます。Conduit プラグインの更新が必要です。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "시스템의 구성이나 과정의 단계처럼 그림이 있으면 답변을 더 쉽게 이해할 수 있을 때, Hermes가 요청 없이도 보드나 다이어그램을 그립니다. 설명은 답장에 그대로 남습니다. 끄면 요청할 때나 보드 없이는 답변을 읽기 어려울 때만 그립니다. Conduit 플러그인 업데이트가 필요합니다."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hermes rysuje tablicę lub diagram bez pytania, gdy obraz ułatwia zrozumienie odpowiedzi, na przykład jak zbudowany jest system albo jakie są kroki procesu. Wyjaśnienie zostaje w odpowiedzi. Po wyłączeniu rysuje tylko wtedy, gdy o to poprosisz lub gdy bez tablicy odpowiedź byłaby trudna do odczytania. Wymaga aktualizacji wtyczki Conduit."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O Hermes desenha um quadro ou um diagrama sem você pedir quando uma imagem torna a resposta mais fácil de entender, como a forma em que um sistema se encaixa ou as etapas de um processo. A explicação continua na resposta. Desativado, ele só desenha quando você pede ou quando a resposta seria difícil de ler sem um. Requer uma atualização do plugin do Conduit."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hermes сам рисует доску или схему, когда картинка помогает лучше понять ответ, например как устроена система или из каких шагов состоит процесс. Объяснение остаётся в ответе. Если выключено, он рисует только по вашей просьбе или когда ответ без доски трудно прочитать. Требуется обновление плагина Conduit."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hermes, bir sistemin parçalarının nasıl birleştiği veya bir sürecin adımları gibi, görselin yanıtı anlamayı kolaylaştırdığı durumlarda siz istemeden pano ya da diyagram çizer. Açıklama yanıtta kalır. Kapalıyken yalnızca siz istediğinizde veya yanıt onsuz zor okunacaksa çizer. Conduit eklentisinin güncellenmesi gerekir."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "当图示能让回答更容易理解时，例如系统如何组成或流程有哪些步骤，Hermes 会主动绘制看板或图表，说明仍保留在回复中。关闭时，只有在你要求或没有看板就难以读懂回答时才会绘制。需要更新 Conduit 插件。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "當圖示能讓回答更容易理解時，例如系統如何組成或流程有哪些步驟，Hermes 會主動繪製看板或圖表，說明仍保留在回覆中。關閉時，只有在你要求或沒有看板就難以讀懂回答時才會繪製。需要更新 Conduit 外掛程式。"
+          }
+        }
+      }
     }
   },
   "version" : "1.0"
