@@ -273,14 +273,18 @@ extension AppState {
 
         // The bubble keeps the typed text; Hermes gets the files' references
         // ahead of it.
-        let promptText = Self.promptText(outboundText, fileReferences: fileReferences)
+        var promptText = Self.promptText(outboundText, fileReferences: fileReferences)
+        // A voice message Hermes writes out and sends itself (issue 5291)
+        // takes along where it was sent from: its words aren't here yet.
+        let unwrittenVoice = attachments.first { $0.voiceSeconds != nil }
         // Where in Conduit this was sent from, for its turn's line (#888).
         let surfaceReportedOn = activeDashboardID
-        let surfaceReport = reportTurnSurface(
-            turnSurface ?? messageTurnSurface(spoken: voiceTurn),
-            runtimeSessionID: sessionId,
-            text: promptText
-        )
+        let reportSurface = { (text: String) in
+            self.reportTurnSurface(
+                turnSurface ?? self.messageTurnSurface(spoken: voiceTurn), runtimeSessionID: sessionId, text: text
+            )
+        }
+        var surfaceReport = unwrittenVoice == nil ? reportSurface(promptText) : nil
         await locationShare?.value
         await surfaceReport?.value
         // Events that arrive while prompt.submit is in flight are held for
@@ -294,8 +298,37 @@ extension AppState {
         let promptSentAt = Date()
         let receipt = HermesClient.PromptReceipt()
         do {
+            var arrived: VoiceMessageArrival.Sent?
+            if let voice = unwrittenVoice, let seconds = voice.voiceSeconds {
+                arrived = try await sendVoiceMessageOnArrival(
+                    seconds: seconds, reference: fileReferences.first, sessionID: sessionId, client: client,
+                    busy: chatBusyInputMode
+                )
+                let written: String
+                if let arrived {
+                    written = arrived.bubbleText
+                    receipt.noteAdmission(arrived.admissionID)
+                } else {
+                    // Hermes didn't send it: it goes from here, as a message
+                    // to a Hermes that can't write it out does.
+                    let words = await transcribeVoiceMessage(atAttachment: voice)
+                    written = VoiceMessage.promptText(duration: seconds, transcript: words)
+                    promptText = Self.promptText(written, fileReferences: fileReferences)
+                    surfaceReport = reportSurface(promptText)
+                    await surfaceReport?.value
+                }
+                if !written.isEmpty, let row = messages.firstIndex(where: { $0.id == userMessage.id }) {
+                    messages[row].content = written
+                    if arrived?.tookWordsAlone == true { messages[row].attachments = nil }
+                }
+            }
             let outcome: PromptSubmissionOutcome
-            if queued, let sendQueuedPrompt = chatResumeLifecycleOperations.sendQueuedPrompt {
+            if let arrived {
+                // The authority names a turn's place in line, not whether it
+                // waits: only one behind a running turn is held.
+                outcome = arrived.outcome == .queued && client.speaksSessionAuthority && !joinsRunningTurn
+                    ? .accepted : arrived.outcome
+            } else if queued, let sendQueuedPrompt = chatResumeLifecycleOperations.sendQueuedPrompt {
                 outcome = try await sendQueuedPrompt(client, sessionId, promptText)
             } else if let sendPrompt = chatResumeLifecycleOperations.sendPrompt {
                 outcome = try await sendPrompt(client, sessionId, promptText)
@@ -703,6 +736,9 @@ extension AppState {
                     noteChatOwnedElsewhere(
                         refusal, sessionID: sessionId, knownSessionIDs: submissionSessionIDs, refusedText: text
                     )
+                } else if error is VoiceMessageArrival.UnconfirmedError {
+                    // It may have gone, so it doesn't say it failed.
+                    showSendFailure(error.localizedDescription)
                 } else {
                     showSendFailure(AppLocalization.string("Failed to send: \(UserFacingError.message(for: error))"))
                 }

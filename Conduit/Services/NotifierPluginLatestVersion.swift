@@ -2,8 +2,9 @@ import Foundation
 
 /// The newest Conduit plugin: the version on its repository's main branch,
 /// which is what a one-tap update installs, and Settings > Conduit plugin
-/// offers. The notice asks for it only on Every new version; by default it
-/// asks up to the stable version: the plugin on main when the build was
+/// offers, on a dashboard that isn't held to the stable version
+/// (`NotifierPluginHostChannel`). The notice asks for it only on Every new
+/// version; by default it asks up to the stable version: the plugin on main when the build was
 /// archived (`NotifierPluginStatus.archivedVersion`), or `stable:` in
 /// `channels.yaml` on main when the maintainer raises it between builds; see
 /// NotifierPluginNoticeChannel.

@@ -1483,6 +1483,94 @@
         }
       }
     },
+    "Conduit asks you to update only to the stable plugin version, the one this app came with." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conduit bittet dich nur um das Update auf die stabile Plugin-Version, die mit dieser App kam."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conduit asks you to update only to the stable plugin version, the one this app came with."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conduit solo te pide actualizar a la versión estable del plugin, la que venía con esta app."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conduit ne vous propose de mettre à jour que vers la version stable du plugin, celle fournie avec cette app."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conduit hanya meminta Anda memperbarui ke versi plugin stabil, yaitu versi yang menyertai aplikasi ini."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conduit ti chiede di aggiornare solo alla versione stabile del plugin, quella arrivata con questa app."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conduit がアップデートを促すのは、このアプリに付属するプラグインの安定版だけです。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conduit은 이 앱과 함께 나온 플러그인 안정 버전으로만 업데이트를 요청합니다."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conduit prosi tylko o aktualizację do stabilnej wersji wtyczki, tej, z którą wydano tę aplikację."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O Conduit só pede para você atualizar para a versão estável do plugin, a que veio com este app."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conduit просит обновиться только до стабильной версии плагина, с которой вышло это приложение."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conduit yalnızca eklentinin kararlı sürümüne, bu uygulamayla gelen sürüme güncellemenizi ister."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conduit 只会提醒你更新到插件的稳定版，即随此 App 发布的版本。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conduit 只會提醒你更新到外掛的穩定版，即隨此 App 發布的版本。"
+          }
+        }
+      }
+    },
     "Conduit asks you to update only when a plugin version is marked stable, or this app needs a newer one. You can still update here any time." : {
       "localizations" : {
         "de" : {
@@ -4285,6 +4373,182 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "通知只說明發生了什麼，例如「回覆就緒」。"
+          }
+        }
+      }
+    },
+    "On this dashboard, Hermes' own nightly plugin update brings the newest version." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Auf diesem Dashboard bringt Hermes' eigenes nächtliches Plugin-Update die neueste Version."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "On this dashboard, Hermes' own nightly plugin update brings the newest version."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "En este panel, la actualización nocturna de plugins de Hermes instala la versión más reciente."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sur ce tableau de bord, la mise à jour nocturne des plugins par Hermes installe la version la plus récente."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Di dasbor ini, pembaruan plugin malam hari dari Hermes memasang versi terbaru."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Su questa dashboard, l'aggiornamento notturno dei plugin di Hermes installa la versione più recente."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このダッシュボードでは、Hermes 自身の夜間プラグインアップデートが最新バージョンをインストールします。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 대시보드에서는 Hermes의 야간 플러그인 업데이트가 최신 버전을 설치합니다."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Na tym pulpicie nocna aktualizacja wtyczek w Hermes instaluje najnowszą wersję."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Neste painel, a atualização noturna de plugins do Hermes instala a versão mais recente."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "На этой панели ночное обновление плагинов Hermes устанавливает новейшую версию."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu panoda Hermes'in gecelik eklenti güncellemesi en yeni sürümü yükler."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在此仪表板上，Hermes 自身的夜间插件更新会安装最新版本。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在此儀表板上，Hermes 自身的夜間外掛更新會安裝最新版本。"
+          }
+        }
+      }
+    },
+    "On this dashboard, Hermes' own nightly plugin update stops at %@ until you update Conduit." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Auf diesem Dashboard bleibt Hermes' eigenes nächtliches Plugin-Update bei %@, bis du Conduit aktualisierst."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "On this dashboard, Hermes' own nightly plugin update stops at %@ until you update Conduit."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "En este panel, la actualización nocturna de plugins de Hermes se detiene en %@ hasta que actualices Conduit."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sur ce tableau de bord, la mise à jour nocturne des plugins par Hermes s'arrête à %@ jusqu'à ce que vous mettiez Conduit à jour."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Di dasbor ini, pembaruan plugin malam hari dari Hermes berhenti di %@ sampai Anda memperbarui Conduit."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Su questa dashboard, l'aggiornamento notturno dei plugin di Hermes si ferma a %@ finché non aggiorni Conduit."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このダッシュボードでは、Hermes 自身の夜間プラグインアップデートは、Conduit をアップデートするまで %@ で止まります。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 대시보드에서는 Conduit을 업데이트할 때까지 Hermes의 야간 플러그인 업데이트가 %@에서 멈춥니다."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Na tym pulpicie nocna aktualizacja wtyczek w Hermes zatrzymuje się na %@, dopóki nie zaktualizujesz Conduit."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Neste painel, a atualização noturna de plugins do Hermes para em %@ até você atualizar o Conduit."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "На этой панели ночное обновление плагинов Hermes останавливается на %@, пока вы не обновите Conduit."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu panoda Hermes'in gecelik eklenti güncellemesi, siz Conduit'i güncelleyene kadar %@ sürümünde kalır."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在此仪表板上，Hermes 自身的夜间插件更新会停在 %@，直到你更新 Conduit。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在此儀表板上，Hermes 自身的夜間外掛更新會停在 %@，直到你更新 Conduit。"
           }
         }
       }

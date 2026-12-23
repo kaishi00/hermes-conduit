@@ -426,6 +426,10 @@ final class HermesDictationRecognizer: DictationRecognizer {
                 return
             }
             guard !Task.isCancelled else { return }
+            if self.gateway.writesVoiceMessagesOnArrival {
+                self.onUpdate?(.cutShort)
+                return
+            }
             await self.upload()
         }
     }

@@ -78,6 +78,7 @@ extension AppState {
         }, onHost: notifierPlugin.reports(NotifierPluginUpdater.selfUpdateCapability),
            restartOnly: restartOnly,
            acceptScan: acceptScan,
+           heldVersion: notifierPlugin.heldVersion,
            profile: activeProfile, profileParameter: updateParameter, report: { [weak self] json in
             guard let self, self.activeDashboardID == dashboardID else { return }
             self.applyNotifierPluginReport(json)

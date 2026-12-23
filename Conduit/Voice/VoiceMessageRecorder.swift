@@ -824,6 +824,12 @@ enum VoiceMessage {
         return "[Voice message, \(length). Transcript:]\n\(words)"
     }
 
+    /// What a voice message's bubble says until Hermes has written its
+    /// words (VoiceMessageArrival).
+    static func unwrittenText(duration: TimeInterval) -> String {
+        "[Voice message, \(durationLabel(duration))]"
+    }
+
     /// A sent voice message's parts, or nil for any other message.
     static func parse(_ text: String) -> (duration: String, transcript: String)? {
         guard let match = text.firstMatch(of: #/^\[Voice message, (\d+:\d{2}(?::\d{2})?)(?:\.[^\]\n]*)?\][ \t]*(?:\r?\n|$)/#) else {

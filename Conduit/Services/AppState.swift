@@ -2649,6 +2649,8 @@ final class AppState: ObservableObject {
     var phoneChangesWaitingAtLastWords: Set<String>?
     /// Seam for tests: takes the plugin's turn-surface reports.
     var turnSurfaceSender: (([String: Any]) async throws -> Void)?
+    /// Test seam: the plugin's voice message routes (VoiceMessageArrival).
+    var voiceMessageRequester: ((_ path: String, _ method: String, _ body: [String: Any]?) async throws -> [String: Any])?
     /// Seam for tests: takes the discards of failed sends' reports.
     var turnSurfaceDiscarder: (([String: Any]) async throws -> Void)?
     /// Tests: the pauses before a failed discard is tried again.

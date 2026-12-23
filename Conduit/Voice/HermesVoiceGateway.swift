@@ -30,6 +30,9 @@ final class HermesVoiceGateway: VoiceGatewayService {
         return min(transcriptionMaximumRequestTimeoutMilliseconds, estimated)
     }
 
+    /// This Hermes writes a voice message's words when it arrives
+    /// (VoiceMessageArrival): its recording isn't uploaded for them first.
+    var writesVoiceMessagesOnArrival = false
     let profile: String
     /// The profile whose Hermes voice speaks replies: a Bot Chat's bot in a
     /// Classic call there (issue 2768), else `profile`. Transcription stays

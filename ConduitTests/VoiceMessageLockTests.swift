@@ -437,6 +437,146 @@ final class VoiceMessageLockTests: XCTestCase {
         }
     }
 
+    // MARK: - Written out by Hermes (issue 5291)
+
+    /// A chat on a Hermes that writes voice messages out, whose answers are
+    /// `answers` in turn, the last one again and again.
+    private func arrivalHarness(_ answers: [[String: Any]]) -> (harness: Harness, asked: Asked) {
+        UserDefaults.standard.set(DictationEngine.hermes.rawValue, forKey: VoiceMessageEngine.preferenceKey)
+        addTeardownBlock { UserDefaults.standard.removeObject(forKey: VoiceMessageEngine.preferenceKey) }
+        let harness = makeHarness()
+        openChat("chat-a", in: harness)
+        harness.appState.notifierPlugin.state = .reported(version: "9.0.0", capabilities: [VoiceMessageArrival.capability])
+        harness.appState.client?.voiceMessageFiles["@file:/test/voice.m4a"] = "/test/voice.m4a"
+        let asked = Asked()
+        harness.appState.voiceMessageRequester = { path, method, body in
+            asked.calls.append((method, path, body))
+            return answers[min(asked.calls.count, answers.count) - 1]
+        }
+        return (harness, asked)
+    }
+
+    @MainActor
+    private final class Asked {
+        var calls: [(method: String, path: String, body: [String: Any]?)] = []
+    }
+
+    private func recordAndSend(_ rig: Rig, in harness: Harness, leavingFor other: String? = nil) async -> Bool {
+        await harness.appState.startVoiceMessage(recorder: rig.recorder)
+        rig.recorder.isHeld = true
+        rig.recorder.lock()
+        rig.feed(seconds: 1)
+        let take = rig.recorder.take
+        if let other { harness.appState.activeSessionId = other }
+        return await harness.appState.sendVoiceMessageWhenStopped(take: take, recorder: rig.recorder)
+    }
+
+    func testAMessageHermesWritesOutGoesUpOnceAndItsBubbleTakesTheWords() async throws {
+        let rig = Rig(fails: .settling)
+        let whole = "@file:/test/voice.m4a\n\n[Voice message, 0:01. Transcript:]\nmeet at noon"
+        let (harness, asked) = arrivalHarness([["state": "writing"], ["state": "sent", "status": "started", "text": whole]])
+
+        let sent = await recordAndSend(rig, in: harness)
+
+        XCTAssertTrue(sent)
+        XCTAssertEqual(harness.transport.uploads, ["chat-a"])
+        XCTAssertTrue(harness.transport.prompts.isEmpty, "Hermes sent it")
+        XCTAssertEqual(asked.calls.map { $0.method }, ["POST", "GET"])
+        let body = try XCTUnwrap(asked.calls.first?.body)
+        XCTAssertEqual(body["session_id"] as? String, "chat-a")
+        XCTAssertEqual(body["path"] as? String, "/test/voice.m4a")
+        XCTAssertEqual(body["ref"] as? String, "@file:/test/voice.m4a")
+        XCTAssertNotNil((body["turn_surface"] as? [String: Any])?["surface"])
+        XCTAssertEqual(harness.appState.messages.last?.content, "[Voice message, 0:01. Transcript:]\nmeet at noon")
+        XCTAssertEqual(rig.recorder.phase, .idle)
+        XCTAssertTrue(rig.store.messages().isEmpty, "sent: no longer kept")
+    }
+
+    func testAReplyThatTookTheWordsOfAMessageHermesWroteShowsThemAlone() async throws {
+        let rig = Rig(fails: .settling)
+        let (harness, asked) = arrivalHarness([["state": "sent", "status": "steered", "text": "make it nine"]])
+        harness.appState.busyInputMode = .steer
+        harness.appState.turnState = .running
+
+        let sent = await recordAndSend(rig, in: harness)
+
+        XCTAssertTrue(sent)
+        XCTAssertEqual(asked.calls.first?.body?["busy"] as? String, "steer")
+        XCTAssertTrue(harness.transport.queuedPrompts.isEmpty)
+        let row = try XCTUnwrap(harness.appState.messages.last { $0.role == .user })
+        XCTAssertEqual(row.content, "make it nine")
+        XCTAssertNil(row.attachments)
+    }
+
+    func testAMessageHermesDidNotSendGoesFromThePhone() async throws {
+        let rig = Rig(fails: .settling)
+        let (harness, _) = arrivalHarness([["state": "failed", "error": "no"]])
+
+        let sent = await recordAndSend(rig, in: harness)
+
+        XCTAssertTrue(sent)
+        XCTAssertEqual(harness.transport.uploads, ["chat-a"], "its audio is there already")
+        let prompt = try XCTUnwrap(harness.transport.prompts.first)
+        XCTAssertTrue(prompt.text.hasPrefix("@file:/test/voice.m4a\n\n[Voice message, 0:01."), prompt.text)
+        XCTAssertTrue(rig.store.messages().isEmpty)
+    }
+
+    func testAMessageNobodyCanConfirmComesBackSayingSo() async throws {
+        let rig = Rig(fails: .settling)
+        let (harness, _) = arrivalHarness([["state": "unsure"]])
+
+        let sent = await recordAndSend(rig, in: harness)
+
+        XCTAssertFalse(sent)
+        XCTAssertTrue(harness.transport.prompts.isEmpty, "never sent a second time on its own")
+        XCTAssertEqual(rig.recorder.phase, .recorded)
+        XCTAssertEqual(rig.recorder.errorMessage, VoiceMessageRecorder.mayAlreadyBeInTheChatNote)
+        rig.recorder.cancel()
+    }
+
+    func testAMessageForAChatThatWasLeftIsWrittenOutThereAndNeverSteers() async throws {
+        let rig = Rig(fails: .settling)
+        let (harness, asked) = arrivalHarness([["state": "sent", "status": "queued", "text": "x"]])
+        harness.appState.busyInputMode = .steer
+
+        let sent = await recordAndSend(rig, in: harness, leavingFor: "chat-b")
+
+        XCTAssertTrue(sent)
+        XCTAssertEqual(asked.calls.first?.body?["session_id"] as? String, "chat-a")
+        XCTAssertEqual(asked.calls.first?.body?["busy"] as? String, "queue")
+        XCTAssertTrue(harness.transport.prompts.isEmpty)
+        XCTAssertTrue(rig.store.messages().isEmpty)
+    }
+
+    func testAHandOverNothingAnsweredIsAskedAgainUnderTheSameId() async throws {
+        let message = VoiceMessageArrival.Message(
+            id: "voice-1", sessionID: "s", file: "/v.m4a", reference: "@file:/v.m4a", seconds: 2, busy: .queue, surface: nil
+        )
+        var ids: [String?] = []
+        let sent = try await VoiceMessageArrival.send(message, wait: { _ in }) { _, _, body in
+            ids.append(body?["id"] as? String)
+            if ids.count == 1 { throw URLError(.timedOut) }
+            return ["state": "sent", "status": "queued", "text": "hi", "admission_id": "a1"]
+        }
+        XCTAssertEqual(ids, ["voice-1", "voice-1"])
+        XCTAssertEqual(sent, VoiceMessageArrival.Sent(text: "hi", outcome: .queued, admissionID: "a1"))
+
+        // A Hermes that can't leaves it to the phone; one that forgot it can't say.
+        let refused = try await VoiceMessageArrival.send(message, wait: { _ in }) { _, _, _ in
+            throw DashboardTicketBridgeError.http(status: 501, detail: "no session API")
+        }
+        XCTAssertNil(refused)
+        do {
+            _ = try await VoiceMessageArrival.send(message, wait: { _ in }) { _, method, _ in
+                if method == "GET" { throw DashboardTicketBridgeError.http(status: 404, detail: "No such voice message here") }
+                return ["state": "writing"]
+            }
+            XCTFail("a forgotten message may have gone")
+        } catch {
+            XCTAssertTrue(error is VoiceMessageArrival.UnconfirmedError)
+        }
+    }
+
     func testASentMessageWhoseIdCameToNameAnotherChatIsKeptNotSent() async throws {
         let rig = Rig()
         let harness = makeHarness()

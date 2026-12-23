@@ -20,6 +20,7 @@ struct OtherDashboardPlugin: Equatable {
     var state: NotifierPluginStatus.State = .unknown
     var runtime: NotifierPluginStatus.Runtime?
     var managedBy: String?
+    var hostChannel: NotifierPluginHostChannel?
     /// A status read under way.
     var checking = false
     var update = NotifierPluginUpdateSlot()
@@ -60,6 +61,7 @@ extension AppState {
         status.state = read?.state ?? .unknown
         status.runtime = read?.runtime
         status.managedBy = read?.managedBy
+        status.hostChannel = read?.hostChannel
         status.hostCopy = nil
         return status
     }
@@ -78,6 +80,7 @@ extension AppState {
             if state != .unknown, isCombinedDashboard(id), otherDashboardBridge(id) === bridge {
                 otherDashboardPlugins[id, default: OtherDashboardPlugin()].state = state
                 otherDashboardPlugins[id]?.runtime = nil
+                otherDashboardPlugins[id]?.hostChannel = nil
             }
         }
         otherDashboardPlugins[id]?.checking = false
@@ -93,6 +96,7 @@ extension AppState {
         entry.state = state
         entry.runtime = NotifierPluginStatus.runtime(from: response)
         entry.managedBy = NotifierPluginStatus.managedBy(from: response)
+        entry.hostChannel = NotifierPluginHostChannel(from: response)
         if otherDashboardPlugins[id] != entry { otherDashboardPlugins[id] = entry }
         clearSettledOtherDashboardPluginOutcome(id)
         if id != dashboardIDOnScreen, let kept = keptDashboardRuntimes[id] {
@@ -100,6 +104,20 @@ extension AppState {
             // Its feeds may reach the Inbox widget now (DeepSeek on #4844).
             act(onRuntime: runtimeOnScreen) { syncInboxWidgetSources() }
         }
+        Task { await syncOtherDashboardPluginChannel(id) }
+    }
+
+    /// Tells another combined dashboard's plugin which versions to install,
+    /// as `syncNotifierPluginChannel` does the one on screen.
+    func syncOtherDashboardPluginChannel(_ id: UUID) async {
+        guard id != dashboardIDOnScreen, let bridge = otherDashboardBridge(id) else { return }
+        let answer = await tellNotifierPluginChannel(otherDashboardPluginStatus(id), dashboardID: id) { body in
+            try await bridge.requestJSON(path: NotifierPluginHostChannel.path, method: "POST", body: body)
+        }
+        guard let answer, otherDashboardBridge(id) === bridge, isCombinedDashboard(id),
+              otherDashboardPlugins[id]?.hostChannel != answer else { return }
+        otherDashboardPlugins[id]?.hostChannel = answer
+        clearSettledOtherDashboardPluginOutcome(id)
     }
 
     /// A finished outcome on another dashboard's row that its report shows
@@ -263,6 +281,7 @@ extension AppState {
         }, onHost: status.reports(NotifierPluginUpdater.selfUpdateCapability),
            restartOnly: restartOnly,
            acceptScan: acceptScan,
+           heldVersion: status.heldVersion,
            profile: profile, profileParameter: updateParameter, report: { [weak self] json in
             self?.takeOtherDashboardPluginReport(json, for: id)
         }, followedJob: { jobID in

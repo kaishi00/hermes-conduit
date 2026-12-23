@@ -1509,6 +1509,9 @@ final class HermesClient: ObservableObject {
     /// profile and came back `not_found`. A socket handoff and a fresh
     /// client on the same dashboard (`inheritSessionProfiles`) keep it.
     private var sessionProfiles: [String: String] = [:]
+    /// Where the voice messages this client sent up are on Hermes' machine,
+    /// by the reference their prompt names them with (VoiceMessageArrival).
+    var voiceMessageFiles: [String: String] = [:]
     /// The chats this socket has resumed (`session.resume` answered on
     /// it). A resume of one of them is a read on a chat the socket
     /// already holds, so it never sends the reconnect's replay first.
@@ -4578,6 +4581,9 @@ final class HermesClient: ObservableObject {
     @MainActor final class PromptReceipt {
         fileprivate(set) var submissionID: String?
         fileprivate(set) var admissionID: String?
+
+        /// A send Hermes made itself (VoiceMessageArrival).
+        func noteAdmission(_ admission: String?) { admissionID = admission }
     }
 
     static func forgetUnansweredSubmission(_ submissionID: String, for sessionId: String) {
@@ -6172,7 +6178,11 @@ final class HermesClient: ObservableObject {
             "name": name,
             "path": path
         ], timeout: Self.uploadTimeout(forPayloadCharacters: dataUrl.utf8.count))
-        return Self.fileAttachmentReference(from: result)
+        let reference = Self.fileAttachmentReference(from: result)
+        if let reference, VoiceMessage.isVoiceMessageFile(name) {
+            voiceMessageFiles[reference] = result.objectValue?["path"]?.stringValue
+        }
+        return reference
     }
 
     /// The `@file:` reference from a `file.attach` reply: its `ref_text`,

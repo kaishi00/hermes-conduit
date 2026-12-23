@@ -759,6 +759,128 @@ extension GatewayRestartTests {
         XCTAssertTrue(NotifierPluginNoticeChannel.stableOnly.asksToUpdate)
     }
 
+    func testAHostKeepsWhichPluginVersionsItInstalls() {
+        typealias Channel = NotifierPluginHostChannel
+        func read(_ channel: [String: Any]?) -> Channel? {
+            var response: [String: Any] = ["ok": true]
+            response["update_channel"] = channel
+            return Channel(from: response)
+        }
+        XCTAssertNil(read(nil), "an older plugin, or a host Hermes updates another way")
+        XCTAssertEqual(read(["channel": NSNull(), "version": NSNull()]), .unset)
+        XCTAssertEqual(read(["channel": "latest", "version": NSNull()]), .latest)
+        XCTAssertEqual(read(["channel": "stable", "version": "0.341.0"]), .stable(version: "0.341.0"))
+        XCTAssertNil(read(["channel": "stable"]))
+        XCTAssertNil(read(["channel": "beta"]))
+
+        // Nothing chosen there: it gets this iPhone's choice, Never's included.
+        XCTAssertEqual(Channel.unset.change(to: .stableOnly, untold: false, stable: "0.341.0"), .stable(version: "0.341.0"))
+        XCTAssertEqual(Channel.unset.change(to: .never, untold: false, stable: "0.341.0"), .stable(version: "0.341.0"))
+        XCTAssertEqual(Channel.unset.change(to: .everyVersion, untold: false, stable: "0.341.0"), .latest)
+        XCTAssertNil(Channel.unset.change(to: .stableOnly, untold: false, stable: nil), "a build that names no stable version")
+        // A newer Conduit moves its version forward, an older one never back.
+        XCTAssertEqual(Channel.stable(version: "0.340.0").change(to: .stableOnly, untold: false, stable: "0.341.0"), .stable(version: "0.341.0"))
+        XCTAssertNil(Channel.stable(version: "0.341.0").change(to: .stableOnly, untold: true, stable: "0.341.0"))
+        XCTAssertNil(Channel.stable(version: "0.342.0").change(to: .stableOnly, untold: true, stable: "0.341.0"))
+        // Another device's choice stands until one is made here.
+        XCTAssertNil(Channel.latest.change(to: .stableOnly, untold: false, stable: "0.341.0"))
+        XCTAssertEqual(Channel.latest.change(to: .stableOnly, untold: true, stable: "0.341.0"), .stable(version: "0.341.0"))
+        XCTAssertNil(Channel.stable(version: "0.341.0").change(to: .everyVersion, untold: false, stable: "0.341.0"))
+        XCTAssertEqual(Channel.stable(version: "0.341.0").change(to: .everyVersion, untold: true, stable: "0.341.0"), .latest)
+        XCTAssertNil(Channel.latest.change(to: .everyVersion, untold: true, stable: "0.341.0"))
+    }
+
+    func testAHostOnStableIsOfferedOnlyItsStableVersion() {
+        var status = NotifierPluginStatus(latestVersion: "0.345.0", stableVersion: "0.341.0", followsMain: false)
+        status.archivedVersion = "0.340.0"
+        func runs(_ version: String) {
+            status.state = .reported(version: version, capabilities: Set(NotifierPluginStatus.usedCapabilities))
+            status.runtime = NotifierPluginStatus.Runtime(loadedVersion: version, restartNeeded: false, bootID: nil)
+        }
+        XCTAssertEqual(status.stableVersionToHold, "0.341.0")
+        runs("0.340.0")
+        XCTAssertEqual(status.offeredVersion, "0.345.0", "a host that keeps no choice")
+
+        status.hostChannel = .stable(version: "0.341.0")
+        XCTAssertEqual(status.offeredVersion, "0.341.0")
+        XCTAssertEqual(status.noticeVersion, "0.341.0")
+        XCTAssertTrue(status.updateAvailable)
+        XCTAssertTrue(status.updateRecommended)
+        XCTAssertEqual(status.shownChannel(for: .everyVersion), .stableOnly)
+        XCTAssertEqual(status.shownChannel(for: .never), .never)
+        for version in ["0.341.0", "0.345.0"] {
+            runs(version)
+            XCTAssertFalse(status.updateAvailable, version)
+            XCTAssertFalse(status.updateRecommended, version)
+        }
+
+        // Another device picked every version for this host.
+        status.hostChannel = .latest
+        runs("0.341.0")
+        XCTAssertEqual(status.noticeVersion, "0.345.0")
+        XCTAssertTrue(status.updateRecommended)
+        XCTAssertEqual(status.shownChannel(for: .stableOnly), .everyVersion)
+
+        status.archivedVersion = nil
+        XCTAssertNil(status.stableVersionToHold)
+    }
+
+    func testAPickedChannelReachesEverySavedDashboardOnce() async throws {
+        let suite = "GatewayRestartTests.hostChannel.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        addTeardownBlock { defaults.removePersistentDomain(forName: suite) }
+        let here = SavedDashboard(id: UUID(), label: "Mac", normalizedURL: "https://mac.example")
+        let away = SavedDashboard(id: UUID(), label: "Home", normalizedURL: "https://home.example")
+        let appState = AppState(
+            defaults: defaults,
+            loadSavedConnection: false,
+            dashboardRegistry: SavedDashboardRegistry(activeDashboardID: here.id, dashboards: [here, away]),
+            clearSessionPresentationCache: {},
+            sessionPresentationCache: SessionPresentationCache(defaults: defaults)
+        )
+        var status = NotifierPluginStatus(latestVersion: "0.345.0")
+        status.archivedVersion = "0.341.0"
+        status.hostChannel = .unset
+        var told: [[String: String]] = []
+        func tell(_ dashboard: SavedDashboard, reached: Bool = true) async -> NotifierPluginHostChannel? {
+            await appState.tellNotifierPluginChannel(status, dashboardID: dashboard.id) { body in
+                guard reached else { throw URLError(.timedOut) }
+                told.append(body.compactMapValues { $0 as? String })
+                return ["ok": true, "update_channel": body]
+            }
+        }
+
+        // The default holds a host that has no choice yet, with nothing picked.
+        let first = await tell(here)
+        XCTAssertEqual(first, .stable(version: "0.341.0"))
+        XCTAssertEqual(told, [["channel": "stable", "version": "0.341.0"]])
+
+        status.hostChannel = .stable(version: "0.341.0")
+        appState.setNotifierPluginNoticeChannel(.everyVersion)
+        XCTAssertEqual(appState.dashboardsUntoldPluginChannel, [here.id, away.id])
+        let unreached = await tell(here, reached: false)
+        XCTAssertNil(unreached)
+        XCTAssertTrue(appState.dashboardsUntoldPluginChannel.contains(here.id), "it's told at the next read")
+        let reached = await tell(here)
+        XCTAssertEqual(reached, .latest)
+        XCTAssertEqual(appState.dashboardsUntoldPluginChannel, [away.id])
+
+        // Another device put this host back on stable: that stands here.
+        told = []
+        let again = await tell(here)
+        XCTAssertNil(again)
+        XCTAssertEqual(told, [])
+        let other = await tell(away)
+        XCTAssertEqual(other, .latest)
+        XCTAssertEqual(appState.dashboardsUntoldPluginChannel, [])
+
+        // A managed host updates its own plugin.
+        appState.setNotifierPluginNoticeChannel(.stableOnly)
+        status.managedBy = ""
+        let managed = await tell(here)
+        XCTAssertNil(managed)
+    }
+
     func testTheStableVersionIsReadFromChannelsYAML() {
         let read = NotifierPluginLatestVersion.stableVersion(fromChannelsYAML:)
         XCTAssertEqual(read("# comment\nstable: 0.50.1  # raised for 2.1\n"), "0.50.1")
@@ -1551,6 +1673,10 @@ extension GatewayRestartTests {
         var dangerous = held
         dangerous["scan_verdict"] = "dangerous"
         XCTAssertEqual(NotifierPluginUpdater.hostOutcome(dangerous), .failed(detail: "BLOCKED: caution verdict"))
+        XCTAssertEqual(NotifierPluginUpdater.selfUpdateRequestPath(profile: nil, acceptScan: false, version: "0.341.0"),
+                       "/api/plugins/conduit_push/self/update?version=0.341.0")
+        XCTAssertEqual(NotifierPluginUpdater.selfUpdateRequestPath(profile: "home", acceptScan: true, version: "0.341.0"),
+                       "/api/plugins/conduit_push/self/update?profile=home&force=true&version=0.341.0")
         XCTAssertEqual(NotifierPluginUpdater.selfUpdateRequestPath(profile: nil, acceptScan: true),
                        NotifierPluginUpdater.selfUpdatePath + "?force=true")
     }
