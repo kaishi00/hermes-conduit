@@ -129,4 +129,27 @@ extension ComposerAttachmentPolicyTests {
         XCTAssertEqual(PastedText.chipPreview(of: attachment), "First line")
         XCTAssertEqual(PastedText.prefix(of: attachment, limit: 12), "\n\nFirst line")
     }
+
+    /// Issue 5111: what a sent file's chip can read back from the host.
+    func testASentFilesReferenceIsReadFromTheHostWhenItIsAPath() {
+        XCTAssertTrue(AppState.namesHostFile("/root/.hermes/attachments/notes.txt"))
+        XCTAssertTrue(AppState.namesHostFile("~/.hermes/attachments/notes.txt"))
+        XCTAssertTrue(AppState.namesHostFile(".hermes/attachments/notes.txt"), "named from the chat's folder")
+        XCTAssertTrue(AppState.namesHostFile("C:\\Users\\me\\notes.txt"), "a Windows host's")
+        XCTAssertFalse(AppState.namesHostFile("file:///tmp/notes.txt"), "a copy on this device")
+        XCTAssertFalse(AppState.namesHostFile("notes.txt"), "a bare name")
+        XCTAssertFalse(AppState.namesHostFile("data:text/plain;base64,YS9i"))
+    }
+
+    func testASentFileWithoutThePluginIsLookedForInTheChatsAndTheHomeFolder() {
+        XCTAssertEqual(
+            AppState.sentFileCandidates(".hermes/attachments/a.txt", inFolder: "/w/app/.hermes/attachments/a.txt"),
+            ["/w/app/.hermes/attachments/a.txt", "~/.hermes/attachments/a.txt"]
+        )
+        XCTAssertEqual(
+            AppState.sentFileCandidates(".hermes/attachments/a.txt", inFolder: ".hermes/attachments/a.txt"),
+            ["~/.hermes/attachments/a.txt"], "a chat with no folder"
+        )
+        XCTAssertEqual(AppState.sentFileCandidates("docs/a.txt", inFolder: "/w/app/docs/a.txt"), ["/w/app/docs/a.txt"])
+    }
 }

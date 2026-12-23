@@ -5147,6 +5147,35 @@ extension AppStateMultiDashboardTests {
         XCTAssertEqual(lookups(), 4)
     }
 
+    /// Issue 5111: a chat in the home folder names its sent files from
+    /// there (`.hermes/attachments/…`), so a tap on one did nothing.
+    func testASentFileNamedFromTheChatsFolderIsFoundOnTheHost() async throws {
+        let (appState, held, _) = heldSwitchFixture()
+        appState.setNotifierPluginStateForTesting(.reported(
+            version: "0.132.0",
+            capabilities: [WorkspaceFilesClient.capability, WorkspaceFilesClient.resolveCapability]
+        ))
+        appState.sessions = [macSession("chat-1")]
+        appState.activeSessionId = "chat-1"
+        appState.runtime.cwd = "/w/app"
+        let sent = ".hermes/attachments/notes.txt"
+
+        let full = await appState.hostPaths(ofSentFile: "/home/me/.hermes/attachments/notes.txt")
+        XCTAssertEqual(full, ["/home/me/.hermes/attachments/notes.txt"], "a full path is asked for as it is")
+
+        let found = Task { await appState.hostPaths(ofSentFile: sent) }
+        try await held.answer(["ok": true, "path": "/home/me/.hermes/attachments/notes.txt", "via": "chat"],
+                              toPathEnding: "/workspace/resolve")
+        let foundPaths = await found.value
+        XCTAssertEqual(foundPaths, ["/home/me/.hermes/attachments/notes.txt"], "the plugin knows where it is")
+
+        let missed = Task { await appState.hostPaths(ofSentFile: sent) }
+        try await held.answer(["ok": true, "path": NSNull()], toPathEnding: "/workspace/resolve")
+        let missedPaths = await missed.value
+        XCTAssertEqual(missedPaths, ["/w/app/.hermes/attachments/notes.txt", "~/.hermes/attachments/notes.txt"],
+                       "else the chat's folder, then the home folder")
+    }
+
     func testAVoiceCallTranscriptOpenOnTheOldDashboardIsClosedBySwitching() async {
         let (appState, _, vps) = heldSwitchFixture()
         appState.chatCallTranscript = VoiceChatCall(callID: "mac-call", turns: [])

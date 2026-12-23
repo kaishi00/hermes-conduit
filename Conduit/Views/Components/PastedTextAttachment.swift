@@ -192,14 +192,7 @@ struct PastedTextSheet: View {
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                 } else if actions == nil {
                     // Its upload has started: read and select, not edit.
-                    ScrollView {
-                        Text(text)
-                            .scaledFont(.body)
-                            .textSelection(.enabled)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .padding(.horizontal, 16)
-                            .padding(.vertical, 8)
-                    }
+                    PastedTextReader(text: text)
                 } else {
                     TextEditor(text: $text)
                         .scaledFont(.body)
@@ -250,5 +243,53 @@ struct PastedTextSheet: View {
                 if text != original { actions.save(text) }
             }
         }
+    }
+}
+
+/// A paste to read and select.
+private struct PastedTextReader: View {
+    let text: String
+
+    var body: some View {
+        ScrollView {
+            Text(text)
+                .scaledFont(.body)
+                .textSelection(.enabled)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, 16)
+                .padding(.vertical, 8)
+        }
+    }
+}
+
+/// A sent message's paste, read back from the host: all of it to read,
+/// select or copy (issue 5111).
+struct SentPastedTextSheet: View {
+    let text: String
+
+    @Environment(\.dismiss) private var dismiss
+    @State private var copied = false
+
+    var body: some View {
+        NavigationStack {
+            PastedTextReader(text: text)
+                .navigationTitle(Text(PastedText.displayName))
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .topBarLeading) {
+                        Button(copied ? AppLocalization.string("Copied") : AppLocalization.string("Copy")) {
+                            UIPasteboard.general.string = text
+                            Haptics.selection()
+                            copied = true
+                        }
+                        .accessibilityIdentifier("chat.pastedText.copy")
+                    }
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Button(AppLocalization.string("Done")) { dismiss() }
+                    }
+                }
+        }
+        .presentationDetents([.large])
+        .presentationDragIndicator(.visible)
     }
 }
