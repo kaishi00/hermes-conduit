@@ -1895,11 +1895,11 @@ extension BotModeTests {
 
         let jev = try XCTUnwrap(BotWorkSettings(response: decisionResponse("on", [
             "provider": "opencode-go", "model": "jev-1.16", "endpoint": "", "format": "systemone", "has_key": false
-        ])).decision)
+        ]))?.decision)
         XCTAssertEqual(jev, .init(isOn: true, provider: "opencode-go", model: "jev-1.16", format: .systemone))
 
         // Hermes' "auto" is the bot's own model, which never decides.
-        let unset = try XCTUnwrap(BotWorkSettings(response: decisionResponse("off", ["provider": "auto", "model": "x"])).decision)
+        let unset = try XCTUnwrap(BotWorkSettings(response: decisionResponse("off", ["provider": "auto", "model": "x"]))?.decision)
         XCTAssertEqual(unset, .init(isOn: false))
         XCTAssertNil(unset.formatCaption)
     }
