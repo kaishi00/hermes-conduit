@@ -280,7 +280,13 @@ final class CardProgram: ObservableObject {
     private var awaiting: [Int: CheckedContinuation<[String: Any]?, Never>] = [:]
     /// Each field's newest change not answered yet, by field id.
     private var pending: [String: Int] = [:]
-    private var changes = 0
+    /// Counts the changes and taps made in any card, so those one card hands
+    /// to another keep their order.
+    private static var changes = 0
+    static func nextChange() -> Int {
+        changes += 1
+        return changes
+    }
     /// The state the code last answered with: where a card starts again
     /// after the web process went down.
     private var lastState: [String: Any]?
@@ -332,14 +338,19 @@ final class CardProgram: ObservableObject {
     /// what it was, and shows that until the new one is drawn; any other
     /// starts over.
     func start(_ card: RichCard, access: RichCardStateAccess?, growing: GrowingCard? = nil, from before: GrowingCard? = nil) {
-        let unanswered = before?.unanswered ?? [:]
-        let typing = before?.held ?? []
-        let runs = before?.runs ?? []
-        // A change on its way to the host as the card grows here still goes
-        // a second after the last one, and again if it fails.
-        let saving = before != nil && before === self.growing && saver?.isSettled == false ? saver : nil
-        let savedAs = CardCode.stateKey(json)
-        if saving != nil { saver = nil }
+        // One started again as it is (its chat's host begins to keep card
+        // state) goes on with what its own code hadn't answered.
+        let earlier = before ?? growing
+        let unanswered = earlier?.unanswered ?? [:]
+        let typing = earlier?.held ?? []
+        let runs = earlier?.runs ?? []
+        growing?.runs = []
+        // A change on its way to the host still goes a second after the last
+        // one, and again if it fails: here as the card grows, or from the
+        // settled row that takes its place, so one saver has them in order.
+        let saving = before?.saver.flatMap { $0.isSettled ? nil : $0 }
+        let savedAs = before?.savedAs
+        if saver === saving { saver = nil }
         end()
         self.growing = growing
         growing?.leftAt = nil
@@ -350,6 +361,8 @@ final class CardProgram: ObservableObject {
         if let saving {
             if CardCode.stateKey(json) == savedAs { saver = saving } else { saving.flush() }
         }
+        growing?.saver = saver
+        growing?.savedAs = CardCode.stateKey(json)
         losses = 0
         busyLosses = 0
         hostUnread = false
@@ -368,10 +381,14 @@ final class CardProgram: ObservableObject {
         }
         launch(again: nil, grownFrom: held)
         // A change made as the card grew goes to its code again: a place in
-        // it never moves as more of the card is written.
-        for (fieldID, change) in unanswered { self.change(path: change.path, fieldID: fieldID, value: change.value) }
+        // it never moves as more of the card is written. Changes and taps go
+        // in the order the user made them.
+        let changed = unanswered.map { fieldID, change in
+            (at: change.at, send: { self.change(path: change.path, fieldID: fieldID, value: change.value) })
+        }
+        let tapped = runs.map { tap in (at: tap.id, send: { self.run(path: tap.path) }) }
+        for made in (changed + tapped).sorted(by: { $0.at < $1.at }) { made.send() }
         for fieldID in typing { hold(fieldID: fieldID) }
-        for tapped in runs { run(path: tapped.path) }
     }
 
     /// Stops the card's code; a save waiting goes now.
@@ -385,11 +402,10 @@ final class CardProgram: ObservableObject {
 
     /// A field's new value, at its place in the card ("sections.0.items.1").
     func change(path: String, fieldID: String, value: String) {
-        changes += 1
-        let mine = changes
+        let mine = Self.nextChange()
         pending[fieldID] = mine
         let growing = growing
-        growing?.unanswered[fieldID] = (path, value)
+        growing?.unanswered[fieldID] = (path, value, mine)
         growing?.held.remove(fieldID)
         send(["path": path, "value": value]) { [weak self] heard in
             guard let self, self.pending[fieldID] == mine else { return }
@@ -400,8 +416,7 @@ final class CardProgram: ObservableObject {
 
     /// A run button tapped, at its place ("actions.0").
     func run(path: String) {
-        changes += 1
-        let mine = changes
+        let mine = Self.nextChange()
         let growing = growing
         growing?.runs.append((mine, path))
         send(["path": path]) { heard in
@@ -458,7 +473,10 @@ final class CardProgram: ObservableObject {
             // to what it was before another device's change.
             if readsHost {
                 self.hostUnread = unread
-                if unread { self.saver = nil }
+                if unread {
+                    self.saver = nil
+                    self.growing?.saver = nil
+                }
             }
             var loaded = json
             if let held {
@@ -478,6 +496,7 @@ final class CardProgram: ObservableObject {
             let written = CardCode.sortedJSON(CardCode.stateEntries(json, state: answer["state"]))
             if self.saver == nil, !self.hostUnread, let access {
                 self.saver = CardStateSaver(access: access, kept: written)
+                self.growing?.saver = self.saver
             } else if again != nil, fromHost {
                 self.saver?.hostHas(written)
             }
@@ -605,8 +624,7 @@ final class CardProgram: ObservableObject {
     /// Marks a field the user is still typing (a number not yet one): the
     /// code's answer to an earlier change doesn't overwrite it.
     func hold(fieldID: String) {
-        changes += 1
-        pending[fieldID] = changes
+        pending[fieldID] = Self.nextChange()
         growing?.unanswered[fieldID] = nil
         growing?.held.insert(fieldID)
     }

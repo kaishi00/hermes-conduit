@@ -249,8 +249,12 @@ final class GrowingCard {
     var drawn: [String: Any]?
     var state: [String: Any] = [:]
     var hostUnread = false
+    /// Saves its state on the host, under the key `savedAs`.
+    var saver: CardStateSaver?
+    var savedAs: String?
     /// Each field's newest change its code hasn't answered.
-    var unanswered: [String: (path: String, value: String)] = [:]
+    /// `at` is when it was made (CardProgram.nextChange), as a run's `id`.
+    var unanswered: [String: (path: String, value: String, at: Int)] = [:]
     /// The fields holding a number not yet one (CardProgram.hold).
     var held: Set<String> = []
     /// The run buttons tapped that its code hasn't answered.

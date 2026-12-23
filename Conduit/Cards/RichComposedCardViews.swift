@@ -110,7 +110,7 @@ struct RichComposedCard: View {
     private func change(_ path: String, _ id: String, _ value: String) {
         guard !card.runsCode else { return program.change(path: path, fieldID: id, value: value) }
         grown?.held.remove(id)
-        grown?.unanswered[id] = (path, value)
+        grown?.unanswered[id] = (path, value, CardProgram.nextChange())
     }
 
     var body: some View {

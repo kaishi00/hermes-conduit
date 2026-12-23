@@ -551,6 +551,8 @@ extension AppStateVoiceCapabilityTests {
         var answers = true
         private(set) var loads: [[String: Any]] = []
         private(set) var forgotten: [String] = []
+        /// The places of the changes and taps it heard.
+        private(set) var heard: [String] = []
         private var listeners: [String: (CardRuntime.Reply) -> Void] = [:]
         private var people: [String: Double] = [:]
 
@@ -573,6 +575,7 @@ extension AppStateVoiceCapabilityTests {
                 people[card] = (message["saved"] as? [String: Any])?["people"] as? Double ?? 2
             } else {
                 people[card, default: 2] += 1
+                heard.append((message["event"] as? [String: Any])?["path"] as? String ?? "")
             }
             guard answers else { return true }
             listener(.answer(["id": message["id"] ?? 0, "card": message["card"] ?? [String: Any](),
@@ -581,9 +584,9 @@ extension AppStateVoiceCapabilityTests {
         }
 
         func loseThePage() {
-            let heard = listeners
+            let all = listeners
             listeners = [:]
-            heard.values.forEach { $0(.pageLost) }
+            all.values.forEach { $0(.pageLost) }
         }
 
         func savedPeople(_ load: Int) -> Double? {
@@ -864,7 +867,7 @@ extension AppStateVoiceCapabilityTests {
         let runtime = PlayedRuntime()
         let program = CardProgram(runtime: runtime)
         let first = GrowingCard(markup: "<Card title=\"Early\">", chat: "c", owner: program)
-        first.unanswered["people"] = ("sections.0.items.2", "4")
+        first.unanswered["people"] = ("sections.0.items.2", "4", 2)
         first.runs = [(1, "actions.0")]
         let second = GrowingCard(markup: "<Card title=\"Early\"><Text>a</Text>", chat: "c", owner: program)
         program.start(try XCTUnwrap(RichCard(normalized: codeCard, id: 0)), access: nil, growing: second, from: first)
@@ -874,6 +877,7 @@ extension AppStateVoiceCapabilityTests {
         XCTAssertFalse(program.isPending("people"))
         XCTAssertTrue(second.unanswered.isEmpty)
         XCTAssertTrue(second.runs.isEmpty)
+        XCTAssertEqual(runtime.heard, ["actions.0", "sections.0.items.2"], "in the order they were made")
         program.end()
     }
 
@@ -890,6 +894,51 @@ extension AppStateVoiceCapabilityTests {
         program.end()
         try? await Task.sleep(for: .milliseconds(30))
         XCTAssertEqual(row.runs.map(\.path), ["actions.0"], "the settled row's code hears it")
+    }
+
+    @MainActor
+    func testASettledRowSavesWhatTheStreamedOneCouldnt() async throws {
+        let host = KeepingHost()
+        host.takesSaves = false
+        let streamed = CardProgram(runtime: PlayedRuntime())
+        let settled = CardProgram(runtime: PlayedRuntime())
+        let card = try XCTUnwrap(RichCard(normalized: codeCard, id: 0))
+        let first = GrowingCard(markup: "<Card title=\"Unsaved\">", chat: "c", owner: streamed)
+        streamed.start(card, access: host.access, growing: first)
+        await waitUntil("it starts") { streamed.answers == 1 }
+        streamed.change(path: "sections.0.items.2", fieldID: "people", value: "4")
+        await waitUntil("the change is answered") { streamed.answers == 2 }
+        let second = GrowingCard(markup: "<Card title=\"Unsaved\"></Card>", chat: "c", owner: settled)
+        settled.start(card, access: host.access, growing: second, from: first)
+        streamed.end()
+        await waitUntil("the settled row draws") { settled.answers == 1 }
+        try? await Task.sleep(for: .milliseconds(50))
+        XCTAssertEqual(host.saves, [], "the host took nothing")
+        host.takesSaves = true
+        settled.end()
+        await waitUntil("the settled row's end saves it") { host.saves == [4] }
+    }
+
+    @MainActor
+    func testAChangeWaitingWhenTheHostStartsToKeepStateStillGoes() async throws {
+        let runtime = PlayedRuntime()
+        let host = KeepingHost()
+        let program = CardProgram(runtime: runtime)
+        let card = try XCTUnwrap(RichCard(normalized: codeCard, id: 0))
+        let row = GrowingCard(markup: "<Card title=\"Capable\">", chat: "c", owner: program)
+        program.start(card, access: nil, growing: row)
+        await waitUntil("it starts") { program.answers == 1 }
+        runtime.answers = false
+        program.change(path: "sections.0.items.2", fieldID: "people", value: "4")
+        try? await Task.sleep(for: .milliseconds(30))
+        runtime.answers = true
+        program.start(card, access: host.access, growing: row)
+        XCTAssertTrue(program.isPending("people"))
+        await waitUntil("the load and the change are answered") { program.answers == 3 }
+        XCTAssertEqual(host.reads, 1, "the host's state is read first")
+        XCTAssertEqual(runtime.savedPeople(1), 3)
+        XCTAssertTrue(row.unanswered.isEmpty)
+        program.end()
     }
 
     @MainActor
