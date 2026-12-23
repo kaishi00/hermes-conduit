@@ -158,6 +158,7 @@ struct RichComposedCard: View {
         .onAppear { start() }
         .onDisappear {
             program.end()
+            drawnCard?.letGo(program)
             grown?.leftAt = Date()
         }
         // One change for both: a tool's answer can give a value the card
@@ -238,8 +239,7 @@ struct RichComposedCard: View {
     }
 
     private func start() {
-        drawnCard?.json = onScreen
-        drawnCard?.frame = { scrubbedFrameSource }
+        drawnCard?.draw(program, json: onScreen, frame: { scrubbedFrameSource })
         let before = grow()
         startValues()
         startCode(from: before)

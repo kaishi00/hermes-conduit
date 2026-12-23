@@ -1336,10 +1336,11 @@ extension AppStateVoiceCapabilityTests {
         let onlyButtons = await CardPicture.png(of: buttons, in: EnvironmentValues())
         XCTAssertNotNil(onlyButtons, "a card of buttons still has its title")
 
-        XCTAssertEqual(CardPicture.fittingScale(height: 900), 2)
-        XCTAssertEqual(CardPicture.fittingScale(height: 16_000), 1)
-        XCTAssertNil(CardPicture.fittingScale(height: 40_000))
-        XCTAssertNil(CardPicture.fittingScale(height: 0))
+        XCTAssertEqual(CardPicture.fittingScale(CGSize(width: 480, height: 900)), 2)
+        XCTAssertEqual(CardPicture.fittingScale(CGSize(width: 480, height: 16_000)), 1)
+        XCTAssertEqual(CardPicture.fittingScale(CGSize(width: 4_000, height: 8_000)), 1)
+        XCTAssertNil(CardPicture.fittingScale(CGSize(width: 480, height: 40_000)))
+        XCTAssertNil(CardPicture.fittingScale(CGSize(width: 480, height: 0)))
     }
 
     @MainActor

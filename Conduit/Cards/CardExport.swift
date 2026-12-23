@@ -101,13 +101,28 @@ struct CardExportAccess {
 /// The card a RichComposedCard draws now, for the menu under it.
 @MainActor
 final class DrawnCard {
+    /// The one drawing it: what's set here holds that view, so it's let go as the view goes.
+    private(set) weak var owner: AnyObject?
     /// Its JSON, with the fields' values as they stand.
-    var json: (@MainActor () -> [String: Any])?
+    private(set) var json: (@MainActor () -> [String: Any])?
     /// The earlier frame its picture is scrubbed to, if any.
-    var frame: (@MainActor () -> RichCardImageSource?)?
+    private var frame: (@MainActor () -> RichCardImageSource?)?
     /// Kept by the card's parts as they're drawn.
     var tabs: [Int: Int] = [:]
     var sorts: [[Int]: RichTableSort] = [:]
+
+    func draw(_ owner: AnyObject, json: @escaping @MainActor () -> [String: Any], frame: @escaping @MainActor () -> RichCardImageSource?) {
+        self.owner = owner
+        self.json = json
+        self.frame = frame
+    }
+
+    /// Another view may have taken over before this one's gone.
+    func letGo(_ owner: AnyObject) {
+        guard self.owner === owner else { return }
+        json = nil
+        frame = nil
+    }
 
     var look: CardLook { CardLook(tabs: tabs, sorts: sorts, frame: frame?()) }
 }
@@ -222,20 +237,19 @@ struct ExportCardMenu: View {
 @MainActor
 enum CardPicture {
     private static let width: CGFloat = 480
-    /// A table wider than the card widens the picture, up to here.
-    private static let maxWidth: CGFloat = 1_600
     private static let scale: CGFloat = 2
-    /// A card too tall for this many pixels is drawn smaller, whole.
-    private static let maxPixels: CGFloat = 16_000
+    /// A card too long or too large for these many pixels is drawn smaller, whole.
+    private static let maxSide: CGFloat = 16_000
+    private static let maxPixels: CGFloat = 32_000_000
     /// Any smaller and its words can't be read, so there's no picture.
     private static let minScale: CGFloat = 0.5
     /// For the card's pictures, which come from the cache they were shown from.
     private static let settles: Duration = .milliseconds(600)
 
-    /// How large a card this tall is drawn; nil for one too tall to read once it fits.
-    static func fittingScale(height: CGFloat) -> CGFloat? {
-        guard height >= 1 else { return nil }
-        let fits = min(scale, maxPixels / height)
+    /// How large a card of this size is drawn; nil for one too large to read once it fits.
+    static func fittingScale(_ size: CGSize) -> CGFloat? {
+        guard size.width >= 1, size.height >= 1 else { return nil }
+        let fits = min(scale, maxSide / max(size.width, size.height), (maxPixels / (size.width * size.height)).squareRoot())
         return fits >= minScale ? fits : nil
     }
 
@@ -254,7 +268,8 @@ enum CardPicture {
                 .environment(\.self, environment)))
         host.safeAreaRegions = []
         let ideal = host.sizeThatFits(in: CGSize(width: width, height: .greatestFiniteMagnitude))
-        let wide = min(maxWidth, max(width, ideal.width.rounded(.up)))
+        // A table wider than the card widens the picture.
+        let wide = max(width, ideal.width.rounded(.up))
         let window = UIWindow(windowScene: scene)
         window.windowLevel = .normal - 1
         window.isUserInteractionEnabled = false
@@ -269,8 +284,8 @@ enum CardPicture {
         }
         try? await Task.sleep(for: settles)
         let tall = host.sizeThatFits(in: CGSize(width: wide, height: .greatestFiniteMagnitude)).height.rounded(.up)
-        guard let fits = fittingScale(height: tall) else { return nil }
         let size = CGSize(width: wide, height: tall)
+        guard let fits = fittingScale(size) else { return nil }
         window.frame = CGRect(origin: .zero, size: size)
         window.layoutIfNeeded()
         let format = UIGraphicsImageRendererFormat()
