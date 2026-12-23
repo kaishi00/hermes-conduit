@@ -219,6 +219,18 @@ extension AppState {
     func richCardMayReadOffScreen(_ dashboard: UUID) -> Bool {
         dashboard == farChatDashboardID || dashboard == callDashboardOffScreen
             || dashboard == activeRoomSurface?.dashboardID || (pulseRuntime != nil && dashboard == pulseShownDashboardID)
+            || keptChatDashboards.contains(dashboard)
+    }
+
+    /// The dashboards of the chats kept beside, in the Work panel, in
+    /// Studio's Room or in a window of their own: their cards read there
+    /// (#5261).
+    var keptChatDashboards: Set<UUID> {
+        var ids = Set(windowChatOwners.values.map(\.dashboardID))
+        if besideChatIDs != nil, let owner = besideChatOwner { ids.insert(owner.dashboardID) }
+        if let work = workBeside, let id = work.owner?.dashboardID ?? work.farDashboardID { ids.insert(id) }
+        if let room = studioRoom { ids.insert(room.dashboardID) }
+        return ids
     }
 
     /// The bridge a card's read goes through: `dashboard`'s, the one that

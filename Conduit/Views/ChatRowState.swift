@@ -51,6 +51,10 @@ struct ChatRowState: Equatable {
     /// The plugin takes card taps (/boards/taps): a report that lands
     /// after a card is drawn redraws its row, showing or hiding tap buttons.
     var cardTaps = false
+    /// A chat kept beside: what its own dashboard's plugin takes for its
+    /// cards (taps, dropped taps, card state, checklists), so a report that
+    /// lands after its cards are drawn redraws them.
+    var keptCardReports: [String] = []
     /// The host keeps what each self-improvement review changed
     /// (/review-changes): a report that lands after a review card is drawn
     /// redraws it, so it opens.
@@ -336,7 +340,7 @@ extension ChatRowState {
     /// cards, whether a send can go) aren't that chat's, so none carry over.
     @MainActor
     static func beside(_ appState: AppState, profile: String, isBusy: Bool,
-                       boards: LineBoards.Placement = .init()) -> ChatRowState {
+                       boards: LineBoards.Placement = .init(), chat: BackgroundChat? = nil) -> ChatRowState {
         var state = ChatRowState()
         // Only the boards its own rows hold: nothing is read from the host
         // for a chat kept beside.
@@ -361,6 +365,13 @@ extension ChatRowState {
         state.displayPreferences = appState.displayPreferences
         state.botLabels = appState.shownBotRoster.map { "\($0.name)=\($0.displayLabel)" }
         state.toolCatalog = appState.toolCatalog
+        // Its cards act on it (Eric, 2026-12-23): what they can do now
+        // redraws them as it changes.
+        if let chat {
+            state.cardsCanSend = appState.canSendInKeptChat(chat) && !chat.isRunning
+            state.keptCardReports = appState.keptChatCardReports(chat)
+            state.cardTaps = state.keptCardReports.contains(RichCardActionContext.capability)
+        }
         return state
     }
 }
@@ -376,7 +387,7 @@ private struct BesideChatRowsEnvironment: ViewModifier {
     func body(content: Content) -> some View {
         content
             .environment(\.chatRowState, last.keeping(ChatRowState.beside(appState, profile: profile, isBusy: isBusy,
-                                                                          boards: boards)))
+                                                                          boards: boards, chat: chat)))
             .environment(\.chatRowActions, ChatRowActions(appState: appState))
             .environment(\.chatRowsKeptChat, chat)
     }

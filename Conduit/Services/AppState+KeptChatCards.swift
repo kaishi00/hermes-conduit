@@ -18,17 +18,16 @@ extension AppState {
     /// state is kept on its dashboard. Nil when the chat has no id to name
     /// or its dashboard isn't connected here.
     func richCardActionContext(keptChat chat: BackgroundChat) -> RichCardActionContext? {
-        guard isKeptChat(chat), let runtime = keptChatRuntime(for: chat) else { return nil }
+        guard isKeptChat(chat), keptChatRuntime(for: chat) != nil else { return nil }
         let sessionIDs = Self.keptChatCardSessionIDs(chat)
         guard !sessionIDs.isEmpty,
               let chatKey = RichCardActionContext.chat(dashboard: "\(chat.dashboardID)", profile: chat.profile,
                                                        sessionID: chat.durableSessionID ?? sessionIDs.first) else { return nil }
         let profile = keptChatConversationProfile(chat)
-        let (reportsTaps, reportsDrops, reportsState) = act(onRuntime: runtime) {
-            (notifierPlugin.reports(RichCardActionContext.capability),
-             notifierPlugin.reports(RichCardActionContext.dropCapability),
-             notifierPlugin.reports(RichCardStateAccess.capability))
-        }
+        let reports = keptChatCardReports(chat)
+        let reportsTaps = reports.contains(RichCardActionContext.capability)
+        let reportsDrops = reports.contains(RichCardActionContext.dropCapability)
+        let reportsState = reports.contains(RichCardStateAccess.capability)
         let composer = chat.state.predictive
         let tap: (@MainActor ([String: Any], String) async throws -> Void)?
         if reportsTaps {
@@ -57,7 +56,13 @@ extension AppState {
             canSend: canSendInKeptChat(chat) && !chat.isRunning,
             composer: composer,
             send: { [weak self] text in
-                Task { @MainActor in await self?.sendInKeptChat(chat, text: text, returnsWordsIfItsPaneWent: false) }
+                Task { @MainActor in
+                    guard let self, !(await self.sendInKeptChat(chat, text: text, returnsWordsIfItsPaneWent: false)) else { return }
+                    // Nothing went: its composer says so, as for its own
+                    // send, and the card's button stays to tap again.
+                    chat.state.composerNotice = AppLocalization.string(
+                        "Couldn't send here. Try again, or open the chat to send from there.", table: .chat)
+                }
             },
             tap: tap)
         context.storeProfile = profile
@@ -84,8 +89,7 @@ extension AppState {
     /// The kept chat's checklists, ticked on its own dashboard with its ids,
     /// as `richChecklistContext` is the open chat's.
     func richChecklistContext(keptChat chat: BackgroundChat) -> RichChecklistContext? {
-        guard isKeptChat(chat), let runtime = keptChatRuntime(for: chat),
-              act(onRuntime: runtime, { notifierPlugin.reports(RichChecklistContext.capability) }) else { return nil }
+        guard keptChatCardReports(chat).contains(RichChecklistContext.capability) else { return nil }
         let sessionIDs = Self.keptChatCardSessionIDs(chat)
         guard !sessionIDs.isEmpty else { return nil }
         let profile = keptChatConversationProfile(chat)
@@ -105,6 +109,16 @@ extension AppState {
                 return RichChecklistContext.ticks(try await bridge.requestJSON(
                     path: RichChecklistContext.savePath(profile: profile), method: "POST", body: body))
             })
+    }
+
+    /// What the kept chat's dashboard's plugin takes for its cards, of
+    /// taps, dropped taps, card state and checklists; none once it isn't
+    /// kept or connected.
+    func keptChatCardReports(_ chat: BackgroundChat) -> [String] {
+        guard isKeptChat(chat), let runtime = keptChatRuntime(for: chat) else { return [] }
+        let all = [RichCardActionContext.capability, RichCardActionContext.dropCapability,
+                   RichCardStateAccess.capability, RichChecklistContext.capability]
+        return act(onRuntime: runtime) { all.filter { notifierPlugin.reports($0) } }
     }
 
     /// The ids a kept chat's cards name to the host: every id it was known
