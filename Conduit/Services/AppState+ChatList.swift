@@ -722,12 +722,19 @@ extension AppState {
     var chatPickedFromSavedListIDForTesting: String? { chatPickedFromSavedList?.rowID }
 #endif
 
+    /// How often this dashboard's saved chats were wiped this run, alone or
+    /// with every other's.
+    func savedChatWipes(of dashboardID: UUID) -> Int {
+        savedChatWipes &+ savedChatWipesByDashboard[dashboardID, default: 0]
+    }
+
     func wipeOfflineChatCache(dashboardID: UUID?) {
-        savedChatWipes &+= 1
         if let dashboardID {
+            savedChatWipesByDashboard[dashboardID, default: 0] &+= 1
             offlineChatCache.removeDashboard(dashboardID)
             keptBotChatCopies = keptBotChatCopies.filter { !$0.key.hasPrefix("\(dashboardID.uuidString)|") }
         } else {
+            savedChatWipes &+= 1
             offlineChatCache.removeAll()
             keptBotChatCopies.removeAll()
         }

@@ -5236,9 +5236,10 @@ final class AppState: ObservableObject {
     /// room off the phone (`keepOpenRoomOnPhone`) until they're all read
     /// anew. A read of only what's new since doesn't count.
     var activeRoomReadWipes: Int?
-    /// How many times saved chats were wiped this run: one dashboard's or
-    /// every one's, not a single deleted chat.
+    /// How many times every dashboard's saved chats were wiped this run, and
+    /// each one's alone; not a single deleted chat.
     var savedChatWipes = 0
+    var savedChatWipesByDashboard: [UUID: Int] = [:]
     /// The files staged in a room's composer, kept with its text (between
     /// runs too). Their local copies are deleted when the draft is dropped.
     var groupRoomAttachments: [String: [Attachment]] {

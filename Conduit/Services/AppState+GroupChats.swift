@@ -484,7 +484,7 @@ extension AppState {
     func keepOpenRoomOnPhone() {
         guard let surface = activeRoomSurface,
               activeRoomSavedAt == nil,
-              activeRoomReadWipes == savedChatWipes,
+              activeRoomReadWipes == savedChatWipeCount(of: surface.dashboardID),
               activeRoomReplay.roomID == surface.room.roomID, !activeRoomReplay.events.isEmpty else { return }
         keepFarRead(
             KeptGroupRoomLog(replay: activeRoomReplay.keptTail, savedAt: Date()),
@@ -1181,12 +1181,7 @@ extension AppState {
     func openGroupRoom(_ room: GroupRoom) async {
         guard let client, isConnected else {
             // Its events kept on the phone show until the reconnect.
-            if let dashboardID = activeDashboardID, !room.isDisbanded,
-               let kept = keptRoomLog(room.roomID, roomID: room.roomID, dashboardID: dashboardID) {
-                beginShowingRoom(room, dashboardID: dashboardID, kept: kept)
-                startRoomPolling()
-                return
-            }
+            if let dashboardID = activeDashboardID, openRoomFromPhone(room, dashboardID: dashboardID) { return }
             errorMessage = AppLocalization.string("Connect to Hermes to open group chats.")
             return
         }
@@ -1194,14 +1189,26 @@ extension AppState {
         // A kept room asks Hermes first, and opens as Hermes lists it.
         var room = room
         if !groupRoomsListed {
+            let (epoch, navigation) = (groupRoomEpoch, chatNavigationGeneration)
             if groupCapabilities == nil {
                 await refreshGroupChatSupport()
             } else {
                 await refreshGroupRooms()
             }
-            guard self.client === client, isConnected, activeDashboardID == dashboardID else { return }
+            // Nothing else opened while Hermes was asked.
+            let stillOpening = groupRoomEpoch == epoch && chatNavigationGeneration == navigation
+                && activeDashboardID == dashboardID
+            guard self.client === client, isConnected, activeDashboardID == dashboardID else {
+                // The connection went meanwhile: as one opened offline.
+                if stillOpening { _ = openRoomFromPhone(room, dashboardID: dashboardID) }
+                return
+            }
             let roomID = room.roomID
             guard groupRoomsListed else {
+                // No list came on a connection still up: the phone's events
+                // show until one of the room's polls is answered.
+                if groupChatPhase != .gatewayUnsupported, stillOpening,
+                   openRoomFromPhone(room, dashboardID: dashboardID) { return }
                 // A Hermes that hosts no rooms any more won't open it on a retry.
                 showChatOpenFailure(groupChatPhase == .gatewayUnsupported
                     ? AppLocalization.string("That chat is no longer available.")
@@ -1218,6 +1225,26 @@ extension AppState {
         guard room.isDisbanded == false else { return }
         beginShowingRoom(room, dashboardID: dashboardID)
         await loadOpenedRoom(room, dashboardID: dashboardID, client: client, epoch: groupRoomEpoch)
+    }
+
+    /// Opens a room on its events kept on the phone, while Hermes can't be
+    /// reached; its polls read Hermes' own once it can. False with none kept.
+    private func openRoomFromPhone(_ room: GroupRoom, dashboardID: UUID) -> Bool {
+        guard !room.isDisbanded,
+              let kept = keptRoomLog(room.roomID, roomID: room.roomID, dashboardID: dashboardID) else { return false }
+        beginShowingRoom(room, dashboardID: dashboardID, kept: kept)
+        startRoomPolling()
+        return true
+    }
+
+    /// The room just opened got no answer on a connection that looked up:
+    /// it goes on as one opened offline, on the phone's events under the
+    /// banner. False with none kept.
+    private func fallBackToPhoneRoomLog(_ id: String, roomID: String, dashboardID: UUID) -> Bool {
+        guard let kept = keptRoomLog(id, roomID: roomID, dashboardID: dashboardID) else { return false }
+        if kept.replay.cursor > activeRoomReplay.cursor { activeRoomReplay = kept.replay }
+        activeRoomSavedAt = kept.savedAt
+        return true
     }
 
     /// Takes the screen for a room this Hermes hosts, on what's kept of its
@@ -1252,6 +1279,7 @@ extension AppState {
         activeRoomReadWipes = nil
         activeRoomSurface = GroupRoomSurface(dashboardID: dashboardID, room: room)
         activeRoomReplay = kept?.replay ?? keptRoomReplays[Self.roomKey(dashboardID: dashboardID, roomID: room.roomID)]
+            ?? keptRoomLog(room.roomID, roomID: room.roomID, dashboardID: dashboardID)?.replay
             ?? GroupRoomReplay(roomID: room.roomID)
         activeRoomDriverStatus = nil
         activeRoomPeople = [:]
@@ -1317,7 +1345,7 @@ extension AppState {
             }
             let latest = state.latestSeq ?? 0
             let start = max(0, latest - window)
-            let wipes = savedChatWipes
+            let wipes = savedChatWipeCount(of: dashboardID)
             let page = try await groupsLog(
                 client,
                 roomID: room.roomID,
@@ -1349,6 +1377,11 @@ extension AppState {
             // surface the failure; the poller starts anyway so a transient
             // blip self-heals on the next tick.
             guard !quietly else { return }
+            if Self.couldNotReachHermes(error),
+               fallBackToPhoneRoomLog(room.roomID, roomID: room.roomID, dashboardID: dashboardID) {
+                startRoomPolling()
+                return
+            }
             errorMessage = AppLocalization.string("Could not load this group chat: \(UserFacingError.message(for: error))")
             startRoomPolling()
         }
@@ -1657,7 +1690,7 @@ extension AppState {
             var fresh = GroupRoomReplay(roomID: state.roomID)
             let window = min(GroupRoomReplay.tailWindow, groupCapabilities?.maxLogLimit ?? 500)
             let start = max(0, (state.latestSeq ?? 0) - window)
-            let wipes = savedChatWipes
+            let wipes = savedChatWipeCount(of: surface.dashboardID)
             let tail = try await groupsLog(
                 client, roomID: state.roomID, sinceSeq: start, limit: window)
             guard groupRoomEpoch == epoch else { return }
@@ -2157,9 +2190,11 @@ extension AppState {
     /// room built from the copy, a bounded tail of its log, and what it's
     /// doing from its state. Polled as a room is, until it's over.
     func openRoomCopy(_ copy: RoomCopy) async {
-        // Offline, its events kept on the phone show until the reconnect.
-        let kept = isConnected ? nil : activeDashboardID.flatMap { keptRoomLog(copy.id, roomID: copy.roomID, dashboardID: $0) }
-        guard (isConnected && canReadRoomCopies) || kept != nil, let dashboardID = activeDashboardID else {
+        // Until your Hermes can be asked, its events kept on the phone show.
+        let asksHermes = isConnected && canReadRoomCopies
+        let phone = activeDashboardID.flatMap { keptRoomLog(copy.id, roomID: copy.roomID, dashboardID: $0) }
+        let kept = asksHermes ? nil : phone
+        guard asksHermes || kept != nil, let dashboardID = activeDashboardID else {
             errorMessage = AppLocalization.string("Connect to Hermes to open group chats.")
             return
         }
@@ -2178,7 +2213,7 @@ extension AppState {
         activeRoomSavedAt = kept?.savedAt
         activeRoomReadWipes = nil
         activeRoomSurface = GroupRoomSurface(dashboardID: dashboardID, room: copy.room, copy: copy)
-        activeRoomReplay = kept?.replay ?? GroupRoomReplay(roomID: copy.roomID)
+        activeRoomReplay = phone?.replay ?? GroupRoomReplay(roomID: copy.roomID)
         activeRoomDriverStatus = copy.state
         activeRoomPeople = [:]
         activeRoomLooks = .empty
@@ -2213,7 +2248,7 @@ extension AppState {
         let client = roomCopiesClient
         do {
             let window = GroupRoomReplay.tailWindow
-            let wipes = savedChatWipes
+            let wipes = savedChatWipeCount(of: dashboardID)
             let page = try await client.log(roomID: copy.roomID, sinceSeq: max(0, copy.lastSeq - window), limit: window)
             guard groupRoomEpoch == epoch else { return }
             var replay = GroupRoomReplay(roomID: copy.roomID)
@@ -2230,8 +2265,13 @@ extension AppState {
                 await refreshLinkedRoomCopies()
                 return
             }
-            errorMessage = AppLocalization.string("Could not load this group chat: \(UserFacingError.message(for: error))")
             activeRoomCopyNeedsTail = true
+            if Self.couldNotReachHermes(error),
+               fallBackToPhoneRoomLog(copy.id, roomID: copy.roomID, dashboardID: dashboardID) {
+                startRoomPolling()
+                return
+            }
+            errorMessage = AppLocalization.string("Could not load this group chat: \(UserFacingError.message(for: error))")
         }
         readOpenedCopyPeople(copy, epoch: epoch)
         await refreshActiveRoomCopyPost(epoch: epoch)
@@ -2268,7 +2308,7 @@ extension AppState {
             // room from its first event.
             if activeRoomCopyNeedsTail {
                 let window = GroupRoomReplay.tailWindow
-                let wipes = savedChatWipes
+                let wipes = savedChatWipeCount(of: surface.dashboardID)
                 let tail = try await client.log(
                     roomID: copy.roomID, sinceSeq: max(0, copy.lastSeq - window), limit: window)
                 guard groupRoomEpoch == epoch, activeRoomSurface?.copy?.id == copy.id else { return }
@@ -2298,7 +2338,7 @@ extension AppState {
             let fresh = page.events.filter { $0.roomID == copy.roomID && $0.seq > activeRoomReplay.cursor }
             if activeRoomReplay.hasGap || activeRoomReplay.pageSkipsAhead(page) {
                 let window = GroupRoomReplay.tailWindow
-                let wipes = savedChatWipes
+                let wipes = savedChatWipeCount(of: surface.dashboardID)
                 let tail: GroupLogPage
                 do {
                     tail = try await client.log(

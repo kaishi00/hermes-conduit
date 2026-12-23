@@ -634,6 +634,16 @@ extension GroupChatModelsTests {
         XCTAssertNil(appState.activeRoomSavedAt)
         await copiesWait("people once connected", until: { routes.peopleReads.count > reads })
         appState.closeGroupRoom()
+
+        // On a connection still up that doesn't answer, it opens on them too.
+        routes.failingLogReads = 1
+        await appState.openRoomCopy(copy)
+        XCTAssertEqual(appState.activeRoomReplay.events.map(\.seq), [1])
+        XCTAssertNotNil(appState.activeRoomSavedAt)
+        XCTAssertNil(appState.errorMessage)
+        await appState.pollActiveRoom()
+        XCTAssertNil(appState.activeRoomSavedAt)
+        appState.closeGroupRoom()
     }
 
     @MainActor
