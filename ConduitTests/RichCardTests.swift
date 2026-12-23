@@ -521,4 +521,30 @@ extension AppStateVoiceCapabilityTests {
         XCTAssertNil(TranscriptPictureMemory.liveCardFrame(for: liveKey), "sign-out forgets live card frames too")
         XCTAssertTrue(PresentedScreensSync.features.contains("local-card-media"))
     }
+
+    /// A picture the plugin is still finding for a card (`<Image query>`).
+    @MainActor
+    func testACardWaitsForAPictureStillBeingFound() async {
+        let path = "/home/me/.hermes/cache/conduit-pictures/0123.jpg"
+        XCTAssertTrue(CardPictureWait.waits(for: path))
+        XCTAssertTrue(CardPictureWait.waits(for: #"C:\Users\me\.hermes\cache\conduit-pictures\0123.jpg"#))
+        XCTAssertFalse(CardPictureWait.waits(for: "/home/me/conduit-pictures/0123.jpg"))
+
+        var answers: [GatewayMediaRead] = [.gone, .gone, .dataURL("data:image/jpeg;base64,QUFB")]
+        var waited: [Double] = []
+        let found = await CardPictureWait.read(path, pause: { waited.append($0) }, read: { answers.removeFirst() })
+        XCTAssertEqual(found, .dataURL("data:image/jpeg;base64,QUFB"))
+        XCTAssertEqual(waited, [1, 2])
+
+        var asks = 0
+        let missing = await CardPictureWait.read(path, pause: { _ in }, read: { asks += 1; return .gone })
+        XCTAssertEqual(missing, .gone)
+        XCTAssertEqual(asks, CardPictureWait.seconds.count + 1)
+
+        // Any other file that isn't there is taken at its word, and a host that can't be asked isn't waited on.
+        asks = 0
+        _ = await CardPictureWait.read("/tmp/chart.png", pause: { _ in }, read: { asks += 1; return .gone })
+        _ = await CardPictureWait.read(path, pause: { _ in }, read: { asks += 1; return .failed })
+        XCTAssertEqual(asks, 2)
+    }
 }
