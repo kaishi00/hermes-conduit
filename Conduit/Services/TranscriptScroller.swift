@@ -553,6 +553,8 @@ final class TranscriptScroller: ObservableObject {
     func setPaused(_ paused: Bool) {
         guard paused != isPaused else { return }
         isPaused = paused
+        // A jump still waiting for its row isn't replayed on the way back.
+        if paused { awaitedMessage = nil }
         if restoration != nil {
             if paused {
                 // The deadline counts foreground time only: it stops here,
@@ -1121,6 +1123,7 @@ final class TranscriptScroller: ObservableObject {
         restorationSystemCancelled()
         isDragging = false
         cancelLatestAnimation()
+        awaitedMessage = nil
         // A landing belongs to the open that asked for it. The hold stays
         // armed: the reply may still be running when the chat is back.
         replyStartLandingPending = false
