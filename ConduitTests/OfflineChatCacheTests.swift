@@ -492,6 +492,40 @@ final class OfflineChatCacheTests: XCTestCase {
         XCTAssertEqual(store.loadTranscript("st-c", dashboardID: dashboard, profile: "default")?.title, "C again")
     }
 
+    /// The same from the chat on screen, with the saved list still beside a
+    /// live one that has only the row listing its id.
+    func testTheChatOnScreenKeepsItsOwnCopyBeforeTheWholeList() {
+        let (appState, store, dashboard) = makeAppState()
+        let row = [ChatMessage(id: "m", role: .user, content: "hi", timestamp: "1")]
+        var a = session("a")
+        a.alternateIds = ["c"]
+        var c = session("c")
+        c.storedSessionId = "st-c"
+        store.record(dashboardID: dashboard, profile: "default", sessionID: "st-c", title: "C", messages: row, sessions: [a, c])
+        store.record(dashboardID: dashboard, profile: "default", sessionID: "a", title: "A", messages: row, sessions: [a, c])
+        appState.savedChatList = SavedChatListPresentation(
+            dashboardID: dashboard,
+            profile: "default",
+            list: SavedChatList.capture(
+                sessions: [a, c],
+                cronSessions: [],
+                isPinned: { _ in false },
+                voiceTags: [:],
+                projects: [],
+                supportsProjects: false
+            )
+        )
+        appState.sessions = [a]
+        appState.activeSessionId = "c"
+        appState.messages = [ChatMessage(id: "live", role: .user, content: "Live", timestamp: "2")]
+        appState.isConnected = true
+
+        appState.recordOfflineChatCopy()
+
+        XCTAssertEqual(store.loadTranscript("st-c", dashboardID: dashboard, profile: "default")?.messages.map(\.id), ["live"])
+        XCTAssertEqual(store.loadTranscript("a", dashboardID: dashboard, profile: "default")?.messages.map(\.id), ["m"])
+    }
+
     /// The chat on screen is saved under its own row, not under one before
     /// it that lists its id, nor under a chat whose id its own row lists
     /// (issue 5285).

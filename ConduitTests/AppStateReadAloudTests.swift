@@ -143,7 +143,9 @@ final class AppStateReadAloudTests: XCTestCase {
         await app.refreshVoiceCapabilities()
         XCTAssertTrue(harness.readAloudController.gateway === gateway)
 
+        // The reconnect's voice check turns voice back on first.
         app.isConnected = true
+        app.isVoiceEnabled = true
         app.refreshReadAloudGateway()
         XCTAssertTrue(harness.readAloudController.gateway === gateway)
         XCTAssertFalse(gateway.hermesSpeechFailed)

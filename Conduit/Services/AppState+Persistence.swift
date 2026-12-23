@@ -920,18 +920,20 @@ extension AppState {
               // a stray row of it is in the workspace's list
               // (`keepBotChatCopy` keeps its own).
               botStoreProfile(forSessionIDs: Array(identities)) == nil else { return }
+        // The saved list is kept beside the live one while its older pages
+        // load: a chat not in the live one yet goes by the id on screen, not
+        // by the row that lists it.
+        let listsEveryChat = savedChatListForActiveScope == nil
         offlineChatCache.record(
             dashboardID: dashboardID,
             profile: activeProfile,
             sessionID: offlineChatDurableSessionID(identities: identities),
-            activeID: offlineChatActiveID,
+            activeID: listsEveryChat ? offlineChatActiveID : ChatScrollIdentityNormalization.sessionID(activeSessionId),
             identities: identities,
             title: activeSessionTitle,
             messages: messages,
             sessions: sessions,
-            // The saved list is kept beside the live one while its older
-            // pages load.
-            listsEveryChat: savedChatListForActiveScope == nil
+            listsEveryChat: listsEveryChat
         )
     }
 
@@ -953,9 +955,13 @@ extension AppState {
         return row.map { $0.storedSessionId ?? $0.id }
     }
 
-    /// The id the on-screen conversation goes by.
+    /// The id the on-screen conversation goes by: the one on screen when a
+    /// row has it as its own, since the scroll identity takes the first row
+    /// that has or lists it (issue 5285).
     private var offlineChatActiveID: String? {
-        ChatScrollIdentityNormalization.sessionID(activeChatScrollSessionIdentity.canonicalSessionID ?? activeSessionId)
+        let open = ChatScrollIdentityNormalization.sessionID(activeSessionId)
+        if let open, sessions.contains(where: { $0.id == open || $0.storedSessionId == open }) { return open }
+        return ChatScrollIdentityNormalization.sessionID(activeChatScrollSessionIdentity.canonicalSessionID) ?? open
     }
 
     /// Every identity the on-screen conversation is known under.
