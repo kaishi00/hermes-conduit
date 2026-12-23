@@ -119,7 +119,9 @@ extension AppState {
     /// taps, dropped taps, card state and checklists; none once it isn't
     /// kept or connected.
     func keptChatCardReports(_ chat: BackgroundChat) -> [String] {
-        guard isKeptChat(chat), let runtime = keptChatRuntime(for: chat) else { return [] }
+        guard isKeptChat(chat), let runtime = keptChatRuntime(for: chat),
+              // The dashboard on screen keeps its reports through a drop.
+              chat.dashboardID != dashboardIDOnScreen || runtimeOnScreen.isConnected else { return [] }
         let all = [RichCardActionContext.capability, RichCardActionContext.dropCapability,
                    RichCardStateAccess.capability, RichChecklistContext.capability]
         return act(onRuntime: runtime) { all.filter { notifierPlugin.reports($0) } }
