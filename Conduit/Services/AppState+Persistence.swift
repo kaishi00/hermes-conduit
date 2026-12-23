@@ -924,10 +924,14 @@ extension AppState {
             dashboardID: dashboardID,
             profile: activeProfile,
             sessionID: offlineChatDurableSessionID(identities: identities),
+            activeID: offlineChatActiveID,
             identities: identities,
             title: activeSessionTitle,
             messages: messages,
-            sessions: sessions
+            sessions: sessions,
+            // The saved list is kept beside the live one while its older
+            // pages load.
+            listsEveryChat: savedChatListForActiveScope == nil
         )
     }
 
@@ -939,19 +943,24 @@ extension AppState {
     /// Nil when the live catalog has no row for this conversation: the store
     /// then resolves the key from its saved session list, or skips the write.
     private func offlineChatDurableSessionID(identities: Set<String>) -> String? {
-        let row = sessions.first { session in
-            identities.contains(session.id)
-                || session.storedSessionId.map(identities.contains) == true
-                || !identities.isDisjoint(with: session.alternateIds)
-        }
+        let row = SavedRowIdentity.row(
+            of: offlineChatActiveID,
+            identities: identities,
+            in: sessions,
+            ownIDs: { [$0.id, $0.storedSessionId].compactMap { $0 } },
+            aliases: \.alternateIds
+        )
         return row.map { $0.storedSessionId ?? $0.id }
+    }
+
+    /// The id the on-screen conversation goes by.
+    private var offlineChatActiveID: String? {
+        ChatScrollIdentityNormalization.sessionID(activeChatScrollSessionIdentity.canonicalSessionID ?? activeSessionId)
     }
 
     /// Every identity the on-screen conversation is known under.
     func offlineChatIdentities() -> Set<String>? {
-        guard let active = ChatScrollIdentityNormalization.sessionID(
-            activeChatScrollSessionIdentity.canonicalSessionID ?? activeSessionId
-        ) else { return nil }
+        guard let active = offlineChatActiveID else { return nil }
         var identities = acceptedIdentitySessionIDs(forRequested: active)
         identities.formUnion(activeChatScrollSessionIdentity.equivalentSessionIDs)
         return identities

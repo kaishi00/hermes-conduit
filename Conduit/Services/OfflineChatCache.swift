@@ -159,10 +159,6 @@ struct OfflineCachedSession: Codable, Equatable, Identifiable {
         // Rows written before aliases were recorded decode with none.
         aliases = try container.decodeIfPresent([String].self, forKey: .aliases) ?? []
     }
-
-    func matches(_ identities: Set<String>) -> Bool {
-        identities.contains(id) || !identities.isDisjoint(with: aliases)
-    }
 }
 
 /// Which saved rows a chat's ids name. A row can list another chat's id
@@ -185,6 +181,26 @@ enum SavedRowIdentity {
             if Set(listing.map { chat(rows[$0]) }).count == 1 { named.formUnion(listing) }
         }
         return named
+    }
+
+    /// The one row of a chat known by `activeID` and by `identities`, which
+    /// can hold another chat's id too: the row whose own id is the active
+    /// one, else the only one that lists it, else a row with any of them as
+    /// its own, else one that lists any.
+    static func row<Row>(
+        of activeID: String?,
+        identities: Set<String>,
+        in rows: [Row],
+        ownIDs: (Row) -> [String],
+        aliases: (Row) -> [String]
+    ) -> Row? {
+        if let activeID {
+            if let own = rows.first(where: { ownIDs($0).contains(activeID) }) { return own }
+            let listing = rows.filter { aliases($0).contains(activeID) }
+            if listing.count == 1 { return listing[0] }
+        }
+        return rows.first { !identities.isDisjoint(with: ownIDs($0)) }
+            ?? rows.first { !identities.isDisjoint(with: aliases($0)) }
     }
 
     static func sessions(namedBy ids: Set<String>, in sessions: [OfflineCachedSession]) -> [OfflineCachedSession] {
@@ -469,7 +485,9 @@ struct OfflineChatPresentation: Equatable {
         if let durable = picked?.durableSessionID { ids.insert(durable) }
         if let sessionID = displayedTranscript?.sessionID {
             ids.insert(sessionID)
-            if let row = snapshot.sessions.first(where: { $0.matches([sessionID]) }) {
+            if let row = SavedRowIdentity.row(
+                of: sessionID, identities: [sessionID], in: snapshot.sessions, ownIDs: { [$0.id] }, aliases: \.aliases
+            ) {
                 ids.insert(row.id)
                 ids.formUnion(row.aliases)
             }
@@ -867,10 +885,12 @@ final class OfflineChatCacheStore {
     /// The transcript is keyed by the conversation's DURABLE id — the same
     /// key as its saved session-list row — so the sidebar always lines up
     /// with it: `sessionID` when the caller resolved it from the live
-    /// catalog, otherwise the saved row matching any of `identities`. With
-    /// neither, nothing is written. Older transcripts stored under the
-    /// conversation's other identities are dropped. An empty storable
-    /// transcript records nothing.
+    /// catalog, otherwise the saved row of `activeID` or any of
+    /// `identities`. With neither, nothing is written. Older transcripts
+    /// stored under the conversation's other identities are dropped, but not
+    /// one that is another chat's: with `listsEveryChat` false (older pages
+    /// still load) a saved row the live list doesn't have may be one. An
+    /// empty storable transcript records nothing.
     ///
     /// Only the rows are taken on the caller; resolving, encoding and the
     /// files happen on the store's queue when it writes asynchronously.
@@ -878,10 +898,12 @@ final class OfflineChatCacheStore {
         dashboardID: UUID,
         profile: String,
         sessionID: String?,
+        activeID: String? = nil,
         identities: Set<String> = [],
         title: String,
         messages: [ChatMessage],
         sessions: [SessionSummary],
+        listsEveryChat: Bool = true,
         becomesLastOpened: Bool = true,
         now: Date = Date()
     ) {
@@ -900,9 +922,11 @@ final class OfflineChatCacheStore {
                 dashboardID: dashboardID,
                 profile: profile,
                 sessionID: sessionID,
+                activeID: activeID,
                 identities: identities,
                 title: title,
                 catalogRows: catalogRows,
+                listsEveryChat: listsEveryChat,
                 becomesLastOpened: becomesLastOpened,
                 now: now
             )
@@ -914,9 +938,11 @@ final class OfflineChatCacheStore {
         dashboardID: UUID,
         profile: String,
         sessionID: String?,
+        activeID: String?,
         identities: Set<String>,
         title: String,
         catalogRows: [OfflineCachedSession],
+        listsEveryChat: Bool,
         becomesLastOpened: Bool = true,
         now: Date
     ) {
@@ -927,14 +953,22 @@ final class OfflineChatCacheStore {
         // Resolve against the FULL catalog (or the saved list when the live
         // one is empty), before any cap can drop the conversation's row.
         let resolutionRows = catalogRows.isEmpty ? snapshot.sessions : catalogRows
-        guard let sessionID = sessionID
-            ?? resolutionRows.first(where: { $0.matches(allIdentities) })?.id else { return }
+        // Before the whole list is in, a chat it doesn't have yet is saved
+        // under its own saved row, not under one that only lists its id.
+        let unlisted = listsEveryChat ? nil : snapshot.sessions.first { saved in
+            saved.id == activeID && !catalogRows.contains { $0.id == saved.id }
+        }?.id
+        guard let sessionID = unlisted ?? sessionID
+            ?? SavedRowIdentity.row(
+                of: activeID, identities: allIdentities, in: resolutionRows, ownIDs: { [$0.id] }, aliases: \.aliases
+            )?.id else { return }
         if let row = snapshot.sessions.first(where: { $0.id == sessionID }) {
             allIdentities.formUnion(row.aliases)
         }
         // An id another chat's row has as its own is that chat's, whatever
         // this one lists: its copy stays (issue 5285).
-        allIdentities.subtract(resolutionRows.lazy.map(\.id).filter { $0 != sessionID })
+        let otherChats = resolutionRows + (listsEveryChat ? [] : snapshot.sessions)
+        allIdentities.subtract(otherChats.lazy.map(\.id).filter { $0 != sessionID })
         let entry: OfflineCachedTranscriptEntry
         if let unchanged = unchangedEntry(snapshot, sessionID: sessionID, title: title, rows: rows, now: now,
                                           dashboardID: dashboardID, profile: profile) {

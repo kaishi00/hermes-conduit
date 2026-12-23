@@ -52,8 +52,9 @@ final class HermesVoiceGateway: VoiceGatewayService {
     /// iPhone instead. Off for Settings' speech test, which checks Hermes.
     private let fallsBackToOnDeviceSpeech: Bool
     /// Set once Hermes speech failed and this iPhone spoke instead: later
-    /// replies go straight to the iPhone rather than waiting on Hermes.
-    private(set) var hermesSpeechFailed = false
+    /// replies go straight to the iPhone rather than waiting on Hermes, until
+    /// a new gateway or a reconnect (`refreshReadAloudGateway`).
+    var hermesSpeechFailed = false
 
     init(
         bridge: DashboardTicketBridge,

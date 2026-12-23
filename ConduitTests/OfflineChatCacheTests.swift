@@ -441,6 +441,61 @@ final class OfflineChatCacheTests: XCTestCase {
         XCTAssertEqual(list.pinnedRowIDs, ["a"])
     }
 
+    /// While older pages load, a saved row the live list doesn't have yet
+    /// may be another chat; with the whole list in, an id the chat's row
+    /// lists is one it had before (issue 5285).
+    func testASaveBeforeTheWholeListKeepsAnUnlistedChatsCopy() {
+        let store = makeStore()
+        let dashboard = UUID()
+        let row = [ChatMessage(id: "m", role: .user, content: "hi", timestamp: "1")]
+        var a = session("a")
+        a.alternateIds = ["c"]
+        store.record(dashboardID: dashboard, profile: "default", sessionID: "c", title: "C", messages: row, sessions: [session("c")])
+
+        store.record(dashboardID: dashboard, profile: "default", sessionID: "a", identities: Set(a.nestingIDs), title: "A",
+                     messages: row, sessions: [a], listsEveryChat: false)
+        XCTAssertNotNil(store.loadTranscript("c", dashboardID: dashboard, profile: "default"))
+        XCTAssertEqual(store.load(dashboardID: dashboard, profile: "default")?.sessions.map(\.id), ["a", "c"])
+        // The unlisted chat's own save, resolved to the row that lists it.
+        store.record(dashboardID: dashboard, profile: "default", sessionID: "a", activeID: "c", identities: Set(a.nestingIDs), title: "C",
+                     messages: row, sessions: [a], listsEveryChat: false)
+        XCTAssertEqual(store.loadTranscript("c", dashboardID: dashboard, profile: "default")?.title, "C")
+        XCTAssertEqual(store.loadTranscript("a", dashboardID: dashboard, profile: "default")?.title, "A")
+
+        store.record(dashboardID: dashboard, profile: "default", sessionID: "a", identities: Set(a.nestingIDs), title: "A",
+                     messages: row + [ChatMessage(id: "n", role: .assistant, content: "yes", timestamp: "2")], sessions: [a])
+        XCTAssertNil(store.loadTranscript("c", dashboardID: dashboard, profile: "default"))
+    }
+
+    /// The chat on screen is saved under its own row, not under one before
+    /// it that lists its id, nor under a chat whose id its own row lists
+    /// (issue 5285).
+    func testAChatIsSavedUnderItsOwnRowWhenAnotherListsItsID() {
+        var a = session("a")
+        a.alternateIds = ["rt-a", "st-c", "c"]
+        var c = session("c")
+        c.storedSessionId = "st-c"
+        for (open, rows, kept) in [("c", [a, c], "st-c"), ("a", [c, a], "a"), ("rt-a", [c, a], "a")] {
+            let (appState, store, dashboard) = makeAppState()
+            appState.sessions = rows
+            appState.activeSessionId = open
+            appState.messages = [ChatMessage(id: "live", role: .user, content: "Live", timestamp: "1")]
+            appState.isConnected = true
+
+            appState.recordOfflineChatCopy()
+
+            XCTAssertEqual(store.load(dashboardID: dashboard, profile: "default")?.transcripts.map(\.sessionID), [kept], open)
+        }
+
+        // With no live list, the saved rows are read the same way.
+        let store = makeStore()
+        let dashboard = UUID()
+        let row = [ChatMessage(id: "m", role: .user, content: "hi", timestamp: "1")]
+        store.record(dashboardID: dashboard, profile: "default", sessionID: "a", title: "A", messages: row, sessions: [a, c])
+        store.record(dashboardID: dashboard, profile: "default", sessionID: nil, activeID: "st-c", identities: ["c", "st-c"], title: "C", messages: row, sessions: [])
+        XCTAssertEqual(store.load(dashboardID: dashboard, profile: "default")?.transcripts.map(\.sessionID), ["st-c", "a"])
+    }
+
     /// Deleting the chat whose row lists another's id leaves the other's
     /// copy too (issue 5285).
     func testDeletingAChatLeavesTheChatsItsAliasesName() throws {

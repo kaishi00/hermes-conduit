@@ -2572,6 +2572,8 @@ final class AppState: ObservableObject {
     @Published var voiceCapabilitySnapshot = VoiceCapabilitySnapshot.unavailable
     /// The profile `voiceCapabilitySnapshot` was read for.
     var voiceCapabilityProfile: String?
+    /// Read Aloud's gateway stayed through a dropped connection.
+    var readAloudGatewayKeptThroughDrop = false
     @Published var isVoiceEnabled = false
     @Published var voiceTranscriptionMode: VoiceTranscriptionMode = .hermes
     /// The active profile's saved choice of who speaks Classic voice

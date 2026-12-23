@@ -123,6 +123,32 @@ final class AppStateReadAloudTests: XCTestCase {
         harness.appState.isNativeHermesCallActive = false
     }
 
+    /// Issue 5291: the gateway stays through a drop, but not its word that
+    /// Hermes can't speak, which may have been the connection's doing.
+    func testAReconnectLetsHermesSpeakAgain() async {
+        let harness = makeHarness(snapshot: ttsOnlySnapshot)
+        let app = harness.appState
+        let gateway = HermesVoiceGateway(
+            bridge: harness.bridge,
+            baseURL: "https://example.com",
+            profile: app.activeProfile,
+            profileParameter: app.notifierPlugin.dashboardProfileParameter
+        )
+        harness.readAloudController.setGateway(gateway)
+        gateway.hermesSpeechFailed = true
+        app.refreshReadAloudGateway()
+        XCTAssertTrue(gateway.hermesSpeechFailed, "Nothing dropped")
+
+        app.isConnected = false
+        await app.refreshVoiceCapabilities()
+        XCTAssertTrue(harness.readAloudController.gateway === gateway)
+
+        app.isConnected = true
+        app.refreshReadAloudGateway()
+        XCTAssertTrue(harness.readAloudController.gateway === gateway)
+        XCTAssertFalse(gateway.hermesSpeechFailed)
+    }
+
     /// Issue 5291: the chat's socket dropping says nothing about the audio
     /// already here, nor about whose voice reads the profile's replies.
     func testAConnectionDropLeavesReadAloudPlayingInHermesVoice() async {

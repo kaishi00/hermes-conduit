@@ -859,6 +859,7 @@ extension AppState {
                 displayedTranscript: nil,
                 picked: copy.picked
             )
+            emptied.isBackgroundReply = copy.isBackgroundReply
             emptied.waitsForHermes = copy.waitsForHermes
             offlineChatPresentation = emptied
         } else {

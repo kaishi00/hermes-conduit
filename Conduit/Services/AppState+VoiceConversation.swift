@@ -1888,13 +1888,23 @@ extension AppState {
             // The speech Hermes already sent plays on through a drop, and one
             // still arriving comes over its own request, not the chat's
             // socket. A new tap waits for the connection (issue 5291).
-            if keepsVoiceThroughDrop, readAloudGatewayIsCurrent { return }
+            if keepsVoiceThroughDrop, readAloudGatewayIsCurrent {
+                readAloudGatewayKeptThroughDrop = true
+                return
+            }
             messageReadAloudController.setGateway(nil)
             readAloudGatewayBridge = nil
             readAloudSpeaker = nil
             return
         }
-        guard rebuild || !readAloudGatewayIsCurrent else { return }
+        let reconnected = readAloudGatewayKeptThroughDrop
+        readAloudGatewayKeptThroughDrop = false
+        guard rebuild || !readAloudGatewayIsCurrent else {
+            // Hermes gets another try after a reconnect, as a new gateway
+            // gives it: what failed may have been the connection.
+            if reconnected { (messageReadAloudController.gateway as? HermesVoiceGateway)?.hermesSpeechFailed = false }
+            return
+        }
         assignReadAloudGateway()
     }
 
