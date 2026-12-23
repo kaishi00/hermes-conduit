@@ -72,10 +72,10 @@ extension AppState {
 
     /// Words `submitVoiceTranscript` sends now wait for a turn of their own
     /// behind the running one. Not when they answer a card that turn waits
-    /// on, nor once Hermes put them into it (a gateway without Queue).
+    /// on, nor on a gateway without Queue, known once it refused them.
     var voiceWordsQueueBehindRunningTurn: Bool {
         turnState.isRunning && chatBusyInputMode == .queue && !openChatWaitsOnUserAnswer
-            && client?.refusesQueuedPrompts != true && messages.last(where: { $0.role == .user })?.isSteer != true
+            && client?.refusesQueuedPrompts != true
     }
 
     /// Speech while Hermes thinks: the words steer the running turn, as

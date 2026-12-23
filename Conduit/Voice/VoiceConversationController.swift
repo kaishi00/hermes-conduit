@@ -1642,7 +1642,7 @@ final class VoiceConversationController: ObservableObject {
                 return
             }
             guard isCurrent(generation) else { return }
-            // Hermes put them into the running turn after all (no Queue there).
+            // The gateway turned out to have no Queue, or the turn is over.
             if waitsBehindUnaskedTurn, !wouldWaitBehindUnaskedTurn() { waitsBehindUnaskedTurn = false }
         } catch is CancellationError {
             isSteeringTurn = false
