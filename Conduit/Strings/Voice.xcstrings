@@ -45803,6 +45803,88 @@
         }
       }
     },
+    "For a model that thinks before it answers. Off starts talking soonest, and higher levels think longer. If your model's server refuses the setting, keep Model default." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Für ein Modell, das vor der Antwort nachdenkt. Mit „Aus“ beginnt es am schnellsten zu sprechen, höhere Stufen denken länger. Wenn der Server deines Modells die Einstellung ablehnt, lass „Modellstandard“ ausgewählt."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Para un modelo que piensa antes de responder. Con Desactivado empieza a hablar antes, y los niveles más altos piensan más tiempo. Si el servidor de tu modelo rechaza el ajuste, deja Predeterminado del modelo."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pour un modèle qui réfléchit avant de répondre. Désactivé commence à parler le plus tôt, et les niveaux plus élevés réfléchissent plus longtemps. Si le serveur de votre modèle refuse ce réglage, gardez Par défaut du modèle."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Untuk model yang berpikir sebelum menjawab. Mati paling cepat mulai berbicara, dan tingkat yang lebih tinggi berpikir lebih lama. Jika server model Anda menolak pengaturan ini, biarkan Default model."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Per un modello che riflette prima di rispondere. Con Disattivato inizia a parlare prima, e i livelli più alti riflettono più a lungo. Se il server del tuo modello rifiuta l’impostazione, lascia Predefinito del modello."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "回答の前に考えるモデル向けの設定です。オフが最も早く話し始め、レベルが高いほど長く考えます。モデルのサーバーがこの設定を受け付けない場合は、「モデルのデフォルト」のままにしてください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "답하기 전에 생각하는 모델을 위한 설정입니다. 끔이 가장 빨리 말하기 시작하고, 수준이 높을수록 더 오래 생각합니다. 모델의 서버가 이 설정을 거부하면 모델 기본값으로 두세요."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dla modelu, który myśli przed odpowiedzią. Wyłączone zaczyna mówić najszybciej, a wyższe poziomy myślą dłużej. Jeśli serwer Twojego modelu odrzuca to ustawienie, zostaw Według modelu."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Para um modelo que pensa antes de responder. Desativado começa a falar mais cedo, e níveis mais altos pensam por mais tempo. Se o servidor do seu modelo recusar o ajuste, mantenha Padrão do modelo."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Для модели, которая думает перед ответом. «Выкл.» начинает говорить раньше всего, а более высокие уровни думают дольше. Если сервер вашей модели не принимает эту настройку, оставьте «Как у модели»."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Yanıtlamadan önce düşünen bir model için. Kapalı en erken konuşmaya başlar, yüksek düzeyler daha uzun düşünür. Modelinizin sunucusu bu ayarı kabul etmezse Model varsayılanı seçili kalsın."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "适用于回答前会思考的模型。“关闭”最快开始说话，级别越高思考越久。如果模型的服务器不接受此设置，请保留“模型默认”。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "適用於回答前會思考的模型。「關閉」最快開始說話，等級越高思考越久。如果模型的伺服器不接受此設定，請保留「模型預設」。"
+          }
+        }
+      }
+    },
     "This server's own model answers Live calls, and the Conduit plugin runs every other call's turns on it, so there's nothing to set up on it." : {
       "localizations" : {
         "de" : {
