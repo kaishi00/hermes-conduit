@@ -1247,6 +1247,13 @@ extension AppState {
         return true
     }
 
+    /// Hermes is back and refused the room: it's no longer shown as a saved
+    /// copy waiting for Hermes, and says why, as an open refused does.
+    private func endPhoneRoomLog(refusedBy error: Error) {
+        activeRoomSavedAt = nil
+        errorMessage = AppLocalization.string("Could not load this group chat: \(UserFacingError.message(for: error))")
+    }
+
     /// Takes the screen for a room this Hermes hosts, on what's kept of its
     /// events, before Hermes gives them. `kept`: the phone's, while Hermes
     /// can't be reached.
@@ -1306,7 +1313,7 @@ extension AppState {
 
     /// Reads the open room's state and the newest of its log, then polls it.
     /// `quietly`: a poll's try for a room opened offline, which says nothing
-    /// when it fails, as the next tick tries again.
+    /// when Hermes can't be reached, as the next tick tries again.
     private func loadOpenedRoom(
         _ room: GroupRoom, dashboardID: UUID, client: HermesClient, epoch: Int, quietly: Bool = false
     ) async {
@@ -1376,7 +1383,10 @@ extension AppState {
             // Leave the room open with whatever loaded (possibly nothing) and
             // surface the failure; the poller starts anyway so a transient
             // blip self-heals on the next tick.
-            guard !quietly else { return }
+            guard !quietly else {
+                if !Self.couldNotReachHermes(error) { endPhoneRoomLog(refusedBy: error) }
+                return
+            }
             if Self.couldNotReachHermes(error),
                fallBackToPhoneRoomLog(room.roomID, roomID: room.roomID, dashboardID: dashboardID) {
                 startRoomPolling()
@@ -2374,8 +2384,14 @@ extension AppState {
             if RoomCopiesClient.isNoCopy(error) {
                 closeGoneRoomSurface()
                 await refreshLinkedRoomCopies()
+                return
             }
-            // Otherwise a transient failure: the next tick tries again.
+            // Otherwise the next tick tries again. A refusal is said once,
+            // and who's who is read, as it is after a refused open.
+            if activeRoomSavedAt != nil, !Self.couldNotReachHermes(error) {
+                endPhoneRoomLog(refusedBy: error)
+                readOpenedCopyPeople(copy, epoch: epoch)
+            }
         }
     }
 

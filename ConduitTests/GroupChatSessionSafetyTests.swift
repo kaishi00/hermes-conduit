@@ -227,9 +227,15 @@ final class GroupChatSessionSafetyTests: XCTestCase {
         XCTAssertEqual(second.activeRoomReplay.events.map(\.seq), [1, 2])
         XCTAssertNotNil(second.activeRoomSavedAt)
         XCTAssertNil(second.errorMessage)
-        host.failure = nil
+        // Still nothing: the copy waits, saying nothing more.
+        await second.pollActiveRoomNow(epoch: second.groupRoomEpoch)
+        XCTAssertNotNil(second.activeRoomSavedAt)
+        XCTAssertNil(second.errorMessage)
+        // Back, with a refusal: no copy waiting for Hermes any more.
+        host.failure = RpcError(code: 5000, message: "Not allowed")
         await second.pollActiveRoomNow(epoch: second.groupRoomEpoch)
         XCTAssertNil(second.activeRoomSavedAt)
+        XCTAssertNotNil(second.errorMessage)
         second.closeGroupRoom()
     }
 

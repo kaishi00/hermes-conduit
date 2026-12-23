@@ -724,7 +724,7 @@ extension AppState {
 
     /// How often this dashboard's saved chats were wiped this run, alone or
     /// with every other's.
-    func savedChatWipes(of dashboardID: UUID) -> Int {
+    func savedChatWipeCount(of dashboardID: UUID) -> Int {
         savedChatWipes &+ savedChatWipesByDashboard[dashboardID, default: 0]
     }
 
