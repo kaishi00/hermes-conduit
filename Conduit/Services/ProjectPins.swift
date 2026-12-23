@@ -16,6 +16,23 @@ final class ProjectPinActivity {
     @ObservationIgnored private var latest: UUID?
     @ObservationIgnored private var writeFailure: (board: Board, message: String)?
 
+    /// The board the section shows, as last read, and the list's own
+    /// trouble, which each read replaces. Kept here, so a List rebuild
+    /// draws them at once.
+    private var shown: (board: Board, pins: [ProjectPin]?, failure: String?)?
+    /// The boards with a change on its way.
+    private var writing: Set<Board> = []
+
+    /// Another board's rows and trouble never show under this one.
+    func pins(on board: Board) -> [ProjectPin]? { shown?.board == board ? shown?.pins : nil }
+    func failure(on board: Board) -> String? { shown?.board == board ? shown?.failure : nil }
+    func isWriting(_ board: Board) -> Bool { writing.contains(board) }
+
+    /// A read's answer; one that failed keeps the rows already shown.
+    func show(_ rows: [ProjectPin]?, failure: String?, on board: Board) {
+        shown = (board, rows ?? pins(on: board), failure)
+    }
+
     /// What was wrong with the file last picked or opened. A read says
     /// nothing about it, so it stays until the next pick or open, a List
     /// rebuild included.
@@ -59,6 +76,8 @@ final class ProjectPinActivity {
 
     func write(_ board: Board, step: @MainActor () async throws -> Void, refresh: () -> Void) async -> String? {
         var problem: String?
+        writing.insert(board)
+        defer { writing.remove(board) }
         do {
             try await step()
         } catch is CancellationError {

@@ -924,6 +924,12 @@ extension ChatOnScreenTests {
         app.dashboardTicketBridge = old.bridge
         app.flushPendingVoiceCallLefts(for: host.id)
         try await old.waitForRequests(1, method: "POST")
+        XCTAssertTrue(app.pendingVoiceCallLefts.isEmpty, "on its way, off the queue")
+        // The same release queues again (no bridge to take it) while its
+        // first send is still out: that send's failure mustn't add another.
+        app.dashboardTicketBridge = nil
+        app.voiceCallLeftChat(profile: "default", chat: "chat", call: "call")
+        XCTAssertEqual(app.pendingVoiceCallLefts.count, 1)
         try await old.answer(["ok": false], toMethod: "POST")
         old.shutdown() // the delayed second attempt on this bridge fails too
         app.dashboardTicketBridge = next.bridge
@@ -932,8 +938,16 @@ extension ChatOnScreenTests {
         XCTAssertEqual(sent.path, BotWorkstreamsClient.path + "/call-ended")
         XCTAssertEqual(try JSONSerialization.jsonObject(with: XCTUnwrap(sent.body)) as? NSDictionary,
                        ["chat": "chat", "call": "call"] as NSDictionary)
+        XCTAssertGreaterThan(app.voiceCallLeftsSending, 0)
         try await next.answer(["ok": true], toMethod: "POST")
+        // A cap, not a timing: the send is over once nothing is on its way.
+        for _ in 0..<1_000 where app.voiceCallLeftsSending > 0 {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        XCTAssertEqual(app.voiceCallLeftsSending, 0)
+        XCTAssertTrue(app.pendingVoiceCallLefts.isEmpty, "delivered, not put back")
         app.flushPendingVoiceCallLefts(for: host.id)
+        XCTAssertEqual(app.voiceCallLeftsSending, 0, "nothing left to send")
         XCTAssertTrue(app.pendingVoiceCallLefts.isEmpty)
         XCTAssertEqual(next.requests(method: "POST").count, 1)
     }

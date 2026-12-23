@@ -65,27 +65,39 @@ final class GPTLiveSession {
     /// `GPTLiveSessionAnswer.briefingRest`).
     private var pendingBriefingRest: String?
     private var postedMemoryRevision: UUID?
-    var briefingRest: String? {
+    /// The rules after memory, as the posted briefing carried them.
+    private var postedClosing: String?
+    var briefingRest: String? { remainingBriefing?.text }
+    /// True when `briefingRest` is the closing rules written again after
+    /// consent changed, not what the host left over: its size isn't the
+    /// size the host reported.
+    var briefingRestRebuilt: Bool { remainingBriefing?.rebuilt == true }
+
+    private var remainingBriefing: (text: String, rebuilt: Bool)? {
         guard let pendingBriefingRest else { return nil }
         // A partial response may contain text from before opt-out. Never
         // append that tail after consent changed; rebuild the safe rules.
         if let current = currentBriefing?(), current.revision != postedMemoryRevision {
             let closing = current.closing
+            // Rules that changed since (a question newly waiting) go whole,
+            // even when their end still matches: the change may be in the
+            // part the host already seeded (issue 5161).
+            guard closing == postedClosing else { return (closing, true) }
             // The notifier normally seeds the language rule with the prefix
             // and trims the remaining body. Older hosts can include it last.
             // Compare bytes, not canonically equivalent Unicode strings.
             if closing.utf8.suffix(pendingBriefingRest.utf8.count).elementsEqual(pendingBriefingRest.utf8) {
-                return pendingBriefingRest
+                return (pendingBriefingRest, false)
             }
             if let language = closing.range(of: "\nLanguage: ", options: .backwards) {
                 let body = closing[..<language.lowerBound].trimmingCharacters(in: .whitespacesAndNewlines)
                 if body.utf8.suffix(pendingBriefingRest.utf8.count).elementsEqual(pendingBriefingRest.utf8) {
-                    return pendingBriefingRest
+                    return (pendingBriefingRest, false)
                 }
             }
-            return closing
+            return (closing, true)
         }
-        return pendingBriefingRest
+        return (pendingBriefingRest, false)
     }
     /// The profile's voice instructions, sent with the briefing after the
     /// start (see `GPTLiveSessionAnswer.voiceInstructions`).
@@ -329,6 +341,7 @@ final class GPTLiveSession {
             // Both startup and reconnect can suspend while making an offer.
             let current = currentBriefing?()
             postedMemoryRevision = current?.revision
+            postedClosing = current?.closing
             let briefing = current?.text ?? self.briefing
             onTrace?(Self.requestStep(briefing: briefing, greeting: greeting, callOpening: callOpening, historyItems: history.count))
             let answer: GPTLiveSessionAnswer
@@ -342,6 +355,9 @@ final class GPTLiveSession {
                         throw CancellationError()
                     }
                     postedMemoryRevision = fresh.revision
+                    postedClosing = fresh.closing
+                    onTrace?("Session request not sent: the briefing changed while it waited")
+                    onTrace?(Self.requestStep(briefing: fresh.text, greeting: greeting, callOpening: callOpening, historyItems: history.count))
                     answer = try await client.createSession(offer: offer, history: history, voice: voice, briefing: fresh.text, greeting: greeting, callOpening: callOpening)
                 }
             } catch {

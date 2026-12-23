@@ -519,6 +519,34 @@ extension HermesVoiceGatewayTimeoutTests {
             let posted = try XCTUnwrap(client.briefings.first ?? nil)
             XCTAssertTrue(posted.contains("PRIVATE_TEST_FACT"))
             XCTAssertEqual(session.briefingRest, rest)
+            XCTAssertFalse(session.briefingRestRebuilt)
+        }
+    }
+
+    /// A question listed while the request was on its way sits before the
+    /// part the host left over, whose text still matches. Once memory is
+    /// revoked the rules go whole, so the question's id isn't lost, and the
+    /// call trace can tell them from the host's rest (issue 5161).
+    func testAQuestionListedDuringTheRequestIsKeptWhenMemoryIsRevoked() async throws {
+        let rest = "[Call style: warm.]"
+        let before = "[Rules.]" + rest
+        let after = "[Rules.][Question q7 is waiting.]" + rest
+        let posted = UUID()
+        for (closing, revoked, expected, rebuilt) in [
+            (after, true, after, true), (before, true, rest, false), (after, false, rest, false),
+        ] {
+            var current: GPTLiveSession.Briefing = ("PRIVATE_TEST_FACT" + before, before, posted)
+            let client = FakeGPTLiveClient()
+            client.answerResult = .success(GPTLiveSessionAnswer(sessionID: "rtc_1", sdp: "v=0 answer",
+                briefingApplied: true, briefingRest: rest))
+            client.onSessionRequest = { current = (closing, closing, revoked ? UUID() : posted) }
+            let peer = FakeGPTLivePeer()
+            let session = GPTLiveSession(client: client, currentBriefing: { current }, makePeer: { peer })
+            session.start()
+            defer { session.stop() }
+            await settle(until: { !peer.acceptedAnswers.isEmpty })
+            XCTAssertEqual(session.briefingRest, expected)
+            XCTAssertEqual(session.briefingRestRebuilt, rebuilt)
         }
     }
 

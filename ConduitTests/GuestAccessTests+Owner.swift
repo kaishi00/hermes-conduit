@@ -336,6 +336,7 @@ extension GuestAccessTests {
         renamed.value = true
         await model.load()
         XCTAssertEqual(model.guest("g_mei")?.commands, true)
+        XCTAssertEqual(model.guest("g_mei")?.name, "Mei Lin", "the rest of the row is the one just read")
         patchGate.value = true
         await patch.value
         XCTAssertEqual(model.guest("g_mei")?.commands, false)
@@ -379,7 +380,8 @@ extension GuestAccessTests {
     @MainActor
     func testADeviceInviteNeedsOnlyItsOwnGuestsRow() async throws {
         let broken: [String: Any] = ["id": "broken"]
-        let cases: [([[String: Any]], Bool)] = [([Self.guestRow, broken], true), ([Self.guestRow, Self.guestRow], false), ([broken], false)]
+        let cases: [([[String: Any]], Bool)] = [([Self.guestRow, broken], true), ([Self.guestRow, Self.guestRow], false),
+                                                 ([Self.guestRow, ["id": "g_mei"]], false), ([broken], false)]
         for (rows, makes) in cases {
             var posts = 0
             let client = GuestsClient { path, method, _, _ in

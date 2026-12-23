@@ -372,14 +372,23 @@ extension AppState {
         }
     }
 
-    /// A send the authority admitted as a new turn, with its bubble.
+    /// A send the authority admitted, with its bubble, until its turn starts
+    /// or the queue lists it. At most 32 are kept beside those the queue
+    /// lists now: the oldest go first, sends whose start never came.
     func noteOwnSend(admissionID: String, rowID: String) {
         // A start can beat its receipt. Do not accumulate those stale IDs,
         // or evict a different send whose queue update is still on its way.
         guard !shownChat.startedAdmissionIDs.contains(admissionID) else { return }
         if shownChat.ownSendRowIDs.count >= 32 {
-            let visible = Set(messages.map(\.id))
-            shownChat.ownSendRowIDs = shownChat.ownSendRowIDs.filter { visible.contains($0.value) }
+            let place = Dictionary(messages.enumerated().map { ($1.id, $0) }, uniquingKeysWith: { $1 })
+            var kept = shownChat.ownSendRowIDs.filter { place[$0.value] != nil }
+            // All still in the chat: a queued one's listing may only now be
+            // on its way to the dock, so those stay whatever their age.
+            let listed = Set(authorityQueue.rows.map(\.admissionID))
+            let unlisted = kept.filter { !listed.contains($0.key) }
+                .sorted { place[$0.value, default: 0] < place[$1.value, default: 0] }
+            for stale in unlisted.dropLast(31) { kept[stale.key] = nil }
+            shownChat.ownSendRowIDs = kept
         }
         shownChat.ownSendRowIDs[admissionID] = rowID
     }

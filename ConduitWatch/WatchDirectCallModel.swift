@@ -1901,7 +1901,7 @@ final class WatchDirectCallModel: ObservableObject {
         // phone) cannot establish what happened to the original start.
         if call.name == WatchJobAnswer.startJob, starts.needsCheck(wire.userWords) {
             guard let relay = toolRelay, relay.canRun(WatchJobAnswer.listJobs),
-                  let check = starts.retry(grant: relay.grantID) else {
+                  let check = starts.retry(grant: relay.grantID, spoken: wire.userWords) else {
                 answer(.toolResponse(id: call.id, name: call.name, result: WatchJobStarts.unknown,
                                      scheduling: GeminiLiveProtocol.Scheduling.whenIdle.rawValue, fallback: nil), generation: generation)
                 return

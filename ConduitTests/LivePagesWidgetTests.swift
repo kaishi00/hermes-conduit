@@ -445,7 +445,7 @@ extension LivePagesWidgetTests {
         // Connected without an answering status bridge. A refresh must not
         // tell the user the host has no pages or publish an empty snapshot.
         await model.reloadAvailablePages(in: app.appState)
-        guard case .failed = model.phase else { return XCTFail("expected retry") }
+        XCTAssertEqual(model.phase, .failed(AppLocalization.string("Hermes didn’t answer. Pull down or try again.", table: .chat)))
         XCTAssertNil(app.snapshot)
         app.appState.notifierPlugin = report
         await model.reloadAvailablePages(in: app.appState)

@@ -996,6 +996,17 @@ final class ConnectionSetupTestTests: XCTestCase {
         ])
     }
 
+    /// The password was accepted and the dashboard failed on the ticket: its own outage, so the
+    /// repair starts at the address and not at the password (issue 5129).
+    func testProbeTicket503AfterAnAcceptedPasswordIsTheDashboardsOutage() async {
+        let events = await runProbe("https://probe-ticket503.example")
+        XCTAssertEqual(events, Array(StagedTestDriver.successEvents.prefix(5)) + [
+            .failed(.authentication, .dashboardUnavailable)
+        ])
+        let draft = ConnectionSetupDraft(existingServerURL: "https://probe-ticket503.example", username: "eric", password: "secret")
+        XCTAssertEqual(ConnectionSetupFlow.repairPath(for: draft, failure: .dashboardUnavailable), [.connectionDetails])
+    }
+
     func testProbeAppliesTheInheritedCloudflareTokenAndClassifiesRejection() async {
         let events = await runProbe(
             "https://probe-cfreject.example",
@@ -1372,6 +1383,7 @@ private final class SetupProbeURLProtocol: URLProtocol {
         "probe-auth401.example",
         "probe-auth429.example",
         "probe-cookieless.example",
+        "probe-ticket503.example",
         "probe-cfreject.example",
         "probe-hang.example",
         "probe-interactive.example",
@@ -1603,6 +1615,18 @@ private final class SetupProbeURLProtocol: URLProtocol {
                     statusCode: 200,
                     headers: ["Content-Type": "application/json"],
                     body: Data(#"{"auth_flows":["native_pkce"]}"#.utf8)
+                )
+            default: return nil
+            }
+        case "probe-ticket503.example":
+            switch request.url?.path {
+            case "/api/auth/providers": return providers
+            case "/auth/password-login": return acceptedLogin
+            case "/api/auth/ws-ticket":
+                return Fixture(
+                    statusCode: 503,
+                    headers: ["Content-Type": "application/json"],
+                    body: Data(#"{"detail":"maintenance"}"#.utf8)
                 )
             default: return nil
             }

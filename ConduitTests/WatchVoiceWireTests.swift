@@ -1099,14 +1099,21 @@ extension HermesVoiceGatewayTimeoutTests {
         }
         XCTAssertTrue(starts.needsCheck("Could you try that again, please?"))
         XCTAssertTrue(starts.needsCheck("Check 3."))
+        XCTAssertTrue(starts.needsCheck("Check,  3"), "commas and spacing vary between takes")
+        for again in ["noch mal bitte", "もう一度チェックして", "再试一次吧", "Réessaie, s’il te plaît"] {
+            XCTAssertTrue(starts.needsCheck(again), again)
+        }
+        for work in ["Schau noch mal nach dem Wetter morgen", "明天再试一次备份", "もう一度天気を調べて"] {
+            XCTAssertFalse(starts.needsCheck(work), work)
+        }
         XCTAssertFalse(starts.needsCheck("Check a different project"))
         XCTAssertFalse(starts.needsCheck("Check it again tomorrow at nine"))
         XCTAssertFalse(starts.needsCheck("Retry a different build tomorrow"))
         XCTAssertTrue(starts.needsCheck("Hermes, could you please retry it?"))
-        XCTAssertNil(starts.retry(grant: "replacement"))
+        XCTAssertNil(starts.retry(grant: "replacement", spoken: "try again"))
         for n in 1...5 {
-            let retry = try XCTUnwrap(starts.retry(grant: relay.grantID))
-            XCTAssertNil(starts.retry(grant: relay.grantID))
+            let retry = try XCTUnwrap(starts.retry(grant: relay.grantID, spoken: "try again"))
+            XCTAssertNil(starts.retry(grant: relay.grantID, spoken: "try again"))
             let response = await relay.start(retry)
             if case .answered(let body) = response { XCTAssertNil(body["start_rid"]) }
             XCTAssertEqual(starts.finish(retry, response), n != 5)
@@ -1119,7 +1126,7 @@ extension HermesVoiceGatewayTimeoutTests {
             }
         }
         XCTAssertEqual(starts.started, 3)
-        XCTAssertNil(starts.retry(grant: relay.grantID))
+        XCTAssertNil(starts.retry(grant: relay.grantID, spoken: "try again"))
         XCTAssertEqual(writes.count, 3)
         XCTAssertEqual(Set(writes).count, 3)
         XCTAssertEqual(checks, 5)
@@ -1129,7 +1136,7 @@ extension HermesVoiceGatewayTimeoutTests {
         var starts = WatchJobStarts()
         let a = starts.begin(grant: "one", spoken: nil, arguments: [:])
         XCTAssertTrue(starts.needsCheck("try again"))
-        XCTAssertNil(starts.retry(grant: "one"))
+        XCTAssertNil(starts.retry(grant: "one", spoken: "try again"))
         XCTAssertTrue(starts.finish(a, .timedOut))
         let b = starts.begin(grant: "one", spoken: nil, arguments: [:])
         XCTAssertFalse(starts.finish(b, .answered(["ok": true, "status": "accepted", "job_id": "watch-1"])))
@@ -1141,7 +1148,35 @@ extension HermesVoiceGatewayTimeoutTests {
         XCTAssertEqual(starts.accepted, 1)
         XCTAssertEqual(starts.uncertain, 1)
         XCTAssertEqual(starts.reserved, 2)
-        XCTAssertNil(starts.retry(grant: "one"), "Never guess an older target after intervening work")
+        XCTAssertNil(starts.retry(grant: "one", spoken: "try again"), "Never guess an older target after intervening work")
+    }
+
+    /// A bare "try again" after a newer refusal could mean either request,
+    /// but an unconfirmed request's own words name it (issue 5163).
+    func testAnEarlierUnconfirmedStartIsCheckedOnlyByItsOwnWords() throws {
+        var starts = WatchJobStarts()
+        let build = starts.begin(grant: "one", spoken: "Check the build, please", arguments: [:])
+        XCTAssertTrue(starts.finish(build, .timedOut))
+        let ferry = starts.begin(grant: "one", spoken: "Book the ferry for 1.5 hours", arguments: [:])
+        XCTAssertFalse(starts.finish(ferry, .answered(["ok": true, "status": "not_started"])))
+        XCTAssertNil(starts.retry(grant: "one", spoken: "try again"))
+        XCTAssertFalse(starts.needsCheck("Book the ferry for 1.5 hours"), "a refused request can start afresh")
+        XCTAssertNil(starts.retry(grant: "two", spoken: "Check the build, please"))
+        let check = try XCTUnwrap(starts.retry(grant: "one", spoken: "check the build please."))
+        XCTAssertEqual(check.rid, build.rid)
+        XCTAssertTrue(check.retry, "a receipt check, never another start")
+        XCTAssertFalse(starts.finish(check, .answered(["ok": true, "status": "started", "job_id": "watch-1"])))
+        XCTAssertFalse(starts.unconfirmed)
+
+        // The same words twice name neither, and a number keeps its point.
+        var twice = WatchJobStarts()
+        for _ in 0..<2 {
+            let request = twice.begin(grant: "one", spoken: "Wait 1.5 hours", arguments: [:])
+            XCTAssertTrue(twice.finish(request, .timedOut))
+        }
+        XCTAssertNil(twice.retry(grant: "one", spoken: "Wait 1.5 hours"))
+        XCTAssertFalse(twice.needsCheck("Wait 15 hours"))
+        XCTAssertFalse(twice.needsCheck("Wait 1 5 hours"))
     }
 
     @MainActor
@@ -1754,7 +1789,7 @@ extension HermesVoiceGatewayTimeoutTests {
         XCTAssertTrue(relay.canRun("list_jobs"))
         XCTAssertEqual(grant.audio, audio)
 
-        let retry = try XCTUnwrap(starts.retry(grant: relay.grantID))
+        let retry = try XCTUnwrap(starts.retry(grant: relay.grantID, spoken: "try again"))
         XCTAssertTrue(retry.retry)
         XCTAssertTrue(retry.arguments.isEmpty)
         XCTAssertEqual(retry.rid, request.rid)

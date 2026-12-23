@@ -10,30 +10,30 @@ extension VoiceConversationControllerTests {
         admission.speechStarted(at: 8)
         XCTAssertFalse(admission.input(at: 8.1))
         admission.finish()
-        XCTAssertEqual(admission.retryID(for: "Check the route", at: 9), "echo")
+        XCTAssertEqual(admission.retry(for: "Check the route,", at: 9)?.id, "echo", "a transcript's own punctuation doesn't matter")
     }
 
     func testGPTLivePhoneAndWatchEarlyEvidenceExpiresWithItsTurn() {
         var admission = LiveDelegationAdmission()
         XCTAssertFalse(admission.waitForWords(id: "stale", text: "", at: 0))
         XCTAssertTrue(admission.waitForWords(id: "note", text: "Note: check the weather", at: 0))
-        XCTAssertEqual(admission.retryID(for: "Note: check the weather", at: 0.5), "note")
+        XCTAssertEqual(admission.retry(for: "Note: check the weather", at: 0.5)?.id, "note")
         admission.speechStarted(at: 1)
         XCTAssertTrue(admission.waitForWords(id: "early", text: "", at: 2))
         admission.speechStarted(at: 3)
-        XCTAssertNil(admission.retryID(for: "room talk", at: 4))
+        XCTAssertNil(admission.retry(for: "room talk", at: 4))
         XCTAssertTrue(admission.waitForWords(id: "echo", text: "Check the route", at: 5))
-        XCTAssertNil(admission.retryID(for: "Don't check the route", at: 6))
-        XCTAssertNil(admission.retryID(for: "Check the route", at: 7))
+        XCTAssertNil(admission.retry(for: "Don't check the route", at: 6))
+        XCTAssertNil(admission.retry(for: "Check the route", at: 7))
         XCTAssertTrue(admission.waitForWords(id: "expired", text: "Check the route", at: 8))
-        XCTAssertNil(admission.retryID(for: "Check the route", at: 14))
+        XCTAssertNil(admission.retry(for: "Check the route", at: 14))
         XCTAssertTrue(admission.waitForWords(id: "lost", text: "Check the route", at: 15))
         admission.reconnect()
-        XCTAssertNil(admission.retryID(for: "Check the route", at: 16))
+        XCTAssertNil(admission.retry(for: "Check the route", at: 16))
         XCTAssertTrue(admission.waitForWords(id: "new", text: "Check the route", at: 17))
         XCTAssertFalse(admission.input(at: 18))
         admission.finish()
-        XCTAssertEqual(admission.retryID(for: "Check the route.", at: 19), "new")
+        XCTAssertEqual(admission.retry(for: "Check the route.", at: 19)?.id, "new")
         XCTAssertTrue(admission.take(at: 19, ga: false))
         let turn = admission.generation
         admission.foundChats(1, for: turn, at: 20)
@@ -54,9 +54,47 @@ extension VoiceConversationControllerTests {
         XCTAssertTrue(admission.waitForWords(id: "next", text: "Estimate travel time", at: 1.2))
         XCTAssertFalse(admission.input(at: 1.3))
         admission.finish()
-        XCTAssertEqual(admission.retryID(for: "How long is the route?", at: 1.4), "next")
+        XCTAssertEqual(admission.retry(for: "How long is the route?", at: 1.4)?.id, "next")
         XCTAssertTrue(admission.take(at: 1.4, ga: true))
-        XCTAssertNil(admission.retryID(for: "How long is the route?", at: 1.5))
+        XCTAssertNil(admission.retry(for: "How long is the route?", at: 1.5))
+    }
+
+    /// "Job 2: make it Alex" can be handed over before the words are written
+    /// down. It keeps the job's number; the change is the user's (issue 5128).
+    func testAnEarlyJobCorrectionKeepsItsNumberAndTheUsersWords() {
+        var admission = LiveDelegationAdmission()
+        XCTAssertFalse(admission.waitForWords(id: "unheard", text: "Job 2: make it Alex", at: 0))
+        func early(_ text: String, said: String) -> String? {
+            admission.speechStarted(at: 10)
+            XCTAssertTrue(admission.waitForWords(id: "early", text: text, at: 11), text)
+            return admission.retry(for: said, at: 12)?.text
+        }
+        XCTAssertEqual(early("Job 2: change the name to Alex", said: "Actually, make it Alex."), "Job 2: Actually, make it Alex.")
+        XCTAssertEqual(early("Add to job 2: parking", said: "Also check parking"), "Add to job 2: Also check parking")
+        XCTAssertNil(early("Job 2: cancel that", said: "Pass the salt"))
+        XCTAssertNil(early("Job 2: cancel that", said: "Cancel job 1"))
+        XCTAssertNil(early("Add to job 2: parking", said: "Cancel that"))
+        XCTAssertNil(early("Answer: yes", said: "Yes"), "no other marker is kept")
+    }
+
+    /// An "okay" while the found chats are read out doesn't lose them; a new
+    /// request does, and so does the time they're good for (issue 5128).
+    func testAnAcknowledgementLeavesTheFoundChatsToBeRead() {
+        for (said, at, reads) in [(true, 6.0, true), (false, 6.0, false), (true, 40.0, false)] {
+            var admission = LiveDelegationAdmission()
+            _ = admission.input(at: 1)
+            admission.finish()
+            XCTAssertTrue(admission.take(at: 2, ga: false))
+            admission.foundChats(2, for: admission.generation, at: 3)
+            admission.speechStarted(at: 4)
+            _ = admission.input(at: 4.5)
+            XCTAssertFalse(admission.takeChat("Read chat: 1", at: 4.6), "not while they speak")
+            admission.finish()
+            admission.userFinished(acknowledging: said)
+            XCTAssertEqual(admission.takeChat("Read chat: 1", at: at), reads)
+            admission.userFinished(acknowledging: true)
+            XCTAssertFalse(admission.takeChat("Read chat: 1", at: at), "read once")
+        }
     }
 
     func testGPTLivePhoneAndWatchSpendOnceAcrossFragmentsAndReconnect() {
@@ -110,6 +148,33 @@ extension VoiceConversationControllerTests {
         for _ in 0..<50 { await Task.yield() }
         XCTAssertEqual(fake.submissions.count, 1)
         XCTAssertTrue(fake.submissions.first?.1.contains("Check the route") == true)
+    }
+
+    func testGPTLiveEarlyJobCorrectionReachesItsJobOnceTheWordsArrive() async {
+        let client = FakeGPTLiveClient()
+        let session = FakeGPTLiveSessionControl()
+        let fake = FakeVoiceJobBackend()
+        let supervisor = VoiceBackgroundJobSupervisor(backend: fake.backend, pollInterval: .seconds(3_600))
+        let controller = GPTLiveConversationController(
+            makeSession: { _ in session }, availability: { try await client.availability() },
+            briefing: { "[rules]" }, supervisor: supervisor, requestPermission: { true },
+            endConversationPhrases: { [] }, headsetMute: HeadsetMicrophoneMute(system: FakeSystemInputMute())
+        )
+        await controller.start()
+        defer { controller.stop() }
+        session.becomeReady()
+        session.onEvent?(.turnDone(role: "user", transcript: "Check the route"))
+        session.onEvent?(.delegation(id: "one", text: ""))
+        for _ in 0..<50 { await Task.yield() }
+        XCTAssertEqual(fake.submissions.count, 1)
+        session.onEvent?(.speechStarted)
+        session.onEvent?(.delegation(id: "early", text: "Job 1: change the start to Alex's house"))
+        for _ in 0..<20 { await Task.yield() }
+        XCTAssertTrue(fake.redirects.isEmpty)
+        session.onEvent?(.turnDone(role: "user", transcript: "Actually, make it from Alex's house"))
+        for _ in 0..<50 { await Task.yield() }
+        XCTAssertEqual(fake.submissions.count, 1, "a change, never a second job")
+        XCTAssertEqual(fake.redirects.count, 1)
     }
 
     func testGPTLiveModelOnlyRestatementsDoNotStartOrChangeJobs() async {

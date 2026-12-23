@@ -28,13 +28,54 @@ struct LiveDelegationAdmission {
     private(set) var generation = 0
     private var spent: Int?
     private(set) var speechAt: TimeInterval?
-    private var early: (id: String, expected: String?, bound: Bool, until: TimeInterval)?
+    private var early: (id: String, expected: String?, job: Job?, bound: Bool, until: TimeInterval)?
     private var chat: (count: Int, until: TimeInterval)?
+    /// The found chats while the user speaks over them.
+    private var heldChat: (count: Int, until: TimeInterval)?
+
+    /// The job a "Job 2:" or "Add to job 2:" names.
+    private struct Job {
+        let number: Int
+        let addition: Bool
+
+        init?(_ text: String) {
+            if let marker = WatchBridgeDelegation.addToJobMarker(in: text) {
+                number = marker.number
+                addition = true
+            } else if let marker = WatchBridgeDelegation.jobMarker(in: text) {
+                number = marker.number
+                addition = false
+            } else {
+                return nil
+            }
+        }
+
+        /// The user's words for it, when they change or add to it.
+        func delegation(_ words: String) -> String? {
+            guard WatchBridgeDelegation.directedChange(words, number: number, addition: true)
+                || (!addition && WatchBridgeDelegation.directedChange(words, number: number)) else { return nil }
+            return "\(addition ? "Add to job" : "Job") \(number): \(words.trimmingCharacters(in: .whitespacesAndNewlines))"
+        }
+    }
+
+    static func namesJob(_ text: String) -> Bool { Job(text) != nil }
+
+    private mutating func holdChat() {
+        if let chat { heldChat = chat }
+        chat = nil
+    }
+
+    /// The user's turn is over. An "okay" over the found chats leaves them
+    /// to be read (issue 5128); anything else they said is about something new.
+    mutating func userFinished(acknowledging: Bool) {
+        if acknowledging, chat == nil { chat = heldChat }
+        heldChat = nil
+    }
 
     mutating func speechStarted(at time: TimeInterval) {
         // Only an unbound exact echo may cross into its first spoken turn.
         if early?.bound == true { early = nil } else { early?.bound = true }
-        chat = nil
+        holdChat()
         if gaTail { open = false }
         gaTail = false
         tailUntil = nil
@@ -44,6 +85,8 @@ struct LiveDelegationAdmission {
     /// A clock alone cannot tie a textless call to a future speaker. Require
     /// an already-started input turn, or an exact echo of the next final.
     /// Retry as plain user words, never replay a model's command/permission.
+    /// A job marker on speech already started keeps only which job it named:
+    /// the user's own words must direct the change (issue 5128).
     mutating func waitForWords(id: String, text: String, at time: TimeInterval) -> Bool {
         let plain = WatchBridgeDelegation.removingQuickMarker(text)
         let checked = plain.replacingOccurrences(of: #"\d:\d"#, with: "", options: .regularExpression)
@@ -51,9 +94,11 @@ struct LiveDelegationAdmission {
         let echo = Self.echo(plain)
         // Punctuation alone is not a command. Require an exact echo for colon text.
         let bound = speechAt.map { (0...5).contains(time - $0) } == true
-        let started = bound && !checked.contains(":") && !checked.contains("：")
+        let job = Job(plain)
+        guard job == nil || bound else { return false }
+        let started = job != nil || bound && !checked.contains(":") && !checked.contains("：")
         guard started || !echo.isEmpty else { return false }
-        early = (id, started ? nil : echo, bound, time + 5)
+        early = (id, started ? nil : echo, job, bound, time + 5)
         return true
     }
 
@@ -62,11 +107,14 @@ struct LiveDelegationAdmission {
             .trimmingCharacters(in: CharacterSet(charactersIn: ".,!?"))
     }
 
-    mutating func retryID(for words: String, at time: TimeInterval) -> String? {
+    /// The early delegation these final words are for, and the text to
+    /// delegate it with: none, or the job it named and these words.
+    mutating func retry(for words: String, at time: TimeInterval) -> (id: String, text: String)? {
         defer { early = nil; speechAt = nil }
         guard let early, time <= early.until, generation != spent, !Self.echo(words).isEmpty,
               early.expected == nil || early.expected == Self.echo(words) else { return nil }
-        return early.id
+        guard let job = early.job else { return (early.id, "") }
+        return job.delegation(words).map { (early.id, $0) }
     }
 
     mutating func foundChats(_ count: Int, for turn: Int, at time: TimeInterval) {
@@ -91,7 +139,7 @@ struct LiveDelegationAdmission {
             gaTail = tailUntil.map { time <= $0 } == true
             if !gaTail {
                 generation += 1
-                chat = nil
+                holdChat()
             }
             tailUntil = nil
         }
@@ -107,6 +155,7 @@ struct LiveDelegationAdmission {
         early = nil
         speechAt = nil
         chat = nil
+        heldChat = nil
         open = false
         tailUntil = nil
     }
@@ -118,6 +167,7 @@ struct LiveDelegationAdmission {
         early = nil
         speechAt = nil
         chat = nil
+        heldChat = nil
         spent = generation
         if ga { tailUntil = time + Self.tailWindow }
         return true

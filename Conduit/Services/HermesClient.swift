@@ -1476,6 +1476,9 @@ final class HermesClient: ObservableObject {
         let deadline: Task<Void, Never>
     }
     private var gatewayReadyWaiters: [UUID: GatewayReadyWaiter] = [:]
+    /// The gateway writes its ready first on every socket, so one that hasn't
+    /// come by now isn't coming: shorter than an answer's `requestTimeout`.
+    var gatewayReadyTimeout: Duration = .seconds(10)
     /// The gateway pushes `sessions.changed` when a stored chat moves, from
     /// any process, and says so in its `gateway.ready` (`change_events:
     /// true`, every Hermes since July 2026). The Chats list then reads the
@@ -2765,7 +2768,7 @@ final class HermesClient: ObservableObject {
     /// Waits for this socket's `gateway.ready` so a create that needs the
     /// server's shape (its `request_id`) is built for the right one (#5019).
     /// A drop fails the wait; a host that never sends the ready times out.
-    private func waitForGatewayReady(timeout: TimeInterval = requestTimeout) async -> Result<Void, Error> {
+    private func waitForGatewayReady() async -> Result<Void, Error> {
         if hasReadGatewayReady { return .success(()) }
         guard socket != nil, isConnected else { return .failure(HermesError.notConnected) }
         let id = UUID()
@@ -2775,8 +2778,8 @@ final class HermesClient: ObservableObject {
                     continuation.resume(returning: .failure(CancellationError()))
                     return
                 }
-                let deadline = Task { [weak self] in
-                    try? await Task.sleep(for: .seconds(timeout))
+                let deadline = Task { [weak self, gatewayReadyTimeout] in
+                    try? await Task.sleep(for: gatewayReadyTimeout)
                     guard !Task.isCancelled else { return }
                     self?.finishGatewayReadyWaiter(id, with: .failure(HermesError.timeout("gateway.ready")))
                 }
