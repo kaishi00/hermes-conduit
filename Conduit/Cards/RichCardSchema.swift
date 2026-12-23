@@ -949,7 +949,7 @@ struct RichCardSchema {
             return buttonRules(element, controls: &controls)
         case "chart", "table":
             guard let given = element[kind] as? [String: Any],
-                  let data = kind == "chart" ? chartRules(given) : tableRules(given) else { return nil }
+                  let data = kind == "chart" ? chartRules(given) : tableRules(given, allowsNone: bindsRows(element)) else { return nil }
             var element = element
             element[kind] = data
             guard element["bind"] != nil else { return element }
@@ -1193,11 +1193,17 @@ struct RichCardSchema {
         card["route"] = route
     }
 
-    /// The rows with one cell per column; nil with none.
-    private static func tableRules(_ table: [String: Any]) -> [String: Any]? {
+    /// A filter can match nothing: a table whose rows follow the state keeps
+    /// its place with none.
+    private static func bindsRows(_ element: [String: Any]) -> Bool {
+        (element["bind"] as? [[String: Any]] ?? []).contains { $0["to"] as? String == "rows" }
+    }
+
+    /// The rows with one cell per column; nil with none, unless `allowsNone`.
+    private static func tableRules(_ table: [String: Any], allowsNone: Bool = false) -> [String: Any]? {
         let width = (table["columns"] as? [Any])?.count ?? 0
         let rows = (table["rows"] as? [[Any]] ?? []).filter { $0.count == width }
-        guard !rows.isEmpty else { return nil }
+        guard allowsNone || !rows.isEmpty else { return nil }
         var table = table
         table["rows"] = rows
         return table
