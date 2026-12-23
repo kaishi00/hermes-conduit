@@ -179,6 +179,14 @@ final class GroupChatSessionSafetyTests: XCTestCase {
         appState.keepOpenRoomOnPhone()
         XCTAssertNotNil(store.keptAnswer(route, dashboardID: dashboard.id, profile: ""))
         appState.closeGroupRoom()
+
+        // Left, then deleted with the saved chats: what this run still holds
+        // of it isn't shown offline.
+        appState.deleteSavedChats()
+        appState.isConnected = false
+        await appState.openGroupRoom(room)
+        XCTAssertNil(appState.activeRoomSurface, "Deleted messages stay deleted")
+        XCTAssertEqual(appState.errorMessage, AppLocalization.string("Connect to Hermes to open group chats."))
     }
 
     private func connect(_ appState: AppState) {

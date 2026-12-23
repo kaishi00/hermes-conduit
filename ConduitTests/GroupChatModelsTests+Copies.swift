@@ -566,6 +566,7 @@ extension GroupChatModelsTests {
     @MainActor
     func testDeletingAnEndedCopyForgetsEachAgentsChatsThenTheCopy() async throws {
         let routes = CopiesRoutes(copies: [copiesCopy(status: "ended", reason: "disbanded")])
+        routes.events = [copiesEvent(1)]
         routes.invites = [
             ["room_id": "conduit-9", "link": "lk1a2b3c4d5e6f", "name": "Zoo trip", "status": "ended", "from": "Furina",
              "reason": "disbanded",
@@ -578,9 +579,20 @@ extension GroupChatModelsTests {
         await appState.refreshGroupChatSupport()
         let copy = try XCTUnwrap(appState.linkedRoomCopyRows.first)
         await appState.openRoomCopy(copy)
+        // What the phone keeps of it goes too, and closing its room screen
+        // doesn't keep it again.
+        let dashboardID = try XCTUnwrap(appState.activeDashboardID)
+        let route = AppState.KeptRoute.groupRoomLog(copy.id)
+        let store = appState.offlineChatCache
+        defer { store.removeDashboard(dashboardID) }
+        appState.keepOpenRoomOnPhone()
+        store.waitForPendingWrites()
+        XCTAssertNotNil(store.keptAnswer(route, dashboardID: dashboardID, profile: AppState.KeptRoute.everyProfile))
 
         let result = await appState.deleteLinkedRoomCopy(copy)
         XCTAssertEqual(result, .deleted)
+        store.waitForPendingWrites()
+        XCTAssertNil(store.keptAnswer(route, dashboardID: dashboardID, profile: AppState.KeptRoute.everyProfile))
         XCTAssertEqual(routes.deletes, [
             "/api/plugins/conduit_push/rooms/sessions?room_id=conduit-9&profile=research",
             "/api/plugins/conduit_push/rooms/sessions?room_id=conduit-9",

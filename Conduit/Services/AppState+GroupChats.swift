@@ -497,13 +497,15 @@ extension AppState {
     }
 
     /// The events kept of a room (or of a copy, by its Link's id too): this
-    /// run's, else the phone's.
+    /// run's when they're as new, else the phone's. Only a room the phone
+    /// keeps: one left before Delete Saved Chats is in memory still, and
+    /// what was deleted doesn't come back offline.
     private func keptRoomLog(_ id: String, roomID: String, dashboardID: UUID) -> KeptGroupRoomLog? {
-        let phone = keptRead(KeptGroupRoomLog.self, KeptRoute.groupRoomLog(id), profile: KeptRoute.everyProfile, dashboardID: dashboardID)
-            .flatMap { $0.replay.roomID == roomID && !$0.replay.events.isEmpty ? $0 : nil }
+        guard let phone = keptRead(KeptGroupRoomLog.self, KeptRoute.groupRoomLog(id), profile: KeptRoute.everyProfile, dashboardID: dashboardID),
+              phone.replay.roomID == roomID, !phone.replay.events.isEmpty else { return nil }
         guard let memory = keptRoomReplays[Self.roomKey(dashboardID: dashboardID, roomID: id)],
-              memory.cursor >= phone?.replay.cursor ?? 0 else { return phone }
-        return KeptGroupRoomLog(replay: memory, savedAt: phone?.savedAt ?? Date())
+              memory.cursor >= phone.replay.cursor else { return phone }
+        return KeptGroupRoomLog(replay: memory, savedAt: phone.savedAt)
     }
 
     /// Rooms whose events stay in memory after they're left, to show at
@@ -550,6 +552,15 @@ extension AppState {
 
     private func forgetRoomOnPhone(_ id: String, dashboardID: UUID) {
         offlineChatCache.removeAnswer(KeptRoute.groupRoomLog(id), dashboardID: dashboardID, profile: KeptRoute.everyProfile)
+    }
+
+    /// What the phone keeps of a room someone else hosts goes with your
+    /// Hermes' copy of it. Open still, leaving it doesn't keep it again.
+    func forgetRoomCopyOnPhone(_ id: String, dashboardID: UUID) {
+        forgetRoomOnPhone(id, dashboardID: dashboardID)
+        if activeRoomSurface?.copy?.id == id, activeRoomSurface?.dashboardID == dashboardID {
+            activeRoomReadRemovals = nil
+        }
     }
 
     /// A sign-out of one dashboard: its rooms' sends on their way, unsent
