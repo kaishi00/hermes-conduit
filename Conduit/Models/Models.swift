@@ -1931,10 +1931,17 @@ struct ProfileDisplayPreferences: Equatable, Codable {
     /// `display.conduit_fold_progress_notes`: a turn's progress notes fold
     /// with its steps behind one worked row. Conduit's own key; unset is off.
     var foldsProgressNotes = false
+    /// `display.conduit_proactive_boards`: Hermes draws a board proactively
+    /// when a visual materially improves understanding, even without an
+    /// explicit request. Conduit's own key; unset is off.
+    var proactiveBoards = false
 
     static let foldNotesConfigName = "conduit_fold_progress_notes"
     /// The settings row's key, the config value itself.
     static let foldNotesConfigKey = "display.\(foldNotesConfigName)"
+    static let proactiveBoardsConfigName = "conduit_proactive_boards"
+    /// The settings row's key, the config value itself.
+    static let proactiveBoardsConfigKey = "display.\(proactiveBoardsConfigName)"
 
     /// Hermes' reading of `display.memory_notifications`: a YAML bool is
     /// on or off, anything else but "off" (unset, "default", "verbose")
@@ -1985,12 +1992,13 @@ extension ProfileDisplayPreferences {
             showReviews: Self.showsReviews(display["memory_notifications"]),
             openRunningSteps: display[ToolCardsOpenMode.openRunningConfigKey] as? Bool ?? true,
             openThinking: ThinkingOpenMode(configValue: display[ThinkingOpenMode.configName]),
-            foldsProgressNotes: display[Self.foldNotesConfigName] as? Bool ?? false
+            foldsProgressNotes: display[Self.foldNotesConfigName] as? Bool ?? false,
+            proactiveBoards: display[Self.proactiveBoardsConfigName] as? Bool ?? false
         )
     }
 
     private enum CodingKeys: String, CodingKey {
-        case showReasoning, thinkingOnRequest, showToolProgress, expandToolsByDefault, showReviews, openRunningSteps, openThinking, foldsProgressNotes
+        case showReasoning, thinkingOnRequest, showToolProgress, expandToolsByDefault, showReviews, openRunningSteps, openThinking, foldsProgressNotes, proactiveBoards
     }
 
     /// Kept on the device: a field an older Conduit didn't keep takes its
@@ -2006,7 +2014,8 @@ extension ProfileDisplayPreferences {
             showReviews: try container.decodeIfPresent(Bool.self, forKey: .showReviews) ?? defaults.showReviews,
             openRunningSteps: try container.decodeIfPresent(Bool.self, forKey: .openRunningSteps) ?? defaults.openRunningSteps,
             openThinking: ThinkingOpenMode(configValue: try container.decodeIfPresent(String.self, forKey: .openThinking)),
-            foldsProgressNotes: try container.decodeIfPresent(Bool.self, forKey: .foldsProgressNotes) ?? defaults.foldsProgressNotes
+            foldsProgressNotes: try container.decodeIfPresent(Bool.self, forKey: .foldsProgressNotes) ?? defaults.foldsProgressNotes,
+            proactiveBoards: try container.decodeIfPresent(Bool.self, forKey: .proactiveBoards) ?? defaults.proactiveBoards
         )
     }
 }
