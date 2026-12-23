@@ -329,7 +329,7 @@ struct CodeTerminalPage: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .background(Color.black)
                     .clipped()
-                if typing && keyboardShown { navigationKeys }
+                if typing && keyboardShown && display.view.isFirstResponder { navigationKeys }
                 if session.ending || session.endPending {
                     Text(AppLocalization.string("Ending terminal…")).padding(8)
                 } else if session.phase == .ended {
@@ -358,17 +358,21 @@ struct CodeTerminalPage: View {
             current.transition(from: previous, update: updateWatching)
         }
         .onChange(of: typing) { _, value in
-            if value && restoreKeyboard { display.focus() }
+            if value && restoreKeyboard && search == nil { display.focus() }
             if !value {
                 display.cancelPaste()
-                _ = display.view.resignFirstResponder()
+                dismissKeyboard()
             }
         }
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in
-            keyboardShown = true
+            keyboardAppeared()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardDidShowNotification)) { _ in
+            // UIKit may finish transferring first responder after willShow.
+            keyboardAppeared()
         }
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in
-            keyboardShown = false
+            if keyboardShown { keyboardShown = false }
         }
         .sheet(item: $search, onDismiss: { if restoreKeyboard && typing { display.focus() } }) { snapshot in
             CodeSearchSheet(snapshot: snapshot, size: fontSize).privacySensitive()
@@ -430,9 +434,27 @@ struct CodeTerminalPage: View {
         Binding(get: { item.wrappedValue != nil }, set: { if !$0 { item.wrappedValue = nil } })
     }
 
+    private func keyboardAppeared() {
+        // Parked pages also receive global notifications for chat and search.
+        guard typing, display.view.isFirstResponder else { return }
+        if !keyboardShown { keyboardShown = true }
+        // A tap on SwiftTerm can reopen input without using the header.
+        if !restoreKeyboard { restoreKeyboard = true }
+    }
+
     private func resign() {
         if session.phase == .live { restoreKeyboard = display.view.isFirstResponder }
-        _ = display.view.resignFirstResponder()
+        dismissKeyboard()
+    }
+
+    private func hideKeyboard() {
+        restoreKeyboard = false
+        dismissKeyboard()
+    }
+
+    private func dismissKeyboard() {
+        if keyboardShown { keyboardShown = false }
+        display.dismissKeyboard()
     }
 
     private var header: some View {
@@ -456,12 +478,20 @@ struct CodeTerminalPage: View {
             if session.selected != nil {
                 if typing {
                     Button {
-                        if display.view.isFirstResponder { _ = display.view.resignFirstResponder() }
-                        else { display.focus() }
+                        if display.view.isFirstResponder {
+                            hideKeyboard()
+                        } else {
+                            restoreKeyboard = true
+                            display.focus()
+                        }
                     } label: {
-                        Image(systemName: "keyboard").frame(width: 44, height: 44)
+                        Image(systemName: keyboardShown && display.view.isFirstResponder
+                              ? "keyboard.chevron.compact.down" : "keyboard")
+                            .frame(width: 44, height: 44)
                     }
-                    .accessibilityLabel(Text(AppLocalization.string("Keyboard")))
+                    .accessibilityLabel(Text(display.view.isFirstResponder
+                        ? AppLocalization.string("Hide Keyboard") : AppLocalization.string("Keyboard")))
+                    .accessibilityIdentifier("code.keyboard.toggle")
                 } else if session.phase == .connecting || (active && connected && supported && !hostWatch.watching) {
                     ProgressView()
                         .accessibilityLabel(AppLocalization.string("Connecting…"))
@@ -496,7 +526,7 @@ struct CodeTerminalPage: View {
                         ForEach(session.tabs) { row in
                             let current = session.selected?.id == row.id
                             Button {
-                                if !current { restoreKeyboard = true; session.switchTab(row.id) }
+                                if !current { session.switchTab(row.id) }
                             } label: {
                                 HStack(spacing: 5) {
                                     if current { Image(systemName: "terminal.fill") }
@@ -583,7 +613,7 @@ struct CodeTerminalPage: View {
                 }.disabled(zoom == 0)
             }
             Section {
-                Button { session.detach(); restoreKeyboard = true } label: {
+                Button { session.detach() } label: {
                     Label(AppLocalization.string("Detach"), systemImage: "rectangle.portrait.and.arrow.right")
                 }.accessibilityIdentifier("code.detach")
                 if typing && !session.updating {
@@ -604,9 +634,20 @@ struct CodeTerminalPage: View {
         HStack(spacing: 0) {
             navigationKey(AppLocalization.string("Line start"), display.lineKey(home: true))
             navigationKey(AppLocalization.string("Line end"), display.lineKey(home: false))
-            Button { _ = display.view.resignFirstResponder() } label: {
-                Image(systemName: "keyboard.chevron.compact.down").frame(width: 44, height: 44)
-            }.accessibilityLabel(Text(AppLocalization.string("Keyboard")))
+            Button(action: hideKeyboard) {
+                HStack(spacing: 5) {
+                    Image(systemName: "keyboard.chevron.compact.down")
+                    Text(AppLocalization.string("Hide")).lineLimit(1).minimumScaleFactor(0.75)
+                }
+                .scaledFont(.footnote)
+                .padding(.horizontal, 10)
+                .frame(minWidth: 44, minHeight: 44)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.borderedProminent)
+            .controlSize(.small)
+            .accessibilityLabel(Text(AppLocalization.string("Hide Keyboard")))
+            .accessibilityIdentifier("code.keyboard.hide")
         }.background(.bar)
     }
 
@@ -698,7 +739,10 @@ final class CodeDisplay: ObservableObject, @preconcurrency TerminalViewDelegate 
         session?.paste(text, bracketed: view.getTerminal().bracketedPasteMode)
     }
 
-    func cancelPaste() { pendingPaste = nil; confirmPaste = false }
+    func cancelPaste() {
+        pendingPaste = nil
+        if confirmPaste { confirmPaste = false }
+    }
 
     func lineKey(home: Bool) -> String {
         let application = view.getTerminal().applicationCursor
@@ -723,6 +767,8 @@ final class CodeDisplay: ObservableObject, @preconcurrency TerminalViewDelegate 
 
     private func show(_ id: String?, session: CodeSession) {
         guard displayedID != id else { return }
+        // A parked view can become current again before a queued task runs.
+        dismissKeyboard()
         cancelPaste()
         if displayedID == nil, let id, buffers[id] == nil {
             displayedID = id
@@ -770,15 +816,29 @@ final class CodeDisplay: ObservableObject, @preconcurrency TerminalViewDelegate 
     }
 
     func reset(_ session: CodeSession) {
+        dismissKeyboard()
         view.retire()
         view = CodeTerminalView.fresh(frame: view.frame)
         bind(session)
     }
 
+    private var pendingFocus: Task<Void, Never>?
+
+    func dismissKeyboard() {
+        pendingFocus?.cancel()
+        pendingFocus = nil
+        if view.isFirstResponder { _ = view.resignFirstResponder() }
+    }
+
     func focus() {
-        Task { @MainActor [weak self] in
-            guard let self, self.session?.phase == .live, self.view.window != nil,
-                  self.view.acceptsInput else { return }
+        pendingFocus?.cancel()
+        let target = view
+        pendingFocus = Task { @MainActor [weak self, weak target] in
+            guard !Task.isCancelled, let self else { return }
+            self.pendingFocus = nil
+            guard self.view === target, self.view.window != nil,
+                  self.view.acceptsInput, !self.view.isFirstResponder,
+                  let session = self.session, session.acceptsInput, session.host.current else { return }
             _ = self.view.becomeFirstResponder()
         }
     }
