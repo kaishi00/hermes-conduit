@@ -289,6 +289,7 @@ extension AppState {
                 // one that stops before asking shows no banner from an
                 // earlier answer either.
                 shownChat.reconciliationSessionWasNotFound = false
+                shownChat.reconciliationNotFoundMayPass = false
                 resumedBeforeList = await reconcile(
                     sessionId: savedChat.sessionID,
                     using: client,
@@ -673,7 +674,7 @@ extension AppState {
                 }
                 if !succeeded,
                    purpose == .automaticReturn,
-                   shownChat.reconciliationSessionWasNotFound,
+                   shownChat.reconciliationListedSessionIsGone,
                    resumeRecoveryOwnsViewport(
                     token: token,
                     profile: profile,
@@ -743,8 +744,18 @@ extension AppState {
                         historySourceUnavailable: historySourceUnavailable
                     )
                 }
+                // A Bot Chat comes here whether the list has it or not, and a
+                // listed chat is given up only for good (see
+                // `reconciliationListedSessionIsGone`). So is one the list
+                // may still have further down: its older pages are read
+                // after this sync, and the retry decides with all of them.
+                // The list as it is now too: a read that landed while the
+                // chat was asked for may have brought it.
+                let savedIDs = storedReferenceAliases.union([missingSavedSessionID])
+                let savedMayBeListed = catalogLoad.olderPagesDeferred
+                    || (allSessions + sessions + cronSessions).contains { Self.resumeRow($0, isAmong: savedIDs) }
                 if !succeeded,
-                   shownChat.reconciliationSessionWasNotFound,
+                   savedMayBeListed ? shownChat.reconciliationListedSessionIsGone : shownChat.reconciliationSessionWasNotFound,
                    automaticChatResumeWorkIsCurrent(
                     automaticWorkToken,
                     syncOperationID: automaticOperationID
@@ -820,7 +831,7 @@ extension AppState {
                             chatSyncErrorMessage = nil
                         }
                         if !fallbackSucceeded,
-                           shownChat.reconciliationSessionWasNotFound,
+                           shownChat.reconciliationListedSessionIsGone,
                            resumeRecoveryOwnsViewport(
                             token: token,
                             profile: profile,
@@ -848,7 +859,7 @@ extension AppState {
                         }
                         if !fallbackSucceeded,
                            !shownChat.reconciliationWasIdentityRejected,
-                           !shownChat.reconciliationSessionWasNotFound,
+                           !shownChat.reconciliationListedSessionIsGone,
                            automaticChatResumeWorkIsCurrent(
                             automaticWorkToken,
                             syncOperationID: automaticOperationID
@@ -1118,7 +1129,7 @@ extension AppState {
                 if chatSyncErrorMessage == handledError { chatSyncErrorMessage = nil }
                 return .completed
             }
-            if shownChat.reconciliationSessionWasNotFound {
+            if shownChat.reconciliationListedSessionIsGone {
                 dead.formUnion(fallbackIDs)
                 dead.formUnion([fallback.storedSessionId].compactMap { $0 })
                 deadResumeRowIDs[deadRowKey, default: []].formUnion(dead)
@@ -1216,7 +1227,9 @@ extension AppState {
             automaticWorkToken: automaticWorkToken,
             automaticSyncOperationID: automaticSyncOperationID,
             requiredViewportTransitionGeneration: requiredViewportTransitionGeneration,
-            historySourceUnavailable: historySourceUnavailable
+            historySourceUnavailable: historySourceUnavailable,
+            // The runtime id was asked for twice already, a moment apart.
+            askedAgain: true
         )
         // The runtime id's "Failed to restore this conversation" was handled
         // by this resume; the conversation is on screen.
@@ -1875,7 +1888,8 @@ extension AppState {
         presentationMigrationSessionIDs: Set<String> = [],
         conversationProfile: String? = nil,
         widgetLease: WidgetLaunchLease? = nil,
-        listForUnprovenIdentity: CatalogReadFailure? = nil
+        listForUnprovenIdentity: CatalogReadFailure? = nil,
+        askedAgain: Bool = false
     ) async -> Bool {
         guard automaticChatResumeWorkIsCurrent(
             automaticWorkToken,
@@ -1954,6 +1968,7 @@ extension AppState {
         shownChat.durablePersistedRowIDs = []
         shownChat.reconciliationWasIdentityRejected = false
         shownChat.reconciliationSessionWasNotFound = false
+        shownChat.reconciliationNotFoundMayPass = false
         shownChat.reconciliationAwaitsTheList = false
         shownChat.reconciliationWasKanbanWorker = false
         shownChat.reconciliationCouldNotReachHermes = false
@@ -2060,7 +2075,7 @@ extension AppState {
                 do {
                     result = try await resumedSession
                 } catch {
-                    resumeRPCFailedSessionNotFound = (error as? RpcError)?.code == 4007
+                    resumeRPCFailedSessionNotFound = HermesClient.isResumeNotFoundError(error)
                     throw error
                 }
                 switch await transcriptOutcome {
@@ -2080,7 +2095,7 @@ extension AppState {
                         do {
                             result = try await resumeCarryingTranscript()
                         } catch {
-                            resumeRPCFailedSessionNotFound = (error as? RpcError)?.code == 4007
+                            resumeRPCFailedSessionNotFound = HermesClient.isResumeNotFoundError(error)
                             throw error
                         }
                     }
@@ -2091,7 +2106,7 @@ extension AppState {
                     do {
                         result = try await resumeCarryingTranscript()
                     } catch {
-                        resumeRPCFailedSessionNotFound = (error as? RpcError)?.code == 4007
+                        resumeRPCFailedSessionNotFound = HermesClient.isResumeNotFoundError(error)
                         throw error
                     }
                 case .failed(let error):
@@ -2103,7 +2118,7 @@ extension AppState {
                 do {
                     result = try await resumeCarryingTranscript()
                 } catch {
-                    resumeRPCFailedSessionNotFound = (error as? RpcError)?.code == 4007
+                    resumeRPCFailedSessionNotFound = HermesClient.isResumeNotFoundError(error)
                     throw error
                 }
             }
@@ -2717,11 +2732,52 @@ extension AppState {
                     widgetLease: widgetLease
                 )
             }
+            if resumeRPCFailedSessionNotFound, !askedAgain {
+                let again = await resumeAddressAfterNotFound(
+                    sessionId,
+                    refusal: error,
+                    conversationIdentity: conversationIdentity,
+                    conversationProfile: conversationProfile,
+                    askedProfile: conversationScopeProfile,
+                    workspaceProfile: profile,
+                    isOwnOpen: automaticWorkToken == nil && automaticSyncOperationID == nil
+                )
+                guard resumeRecoveryOwnsViewport(
+                    token: token,
+                    profile: profile,
+                    client: client,
+                    automaticWorkToken: automaticWorkToken,
+                    automaticSyncOperationID: automaticSyncOperationID,
+                    requiredViewportTransitionGeneration: requiredViewportTransitionGeneration
+                ), widgetLease?.isCurrent != false else {
+                    settleReconciliation(token, automaticSyncOperationID: automaticSyncOperationID)
+                    return false
+                }
+                if let again {
+                    return await reconcile(
+                        sessionId: again.sessionID,
+                        using: client,
+                        token: token,
+                        acceptedSessionIDs: acceptedSessionIDs.union([sessionId]),
+                        conversationIdentity: conversationIdentity,
+                        automaticWorkToken: automaticWorkToken,
+                        automaticSyncOperationID: automaticSyncOperationID,
+                        requiredViewportTransitionGeneration: requiredViewportTransitionGeneration,
+                        historySourceUnavailable: historySourceUnavailable,
+                        presentationMigrationSessionIDs: presentationMigrationSessionIDs,
+                        conversationProfile: again.profile,
+                        widgetLease: widgetLease,
+                        listForUnprovenIdentity: listForUnprovenIdentity,
+                        askedAgain: true
+                    )
+                }
+            }
             // Before the failure state, which the replayed prompts' running
             // edge must not overwrite.
             replayBufferedDecisionPrompts(for: token)
             turnState = .reconnecting
             shownChat.reconciliationSessionWasNotFound = resumeRPCFailedSessionNotFound
+            shownChat.reconciliationNotFoundMayPass = resumeRPCFailedSessionNotFound && HermesClient.isAuthorityNotFound(error)
             shownChat.reconciliationCouldNotReachHermes = !resumeRPCFailedSessionNotFound
                 && Self.couldNotReachHermes(error)
             // Hermes answered, and this chat isn't coming: a copy that waited
@@ -2757,6 +2813,53 @@ extension AppState {
             return false
         }
     }
+
+    /// How to ask once more for a chat `session.resume` just said isn't
+    /// there, or nil when that answer stands (issue 5227: opening the same
+    /// chat again worked).
+    ///
+    /// - An open of its own (a tap, a push, a link, a refresh) by a runtime
+    ///   id Hermes has dropped asks by the chat's stored id. An automatic
+    ///   sync does that itself (`resumeByStoredIDAfterNotFound`).
+    /// - One made before the bots were read may be a Bot Chat asked for in
+    ///   the dashboard's profile: the bots are read, and it goes to the
+    ///   bot's.
+    /// - The session authority answers `not_found` too while it lets a chat
+    ///   go or takes it back, so the same request goes once more after a
+    ///   moment, and only a second refusal counts as the chat not being
+    ///   there. A chat the list still has isn't given up for it even then
+    ///   (`reconciliationListedSessionIsGone`): the next sync asks again.
+    private func resumeAddressAfterNotFound(
+        _ sessionId: String,
+        refusal: Error,
+        conversationIdentity: ConversationIdentity?,
+        conversationProfile: String?,
+        askedProfile: String?,
+        workspaceProfile: String,
+        isOwnOpen: Bool
+    ) async -> (sessionID: String, profile: String?)? {
+        var target = sessionId
+        var scope = askedProfile
+        if isOwnOpen {
+            if let stored = conversationIdentity?.durableSessionID, !stored.isEmpty { target = stored }
+            if conversationProfile == nil {
+                await loadChatResumeBotRoster()
+                scope = botScopeProfile(forSessionIDs: [sessionId, target], workspaceProfile: workspaceProfile)
+                    ?? askedProfile
+            }
+        }
+        if target != sessionId || scope != askedProfile {
+            noteConnectionStep("Chat resume asked again by the chat's stored id or its bot's profile")
+            return (target, scope)
+        }
+        guard HermesClient.isAuthorityNotFound(refusal) else { return nil }
+        try? await Task.sleep(for: Self.resumeAskAgainDelay)
+        noteConnectionStep("Chat resume asked again: Hermes said the chat isn't there")
+        return (target, scope)
+    }
+
+    /// A seam for tests.
+    static var resumeAskAgainDelay: Duration = .milliseconds(800)
 
     /// Whether the rows on screen are the chat these ids name: the open
     /// chat by any id it answers to (its durable id, a rotated runtime, the

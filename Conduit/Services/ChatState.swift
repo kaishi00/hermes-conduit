@@ -208,6 +208,16 @@ final class ChatState {
     /// that its requested session no longer exists. Callers use this to
     /// retire a saved automatic-return target instead of retrying it forever.
     var reconciliationSessionWasNotFound = false
+    /// Set with `reconciliationSessionWasNotFound` when the session
+    /// authority said so (`not_found`): it also answers that while it hands
+    /// a chat over, so on its own it isn't proof the chat was deleted.
+    var reconciliationNotFoundMayPass = false
+    /// Whether a chat the list still has is gone all the same: refused for
+    /// good (4007, a Kanban worker). The authority's `not_found` about a
+    /// listed chat is tried again instead (issue 5227).
+    var reconciliationListedSessionIsGone: Bool {
+        reconciliationSessionWasNotFound && !reconciliationNotFoundMayPass
+    }
     /// Set when the resume RPC refused a Kanban worker's transcript (4132).
     /// Hermes never reopens one as a chat, so it also counts as not found:
     /// a saved automatic-return target is retired and a notification isn't

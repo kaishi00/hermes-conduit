@@ -5147,6 +5147,69 @@ extension AppStateMultiDashboardTests {
         XCTAssertEqual(lookups(), 4)
     }
 
+    /// Issue 5111: a chat in the home folder names its sent files from
+    /// there (`.hermes/attachments/…`), so a tap on one did nothing.
+    func testASentFileNamedFromTheChatsFolderIsFoundOnTheHost() async throws {
+        let (appState, held, _) = heldSwitchFixture()
+        appState.setNotifierPluginStateForTesting(.reported(
+            version: "0.132.0",
+            capabilities: [WorkspaceFilesClient.capability, WorkspaceFilesClient.resolveCapability]
+        ))
+        appState.sessions = [macSession("chat-1")]
+        appState.activeSessionId = "chat-1"
+        appState.runtime.cwd = "/w/app"
+        let sent = ".hermes/attachments/notes.txt"
+
+        let full = await appState.hostPaths(ofSentFile: "/home/me/.hermes/attachments/notes.txt")
+        XCTAssertEqual(full, ["/home/me/.hermes/attachments/notes.txt"], "a full path is asked for as it is")
+
+        let found = Task { await appState.hostPaths(ofSentFile: sent) }
+        try await held.answer(["ok": true, "path": "/home/me/.hermes/attachments/notes.txt", "via": "chat"],
+                              toPathEnding: "/workspace/resolve")
+        let foundPaths = await found.value
+        XCTAssertEqual(foundPaths, ["/home/me/.hermes/attachments/notes.txt"], "the plugin knows where it is")
+
+        let missed = Task { await appState.hostPaths(ofSentFile: sent) }
+        try await held.answer(["ok": true, "path": NSNull()], toPathEnding: "/workspace/resolve")
+        let missedPaths = await missed.value
+        XCTAssertEqual(missedPaths, ["/w/app/.hermes/attachments/notes.txt", "~/.hermes/attachments/notes.txt"],
+                       "else the chat's folder, then the home folder")
+    }
+
+    /// #5258's review: another combined dashboard's chat, open in place, has
+    /// its files on that dashboard: found and read there, never on the one
+    /// on screen.
+    func testAFarChatsFilesAreReadFromItsOwnDashboard() async throws {
+        let (appState, held, vps) = heldSwitchFixture()
+        let connection = HermesConnection(baseUrl: vps.normalizedURL, ticket: "held")
+        let farHeld = HeldDashboardRequests(baseURL: vps.normalizedURL)
+        addTeardownBlock { @MainActor in farHeld.releaseAll() }
+        let kept = KeptDashboardRuntime(client: HermesClient(connection: connection, profile: "default"),
+                                        bridge: farHeld.bridge, connection: connection, keptAt: Date())
+        appState.keptDashboardRuntimes[vps.id] = kept
+        XCTAssertTrue(appState.chatMediaResolver === appState.gatewayMediaResolver, "the screen's own chat")
+
+        appState.runtime.cwd = "/mac/app"
+        kept.runtime.runtime.cwd = "/vps/app"
+        appState.farChat = FarChatOwner(dashboardID: vps.id, profile: "work")
+        addTeardownBlock { @MainActor in appState.farChat = nil }
+        let resolver = appState.chatMediaResolver
+        XCTAssertEqual(resolver.dashboardID, vps.id)
+        XCTAssertEqual(resolver.profile, "work")
+        XCTAssertTrue(appState.chatMediaResolver === resolver, "one instance, so its rows don't redraw")
+
+        let paths = await resolver.hostPaths(ofSentFile: ".hermes/attachments/a.txt")
+        XCTAssertEqual(paths, ["/vps/app/.hermes/attachments/a.txt", "~/.hermes/attachments/a.txt"])
+        let elsewhere = await appState.gatewayMediaResolver.hostPaths(ofSentFile: ".hermes/attachments/a.txt")
+        XCTAssertEqual(elsewhere, [".hermes/attachments/a.txt"], "the screen's reader isn't given the far host's paths")
+
+        let read = Task { await resolver.dataURL(for: "/vps/app/a.txt") }
+        try await farHeld.answer(["dataUrl": "data:text/plain;base64,aGk="], toPathEnding: "/api/fs/read-data-url")
+        let dataURL = await read.value
+        XCTAssertEqual(dataURL, "data:text/plain;base64,aGk=")
+        XCTAssertFalse(held.sent.contains { $0.path.hasPrefix("/api/fs/") }, "nothing was asked of the dashboard on screen")
+    }
+
     func testAVoiceCallTranscriptOpenOnTheOldDashboardIsClosedBySwitching() async {
         let (appState, _, vps) = heldSwitchFixture()
         appState.chatCallTranscript = VoiceChatCall(callID: "mac-call", turns: [])

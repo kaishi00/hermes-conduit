@@ -6021,6 +6021,19 @@ final class HermesClient: ObservableObject {
         return message.lowercased().contains("session not found")
     }
 
+    /// Whether `session.resume` says Hermes has no chat under that id and
+    /// profile: 4007 from the dashboard's gateway, `not_found` from the
+    /// session authority (issue 5227, which only 4007 counted before). A
+    /// 4001 with no reason isn't one: a resume doesn't answer it.
+    nonisolated static func isResumeNotFoundError(_ error: Error) -> Bool {
+        guard let refusal = error as? RpcError else { return false }
+        return refusal.code == 4007 || isAuthorityNotFound(refusal)
+    }
+
+    nonisolated static func isAuthorityNotFound(_ error: Error) -> Bool {
+        (error as? RpcError)?.reason == "not_found"
+    }
+
     /// Whether `error` means the hosted room is gone/tombstoned: `groups.*`
     /// answers the room-error envelope (4112 "room not found" / 4114) unless
     /// the caller opted into disbanded rooms. The room's driver keeps

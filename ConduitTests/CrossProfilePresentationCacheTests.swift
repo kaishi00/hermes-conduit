@@ -5881,6 +5881,12 @@ extension CrossProfilePresentationCacheTests {
         XCTAssertEqual(passing, .retry, "a failure that may pass is tried again")
         XCTAssertEqual(appState.notificationRouteFailure?.target, target, "its words wait for the retries' end")
 
+        // The authority's `not_found` may pass too.
+        script.error = RpcError(code: 4001, message: "not_found", reason: "not_found", method: "session.resume")
+        let notFound = await appState.openFarNotificationInPlace(target, in: mac.id)
+        XCTAssertEqual(notFound, .retry)
+        XCTAssertEqual(appState.notificationRouteFailure?.target, target)
+
         script.error = RpcError(code: 4007, message: "Session not found")
         let refused = await appState.openFarNotificationInPlace(target, in: mac.id)
         XCTAssertEqual(refused, .failed, "Hermes refused it: the same open would hear the same")
@@ -7082,6 +7088,10 @@ extension CrossProfilePresentationCacheTests {
         let goneRoomChat = await appState.openFarRoomChat("room-chat-0", profile: "atlas", in: mac.id)
         XCTAssertEqual(goneRoomChat, .gone)
         XCTAssertEqual(appState.errorMessage, "before")
+        // The authority's `not_found` leaves it to be asked for.
+        script.error = RpcError(code: 4001, message: "not_found", reason: "not_found", method: "session.resume")
+        let notFoundRoomChat = await appState.openFarRoomChat("room-chat-0", profile: "atlas", in: mac.id)
+        XCTAssertEqual(notFoundRoomChat, .notFound)
         script.error = nil
         appState.errorMessage = nil
         // From its room's Group Info: the room's chats are read from its

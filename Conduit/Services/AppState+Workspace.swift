@@ -221,8 +221,45 @@ extension AppState {
         guard let folder = chatWorkspaceFolder(far: far) else { return trimmed }
         var relative = trimmed
         while relative.hasPrefix("./") { relative.removeFirst(2) }
-        let separator = folder.hasSuffix("/") || folder.hasSuffix("\\") ? "" : "/"
+        // A POSIX folder's name may end in a backslash: only a slash ends it.
+        let posix = folder.hasPrefix("/") || folder.hasPrefix("~")
+        let separator = folder.hasSuffix("/") || (!posix && folder.hasSuffix("\\")) ? "" : "/"
         return folder + separator + relative
+    }
+
+    /// Where a file sent in the open chat may be on the host, likeliest
+    /// first. Hermes names it in the message from the chat's working folder
+    /// when its attachments folder is inside that ("`.hermes/attachments/…`"
+    /// for a chat in the home folder, the default), and by its full path
+    /// otherwise (issue 5111). The plugin finds the first kind; without it,
+    /// or if the chat has moved to another folder since, it is looked for in
+    /// the chat's folder, then in the home folder.
+    func hostPaths(ofSentFile path: String) async -> [String] {
+        let trimmed = path.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !Self.isAbsoluteWorkspacePath(trimmed) else { return [trimmed] }
+        let far = farChat
+        // Read before the wait: another chat may be open by its end.
+        let joined = absoluteWorkspacePath(trimmed, far: far)
+        let ids = activeChatArtifactSessionIDs
+        if !ids.isEmpty, workspacePlugin(far).reports(WorkspaceFilesClient.resolveCapability),
+           let found = try? await workspaceFilesClient(profile: workspaceProfile(far: far), far: far)
+               .resolve(path: trimmed, sessionIDs: ids) {
+            return [found]
+        }
+        return Self.sentFileCandidates(trimmed, inFolder: joined)
+    }
+
+    /// `joined` is `path` in the chat's folder, or `path` itself when the
+    /// chat has none.
+    nonisolated static func sentFileCandidates(_ path: String, inFolder joined: String) -> [String] {
+        let home = path.hasPrefix(".hermes/") ? "~/" + path : nil
+        return (joined == path ? [home ?? path] : [joined, home].compactMap { $0 })
+    }
+
+    /// Whether a sent file's reference is a path on the host to read it
+    /// from, not a copy on this device or a bare name.
+    nonisolated static func namesHostFile(_ uri: String) -> Bool {
+        !uri.hasPrefix("data:") && !uri.contains("://") && (uri.contains("/") || uri.contains("\\"))
     }
 
     /// A file path tapped in a reply: the open chat shows it in the Folder

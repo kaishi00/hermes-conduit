@@ -614,7 +614,7 @@ struct ChatView: View {
         // needs its text view: rows scrolling in mount no UITextViews.
         .environment(\.selectableTextDrawsUntilTouched, true)
         // Gateway videos, audio and documents open from a download (#569).
-        .environment(\.gatewayMediaFiles, appState.gatewayMediaResolver)
+        .environment(\.gatewayMediaFiles, appState.chatMediaResolver)
         // A tapped picture pages through the chat's pictures.
         .environment(\.imageGallery, appState.chatImageGallery)
         // Pictures' sizes from earlier launches, read once off the main
@@ -845,7 +845,7 @@ struct ChatView: View {
     private func messageRow(_ target: ChatMessageScrollTarget) -> some View {
         MessageBubble(
             message: target.message,
-            gatewayResolver: appState.gatewayMediaResolver,
+            gatewayResolver: appState.chatMediaResolver,
             step: target.step,
             stepsAbove: target.stepsAbove,
             reviewRun: target.reviewRun
@@ -2960,9 +2960,10 @@ enum AttachmentPreviewFilename {
     }
 }
 
-/// A message's file that isn't a picture: opens in Quick Look, and audio
-/// plays in place. A chat's sent files, and a group room's
-/// (GroupMessageFiles), read from the room's files.
+/// A message's file that isn't a picture: opens in Quick Look, a long paste
+/// in a page to read and copy (issue 5111), and audio plays in place. A
+/// chat's sent files, and a group room's (GroupMessageFiles), read from the
+/// room's files.
 struct UserDocumentAttachmentChip: View {
     let attachment: Attachment
     let gatewayResolver: GatewayMediaDataURLResolver?
@@ -2972,6 +2973,18 @@ struct UserDocumentAttachmentChip: View {
     @State private var failed = false
     @State private var tooLarge = false
     @State private var openTask: Task<Void, Never>?
+    @State private var paste: SentPaste?
+
+    private struct SentPaste: Identifiable {
+        let id = UUID()
+        let text: String
+    }
+
+    private enum OpenOutcome {
+        case presented
+        case tooLarge
+        case failed
+    }
 
     private var localFileURL: URL? {
         if let url = URL(string: attachment.uri), url.isFileURL {
@@ -2981,9 +2994,9 @@ struct UserDocumentAttachmentChip: View {
         return FileManager.default.fileExists(atPath: url.path) ? url : nil
     }
 
-    private var isRemoteHostPath: Bool {
-        attachment.uri.hasPrefix("/") || attachment.uri.hasPrefix("~/")
-    }
+    private var isHostFile: Bool { AppState.namesHostFile(attachment.uri) }
+
+    private var isPastedText: Bool { PastedText.isPastedText(attachment) }
 
     /// Audio the user attached plays in place, like the agent's (#439).
     private var isAudio: Bool {
@@ -3016,6 +3029,7 @@ struct UserDocumentAttachmentChip: View {
             openTask = nil
             loading = false
         }
+        .sheet(item: $paste) { SentPastedTextSheet(text: $0.text) }
     }
 
     private var chip: some View {
@@ -3057,74 +3071,107 @@ struct UserDocumentAttachmentChip: View {
             }.value
             return data.map(ChatAudioClipPlayer.LoadResult.loaded) ?? .unavailable
         }
-        guard isRemoteHostPath, let gatewayResolver else { return .unavailable }
-        switch await gatewayResolver.file(for: attachment.uri, maxBytes: DashboardFileDownloadLimits.maxInlineAudioBytes) {
-        case .downloaded(let download):
+        guard isHostFile, let gatewayResolver else { return .unavailable }
+        for path in await gatewayResolver.hostPaths(ofSentFile: attachment.uri) {
+            switch await gatewayResolver.file(for: path, maxBytes: DashboardFileDownloadLimits.maxInlineAudioBytes) {
+            case .downloaded(let download):
+                let data = await Task.detached(priority: .userInitiated) {
+                    defer { MediaPreviewPresenter.removeDirectory(download.directory) }
+                    return try? Data(contentsOf: download.file)
+                }.value
+                return data.map(ChatAudioClipPlayer.LoadResult.loaded) ?? .unavailable
+            case .tooLarge:
+                return .tooLarge
+            case .unavailable:
+                break
+            }
+            guard !Task.isCancelled else { return .unavailable }
+            guard let dataURL = await gatewayResolver.dataURL(for: path) else { continue }
+            guard !Task.isCancelled else { return .unavailable }
             let data = await Task.detached(priority: .userInitiated) {
-                defer { MediaPreviewPresenter.removeDirectory(download.directory) }
-                return try? Data(contentsOf: download.file)
+                DataURLLimits.decodeBase64DataURL(dataURL)
             }.value
             return data.map(ChatAudioClipPlayer.LoadResult.loaded) ?? .unavailable
-        case .tooLarge:
-            return .tooLarge
-        case .unavailable:
-            break
         }
-        guard !Task.isCancelled,
-              let dataURL = await gatewayResolver.dataURL(for: attachment.uri),
-              !Task.isCancelled else { return .unavailable }
-        let data = await Task.detached(priority: .userInitiated) {
-            DataURLLimits.decodeBase64DataURL(dataURL)
-        }.value
-        return data.map(ChatAudioClipPlayer.LoadResult.loaded) ?? .unavailable
+        return .unavailable
     }
 
     private func open() {
-        if let localFileURL {
+        if let localFileURL, !(isPastedText && PastedText.opensAsText(fileAt: localFileURL)) {
             tooLarge = false
             failed = !MediaPreviewPresenter.shared.present(fileURL: localFileURL, title: AttachmentTypePolicy.displayName(for: attachment))
             return
         }
-        guard !loading, isRemoteHostPath, let gatewayResolver else { return }
+        guard !loading else { return }
         loading = true
         failed = false
         tooLarge = false
         // Cancelled on disappear, so a slow fetch can't pop a preview over
         // whatever screen the user moved on to.
         openTask = Task {
-            var presented = false
-            var hitSizeLimit = false
-            // A video or a sound plays as it arrives, never downloaded whole first.
-            if await gatewayResolver.openStreamed(attachment.uri, title: AttachmentTypePolicy.displayName(for: attachment)) {
-                guard !Task.isCancelled else { return }
-                loading = false
-                return
-            }
-            guard !Task.isCancelled else { return }
-            switch await gatewayResolver.file(for: attachment.uri) {
-            case .downloaded(let download):
-                if !Task.isCancelled {
-                    presented = MediaPreviewPresenter.shared.present(downloaded: download)
-                } else {
-                    MediaPreviewPresenter.removeDirectory(download.directory)
-                }
-            case .tooLarge:
-                hitSizeLimit = true
-            case .unavailable:
-                if !Task.isCancelled,
-                   let dataURL = await gatewayResolver.dataURL(for: attachment.uri),
-                   !Task.isCancelled {
-                    presented = await MediaPreviewPresenter.shared.present(
-                        dataURL: dataURL,
-                        filename: AttachmentPreviewFilename.make(name: attachment.name, uri: attachment.uri)
-                    )
-                }
-            }
+            let outcome = await fetchAndPresent()
             guard !Task.isCancelled else { return }
             loading = false
-            tooLarge = hitSizeLimit
-            failed = !presented
+            tooLarge = outcome == .tooLarge
+            // The copy here is gone, or the host couldn't give it: said on
+            // the chip, never a tap that does nothing.
+            failed = outcome != .presented
         }
+    }
+
+    private func fetchAndPresent() async -> OpenOutcome {
+        if let localFileURL { return await presentPaste(fileAt: localFileURL) }
+        guard isHostFile, let gatewayResolver else { return .failed }
+        for path in await gatewayResolver.hostPaths(ofSentFile: attachment.uri) {
+            guard !Task.isCancelled else { return .failed }
+            // A video or a sound plays as it arrives, never downloaded whole first.
+            if await gatewayResolver.openStreamed(path, title: AttachmentTypePolicy.displayName(for: attachment)) {
+                return .presented
+            }
+            guard !Task.isCancelled else { return .failed }
+            switch await gatewayResolver.file(for: path) {
+            case .downloaded(let download):
+                guard !Task.isCancelled else {
+                    MediaPreviewPresenter.removeDirectory(download.directory)
+                    return .failed
+                }
+                if isPastedText, PastedText.opensAsText(fileAt: download.file) {
+                    let outcome = await presentPaste(fileAt: download.file)
+                    MediaPreviewPresenter.removeDirectory(download.directory)
+                    return outcome
+                }
+                return MediaPreviewPresenter.shared.present(downloaded: download) ? .presented : .failed
+            case .tooLarge:
+                return .tooLarge
+            case .unavailable:
+                break
+            }
+            guard !Task.isCancelled else { return .failed }
+            guard let dataURL = await gatewayResolver.dataURL(for: path) else { continue }
+            guard !Task.isCancelled else { return .failed }
+            if isPastedText, dataURL.utf8.count * 3 / 4 <= PastedText.maxReadableBytes {
+                return presentPaste(await Task.detached(priority: .userInitiated) {
+                    DataURLLimits.decodeBase64DataURL(dataURL).map { String(decoding: $0, as: UTF8.self) }
+                }.value)
+            }
+            return await MediaPreviewPresenter.shared.present(
+                dataURL: dataURL,
+                filename: AttachmentPreviewFilename.make(name: attachment.name, uri: attachment.uri)
+            ) ? .presented : .failed
+        }
+        return .failed
+    }
+
+    private func presentPaste(fileAt url: URL) async -> OpenOutcome {
+        presentPaste(await Task.detached(priority: .userInitiated) {
+            (try? Data(contentsOf: url)).map { String(decoding: $0, as: UTF8.self) }
+        }.value)
+    }
+
+    private func presentPaste(_ text: String?) -> OpenOutcome {
+        guard let text, !Task.isCancelled else { return .failed }
+        paste = SentPaste(text: text)
+        return .presented
     }
 }
 
@@ -4722,6 +4769,7 @@ struct ToolCard: View {
     var grouped = false
     @Environment(\.chatRowState) private var rowState
     @Environment(\.chatRowActions) private var rowActions
+    @Environment(\.gatewayMediaFiles) private var gatewayMediaFiles
     /// Acted on, not observed: what a row shows comes from `rowState`.
     private var appState: AppState { rowActions.required }
     @Environment(\.sizeCategory) private var sizeCategory
@@ -4738,7 +4786,8 @@ struct ToolCard: View {
                 expandToolsByDefault: rowState.displayPreferences.expandToolsByDefault,
                 sizeCategory: sizeCategory,
                 grouped: grouped,
-                gatewayResolver: appState.gatewayMediaResolver
+                // Its own chat's reader: a pane or a window draws another chat than the screen's.
+                gatewayResolver: gatewayMediaFiles ?? appState.chatMediaResolver
             )
             .equatable()
         }
@@ -6270,6 +6319,7 @@ struct StreamingBubble: View {
     let text: String
     let active: Bool
     @Environment(\.chatRowState) private var rowState
+    @Environment(\.gatewayMediaFiles) private var gatewayMediaFiles
     @Environment(\.chatRowActions) private var rowActions
     /// Acted on, not observed: what a row shows comes from `rowState`.
     private var appState: AppState { rowActions.required }
@@ -6305,7 +6355,9 @@ struct StreamingBubble: View {
                 text: text,
                 active: active,
                 gatewayMediaDataURL: { path in
-                    await appState.gatewayMediaDataURL(for: path, profile: rowState.activeProfile)
+                    // The chat's own reader: a far chat's files are on its dashboard.
+                    if let gatewayMediaFiles { return await gatewayMediaFiles.dataURL(for: path) }
+                    return await appState.gatewayMediaDataURL(for: path, profile: rowState.activeProfile)
                 }
             )
             .frame(maxWidth: .infinity, alignment: .leading)

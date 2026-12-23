@@ -3344,6 +3344,43 @@ final class BotModeTests: XCTestCase {
         XCTAssertEqual(harness.appState.activeSessionId, "ordinary-stored")
     }
 
+    /// Issue 5227: a Bot Chat opened before this connection's bots were read
+    /// (a push, a link) went out in the dashboard's profile, where Hermes has
+    /// no such chat. The bots are read and it opens in its bot's.
+    func testABotChatRefusedInTheDashboardsProfileOpensInItsBots() async {
+        var asked: [String] = []
+        weak var loading: AppState?
+        let bot = makeBot(name: "atlas", canonicalID: "stored-atlas")
+        let harness = makeBotHarness(lifecycleOperations: ChatResumeLifecycleOperations(
+            openSessionWithProfile: { _, id, _, profile in
+                asked.append("\(id):\(profile ?? "nil")")
+                guard profile == "atlas" else {
+                    throw RpcError(code: 4007, message: "session not found")
+                }
+                return SessionResumeResult(
+                    sessionId: "runtime-atlas",
+                    storedSessionId: "stored-atlas",
+                    messages: [],
+                    snapshot: SessionRuntimeSnapshot(object: ["running": .bool(false)])
+                )
+            },
+            refreshContext: { _, _ in },
+            loadBotRoster: { loading?.botRoster = [bot] }
+        ))
+        loading = harness.appState
+        harness.appState.client = HermesClient(
+            connection: HermesConnection(baseUrl: "https://one.example", ticket: "ticket"),
+            profile: "default"
+        )
+
+        let opened = await harness.appState.requestOpenSession("stored-atlas").value
+
+        XCTAssertTrue(opened)
+        XCTAssertEqual(asked, ["stored-atlas:nil", "stored-atlas:atlas"])
+        XCTAssertEqual(harness.appState.activeBotChatProfile, "atlas")
+        XCTAssertNil(harness.appState.errorMessage)
+    }
+
     /// The stored conversation was deleted while the app was away: the 4007
     /// answer drops it and the replacement is chosen by the AUTHORITATIVE
     /// activity instant — not by list position, which merges cached rows behind
@@ -5172,6 +5209,36 @@ final class BotModeTests: XCTestCase {
         XCTAssertTrue(botChat)
         XCTAssertEqual(resumedIDs, ["ordinary-1", "default-bot-chat"])
         XCTAssertEqual(harness.appState.activeBotChatProfile, "default")
+    }
+
+    /// A push's chat the session authority didn't find is tried again with the
+    /// route's other passing failures; one Hermes refused for good isn't.
+    func testAPushForAChatNotFoundForAMomentIsTriedAgain() async {
+        let delay = AppState.resumeAskAgainDelay
+        AppState.resumeAskAgainDelay = .zero
+        defer { AppState.resumeAskAgainDelay = delay }
+        var refusal = RpcError(code: 4001, message: "not_found", reason: "not_found", method: "session.resume")
+        let harness = makeBotHarness(lifecycleOperations: ChatResumeLifecycleOperations(
+            loadCatalog: { _, _ in [self.makeSessionSummary(id: "ordinary-1", title: "Design review")] },
+            openSessionWithProfile: { _, _, _, _ in throw refusal },
+            refreshContext: { _, _ in },
+            botRoster: { _ in BotRosterSnapshot(bots: [], supportsBotProtocol: false) },
+            findBotChat: { _, _ in [] }
+        ))
+        let connection = HermesConnection(baseUrl: "https://one.example", ticket: "ticket")
+        harness.appState.client = HermesClient(connection: connection, profile: "default")
+        harness.appState.connection = connection
+        await harness.appState.refreshBotRoster()
+        let target = ConduitNotificationTarget(profile: "default", sessionId: "ordinary-1", type: "response")
+
+        let passing = await harness.appState.openNotificationTargetOutcome(target)
+        XCTAssertEqual(passing, .retry)
+        XCTAssertEqual(harness.appState.notificationRouteFailure?.target, target, "its words wait for the retries' end")
+
+        refusal = RpcError(code: 4007, message: "session not found")
+        let refused = await harness.appState.openNotificationTargetOutcome(target)
+        XCTAssertEqual(refused, .failed)
+        XCTAssertNil(harness.appState.notificationRouteFailure)
     }
 
     /// Crossing into another profile that is on the roster is still a workspace

@@ -41,6 +41,16 @@ enum PastedText {
         AttachmentSizeLimit.allows(byteCount: Int64(text.utf8.count), megabytes: limitMegabytes)
     }
 
+    /// Past this a sent paste opens in Quick Look, which reads a file as it
+    /// scrolls, instead of being laid out whole in a page.
+    static let maxReadableBytes = 1_000_000
+
+    /// Whether a sent paste's file is small enough to read in a page.
+    static func opensAsText(fileAt url: URL) -> Bool {
+        guard let bytes = (try? url.resourceValues(forKeys: [.fileSizeKey]))?.fileSize else { return false }
+        return bytes <= maxReadableBytes
+    }
+
     /// Desktop's name for a saved paste, `pasted_content_<stamp>_<hex>.txt`,
     /// which its chat reads as pasted content rather than a file.
     static func filename(now: Date = Date()) -> String {
@@ -192,14 +202,7 @@ struct PastedTextSheet: View {
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                 } else if actions == nil {
                     // Its upload has started: read and select, not edit.
-                    ScrollView {
-                        Text(text)
-                            .scaledFont(.body)
-                            .textSelection(.enabled)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .padding(.horizontal, 16)
-                            .padding(.vertical, 8)
-                    }
+                    PastedTextReader(text: text)
                 } else {
                     TextEditor(text: $text)
                         .scaledFont(.body)
@@ -250,5 +253,60 @@ struct PastedTextSheet: View {
                 if text != original { actions.save(text) }
             }
         }
+    }
+}
+
+/// A paste to read and select.
+private struct PastedTextReader: View {
+    let text: String
+
+    var body: some View {
+        ScrollView {
+            Text(text)
+                .scaledFont(.body)
+                .textSelection(.enabled)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, 16)
+                .padding(.vertical, 8)
+        }
+    }
+}
+
+/// A sent message's paste, read back from the host: all of it to read,
+/// select or copy (issue 5111).
+struct SentPastedTextSheet: View {
+    let text: String
+
+    @Environment(\.dismiss) private var dismiss
+    @State private var copied = false
+    /// A new tap starts the confirmation over.
+    @State private var copyCount = 0
+
+    var body: some View {
+        NavigationStack {
+            PastedTextReader(text: text)
+                .navigationTitle(Text(PastedText.displayName))
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .topBarLeading) {
+                        Button(copied ? AppLocalization.string("Copied") : AppLocalization.string("Copy")) {
+                            UIPasteboard.general.string = text
+                            Haptics.selection()
+                            copied = true
+                            copyCount += 1
+                        }
+                        .accessibilityIdentifier("chat.pastedText.copy")
+                    }
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Button(AppLocalization.string("Done")) { dismiss() }
+                    }
+                }
+        }
+        .task(id: copyCount) {
+            guard copyCount > 0 else { return }
+            await AskHermesPromptView.runCopiedConfirmation { copied = false }
+        }
+        .presentationDetents([.large])
+        .presentationDragIndicator(.visible)
     }
 }

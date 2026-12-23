@@ -34,6 +34,8 @@ extension GroupChatModelsTests {
         var storedID: String? = "new-chat"
         /// What each open answers, by chat id (opened when unset).
         var opens: [String: RoomChatOpenOutcome] = [:]
+        /// The chats Hermes' own record says are gone.
+        var gone: Set<String> = []
         private(set) var log: [String] = []
 
         var opener: RoomChatOpener {
@@ -60,6 +62,10 @@ extension GroupChatModelsTests {
                 open: { [unowned self] chatID, profile, title in
                     self.log.append("open \(chatID) \(profile)")
                     return self.opens[chatID] ?? .opened
+                },
+                isGone: { [unowned self] chatID, profile in
+                    self.log.append("gone? \(chatID) \(profile)")
+                    return self.gone.contains(chatID)
                 },
                 send: { [unowned self] _, text in
                     self.log.append("send \(text)")
@@ -182,6 +188,28 @@ extension GroupChatModelsTests {
         XCTAssertEqual(steps.log, ["chats default", "open chat-a default"], "no new chat, and nothing sent")
     }
 
+    /// Hermes says "not found" about a chat while it hands it over too:
+    /// only its own record of the chat being gone replaces it.
+    @MainActor
+    func testAKeptChatHermesDidNotFindIsReplacedOnlyOnceItsGone() async throws {
+        let steps = RoomChatSteps()
+        steps.kept = [RoomChat(roomID: "conduit-9", chatID: "chat-a", notesSeq: 3)]
+        steps.opens["chat-a"] = .notFound
+
+        let still = try await steps.opener.run(roomID: "conduit-9", roomName: "Zoo trip", profile: "default",
+                                               wrapUp: true)
+
+        XCTAssertEqual(still, .failed)
+        XCTAssertEqual(steps.log, ["chats default", "open chat-a default", "gone? chat-a default"],
+                       "it's still there: no new chat, and nothing sent")
+
+        steps.gone = ["chat-a"]
+        let replaced = try await steps.opener.run(roomID: "conduit-9", roomName: "Zoo trip", profile: "default",
+                                                  wrapUp: false)
+        XCTAssertEqual(replaced, .opened)
+        XCTAssertEqual(steps.log.last, "open new-chat default")
+    }
+
     @MainActor
     func testUnreadableRoomChatsMakeNoNewChat() async throws {
         let steps = RoomChatSteps()
@@ -301,8 +329,9 @@ extension GroupChatModelsTests {
     }
 
     /// The app's steps behind a room's chat, recorded: the opens (a kept
-    /// "chat-old" is gone, 4007), the creates and the titles.
+    /// "chat-old" is gone, 4007 unless set), the creates and the titles.
     final class RoomChatSessions {
+        var refusal = RpcError(code: 4007, message: "session not found")
         var opens: [(id: String, profile: String?)] = []
         var created: [String?] = []
         var titles: [(id: String, title: String, profile: String?)] = []
@@ -313,7 +342,7 @@ extension GroupChatModelsTests {
                 loadCatalog: { _, _ in [] },
                 openSessionWithProfile: { [unowned self] _, id, _, profile in
                     self.opens.append((id, profile))
-                    if id == "chat-old" { throw RpcError(code: 4007, message: "session not found") }
+                    if id == "chat-old" { throw self.refusal }
                     return SessionResumeResult(
                         sessionId: id, storedSessionId: id,
                         messages: [ChatMessage(id: "\(id)-m", role: .user, content: "hi", timestamp: "1")],
@@ -358,6 +387,40 @@ extension GroupChatModelsTests {
         XCTAssertNil(appState.botConversationProfileForTesting("chat-new"), "an ordinary chat, never a Bot Chat")
         XCTAssertNil(appState.activeRoomSurface)
         XCTAssertEqual(appState.roomHandedTo, .openedChat, "the chat shows where the room was, not Bots Home under it")
+    }
+
+    /// The session authority's `not_found` may pass: the room keeps its chat
+    /// while Hermes' record of it is there or can't be read, and gets a new
+    /// one once Hermes answers that the session is gone.
+    @MainActor
+    func testARoomChatNotFoundForAMomentStaysTheRooms() async throws {
+        let delay = AppState.resumeAskAgainDelay
+        AppState.resumeAskAgainDelay = .zero
+        defer { AppState.resumeAskAgainDelay = delay }
+        let answers: [(error: Error?, replaced: Bool)] = [
+            (nil, false),
+            (DashboardTicketBridgeError.http(status: 502, detail: "Bad Gateway"), false),
+            (DashboardTicketBridgeError.http(status: 404, detail: "Not Found"), false),
+            (DashboardTicketBridgeError.http(status: 404, detail: "Session not found"), true),
+        ]
+        for answer in answers {
+            let routes = CopiesRoutes(copies: [copiesCopy(yours: [["member_id": "m-kuro", "profile": "default", "handle": "kuro"]])])
+            routes.roomChats = [["room_id": "conduit-9", "chat_id": "chat-old", "notes_seq": 3]]
+            routes.sessionError = answer.error
+            let steps = RoomChatSessions()
+            steps.refusal = RpcError(code: 4001, message: "not_found", reason: "not_found", method: "session.resume")
+            let appState = try await postsOpenCopy(routes, report: roomChatsPluginReport, chatResume: steps.operations)
+            let kuro = try XCTUnwrap(appState.activeRoomChatAgents.first)
+
+            let failure = await appState.openRoomChat(with: kuro, wrapUp: false)
+
+            XCTAssertEqual(routes.sessionReads, ["/api/sessions/chat-old?profile=default"])
+            XCTAssertEqual(steps.created.count, answer.replaced ? 1 : 0)
+            XCTAssertEqual(routes.roomChatPuts.count, answer.replaced ? 1 : 0)
+            // The open closed the room, so the banner says it.
+            XCTAssertNil(failure)
+            XCTAssertEqual(appState.errorMessage, answer.replaced ? nil : RoomChatText.failure(RoomChatText.openFailure))
+        }
     }
 
     /// A new chat started over a room closes it for that chat: the shell
