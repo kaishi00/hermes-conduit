@@ -553,6 +553,8 @@ extension AppStateVoiceCapabilityTests {
         private(set) var forgotten: [String] = []
         /// The places of the changes and taps it heard.
         private(set) var heard: [String] = []
+        /// The value of each, nil for a tap.
+        private(set) var values: [String?] = []
         private var listeners: [String: (CardRuntime.Reply) -> Void] = [:]
         private var people: [String: Double] = [:]
 
@@ -576,6 +578,7 @@ extension AppStateVoiceCapabilityTests {
             } else {
                 people[card, default: 2] += 1
                 heard.append((message["event"] as? [String: Any])?["path"] as? String ?? "")
+                values.append((message["event"] as? [String: Any])?["value"] as? String)
             }
             guard answers else { return true }
             listener(.answer(["id": message["id"] ?? 0, "card": message["card"] ?? [String: Any](),
@@ -967,6 +970,7 @@ extension AppStateVoiceCapabilityTests {
         await waitUntil("the load and the change are answered") { program.answers == 3 }
         XCTAssertEqual(host.reads, 1, "the host's state is read first")
         XCTAssertEqual(runtime.savedPeople(1), 3)
+        XCTAssertEqual(runtime.values, ["4", "4"], "asked, then asked again")
         XCTAssertTrue(row.unanswered.isEmpty)
         program.end()
     }
