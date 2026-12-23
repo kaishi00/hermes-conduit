@@ -101,4 +101,142 @@ extension GuestAccessTests {
             XCTAssertEqual(mailbox.sent.map { $0.opened.kind }, ["guest.bots"])
         }
     }
+
+    /// What the owner's host does with a call's turn.
+    enum ClassicOutcome { case reply(String), stopped, failed, refused }
+
+    @MainActor
+    private func classicCall(_ outcome: ClassicOutcome, words: String = "Dinner?", cut: Bool = false,
+                             while body: (GuestClassicCall, ClassicCallParts, GuestFakeOwnerMailbox) async throws -> Void) async throws {
+        let marker = String(repeating: "a", count: 64)
+        let (session, mailbox, _, _) = try sessionFixture(respond: { opened in
+            if opened.kind == "guest.bots" {
+                return Self.ok(opened, .obj(["bots": .array([.obj(["id": .string("furina"), "name": .string("Furina")])]),
+                                             "classic": .string(marker)]))
+            }
+            guard opened.kind == "guest.classic", let turn = opened.body["turn"] else { return [] }
+            let taken = Self.ok(opened, .obj(["turn": turn, "chat": .string("c_call")]))
+            switch outcome {
+            case .reply(let text):
+                return taken + [("guest.done", .obj(["turn": turn, "n": .int(0), "part": .int(0), "parts": .int(1),
+                                                     "text": .string(text), "usage": .obj([:])]))]
+            case .stopped, .failed:
+                let code = if case .stopped = outcome { "stopped" } else { "bot_failed" }
+                return taken + [("guest.failed", .obj(["turn": turn, "n": .int(0), "code": .string(code)]))]
+            case .refused:
+                return [("guest.reply", .obj(["req": opened.body["req"] ?? .null, "ok": .bool(false), "code": .string("busy")]))]
+            }
+        })
+        session.start()
+        defer { session.stop() }
+        let model = GuestChatModel(session: session, bot: GuestBot(id: "furina", name: "Furina"), chat: nil)
+        let parts = ClassicCallParts(words: words, cut: cut)
+        let call = GuestClassicCall(makeCapture: { parts.capture() }, recognition: parts.recognition,
+                                    makeSynthesizer: { parts.voice }, playback: parts.playback)
+        defer { call.end() }
+        call.start(model)
+        try await waitUntil { call.phase == .listening }
+        XCTAssertEqual(parts.captures.count, 1)
+        try await body(call, parts, mailbox)
+    }
+
+    /// The reply is read, then the microphone opens again; a new microphone partway keeps the words.
+    @MainActor
+    func testClassicCallReadsTheReplyAndListensAgain() async throws {
+        for (cut, silent) in [(false, false), (true, false), (true, true)] {
+            try await classicCall(.reply("Hello"), cut: cut) { call, parts, mailbox in
+                parts.voice.silent = silent
+                parts.speak(changingMicrophone: true)
+                try await self.waitUntil { parts.captures.count == 2 && call.phase == .listening }
+                XCTAssertEqual(parts.voice.spoken, ["Hello"])
+                XCTAssertEqual(mailbox.kinds.filter { $0 == "guest.classic" }.count, 1)
+                // A voice that went quiet before its end, or before a sound, is said, not passed over (issue 5204).
+                XCTAssertEqual(call.readbackCut, cut)
+            }
+        }
+    }
+
+    /// A stopped turn, an empty reply and a sound with no words in it say nothing and go back to listening.
+    @MainActor
+    func testClassicCallListensAgainWithNothingToRead() async throws {
+        let cases: [(ClassicOutcome, String, Int)] = [(.stopped, "Dinner?", 1), (.reply(""), "Dinner?", 1), (.reply("Hello"), "", 0)]
+        for (outcome, words, turns) in cases {
+            try await classicCall(outcome, words: words) { call, parts, mailbox in
+                parts.speak()
+                try await self.waitUntil { parts.captures.count == 2 && call.phase == .listening }
+                XCTAssertEqual(parts.voice.spoken, [])
+                XCTAssertEqual(mailbox.kinds.filter { $0 == "guest.classic" }.count, turns)
+                XCTAssertFalse(call.readbackCut)
+            }
+        }
+    }
+
+    /// The host's refusal or a failed reply points to the chat, which says why; losing the
+    /// microphone points to the setup (issue 5204).
+    @MainActor
+    func testClassicCallSaysWhereItsFailureIsExplained() async throws {
+        for outcome in [ClassicOutcome.refused, .failed] {
+            try await classicCall(outcome) { call, parts, _ in
+                parts.speak()
+                try await self.waitUntil { call.phase == .failed }
+                XCTAssertTrue(call.failedInChat)
+                XCTAssertEqual(parts.captures.count, 1)
+            }
+        }
+        try await classicCall(.reply("Hello")) { call, parts, mailbox in
+            parts.captures[0].emitInterrupted()
+            try await self.waitUntil { call.phase == .failed }
+            XCTAssertFalse(call.failedInChat)
+            XCTAssertFalse(mailbox.kinds.contains("guest.classic"))
+        }
+    }
+}
+
+/// A guest call's microphones, recognition, voice and speaker.
+@MainActor
+private final class ClassicCallParts {
+    private(set) var captures: [MockCapture] = []
+    let recognition: MockDeviceTranscriber
+    let voice = ClassicCallVoice()
+    let playback = MockPlayback()
+
+    init(words: String, cut: Bool) {
+        recognition = MockDeviceTranscriber(transcript: words)
+        voice.gaveUp = cut
+    }
+
+    func capture() -> MockCapture {
+        let mic = MockCapture(permissionGranted: true)
+        captures.append(mic)
+        return mic
+    }
+
+    /// Words, then the quiet that ends them.
+    func speak(changingMicrophone: Bool = false) {
+        guard let mic = captures.last else { return XCTFail("no microphone open") }
+        let now = Date()
+        mic.emit(level: 0.2, at: now.addingTimeInterval(1))
+        if changingMicrophone { mic.emit(.routeChanged) }
+        mic.emit(level: 0.001, at: now.addingTimeInterval(2))
+        mic.emit(level: 0.001, at: now.addingTimeInterval(3))
+    }
+}
+
+@MainActor
+private final class ClassicCallVoice: OnDeviceSpeechSynthesizing {
+    private(set) var spoken: [String] = []
+    var gaveUp = false
+    /// It gives up before any audio.
+    var silent = false
+
+    func speak(_ text: String, language: String?, onAudio: @escaping @MainActor (Data, Double) -> Void,
+               onDone: @escaping @MainActor () -> Void) {
+        spoken.append(text)
+        Task { @MainActor in
+            if !self.silent { onAudio(Data([1, 0]), 22_050) }
+            onDone()
+        }
+    }
+
+    func stop() {}
 }

@@ -98,6 +98,11 @@ struct LastTurn: Equatable {
     /// written to it.
     var prompt: Int { input + cacheRead + cacheWrite }
 
+    /// The plugin sends 0 both for a reported zero and for a count it never
+    /// kept, so only cache activity proves a 0 was measured: a reply whose
+    /// whole prompt came from cache.
+    var inputReported: Bool { prompt > 0 }
+
     /// Share of the prompt served from cache, as a whole percent; nil while
     /// nothing was cached or reported.
     var cacheHitPercent: Int? {

@@ -7,13 +7,29 @@ final class GuestClassicCall: ObservableObject {
     private enum CallError: Error { case speechPermissionDenied }
     enum Phase { case ready, connecting, listening, muted, waiting, speaking, failed }
     @Published private(set) var phase: Phase = .ready
+    /// Why the call failed is in the chat: the host refused the turn, or its reply failed.
+    @Published private(set) var failedInChat = false
+    /// The last reply's voice stopped before its end.
+    @Published private(set) var readbackCut = false
     private var marker: String?
     private var work: Task<Void, Never>?
     private var monitor: Task<Void, Never>?
-    private var capture: AVAudioCaptureService?
-    private let recognition = AppleOnDeviceSpeechTranscriber(usePersonalVocabulary: false)
+    private var capture: AudioCaptureService?
+    private let makeCapture: @MainActor () -> AudioCaptureService
+    private let recognition: DeviceSpeechTranscriptionService
+    private let makeSynthesizer: @MainActor () -> OnDeviceSpeechSynthesizing
     private var output: OnDeviceSpeechStream?
-    private let playback = AVSpeechPlaybackService()
+    private let playback: SpeechPlaybackService
+
+    init(makeCapture: @escaping @MainActor () -> AudioCaptureService = { AVAudioCaptureService() },
+         recognition: DeviceSpeechTranscriptionService? = nil,
+         makeSynthesizer: @escaping @MainActor () -> OnDeviceSpeechSynthesizing = { SystemSpeechSynthesizer() },
+         playback: SpeechPlaybackService? = nil) {
+        self.makeCapture = makeCapture
+        self.recognition = recognition ?? AppleOnDeviceSpeechTranscriber(usePersonalVocabulary: false)
+        self.makeSynthesizer = makeSynthesizer
+        self.playback = playback ?? AVSpeechPlaybackService()
+    }
 
     func start(_ model: GuestChatModel) {
         guard phase == .ready else { return }
@@ -63,7 +79,7 @@ final class GuestClassicCall: ObservableObject {
         listen(model)
     }
 
-    func end(failed: Bool = false) {
+    func end(failed: Bool = false, inChat: Bool = false) {
         monitor?.cancel()
         monitor = nil
         work?.cancel()
@@ -75,6 +91,8 @@ final class GuestClassicCall: ObservableObject {
         output?.cancel()
         output = nil
         playback.stop()
+        readbackCut = false
+        failedInChat = failed && inChat
         phase = failed ? .failed : .ready
     }
 
@@ -83,13 +101,13 @@ final class GuestClassicCall: ObservableObject {
         work = Task {
             do {
                 try Task.checkCancellation()
-                let mic = AVAudioCaptureService()
+                let mic = makeCapture()
                 guard await mic.requestPermission() else { throw VoiceAudioError.microphonePermissionDenied }
                 try Task.checkCancellation()
                 try await check(model)
                 guard let marker, !model.sending, model.runningTurn == nil else { throw CancellationError() }
                 capture = mic
-                try mic.startListening()
+                try mic.startListening(includePreRoll: false)
                 phase = .listening
                 let words: String
                 do {
@@ -109,6 +127,7 @@ final class GuestClassicCall: ObservableObject {
                     listen(model)
                     return
                 }
+                readbackCut = false
                 // Hanging up releases audio, not a typed-equivalent turn already in flight.
                 let reply = try await model.classicReply(words, marker: marker)
                 try Task.checkCancellation()
@@ -119,11 +138,11 @@ final class GuestClassicCall: ObservableObject {
                 }
                 try Task.checkCancellation()
                 listen(model)
-            } catch { if !Task.isCancelled { end(failed: true) } }
+            } catch { if !Task.isCancelled { end(failed: true, inChat: error is GuestChatModel.ClassicTurnFailed) } }
         }
     }
 
-    private func utterance(_ mic: AVAudioCaptureService) async throws -> VoiceCapturedAudio {
+    private func utterance(_ mic: AudioCaptureService) async throws -> VoiceCapturedAudio {
         var utterance = GuestUtterance(at: Date())
         for await event in mic.events {
             try Task.checkCancellation()
@@ -142,22 +161,29 @@ final class GuestClassicCall: ObservableObject {
             case .listening: continue
             case .finished: return try mic.finishUtterance()
             // Discard silent PCM instead of accumulating an unbounded recording.
-            case .idle: try mic.startListening()
+            case .idle: try mic.startListening(includePreRoll: false)
             }
         }
         throw CancellationError()
     }
 
     private func speak(_ text: String) async throws {
-        let stream = OnDeviceSpeechStream(onStart: { [playback] in try playback.start(sampleRate: $0) },
+        let stream = OnDeviceSpeechStream(synthesizer: makeSynthesizer(),
+                                          onStart: { [playback] in try playback.start(sampleRate: $0) },
                                           onPCM16: { [playback] in _ = try playback.enqueuePCM16($0, sampleRate: $1) })
         output = stream
         try await stream.append(text)
-        guard try await stream.finish() else { throw CancellationError() }
+        let spoke = try await stream.finish()
+        // A voice that went quiet before its first sound left the reply
+        // unread too; the call says so and goes on.
+        guard spoke || stream.cutShort else { throw CancellationError() }
         try Task.checkCancellation()
-        try playback.finish()
-        await playback.drain()
-        try Task.checkCancellation()
+        if spoke {
+            try playback.finish()
+            await playback.drain()
+            try Task.checkCancellation()
+        }
+        readbackCut = stream.cutShort || playback.cutShort
         output = nil
     }
 }
@@ -203,7 +229,11 @@ struct GuestClassicBar: View {
             if call.phase == .ready {
                 Text(verbatim: AppLocalization.string("Classic call: speech stays on this device. Text goes to the shared bot like a chat.", table: .rooms))
             } else if call.phase == .failed {
-                Text(verbatim: AppLocalization.string("Call stopped. Check bot access, host version, microphone and offline speech.", table: .rooms))
+                Text(verbatim: call.failedInChat
+                    ? AppLocalization.string("Call stopped. The reason is in the chat.", table: .rooms)
+                    : AppLocalization.string("Call stopped. Check bot access, host version, microphone and offline speech.", table: .rooms))
+            } else if call.readbackCut {
+                Text(verbatim: AppLocalization.string("Some of that reply may not have been read aloud. It's all in the chat.", table: .rooms))
             }
             ViewThatFits(in: .horizontal) {
                 HStack(spacing: 12) { controls }
