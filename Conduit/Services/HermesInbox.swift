@@ -57,9 +57,9 @@ struct HermesInboxItem: Identifiable, Equatable, Sendable {
         var text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         // Code fences, with their language. First: a line that begins with one
         // would otherwise read as an open code block.
-        text = strip(text, "(?<![^ ])(?:```|~~~)[A-Za-z0-9_+-]*(?![^ ])")
+        text = strip(text, "(?<![^ ])(?:`{3,}|~{3,})[^ `]*(?![^ ])")
         // Headings: any at the start, "##" and deeper further in ("# 4" stays).
-        text = strip(text, "^ *(?:#{1,6} |> ?|[-*+] )+")
+        text = strip(text, "^ *(?:#{1,6} |> |[-*+] )+")
         text = strip(text, "(?<![^ ])#{2,6} ")
         text = strip(text, "!?\\[([^\\]]*)\\]\\([^()\\s]*\\)", "$1")
         // A table, known by its dashed row: its pipes become separators.

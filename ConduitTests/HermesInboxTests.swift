@@ -20,6 +20,10 @@ final class HermesInboxTests: XCTestCase {
         XCTAssertEqual(HermesInboxItem.plainPreview("> - [The log](https://example.com/log) is clean"), "The log is clean")
         XCTAssertEqual(HermesInboxItem.plainPreview("Ticket # 4 is open in C# and a | b stays"), "Ticket # 4 is open in C# and a | b stays")
         XCTAssertEqual(HermesInboxItem.plainPreview("  Working...  "), "Working...")
+        XCTAssertEqual(HermesInboxItem.plainPreview("~~~~ code here and more"), "code here and more")
+        XCTAssertEqual(HermesInboxItem.plainPreview("```c# var x = 1;"), "var x = 1;")
+        XCTAssertEqual(HermesInboxItem.plainPreview("```python3.11 import os"), "import os")
+        XCTAssertEqual(HermesInboxItem.plainPreview(">= 3 hosts down"), ">= 3 hosts down")
     }
 
     func testDecodesInboxListResponse() {
