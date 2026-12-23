@@ -380,6 +380,7 @@ extension MarkdownLargeDocumentTests {
         let before = InterfaceOrientationGate.landscapeHolders
         let viewer = ImageGalleryViewController(
             items: [ImageGalleryItem(id: "a", title: "a.png") { .unavailable }], startingAt: 0, placeholder: nil)
+        defer { viewer.finish() }
         viewer.beginTurning()
         viewer.beginTurning()
         XCTAssertEqual(InterfaceOrientationGate.landscapeHolders, before + 1)
