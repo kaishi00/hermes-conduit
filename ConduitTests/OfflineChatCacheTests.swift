@@ -5499,8 +5499,10 @@ final class OfflineChatCacheTests: XCTestCase {
         // Hermes has since bound to another chat.
         let windowed = try XCTUnwrap(state.windowChat(key))
         XCTAssertEqual(state.keptChatSendTarget(windowed), "a")
+        XCTAssertTrue(state.keptChatCardSessions(windowed).contains("a"))
         state.conversationIdentityIndex.recordAuthoritative(runtimeID: "a", durableID: "other", profile: state.activeProfile, source: .resume)
         XCTAssertNil(state.keptChatSendTarget(windowed), "Its id now goes to another chat")
+        XCTAssertFalse(state.keptChatCardSessions(windowed).contains("a"), "Nor do its cards name it (#5265)")
         state.conversationIdentityIndex.removeSessionIDs(["other"], profile: state.activeProfile)
         XCTAssertFalse(state.canSendInKeptChat(windowed), "No client to send through here")
         let sent = await state.sendInKeptChat(windowed, text: "Hello there")
