@@ -2810,8 +2810,14 @@ extension AppState {
             default:
                 let failure = AppLocalization.string("Failed to restore this conversation: \(UserFacingError.message(for: error))")
                 // Only an answer from Hermes: one that couldn't reach it
-                // is the saved copy's and the offline banner's to say.
-                if !chatRowsOnScreen.isEmpty, !resumeRPCFailedSessionNotFound,
+                // is the saved copy's and the offline banner's to say. A
+                // chat that is gone, or too long to resume, keeps its own
+                // line: trying again would hear the same.
+                let refusal = error as? RpcError
+                let asksNoRetry = refusal.map {
+                    HermesClient.isSessionNotFoundError($0) || HermesClient.isResumeTooLongError($0)
+                } ?? false
+                if !chatRowsOnScreen.isEmpty, !resumeRPCFailedSessionNotFound, !asksNoRetry,
                    !shownChat.reconciliationCouldNotReachHermes,
                    !shownChat.reconciliationWasIdentityRejected {
                     quietRestoreFailure = failure
