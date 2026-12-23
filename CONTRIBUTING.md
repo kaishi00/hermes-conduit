@@ -67,8 +67,8 @@ a maintainer adds the `run-review` label. CI checks every push, once GitHub
 no longer asks a maintainer to approve a first-time contributor's runs. The
 Mac build waits for that same label, unless you're on the trusted list, since
 all the repos share five Mac runners (Eric, 2026-12-23). Until then `CI Gate`
-is red and says so, which doesn't mean anything is wrong with the PR. Adding
-the label starts the build.
+is red on a PR that needs that build and says so, which doesn't mean anything
+is wrong with the PR. Adding the label starts the build.
 
 ## Review labels
 

@@ -103,7 +103,7 @@ class ForkMacBuildTests(unittest.TestCase):
         self.assertGreaterEqual(len(reviewers), 3)
         self.assertEqual(set(ci + reviewers), {ci[0]}, "every copy of the trusted list must match")
 
-    def _start(self, jobs=(), run=("completed", "failure")):
+    def _start(self, jobs=(), run=("completed", "failure"), now="open abc", refused=False):
         """What mac-build asked GitHub to do: any of `cancel` and `rerun`."""
         runs = [{"id": 123, "status": run[0], "conclusion": run[1]}] if run else []
         for name, value in (("runs", {"workflow_runs": runs}), ("jobs", {"jobs": list(jobs)}), ("log", None)):
@@ -117,14 +117,16 @@ class ForkMacBuildTests(unittest.TestCase):
                   'args="$*"\n'
                   'while [ $# -gt 0 ]; do [ "$1" = --jq ] && filter=$2; shift; done\n'
                   'case "$args" in\n'
-                  '  *"-X POST "*) exit 0 ;;\n'
+                  '  *"-X POST "*) exit "$REFUSED" ;;\n'
                   '  *"/workflows/ci.yml/runs "*"head_sha=abc"*) jq -r "$filter" "$STUB/runs" ;;\n'
                   '  *"/runs/123/jobs"*) jq -r "$filter" "$STUB/jobs" ;;\n'
                   '  *"/runs/123 --jq .status") [ "$(grep -c -- "/runs/123 --jq .status" "$STUB/log")" -lt 2 ]'
                   ' && echo in_progress || echo completed ;;\n'
+                  '  *"/pulls/42 "*) echo "$NOW" ;;\n'
                   '  *) echo "unexpected: $args" >&2; exit 1 ;;\nesac\n',
-        }, REPO="k/conduit", HEAD_SHA="abc")
-        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        }, REPO="k/conduit", PR="42", HEAD_SHA="abc", NOW=now, REFUSED=str(int(refused)))
+        self.assertEqual(result.returncode, int(refused), result.stdout + result.stderr)
+        self.assertEqual("::warning::The Mac build did not start." in result.stdout, refused)
         return re.findall(r"-X POST repos/k/conduit" + RUN + r"/(\w+)", read(os.path.join(self.tmp, "log")))
 
     @staticmethod
@@ -150,6 +152,15 @@ class ForkMacBuildTests(unittest.TestCase):
         self.assertEqual(self._start([self._job("Plan", "ubuntu-latest", None)], ("in_progress", None)),
                          ["cancel", "rerun"])
 
+    def test_a_pr_that_moved_on_keeps_its_newer_run(self):
+        for now in ("open def", "closed abc"):
+            with self.subTest(now):
+                self.assertEqual(self._start([self._job("Plan", "ubuntu-latest", "success")], now=now), [])
+
+    def test_a_refused_rerun_says_what_to_do(self):
+        # GitHub refuses one more than 30 days after the run began.
+        self.assertEqual(self._start([self._job("Plan", "ubuntu-latest", "success")], refused=True), ["rerun"])
+
     def test_nothing_to_start_without_a_run_or_before_its_approval(self):
         self.assertEqual(self._start(run=None), [])
         self.assertEqual(self._start(run=("completed", "action_required")), [])
@@ -161,7 +172,7 @@ class ForkMacBuildTests(unittest.TestCase):
                           "github.event.pull_request.head.repo.full_name != github.repository"):
             self.assertIn(condition, job)
         self.assertNotIn("actions/checkout", job)
-        self.assertIn("    permissions:\n      actions: write\n    steps:\n", job)
+        self.assertIn("    permissions:\n      actions: write\n      pull-requests: read\n    steps:\n", job)
         self.assertNotIn("${{", workflow_step_script(REVIEW, START_STEP))
 
 

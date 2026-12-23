@@ -239,14 +239,18 @@ jobs:
     timeout-minutes: 10
     permissions:
       actions: write
+      pull-requests: read
     steps:
       - name: Run CI again with its Mac build
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
-          set -euo pipefail
+          set -Eeuo pipefail
+          # GitHub refuses a run over 30 days old, for one.
+          trap 'echo "::warning::The Mac build did not start. Re-run CI by hand, or push to the PR while it has the label."' ERR
           run=$(gh api -X GET "repos/$REPO/actions/workflows/ci.yml/runs" \
             -f event=pull_request -f head_sha="$HEAD_SHA" -F per_page=1 \
             --jq '.workflow_runs[] | "\(.id) \(.status) \(.conclusion)"')
@@ -275,6 +279,13 @@ jobs:
               status=$(gh api "repos/$REPO/actions/runs/$id" --jq .status)
               [ "$status" != completed ] || break
             done
+          fi
+          # A push since then has a run of its own, which this rerun would cancel
+          # (a fork PR's runs share one concurrency group).
+          now=$(gh api "repos/$REPO/pulls/$PR" --jq '"\(.state) \(.head.sha)"')
+          if [ "$now" != "open $HEAD_SHA" ]; then
+            echo "::notice::The PR was pushed to or closed since the label was added; not running $id again."
+            exit 0
           fi
           gh api -X POST "repos/$REPO/actions/runs/$id/rerun" >/dev/null
           echo "::notice::Running CI run $id again, with its Mac build."
