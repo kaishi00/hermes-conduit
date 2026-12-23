@@ -680,6 +680,39 @@ extension ComposerFullEditorTests {
     }
 
     @MainActor
+    func testAListNamingAnotherHermesThanThePluginReportIsReadAndLeftAlone() async throws {
+        let suite = "VocabularyMismatch.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let host = FakeVocabularyHermes(words: ["Host"])
+        host.hermesID = "one"
+        host.supportsEdits = true
+        let store = DictationVocabularyStore(defaults: defaults)
+        let id = UUID()
+        await store.connect(bridge: host, dashboardID: id, profile: "default", reportedID: "one")
+        XCTAssertTrue(store.isShared)
+        store.disconnect()
+        store.save(words: ["Host", "Offline"], corrections: [])
+        func records() throws -> NSDictionary {
+            let data = try XCTUnwrap(defaults.data(forKey: DictationVocabularyStore.recordsKey))
+            return try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? NSDictionary)
+        }
+        let kept = try records()
+        let owner = defaults.string(forKey: DictationVocabularyStore.ownerKey)
+        host.requests = []
+
+        await store.connect(bridge: host, dashboardID: id, profile: "default", reportedID: "two")
+        await store.settled()
+
+        XCTAssertEqual(host.requests, ["GET"])
+        XCTAssertFalse(store.isShared)
+        XCTAssertEqual(store.words, ["Host", "Offline"])
+        XCTAssertEqual(try records(), kept)
+        XCTAssertEqual(defaults.string(forKey: DictationVocabularyStore.ownerKey), owner)
+        XCTAssertEqual(host.words, ["Host"])
+    }
+
+    @MainActor
     func testRestoredWordSurvivesLostDeleteReplyAndASecondDashboardClaimingSameID() async throws {
         let suite = "VocabularyUndo.\(UUID().uuidString)"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))

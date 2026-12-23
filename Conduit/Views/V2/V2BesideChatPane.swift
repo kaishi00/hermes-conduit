@@ -459,6 +459,8 @@ private struct V2BesideChatRows: View {
         }
         .defaultScrollAnchor(.bottom)
         .chatRowsBeside(profile: chat.profile, isBusy: isRunning, boards: boards)
+        // Its tool cards and running reply read files where its rows do.
+        .environment(\.gatewayMediaFiles, gatewayResolver)
     }
 }
 

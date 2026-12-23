@@ -305,7 +305,9 @@ final class PagesListModel: ObservableObject {
         let stores = app.pageSources
         if stores.isEmpty, app.notifierPlugin.state == .unknown {
             reset()
-            phase = .failed(AppLocalization.string("A network problem stopped that. Check your connection and try again."))
+            // Nothing here says why: the dashboard may be up and only its
+            // plugin's status unanswered.
+            phase = .failed(AppLocalization.string("Hermes didn’t answer. Pull down or try again.", table: .chat))
             return
         }
         await reloadPages(stores, in: app)

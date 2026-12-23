@@ -289,6 +289,7 @@ extension AppState {
                 // one that stops before asking shows no banner from an
                 // earlier answer either.
                 shownChat.reconciliationSessionWasNotFound = false
+                shownChat.reconciliationNotFoundMayPass = false
                 resumedBeforeList = await reconcile(
                     sessionId: savedChat.sessionID,
                     using: client,
@@ -743,8 +744,13 @@ extension AppState {
                         historySourceUnavailable: historySourceUnavailable
                     )
                 }
+                // A Bot Chat comes here whether the list has it or not, and a
+                // listed chat is given up only for good (see
+                // `reconciliationListedSessionIsGone`).
+                let savedIDs = storedReferenceAliases.union([missingSavedSessionID])
+                let savedIsListed = allSessions.contains { Self.resumeRow($0, isAmong: savedIDs) }
                 if !succeeded,
-                   shownChat.reconciliationSessionWasNotFound,
+                   savedIsListed ? shownChat.reconciliationListedSessionIsGone : shownChat.reconciliationSessionWasNotFound,
                    automaticChatResumeWorkIsCurrent(
                     automaticWorkToken,
                     syncOperationID: automaticOperationID

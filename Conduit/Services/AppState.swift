@@ -56,8 +56,11 @@ final class GPTLiveAutomaticMemoryBinding {
     }
 
     private func matchesScope(_ state: AppState) -> Bool {
-        state.callIsConnected
-            && state.voiceCallDashboardID == dashboardID
+        state.callIsConnected && matchesIdentity(state)
+    }
+
+    private func matchesIdentity(_ state: AppState) -> Bool {
+        state.voiceCallDashboardID == dashboardID
             && state.voiceCallProfile == profile
             && state.voiceCallSpeakerProfile == speakerProfile
             && state.liveCallSpeakerStart == speakerStart
@@ -67,6 +70,14 @@ final class GPTLiveAutomaticMemoryBinding {
     func matchesCall(_ state: AppState) -> Bool {
         guard let setupBridge else { return false }
         return matchesScope(state) && state.callBridge === setupBridge
+    }
+
+    /// The same call for its offer, which goes over the bridge's HTTP: the
+    /// chat socket dropping while the offer waits for cookies or the page
+    /// leaves the bridge as it was, so it doesn't end the call (issue 5149).
+    func matchesOffer(_ state: AppState) -> Bool {
+        guard let setupBridge else { return false }
+        return matchesIdentity(state) && state.callBridge === setupBridge
     }
 
     func recallBridge(_ state: AppState) -> DashboardTicketBridge? {
@@ -527,6 +538,9 @@ final class AppState: ObservableObject {
     /// connects again, so the plugin drops its coordinator updates before
     /// the two-hour expiry (#5060's leftovers).
     var pendingVoiceCallLefts: [PendingVoiceCallLeft] = []
+    /// Releases whose send, retry included, hasn't ended: such a release is
+    /// in neither the queue nor landed yet.
+    var voiceCallLeftsSending = 0
     /// Each kept dashboard's profiles, read through its kept bridge (stage
     /// 4a's Needs you reads every one of them), with the bridge they were
     /// read through and when: a new kept connection reads them again, and
@@ -2043,13 +2057,19 @@ final class AppState: ObservableObject {
         }
         // session.create cleared the previous runtime. Until session.info,
         // only the choice consumed by this exact chat can stand in for it.
-        if case .live(let id) = composerChatOnScreen, farChat == nil,
-           shownChat.newChatOpenedSessionID == id, chatRuntimeState.model.isEmpty,
+        if showsJustCreatedChat, chatRuntimeState.model.isEmpty,
            let choice = shownChat.newChatModelChoice,
            choice.owner.dashboard == activeDashboardID, choice.owner.profile == activeProfile {
             return choice
         }
         return newChatModelDraft
+    }
+
+    /// The chat on screen is the live one New Chat just made, not another
+    /// dashboard's: its first runtime is the model it was made with.
+    var showsJustCreatedChat: Bool {
+        guard case .live(let id) = composerChatOnScreen, farChat == nil else { return false }
+        return shownChat.newChatOpenedSessionID == id
     }
 
     // The pending New Chat already covers its empty composer. Look up the
@@ -5143,8 +5163,9 @@ final class AppState: ObservableObject {
     var activeRoomPeopleRetries = 0
     /// Poll retries left for a roster read, even without an unnamed post.
     var roomRosterRetriesLeft = 0
-    /// The missing range already covered by a people read on a failed tail.
-    var roomFailedGapCursor: Int?
+    /// The missing range already covered by a people read on a failed tail,
+    /// and the newest roster change seen there.
+    var roomFailedGap: (cursor: Int, roster: Int)?
     /// The open room's last people read failed.
     var activeRoomPeopleReadFailed = false
     /// Whose the open room's people's posted messages are (RoomPosts.swift).

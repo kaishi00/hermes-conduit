@@ -172,16 +172,23 @@ final class GuestClassicCall: ObservableObject {
                                           onStart: { [playback] in try playback.start(sampleRate: $0) },
                                           onPCM16: { [playback] in _ = try playback.enqueuePCM16($0, sampleRate: $1) })
         output = stream
-        try await stream.append(text)
-        let spoke = try await stream.finish()
-        // A voice that went quiet before its first sound left the reply
-        // unread too; the call says so and goes on.
-        guard spoke || stream.cutShort else { throw CancellationError() }
-        try Task.checkCancellation()
-        if spoke {
-            try playback.finish()
-            await playback.drain()
+        do {
+            try await stream.append(text)
+            let spoke = try await stream.finish()
+            // A voice that went quiet before its first sound left the reply
+            // unread too; the call says so and goes on.
+            guard spoke || stream.cutShort else { throw CancellationError() }
             try Task.checkCancellation()
+            if spoke {
+                try playback.finish()
+                await playback.drain()
+                try Task.checkCancellation()
+            }
+        } catch {
+            // Playback lost its audio partway (a route's engine that wouldn't
+            // restart): the reply is cut, the call isn't over.
+            guard playback.cutShort, !Task.isCancelled else { throw error }
+            stream.cancel()
         }
         readbackCut = stream.cutShort || playback.cutShort
         output = nil

@@ -624,6 +624,29 @@ final class MissingSessionRecoveryTests: XCTestCase {
         XCTAssertEqual(f.scheduler.scheduledCount, 0)
     }
 
+    /// The Bot Chat left off in is asked for by its saved id, listed or not.
+    /// While the list has it, it's kept too.
+    func testAListedBotChatTheAuthorityDoesNotFindIsKept() async {
+        let requests = Requests()
+        let f = makeFixture(
+            saved: "bot-chat",
+            catalog: [session("bot-chat"), session("other")],
+            open: { id in
+                if id == "bot-chat" { throw self.authorityNotFound }
+                return self.resumed(id)
+            },
+            requests: requests
+        )
+        f.store.setLastSession(.bot(botName: "atlas", label: "Atlas", sessionID: "bot-chat"), for: "default")
+
+        await coldLaunchSync(f)
+
+        XCTAssertFalse(requests.ids.isEmpty)
+        XCTAssertEqual(Set(requests.ids), ["bot-chat"], "no other chat opens in its place")
+        XCTAssertEqual(f.store.lastSessionID(for: "default"), "bot-chat")
+        XCTAssertEqual(f.scheduler.scheduledCount, 1)
+    }
+
     /// Its stored id is asked for once after its runtime id's two.
     func testAListedChatIsAskedForByItsStoredIDWithoutAnotherWait() async {
         let requests = Requests()

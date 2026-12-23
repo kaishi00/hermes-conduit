@@ -385,6 +385,8 @@ final class GPTLiveAutomaticMemoryIntegrationTests: XCTestCase {
             let peer = FakeGPTLivePeer()
             let session = GPTLiveSession(client: app.gptLiveClient, currentBriefing: { app.currentGPTLiveBriefing },
                                          makePeer: { peer })
+            var steps: [String] = []
+            session.onTrace = { steps.append($0) }
             session.start()
             defer { session.stop() }
             try await held.waitForRequests(1)
@@ -394,11 +396,53 @@ final class GPTLiveAutomaticMemoryIntegrationTests: XCTestCase {
             XCTAssertFalse(briefing.contains("PRIVATE_QUEUED_FACT"))
             XCTAssertTrue(briefing.contains(GPTLiveConversationController.jobApprovalRule))
             XCTAssertTrue(briefing.hasSuffix(LiveVoiceLanguage.rule(language: LiveVoiceLanguage.current)))
+            // The trace names the one that went, after the one that didn't.
+            XCTAssertEqual(steps.count, 3)
+            XCTAssertEqual(steps.first?.contains("memory yes"), true)
+            XCTAssertEqual(steps.dropFirst().first, "Session request not sent: the briefing changed while it waited")
+            XCTAssertEqual(steps.last, GPTLiveSession.requestStep(briefing: briefing, greeting: nil, callOpening: false, historyItems: 0))
+            XCTAssertEqual(steps.last?.contains("memory no"), true)
+            XCTAssertFalse(steps.joined().contains("PRIVATE_QUEUED_FACT"))
             try await held.answer(["ok": true, "auth": GPTLiveBilling.subscription.rawValue,
                                    "transport": ["type": "webrtc", "sdp": "v=0 answer"]],
                                   toPathEnding: GPTLiveClient.sessionPath)
             try await settle { !peer.acceptedAnswers.isEmpty }
             XCTAssertEqual(held.sent.count, 1)
+        }
+    }
+
+    /// The chat socket drops while the offer waits for cookies: its bridge
+    /// still goes, so the offer does, once. A sign-out meanwhile sends none.
+    func testAnOfferWaitingForCookiesSurvivesASocketDropButNotASignOut() async throws {
+        for signsOut in [false, true] {
+            try await withSettingsCall { app, _, held in
+                var waited = false
+                held.bridge.webKitCookiesForTesting = { [weak app, weak held] _ in
+                    held?.bridge.webKitCookiesForTesting = nil
+                    app?.isConnected = false
+                    if signsOut { app?.dashboardTicketBridge = nil }
+                    waited = true
+                    return []
+                }
+                defer { held.bridge.webKitCookiesForTesting = nil }
+                let peer = FakeGPTLivePeer()
+                let session = GPTLiveSession(client: app.gptLiveClient, currentBriefing: { app.currentGPTLiveBriefing },
+                                             makePeer: { peer })
+                session.start()
+                defer { session.stop() }
+                try await settle { waited }
+                if signsOut {
+                    try await settle { if case .failed = session.state { return true }; return false }
+                    XCTAssertTrue(held.sent.isEmpty)
+                } else {
+                    try await held.waitForRequests(1)
+                    try await held.answer(["ok": true, "auth": GPTLiveBilling.subscription.rawValue,
+                                           "transport": ["type": "webrtc", "sdp": "v=0 answer"]],
+                                          toPathEnding: GPTLiveClient.sessionPath)
+                    try await settle { !peer.acceptedAnswers.isEmpty }
+                    XCTAssertEqual(held.sent.count, 1)
+                }
+            }
         }
     }
 

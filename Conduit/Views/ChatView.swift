@@ -4714,6 +4714,7 @@ struct ToolCard: View {
     var grouped = false
     @Environment(\.chatRowState) private var rowState
     @Environment(\.chatRowActions) private var rowActions
+    @Environment(\.gatewayMediaFiles) private var gatewayMediaFiles
     /// Acted on, not observed: what a row shows comes from `rowState`.
     private var appState: AppState { rowActions.required }
     @Environment(\.sizeCategory) private var sizeCategory
@@ -4730,7 +4731,8 @@ struct ToolCard: View {
                 expandToolsByDefault: rowState.displayPreferences.expandToolsByDefault,
                 sizeCategory: sizeCategory,
                 grouped: grouped,
-                gatewayResolver: appState.chatMediaResolver
+                // Its own chat's reader: a pane or a window draws another chat than the screen's.
+                gatewayResolver: gatewayMediaFiles ?? appState.chatMediaResolver
             )
             .equatable()
         }

@@ -551,9 +551,7 @@ struct ModelPickerView: View {
             // session.info may arrive while the picker is already open.
             guard previous.model.isEmpty || previous.provider.isEmpty,
                   pickerStillOwnsChat, switchingRow == nil, switchedRow == nil,
-                  let created = appState.shownChat.newChatOpenedSessionID,
-                  appState.activeSessionId == created, appState.shownChat.newChatModelChoice != nil,
-                  !route.model.isEmpty else { return }
+                  appState.showsJustCreatedChat, !route.model.isEmpty else { return }
             let matches = searchMatches
             let held = matches.indices.contains(highlightedMatch) ? matches[highlightedMatch].id : nil
             catalog.showRuntimeSelection(route)

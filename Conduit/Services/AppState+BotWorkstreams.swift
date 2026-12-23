@@ -395,7 +395,9 @@ extension AppState {
                     try await bridge.requestJSON(path: path, method: method, body: body, timeoutMilliseconds: 30_000)
                 }
             )
+            voiceCallLeftsSending += 1
             Task { @MainActor [weak self] in
+                defer { self?.voiceCallLeftsSending -= 1 }
                 var landed = false
                 _ = await AppState.adoptOnce(
                     stillCurrent: { AppState.sameDashboard(madeOn: item.dashboard, now: self?.liveDashboard(item.dashboard), appAlive: self != nil) },

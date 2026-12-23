@@ -901,6 +901,87 @@ final class AuthorityQueueAppStateTests: XCTestCase {
                        profile: "default", source: .chat, isActive: true, isArchived: false)
     }
 
+    /// Sends whose start never came, all still in the chat: only the newest
+    /// stay mapped, with any the queue lists as waiting (issue 5162).
+    func testSendsThatNeverStartedStayBoundedWithoutLosingAListedOne() {
+        let app = makeAppState()
+        app.activeSessionId = "sess-q"
+        app.messages = (0..<40).map { ChatMessage(id: "row-\($0)", role: .user, content: "\($0)", timestamp: "1") }
+        app.authorityQueue.apply([QueuedPrompt(admissionID: "adm-0", text: "0", status: .queued)], for: "sess-q")
+        for index in 0..<40 { app.noteOwnSend(admissionID: "adm-\(index)", rowID: "row-\(index)") }
+        let kept = Set(app.shownChat.ownSendRowIDs.keys)
+        XCTAssertEqual(kept, Set(["adm-0"] + (8..<40).map { "adm-\($0)" }))
+        app.adoptOwnQueuedSends(app.authorityQueue.rows)
+        XCTAssertEqual(app.shownChat.queuedSendRows["adm-0"]?.id, "row-0")
+        XCTAssertFalse(app.messages.contains { $0.id == "row-0" })
+    }
+
+    /// Two follow-ups into a kept chat: each push docks or brings back its
+    /// own bubble only, also once the first one's start was missed.
+    func testAKeptChatsTwoFollowUpsEachMatchTheirOwnBubble() async throws {
+        for firstStartIsSeen in [true, false] {
+            let appState = makeAppState()
+            let socket = ClarifyFakeSocket()
+            let client = try await installAuthorityClient(appState, socket: socket, transport: ClarifyFakeTransport())
+            defer { client.disconnect() }
+            let kept = try makeKeptChat(appState, client: client)
+            kept.state.messages += [
+                ChatMessage(id: "q1", role: .user, content: "Next", timestamp: "2"),
+                ChatMessage(id: "q2", role: .user, content: "Next", timestamp: "3"),
+            ]
+            kept.state.ownSendRowIDs = ["adm-1": "q1", "adm-2": "q2"]
+            let push = { (running: Bool, rows: [(String, String)]) in
+                appState.handleStreamEvent(.sessionInfo(sessionId: "a", snapshot: Self.snapshot(running: running, rows: rows)))
+            }
+
+            push(true, [("adm-0", "started"), ("adm-1", "queued"), ("adm-2", "queued")])
+            XCTAssertEqual(kept.state.messages.map(\.id), ["u1"], "both wait in the pane's dock")
+            XCTAssertEqual(kept.state.queuedSendRows.mapValues(\.id), ["adm-1": "q1", "adm-2": "q2"])
+
+            if firstStartIsSeen {
+                appState.noteQueuedTurnStarted(sessionID: "a", admissionID: "adm-1")
+                XCTAssertEqual(kept.state.messages.map(\.id), ["u1", "q1"])
+                XCTAssertEqual(Array(kept.state.queuedSendRows.keys), ["adm-2"], "the second still waits")
+            }
+            push(true, [("adm-1", "started"), ("adm-2", "queued")])
+            XCTAssertEqual(kept.state.queuedSendRows["adm-2"]?.id, "q2")
+            appState.noteQueuedTurnStarted(sessionID: "a", admissionID: "adm-2")
+            XCTAssertEqual(kept.state.messages.last?.id, "q2", "never the first one's bubble, though its words are the same")
+            XCTAssertEqual(kept.state.messages.filter { $0.id == "q2" }.count, 1)
+            XCTAssertEqual(kept.state.messages.contains { $0.id == "q1" }, firstStartIsSeen)
+        }
+    }
+
+    /// A quick second send Hermes answers as a new turn, since no start had
+    /// come yet, while its queue already lists it: shown once, in the dock.
+    func testAKeptChatsSecondSendListedBeforeTheFirstStartIsShownOnce() async throws {
+        let appState = makeQueueAppState().appState
+        let socket = ClarifyFakeSocket()
+        let client = try await installAuthorityClient(appState, socket: socket, transport: ClarifyFakeTransport())
+        defer { client.disconnect() }
+        let kept = try makeKeptChat(appState, client: client)
+        let sent = ClarifyGate()
+        socket.onSend = { sent.signal() }
+        let send = Task { @MainActor in await appState.sendInKeptChat(kept, text: "Second", busyMode: .queue) }
+        try await sent.wait("the second send")
+        socket.onSend = nil
+        let request = try requestFrame(socket, at: socket.sentTexts.count - 1)
+        XCTAssertEqual(request["method"] as? String, "prompt.submit")
+
+        // Its queue push beats its receipt; the client never saw a start.
+        appState.handleStreamEvent(.sessionInfo(sessionId: "a", snapshot: Self.snapshot(
+            running: true, rows: [("adm-1", "started"), ("adm-2", "queued")])))
+        try deliverResult(on: socket, to: request, result: ["admission_id": "adm-2", "status": "queued", "sequence": 2])
+        let went = await send.value
+        XCTAssertTrue(went)
+        XCTAssertEqual(kept.state.messages.filter { $0.content == "Second" }.count, 0, "not in the rows too")
+        XCTAssertEqual(kept.state.queuedSendRows["adm-2"]?.content, "Second")
+
+        appState.noteQueuedTurnStarted(sessionID: "a", admissionID: "adm-2")
+        XCTAssertEqual(kept.state.messages.filter { $0.content == "Second" }.count, 1)
+        XCTAssertNil(kept.state.queuedSendRows["adm-2"])
+    }
+
     private func requestFrame(_ socket: ClarifyFakeSocket, at index: Int) throws -> [String: Any] {
         let text = try XCTUnwrap(socket.sentTexts.indices.contains(index) ? socket.sentTexts[index] : nil)
         return try XCTUnwrap(JSONSerialization.jsonObject(with: Data(text.utf8)) as? [String: Any])

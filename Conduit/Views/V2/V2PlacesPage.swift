@@ -318,8 +318,9 @@ struct V2PlacesPage: View {
             openPage = nil
         }
         .onChange(of: appState.activeProfile) { _, _ in
-            // nor another bot's files and cards under this one, even when its read fails
+            // nor another bot's files, cards and pages under this one, even when its read fails
             model.reset()
+            pages.reset()
         }
         .onAppear {
             defer { appeared = true }

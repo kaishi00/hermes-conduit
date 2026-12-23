@@ -399,7 +399,7 @@ final class ChatState {
     /// while a held send waited behind them (#3420): a read bringing their
     /// words in later doesn't wait for that start again.
     var otherAppStartsSeen: [String] = []
-    /// The user's sends the authority took as a new turn, by admission id,
+    /// The user's sends the authority took (`noteOwnSend`), by admission id,
     /// with their bubble's id: one Hermes then lists as waiting behind
     /// another client's turn moves to the dock too. Cleared when it starts.
     var ownSendRowIDs: [String: String] = [:]

@@ -273,9 +273,7 @@ extension AppState {
                 if sender.speaksSessionAuthority, let admission = receipt.admissionID {
                     var heldByLostTurn = false
                     act(on: chat) {
-                        noteOwnSend(admissionID: admission, rowID: rowID)
-                        // A queue push that came before this reply listed it.
-                        if authorityQueue.sessionID != nil { adoptOwnQueuedSends(authorityQueue.rows) }
+                        noteKeptOwnSend(admissionID: admission, rowID: rowID)
                         // A turn a restart cut off holds the chat: the send
                         // waits behind it in the dock, and no turn starts.
                         if !authorityQueue.lost.isEmpty, !shownChat.startedAdmissionIDs.contains(admission) {
@@ -381,10 +379,12 @@ extension AppState {
             let receipt = HermesClient.PromptReceipt()
             let outcome = try await submitKeptChatPrompt(sender, target: target, words: prompt, queued: queued, receipt: receipt)
             // Waiting behind the running turn: its bubble moves to the
-            // pane's dock once Hermes' queue lists it, as on screen.
-            if outcome == .queued, let admissionID = receipt.admissionID {
-                act(on: chat) { noteOwnSend(admissionID: admissionID, rowID: rowID) }
-                await readKeptChatQueue(chat, client: sender, target: target)
+            // pane's dock once Hermes' queue lists it, as on screen. One
+            // taken as a new turn can be listed too, behind a send whose
+            // start hasn't come yet (issue 5162).
+            if let admissionID = receipt.admissionID {
+                act(on: chat) { noteKeptOwnSend(admissionID: admissionID, rowID: rowID) }
+                if outcome == .queued { await readKeptChatQueue(chat, client: sender, target: target) }
             }
             if outcome == .accepted {
                 // The turn ended while it went: this one is new, and runs.
@@ -493,6 +493,13 @@ extension AppState {
             if let wordsBack { returnKeptChatWordsIfItsPaneWent(chat, target: target, words: words, back: wordsBack) }
             return false
         }
+    }
+
+    /// A send Hermes admitted, in its kept chat (act(on:)): docked at once
+    /// when a queue push that came before its receipt listed it.
+    private func noteKeptOwnSend(admissionID: String, rowID: String) {
+        noteOwnSend(admissionID: admissionID, rowID: rowID)
+        if authorityQueue.sessionID != nil { adoptOwnQueuedSends(authorityQueue.rows) }
     }
 
     private func submitKeptChatPrompt(
