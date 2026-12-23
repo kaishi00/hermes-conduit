@@ -440,6 +440,14 @@ extension AppStateVoiceCapabilityTests {
         XCTAssertEqual(CardCode.checkedCard(codeCard, drawn: nil)["title"] as? String, "Tip Split ")
     }
 
+    func testATextFieldKeepsTheSpacesAndLineBreaksTyped() {
+        let field: [String: Any] = ["kind": "field", "id": "note", "input": "text"]
+        let typed = CardCode.checkedElement(field, drawn: ["value": "Buy milk \r\n\u{200B} and "])
+        XCTAssertEqual(typed["value"] as? String, "Buy milk \n and ")
+        let number: [String: Any] = ["kind": "field", "id": "n", "input": "number"]
+        XCTAssertEqual(CardCode.checkedElement(number, drawn: ["value": " 3 "])["value"] as? String, "3")
+    }
+
     func testACardsStateIsKeptInItsOwnShape() {
         let state: [String: Any] = ["people": 4, "round": true, "other": "x"]
         let entries = CardCode.stateEntries(codeCard, state: state)
