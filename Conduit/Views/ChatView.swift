@@ -3119,7 +3119,7 @@ struct UserDocumentAttachmentChip: View {
             guard !Task.isCancelled else { return .failed }
             guard let dataURL = await gatewayResolver.dataURL(for: path) else { continue }
             guard !Task.isCancelled else { return .failed }
-            if isPastedText, dataURL.utf8.count <= PastedText.maxReadableBytes {
+            if isPastedText, dataURL.utf8.count * 3 / 4 <= PastedText.maxReadableBytes {
                 return presentPaste(await Task.detached(priority: .userInitiated) {
                     DataURLLimits.decodeBase64DataURL(dataURL).map { String(decoding: $0, as: UTF8.self) }
                 }.value)
