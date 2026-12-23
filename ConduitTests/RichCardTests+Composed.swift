@@ -1257,6 +1257,45 @@ extension AppStateVoiceCapabilityTests {
         XCTAssertTrue(given.looksLike(given))
     }
 
+    func testAnExportedCardIsTheOneOnScreen() {
+        let loan: [String: Any] = ["type": "composed", "title": "Loan", "code": "x", "actions": [["label": "Go", "action": "run"]], "sections": [
+            ["items": [["kind": "field", "id": "rate", "value": "3"], ["kind": "chart", "label": "Balance"], ["kind": "button", "label": "Run"]]],
+            ["items": [["kind": "table"]]],
+        ]]
+        XCTAssertEqual(CardExport.data(in: loan), ["Balance", nil])
+        XCTAssertEqual(CardExport.data(in: ["type": "table", "title": "Prices", "table": [String: Any]()]), ["Prices"])
+        let set = CardExport.card(loan, values: ["rate": "4.5"])
+        let items = ((set["sections"] as? [[String: Any]])?.first?["items"] as? [[String: Any]]) ?? []
+        XCTAssertEqual(items.first?["value"] as? String, "4.5")
+        let still = CardExport.still(set)
+        XCTAssertNil(still["code"])
+        XCTAssertNil(still["actions"])
+        XCTAssertEqual(((still["sections"] as? [[String: Any]])?.first?["items"] as? [[String: Any]])?.count, 2)
+        XCTAssertEqual(CardExport.filename("Loan: a/b\n\"c\"", "png"), "Loan a b c.png")
+        XCTAssertEqual(CardExport.filename(" ", "csv"), "Card.csv")
+        XCTAssertEqual(CardExport(["markdown": "m", "tables": [["title": NSNull(), "csv": "a"]]])?.tables, [.init(title: nil, csv: "a")])
+        XCTAssertNil(CardExport(["error": "no"]))
+    }
+
+    /// The whole card, with a table wider than a phone and more rows than
+    /// the card shows at first.
+    @MainActor
+    func testACardsPictureHoldsAllOfIt() async throws {
+        let columns = (1...12).map { "Column \($0)" }
+        let rows = (1...30).map { row in columns.map { _ in String(row * 1_234_567) } }
+        let card: [String: Any] = ["type": "composed", "title": "Years", "sections": [["items": [
+            ["kind": "text", "text": "Every year"], ["kind": "table", "table": ["columns": columns, "rows": rows]],
+        ]]]]
+        let data = await CardPicture.png(of: card, in: EnvironmentValues())
+        let picture = try XCTUnwrap(try XCTUnwrap(data).withUnsafeBytes { UIImage(data: Data($0)) }?.cgImage)
+        XCTAssertGreaterThan(picture.width, 1_200, "every column")
+        XCTAssertGreaterThan(picture.height, 1_500, "every row")
+        // The last rows are drawn: the foot isn't one flat color.
+        let foot = try XCTUnwrap(picture.cropping(to: CGRect(x: 0, y: picture.height - 220, width: picture.width, height: 120)))
+        let shades = try XCTUnwrap(foot.dataProvider?.data as Data?)
+        XCTAssertGreaterThan(Set(shades).count, 8)
+    }
+
     @MainActor
     func testABlockAsksOneAtATimeAndTheNewestWins() async throws {
         var asked: [String] = []

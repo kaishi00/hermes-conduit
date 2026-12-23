@@ -1,0 +1,252 @@
+//
+//  CardExport.swift
+//  Conduit
+//
+//  A card taken out of Conduit (docs/FEATURE_MAP.md: Cards Hermes shows):
+//  its words and its tables and charts as the host writes them (`POST
+//  /boards/export`, so desktop gives out the same), and its picture as this
+//  phone draws it. Always the card on screen, with what the user set on it.
+//  Conduit for desktop's: desktop src/renderer/src/state/cardExport.ts.
+//
+
+import SwiftUI
+import UIKit
+
+/// What the host gives out of a card.
+struct CardExport {
+    struct Table: Equatable {
+        let title: String?
+        let csv: String
+    }
+
+    let markdown: String
+    let tables: [Table]
+
+    init?(_ answer: [String: Any]) {
+        guard let markdown = answer["markdown"] as? String, let tables = answer["tables"] as? [[String: Any]] else { return nil }
+        self.markdown = markdown
+        self.tables = tables.compactMap { table in
+            (table["csv"] as? String).map { Table(title: table["title"] as? String, csv: $0) }
+        }
+    }
+
+    /// The card's tables and charts by name, in the order the host gives
+    /// them out; nil for one with none.
+    static func data(in card: [String: Any]) -> [String?] {
+        let elements = (card["sections"] as? [[String: Any]] ?? []).flatMap { $0["items"] as? [[String: Any]] ?? [] }
+        let own: [String?] = card["table"] != nil || card["chart"] != nil ? [card["title"] as? String] : []
+        return own + elements.filter { ["table", "chart"].contains($0["kind"] as? String ?? "") }.map { $0["label"] as? String }
+    }
+
+    /// The card with what the user put in its fields as the fields' values.
+    static func card(_ card: [String: Any], values: [String: String]) -> [String: Any] {
+        changingItems(of: card) { item in
+            guard item["kind"] as? String == "field", let id = item["id"] as? String, let value = values[id] else { return item }
+            return item.merging(["value": value]) { _, new in new }
+        }
+    }
+
+    /// The card as its picture shows it: at rest, with no code to run and
+    /// nothing to tap.
+    static func still(_ card: [String: Any]) -> [String: Any] {
+        var still = changingItems(of: card) { $0["kind"] as? String == "button" ? nil : $0 }
+        for key in ["code", "state", "actions", "frames"] { still[key] = nil }
+        return still
+    }
+
+    private static func changingItems(of card: [String: Any], _ change: ([String: Any]) -> [String: Any]?) -> [String: Any] {
+        guard let sections = card["sections"] as? [[String: Any]] else { return card }
+        var card = card
+        card["sections"] = sections.map { section in
+            guard let items = section["items"] as? [[String: Any]] else { return section }
+            return section.merging(["items": items.compactMap(change)]) { _, new in new }
+        }
+        return card
+    }
+
+    /// A file's name from a card's title, which may hold anything.
+    static func filename(_ title: String?, _ pathExtension: String) -> String {
+        let words = (title ?? "").components(separatedBy: CharacterSet(charactersIn: "\\/:*?\"<>|").union(.controlCharacters).union(.newlines))
+            .joined(separator: " ").split(separator: " ").joined(separator: " ")
+        let name = words.prefix(80).trimmingCharacters(in: .whitespaces)
+        return (name.isEmpty ? "Card" : name) + "." + pathExtension
+    }
+}
+
+/// Where a card's words and tables are written: its host, while its plugin
+/// has "card-export".
+struct CardExportAccess {
+    static let capability = "card-export"
+
+    let export: @MainActor (_ card: [String: Any]) async throws -> CardExport
+
+    static func path(profile: String) -> String {
+        var components = URLComponents()
+        components.queryItems = [URLQueryItem(name: "profile", value: profile)]
+        return "/api/plugins/conduit_push/boards/export?" + (components.percentEncodedQuery ?? "")
+    }
+
+    /// By the way a card's pages go: to the chat's own dashboard.
+    static func through(_ client: PagesClient) -> CardExportAccess {
+        CardExportAccess { card in
+            guard let export = CardExport(try await client.request(path(profile: client.profile), "POST", ["card": card])) else {
+                throw PagesClient.Failure.malformed
+            }
+            return export
+        }
+    }
+}
+
+/// The card a RichComposedCard draws now, for the menu under it.
+@MainActor
+final class DrawnCard {
+    /// Its JSON, with the fields' values as they stand.
+    var json: (@MainActor () -> [String: Any])?
+}
+
+extension EnvironmentValues {
+    /// Set over a card that can be exported.
+    @Entry var drawnCard: DrawnCard?
+    /// A card being drawn for its picture: a table is shown whole.
+    @Entry var isCardPicture = false
+}
+
+/// Export under a card: its picture, its words, and each of its tables and
+/// charts as a CSV file.
+struct ExportCardMenu: View {
+    let title: String?
+    let drawn: DrawnCard
+    /// Nil where the plugin can't write the words and the tables.
+    let access: CardExportAccess?
+
+    @Environment(\.self) private var environment
+    @State private var isBusy = false
+    @State private var failed = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Menu {
+                // Read as the menu opens, when the card may have changed.
+                let names = CardExport.data(in: drawn.json?() ?? [:])
+                Button { run(sharePicture) } label: {
+                    Label(AppLocalization.string("Share Image…", table: .chat), systemImage: "photo")
+                }
+                if let access {
+                    Button { run { try await copyText(access) } } label: {
+                        Label(AppLocalization.string("Copy Text", table: .chat), systemImage: "doc.on.doc")
+                    }
+                    ForEach(Array(names.enumerated()), id: \.offset) { index, name in
+                        Button { run { try await shareTable(index, access) } } label: {
+                            Label(names.count > 1
+                                  ? AppLocalization.string("Share “\(name ?? String(index + 1))” as CSV…", table: .chat)
+                                  : AppLocalization.string("Share as CSV…", table: .chat), systemImage: "tablecells")
+                        }
+                    }
+                }
+            } label: {
+                Text(AppLocalization.string("Export", table: .chat))
+                    .scaledFont(.caption.weight(.semibold))
+                    .foregroundStyle(Color.conduitAccent)
+                    .frame(minHeight: 44)
+                    .contentShape(Rectangle())
+            }
+            .disabled(isBusy)
+            .accessibilityIdentifier("cards.export")
+            if failed {
+                Text(AppLocalization.string("Couldn’t export the card. Try again.", table: .chat))
+                    .scaledFont(.caption)
+                    .foregroundStyle(.secondary)
+            }
+        }
+    }
+
+    private func run(_ work: @escaping @MainActor () async throws -> Void) {
+        isBusy = true
+        failed = false
+        Task { @MainActor in
+            defer { isBusy = false }
+            do { try await work() } catch { failed = true }
+        }
+    }
+
+    private func sharePicture() async throws {
+        guard let json = drawn.json?(), let png = await CardPicture.png(of: json, in: environment) else { throw PagesClient.Failure.malformed }
+        try await share(png, named: CardExport.filename(title, "png"))
+    }
+
+    private func copyText(_ access: CardExportAccess) async throws {
+        UIPasteboard.general.string = try await access.export(drawn.json?() ?? [:]).markdown
+        Haptics.success()
+    }
+
+    private func shareTable(_ index: Int, _ access: CardExportAccess) async throws {
+        let tables = try await access.export(drawn.json?() ?? [:]).tables
+        guard tables.indices.contains(index) else { throw PagesClient.Failure.malformed }
+        try await share(Data(tables[index].csv.utf8), named: CardExport.filename(tables[index].title ?? title, "csv"))
+    }
+
+    private func share(_ data: Data, named filename: String) async throws {
+        // The presenter first: its first use clears the staging folder.
+        let presenter = MediaPreviewPresenter.shared
+        let staged = await Task.detached(priority: .userInitiated) {
+            MediaPreviewPresenter.stage(data: data, filename: filename)
+        }.value
+        guard let staged, presenter.presentShare(stagedFile: staged.file, in: staged.directory) else {
+            throw PagesClient.Failure.malformed
+        }
+    }
+}
+
+/// A card drawn again whole, however much of it is on screen, in a window
+/// nobody sees.
+@MainActor
+enum CardPicture {
+    private static let width: CGFloat = 480
+    /// A table wider than the card widens the picture, up to here.
+    private static let maxWidth: CGFloat = 1_600
+    private static let maxHeight: CGFloat = 8_000
+    /// For the card's pictures, which come from the cache they were shown from.
+    private static let settles: Duration = .milliseconds(600)
+
+    static func png(of json: [String: Any], in environment: EnvironmentValues) async -> Data? {
+        guard let card = RichCard(normalized: CardExport.still(json), id: 0),
+              let scene = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene })
+                .first(where: { $0.activationState == .foregroundActive }) else { return nil }
+        let host = UIHostingController(rootView: AnyView(
+            RichComposedCard(card: card)
+                .padding(16)
+                .background(Color(uiColor: .systemBackground))
+                .environment(\.richCardActions, nil)
+                .environment(\.drawnCard, nil)
+                .environment(\.isCardPicture, true)
+                // Outermost, so what's set above stands.
+                .environment(\.self, environment)))
+        host.safeAreaRegions = []
+        let ideal = host.sizeThatFits(in: CGSize(width: width, height: .greatestFiniteMagnitude))
+        let wide = min(maxWidth, max(width, ideal.width.rounded(.up)))
+        let window = UIWindow(windowScene: scene)
+        window.windowLevel = .normal - 1
+        window.isUserInteractionEnabled = false
+        window.accessibilityElementsHidden = true
+        window.overrideUserInterfaceStyle = environment.colorScheme == .dark ? .dark : .light
+        window.rootViewController = host
+        window.frame = CGRect(x: 0, y: 0, width: wide, height: 100)
+        window.isHidden = false
+        defer {
+            window.isHidden = true
+            window.rootViewController = nil
+        }
+        try? await Task.sleep(for: settles)
+        let tall = host.sizeThatFits(in: CGSize(width: wide, height: .greatestFiniteMagnitude)).height
+        guard tall >= 1 else { return nil }
+        let size = CGSize(width: wide, height: min(maxHeight, tall.rounded(.up)))
+        window.frame = CGRect(origin: .zero, size: size)
+        window.layoutIfNeeded()
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 2
+        format.opaque = true
+        return UIGraphicsImageRenderer(size: size, format: format).pngData { _ in
+            host.view.drawHierarchy(in: CGRect(origin: .zero, size: size), afterScreenUpdates: true)
+        }
+    }
+}

@@ -146,6 +146,7 @@ struct KeepCardButton: View {
 struct KeptCardView: View {
     @ObservedObject var model: PageViewerModel
 
+    @State private var drawn = DrawnCard()
     @ObservedObject private var appLanguage = AppLanguageStore.shared
     @Environment(\.gatewayMediaFiles) private var gatewayMediaFiles
 
@@ -173,6 +174,8 @@ struct KeptCardView: View {
                     RichComposedCard(card: card, growing: written, whole: written, filled: kept.shown.filled)
                         .environment(\.richCardActions, context(card))
                         .environment(\.richCardHostDashboard, gatewayMediaFiles?.dashboardID)
+                        .environment(\.drawnCard, drawn)
+                    ExportCardMenu(title: card.title, drawn: drawn, access: .through(model.client))
                 } else {
                     RichBoardMarkdown(markdown: kept.shown.markdown)
                 }

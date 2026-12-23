@@ -31,6 +31,7 @@ struct RichComposedCard: View {
     @State private var grown: GrowingCard?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.richCardActions) private var context
+    @Environment(\.drawnCard) private var drawnCard
 
     private var scrubbedFrameSource: RichCardImageSource? {
         guard card.frames.count > 1, selectedFrameID != nil else { return nil }
@@ -117,20 +118,20 @@ struct RichComposedCard: View {
 
     var body: some View {
         // Frames are the card's own history: they come with the card, not its code.
-        let drawnCard = shown
+        let shown = shown
         let firstLocal = firstLocalImageLocation
-        RichInfoCardFrame(title: drawnCard.title, source: drawnCard.source) {
+        RichInfoCardFrame(title: shown.title, source: shown.source) {
             VStack(alignment: .leading, spacing: 12) {
                 // Keyed by place, so a tab picked stays with its section as others fold or open.
-                ForEach(shownNodes(RichSection.tree(drawnCard.sections)), id: \.section.place) { node in
-                    RichComposedNode(card: drawnCard, node: node, open: open,
+                ForEach(shownNodes(RichSection.tree(shown.sections)), id: \.section.place) { node in
+                    RichComposedNode(card: shown, node: node, open: open,
                                      firstLocalImage: firstLocal.map { [$0.section, $0.element] },
                                      scrubbedFrameSource: scrubbedFrameSource, values: fieldValues, run: run)
                 }
                 if card.frames.count > 1 {
                     RichCardFrameScrubber(frames: card.frames, selectedFrameID: $selectedFrameID)
                 }
-                if drawnCard.sections.contains(where: \.more) {
+                if shown.sections.contains(where: \.more) {
                     Button {
                         withAnimation(ConduitMotion.ease(reduceMotion: reduceMotion)) { open.toggle() }
                     } label: {
@@ -141,9 +142,9 @@ struct RichComposedCard: View {
                     }
                     .buttonStyle(.plain)
                 }
-                if !drawnCard.actions.isEmpty {
-                    RichCardButtonRow(card: drawnCard, buttons: drawnCard.actions, values: values,
-                                      run: run.map { run in { run("actions.\(drawnCard.actions[$0].place)") } })
+                if !shown.actions.isEmpty {
+                    RichCardButtonRow(card: shown, buttons: shown.actions, values: values,
+                                      run: run.map { run in { run("actions.\(shown.actions[$0].place)") } })
                 }
                 if card.runsCode, program.stopped {
                     Text(AppLocalization.string("This card's code stopped, so it shows as it came.", table: .chat))
@@ -216,6 +217,17 @@ struct RichComposedCard: View {
         open ? nodes : nodes.filter { !$0.section.more }
     }
 
+    /// The card as it stands on screen: what its code drew, the fields as the
+    /// user left them, and the parts Show more opened.
+    private func onScreen() -> [String: Any] {
+        let json = (try? JSONSerialization.jsonObject(with: Data(shown.normalizedJSON.utf8))) as? [String: Any] ?? [:]
+        var card = CardExport.card(json, values: values)
+        if open, let sections = card["sections"] as? [[String: Any]] {
+            card["sections"] = sections.map { $0.filter { $0.key != "more" } }
+        }
+        return card
+    }
+
     private func restart() {
         values = [:]
         open = false
@@ -224,6 +236,7 @@ struct RichComposedCard: View {
     }
 
     private func start() {
+        drawnCard?.json = onScreen
         let before = grow()
         startValues()
         startCode(from: before)

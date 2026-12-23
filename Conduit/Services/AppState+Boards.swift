@@ -126,6 +126,11 @@ extension AppState {
                 try? self?.richChecklistBridge(for: dashboardID)
             }, sessionIDs: sessionIDs)
         }
+        if keepsCardState, notifierPlugin.reports(CardExportAccess.capability) {
+            context.exports = .through(PagesClient.through(profile: profile) { [weak self] in
+                try? self?.richChecklistBridge(for: dashboardID)
+            })
+        }
         if keepsCardState, notifierPlugin.reports(RichCardStateAccess.capability) {
             let readPath = RichCardStateAccess.readPath(profile: profile, sessionIDs: sessionIDs)
             let savePath = RichCardStateAccess.savePath(profile: profile)
