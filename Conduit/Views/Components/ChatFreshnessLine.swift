@@ -75,10 +75,10 @@ struct ChatFreshnessLine: View {
                     .accessibilityHidden(true)
                     .accessibilityIdentifier("chat.freshness.confirmed")
             case .couldNotCheck:
-                failurePill(AppLocalization.string("Couldn’t check for new messages"), id: "chat.freshness.failed")
+                failurePill(AppLocalization.string("Couldn’t check for new messages", table: .chat), id: "chat.freshness.failed")
                     .transition(.opacity)
             case .couldNotRestore:
-                failurePill(AppLocalization.string("Couldn’t restore this conversation"), id: "chat.freshness.restoreFailed")
+                failurePill(AppLocalization.string("Couldn’t restore this conversation", table: .chat), id: "chat.freshness.restoreFailed")
                     .transition(.opacity)
             }
         }
@@ -191,10 +191,10 @@ struct ChatFreshnessLine: View {
     private func announce(_ now: ChatFreshness) {
         let text: String
         switch now {
-        case .checking: text = AppLocalization.string("Checking for new messages…")
-        case .upToDate: text = AppLocalization.string("Messages are up to date")
-        case .couldNotCheck: text = AppLocalization.string("Couldn’t check for new messages")
-        case .couldNotRestore: text = AppLocalization.string("Couldn’t restore this conversation")
+        case .checking: text = AppLocalization.string("Checking for new messages…", table: .chat)
+        case .upToDate: text = AppLocalization.string("Messages are up to date", table: .chat)
+        case .couldNotCheck: text = AppLocalization.string("Couldn’t check for new messages", table: .chat)
+        case .couldNotRestore: text = AppLocalization.string("Couldn’t restore this conversation", table: .chat)
         case .hidden: return
         }
         AccessibilityNotification.Announcement(text).post()
