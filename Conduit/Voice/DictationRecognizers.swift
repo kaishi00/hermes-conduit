@@ -19,6 +19,9 @@ enum DictationUpdate: Equatable {
     /// It can't go on; the message is for the person. Ends the dictation
     /// with the words so far.
     case failed(String)
+    /// It failed after hearing some words, already reported: they may stop
+    /// short of the audio. Ends the dictation with them, saying nothing.
+    case cutShort
 }
 
 /// Where the microphone's buffers go, on the audio render thread. The
@@ -284,10 +287,12 @@ final class SpeechAnalyzerDictationRecognizer: DictationRecognizer {
         // Once: the start failing also ends the results.
         guard let onUpdate else { return }
         self.onUpdate = nil
-        if failed, transcript.text.isEmpty {
+        if !failed {
+            onUpdate(.text(transcript.text, isFinal: true))
+        } else if transcript.text.isEmpty {
             onUpdate(.failed(AppLocalization.string("Dictation isn't available right now.", table: .voice)))
         } else {
-            onUpdate(.text(transcript.text, isFinal: true))
+            onUpdate(.cutShort)
         }
     }
 }
@@ -492,6 +497,11 @@ final class HermesDictationRecognizer: DictationRecognizer {
                 // rather than trust the silence.
                 releaseClip()
                 onUpdate?(.text(partial, isFinal: true))
+                return
+            }
+            if text.isEmpty, clip == nil, !partial.isEmpty {
+                // Only the live words, which stopped before the end.
+                onUpdate?(.cutShort)
                 return
             }
             deliver(text.isEmpty ? partial : text)

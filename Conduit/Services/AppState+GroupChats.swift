@@ -552,12 +552,13 @@ extension AppState {
 
     /// What the phone keeps of a room goes with the room, or with your
     /// Hermes' copy of it (`id`: the copy's). Open still, leaving it
-    /// doesn't keep it again.
+    /// doesn't keep it again, nor does a read of it on its way: it counts
+    /// as a wipe since either was asked.
     func forgetRoomOnPhone(_ id: String, dashboardID: UUID) {
         offlineChatCache.removeAnswer(KeptRoute.groupRoomLog(id), dashboardID: dashboardID, profile: KeptRoute.everyProfile)
         if let surface = activeRoomSurface, surface.dashboardID == dashboardID,
            (surface.copy?.id ?? surface.room.roomID) == id {
-            activeRoomReadWipes = nil
+            savedChatWipesByDashboard[dashboardID, default: 0] &+= 1
         }
     }
 
@@ -1251,7 +1252,20 @@ extension AppState {
     /// copy waiting for Hermes, and says why, as an open refused does.
     private func endPhoneRoomLog(refusedBy error: Error) {
         activeRoomSavedAt = nil
-        errorMessage = AppLocalization.string("Could not load this group chat: \(UserFacingError.message(for: error))")
+        showRoomLoadFailure(error)
+    }
+
+    /// The open room's log didn't come: said until a poll brings it.
+    private func showRoomLoadFailure(_ error: Error) {
+        let message = AppLocalization.string("Could not load this group chat: \(UserFacingError.message(for: error))")
+        roomLoadFailureMessage = message
+        errorMessage = message
+    }
+
+    /// The log came after all; an error said since stays.
+    private func clearRoomLoadFailure() {
+        if let shown = roomLoadFailureMessage, errorMessage == shown { errorMessage = nil }
+        roomLoadFailureMessage = nil
     }
 
     /// Takes the screen for a room this Hermes hosts, on what's kept of its
@@ -1392,7 +1406,7 @@ extension AppState {
                 startRoomPolling()
                 return
             }
-            errorMessage = AppLocalization.string("Could not load this group chat: \(UserFacingError.message(for: error))")
+            showRoomLoadFailure(error)
             startRoomPolling()
         }
     }
@@ -1480,6 +1494,7 @@ extension AppState {
             }
             // A room whose open read failed is read once a poll catches it up.
             activeRoomLogRead = surface.room.roomID
+            clearRoomLoadFailure()
             rereadActiveRoomPeopleForPosts(fresh)
             readActiveRoomLooksIfDue()
             // Driver status tracks the DRIVER, not the log: refresh even on
@@ -1708,6 +1723,7 @@ extension AppState {
             activeRoomReplay = fresh
             activeRoomReadWipes = wipes
             activeRoomLogRead = state.roomID
+            clearRoomLoadFailure()
             settlePendingRoomSend(from: fresh.events)
             roomFailedGap = nil
             rereadActiveRoomPeopleForPosts(fresh.events.filter { !seen.contains($0.seq) },
@@ -1764,7 +1780,8 @@ extension AppState {
         if let runtime = roomRuntimeToEnter {
             return await actAcrossAwaits(onRuntime: runtime) { await continueActiveRoomDiscussion(discussionEventID) }
         }
-        guard let surface = activeRoomSurface, let client, isConnected,
+        // Over the phone's copy, the pause may be long gone.
+        guard let surface = activeRoomSurface, let client, isConnected, activeRoomSavedAt == nil,
               groupCapabilities?.supports("groups.continue") == true,
               !continuingRoomDiscussions.contains(discussionEventID),
               // A Stop or a newer message since the tap ended the pause.
@@ -1830,6 +1847,49 @@ extension AppState {
             guard groupRoomEpoch == epoch else { return nil }
             activeRoomDriverStatus?.roomContext = saved
             await pollActiveRoomOnce(epoch: epoch)
+            return nil
+        } catch {
+            return UserFacingError.message(for: error)
+        }
+    }
+
+    /// Whether only the lead's replies in the open room push
+    /// (`GET /rooms/pushes`, notifier issue 1899); nil on a plugin without
+    /// the setting, or when it couldn't be read.
+    func readRoomLeadPushes(roomID: String) async -> Bool? {
+        // A far room acts on its own dashboard's runtime.
+        if let runtime = roomRuntimeToEnter {
+            return await actAcrossAwaits(onRuntime: runtime) { await readRoomLeadPushes(roomID: roomID) }
+        }
+        guard notifierPlugin.reports(RoomLeadPushes.capability), isConnected,
+              let room = DashboardPath.encodedQueryComponent(roomID),
+              let response = try? await roomRouteJSON(
+                path: "\(RoomLeadPushes.path)?room_id=\(room)", method: "GET", body: nil, timeoutMilliseconds: nil),
+              response["ok"] as? Bool == true else { return nil }
+        return response["lead_only"] as? Bool
+    }
+
+    /// Sets whether only the lead's replies in a room push. `dashboardID` is
+    /// the open room's: ids are a host's own, so another dashboard's room
+    /// can carry the same one. Returns the error to show, or nil once the
+    /// host took it.
+    func saveRoomLeadPushes(_ leadOnly: Bool, roomID: String, dashboardID: UUID?) async -> String? {
+        // A far room acts on its own dashboard's runtime.
+        if let runtime = roomRuntimeToEnter {
+            return await actAcrossAwaits(onRuntime: runtime) { await saveRoomLeadPushes(leadOnly, roomID: roomID, dashboardID: dashboardID) }
+        }
+        guard isConnected else {
+            return AppLocalization.string("Connect to Hermes to change this group chat's settings.")
+        }
+        // Drafted for one room, as its other settings (saveActiveRoomSettings).
+        guard let surface = activeRoomSurface, surface.room.roomID == roomID, surface.dashboardID == dashboardID else {
+            return AppLocalization.string("That chat is no longer available.")
+        }
+        do {
+            let response = try await roomRouteJSON(
+                path: RoomLeadPushes.path, method: "PUT", body: ["room_id": roomID, "lead_only": leadOnly],
+                timeoutMilliseconds: nil)
+            guard response["ok"] as? Bool == true else { throw HermesError.invalidResponse }
             return nil
         } catch {
             return UserFacingError.message(for: error)
@@ -2281,7 +2341,7 @@ extension AppState {
                 startRoomPolling()
                 return
             }
-            errorMessage = AppLocalization.string("Could not load this group chat: \(UserFacingError.message(for: error))")
+            showRoomLoadFailure(error)
         }
         readOpenedCopyPeople(copy, epoch: epoch)
         await refreshActiveRoomCopyPost(epoch: epoch)

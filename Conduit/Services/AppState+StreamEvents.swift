@@ -810,7 +810,7 @@ extension AppState {
             if let floated = floatingLiveCard.active,
                floated.dashboardID == dashboard,
                !Self.profilesMatch(floated.profile, activeProfile),
-               let floatedDurable = floated.durableSessionID, !floatedDurable.isEmpty {
+               let floatedDurable = floatingLiveCard.durableID(of: floated) {
                 let activeOwner = conversationIdentityIndex.durableID(forRuntime: streamSessionId, profile: activeProfile)
                 let activeCatalogClaimsOtherChat = sessions.contains(where: { row in
                     guard (row.profile.map { Self.profilesMatch($0, activeProfile) } ?? true),

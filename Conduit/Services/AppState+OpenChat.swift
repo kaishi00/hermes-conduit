@@ -862,7 +862,7 @@ extension AppState {
         // The saved selection carries the label for a cold launch too.
         if let saved = chatResumeCoordinator.lastSession(for: activeProfile), saved.kind == .bot,
            let botName = saved.botName, ChatResumeStore.rpcProfileName(botName) == scope {
-            chatResumeCoordinator.rememberSession(
+            chatResumeCoordinator.relabelSession(
                 .bot(botName: botName, label: label.isEmpty ? nil : label, sessionID: saved.sessionID),
                 for: activeProfile
             )
