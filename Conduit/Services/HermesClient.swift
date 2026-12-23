@@ -7431,7 +7431,7 @@ enum MessageNormalizer {
                             status: .complete
                         )
                     )
-                    if let saidID, messages.last?.id == saidID, ChatStepGroup.isStep(m) {
+                    if let saidID, messages.last?.id == saidID {
                         messages[messages.count - 1].aside = .beforeTool
                     }
                     messages.append(m)
@@ -7525,11 +7525,8 @@ enum MessageNormalizer {
             let keptBase = !content.isEmpty || (role != .assistant && tools.isEmpty)
             if keptBase {
                 if role == .assistant, base.displayKind == nil {
-                    // Words leading into a question or a board are part of
-                    // what it says, not a note on the way.
-                    if let call = tools.first {
-                        let row = ChatMessage(id: id, role: .tool, content: "", timestamp: base.timestamp, tool: call)
-                        if ChatStepGroup.isStep(row) { base.aside = .beforeTool }
+                    if !tools.isEmpty {
+                        base.aside = .beforeTool
                     } else {
                         justSaidID = base.id
                     }

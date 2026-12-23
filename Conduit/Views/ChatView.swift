@@ -1025,6 +1025,7 @@ struct ChatView: View {
             .onChange(of: appState.pendingQuotedReplyJump) { _, jump in
                 guard let jump else { return }
                 appState.pendingQuotedReplyJump = nil
+                openWorkedSection(of: jump.messageID)
                 scroller.explicitMessageRequested(id: jump.messageID)
             }
             .onAppear {
@@ -1190,10 +1191,7 @@ struct ChatView: View {
         }
     }
 
-    /// A pinned reply not loaded yet sits in an older part of the chat: the
-    /// top of the transcript, where Load earlier messages is, is as close
-    /// as the chat can go.
-    /// A pinned reply folded in its turn's worked section shows before the
+    /// A reply folded in its turn's worked section shows before the
     /// jump to it.
     private func openWorkedSection(of messageID: String) {
         guard let step = scroller.targetCache.targets.first(where: { $0.id == messageID })?.step,
@@ -1203,6 +1201,9 @@ struct ChatView: View {
         rowDisclosure.willToggleGroup(step.group, to: true)
     }
 
+    /// A pinned reply not loaded yet sits in an older part of the chat: the
+    /// top of the transcript, where Load earlier messages is, is as close
+    /// as the chat can go.
     private func jumpToPinnedReply(_ pin: PinnedReply) {
         if let id = PinnedReplies.messageID(for: pin, in: appState.messages, among: appState.openChatPinnedReplies) {
             ChatViewportWatch.shared.command("explicitPinnedReply (bar)")

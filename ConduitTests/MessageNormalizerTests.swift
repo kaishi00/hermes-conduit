@@ -95,7 +95,6 @@ final class MessageNormalizerTests: XCTestCase {
             ])
         }
         XCTAssertEqual(MessageNormalizer.normalizeMessages([said("search")]).map(\.aside), [.beforeTool, nil])
-        XCTAssertEqual(MessageNormalizer.normalizeMessages([said("clarify")]).map(\.aside), [nil, nil])
         let compact = MessageNormalizer.normalizeMessages([
             .object(["id": .string("a"), "role": .string("assistant"), "content": .string("Looking now")]),
             .object(["id": .string("t"), "role": .string("tool"), "name": .string("search"), "context": .string("logs")]),

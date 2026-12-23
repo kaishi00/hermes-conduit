@@ -753,8 +753,13 @@ struct ChatStepGroup: Equatable {
                 continue
             }
             guard !message.content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { continue }
-            flags[index] = message.historyCommentary != nil || message.aside == .live
-                || (message.aside == .beforeTool && answered)
+            // Words leading into a question or a board are part of what it
+            // says. Read here, off the rows: a call can become a board only
+            // once its result is in.
+            let next = index + 1 < messages.count ? messages[index + 1] : nil
+            let introduces = next.map { $0.role == .tool && $0.tool != nil && !isStep($0) } ?? false
+            flags[index] = message.historyCommentary != nil
+                || (!introduces && (message.aside == .live || (message.aside == .beforeTool && answered)))
             if !flags[index] { answered = true }
         }
         return flags

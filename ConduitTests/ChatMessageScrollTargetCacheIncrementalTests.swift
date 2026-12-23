@@ -94,6 +94,19 @@ final class ChatMessageScrollTargetCacheIncrementalTests: XCTestCase {
         XCTAssertEqual(cache.targets.map { $0.step?.index }, [nil, 0, 1, nil])
     }
 
+    /// Words leading into a question (or a board, told only once its result
+    /// is in) stay out, live or read back.
+    func testWordsIntoAQuestionStayOutOfTheWorkedSection() {
+        let question = ChatMessage(id: "t", role: .tool, content: "", timestamp: "2026-01-01T00:00:01Z",
+                                   tool: ToolActivity(id: "call-1", name: "clarify", input: nil, output: "ok", status: .complete))
+        for aside in [ChatMessage.Aside.beforeTool, .live] {
+            var said = message("s", "One question first")
+            said.aside = aside
+            let rows = [message("u", "Check the build", role: .user), said, question, message("r", "Done")]
+            XCTAssertEqual(folded(rows).targets.map { $0.step?.index }, [nil, nil, nil, nil])
+        }
+    }
+
     func testReplyAfterSteerRefreshesEarlierGroupsTiming() {
         let user = message("u", "Check the build", role: .user)
         var note = message("n", "Checking")
