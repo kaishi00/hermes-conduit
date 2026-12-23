@@ -199,6 +199,9 @@ struct RichChartView: View {
             ForEach(places.prefix(4), id: \.self) { place in
                 values(at: place)
             }
+            if places.count > 4 {
+                Text(verbatim: AppLocalization.string("\(places.count - 4) more", table: .chat)).foregroundStyle(.secondary)
+            }
         }
         .scaledFont(.caption)
         .monospacedDigit()
