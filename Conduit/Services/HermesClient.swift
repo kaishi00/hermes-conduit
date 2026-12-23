@@ -7184,8 +7184,13 @@ enum MessageNormalizer {
     ) -> [ChatMessage] {
         var messages: [ChatMessage] = []
         var callsById = [String: ChatMessage]()
+        // The reply row just read: a tool row straight after it is the call
+        // its words led into (a resume's compact rows keep them apart).
+        var justSaidID: String?
 
         for (index, item) in payload.enumerated() {
+            let saidID = justSaidID
+            justSaidID = nil
             let envelope = item.objectValue ?? [:]
             // Session history can wrap the actual persisted message in a
             // `message`, `payload`, or (when it is itself a message) `data`
@@ -7437,11 +7442,15 @@ enum MessageNormalizer {
                             status: .complete
                         )
                     )
+                    if let saidID, messages.last?.id == saidID {
+                        messages[messages.count - 1].aside = .beforeTool
+                    }
                     messages.append(m)
                 }
                 continue
             }
 
+            let retainedBefore = messages.count
             if let reasoning, !reasoning.isEmpty, !isDuplicateReasoning(reasoning, content) {
                 messages.append(ChatMessage(
                     id: "\(id)-reasoning",
@@ -7452,6 +7461,9 @@ enum MessageNormalizer {
                 ))
             }
 
+            let turnDuration = obj["_turnDuration"]?.doubleValue.flatMap {
+                $0.isFinite && $0 >= 0 ? $0 : nil
+            }
             // Only the server-approved projection is public. Never infer it
             // from provider sidecars or raw reasoning, even if this list is empty.
             if rawRole == "assistant", role == .assistant, displayKind == nil,
@@ -7465,6 +7477,7 @@ enum MessageNormalizer {
                         content: text, timestamp: extractTimestamp(obj), author: extractAuthor(obj)
                     )
                     note.historyCommentary = .init(sourceRowId: rowId, sourceTranscriptID: id)
+                    note.turnDuration = turnDuration
                     messages.append(note)
                 }
             }
@@ -7491,6 +7504,7 @@ enum MessageNormalizer {
                 rowId: rowId,
                 reactions: messageReactions(fromMetadata: obj["display_metadata"])
             )
+            base.turnDuration = turnDuration
             // A finished-agents notice opens to each agent's result, read
             // from the report Hermes wrote for the model, and only when no
             // `display_content` projection replaced it (issue 1553).
@@ -7519,15 +7533,28 @@ enum MessageNormalizer {
             // Keep intentionally empty user rows (they can carry a locally
             // cached image attachment) and tool-only assistant rows, but omit
             // an assistant row that has no visible content of its own.
-            if !content.isEmpty || (role != .assistant && tools.isEmpty) {
+            let keptBase = !content.isEmpty || (role != .assistant && tools.isEmpty)
+            if keptBase {
+                if role == .assistant, base.displayKind == nil {
+                    if !tools.isEmpty {
+                        base.aside = .beforeTool
+                    } else {
+                        justSaidID = base.id
+                    }
+                }
                 messages.append(base)
+            } else if turnDuration != nil, tools.isEmpty, messages.count > retainedBefore {
+                messages[messages.count - 1].turnDuration = turnDuration
             }
 
             for (toolIndex, tool) in tools.enumerated() {
-                let callRow = ChatMessage(
+                var callRow = ChatMessage(
                     id: "\(id)-tool-\(toolIndex)", role: .tool, content: "",
                     timestamp: base.timestamp, author: base.author, tool: tool
                 )
+                if !keptBase, toolIndex == 0, turnDuration != nil {
+                    callRow.turnDuration = turnDuration
+                }
                 messages.append(callRow)
                 if let toolId = tool.id { callsById[toolId] = callRow }
             }

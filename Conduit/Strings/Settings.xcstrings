@@ -49752,6 +49752,170 @@
           }
         }
       }
+    },
+    "Fold progress notes" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Fortschrittsnotizen einklappen"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Plegar notas de progreso"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Replier les notes de progression"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lipat catatan kemajuan"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Raggruppa le note di avanzamento"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "進捗メモを折りたたむ"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "진행 메모 접기"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zwijaj notatki o postępie"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Recolher notas de progresso"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Сворачивать заметки о ходе работы"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "İlerleme notlarını katla"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "折叠进度笔记"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "摺疊進度筆記"
+          }
+        }
+      }
+    },
+    "Folds what Hermes says while it works, with its steps, into one row that shows how long it worked. The reply stays out. Open tool cards decides when the row opens." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Klappt das, was Hermes während der Arbeit sagt, zusammen mit den Schritten in eine Zeile ein, die zeigt, wie lange gearbeitet wurde. Die Antwort bleibt sichtbar. „Tool-Karten öffnen“ bestimmt, wann sich die Zeile öffnet."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pliega lo que Hermes dice mientras trabaja, junto con sus pasos, en una fila que muestra cuánto tiempo trabajó. La respuesta queda fuera. «Abrir tarjetas de herramientas» decide cuándo se abre la fila."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Replie ce que Hermes dit pendant qu'il travaille, avec ses étapes, en une ligne qui indique combien de temps il a travaillé. La réponse reste visible. « Ouvrir les cartes d'outils » décide quand la ligne s'ouvre."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Melipat apa yang dikatakan Hermes saat bekerja, bersama langkahnya, menjadi satu baris yang menunjukkan berapa lama ia bekerja. Balasannya tetap terlihat. “Buka kartu alat” menentukan kapan baris itu terbuka."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Raggruppa ciò che Hermes dice mentre lavora, insieme ai passaggi, in una riga che mostra per quanto tempo ha lavorato. La risposta resta visibile. «Apri le schede degli strumenti» decide quando la riga si apre."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hermesが作業中に伝えた内容とステップを、作業時間を示す1行に折りたたみます。応答は折りたたまれません。この行を開くタイミングは「ツールカードを開く」で決まります。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hermes가 작업하면서 하는 말과 단계를 작업 시간을 보여 주는 한 줄로 접습니다. 응답은 접히지 않습니다. 이 줄이 언제 펼쳐질지는 '도구 카드 펼치기'가 정합니다."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zwija to, co Hermes mówi podczas pracy, razem z krokami, w jeden wiersz pokazujący, jak długo pracował. Odpowiedź pozostaje widoczna. „Rozwijaj karty narzędzi” decyduje, kiedy wiersz się rozwija."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Recolhe o que o Hermes diz enquanto trabalha, com as etapas, em uma linha que mostra por quanto tempo ele trabalhou. A resposta fica de fora. “Abrir cartões de ferramentas” decide quando a linha se abre."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Сворачивает то, что Hermes говорит во время работы, вместе с шагами в одну строку, где видно, сколько он работал. Ответ остаётся на виду. Когда строка раскрывается, решает «Раскрывать карточки инструментов»."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hermes'in çalışırken söylediklerini adımlarıyla birlikte, ne kadar çalıştığını gösteren tek bir satırda katlar. Yanıt dışarıda kalır. Satırın ne zaman açılacağını “Araç kartlarını aç” belirler."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "将 Hermes 工作时说的话连同步骤一起收起为一行，并显示工作时长。回复不会收起。这一行何时展开由“展开工具卡片”决定。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "將 Hermes 工作時說的話連同步驟一起收合為一行，並顯示工作時長。回覆不會收合。這一行何時展開由「展開工具卡片」決定。"
+          }
+        }
+      }
     }
   },
   "version" : "1.0"

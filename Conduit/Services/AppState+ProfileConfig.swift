@@ -164,6 +164,7 @@ extension AppState {
             "display.tool_progress": .text(kept.showToolProgress ? "all" : "off"),
             ToolCardsOpenMode.settingKey: .text(kept.toolCardsOpenMode.rawValue),
             ThinkingOpenMode.configKey: .text(kept.openThinking.rawValue),
+            ProfileDisplayPreferences.foldNotesConfigKey: .bool(kept.foldsProgressNotes),
         ]
         if !kept.showReviews { values["display.memory_notifications"] = .text("off") }
         return values.filter { keys.contains($0.key) }
@@ -804,6 +805,8 @@ extension ProfileDisplayPreferences {
             showToolProgress = value.textValue != "off"
         case ThinkingOpenMode.configKey:
             openThinking = ThinkingOpenMode(configValue: value.textValue)
+        case Self.foldNotesConfigKey:
+            if let folds = value.boolValue { foldsProgressNotes = folds }
         case "display.expand_tools":
             if let expand = value.boolValue { expandToolsByDefault = expand }
         case ToolCardsOpenMode.settingKey:

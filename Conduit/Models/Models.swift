@@ -903,6 +903,17 @@ struct ChatMessage: Identifiable, Equatable {
         var sourceTranscriptID: String? = nil
     }
     var historyCommentary: HistoryCommentary? = nil
+    /// Words said on the way to more work: live, Hermes' `message.interim`;
+    /// in history, a row whose tool calls came next. Fold progress notes
+    /// folds them (ChatStepGroup.workFlags); everywhere else the row is a
+    /// reply like any other.
+    enum Aside: String, Codable {
+        case live
+        case beforeTool
+    }
+    var aside: Aside? = nil
+    /// Hermes' own duration for the row's turn, in seconds (`_turnDuration`).
+    var turnDuration: TimeInterval? = nil
     /// Saved commentary reads like assistant text but isn't a reply row.
     var isAssistantReply: Bool { role == .assistant && historyCommentary == nil }
     /// Tapback reactions persisted on the row, at most one per author.
@@ -1000,6 +1011,8 @@ struct ChatMessage: Identifiable, Equatable {
             reactions: reactions
         )
         copy.historyCommentary = historyCommentary
+        copy.aside = aside
+        copy.turnDuration = turnDuration
         copy.stepDuration = stepDuration
         copy.connection = connection
         copy.delegationReport = delegationReport
@@ -1915,6 +1928,13 @@ struct ProfileDisplayPreferences: Equatable, Codable {
     /// `display.conduit_open_thinking`: whether a thought's text opens
     /// before the reader picks (ThinkingOpenMode).
     var openThinking = ThinkingOpenMode.never
+    /// `display.conduit_fold_progress_notes`: a turn's progress notes fold
+    /// with its steps behind one worked row. Conduit's own key; unset is off.
+    var foldsProgressNotes = false
+
+    static let foldNotesConfigName = "conduit_fold_progress_notes"
+    /// The settings row's key, the config value itself.
+    static let foldNotesConfigKey = "display.\(foldNotesConfigName)"
 
     /// Hermes' reading of `display.memory_notifications`: a YAML bool is
     /// on or off, anything else but "off" (unset, "default", "verbose")
@@ -1964,12 +1984,13 @@ extension ProfileDisplayPreferences {
             expandToolsByDefault: display["expand_tools"] as? Bool ?? false,
             showReviews: Self.showsReviews(display["memory_notifications"]),
             openRunningSteps: display[ToolCardsOpenMode.openRunningConfigKey] as? Bool ?? true,
-            openThinking: ThinkingOpenMode(configValue: display[ThinkingOpenMode.configName])
+            openThinking: ThinkingOpenMode(configValue: display[ThinkingOpenMode.configName]),
+            foldsProgressNotes: display[Self.foldNotesConfigName] as? Bool ?? false
         )
     }
 
     private enum CodingKeys: String, CodingKey {
-        case showReasoning, thinkingOnRequest, showToolProgress, expandToolsByDefault, showReviews, openRunningSteps, openThinking
+        case showReasoning, thinkingOnRequest, showToolProgress, expandToolsByDefault, showReviews, openRunningSteps, openThinking, foldsProgressNotes
     }
 
     /// Kept on the device: a field an older Conduit didn't keep takes its
@@ -1984,7 +2005,8 @@ extension ProfileDisplayPreferences {
             expandToolsByDefault: try container.decodeIfPresent(Bool.self, forKey: .expandToolsByDefault) ?? defaults.expandToolsByDefault,
             showReviews: try container.decodeIfPresent(Bool.self, forKey: .showReviews) ?? defaults.showReviews,
             openRunningSteps: try container.decodeIfPresent(Bool.self, forKey: .openRunningSteps) ?? defaults.openRunningSteps,
-            openThinking: ThinkingOpenMode(configValue: try container.decodeIfPresent(String.self, forKey: .openThinking))
+            openThinking: ThinkingOpenMode(configValue: try container.decodeIfPresent(String.self, forKey: .openThinking)),
+            foldsProgressNotes: try container.decodeIfPresent(Bool.self, forKey: .foldsProgressNotes) ?? defaults.foldsProgressNotes
         )
     }
 }
