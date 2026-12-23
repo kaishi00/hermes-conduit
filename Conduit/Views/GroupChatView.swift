@@ -1551,7 +1551,7 @@ struct GroupRoomContinueButton: View {
             .buttonBorderShape(.capsule)
             .controlSize(.small)
             .tint(.conduitAccent)
-            .disabled(continuing || !appState.readingRoomRuntime { appState.isConnected })
+            .disabled(continuing || appState.activeRoomSavedAt != nil || !appState.readingRoomRuntime { appState.isConnected })
             .accessibilityHint(Text(AppLocalization.string("Lets the members keep talking about this message.", table: .rooms)))
         }
     }

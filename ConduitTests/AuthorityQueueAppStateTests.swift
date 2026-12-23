@@ -920,7 +920,7 @@ final class AuthorityQueueAppStateTests: XCTestCase {
     /// own bubble only, also once the first one's start was missed.
     func testAKeptChatsTwoFollowUpsEachMatchTheirOwnBubble() async throws {
         for firstStartIsSeen in [true, false] {
-            let appState = makeAppState()
+            let appState = makeQueueAppState().appState
             let socket = ClarifyFakeSocket()
             let client = try await installAuthorityClient(appState, socket: socket, transport: ClarifyFakeTransport())
             defer { client.disconnect() }
