@@ -132,7 +132,7 @@
 
   function dataText(value, limit) {
     var text = asText(value);
-    return text === undefined ? undefined : clean(text).slice(0, limit).trim();
+    return text === undefined ? undefined : Array.from(clean(text).trim()).slice(0, limit).join("").trim();
   }
 
   // A bound chart's labels and values together, since each has to fit the
@@ -148,7 +148,9 @@
       if (!Array.isArray(values)) return "values must be a list of numbers";
       var lists = values.length && values.every(function (line) { return line && typeof line === "object"; })
         ? values.map(function (line) { return Array.isArray(line) ? line : line.values; }) : [values];
-      if (lists.length !== out.series.length) return "values needs one list for each of the chart's " + out.series.length + " series";
+      // One flat list may leave the other series (a target line) as they are.
+      var flat = lists.length === 1 && lists[0] === values;
+      if (!flat && lists.length !== out.series.length) return "values needs one list for each of the chart's " + out.series.length + " series";
       for (var l = 0; l < lists.length; l++) {
         if (!Array.isArray(lists[l]) || !lists[l].every(function (value) { return typeof value === "number" && isFinite(value); })) {
           return "values must be numbers";
@@ -176,7 +178,8 @@
     var out = [];
     for (var r = 0; r < rows.length && r < MAX_ROWS; r++) {
       if (!Array.isArray(rows[r]) || rows[r].length !== width) return "each row needs " + width + " cells";
-      out.push(rows[r].map(function (cell) { return dataText(cell, MAX_CELL) || "\u2013"; }));
+      // From a copy, so an empty slot is a cell too.
+      out.push(Array.from(rows[r]).map(function (cell) { return dataText(cell, MAX_CELL) || "\u2013"; }));
     }
     return out;
   }

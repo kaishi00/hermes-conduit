@@ -6639,6 +6639,54 @@
           ]
         }
       ]
+    },
+    {
+      "name": "A table whose rows nothing can bring goes",
+      "input": [
+        {
+          "type": "composed",
+          "sections": [
+            {
+              "items": [
+                {
+                  "kind": "table",
+                  "table": {
+                    "columns": [
+                      "A"
+                    ],
+                    "rows": []
+                  },
+                  "bind": [
+                    {
+                      "to": "rows",
+                      "expr": "[]"
+                    }
+                  ]
+                },
+                {
+                  "kind": "text",
+                  "text": "hi"
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "output": [
+        {
+          "type": "composed",
+          "sections": [
+            {
+              "items": [
+                {
+                  "kind": "text",
+                  "text": "hi"
+                }
+              ]
+            }
+          ]
+        }
+      ]
     }
   ]
 }

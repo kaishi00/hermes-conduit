@@ -912,15 +912,18 @@ struct RichCardSchema {
             }
         }
         if let sections = card["sections"] as? [[String: Any]] {
-            card["sections"] = sections.map { section in
+            card["sections"] = pruned(sections.map { section in
                 var section = section
-                section["items"] = (section["items"] as? [[String: Any]] ?? []).map { element in
+                section["items"] = (section["items"] as? [[String: Any]] ?? []).compactMap { element -> [String: Any]? in
+                    // A table with no rows stood only for the ones its bind would bring.
+                    if element["kind"] as? String == "table",
+                       ((element["table"] as? [String: Any])?["rows"] as? [Any])?.isEmpty != false { return nil }
                     var element = element
                     element["bind"] = nil
                     return element
                 }
                 return section
-            }
+            })
         }
         return card
     }
