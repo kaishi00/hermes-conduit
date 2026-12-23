@@ -103,7 +103,7 @@ enum CardCode {
         for key in bound {
             let value = answer[key]
             if key == "labels" || key == "values" {
-                out["chart"] = checkedChart(original["chart"], drawn: answer["chart"])
+                out["chart"] = checkedChart(original["chart"], drawn: answer["chart"], bound: bound)
             } else if key == "rows" {
                 out["table"] = checkedTable(original["table"], drawn: answer["table"])
             } else if key == "progress" {
@@ -136,14 +136,14 @@ enum CardCode {
         (value as? String).map { prefix(RichCardSchema.cleanText($0), limit).trimmingCharacters(in: .whitespacesAndNewlines) }
     }
 
-    /// A bound chart's labels and values as the runtime worked them out: one
-    /// value for each label, or the chart as it came.
-    static func checkedChart(_ original: Any?, drawn: Any?) -> Any? {
+    /// A chart's bound labels or values as the runtime worked them out, the
+    /// rest as it came: one value for each label, or the whole chart as it came.
+    static func checkedChart(_ original: Any?, drawn: Any?, bound: Set<String>) -> Any? {
         guard var chart = original as? [String: Any], let answer = drawn as? [String: Any],
-              let given = answer["labels"] as? [Any], !given.isEmpty, given.count <= maxPoints else { return original }
+              let given = (bound.contains("labels") ? answer : chart)["labels"] as? [Any], !given.isEmpty, given.count <= maxPoints else { return original }
         let labels = given.compactMap { words($0, maxLabel) }
-        let lines = dictionaries(answer["series"])
         var series = dictionaries(chart["series"])
+        let lines = bound.contains("values") ? dictionaries(answer["series"]) : series
         guard labels.count == given.count, lines.count == series.count else { return original }
         for (place, line) in lines.enumerated() {
             let raw = line["values"] as? [Any] ?? []

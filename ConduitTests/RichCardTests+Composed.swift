@@ -483,6 +483,25 @@ extension AppStateVoiceCapabilityTests {
         XCTAssertEqual(field.startingValue, "0")
     }
 
+    func testACardsCodeChangesOnlyTheHalfOfAChartItBinds() throws {
+        let chart: [String: Any] = ["kind": "bar", "labels": ["A", "B"], "series": [["name": "Sales", "values": [1, 2]]]]
+        let drawn: [String: Any] = ["chart": ["labels": ["C", "D"], "series": [["name": "Other", "values": [8, 9]]]]]
+        func halves(_ keys: String...) throws -> ([String], [Double]) {
+            let element: [String: Any] = ["kind": "chart", "chart": chart, "bind": keys.map { ["to": $0, "expr": "x"] }]
+            let checked = try XCTUnwrap(CardCode.checkedElement(element, drawn: drawn)["chart"] as? [String: Any])
+            let series = try XCTUnwrap(checked["series"] as? [[String: Any]])
+            XCTAssertEqual(series.first?["name"] as? String, "Sales")
+            let values = (series.first?["values"] as? [Any] ?? []).compactMap { ($0 as? NSNumber)?.doubleValue }
+            return (checked["labels"] as? [String] ?? [], values)
+        }
+        let labels = try halves("labels")
+        XCTAssertEqual(labels.0, ["C", "D"])
+        XCTAssertEqual(labels.1, [1, 2])
+        let values = try halves("values")
+        XCTAssertEqual(values.0, ["A", "B"])
+        XCTAssertEqual(values.1, [8, 9])
+    }
+
     func testTheCardRuntimePageRunsOnlyItsOwnScript() throws {
         let runtime = try XCTUnwrap(CardRuntime.runtimeSource, "card-runtime.js ships in the app")
         XCTAssertTrue(runtime.contains("ConduitCardRuntime"))
