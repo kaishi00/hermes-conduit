@@ -1269,12 +1269,7 @@ extension AppState {
         // re-tap of the same chat always left it.
         // So does tapping it while Hermes can't be reached: there is nothing
         // newer to read, and the reconnect resumes it where it stands.
-        // Not while the rows may be missing some (transcriptFreshnessIsStale):
-        // then the tap is the open that reads them again, which is what the
-        // chat's Retry asks for. A chat standing offline has nothing to read,
-        // so the flag doesn't hold it back.
-        if openChatStandsOffline(as: sessionId)
-            || (openChatIsSettled(as: sessionId) && !transcriptFreshnessIsStale) {
+        if openChatIsSettled(as: sessionId) || openChatStandsOffline(as: sessionId) {
             cancelExplicitSessionOpen()
             widgetLaunchCoordinator.supersede()
             // Under any of its ids.

@@ -258,6 +258,33 @@ final class ChatRestorePillTests: XCTestCase {
         XCTAssertNotNil(app.chatTranscriptConfirmedAt)
     }
 
+    /// A full open would empty the transcript, the rows Load earlier brought
+    /// in with it; the pill's Retry reads a stale chat without one.
+    func testTappingAStaleOpenChatKeepsItsRows() async {
+        let host = Host()
+        let app = openChat(host, failingWith: nil)
+        app.turnState = .idle
+        app.transcriptFreshnessIsStale = true
+
+        let opened = await app.requestOpenSession("chat-a").value
+
+        XCTAssertTrue(opened)
+        XCTAssertEqual(host.resumes, 0)
+        XCTAssertEqual(app.messages, [kept])
+    }
+
+    func testRetryOnAStaleChatReadsItAgain() async {
+        let host = Host()
+        let app = openChat(host, failingWith: nil)
+        app.turnState = .idle
+        app.transcriptFreshnessIsStale = true
+
+        app.retryOpenChatRead()
+
+        await waitUntil { !app.transcriptFreshnessIsStale }
+        XCTAssertEqual(host.resumes, 1)
+    }
+
     func testAMessageSentUnderThePillRestoresTheChatAndGoesOnce() async {
         let host = Host()
         let app = openChat(host, failingWith: transient)
