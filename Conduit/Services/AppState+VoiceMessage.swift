@@ -14,13 +14,12 @@ import Foundation
 import UniformTypeIdentifiers
 
 extension AppState {
-    /// Why a voice message can't go right now, or nil when it can.
+    /// Why a voice message can't go right now, or nil when it can. A reply
+    /// running doesn't stop it (`submitVoiceMessage`, issue 5246).
     var voiceMessageUnavailableReason: String? {
         switch composerAction(hasText: true, hasAttachments: true) {
-        case .send:
+        case .send, .steer, .interrupt, .queue, .stop:
             return nil
-        case .steer, .interrupt, .queue, .stop:
-            return AppLocalization.string("Voice messages send once the reply has finished.", table: .voice)
         case .unavailable:
             // Another chat on its way hasn't replaced the one on screen
             // (issue 4354): the hidden chat takes nothing, connected or not.
@@ -149,17 +148,12 @@ extension AppState {
         guard activeSessionId == context.sessionID else {
             return await sendVoiceMessageToItsChat(recorder: recorder, limitMegabytes: limitMegabytes, staged: attachment)
         }
-        let text = VoiceMessage.promptText(
-            duration: recording.duration,
-            transcript: recording.transcript,
-            complete: recording.transcriptIsComplete
-        )
         Haptics.medium()
         // From here the message may reach the chat even when the send
         // reports a failure (its answer lost on the way), so the mark stays
         // until the message is sent or thrown away.
         recorder.noteSendStarted()
-        let sent = await submitComposer(text: text, attachments: [attachment], context: context)
+        let sent = await submitVoiceMessage(recording, attachment: attachment, context: context)
         guard sent else {
             // Another chat opened while it was on its way: it may have
             // reached Hermes all the same, so it isn't sent again on its
@@ -182,6 +176,39 @@ extension AppState {
             return false
         }
         if recorder.recording == recording { recorder.finishSending() }
+        return true
+    }
+
+    /// The recording as the open chat's next turn, its audio with it. With a
+    /// reply running it follows the chat's During a response, as typed words
+    /// do (issue 5246): Steer and Interrupt take text alone, so the words go
+    /// without the audio; with Queue, or without all of its words, the
+    /// recording waits its turn as any file does.
+    private func submitVoiceMessage(
+        _ recording: VoiceMessageRecorder.Recording,
+        attachment: Attachment,
+        context: ComposerSubmissionContext
+    ) async -> Bool {
+        let prompt = VoiceMessage.promptText(
+            duration: recording.duration,
+            transcript: recording.transcript,
+            complete: recording.transcriptIsComplete
+        )
+        let words = recording.transcriptIsComplete
+            ? recording.transcript.trimmingCharacters(in: .whitespacesAndNewlines) : ""
+        let mode = chatBusyInputMode
+        guard mode != .queue, !words.isEmpty else {
+            return await submitComposer(text: prompt, attachments: [attachment], context: context)
+        }
+        // Whether a reply runs is the send's to say: it asks Hermes first
+        // when this phone's own idea may be old.
+        var replyIsRunning = false
+        let sent = await submitComposer(
+            text: prompt, attachments: [attachment], context: context, onBusy: { replyIsRunning = true }
+        )
+        guard !sent, replyIsRunning else { return sent }
+        guard await submitComposer(text: words, context: context, busyMode: mode, runsSlashCommands: false) else { return false }
+        if let staged = URL(string: attachment.uri) { try? FileManager.default.removeItem(at: staged) }
         return true
     }
 

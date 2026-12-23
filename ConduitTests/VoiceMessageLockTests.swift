@@ -355,6 +355,59 @@ final class VoiceMessageLockTests: XCTestCase {
         XCTAssertEqual(harness.transport.queuedPrompts, ["chat-a"], "queued behind the reply on screen, never steering it")
     }
 
+    /// Issue 5246: a message sent on screen while a reply runs follows the
+    /// chat's During a response, as typed words do.
+    func testAMessageSentWhileAReplyRunsSteersOrQueuesByTheChatsSetting() async throws {
+        for (mode, steers) in [(BusyInputMode.steer, true), (.queue, false)] {
+            let rig = Rig()
+            let harness = makeHarness()
+            openChat("chat-a", in: harness)
+            harness.appState.busyInputMode = mode
+            harness.appState.turnState = .running
+            await harness.appState.startVoiceMessage(recorder: rig.recorder)
+            rig.recorder.isHeld = true
+            rig.recorder.lock()
+            rig.feed(seconds: 1)
+
+            let sent = await harness.appState.sendVoiceMessageWhenStopped(take: rig.recorder.take, recorder: rig.recorder)
+
+            XCTAssertTrue(sent, "\(mode)")
+            XCTAssertNil(rig.recorder.errorMessage)
+            XCTAssertEqual(rig.recorder.phase, .idle)
+            XCTAssertTrue(rig.store.messages().isEmpty, "sent: no longer kept")
+            if steers {
+                let words = try XCTUnwrap(harness.transport.steers.first)
+                XCTAssertEqual(harness.transport.steers.count, 1)
+                XCTAssertFalse(words.isEmpty)
+                XCTAssertFalse(words.contains("[Voice message"), "only what was said: \(words)")
+                XCTAssertTrue(harness.transport.prompts.isEmpty)
+                XCTAssertTrue(harness.transport.uploads.isEmpty, "a steer takes no audio")
+            } else {
+                XCTAssertTrue(harness.transport.steers.isEmpty)
+                XCTAssertEqual(harness.transport.queuedPrompts, ["chat-a"])
+                XCTAssertTrue(harness.transport.prompts.first?.text.contains("@file:/test/voice.m4a") ?? false, "with its audio")
+            }
+        }
+    }
+
+    func testAMessageWithNoWordsWaitsItsTurnWithItsAudioWhateverTheSetting() async throws {
+        let rig = Rig(hearsWords: false)
+        let harness = makeHarness()
+        openChat("chat-a", in: harness)
+        harness.appState.busyInputMode = .steer
+        harness.appState.turnState = .running
+        await harness.appState.startVoiceMessage(recorder: rig.recorder)
+        rig.recorder.isHeld = true
+        rig.recorder.lock()
+        rig.feed(seconds: 1)
+
+        let sent = await harness.appState.sendVoiceMessageWhenStopped(take: rig.recorder.take, recorder: rig.recorder)
+
+        XCTAssertTrue(sent)
+        XCTAssertTrue(harness.transport.steers.isEmpty)
+        XCTAssertEqual(harness.transport.queuedPrompts, ["chat-a"])
+    }
+
     func testASentMessageWhoseIdCameToNameAnotherChatIsKeptNotSent() async throws {
         let rig = Rig()
         let harness = makeHarness()
@@ -850,7 +903,7 @@ final class VoiceMessageLockTests: XCTestCase {
             directory: FileManager.default.temporaryDirectory.appendingPathComponent("VoiceMessages-\(UUID().uuidString)", isDirectory: true)
         )
 
-        init(makeRecognizerGate: Gate? = nil, hangsOnStop: Bool = false) {
+        init(makeRecognizerGate: Gate? = nil, hangsOnStop: Bool = false, hearsWords: Bool = true) {
             let source = source
             let clock = clock
             var recognizerGate = makeRecognizerGate
@@ -862,7 +915,7 @@ final class VoiceMessageLockTests: XCTestCase {
                     let gate = recognizerGate
                     recognizerGate = nil
                     await gate?.wait()
-                    return hangsOnStop ? HangingStopRecognizer() : FrameCountingRecognizer()
+                    return hangsOnStop ? HangingStopRecognizer() : FrameCountingRecognizer(hearsWords: hearsWords)
                 },
                 now: { clock.now },
                 keptStore: store
@@ -910,6 +963,7 @@ final class VoiceMessageLockTests: XCTestCase {
             transport.prompts.append((sessionID, text))
             return .accepted
         }
+        operations.steer = { _, _, text in transport.steers.append(text) }
         operations.uploadAttachment = { _, sessionID, _ in
             if transport.refusesUploads { throw URLError(.networkConnectionLost) }
             transport.uploads.append(sessionID)
@@ -972,6 +1026,8 @@ private final class TestTransport {
     var prompts: [(session: String, text: String)] = []
     /// The sessions prompts went to queued behind a running reply.
     var queuedPrompts: [String] = []
+    /// The words a running reply took in.
+    var steers: [String] = []
     /// Hermes refuses every prompt, as a dropped connection would.
     var refusesPrompts = false
     var busyAfterDrop = false
@@ -1062,6 +1118,12 @@ private final class FrameCountingRecognizer: DictationRecognizer {
     let holdsWordsWhileSettling = false
     private var input: CountingInput?
     private var onUpdate: (@MainActor (DictationUpdate) -> Void)?
+    /// False for a recording nothing was made out in.
+    private let hearsWords: Bool
+
+    init(hearsWords: Bool = true) {
+        self.hearsWords = hearsWords
+    }
 
     func begin(format: AVAudioFormat, onUpdate: @escaping @MainActor (DictationUpdate) -> Void) throws -> any DictationAudioInput {
         let input = CountingInput()
@@ -1074,7 +1136,8 @@ private final class FrameCountingRecognizer: DictationRecognizer {
         let frames = input?.frames ?? 0
         // Later, as a real recognizer's last words come.
         guard let onUpdate else { return }
-        Task { @MainActor in onUpdate(.text("heard \(frames) frames", isFinal: true)) }
+        let words = hearsWords ? "heard \(frames) frames" : ""
+        Task { @MainActor in onUpdate(.text(words, isFinal: true)) }
     }
 
     func cancel() {
