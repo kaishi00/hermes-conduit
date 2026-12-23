@@ -523,6 +523,13 @@ enum GroupRouting: String, CaseIterable, Equatable {
     case auto
 }
 
+/// Which replies in a room this Hermes hosts push: every member's, or only
+/// its lead's (the plugin's room_pushes.py).
+enum RoomLeadPushes {
+    static let capability = "room-lead-pushes"
+    static let path = "/api/plugins/conduit_push/rooms/pushes"
+}
+
 /// One room's settings: purpose, shared notes and who answers. They live in
 /// the room log as `room.context_set` events, and `groups.state` answers
 /// the latest.

@@ -48188,6 +48188,170 @@
           }
         }
       }
+    },
+    "Notify me only of the lead's replies" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nur über Antworten der Leitung benachrichtigen"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Notificarme solo las respuestas del líder"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Me notifier uniquement les réponses du responsable"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Beri tahu saya hanya untuk balasan pemimpin"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Avvisami solo delle risposte del responsabile"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "リーダーの返信だけ通知する"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "리더의 답장만 알림 받기"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Powiadamiaj mnie tylko o odpowiedziach lidera"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Notificar apenas as respostas do líder"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Уведомлять только об ответах ведущего"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Yalnızca liderin yanıtlarını bildir"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "只通知负责人的回复"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "只通知負責人的回覆"
+          }
+        }
+      }
+    },
+    "The other members' replies stay in the room. Their approvals, questions and failed turns still notify you." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Die Antworten der anderen Mitglieder bleiben im Raum. Über ihre Genehmigungen, Fragen und fehlgeschlagenen Durchläufe wirst du weiterhin benachrichtigt."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Las respuestas de los demás miembros se quedan en la sala. Sus aprobaciones, preguntas y turnos fallidos te siguen llegando como notificación."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Les réponses des autres membres restent dans le salon. Leurs approbations, leurs questions et leurs tours échoués vous sont toujours notifiés."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Balasan anggota lain tetap di ruang. Persetujuan, pertanyaan, dan giliran mereka yang gagal tetap diberitahukan kepada Anda."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le risposte degli altri membri restano nella stanza. Ricevi comunque le notifiche per le loro approvazioni, le domande e i turni non riusciti."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ほかのメンバーの返信はグループ内にとどまります。承認、質問、失敗したターンは引き続き通知されます。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "다른 멤버의 답장은 방에만 남아요. 승인 요청, 질문, 실패한 턴은 계속 알려 드려요."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Odpowiedzi pozostałych członków zostają w pokoju. O ich prośbach o zgodę, pytaniach i nieudanych turach nadal dostajesz powiadomienia."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "As respostas dos outros membros ficam na sala. Você continua recebendo notificações das aprovações, perguntas e turnos com falha deles."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ответы остальных участников остаются в комнате. Об их запросах на одобрение, вопросах и неудачных ходах уведомления по-прежнему приходят."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Diğer üyelerin yanıtları odada kalır. Onayları, soruları ve başarısız turları size yine bildirilir."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "其他成员的回复只留在群聊里。他们的批准请求、问题和失败的轮次仍会通知你。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "其他成員的回覆只留在群組中。他們的核准請求、問題和失敗的輪次仍會通知你。"
+          }
+        }
+      }
     }
   },
   "version" : "1.0"

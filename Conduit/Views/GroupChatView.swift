@@ -2711,6 +2711,10 @@ struct GroupRoomSettingsSheet: View {
     /// so another client's change while the sheet is open enables nothing.
     @State private var original = GroupRoomContext()
     @State private var loaded = false
+    /// Whether only the lead's replies push, as picked here and as the
+    /// room had it; nil until the plugin answers, or where it can't.
+    @State private var leadPushes: Bool?
+    @State private var originalLeadPushes: Bool?
     /// The save's retry key, kept while the settings sent with it are: a
     /// retry after an unclear failure returns the first save, and edited
     /// settings are another save with a key of their own.
@@ -2748,8 +2752,18 @@ struct GroupRoomSettingsSheet: View {
     private var canSave: Bool {
         loaded && !isSaving && !changingMembers && !purposeTooLong && !notesTooLong
             && (draft.routing != .lead || GroupRoomTurns.member(withID: draft.leadMemberID, in: members) != nil)
-            && normalized(draft) != original
+            && (normalized(draft) != original || leadPushesChanged)
     }
+
+    /// Offered while one of this Hermes' own bots leads: a lead on another
+    /// Hermes sends no notifications here, so the plugin keeps every
+    /// member's.
+    private var offersLeadPushes: Bool {
+        leadPushes != nil && draft.routing == .lead
+            && GroupRoomTurns.member(withID: draft.leadMemberID, in: members)?.isPeer == false
+    }
+
+    private var leadPushesChanged: Bool { offersLeadPushes && leadPushes != originalLeadPushes }
 
     var body: some View {
         NavigationStack {
@@ -2819,6 +2833,20 @@ struct GroupRoomSettingsSheet: View {
                                 leadRow(member)
                             }
                         }
+                        if offersLeadPushes {
+                            SettingsCard {
+                                Toggle(AppLocalization.string("Notify me only of the lead's replies", table: .rooms), isOn: Binding(
+                                    get: { leadPushes ?? false },
+                                    set: { leadPushes = $0 }
+                                ))
+                                .tint(.conduitAccent)
+                                .accessibilityIdentifier("room.settings.leadPushes")
+                                Text(AppLocalization.string(
+                                    "The other members' replies stay in the room. Their approvals, questions and failed turns still notify you.", table: .rooms
+                                ))
+                                .settingsCaption()
+                            }
+                        }
                     }
                 }
             }
@@ -2848,6 +2876,12 @@ struct GroupRoomSettingsSheet: View {
             original = context
             roomID = appState.activeRoomSurface?.room.roomID
             loaded = true
+        }
+        .task {
+            guard let roomID = appState.activeRoomSurface?.room.roomID,
+                  let kept = await appState.readRoomLeadPushes(roomID: roomID) else { return }
+            leadPushes = kept
+            originalLeadPushes = kept
         }
         // The room closed, or another opened, under the sheet.
         .onChange(of: appState.activeRoomSurface?.room.roomID) { _, current in
@@ -3085,12 +3119,19 @@ struct GroupRoomSettingsSheet: View {
             eventID = "context-\(UUID().uuidString.lowercased())"
         }
         attempt = (eventID, context)
+        let pushes = leadPushesChanged ? leadPushes : nil
         isSaving = true
         failure = nil
         Task {
-            let error = await appState.saveActiveRoomSettings(
-                context, eventID: eventID, roomID: roomID, original: original
-            )
+            var error: String?
+            if context != original {
+                error = await appState.saveActiveRoomSettings(
+                    context, eventID: eventID, roomID: roomID, original: original
+                )
+            }
+            if error == nil, let pushes {
+                error = await appState.saveRoomLeadPushes(pushes, roomID: roomID)
+            }
             isSaving = false
             if let error {
                 failure = AppLocalization.string("Could not save this group chat's settings: \(error)", table: .rooms)
