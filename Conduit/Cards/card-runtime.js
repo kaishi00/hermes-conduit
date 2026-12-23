@@ -59,6 +59,12 @@
   var MAX_TEXTS = 100;
   var MAX_TEXTS_ITEM = 200;
   var MAX_NUMBERS = 200;
+  // A chart's and a table's sizes, as card-schema.json has them.
+  var MAX_POINTS = 60;
+  var MAX_LABEL = 24;
+  var MAX_ROWS = 50;
+  var MAX_CELL = 80;
+  var MAX_VALUE = 1e12;
 
   function copy(value) {
     return value === undefined ? undefined : JSON.parse(JSON.stringify(value));
@@ -122,6 +128,57 @@
     if (typeof value === "boolean") return value ? "on" : "off";
     if (typeof value === "string") return value;
     return undefined;
+  }
+
+  function dataText(value, limit) {
+    var text = asText(value);
+    return text === undefined ? undefined : clean(text).slice(0, limit).trim();
+  }
+
+  // A bound chart's labels and values together, since each has to fit the
+  // other, or why they can't be drawn. One list of numbers is its first
+  // series'; a list of lists is one per series, in the card's order.
+  function chartWith(chart, labels, values) {
+    var out = copy(chart);
+    if (labels !== undefined) {
+      if (!Array.isArray(labels)) return "labels must be a list";
+      out.labels = labels.slice(0, MAX_POINTS).map(function (label) { return dataText(label, MAX_LABEL) || "\u2026"; });
+    }
+    if (values !== undefined) {
+      if (!Array.isArray(values)) return "values must be a list of numbers";
+      var lists = values.length && values.every(function (line) { return line && typeof line === "object"; })
+        ? values.map(function (line) { return Array.isArray(line) ? line : line.values; }) : [values];
+      if (lists.length !== out.series.length) return "values needs one list for each of the chart's " + out.series.length + " series";
+      for (var l = 0; l < lists.length; l++) {
+        if (!Array.isArray(lists[l]) || !lists[l].every(function (value) { return typeof value === "number" && isFinite(value); })) {
+          return "values must be numbers";
+        }
+        out.series[l].values = lists[l].slice(0, MAX_POINTS).map(function (value) {
+          return Math.min(MAX_VALUE, Math.max(-MAX_VALUE, value));
+        });
+      }
+    }
+    if (!out.labels.length) return "a chart needs a label";
+    if (out.series.some(function (line) { return line.values.length !== out.labels.length; })) {
+      return "a chart needs one value for each label";
+    }
+    if (["pie", "donut", "histogram"].indexOf(out.kind) >= 0 && out.series[0].values.some(function (value) { return value < 0; })) {
+      return "a " + out.kind + "'s values are never negative";
+    }
+    return out;
+  }
+
+  // A bound table's rows as text cells, or why they can't be drawn. None is
+  // a table with only its columns: a filter can match nothing.
+  function rowsFor(table, rows) {
+    if (!Array.isArray(rows)) return "rows must be a list of rows";
+    var width = table.columns.length;
+    var out = [];
+    for (var r = 0; r < rows.length && r < MAX_ROWS; r++) {
+      if (!Array.isArray(rows[r]) || rows[r].length !== width) return "each row needs " + width + " cells";
+      out.push(rows[r].map(function (cell) { return dataText(cell, MAX_CELL) || "\u2013"; }));
+    }
+    return out;
   }
 
   function each(card, visit) {
@@ -258,6 +315,7 @@
     function resolve(element, where, values) {
       var out = copy(element);
       if (Object.prototype.hasOwnProperty.call(typed, where)) out.value = typed[where];
+      var data = {};
       (element.bind || []).forEach(function (bind, b) {
         var at = where + ".bind." + b;
         var value;
@@ -267,7 +325,9 @@
           fail(at, error);
           return;
         }
-        if (bind.to === "progress") {
+        if (bind.to === "labels" || bind.to === "values" || bind.to === "rows") {
+          data[bind.to] = value === undefined ? null : value;
+        } else if (bind.to === "progress") {
           if (typeof value === "number" && isFinite(value)) out.progress = Math.min(1, Math.max(0, value));
           else fail(at, "progress must be a number");
         } else if (bind.to === "tone") {
@@ -299,6 +359,16 @@
           }
         }
       });
+      if (element.kind === "chart" && element.chart && (data.labels !== undefined || data.values !== undefined)) {
+        var chart = chartWith(element.chart, data.labels, data.values);
+        if (typeof chart === "string") fail(where, chart);
+        else out.chart = chart;
+      }
+      if (element.kind === "table" && element.table && data.rows !== undefined) {
+        var rows = rowsFor(element.table, data.rows);
+        if (typeof rows === "string") fail(where, rows);
+        else out.table.rows = rows;
+      }
       return out;
     }
 

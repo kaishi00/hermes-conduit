@@ -15,12 +15,14 @@ struct RichTable: Equatable, Hashable {
     /// Each row has one cell per column (the schema's rules).
     let rows: [[String]]
 
-    init?(json: Any?) {
+    /// `allowsNoRows`: one inside a card whose code left it none (a filter
+    /// that matches nothing) keeps its columns.
+    init?(json: Any?, allowsNoRows: Bool = false) {
         guard let json = json as? [String: Any], let columns = json["columns"] as? [String], !columns.isEmpty else {
             return nil
         }
         let rows = (json["rows"] as? [[String]] ?? []).filter { $0.count == columns.count }
-        guard !rows.isEmpty else { return nil }
+        guard allowsNoRows || !rows.isEmpty else { return nil }
         self.columns = columns
         self.rows = rows
     }

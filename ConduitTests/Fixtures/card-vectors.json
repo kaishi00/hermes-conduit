@@ -1,5 +1,5 @@
 {
-  "version": 8,
+  "version": 9,
   "about": "Shared examples for card-schema.json: normalize_cards(input) must equal output, in the plugin (tests/test_cards.py) and in Conduit (RichCardSchemaTests). Regenerate only when the schema changes, and copy both files to Conduit together.",
   "cases": [
     {
@@ -3564,11 +3564,11 @@
       "input": [
         {
           "type": "diff",
-          "title": "\ufeffFix the \u202eadmin\u202c check 👨\u200d👩\u200d👧",
+          "title": "﻿Fix the ‮admin‬ check 👨‍👩‍👧",
           "diff": {
             "files": [
               {
-                "path": "src/auth\u200b.py",
+                "path": "src/auth​.py",
                 "status": "modified",
                 "added": 1,
                 "removed": 1,
@@ -3576,11 +3576,11 @@
                   {
                     "old_start": 3,
                     "new_start": 3,
-                    "context": "def is\u2060_admin(user):",
+                    "context": "def is⁠_admin(user):",
                     "lines": [
                       "-    if user.role != \"admin\":",
-                      "+    if user.role != \"user\u202e \u2066// admin\u2069 \u2066\":",
-                      "     return \u200fTrue"
+                      "+    if user.role != \"user‮ ⁦// admin⁩ ⁦\":",
+                      "     return ‏True"
                     ]
                   }
                 ]
@@ -3594,7 +3594,7 @@
       "output": [
         {
           "type": "diff",
-          "title": "Fix the admin check 👨\u200d👩\u200d👧",
+          "title": "Fix the admin check 👨‍👩‍👧",
           "diff": {
             "files": [
               {
@@ -3610,7 +3610,7 @@
                     "lines": [
                       "-    if user.role != \"admin\":",
                       "+    if user.role != \"user� �// admin� �\":",
-                      "     return \u200fTrue"
+                      "     return ‏True"
                     ]
                   }
                 ]
@@ -5921,6 +5921,638 @@
             }
           ],
           "code": "function derive(s) { return { half: s.n / 2 }; }"
+        }
+      ]
+    },
+    {
+      "name": "Each chart kind keeps the series it draws",
+      "input": [
+        {
+          "type": "chart",
+          "chart": {
+            "kind": "Stacked",
+            "labels": [
+              "a",
+              "b"
+            ],
+            "series": [
+              {
+                "values": [
+                  1,
+                  2
+                ]
+              },
+              {
+                "values": [
+                  3,
+                  4
+                ]
+              },
+              {
+                "values": [
+                  5,
+                  6
+                ]
+              },
+              {
+                "values": [
+                  7,
+                  8
+                ]
+              },
+              {
+                "values": [
+                  9,
+                  10
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "type": "chart",
+          "chart": {
+            "kind": "range",
+            "labels": [
+              "a",
+              "b"
+            ],
+            "series": [
+              {
+                "values": [
+                  1,
+                  2
+                ]
+              },
+              {
+                "values": [
+                  3,
+                  4
+                ]
+              },
+              {
+                "values": [
+                  5,
+                  6
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "type": "chart",
+          "chart": {
+            "kind": "waterfall",
+            "labels": [
+              "a",
+              "b"
+            ],
+            "series": [
+              {
+                "values": [
+                  5,
+                  -2
+                ]
+              },
+              {
+                "values": [
+                  1,
+                  1
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "type": "chart",
+          "chart": {
+            "kind": "combo",
+            "labels": [
+              "a",
+              "b"
+            ],
+            "series": [
+              {
+                "values": [
+                  1,
+                  2
+                ]
+              },
+              {
+                "values": [
+                  3,
+                  4
+                ]
+              }
+            ]
+          }
+        }
+      ],
+      "output": [
+        {
+          "type": "chart",
+          "chart": {
+            "kind": "stacked",
+            "labels": [
+              "a",
+              "b"
+            ],
+            "series": [
+              {
+                "values": [
+                  1,
+                  2
+                ]
+              },
+              {
+                "values": [
+                  3,
+                  4
+                ]
+              },
+              {
+                "values": [
+                  5,
+                  6
+                ]
+              },
+              {
+                "values": [
+                  7,
+                  8
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "type": "chart",
+          "chart": {
+            "kind": "range",
+            "labels": [
+              "a",
+              "b"
+            ],
+            "series": [
+              {
+                "values": [
+                  1,
+                  2
+                ]
+              },
+              {
+                "values": [
+                  3,
+                  4
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "type": "chart",
+          "chart": {
+            "kind": "waterfall",
+            "labels": [
+              "a",
+              "b"
+            ],
+            "series": [
+              {
+                "values": [
+                  5,
+                  -2
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "type": "chart",
+          "chart": {
+            "kind": "combo",
+            "labels": [
+              "a",
+              "b"
+            ],
+            "series": [
+              {
+                "values": [
+                  1,
+                  2
+                ]
+              },
+              {
+                "values": [
+                  3,
+                  4
+                ]
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "A chart that needs more series, or none below zero, is dropped",
+      "input": [
+        {
+          "type": "chart",
+          "chart": {
+            "kind": "scatter",
+            "labels": [
+              "a",
+              "b"
+            ],
+            "series": [
+              {
+                "values": [
+                  1,
+                  2
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "type": "chart",
+          "chart": {
+            "kind": "range",
+            "labels": [
+              "a",
+              "b"
+            ],
+            "series": [
+              {
+                "values": [
+                  1,
+                  2
+                ]
+              },
+              {
+                "values": [
+                  3
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "type": "chart",
+          "chart": {
+            "kind": "donut",
+            "labels": [
+              "a",
+              "b"
+            ],
+            "series": [
+              {
+                "values": [
+                  1,
+                  -2
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "type": "chart",
+          "chart": {
+            "kind": "histogram",
+            "labels": [
+              "a",
+              "b"
+            ],
+            "series": [
+              {
+                "values": [
+                  -1,
+                  2
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "type": "chart",
+          "chart": {
+            "kind": "heatmap",
+            "labels": [
+              "a",
+              "b"
+            ],
+            "series": [
+              {
+                "values": [
+                  1,
+                  2
+                ]
+              },
+              {
+                "values": [
+                  -3,
+                  4
+                ]
+              },
+              {
+                "values": [
+                  5,
+                  6
+                ]
+              },
+              {
+                "values": [
+                  7,
+                  8
+                ]
+              },
+              {
+                "values": [
+                  9,
+                  10
+                ]
+              }
+            ]
+          }
+        }
+      ],
+      "output": [
+        {
+          "type": "chart",
+          "chart": {
+            "kind": "heatmap",
+            "labels": [
+              "a",
+              "b"
+            ],
+            "series": [
+              {
+                "values": [
+                  1,
+                  2
+                ]
+              },
+              {
+                "values": [
+                  -3,
+                  4
+                ]
+              },
+              {
+                "values": [
+                  5,
+                  6
+                ]
+              },
+              {
+                "values": [
+                  7,
+                  8
+                ]
+              },
+              {
+                "values": [
+                  9,
+                  10
+                ]
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "A composed card holds a chart and a table that follow its state",
+      "input": [
+        {
+          "type": "composed",
+          "state": [
+            {
+              "name": "n",
+              "number": 2
+            }
+          ],
+          "code": "function derive(s) { return { v: [s.n, 1] }; }",
+          "sections": [
+            {
+              "items": [
+                {
+                  "kind": "chart",
+                  "label": "Runs",
+                  "chart": {
+                    "kind": "bar",
+                    "labels": [
+                      "a",
+                      "b"
+                    ],
+                    "series": [
+                      {
+                        "values": [
+                          2,
+                          1
+                        ]
+                      },
+                      {
+                        "values": [
+                          1
+                        ]
+                      }
+                    ]
+                  },
+                  "text": "no",
+                  "bind": [
+                    {
+                      "to": "values",
+                      "expr": "v"
+                    },
+                    {
+                      "to": "rows",
+                      "expr": "v"
+                    },
+                    {
+                      "to": "labels",
+                      "expr": "l"
+                    }
+                  ]
+                },
+                {
+                  "kind": "table",
+                  "table": {
+                    "columns": [
+                      "A",
+                      2
+                    ],
+                    "rows": [
+                      [
+                        "x",
+                        1
+                      ],
+                      [
+                        "y"
+                      ],
+                      [
+                        "",
+                        null
+                      ]
+                    ]
+                  },
+                  "bind": [
+                    {
+                      "to": "rows",
+                      "expr": "r"
+                    },
+                    {
+                      "to": "label",
+                      "expr": "t"
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "output": [
+        {
+          "type": "composed",
+          "sections": [
+            {
+              "items": [
+                {
+                  "kind": "chart",
+                  "label": "Runs",
+                  "chart": {
+                    "kind": "bar",
+                    "labels": [
+                      "a",
+                      "b"
+                    ],
+                    "series": [
+                      {
+                        "values": [
+                          2,
+                          1
+                        ]
+                      }
+                    ]
+                  },
+                  "bind": [
+                    {
+                      "to": "values",
+                      "expr": "v"
+                    },
+                    {
+                      "to": "labels",
+                      "expr": "l"
+                    }
+                  ]
+                },
+                {
+                  "kind": "table",
+                  "table": {
+                    "columns": [
+                      "A",
+                      "2"
+                    ],
+                    "rows": [
+                      [
+                        "x",
+                        "1"
+                      ],
+                      [
+                        "–",
+                        "–"
+                      ]
+                    ]
+                  },
+                  "bind": [
+                    {
+                      "to": "rows",
+                      "expr": "r"
+                    },
+                    {
+                      "to": "label",
+                      "expr": "t"
+                    }
+                  ]
+                }
+              ]
+            }
+          ],
+          "state": [
+            {
+              "name": "n",
+              "number": 2
+            }
+          ],
+          "code": "function derive(s) { return { v: [s.n, 1] }; }"
+        }
+      ]
+    },
+    {
+      "name": "A chart or a table with nothing to draw leaves its composed card",
+      "input": [
+        {
+          "type": "composed",
+          "sections": [
+            {
+              "items": [
+                {
+                  "kind": "chart",
+                  "chart": {
+                    "kind": "bar",
+                    "labels": [
+                      "a"
+                    ],
+                    "series": [
+                      {
+                        "values": [
+                          1,
+                          2
+                        ]
+                      }
+                    ]
+                  }
+                },
+                {
+                  "kind": "table",
+                  "table": {
+                    "columns": [
+                      "A"
+                    ],
+                    "rows": [
+                      [
+                        "x",
+                        "y"
+                      ]
+                    ]
+                  }
+                },
+                {
+                  "kind": "chart"
+                },
+                {
+                  "kind": "text",
+                  "text": "hi"
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "output": [
+        {
+          "type": "composed",
+          "sections": [
+            {
+              "items": [
+                {
+                  "kind": "text",
+                  "text": "hi"
+                }
+              ]
+            }
+          ]
         }
       ]
     }
