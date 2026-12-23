@@ -501,6 +501,9 @@ final class LoginFlowSignInDecisionTests: XCTestCase {
         flow.nameSavedDashboardFromCode(at: "https://other.example.test")
         XCTAssertEqual(appState.savedDashboardRegistry.dashboard(with: elsewhere)?.label, "Other")
 
+        // The same host on the other scheme is still the code's dashboard.
+        XCTAssertEqual(flow.seededName(for: "https://192.168.1.20:9119"), "Kitchen Mac")
+
         // Connection Setup moving the address elsewhere leaves the name behind.
         flow.applySetupResult(ConnectionSetupResult(serverURL: "https://other.example.test", username: "", password: ""))
         XCTAssertNil(flow.seededName(for: "https://other.example.test"))

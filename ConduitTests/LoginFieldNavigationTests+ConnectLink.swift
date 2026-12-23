@@ -60,6 +60,8 @@ extension LoginFieldNavigationTests {
         XCTAssertEqual(DashboardConnectLink.displayName("Den \u{1F468}\u{200D}\u{1F4BB}"), "Den \u{1F468}\u{200D}\u{1F4BB}")
         XCTAssertEqual(DashboardConnectLink.displayName("a\u{2028}b\u{0000}c"), "a b c")
         XCTAssertNil(DashboardConnectLink.displayName(nil))
+        XCTAssertNil(DashboardConnectLink.displayName("\u{200D}"), "A lone joiner shows nothing")
+        XCTAssertEqual(DashboardConnectLink.displayName("\u{200D} Den \u{200D}"), "Den")
 
         // Cut to the longest name Rename keeps, whole characters only.
         let long = String(repeating: "\u{1F1E8}\u{1F1E6}", count: 50)

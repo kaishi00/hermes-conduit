@@ -95,8 +95,8 @@ struct ConnectLinkSheet: View {
     }
 
     /// The code's name for a dashboard not saved yet, unless another saved
-    /// dashboard already goes by it: "Sign in to Home?" must not read as
-    /// the Home already saved at another address.
+    /// dashboard already goes by it: a code can't make "Sign in to Home?"
+    /// read as the Home already saved at another address.
     private var codeName: String? {
         guard savedDashboard == nil, let name = link.name else { return nil }
         let taken = appState.savedDashboardRegistry.dashboards.contains {

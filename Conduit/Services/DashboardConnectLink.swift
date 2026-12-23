@@ -95,8 +95,10 @@ struct DashboardConnectLink: Identifiable, CustomStringConvertible, CustomDebugS
             }
         }
         let words = String(cleaned).split(whereSeparator: \.isWhitespace)
+        // A joiner with nothing to join (at either end, or alone) shows nothing.
+        let edges = CharacterSet.whitespacesAndNewlines.union(CharacterSet(charactersIn: "\u{200D}"))
         let name = String(words.joined(separator: " ").prefix(SavedDashboardLabel.maxLength))
-            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .trimmingCharacters(in: edges)
         return name.isEmpty ? nil : name
     }
 

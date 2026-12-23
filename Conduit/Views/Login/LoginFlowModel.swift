@@ -431,12 +431,17 @@ final class LoginFlowModel {
     }
 
     /// The sign-in code's name, when `baseURL` is the code's own dashboard
-    /// by either scheme: a name never follows the address elsewhere.
+    /// by either scheme, as the saved dashboards count a host that changed
+    /// scheme: a name never follows the address elsewhere.
     func seededName(for baseURL: String) -> String? {
         guard let name = seededName, let origin = seededNameOrigin else { return nil }
-        let codes = Set(LoginAddress.candidates(origin).compactMap { try? ConnectionURLPolicy.normalizedBaseURL($0) })
-        let reached = Set(LoginAddress.candidates(baseURL).compactMap { try? ConnectionURLPolicy.normalizedBaseURL($0) })
-        return codes.isDisjoint(with: reached) ? nil : name
+        func withoutScheme(_ typed: String) -> Set<String> {
+            Set(LoginAddress.candidates(typed).compactMap { candidate in
+                (try? ConnectionURLPolicy.normalizedBaseURL(candidate))?
+                    .split(separator: "://", maxSplits: 1).last.map(String.init)
+            })
+        }
+        return withoutScheme(origin).isDisjoint(with: withoutScheme(baseURL)) ? nil : name
     }
 
     /// A sign-in that worked names the dashboard it saved after the code's
