@@ -747,7 +747,7 @@ struct RichCardButtonRow: View {
         switch button.action {
         case .open: return button.openURL != nil
         case .copy: return true
-        case .send: return context != nil
+        case .send: return context?.sends == true
         case .tap: return context?.tap != nil
         case .run: return true
         }

@@ -1125,7 +1125,7 @@ extension AppStateVoiceCapabilityTests {
         let host = KeepingHost()
         let program = CardProgram(runtime: runtime)
         let card = try XCTUnwrap(RichCard(normalized: codeCard, id: 0))
-        let cards = (0..<3).map { _ in GrowingCard(markup: "<Card title=\"Filled\"></Card>", chat: "c", owner: program) }
+        let cards = (0..<4).map { _ in GrowingCard(markup: "<Card title=\"Filled\"></Card>", chat: "c", owner: program) }
         program.start(card, access: host.access, growing: cards[0])
         await waitUntil("it starts") { program.answers == 1 }
         XCTAssertEqual(runtime.savedPeople(0), 3, "no tool gave it yet")
@@ -1137,13 +1137,19 @@ extension AppStateVoiceCapabilityTests {
         program.start(card, access: host.access, growing: cards[2], from: cards[1], filled: ["people"])
         await waitUntil("it goes on") { program.answers == 4 }
         XCTAssertEqual(runtime.savedPeople(2), 3, "the user set it after the answer came")
+        var answered = codeCard
+        answered["state"] = [["name": "people", "number": 5], ["name": "round", "on": false]] as [[String: Any]]
+        program.start(try XCTUnwrap(RichCard(normalized: answered, id: 0)), access: host.access, growing: cards[3],
+                      from: cards[2], filled: ["people"])
+        await waitUntil("the new answer draws") { program.answers == 5 }
+        XCTAssertNil(runtime.savedPeople(3), "the tool gave another value since")
         program.end()
 
         let fresh = CardProgram(runtime: runtime)
         host.people = 8
         fresh.start(card, access: host.access, filled: ["people"])
         await waitUntil("it starts") { fresh.answers == 1 }
-        XCTAssertNil(runtime.savedPeople(3), "not what the host kept")
+        XCTAssertNil(runtime.savedPeople(4), "not what the host kept")
         fresh.end()
     }
 
@@ -1171,7 +1177,7 @@ extension AppStateVoiceCapabilityTests {
     /// An answer equal to the value the card started with draws the same
     /// card, but its value is the tool's from then on.
     @MainActor
-    func testAnAnswerEqualToTheStartStillReachesTheCard() {
+    func testACardWhoseValueAToolGaveIsntTheOneBeforeIt() {
         let card = ReplyCard(markup: "<Card>", card: nil, markdown: "72")
         var given = card
         given.filled = ["t"]

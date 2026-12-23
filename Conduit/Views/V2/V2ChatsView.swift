@@ -2119,7 +2119,7 @@ struct V2ChatsView: View {
             pageSearch.reset()
         }
         .sheet(item: $openPage) { row in
-            PageViewerSheet(summary: row.page, client: appState.pagesClient(for: row.source))
+            appState.pageViewer(row)
         }
         .onChange(of: appState.activeSessionId) { _, _ in revealActiveNestAncestors() }
         .onChange(of: displayed) { _, _ in
