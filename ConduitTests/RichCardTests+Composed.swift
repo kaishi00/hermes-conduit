@@ -1338,7 +1338,8 @@ extension AppStateVoiceCapabilityTests {
 
         XCTAssertEqual(CardPicture.fittingScale(CGSize(width: 480, height: 900)), 2)
         XCTAssertEqual(CardPicture.fittingScale(CGSize(width: 480, height: 16_000)), 1)
-        XCTAssertEqual(CardPicture.fittingScale(CGSize(width: 4_000, height: 8_000)), 1)
+        XCTAssertEqual(try XCTUnwrap(CardPicture.fittingScale(CGSize(width: 1_600, height: 8_000))), 1.58, accuracy: 0.01)
+        XCTAssertNil(CardPicture.fittingScale(CGSize(width: 4_000, height: 8_000)))
         XCTAssertNil(CardPicture.fittingScale(CGSize(width: 480, height: 40_000)))
         XCTAssertNil(CardPicture.fittingScale(CGSize(width: 480, height: 0)))
     }

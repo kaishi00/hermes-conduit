@@ -241,16 +241,17 @@ enum CardPicture {
     /// A card too long or too large for these many pixels is drawn smaller, whole.
     private static let maxSide: CGFloat = 16_000
     private static let maxPixels: CGFloat = 32_000_000
-    /// Any smaller and its words can't be read, so there's no picture.
-    private static let minScale: CGFloat = 0.5
+    /// Past this many square points there's no picture: the window it's drawn
+    /// in is held at the screen's own scale, whatever the picture's is.
+    private static let maxArea: CGFloat = 12_800_000
     /// For the card's pictures, which come from the cache they were shown from.
     private static let settles: Duration = .milliseconds(600)
 
-    /// How large a card of this size is drawn; nil for one too large to read once it fits.
+    /// How large a card of this size is drawn; nil for one too large to draw.
     static func fittingScale(_ size: CGSize) -> CGFloat? {
-        guard size.width >= 1, size.height >= 1 else { return nil }
-        let fits = min(scale, maxSide / max(size.width, size.height), (maxPixels / (size.width * size.height)).squareRoot())
-        return fits >= minScale ? fits : nil
+        let area = size.width * size.height
+        guard size.width >= 1, size.height >= 1, max(size.width, size.height) <= maxSide, area <= maxArea else { return nil }
+        return min(scale, maxSide / max(size.width, size.height), (maxPixels / area).squareRoot())
     }
 
     static func png(of json: [String: Any], as look: CardLook = CardLook(), in environment: EnvironmentValues) async -> Data? {
