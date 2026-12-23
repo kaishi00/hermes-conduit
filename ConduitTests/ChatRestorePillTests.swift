@@ -275,6 +275,16 @@ final class ChatRestorePillTests: XCTestCase {
         let app = makeApp(host)
         host.failure = transient
         try seedCopy(app)
+        // The saved list, before any live one.
+        app.offlineChatCache.recordChatList(
+            SavedChatList.capture(
+                sessions: [chat()], cronSessions: [], isPinned: { _ in false },
+                voiceTags: [:], projects: [], supportsProjects: false
+            ),
+            dashboardID: try XCTUnwrap(app.activeDashboardID),
+            profile: "default"
+        )
+        app.sessions = []
         app.isConnected = false
         app.presentOfflineChatIfAvailable(dashboardID: try XCTUnwrap(app.activeDashboardID))
         app.isConnecting = true
@@ -282,6 +292,7 @@ final class ChatRestorePillTests: XCTestCase {
         XCTAssertEqual(app.offlineChatPresentation?.isPickedChat, true)
         app.isConnecting = false
         app.isConnected = true
+        app.sessions = [chat()]
 
         app.openChatPickedFromSavedList("chat-a")
         await waitUntil { host.resumes == 1 && app.explicitSessionOpenTask == nil }

@@ -7702,6 +7702,12 @@ extension CrossProfilePresentationCacheTests {
         )
 
         await appState.switchDashboard(to: vps.id)
+        // The screen's own Hermes, which a Retry must not ask.
+        let home = HermesClient(
+            connection: HermesConnection(baseUrl: vps.normalizedURL, ticket: "ticket"), profile: "default"
+        )
+        appState.client = home
+        appState.isConnected = true
         let kept = try XCTUnwrap(appState.keptDashboardRuntimes[mac.id])
         var row = session("mac-1", profile: "default")
         row.combinedDashboardID = mac.id
@@ -7709,12 +7715,14 @@ extension CrossProfilePresentationCacheTests {
             bridge: ObjectIdentifier(kept.bridge), profiles: ["default"], sessions: [row], at: Date()
         )
         appState.openCombinedChat(row, in: mac.id)
-        await waitUntil { appState.openChatOpenFailureCanBeRetried && appState.explicitSessionOpenTask == nil }
+        try await waitUntilOrFail("the far open's pill") {
+            appState.openChatOpenFailureCanBeRetried && appState.explicitSessionOpenTask == nil
+        }
         XCTAssertTrue(appState.showsOfflineChatCopy)
         let asked = askedOf.count
 
         appState.retryOpenChatRead()
-        await waitUntil { askedOf.count > asked }
+        try await waitUntilOrFail("the Retry's resume") { askedOf.count > asked }
 
         XCTAssertTrue(askedOf.last === kept.client)
         XCTAssertEqual(appState.farChatDashboardID, mac.id)
