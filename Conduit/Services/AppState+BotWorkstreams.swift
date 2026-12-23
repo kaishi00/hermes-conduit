@@ -929,13 +929,19 @@ extension AppState {
 
     /// A workstream's chat, on its bot's profile, as its link opens it.
     func openWorkstream(_ item: BotWorkItem, profile: String, in dashboardID: UUID? = nil) {
-        guard !item.sessionID.isEmpty else { return }
+        openWorkstream(session: item.sessionID, profile: profile, in: dashboardID)
+    }
+
+    /// The same by its chat's id, for one known only by that (a resolved
+    /// one the search found).
+    func openWorkstream(session: String, profile: String, in dashboardID: UUID? = nil) {
+        guard !session.isEmpty else { return }
         let target = dashboardID ?? (activeDashboardID != dashboardIDOnScreen ? activeDashboardID : nil)
         if let target, target != dashboardIDOnScreen {
-            _ = openFarWorkstreamInPlace(item.sessionID, profile: profile, in: target)
+            _ = openFarWorkstreamInPlace(session, profile: profile, in: target)
             return
         }
-        openAppLink(.session(id: item.sessionID, profile: profile))
+        openAppLink(.session(id: session, profile: profile))
     }
 
     /// Opens a workstream's hidden chat on another combined dashboard in
@@ -1005,10 +1011,11 @@ extension AppState {
         openAppLink(.bot(profile: profile))
     }
 
-    /// Whether a row is one of a bot's workstreams, left out of Chats,
-    /// search and All profiles here, as a Bot Chat is. Hermes hides an open
-    /// one; a resolved one is shown there so Desktop's links open it
-    /// (notifier #540), so these lists go by the plugin's list of them.
+    /// Whether a row is one of a bot's workstreams, left out of Chats and
+    /// All profiles here, as a Bot Chat is; the search finds them on its own
+    /// (BotWorkSearch). Hermes hides an open one; a resolved one is shown
+    /// there so Desktop's links open it (notifier #540), so these lists go by
+    /// the plugin's list of them.
     func isWorkstreamRow(_ session: SessionSummary) -> Bool {
         botWork.isWorkstream(session)
     }

@@ -3884,6 +3884,8 @@ extension CrossProfilePresentationCacheTests {
         XCTAssertEqual(appState.act(onRuntime: kept.runtime) { appState.activeWorkstream?.item.ref }, "W1")
         XCTAssertNotNil(appState.workstreamStoppedByComposer, "its Stop reaches it")
         XCTAssertNil(appState.screenBotWork.workstream(forSession: ["far-w1"]))
+        XCTAssertEqual(appState.shownBotChat(byOpenChatToo: true).workstreamOf, "atlas", "the bar over its composer stands there too")
+        XCTAssertEqual(appState.shownBotChat(byOpenChatToo: true).workstream, "far-w1")
         appState.farChat = nil
         XCTAssertNil(appState.activeWorkstream, "the one on screen's chat of that id isn't it")
         appState.activeSessionId = nil

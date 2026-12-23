@@ -1,0 +1,99 @@
+//
+//  BotWorkBarList.swift
+//  Conduit
+//
+//  What the bar over a bot's composer lists (BotWorkBar, Eric 2026-12-23):
+//  which workstreams, in what order, under what name, and where its row
+//  scrolls to. Plain values, so tests ask the rules directly.
+//
+
+import Foundation
+
+enum BotWorkBarList {
+    /// With less going on than this the last finished fill the row, so the
+    /// bar stays put, and useful, between jobs: most bots have nothing
+    /// running most of the time.
+    static let least = 3
+
+    /// The workstreams the bar shows: what waits on the user, then what
+    /// runs, newest started first, which holds a name still while its work
+    /// moves on; then what the user pinned and the last finished. The one
+    /// open is always there, at the end when nothing else puts it there.
+    static func items(_ all: [BotWorkItem], open: BotWorkItem? = nil) -> [BotWorkItem] {
+        let chats = all.filter { $0.kind == .workstream && $0.fromCall.isEmpty && !$0.isClosed && !$0.sessionID.isEmpty }
+        let going = chats.filter(isGoing).sorted { started($0) > started($1) }
+        var shown = going.filter(\.needsYou) + going.filter { !$0.needsYou }
+        let rest = chats.filter { !isGoing($0) }.sorted { $0.updatedAt > $1.updatedAt }
+        shown += rest.filter(\.isPinned)
+        shown += rest.filter { !$0.isPinned }.prefix(max(0, least - shown.count))
+        if let open, !shown.contains(where: { $0.ref == open.ref }) { shown.append(open) }
+        return shown
+    }
+
+    /// Under way, or stopped on the user. Work ready to look at is finished:
+    /// it goes by when it finished, or a bot's old ones would crowd out the
+    /// rest (one of Eric's bots kept 26).
+    static func isGoing(_ item: BotWorkItem) -> Bool {
+        item.needsYou || ["starting", "running", "waiting"].contains(item.status)
+    }
+
+    /// The order workstreams started in, by their numbers (W3 before W12).
+    private static func started(_ item: BotWorkItem) -> Int {
+        Int(item.ref.drop { !$0.isNumber }) ?? 0
+    }
+
+    /// What waits on the user that the row doesn't show: a question the bot
+    /// asked in its chat, or work of its kind the bar leaves out. All says so.
+    static func waitingElsewhere(needsYouCount: Int, shown: [BotWorkItem]) -> Int {
+        max(0, needsYouCount - shown.filter(\.needsYou).count)
+    }
+
+    // MARK: - Names
+
+    /// Names longer than this are shortened to their first part.
+    static let longName = 24
+
+    /// Each workstream's name in the bar, by its ref: a long title's first
+    /// part ("Contributor fixes: session titles, dictation" reads
+    /// "Contributor fixes"). Two that would read the same keep their titles.
+    static func names(_ items: [BotWorkItem]) -> [String: String] {
+        let short = items.map { ($0.ref, shortName($0.shownTitle)) }
+        let counts = Dictionary(short.map { ($0.1.lowercased(), 1) }, uniquingKeysWith: +)
+        let titles = Dictionary(items.map { ($0.ref, $0.shownTitle) }, uniquingKeysWith: { first, _ in first })
+        return Dictionary(short.map { ref, name in
+            (ref, counts[name.lowercased(), default: 0] > 1 ? titles[ref] ?? name : name)
+        }, uniquingKeysWith: { first, _ in first })
+    }
+
+    /// A title's part before its first colon, dash, bracket or comma, when
+    /// it's enough to know the work by; the whole title otherwise.
+    static func shortName(_ title: String) -> String {
+        let title = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard title.count > longName else { return title }
+        let end = breaks.compactMap { title.range(of: $0)?.lowerBound }.min()
+        guard let end else { return title }
+        let head = title[..<end].trimmingCharacters(in: .whitespaces)
+        // One short word ("Conduit", "Fix") could be any of the bot's work.
+        guard head.contains(" ") || head.count >= 10 else { return title }
+        return head
+    }
+
+    private static let breaks = [": ", " - ", " – ", " — ", " · ", " (", ", ", "; ", "：", "（", "，", "、"]
+
+    // MARK: - The row
+
+    /// Where the row starts so the open workstream shows whole and the row
+    /// begins on a whole name, and the room to add after its last name for
+    /// that. `widths` are the names' in order, `room` is the row's, none
+    /// before it's measured: the row starts at its first name until then.
+    static func start(widths: [CGFloat], open: Int?, room: CGFloat) -> (first: Int, tail: CGFloat) {
+        guard room > 0, let open, widths.indices.contains(open), widths.reduce(0, +) > room else { return (0, 0) }
+        var first = open
+        var used = widths[open]
+        while first > 0, used + widths[first - 1] <= room {
+            first -= 1
+            used += widths[first]
+        }
+        return (first, max(0, room - widths[first...].reduce(0, +)))
+    }
+}
