@@ -553,6 +553,8 @@ extension AppStateVoiceCapabilityTests {
         private(set) var forgotten: [String] = []
         /// The places of the changes and taps it heard.
         private(set) var heard: [String] = []
+        /// The value of each, nil for a tap.
+        private(set) var values: [String?] = []
         private var listeners: [String: (CardRuntime.Reply) -> Void] = [:]
         private var people: [String: Double] = [:]
 
@@ -576,6 +578,7 @@ extension AppStateVoiceCapabilityTests {
             } else {
                 people[card, default: 2] += 1
                 heard.append((message["event"] as? [String: Any])?["path"] as? String ?? "")
+                values.append((message["event"] as? [String: Any])?["value"] as? String)
             }
             guard answers else { return true }
             listener(.answer(["id": message["id"] ?? 0, "card": message["card"] ?? [String: Any](),
@@ -967,6 +970,7 @@ extension AppStateVoiceCapabilityTests {
         await waitUntil("the load and the change are answered") { program.answers == 3 }
         XCTAssertEqual(host.reads, 1, "the host's state is read first")
         XCTAssertEqual(runtime.savedPeople(1), 3)
+        XCTAssertEqual(runtime.values, ["4", "4"], "asked, then asked again")
         XCTAssertTrue(row.unanswered.isEmpty)
         program.end()
     }
@@ -1082,6 +1086,97 @@ extension AppStateVoiceCapabilityTests {
         guard case .nothing? = ReplyCardAccess.read(["cards": [NSNull()]], markup: "<Card>") else { return XCTFail("nothing draws") }
         XCTAssertNil(ReplyCardAccess.read(nil, markup: "<Card>"), "no answer")
         XCTAssertNil(ReplyCardAccess.read(["cards": [Any]()], markup: "<Card>"))
+        let entry: [String: Any] = ["card": card, "markdown": "a", "filled": ["temp"]]
+        guard case .card(let filled)? = ReplyCardAccess.read(["cards": [entry]], markup: "<Card>") else { return XCTFail("not read") }
+        XCTAssertEqual(filled.filled, ["temp"])
+        XCTAssertEqual(read.filled, [])
+    }
+
+    /// As the plugin writes them (its test_card_data.py checks the same
+    /// expression takes them out).
+    func testABlockWithItsAnswersInIsTheSameCard() {
+        let bare = "<Card>\n<Data name=\"t\" args={{city: \"Boston\"}} start={72} /><DATA name=\"u\" start=\"-\" />\n</Card>"
+        let filled = "<Card>\n<Data got={41} name=\"t\" args={{city: \"Boston\"}} start={72} />"
+            + "<DATA got={{error: \"it said \\u007bno\\u007d\"}} name=\"u\" start=\"-\" />\n</Card>"
+        XCTAssertEqual(ReplyCards.unfilled(filled), bare)
+        XCTAssertEqual(ReplyCards.unfilled(bare), bare)
+        XCTAssertEqual(ReplyCards.unfilled("<Data got={[\"a, b\", \"\\u003cc\"]} name=\"t\" />"), "<Data name=\"t\" />")
+    }
+
+    @MainActor
+    func testASettledCardWithItsAnswersInStartsFromTheOneThatStreamed() async {
+        let bare = "<Card><Data name=\"t\" start={72} /></Card>"
+        let filled = "<Card><Data got={41} name=\"t\" start={72} /></Card>"
+        let kept = ReplyCards()
+        kept.keep(ReplyCard(markup: bare, card: nil, markdown: "72", filled: ["t"]), markup: bare, isFinal: true)
+        let model = ReplyCardModel(kept: kept)
+        let access = ReplyCardAccess { markup, _ in .card(ReplyCard(markup: markup, card: nil, markdown: "41", filled: ["t"])) }
+        model.write(filled, isFinal: true, access: access)
+        XCTAssertEqual(model.shown?.markdown, "72", "no gap while it's asked for")
+        await waitUntil("its answer shows") { model.shown?.markdown == "41" }
+        XCTAssertNil(kept.earlier(bare), "a whole block starts from none but its own")
+    }
+
+    /// The host kept a number of people for this card (KeepingHost), and a
+    /// tool's answer is what gives it now.
+    @MainActor
+    func testASavedOrHeldValueNeverSetsBackOneAToolsAnswerGives() async throws {
+        let runtime = PlayedRuntime()
+        let host = KeepingHost()
+        let program = CardProgram(runtime: runtime)
+        let card = try XCTUnwrap(RichCard(normalized: codeCard, id: 0))
+        let cards = (0..<3).map { _ in GrowingCard(markup: "<Card title=\"Filled\"></Card>", chat: "c", owner: program) }
+        program.start(card, access: host.access, growing: cards[0])
+        await waitUntil("it starts") { program.answers == 1 }
+        XCTAssertEqual(runtime.savedPeople(0), 3, "no tool gave it yet")
+        program.start(card, access: host.access, growing: cards[1], from: cards[0], filled: ["people"])
+        await waitUntil("the filled card draws") { program.answers == 2 }
+        XCTAssertNil(runtime.savedPeople(1), "not what the card held")
+        program.change(path: "sections.0.items.0", fieldID: "people", value: "3")
+        await waitUntil("the user moves it") { program.answers == 3 }
+        program.start(card, access: host.access, growing: cards[2], from: cards[1], filled: ["people"])
+        await waitUntil("it goes on") { program.answers == 4 }
+        XCTAssertEqual(runtime.savedPeople(2), 3, "the user set it after the answer came")
+        program.end()
+
+        let fresh = CardProgram(runtime: runtime)
+        host.people = 8
+        fresh.start(card, access: host.access, filled: ["people"])
+        await waitUntil("it starts") { fresh.answers == 1 }
+        XCTAssertNil(runtime.savedPeople(3), "not what the host kept")
+        fresh.end()
+    }
+
+    /// The page going down keeps what the user set, over the host's older
+    /// value, and its save still goes.
+    @MainActor
+    func testAFilledValueTheUserSetOutlivesThePage() async throws {
+        let runtime = PlayedRuntime()
+        let host = KeepingHost()
+        let program = CardProgram(runtime: runtime)
+        program.start(try XCTUnwrap(RichCard(normalized: codeCard, id: 0)), access: host.access, filled: ["people"])
+        await waitUntil("it starts") { program.answers == 1 }
+        runtime.loseThePage()
+        await waitUntil("it starts again") { program.answers == 2 }
+        XCTAssertEqual(runtime.savedPeople(1), 2, "the tool's, not the host's 3")
+        program.change(path: "sections.0.items.0", fieldID: "people", value: "3")
+        await waitUntil("the user moves it") { program.answers == 3 }
+        runtime.loseThePage()
+        await waitUntil("it starts again") { program.answers == 4 }
+        XCTAssertEqual(runtime.savedPeople(2), 3, "what the user set")
+        await waitUntil("and it's saved") { host.saves == [3] }
+        program.end()
+    }
+
+    /// An answer equal to the value the card started with draws the same
+    /// card, but its value is the tool's from then on.
+    @MainActor
+    func testAnAnswerEqualToTheStartStillReachesTheCard() {
+        let card = ReplyCard(markup: "<Card>", card: nil, markdown: "72")
+        var given = card
+        given.filled = ["t"]
+        XCTAssertFalse(given.looksLike(card))
+        XCTAssertTrue(given.looksLike(given))
     }
 
     @MainActor
