@@ -670,6 +670,7 @@ extension AppState {
             // A cancelled or server-switched flight abandons silently, like
             // every other stage; only a current flight speaks.
             guard botOpenFenceIsCurrent(epoch: epoch, client: client) else { return false }
+            if chatViewportTransitionIsCurrent(viewportTransitionGeneration), showProfileMismatch(error) { return false }
             refuseBotChatConfirmation(bot, transition: viewportTransitionGeneration)
             return false
         }
@@ -711,6 +712,7 @@ extension AppState {
             guard chatViewportTransitionIsCurrent(transition) else { return false }
             errorMessage = AppLocalization.string("Update Hermes to use Bot Mode.")
         } else if !Task.isCancelled, chatViewportTransitionIsCurrent(transition) {
+            if showProfileMismatch(error) { return false }
             switch stage {
             case .lookup:
                 showChatOpenFailure(AppLocalization.string(
@@ -727,6 +729,14 @@ extension AppState {
             }
         }
         return false
+    }
+
+    /// Shows what to do when the gateway doesn't serve the bot's profile:
+    /// trying again can't help (issue 5233). False for any other error.
+    private func showProfileMismatch(_ error: Error) -> Bool {
+        guard let refusal = error as? RpcError, refusal.isProfileMismatch else { return false }
+        showChatOpenFailure(refusal.localizedDescription)
+        return true
     }
 
     private func refuseBotChatConfirmation(_ bot: BotProfile, transition: UInt64?) {
@@ -1719,9 +1729,12 @@ extension AppState {
             guard olderPagesDeferred || cronDeferred else { return .fullList }
             if !needsRead() { return .newestPage }
         }
+        // A scheduled-run read that just failed isn't waited for again, unless
+        // the notification is a scheduled run's own.
         return await loadSessions(
             forceRefresh: true,
-            requiredViewportTransitionGeneration: transitionGeneration
+            requiredViewportTransitionGeneration: transitionGeneration,
+            cronWaitsAfterFailure: !Self.notificationNamesACronRun(target)
         ) ? .fullList : .failed
     }
 

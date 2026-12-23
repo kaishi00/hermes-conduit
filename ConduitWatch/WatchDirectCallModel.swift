@@ -3697,6 +3697,7 @@ final class WatchDirectCallModel: ObservableObject {
         rejoinsHung = 0
         samplesDroppedWhileDown = 0
         generationOffset = 0
+        uplinkConnection = 0
         memoryTicket = nil
         pendingMemoryTools.removeAll()
         suppressingModelTurn = false

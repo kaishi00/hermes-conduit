@@ -4804,6 +4804,26 @@ extension HermesVoiceGatewayTimeoutTests {
         socket.release()
     }
 
+    /// A private frame that lost its permission never goes out, so a slow
+    /// chunk with only that behind it isn't a stall: the frame is cancelled
+    /// in its turn and the call goes on.
+    func testLiveVoiceSocketWriterDoesNotGiveUpForAFrameThatMayNoLongerGo() async throws {
+        let socket = StallingLiveSocket()
+        let writer = LiveVoiceSocketWriter(socket: socket, stallCheckInterval: .milliseconds(5))
+        var sentAudio = false
+        var cancelled = false
+        writer.enqueue(["a1"], isAudio: true) { sentAudio = $0 == nil }
+        await settle(until: { socket.isStalled })
+        writer.enqueue(.texts(["PRIVATE"]), isAudio: false, permitted: { false }) { cancelled = $0 is CancellationError }
+        try await Task.sleep(for: .milliseconds(200))
+        XCTAssertFalse(cancelled)
+
+        socket.release()
+        await settle(until: { cancelled })
+        XCTAssertTrue(sentAudio)
+        XCTAssertTrue(cancelled)
+    }
+
     /// A picture or a long turn may take a slow link longer than a
     /// microphone chunk: only a chunk on the socket counts as stalled.
     func testLiveVoiceSocketWriterWaitsForASlowTurn() async throws {
