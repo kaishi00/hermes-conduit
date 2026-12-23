@@ -2960,14 +2960,16 @@ struct V2ReopenedConversation: Codable, Equatable {
     /// kept chat to be a Bot Chat, Chats any kept chat or a saved copy on
     /// screen, a room only its id. A page under the chat comes back while
     /// it's still there (a project this profile lists, Pulse while it
-    /// shows); one that isn't is left out.
+    /// shows); one that isn't is left out. A launch that opens a new chat
+    /// shows it in Chats, whichever chat it was, and with no page under it.
     static func launch(
         stored: String,
         lastChat: SessionReference.Kind?,
         hasSavedCopy: Bool,
         projects: [ProjectSummary],
         showsPulse: Bool,
-        showsInbox: Bool = false
+        showsInbox: Bool = false,
+        opensNewChat: Bool = false
     ) -> Launch? {
         guard !stored.isEmpty,
               let kept = try? JSONDecoder().decode(V2ReopenedConversation.self, from: Data(stored.utf8)),
@@ -2989,6 +2991,7 @@ struct V2ReopenedConversation: Codable, Equatable {
             let roomTab: V2Tab = (tab == .inbox && !showsInbox) ? .chats : tab
             return Launch(tab: roomTab, path: under, roomID: roomID)
         }
+        if opensNewChat { return Launch(tab: .chats, path: [.conversation]) }
         switch tab {
         case .bots:
             guard lastChat == .bot else { return nil }

@@ -272,8 +272,17 @@ extension ChatTextSelectionTests {
         XCTAssertTrue(coordinator.hasActiveSelection)
         XCTAssertEqual(recorder.quotes, [])
 
-        container.quoteAction = recorder.action()
-        container.quoteActiveSelection()
+        // A report has no Pin action. The root pill still finds the
+        // selected report through a mounted block, before clearing it.
+        let host = SelectableTextViewHostView(textView: firstTextView)
+        host.replyMessageID = "report"
+        var source: String?
+        container.quoteAction = ChatQuoteAction(owner: recorder) { text, id, _ in
+            recorder.quotes.append(text)
+            source = id
+        }
+        withExtendedLifetime(host) { container.quoteActiveSelection() }
+        XCTAssertEqual(source, "report")
 
         XCTAssertEqual(recorder.quotes, ["rst\n\nSec"])
         XCTAssertFalse(coordinator.hasActiveSelection)
@@ -299,6 +308,100 @@ extension ComposerDraftStoreTests {
 
     private func row(_ id: String, _ role: MessageRole, _ content: String, rowId: Int? = nil) -> ChatMessage {
         ChatMessage(id: id, role: role, content: content, timestamp: "", rowId: rowId)
+    }
+
+    @MainActor
+    func testScheduledReportSelectionsUseChipsWithoutPinningNotes() throws {
+        let name = "ReportQuotes.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: name))
+        defer { defaults.removePersistentDomain(forName: name) }
+        let app = AppState(defaults: defaults, loadSavedConnection: false)
+        app.setActiveProfileForTesting("default")
+        app.activeSessionId = "chat-1"
+        let report = "[Cron job \"Daily\" report: shown in the chat, no reply asked for]\nRain today. Wind tomorrow."
+        app.messages = [
+            row("daily", .system, report),
+            row("acted", .system, "[Cronjob \"Daily\" output]\nCheck weather"),
+            row("note", .system, "A note"), row("own", .user, report), row("reply", .assistant, "All clear")
+        ]
+        let action = ChatQuoteAction(owner: app, handler: app.quoteIntoComposer)
+        let view = SelectableTextView.makeTextView()
+        view.attributedText = NSAttributedString(string: "Rain today. Wind tomorrow.")
+        let host = SelectableTextViewHostView(textView: view)
+        host.replyMessageID = "daily"
+        defer { withExtendedLifetime(host) {} }
+        SelectableTextView.Coordinator.quoteSelection(in: view, range: NSRange(location: 0, length: 4), with: action)
+        guard case let .reply(first)? = app.composerQuoteRequest?.content else { return XCTFail("Expected a report chip") }
+        app.quoteIntoComposer("Wind", inMessage: "daily")
+        guard case let .reply(second)? = app.composerQuoteRequest?.content else { return XCTFail("Expected another chip") }
+        let chips = first.adding(second).quotes
+        XCTAssertEqual(chips.map(\.text), ["Rain", "Wind"])
+        XCTAssertTrue(chips.allSatisfy { $0.messageID == "daily" && $0.isPassage })
+        for (id, words) in [("acted", "Check"), ("reply", "clear")] {
+            app.quoteIntoComposer(words, inMessage: id)
+            guard case let .reply(chip)? = app.composerQuoteRequest?.content else { return XCTFail(id) }
+            XCTAssertEqual(chip.quotes.first?.messageID, id)
+        }
+        for id in ["note", "own", "missing"] {
+            app.quoteIntoComposer("words", inMessage: id)
+            XCTAssertEqual(app.composerQuoteRequest?.content, .text("> words"))
+        }
+    }
+
+    @MainActor
+    func testReportPassagesJumpAndRecoverFromTheBodyOnly() throws {
+        let reference = try XCTUnwrap(ComposerReplyReference(quotes: [
+            ComposerQuote(authorName: "H", text: "Rain today", comment: "When?"),
+            ComposerQuote(authorName: "H", text: "Yes")
+        ]))
+        let sent = ComposerReplyReference.outboundText("Details?", hasAttachments: false, replyingTo: reference)
+        let transcript = [
+            row("daily", .system, "[Cron job \"Daily forecast\" report: shown in the chat, no reply asked for]\nMorning: **Rain** today."),
+            row("acted", .system, "[Cronjob \"Check\" output]\n- Yes"),
+            row("note", .system, "Rain today"), row("sent", .user, sent), row("later", .assistant, "Rain today")
+        ]
+        XCTAssertEqual(AppState.quotedReplyMessageID(quote: "Rain today", quotedIn: "sent", in: transcript), "daily")
+        XCTAssertNil(AppState.quotedReplyMessageID(quote: "Daily forecast", quotedIn: "sent", in: transcript))
+        let restored = AppState.recoveringQuotedReplies(reference, sent: sent, in: transcript)
+        XCTAssertEqual(restored.quotes.map(\.messageID), ["daily", "acted"])
+        XCTAssertEqual(restored.quotes.map(\.isPassage), [true, true])
+        XCTAssertEqual(restored.quotes.first?.comment, "When?")
+        let whole = [row("older", .assistant, "Rain today"), row("newer", .system, "[Cronjob \"Daily\" output]\nRain today")]
+        let passage = AppState.recoveringQuotedReplies(reference, sent: sent, in: whole).quotes.first
+        XCTAssertEqual(passage?.messageID, "newer")
+        XCTAssertEqual(passage?.isPassage, true)
+    }
+
+    @MainActor
+    func testReportSelectionAcrossMarkdownBlocksFindsItsSource() {
+        let report = row("report", .system, "[Cronjob \"Daily\" output]\nFirst\n\n# **Second**\n- Third\n> Fourth")
+        let text = "First\n\nSecond\nThird\nFourth"
+        let sent = ReplyQuoteEnvelope.outboundText(quoting: text, message: "More?")
+        let transcript = [row("reply", .assistant, "Second"), report, row("sent", .user, sent)]
+        XCTAssertEqual(AppState.quotedReplyMessageID(quote: text, quotedIn: "sent", in: transcript), "report")
+        let reference = ComposerReplyReference(authorName: "H", text: text)
+        let restored = AppState.recoveringQuotedReplies(reference, sent: sent, in: transcript)
+        XCTAssertEqual(restored.quotes.first?.messageID, "report")
+        XCTAssertEqual(restored.quotes.first?.isPassage, true)
+        XCTAssertEqual(AppState.quotedReplyMessageID(quote: "First\n# Second", quotedIn: "sent", in: transcript), "report")
+        XCTAssertEqual(AppState.quotedReplyMessageID(quote: "Second", quotedIn: "sent", in: transcript), "reply",
+                       "A whole match wins over an ambiguous passage; the envelope has no row ID")
+    }
+
+    @MainActor
+    func testReportLookupKeepsCodeCommentsAndTableCellSeparators() {
+        let reply = row("old", .assistant, "Run:\ngit status\nls -l")
+        let report = row("new", .system, "[Cronjob \"Daily\" output]\nBefore\n\n```sh\ngit status\n# ls -l\n```\n\n| A | B |\n|---|---|\n| 1 | 2 |")
+        let transcript = [reply, report]
+        let code = row("code", .assistant, "```sh\n# Yes\n```")
+        XCTAssertNil(AppState.quotedReplyMessageID(quote: "Yes", quotedIn: "sent", in: [code]))
+        XCTAssertEqual(AppState.quotedReplyMessageID(quote: "git status\nls -l", quotedIn: "sent", in: transcript), "old")
+        let text = "Before\n\ngit status\n# ls -l\n\nA | B\n1 | 2"
+        XCTAssertEqual(AppState.quotedReplyMessageID(quote: text, quotedIn: "sent", in: transcript), "new")
+        let reference = ComposerReplyReference(authorName: "H", text: text)
+        let restored = AppState.recoveringQuotedReplies(reference, sent: "", in: transcript)
+        XCTAssertEqual(restored.quotes.first?.messageID, "new")
+        XCTAssertEqual(restored.quotes.first?.isPassage, true)
     }
 
     @MainActor

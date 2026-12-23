@@ -69,6 +69,8 @@ final class AVSpeechPlaybackService: NSObject, SpeechPlaybackService {
     /// must be released. Mid-stream buffer gaps keep ownership so the session
     /// does not flap while the gateway prepares the next chunk.
     private var isFinishing = false
+    /// Audio of this stream was dropped by the drain watchdog or a lost engine.
+    private(set) var cutShort = false
     /// Pause bookkeeping (#373). Time spent paused does not count against
     /// the drain watchdog, whose budget is the audio left to render.
     private(set) var isPaused = false
@@ -167,6 +169,7 @@ final class AVSpeechPlaybackService: NSObject, SpeechPlaybackService {
         stop()
         trace("Playback started at \(String(format: "%.0f", sampleRate)) Hz" + (unplayed > 0 ? ", \(unplayed) chunks still unplayed dropped" : ""))
         interruptedStandaloneStream = false
+        cutShort = false
         let rate = Self.clampedRate(playbackRate)
         // Every stream schedules Float32 buffers (converted in enqueuePCM16).
         // An Int16 player→mixer connection is rejected by some devices'
@@ -468,6 +471,7 @@ final class AVSpeechPlaybackService: NSObject, SpeechPlaybackService {
                 wait = allowed - played
             }
             self?.trace("Playback stopped: its audio didn't finish playing in time")
+            self?.cutShort = true
             self?.stop()
         }
         await withCheckedContinuation { continuation in
@@ -643,6 +647,7 @@ final class AVSpeechPlaybackService: NSObject, SpeechPlaybackService {
             if self.ownershipIntent == .standalonePlayback, self.lease != nil {
                 self.interruptedStandaloneStream = true
             }
+            if self.pendingBuffers > 0 { self.cutShort = true }
             self.trace("Audio interrupted (a call, an alarm or another app)")
             // Playback can no longer continue: settle buffers and drain
             // waiters so awaiting controllers never hang, and release session
@@ -658,6 +663,7 @@ final class AVSpeechPlaybackService: NSObject, SpeechPlaybackService {
         Task { @MainActor [weak self] in
             guard let self, self.playbackGeneration == generation else { return }
             self.trace("iOS reset its media services")
+            if self.pendingBuffers > 0 { self.cutShort = true }
             self.stop()
         }
     }
@@ -692,6 +698,7 @@ final class AVSpeechPlaybackService: NSObject, SpeechPlaybackService {
     private func settleLostEngine(wasStreaming: Bool) {
         trace("Playback engine stopped and couldn't restart: the reading ends")
         stop()
+        cutShort = true
         if wasStreaming, ownershipIntent == .standalonePlayback {
             interruptedStandaloneStream = true
         }

@@ -148,6 +148,11 @@ extension AppState {
     /// How long a list's tap waits for a connection being made.
     static let listOpenConnectionWait: Duration = .seconds(15)
 
+    /// The same for a bot whose Bot Chat has a saved copy to show meanwhile:
+    /// long enough for an ordinary reconnect, so its cover doesn't stay up
+    /// over rows the phone already has.
+    static let keptBotChatConnectionWait: Duration = .seconds(3)
+
     /// Waits, up to `limit`, for a connection being made (a cold launch, a
     /// reconnect) to come up. True once connected; false at once when none
     /// is being made.
@@ -284,22 +289,26 @@ extension AppState {
     /// reconnect) waits for the connection, up to `connectionWait`, under
     /// the chat's cover, and then opens; it fails, with its notice, only
     /// once that wait is out. Failing at once popped the pushed screen back
-    /// to the list on a cold launch's first tap (2026-11-18).
+    /// to the list on a cold launch's first tap (2026-11-18). A Bot Chat
+    /// with a saved copy shows that instead of failing (Eric, 2026-12-23).
     @discardableResult
     func openBotChatFromList(_ bot: BotProfile, connectionWait: Duration = AppState.listOpenConnectionWait) async -> Bool {
         let writes = errorMessageWrites
         let epoch = botRosterEpoch
         let waited = !(client != nil && isConnected) && isRecoveringConnection
         let request = botChatOpenRequests
-        _ = await connectionComesUp(within: connectionWait)
+        let keepsCopy = waited && keptBotChatOpenID(of: bot) != nil
+        _ = await connectionComesUp(within: keepsCopy ? min(connectionWait, Self.keptBotChatConnectionWait) : connectionWait)
         // While it waited, a newer tap or navigation took over, or the
         // list came back (Back): this tap stands down, saying nothing.
         let outcome: BotChatOpenOutcome
         if waited, epoch != botRosterEpoch || botChatLatestMark != bot.name || request != botChatOpenRequests
             || (showSidebar && botChatMarks[bot.name]?.pushed == true) {
             outcome = .superseded
+        } else if !(client != nil && isConnected), await showKeptBotChat(of: bot) {
+            outcome = .opened
         } else {
-            outcome = await openBotChatOutcome(for: bot)
+            outcome = await openBotChatOrShowItsCopy(bot)
         }
         // A server switch retired the list's marks with the rest of Bot
         // Mode's state: this open has no mark left to end, and a tap on the
@@ -322,6 +331,76 @@ extension AppState {
         }
         endOpeningBotChat(bot.name)
         return outcome == .opened
+    }
+
+    /// Opens `bot`'s Bot Chat for a list's tap or a link, and shows its
+    /// saved copy when Hermes couldn't be reached for it: the connection
+    /// went while it opened, or no answer came to its lookup or its resume
+    /// with the socket still up. A refusal is Hermes' answer, and fails.
+    func openBotChatOrShowItsCopy(_ bot: BotProfile) async -> BotChatOpenOutcome {
+        let writes = errorMessageWrites
+        botChatLookupUnanswered = nil
+        botChatOpenRefused = nil
+        let opened = await openBotChatOutcome(for: bot)
+        guard opened == .failed else { return opened }
+        // Hermes' answer stands even when the connection went right after it.
+        guard botChatOpenRefused.map({ profilesMatch($0, bot.name) }) != true else { return .failed }
+        let copyStandsIn = copyWaitsForHermes && activeBotChatProfile.map { profilesMatch($0, bot.name) } == true
+        guard !isConnected || copyStandsIn || botChatLookupUnanswered == bot.name else { return .failed }
+        let reason = errorMessageWrites != writes ? errorMessage : nil
+        guard await showKeptBotChat(of: bot) else { return .failed }
+        if isConnected {
+            // The banner says it's a copy; with the socket up, this says why.
+            if errorMessage == nil, let reason { errorMessage = reason }
+        } else if errorMessageWrites != writes {
+            errorMessage = nil
+        }
+        return .opened
+    }
+
+    /// The id `bot`'s saved copy opens by while Hermes can't be asked for
+    /// it: the canonical chat the roster names when the copy is of that one,
+    /// else the copy's own stored id. Nil with no copy.
+    func keptBotChatOpenID(of bot: BotProfile) -> String? {
+        guard actingOnRuntimeOnScreen, let kept = keptBotChatCopy(of: bot.name) else { return nil }
+        let openedAs = kept.transcript.sessionID
+        return [bot.canonicalSession?.resolvedID, bot.canonicalSessionID, confirmedDurableSessionID(forRuntime: openedAs)]
+            .compactMap { $0.flatMap(ChatScrollIdentityNormalization.sessionID) }
+            .first(where: kept.sessionIDs.contains) ?? openedAs
+    }
+
+    /// Shows `bot`'s Bot Chat from the copy kept on the phone while Hermes
+    /// can't be reached, as the chat on screen: the reconnect resumes it in
+    /// place. False when there is nothing to show. The bot's own chat
+    /// already on screen, with its rows or its copy, stays as it is.
+    func showKeptBotChat(of bot: BotProfile) async -> Bool {
+        if activeRoomSurface == nil, let open = activeBotChatProfile, profilesMatch(open, bot.name),
+           !messages.isEmpty || copyWaitsForHermes {
+            return true
+        }
+        guard let openID = keptBotChatOpenID(of: bot), let dashboardID = activeDashboardID else { return false }
+        noteBotChatOpen([openID], bot: bot)
+        _ = await performSessionOpenNotingRefusal(
+            openID,
+            reusing: nil,
+            conversationProfile: bot.name,
+            preferredTitle: bot.displayLabel,
+            withoutHermes: true
+        )
+        guard activeSessionId == openID, copyWaitsForHermes else { return false }
+        // Before this launch's first list there is no connection to resume
+        // the chat on screen: the sync that brings the list opens it, as it
+        // opens a chat picked in the saved list.
+        if isShowingSavedChatList || connection == nil || client == nil {
+            chatPickedFromSavedList = SavedChatListPick(
+                dashboardID: dashboardID,
+                profile: activeProfile,
+                sessionIDs: offlineChatPresentation?.picked?.sessionIDs ?? [openID],
+                openID: openID,
+                rowID: openID
+            )
+        }
+        return true
     }
 
     /// Bots Home opens a bot's Bot Chat (a portrait, its name, a lone bot's
@@ -472,8 +551,10 @@ extension AppState {
         // superseded open (the user navigated elsewhere, or re-tapped this
         // same bot so a newer open owns the viewport) is navigation state,
         // not an error.
+        // Nor is one whose saved copy stays up until Hermes can be reached.
         if outcome == .failed, !Task.isCancelled,
            botOpenFenceIsCurrent(epoch: epoch, client: client),
+           !copyWaitsForHermes,
            // The open's own failure says more, even when its text matches
            // the error already showing (a retry that failed the same way);
            // an error from before it doesn't.
@@ -514,7 +595,8 @@ extension AppState {
     /// route its pushes to the bot's own chat and hide it from its
     /// profile's list. A chat Hermes refused (gone, or another one) reads
     /// gone, and the restore error the refusal left is put back: the
-    /// opener replaces the chat.
+    /// opener replaces the chat, once Hermes' record agrees when the refusal
+    /// may pass (`notFound`).
     func openRoomChatSession(_ chatID: String, profile: String, title: String) async -> RoomChatOpenOutcome {
         let shownError = errorMessage
         guard !profilesMatch(profile, activeProfile) else {
@@ -529,7 +611,7 @@ extension AppState {
             case .failed:
                 guard result.refused else { return .failed }
                 errorMessage = shownError
-                return .gone
+                return shownChat.reconciliationNotFoundMayPass ? .notFound : .gone
             }
         }
         let target = ConduitNotificationTarget(
@@ -541,7 +623,16 @@ extension AppState {
         let outcome = await openNotificationTargetOutcome(target, asRoute: false)
         // One attempt, never retried: a failure the route held back for a
         // retry is this open's last word.
-        if outcome == .retry { publishNotificationRouteFailure(for: target) }
+        if outcome == .retry {
+            // Hermes answered from the chat's own profile that it isn't
+            // there: whether that passes is the opener's to ask.
+            if shownChat.reconciliationNotFoundMayPass, profilesMatch(profile, activeProfile) {
+                discardNotificationRouteFailure(for: target)
+                errorMessage = shownError
+                return .notFound
+            }
+            publishNotificationRouteFailure(for: target)
+        }
         switch outcome {
         case .opened: return .opened
         case .failed:
@@ -670,7 +761,8 @@ extension AppState {
             // A cancelled or server-switched flight abandons silently, like
             // every other stage; only a current flight speaks.
             guard botOpenFenceIsCurrent(epoch: epoch, client: client) else { return false }
-            refuseBotChatConfirmation(bot, transition: viewportTransitionGeneration)
+            if chatViewportTransitionIsCurrent(viewportTransitionGeneration), showProfileMismatch(error, for: bot) { return false }
+            refuseBotChatConfirmation(bot, error: error, transition: viewportTransitionGeneration)
             return false
         }
         guard botOpenFenceIsCurrent(epoch: epoch, client: client) else { return false }
@@ -709,10 +801,14 @@ extension AppState {
             // True of the gateway whoever owns the screen.
             botModePhase = .gatewayUnsupported
             guard chatViewportTransitionIsCurrent(transition) else { return false }
+            dropBotChatCopyHermesAnsweredFor(bot)
             errorMessage = AppLocalization.string("Update Hermes to use Bot Mode.")
         } else if !Task.isCancelled, chatViewportTransitionIsCurrent(transition) {
+            if showProfileMismatch(error, for: bot) { return false }
+            if !Self.couldNotReachHermes(error) { dropBotChatCopyHermesAnsweredFor(bot) }
             switch stage {
             case .lookup:
+                if Self.couldNotReachHermes(error) { botChatLookupUnanswered = bot.name }
                 showChatOpenFailure(AppLocalization.string(
                     "Could not check \(bot.displayLabel)'s Bot Chat — not starting a new chat."
                 ))
@@ -729,8 +825,26 @@ extension AppState {
         return false
     }
 
-    private func refuseBotChatConfirmation(_ bot: BotProfile, transition: UInt64?) {
+    /// Hermes answered an open of `bot`'s Bot Chat and didn't open it: the
+    /// copy an earlier try left waiting on screen doesn't stand in for it.
+    private func dropBotChatCopyHermesAnsweredFor(_ bot: BotProfile) {
+        botChatOpenRefused = bot.name
+        guard activeBotChatProfile.map({ profilesMatch($0, bot.name) }) == true else { return }
+        dropCopyWaitingForHermes()
+    }
+
+    /// Shows what to do when the gateway doesn't serve the bot's profile:
+    /// trying again can't help (issue 5233). False for any other error.
+    private func showProfileMismatch(_ error: Error, for bot: BotProfile) -> Bool {
+        guard let refusal = error as? RpcError, refusal.isProfileMismatch else { return false }
+        dropBotChatCopyHermesAnsweredFor(bot)
+        showChatOpenFailure(refusal.localizedDescription)
+        return true
+    }
+
+    private func refuseBotChatConfirmation(_ bot: BotProfile, error: Error? = nil, transition: UInt64?) {
         guard chatViewportTransitionIsCurrent(transition) else { return }
+        if error.map(Self.couldNotReachHermes) != true { dropBotChatCopyHermesAnsweredFor(bot) }
         showChatOpenFailure(AppLocalization.string(
             "Could not confirm \(bot.displayLabel)'s Bot Chat — not starting a new chat."
         ))
@@ -748,7 +862,7 @@ extension AppState {
         // The saved selection carries the label for a cold launch too.
         if let saved = chatResumeCoordinator.lastSession(for: activeProfile), saved.kind == .bot,
            let botName = saved.botName, ChatResumeStore.rpcProfileName(botName) == scope {
-            chatResumeCoordinator.rememberSession(
+            chatResumeCoordinator.relabelSession(
                 .bot(botName: botName, label: label.isEmpty ? nil : label, sessionID: saved.sessionID),
                 for: activeProfile
             )
@@ -1130,7 +1244,9 @@ extension AppState {
         // second open would only read them again and drop rows Load earlier
         // brought in (issue 1825). The scroll stays where it is, as a
         // re-tap of the same chat always left it.
-        if openChatIsSettled(as: sessionId) {
+        // So does tapping it while Hermes can't be reached: there is nothing
+        // newer to read, and the reconnect resumes it where it stands.
+        if openChatIsSettled(as: sessionId) || openChatStandsOffline(as: sessionId) {
             cancelExplicitSessionOpen()
             widgetLaunchCoordinator.supersede()
             // Under any of its ids.
@@ -1190,10 +1306,31 @@ extension AppState {
               // The chat on screen is the dashboard in scope's: one id can
               // name chats on two Hermes, and another dashboard's open goes on.
               chatOnScreenDashboardID == activeDashboardID else { return false }
-        if activeSessionId == sessionId { return true }
+        return openChatAnswers(to: sessionId, openAs: activeSessionId)
+    }
+
+    /// The chat on screen is `sessionId`'s with its own rows up, and Hermes
+    /// can't be reached: opening it again would take them down for nothing.
+    private func openChatStandsOffline(as sessionId: String) -> Bool {
+        guard let activeSessionId,
+              !isConnected,
+              !messages.isEmpty,
+              offlineChatPresentation == nil,
+              reconciliation == nil,
+              chatPickedFromSavedList == nil,
+              activeRoomSurface == nil,
+              explicitSessionOpenTask == nil,
+              chatOnScreenDashboardID == activeDashboardID else { return false }
+        return openChatAnswers(to: sessionId, openAs: activeSessionId)
+    }
+
+    /// `sessionId` is the open chat's own id, or one its one Chats row
+    /// lists beside it.
+    private func openChatAnswers(to sessionId: String, openAs open: String) -> Bool {
+        if open == sessionId { return true }
         let rows = (sessions + cronSessions).filter { $0.nestingIDs.contains(sessionId) }
         guard rows.count == 1, let row = rows.first else { return false }
-        return row.nestingIDs.contains(activeSessionId)
+        return row.nestingIDs.contains(open)
     }
 
     func cancelExplicitSessionOpen() {
@@ -1235,18 +1372,22 @@ extension AppState {
     /// workspace, Hermes doesn't have it (4007), or Hermes resumed a
     /// different one. Any other failure (a dropped connection, a read that
     /// timed out) can pass on another try.
+    /// `withoutHermes`: Hermes can't be reached and the chat's saved copy
+    /// is wanted (`showKeptBotChat`), so nothing is asked of it.
     private func performSessionOpenNotingRefusal(
         _ sessionId: String,
         reusing viewportTransitionGeneration: UInt64?,
         presentationMigrationSessionIDs: Set<String> = [],
         conversationProfile: String? = nil,
         preferredTitle: String? = nil,
-        widgetLease: WidgetLaunchLease? = nil
+        widgetLease: WidgetLaunchLease? = nil,
+        withoutHermes: Bool = false
     ) async -> (outcome: SessionOpenOutcome, refused: Bool, sessionWasNotFound: Bool) {
         // A failure before this open's reconcile reports no verdict and
         // leaves the reconcile flags alone: they may be another flow's,
         // read back after its own hop (#1918).
-        guard let client else { return (.failed, false, false) }
+        let openingClient = client
+        guard openingClient != nil || withoutHermes else { return (.failed, false, false) }
         // From the tap to Hermes' rows, for a device trace (#1533).
         let signposter = ResponsivenessSignposts.signposter
         let opening = signposter.beginInterval("Chat open", id: signposter.makeSignpostID())
@@ -1380,22 +1521,41 @@ extension AppState {
         if let preferredTitle, !preferredTitle.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             activeSessionTitle = preferredTitle
         }
-        let reconciled = await reconcile(
-            sessionId: sessionId,
-            using: client,
-            token: token,
-            acceptedSessionIDs: acceptedSessionIDs,
-            conversationIdentity: openedIdentity,
-            requiredViewportTransitionGeneration: transitionGeneration,
-            presentationMigrationSessionIDs: presentationMigrationSessionIDs,
-            conversationProfile: conversationProfile,
-            widgetLease: widgetLease
-        )
+        let reconciled: Bool
+        if let openingClient, !withoutHermes {
+            reconciled = await reconcile(
+                sessionId: sessionId,
+                using: openingClient,
+                token: token,
+                acceptedSessionIDs: acceptedSessionIDs,
+                conversationIdentity: openedIdentity,
+                requiredViewportTransitionGeneration: transitionGeneration,
+                presentationMigrationSessionIDs: presentationMigrationSessionIDs,
+                conversationProfile: conversationProfile,
+                widgetLease: widgetLease
+            )
+        } else {
+            reconciled = false
+            shownChat.reconciliationWasIdentityRejected = false
+            shownChat.reconciliationSessionWasNotFound = false
+            shownChat.reconciliationCouldNotReachHermes = true
+            settleReconciliation(token)
+        }
         // The picked chat's saved copy has done its job: its own transcript
-        // (or none, for an empty chat) is up, or the open failed.
-        if chatViewportTransitionIsCurrent(generation: transitionGeneration),
-           offlineChatPresentation?.picked?.sessionIDs.contains(sessionId) == true {
-            dismissOfflineChatPresentation()
+        // (or none, for an empty chat) is up, or the open failed. Unless it
+        // failed only because Hermes couldn't be reached: then the copy is
+        // the chat until the reconnect resumes it in place.
+        if chatViewportTransitionIsCurrent(generation: transitionGeneration) {
+            if !reconciled, !Task.isCancelled, widgetLease?.isCurrent != false,
+               openCouldNotReachHermes(token: token, client: openingClient) {
+                keepCopyWaitingForHermes(
+                    openedAs: sessionId,
+                    listed: listedSession,
+                    isBotChat: (conversationProfile ?? botConversationProfile(for: sessionId)) != nil
+                )
+            } else if offlineChatPresentation?.picked?.sessionIDs.contains(sessionId) == true {
+                dismissOfflineChatPresentation()
+            }
         }
         guard widgetLease?.isCurrent != false else {
             // The widget launch expired with nothing newer on screen: settle
@@ -1423,8 +1583,8 @@ extension AppState {
             // began meanwhile and set them for its own chat (#1918).
             let verdictIsOwn = shownChat.reconciliationToken == token
             // A followed chat goes on being followed, unless Hermes no
-            // longer has it.
-            if let leftReply, verdictIsOwn && shownChat.reconciliationSessionWasNotFound {
+            // longer has it: a refusal that may pass keeps its rows.
+            if let leftReply, verdictIsOwn && shownChat.reconciliationListedSessionIsGone {
                 releaseFollowedChat(answering: leftReply.sessionIDs)
             }
             return (
@@ -1439,6 +1599,100 @@ extension AppState {
         if opensUnreadReply, !landsFromSavedRows { chatReplyStartLandingRequest &+= 1 }
         clearChatOpenFailure()
         return (.opened, false, false)
+    }
+
+    /// Whether an open that failed did so only because Hermes couldn't be
+    /// reached. An open a reconnect overtook (its client replaced, or its
+    /// reconcile begun anew) lost its connection too: the reconnect's own
+    /// resume brings the chat.
+    private func openCouldNotReachHermes(token: UUID, client: HermesClient?) -> Bool {
+        if shownChat.reconciliationToken == token { return shownChat.reconciliationCouldNotReachHermes }
+        return self.client !== client || !isConnected
+    }
+
+    /// An open that couldn't reach Hermes keeps the chat's saved copy up,
+    /// under the offline banner, until the reconnect resumes the chat in
+    /// place. A chat opened before its copy was read off the phone gets it
+    /// here, and one with no copy says so once Hermes is known to be away,
+    /// rather than showing nothing.
+    private func keepCopyWaitingForHermes(openedAs sessionID: String, listed: SessionSummary?, isBotChat: Bool) {
+        guard activeSessionId == sessionID, messages.isEmpty, let dashboardID = activeDashboardID else { return }
+        if offlineChatPresentation?.picked?.sessionIDs.contains(sessionID) == true {
+            offlineChatPresentation?.waitsForHermes = true
+            hideRestoreErrorUnderCopyWaitingForHermes()
+            return
+        }
+        // Another combined dashboard's chat shows only the copy its open put
+        // up: its scope is gone by the time a read comes back.
+        guard !isBotChat, actingOnRuntimeOnScreen else { return }
+        let profile = activeProfile
+        let durableID = listed.map { $0.storedSessionId ?? $0.id } ?? sessionID
+        let picked = OfflineChatPresentation.PickedChat(
+            title: listed?.title ?? activeSessionTitle,
+            sessionIDs: Set(listed?.nestingIDs ?? []).union([sessionID, durableID]),
+            durableSessionID: durableID
+        )
+        func present(_ saved: OfflineCachedTranscript?) {
+            var copy = OfflineChatPresentation(
+                dashboardID: dashboardID,
+                profile: profile,
+                snapshot: OfflineChatSnapshot(lastSessionID: nil, sessions: [], transcripts: []),
+                displayedTranscript: saved,
+                picked: picked
+            )
+            copy.waitsForHermes = true
+            offlineChatPresentation = copy
+            hideRestoreErrorUnderCopyWaitingForHermes()
+        }
+        if !isConnected { present(nil) }
+        let transition = chatViewportTransitionGeneration
+        offlineChatCache.readTranscript(durableID, dashboardID: dashboardID, profile: profile) { [weak self] saved in
+            // Still this chat's open, with nothing from Hermes since.
+            guard let self, let saved,
+                  self.chatViewportTransitionIsCurrent(generation: transition),
+                  self.activeSessionId == sessionID,
+                  self.activeDashboardID == dashboardID,
+                  self.activeProfile == profile,
+                  self.messages.isEmpty,
+                  self.shownChat.reconciliationCouldNotReachHermes || self.reconciliation != nil,
+                  self.offlineChatPresentation.map({ $0.waitsForHermes && $0.displayedTranscript == nil }) ?? true
+            else { return }
+            present(saved)
+        }
+    }
+
+    /// The banner over a copy waiting for Hermes says it can't be reached:
+    /// the failed resume's own error under it would say it twice. While the
+    /// connection still counts as up the error stays, as nothing else says
+    /// what went wrong.
+    func hideRestoreErrorUnderCopyWaitingForHermes() {
+        guard !isConnected, copyWaitsForHermes,
+              let shown = shownChat.chatErrorShown, shown.isRestoreFailure,
+              errorMessage == shown.message else { return }
+        errorMessage = nil
+    }
+
+    /// Hermes answered for the chat a copy was waiting for, and it isn't
+    /// coming (gone, refused): the copy comes down with nothing on its way.
+    func dropCopyWaitingForHermes() {
+        guard copyWaitsForHermes else { return }
+        dismissOfflineChatPresentation()
+    }
+
+    /// The chat on screen is its saved copy because its open couldn't reach
+    /// Hermes (`OfflineChatPresentation.waitsForHermes`).
+    var copyWaitsForHermes: Bool { offlineChatPresentation?.waitsForHermes == true }
+
+    /// That copy with nothing bringing its chat: its open got no answer in
+    /// time while the connection still counts as up, so no reconnect is on
+    /// its way either. It's a read-only copy, under the offline banner,
+    /// whose Retry connects again and resumes the chat.
+    var copyWaitsWithNothingComing: Bool {
+        guard copyWaitsForHermes, chatIsConnected, reconciliation == nil else { return false }
+        // Another combined dashboard's chat has its own connection: this
+        // one's recovery brings it nothing.
+        return farChatDashboardID != nil
+            || !isConnecting && reconnectTask == nil && activeAutomaticSyncOperation == nil
     }
 
     /// Says an open failed: the chat couldn't be opened, or isn't there any
@@ -1698,24 +1952,40 @@ extension AppState {
         // Unconfirmed until a listing says the newest page was the whole
         // list: a read that a later one beat lists nothing of its own.
         var olderPagesDeferred = true
+        // The scheduled runs don't hold the tap either: they're read after
+        // the open, or with the whole list when the page lacks the chat. A
+        // host with 3,965 of them took 10 s to answer (issue 5173). Only a
+        // scheduled run's own notification needs them first.
+        var cronDeferred = true
         let newestListed = await loadSessions(
             forceRefresh: true,
             requiredViewportTransitionGeneration: transitionGeneration,
             reportsFailure: false,
             deferringOlderPages: true,
-            listedNewestPageOnly: { olderPagesDeferred = $0 }
+            cronFollowsTheTap: !Self.notificationNamesACronRun(target),
+            listedNewestPageOnly: { olderPagesDeferred = $0 },
+            listedBeforeCron: { cronDeferred = $0 }
         )
         // A newer open took over meanwhile: it reads its own list.
         guard attemptIsCurrent(), chatViewportTransitionIsCurrent(generation: transitionGeneration) else { return .failed }
         if newestListed {
             // The whole list fit on that page: nothing more to read.
-            guard olderPagesDeferred else { return .fullList }
+            guard olderPagesDeferred || cronDeferred else { return .fullList }
             if !needsRead() { return .newestPage }
         }
+        // A scheduled-run read that just failed isn't waited for again, unless
+        // the notification is a scheduled run's own.
         return await loadSessions(
             forceRefresh: true,
-            requiredViewportTransitionGeneration: transitionGeneration
+            requiredViewportTransitionGeneration: transitionGeneration,
+            cronWaitsAfterFailure: !Self.notificationNamesACronRun(target)
         ) ? .fullList : .failed
+    }
+
+    /// Whether a notification is a scheduled run's own: Hermes names each
+    /// run's chat `cron_<job>_<time>`.
+    nonisolated static func notificationNamesACronRun(_ target: ConduitNotificationTarget) -> Bool {
+        [target.sessionId, target.durableSessionID].contains { $0?.hasPrefix("cron_") == true }
     }
 
     /// Whether `sessionID` is a row's stored (durable) id.
@@ -2122,7 +2392,8 @@ extension AppState {
                     _ = await self?.loadSessions(
                         forceRefresh: true,
                         requiredViewportTransitionGeneration: nil,
-                        reportsFailure: false
+                        reportsFailure: false,
+                        cronWaitsAfterFailure: true
                     )
                 }
             }
@@ -2135,9 +2406,9 @@ extension AppState {
             openedFromListOnHand = true
         case .newestPage:
             traceStage = "session list (newest page)"
-            // The older pages weren't read: they are after it, whatever the
-            // open's outcome or route (a Bot Chat's returns before the
-            // check below).
+            // The older pages or the scheduled runs weren't read: they are
+            // after it, whatever the open's outcome or route (a Bot Chat's
+            // returns before the check below).
             readsListAfterOpen = true
         case .listedByTap:
             traceStage = "session list (row tapped in All)"
@@ -2280,8 +2551,9 @@ extension AppState {
             return .opened
         }
         // Hermes answered that the conversation is gone, or is another one:
-        // the same open would get the same answer.
-        if refused {
+        // the same open would get the same answer. The authority's
+        // `not_found` may pass, so it's tried again with the rest.
+        if refused, !shownChat.reconciliationNotFoundMayPass {
             discardNotificationRouteFailure(for: target)
             return .failed
         }

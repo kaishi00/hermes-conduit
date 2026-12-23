@@ -201,6 +201,11 @@ final class FloatingLiveCardController: NSObject, ObservableObject {
     /// was known rejects runtime aliases owned by a different catalog chat.
     var catalogDurableOwner: ((_ sessionID: String, _ dashboardID: UUID?, _ profile: String) -> String?)?
 
+    /// The durable chat a runtime ID was made for, when Hermes itself named
+    /// it first and no other chat has claimed it since
+    /// (`ConversationIdentityIndex.firstNamedDurableID`).
+    var firstNamedDurableID: ((_ sessionID: String, _ dashboardID: UUID?, _ profile: String) -> String?)?
+
     /// Held update while `isPaused == true`, flushed on resume.
     private var pendingWhilePaused: RichCard?
     private var throttle = FloatingLiveCardThrottle()
@@ -343,6 +348,22 @@ final class FloatingLiveCardController: NSObject, ObservableObject {
         }
     }
 
+    /// `state`'s durable chat ID: the one it was floated with or has learned,
+    /// or, for a card floated before its chat had one, the one Hermes named
+    /// for its runtime since (issue 5239). A runtime ID that another chat was
+    /// opened under names nothing.
+    func durableID(of state: FloatingLiveCardState) -> String? {
+        func named(_ id: String) -> String? {
+            firstNamedDurableID?(id, state.dashboardID, state.profile).flatMap { $0.isEmpty ? nil : $0 }
+        }
+        if let durable = state.durableSessionID, !durable.isEmpty {
+            // A chat listed by its runtime ID alone floats bound to that.
+            return named(durable) ?? durable
+        }
+        let owners = Set(state.sessionIDs.compactMap { named($0) })
+        return owners.count == 1 ? owners.first : nil
+    }
+
     private struct ChatMatchResult {
         let matched: Bool
         let validKnownIDs: [String]
@@ -359,7 +380,8 @@ final class FloatingLiveCardController: NSObject, ObservableObject {
         // never infer `activeDurable` from a catalog row via a runtime alias,
         // because Hermes may have rebound that runtime alias to a different
         // chat whose live catalog row now has `id == runtime, storedSessionId == otherDurable`.
-        let activeDurable = active.durableSessionID
+        // The chat's own first durable ID counts (`durableID(of:)`).
+        let activeDurable = durableID(of: active)
         let validKnownIDs: [String] = active.sessionIDs.filter { known in
             guard let activeDurable,
                   let owner = canonicalDurableID?(known, active.dashboardID, active.profile),
@@ -378,7 +400,7 @@ final class FloatingLiveCardController: NSObject, ObservableObject {
         if let activeDurable, !incomingOwners.isEmpty, !incomingOwners.contains(activeDurable) {
             return ChatMatchResult(matched: false, validKnownIDs: Array(validKnownSet), learnedDurableID: activeDurable, incomingOwners: incomingOwners)
         }
-        // When the floated chat had no durable ID at float time (`activeDurable == nil`),
+        // When the floated chat still has no durable ID (`activeDurable == nil`),
         // reject any incoming update whose runtime ID is now claimed by a durable owner
         // (via `canonicalDurableID` or a catalog row) that was NOT already among the
         // floated chat's retained IDs — even if that catalog row now carries the
@@ -686,6 +708,11 @@ final class FloatingLiveCardController: NSObject, ObservableObject {
         return targets
     }
 
+    /// Whether `card` draws the image a prefetch was keyed by.
+    static func pipCard(_ card: RichCard, shows key: String) -> Bool {
+        pipImagePrefetchTargets(for: card).contains { $0.dedupeKey == key }
+    }
+
     private func isPiPImageCached(_ target: PiPImagePrefetchTarget) -> Bool {
         switch target.source {
         case .remote(let url):
@@ -741,7 +768,10 @@ final class FloatingLiveCardController: NSObject, ObservableObject {
                 guard let self, !Task.isCancelled else { return }
                 if loaded {
                     self.failedImagePrefetchAt.removeValue(forKey: key)
-                    if self.active?.card == card {
+                    // The card on show may be a newer one than the load was
+                    // started for: a finished card's last frame drew without
+                    // this image while it was loading (issue 5241).
+                    if let current = self.active?.card, Self.pipCard(current, shows: key) {
                         self.renderAndEnqueueCurrentFrame()
                     }
                 } else {

@@ -240,6 +240,7 @@ final class GuestChatModel: ObservableObject {
             let returnedByRow = firstReceived
             let latestSet = latestIDs
             let claimedByRow = claimedRows
+            let gaps = earlier
             let files = (sent.files ?? []).map(\.name) + [sent.voice?.name].compactMap { $0 }
             let key = Self.pageKey(sent.text, files: files)
             let voiceFiles = sent.voice != nil ? files : nil
@@ -252,6 +253,7 @@ final class GuestChatModel: ObservableObject {
             let finished: Bool
             if case .done = session.transcripts[sent.turn]?.state { finished = true } else { finished = false }
             let replyText = session.transcripts[sent.turn]?.text
+            let replyFiles = Set(session.transcripts[sent.turn]?.files.map(\.offer) ?? [])
             func canUseReply(_ id: Int) -> Bool {
                 guard let owner = replyClaims[id] else { return true }
                 return owner == sent.turn
@@ -263,10 +265,18 @@ final class GuestChatModel: ObservableObject {
                 if let text = replyText, !text.isEmpty {
                     return later.first(where: { $0.role == "assistant" && !$0.truncated && $0.text == text && canUseReply($0.id) })?.id
                 }
+                // The owner offers a file under one id, so the same files name the reply
+                // wherever it is, others' messages in between or not.
+                if !replyFiles.isEmpty, let reply = later.first(where: {
+                    $0.role == "assistant" && !$0.truncated && $0.text.isEmpty
+                        && Set($0.files.map(\.offer)) == replyFiles && canUseReply($0.id)
+                }) { return reply.id }
                 if let reply = later.first(where: {
                     $0.role == "assistant" && !$0.truncated && canUseReply($0.id)
                 }) {
+                    // With no text to match, rows not loaded in between may hold the real reply.
                     let blocked = later.contains { $0.role == "user" && $0.id < reply.id }
+                        || gaps.contains { $0 > copy.id && $0 <= reply.id }
                     if !blocked { return reply.id }
                 }
                 return nil
@@ -571,6 +581,9 @@ final class GuestChatModel: ObservableObject {
 
     // MARK: - Acting
 
+    /// The host refused the turn, or its reply failed: the chat already says why.
+    struct ClassicTurnFailed: Error {}
+
     /// Pin the exact turn before send can suspend. Page reconciliation may retire
     /// it before the accept arrives; never infer which reply to speak from a row.
     func classicReply(_ words: String, marker: String) async throws -> String {
@@ -589,7 +602,7 @@ final class GuestChatModel: ObservableObject {
                 }
             }
         }
-        guard await delivery.value != nil else { throw CancellationError() }
+        guard await delivery.value != nil else { throw ClassicTurnFailed() }
         for await reply in replies {
             try Task.checkCancellation()
             guard session.isLive, !closed else { break }
@@ -597,7 +610,7 @@ final class GuestChatModel: ObservableObject {
             switch reply.state {
             case .done: return reply.text
             case .failed(code: "stopped", tools: _): return "" // Stop skips readback, not a microphone error.
-            default: throw CancellationError()
+            default: throw ClassicTurnFailed()
             }
         }
         throw CancellationError()

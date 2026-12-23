@@ -624,6 +624,17 @@ extension AppState {
         }
     }
 
+    /// The copy kept of `bot`'s Bot Chat on this dashboard. From the phone
+    /// when memory doesn't hold it: memory was full with another
+    /// dashboard's, or the read of this dashboard's copies was cut short by
+    /// a removal.
+    func keptBotChatCopy(of bot: String) -> KeptBotChatCopy? {
+        guard let dashboardID = activeDashboardID, let bot = ChatResumeStore.rpcProfileName(bot) else { return nil }
+        return keptBotChatCopies[Self.keptBotChatCopyKey(dashboardID: dashboardID, bot: bot)]
+            ?? offlineChatCache.loadBotChatCopy(dashboardID: dashboardID, bot: bot)
+                .flatMap { addKeptBotChatCopy($0, dashboardID: dashboardID, opening: true) }
+    }
+
     /// `presentSavedCopyWhileOpening` for a Bot Chat: its kept copy, when
     /// the chat being opened is one of the ids it was kept under. It is what
     /// was on screen when the chat was left, a /new's compaction included.
@@ -631,12 +642,7 @@ extension AppState {
         // Spelled as the registry spells the bot the copy was kept for.
         guard let dashboardID = activeDashboardID,
               let bot = ChatResumeStore.rpcProfileName(bot),
-              // From the phone when memory doesn't hold it: memory was full
-              // with another dashboard's, or the read of this dashboard's
-              // copies was cut short by a removal.
-              let kept = keptBotChatCopies[Self.keptBotChatCopyKey(dashboardID: dashboardID, bot: bot)]
-                ?? offlineChatCache.loadBotChatCopy(dashboardID: dashboardID, bot: bot)
-                    .flatMap({ addKeptBotChatCopy($0, dashboardID: dashboardID, opening: true) }),
+              let kept = keptBotChatCopy(of: bot),
               kept.sessionIDs.contains(sessionID) else { return }
         // Under the id it opens as, the Bot Chat's own: the one it was kept
         // under was that run's runtime id, and words typed while it opens
@@ -684,10 +690,11 @@ extension AppState {
 
     /// Opens the chat picked in the saved list. An open that fails takes its
     /// copy down too, so a read-only chat doesn't stay up with nothing on
-    /// its way.
+    /// its way, unless Hermes couldn't be reached: the reconnect brings it.
     func openChatPickedFromSavedList(_ sessionID: String) {
         requestOpenSession(sessionID) { [weak self] _ in
-            guard let self, self.offlineChatPresentation?.isPickedChat == true else { return }
+            guard let self, let copy = self.offlineChatPresentation,
+                  copy.isPickedChat, !copy.waitsForHermes else { return }
             self.dismissOfflineChatPresentation()
         }
     }
@@ -715,11 +722,19 @@ extension AppState {
     var chatPickedFromSavedListIDForTesting: String? { chatPickedFromSavedList?.rowID }
 #endif
 
+    /// How often this dashboard's saved chats were wiped this run, alone or
+    /// with every other's.
+    func savedChatWipeCount(of dashboardID: UUID) -> Int {
+        savedChatWipes &+ savedChatWipesByDashboard[dashboardID, default: 0]
+    }
+
     func wipeOfflineChatCache(dashboardID: UUID?) {
         if let dashboardID {
+            savedChatWipesByDashboard[dashboardID, default: 0] &+= 1
             offlineChatCache.removeDashboard(dashboardID)
             keptBotChatCopies = keptBotChatCopies.filter { !$0.key.hasPrefix("\(dashboardID.uuidString)|") }
         } else {
+            savedChatWipes &+= 1
             offlineChatCache.removeAll()
             keptBotChatCopies.removeAll()
         }
@@ -802,6 +817,7 @@ extension AppState {
         // Pending messages are the user's words, including those parked
         // on other dashboards. Keep their files rather than rewriting only
         // the messages currently loaded in memory.
+        savedChatWipes &+= 1
         offlineChatCache.removeSavedChats()
         keptBotChatCopies.removeAll()
         // Other combined dashboards' bots drawn from the rosters just removed

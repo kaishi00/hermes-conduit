@@ -74,7 +74,7 @@ final class VoiceConversationController: ObservableObject {
     /// state rejects capture events outright: `hasLiveVoiceSession` remains
     /// LOGICAL ownership (the conversation is restorable) and must never be
     /// read as a claim that capture is live.
-    private(set) var isRuntimeSuspended = false { didSet { syncHeadsetMute() } }
+    private(set) var isRuntimeSuspended = false { didSet { syncHeadsetMute(); noteUseChanged() } }
     private var preferences = VoiceProfilePreferences()
 
     let configuration: Configuration
@@ -152,7 +152,7 @@ final class VoiceConversationController: ObservableObject {
     /// transcript still shows the full reply.
     private var spokenTextFilter = SpokenTextFilter()
     /// The last reply this conversation took as its own turn's (or said
-    /// as a Bot Chat's report), so its replay isn't said again.
+    /// as one Hermes started itself), so its replay isn't said again.
     private var lastOwnReply: String?
     private var isDrainingSpeech = false
     private var speechStream: VoiceSpeechStream?
@@ -188,7 +188,7 @@ final class VoiceConversationController: ObservableObject {
     /// false even before AppState restates the gate.
     var isBackgroundListening: Bool { isBackgroundListeningRequested && isConversationRunning }
     private var isBackgroundListeningRequested = false
-    private var isVoiceSessionActive = false { didSet { syncHeadsetMute() } }
+    private var isVoiceSessionActive = false { didSet { syncHeadsetMute(); noteUseChanged() } }
     private var isAwaitingVoiceAssistant = false
     private var awaitedAssistantResponseStarted = false
     /// Every session id POSITIVELY confirmed to route this conversation's
@@ -227,7 +227,7 @@ final class VoiceConversationController: ObservableObject {
     private var bargeInTask: Task<Void, Never>?
     private var speechDrainTask: Task<Void, Never>?
     private var speechDrainRevision: UInt64 = 0
-    private var isProviderTestRunning = false { didSet { syncHeadsetMute() } }
+    private var isProviderTestRunning = false { didSet { syncHeadsetMute(); noteUseChanged() } }
     private let headsetMute: HeadsetMicrophoneMute
     private var activeAssistantTranscriptEntryID: UUID?
     /// Adaptive listening-side speech detector (issue #130). Acoustic
@@ -257,8 +257,10 @@ final class VoiceConversationController: ObservableObject {
         backgroundJobs: VoiceBackgroundJobHandling? = nil,
         pushToTalkSurfaceAvailable: (@MainActor () -> Bool)? = nil,
         submitRefusal: (@MainActor () -> String?)? = nil,
-        headsetMute: HeadsetMicrophoneMute? = nil
+        headsetMute: HeadsetMicrophoneMute? = nil,
+        onUseChanged: (@MainActor () -> Void)? = nil
     ) {
+        self.onUseChanged = onUseChanged
         let capture = capture ?? AVAudioCaptureService()
         self.capture = capture
         self.playback = playback ?? AVSpeechPlaybackService()
@@ -487,6 +489,23 @@ final class VoiceConversationController: ObservableObject {
     /// A conversation runs (a call), not a provider test, which raises
     /// isVoiceSessionActive too.
     var hasConversationSession: Bool { isVoiceSessionActive && !isProviderTestRunning }
+
+    /// The user is in this conversation now: not one kept open while the
+    /// app is in the background, where Hermes may ring (issue 5271).
+    var isConversationInUse: Bool { hasConversationSession && !isRuntimeSuspended }
+
+    /// Told each time `hasConversationSession` or `isConversationInUse`
+    /// changed. A provider test raises its two flags one after the other, so
+    /// a listener reads the settled state a main-actor turn later.
+    private let onUseChanged: (@MainActor () -> Void)?
+    private var notedUse = (session: false, inUse: false)
+
+    private func noteUseChanged() {
+        let use = (session: hasConversationSession, inUse: isConversationInUse)
+        guard use != notedUse else { return }
+        notedUse = use
+        onUseChanged?()
+    }
 
     /// Observability seam: whether a gateway reference is currently installed.
     /// The server-replacement boundary clears this reference; tests pin the
@@ -1160,8 +1179,13 @@ final class VoiceConversationController: ObservableObject {
             sessionID = id
         }
         if routePromotedSteerReply(event, sessionID: sessionID) { return }
-        // A turn in this chat Classic didn't ask for: in a Bot Chat, its
-        // coordinator reporting work (Eric 2026-11-02), said when it's quiet.
+        // A turn in this chat Classic didn't ask for. One Hermes started
+        // itself (a background agent finished, or a Bot Chat's coordinator
+        // reports work, Eric 2026-11-02) is said when it's quiet, in any
+        // chat (issue 5271).
+        if case .started = event, expectedAssistantSessionIDs.contains(sessionID) {
+            lastOwnReply = nil  // a new turn: the same words again are its own, no replay
+        }
         if case .completed(_, let content, _) = event, isVoiceSessionActive, !isAwaitingVoiceAssistant,
            expectedAssistantSessionIDs.contains(sessionID), let backgroundJobs {
             let reply = (content ?? "").trimmingCharacters(in: .whitespacesAndNewlines)

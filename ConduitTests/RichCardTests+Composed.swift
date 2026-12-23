@@ -11,6 +11,7 @@
 
 import Combine
 import JavaScriptCore
+import WebKit
 import XCTest
 @testable import Conduit
 
@@ -439,6 +440,14 @@ extension AppStateVoiceCapabilityTests {
         XCTAssertEqual(CardCode.checkedCard(codeCard, drawn: nil)["title"] as? String, "Tip Split ")
     }
 
+    func testATextFieldKeepsTheSpacesAndLineBreaksTyped() {
+        let field: [String: Any] = ["kind": "field", "id": "note", "input": "text"]
+        let typed = CardCode.checkedElement(field, drawn: ["value": "Buy milk \r\n\u{200B} and "])
+        XCTAssertEqual(typed["value"] as? String, "Buy milk \n and ")
+        let number: [String: Any] = ["kind": "field", "id": "n", "input": "number"]
+        XCTAssertEqual(CardCode.checkedElement(number, drawn: ["value": " 3 "])["value"] as? String, "3")
+    }
+
     func testACardsStateIsKeptInItsOwnShape() {
         let state: [String: Any] = ["people": 4, "round": true, "other": "x"]
         let entries = CardCode.stateEntries(codeCard, state: state)
@@ -478,6 +487,21 @@ extension AppStateVoiceCapabilityTests {
         XCTAssertTrue(CardRuntime.pageHTML(script: script).contains(policy))
         // The page checks an answer's size, before the app holds it.
         XCTAssertTrue(script.contains("const MAX=\(CardRuntime.maxAnswerBytes);"))
+    }
+
+    /// WebKit compiles the page's no-network rules: a list it refuses (one
+    /// with `|` in a filter) leaves the page unloaded and every card stopped.
+    @MainActor
+    func testTheCardRuntimeBlockListCompiles() {
+        let compiled = expectation(description: "rule list compiled")
+        WKContentRuleListStore.default().compileContentRuleList(
+            forIdentifier: "conduit-card-runtime-test", encodedContentRuleList: CardRuntime.blockEverything
+        ) { list, error in
+            XCTAssertNotNil(list, "\(String(describing: error))")
+            compiled.fulfill()
+        }
+        wait(for: [compiled], timeout: 10)
+        WKContentRuleListStore.default().removeContentRuleList(forIdentifier: "conduit-card-runtime-test") { _ in }
     }
 
     /// The page's script with a worker the test plays: what it posts on to

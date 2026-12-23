@@ -219,6 +219,18 @@ extension AppState {
     func richCardMayReadOffScreen(_ dashboard: UUID) -> Bool {
         dashboard == farChatDashboardID || dashboard == callDashboardOffScreen
             || dashboard == activeRoomSurface?.dashboardID || (pulseRuntime != nil && dashboard == pulseShownDashboardID)
+            || keptChatDashboards.contains(dashboard)
+    }
+
+    /// The dashboards of the chats kept beside, in the Work panel, in
+    /// Studio's Room or in a window of their own: their cards read there
+    /// (#5261).
+    var keptChatDashboards: Set<UUID> {
+        var ids = Set(windowChatOwners.values.map(\.dashboardID))
+        if besideChatIDs != nil, let owner = besideChatOwner { ids.insert(owner.dashboardID) }
+        if let work = workBeside, let id = work.owner?.dashboardID ?? work.farDashboardID { ids.insert(id) }
+        if let room = studioRoom { ids.insert(room.dashboardID) }
+        return ids
     }
 
     /// The bridge a card's read goes through: `dashboard`'s, the one that
@@ -324,20 +336,13 @@ extension AppState {
 
     /// Switches back to the dashboard and workspace profile that own `state`
     /// (aborting if either switch fails) and returns the best retained session
-    /// ID to open, preferring `state.durableSessionID` and rejecting any
-    /// retained runtime alias that has since been rebound to a different chat.
+    /// ID to open, preferring its durable one and rejecting any retained
+    /// runtime alias that has since been rebound to a different chat; nil
+    /// when only such an alias is left (issue 5239).
     func resolveFloatingLiveCardJumpTarget(_ state: FloatingLiveCardState) async -> String? {
-        var orderedCandidates: [String] = []
-        if let durable = state.durableSessionID, !durable.isEmpty {
-            orderedCandidates.append(durable)
-        }
-        if !state.primarySessionID.isEmpty, !orderedCandidates.contains(state.primarySessionID) {
-            orderedCandidates.append(state.primarySessionID)
-        }
-        for id in state.sessionIDs.sorted() where !id.isEmpty && !orderedCandidates.contains(id) {
-            orderedCandidates.append(id)
-        }
-        guard !orderedCandidates.isEmpty else { return nil }
+        let durableBeforeSwitch = floatingLiveCard.durableID(of: state)
+        guard durableBeforeSwitch != nil || !state.primarySessionID.isEmpty
+                || state.sessionIDs.contains(where: { !$0.isEmpty }) else { return nil }
         if let targetDashboard = state.dashboardID,
            targetDashboard != dashboardIDOnScreen,
            savedDashboardRegistry.dashboard(with: targetDashboard) != nil {
@@ -348,16 +353,32 @@ extension AppState {
             let switched = await switchProfile(to: state.workspaceProfile, reusing: nil)
             guard switched, activeProfile == state.workspaceProfile else { return nil }
         }
+        // The switch may have just brought the durable ID of a card floated
+        // without one.
+        let floatedDurable = floatingLiveCard.durableID(of: state) ?? durableBeforeSwitch
+        var orderedCandidates: [String] = []
+        if let durable = floatedDurable {
+            orderedCandidates.append(durable)
+        }
+        if !state.primarySessionID.isEmpty, !orderedCandidates.contains(state.primarySessionID) {
+            orderedCandidates.append(state.primarySessionID)
+        }
+        for id in state.sessionIDs.sorted() where !id.isEmpty && !orderedCandidates.contains(id) {
+            orderedCandidates.append(id)
+        }
         // Reject any runtime alias that Hermes has since rebound to a different durable chat.
         let validCandidates = orderedCandidates.filter { candidate in
-            guard let activeDurable = state.durableSessionID, !activeDurable.isEmpty,
-                  let owner = conversationIdentityIndex.durableID(forRuntime: candidate, profile: state.profile),
-                  !owner.isEmpty else {
-                return true
+            let indexed = conversationIdentityIndex.durableID(forRuntime: candidate, profile: state.profile)
+            guard let floatedDurable else {
+                // Its chat never had a durable ID here: an owner it wasn't
+                // floated with is another chat's.
+                let owner = indexed ?? floatingLiveCard.catalogDurableOwner?(candidate, state.dashboardID, state.profile)
+                return owner.map { $0.isEmpty || state.sessionIDs.contains($0) } ?? true
             }
-            return owner == activeDurable
+            guard let indexed, !indexed.isEmpty else { return true }
+            return indexed == floatedDurable
         }
-        if let durable = state.durableSessionID, !durable.isEmpty,
+        if let durable = floatedDurable,
            sessions.contains(where: { $0.id == durable || $0.storedSessionId == durable }) {
             return durable
         }
@@ -366,10 +387,7 @@ extension AppState {
         }) {
             return listed
         }
-        if let durable = state.durableSessionID, !durable.isEmpty {
-            return durable
-        }
-        return validCandidates.first ?? state.primarySessionID
+        return floatedDurable ?? validCandidates.first
     }
 
     /// Jumps back to the chat that owns `state` when the user taps the
@@ -377,11 +395,18 @@ extension AppState {
     /// its dashboard and workspace profile first when the user has switched away.
     func openFloatingLiveCardChat(_ state: FloatingLiveCardState) {
         Task { @MainActor [weak self] in
-            guard let self, let targetID = await self.resolveFloatingLiveCardJumpTarget(state) else { return }
-            self.openLinkedSession(
-                targetID,
-                unavailable: AppLocalization.string("That chat is no longer available.")
-            )
+            guard let self else { return }
+            let unavailable = AppLocalization.string("That chat is no longer available.")
+            guard let targetID = await self.resolveFloatingLiveCardJumpTarget(state) else {
+                // A switch that didn't take says why itself; back where the
+                // card came from, its chat is what's missing.
+                if state.dashboardID == nil || state.dashboardID == self.dashboardIDOnScreen,
+                   state.workspaceProfile.isEmpty || state.workspaceProfile == self.activeProfile {
+                    self.errorMessage = unavailable
+                }
+                return
+            }
+            self.openLinkedSession(targetID, unavailable: unavailable)
         }
     }
 }

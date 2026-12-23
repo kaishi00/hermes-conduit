@@ -17,7 +17,6 @@ final class WatchMemoryConsentTests: XCTestCase {
 
     private func fixture(_ mode: LiveVoiceModeName) -> (AppState, HeldDashboardRequests) {
         let held = HeldDashboardRequests(baseURL: "https://example.com")
-        held.bridge.webKitCookiesForTesting = { _ in [] }
         let app = AppState(defaults: makeScratchDefaults("WatchMemory-\(UUID())"), loadSavedConnection: false)
         app.connection = HermesConnection(baseUrl: "https://example.com", ticket: "test-ticket")
         app.isConnected = true
@@ -229,8 +228,8 @@ final class WatchMemoryConsentTests: XCTestCase {
         XCTAssertNil(onRejoin)
         XCTAssertTrue(starts.needsCheck("Check my project."))
         XCTAssertTrue(starts.needsCheck("Please try again"))
-        XCTAssertNil(starts.retry(grant: "replacement"))
-        let check = try XCTUnwrap(starts.retry(grant: "original"))
+        XCTAssertNil(starts.retry(grant: "replacement", spoken: "try again"))
+        let check = try XCTUnwrap(starts.retry(grant: "original", spoken: "try again"))
         XCTAssertTrue(check.retry)
         XCTAssertTrue(check.arguments.isEmpty)
         XCTAssertEqual(check.rid, request.rid)

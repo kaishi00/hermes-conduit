@@ -192,6 +192,7 @@ final class WatchBridgeCallModel: ObservableObject {
     // Uplink
     private var pendingSamples: [Int16] = []
     private var sendsInFlight = 0
+    private var sendStall = LiveSendStall()
     /// The current connection's text events outstanding: handed to the
     /// socket and not yet completed.
     private var eventsInFlight = 0
@@ -1011,8 +1012,8 @@ final class WatchBridgeCallModel: ObservableObject {
                 openLineDelegated = false
                 if !text.isEmpty { handledLines = transcript.count }
             }
-            if role == "user", let id = admission.retryID(for: text, at: now) {
-                delegated(id: id, itemText: "")
+            if role == "user", let early = admission.retry(for: text, at: now) {
+                delegated(id: early.id, itemText: early.text)
             }
         case .delegation(let id, let text):
             delegated(id: id, itemText: text)
@@ -1361,10 +1362,10 @@ final class WatchBridgeCallModel: ObservableObject {
         // work. Check before interpreting model-supplied routing markers.
         if !continuation, starts.needsCheck(userWords) {
             if relay.canRun(WatchJobAnswer.listJobs), relay.callsLeft > Self.callsKeptForApprovals,
-               let check = starts.retry(grant: relay.grantID) {
+               let check = starts.retry(grant: relay.grantID, spoken: userWords) {
                 startJob(for: id, request: check, relay: relay)
             } else {
-                warnUnconfirmed(id)
+                warnUnconfirmed(id, about: starts.asked(userWords))
             }
             return
         }
@@ -1532,16 +1533,25 @@ final class WatchBridgeCallModel: ObservableObject {
     // speech actually drained. Never repeat the start. Coalesce warnings;
     // the status under the timer is independent of model speech.
     private static let warningKey = "local:unconfirmed"
+    /// The start the warning is about, when it's known.
+    private var warnedStart: String?
 
-    private func clearWarning() {
+    /// Returns the delegations whose warning hadn't gone out yet: with the
+    /// warning gone, each still needs a reply.
+    @discardableResult
+    private func clearWarning() -> [String] {
         let key = Self.warningKey
+        let unanswered = pendingSends.filter { $0.newsJobID == key }.compactMap(\.delegationID)
         pendingSends.removeAll { $0.newsJobID == key }
         unsaidNews[key] = nil
         matchedNews.remove(key)
+        warnedStart = nil
+        return unanswered
     }
 
-    private func warnUnconfirmed(_ delegationID: String) {
+    private func warnUnconfirmed(_ delegationID: String, about start: String?) {
         clearWarning()
+        warnedStart = start
         let text = WatchBridgeDelegation.relay(WatchJobStarts.warning)
         unsaidNews[Self.warningKey] = UnsaidNews(title: "", status: "unknown", text: text)
         delegationsAnswered += 1
@@ -1560,14 +1570,27 @@ final class WatchBridgeCallModel: ObservableObject {
             if self.starts.finish(request, outcome) {
                 fields["status"] = "unconfirmed"
                 self.followJobs()
-                self.warnUnconfirmed(delegationID)
+                self.warnUnconfirmed(delegationID, about: request.rid)
             } else {
-                if !self.starts.unconfirmed { self.clearWarning() }
+                // Asked again while this was still going, and the answer came
+                // before the warning was said: that delegation hears the
+                // answer instead (issue 5163). Aloud only when this one's
+                // own reply isn't.
+                var waiting: [String] = []
+                switch self.starts.warned(about: self.warnedStart, answered: request) {
+                case .stands: break
+                case .answered: waiting = self.clearWarning().filter { $0 != delegationID }
+                case .settled:
+                    for id in self.clearWarning() where id != delegationID {
+                        self.answer(id, WatchBridgeDelegation.relay(WatchJobStarts.settled), channel: .commentary)
+                    }
+                }
                 switch outcome {
                 case .answered(let body):
                     let result = WatchJobAnswer.result(body: body)
                     let status = result["status"] ?? "error"
                     fields["status"] = status
+                    let accepted = WatchBridgeDelegation.relay("The original job was accepted. No second copy was sent.")
                     if status == "started" || status == "accepted" {
                         var number: Int?
                         if let jobID = result["job_id"] {
@@ -1585,20 +1608,23 @@ final class WatchBridgeCallModel: ObservableObject {
                             }
                         }
                         if request.retry {
-                            self.answer(delegationID, WatchBridgeDelegation.relay("The original job was accepted. No second copy was sent."), channel: .speakable)
+                            self.answer(delegationID, accepted, channel: .speakable)
                         } else {
                             self.answer(delegationID, WatchBridgeDelegation.working(title: result["title"] ?? "Hermes job", number: number), channel: .commentary)
                         }
+                        for id in waiting { self.answer(id, accepted, channel: request.retry ? .commentary : .speakable) }
                         if number != nil { self.sendJobStatus() }
                         self.followJobs()
                     } else {
                         let reason = result["message"] ?? result["error"] ?? "Hermes didn't take the job."
                         self.answer(delegationID, WatchBridgeDelegation.notStarted(reason), channel: .speakable)
+                        for id in waiting { self.answer(id, WatchBridgeDelegation.notStarted(reason), channel: .commentary) }
                     }
                 case .unavailable(let reason, let gone, let sent):
                     let message = Self.grantRanOut(reason: reason, grantGone: gone, sent: sent)
                         ? WatchBridgeDelegation.grantRanOut : "Hermes couldn't be reached from the Watch."
                     self.answer(delegationID, WatchBridgeDelegation.notStarted(message), channel: .speakable)
+                    for id in waiting { self.answer(id, WatchBridgeDelegation.notStarted(message), channel: .commentary) }
                 case .timedOut: break // Always unconfirmed above.
                 }
             }
@@ -2062,10 +2088,22 @@ final class WatchBridgeCallModel: ObservableObject {
         audio.checkPlayback()
         endSilentStretchIfDue(at: at)
         pingIfDue()
+        if endStalledConnection() { return }
         fetchJobNewsIfDue()
         checkNewsSpoken()
         flushPending()
         timelineIfDue()
+    }
+
+    /// Microphone sends that stopped completing are a lost connection, as
+    /// in the other live modes (LiveVoiceSocketWriter): the pings take up
+    /// to a minute to say so (issue 5207).
+    private func endStalledConnection() -> Bool {
+        guard live, sendStall.check(done: chunksUp - sendsInFlight, waiting: sendsInFlight >= Self.sendsInFlightLimit) else { return false }
+        note("bridgeSendsStalled", ["sendsInFlight": sendsInFlight, "chunksDropped": chunksDropped])
+        sendStall = LiveSendStall()
+        connectionLost(code: nil, opened: true)
+        return true
     }
 
     /// The FB24377808 workaround: the session activated again before

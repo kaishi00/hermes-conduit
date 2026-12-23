@@ -1253,6 +1253,17 @@ final class HermesClientTests: XCTestCase {
         XCTAssertEqual((addParams["secret"] as? [String: Any])?["password"] as? String, "hunter2")
         XCTAssertEqual(id, "c3")
 
+        let (updateRequest, _) = try await capturedCall(result: ["id": "a1"]) {
+            try await $0.updateVaultItem(id: "a1", revision: 2, label: "Work", origin: nil, secret: ["identifier": "me"])
+        }
+        XCTAssertEqual(updateRequest["method"] as? String, "vault.update")
+        let updateParams = try XCTUnwrap(updateRequest["params"] as? [String: Any])
+        XCTAssertEqual(updateParams["id"] as? String, "a1")
+        XCTAssertEqual(updateParams["label"] as? String, "Work")
+        XCTAssertEqual(updateParams["origin"] as? String, "", "An empty site removes the saved one")
+        XCTAssertEqual(updateParams["expected_revision"] as? Int, 2)
+        XCTAssertEqual(updateParams["secret"] as? [String: String], ["identifier": "me"])
+
         let (removeRequest, removed) = try await capturedCall(result: ["removed": true]) {
             try await $0.removeVaultItem(id: "a1")
         }
@@ -3011,6 +3022,36 @@ final class HermesClientTests: XCTestCase {
         client.disconnect()
     }
 
+    /// A server that never sends its ready, or a create cancelled while it waits, ends the wait
+    /// with nothing sent (issue 5134).
+    func testEarlyCreateWithRequestIDEndsAtItsDeadlineOrWhenCancelledWithNothingSent() async throws {
+        for cancels in [false, true] {
+            let (client, socket) = try await connectedClientForServerRequests()
+            defer { client.disconnect() }
+            client.gatewayReadyTimeout = cancels ? .seconds(60) : .milliseconds(20)
+            let early = Task {
+                try await client.createSession(requestID: "early-no-ready")
+            }
+            await flushMainActor()
+            if cancels { early.cancel() }
+            do {
+                _ = try await awaitResult(of: early, "the create that never heard a ready")
+                XCTFail("The create must not go out without the ready")
+            } catch is CancellationError {
+                XCTAssertTrue(cancels)
+            } catch HermesError.timeout {
+                XCTAssertFalse(cancels)
+            }
+            // A ready that comes after all finds nothing waiting to send.
+            try await deliverFrame([
+                "jsonrpc": "2.0", "method": "event",
+                "params": ["type": "gateway.ready", "payload": ["session_authority": true]]
+            ], to: socket)
+            await flushMainActor()
+            XCTAssertFalse(socket.sentTexts.contains { $0.contains("session.create") })
+        }
+    }
+
     func testCreateSessionWithCwdMarksCwdExplicitAndDropsItWhenTheGatewayRefusesTheKey() async throws {
         // Creating a chat inside a project must send `cwd_explicit: true` so
         // Hermes doesn't override the project folder with a named profile's
@@ -3126,6 +3167,59 @@ final class HermesClientTests: XCTestCase {
         ]), encoding: .utf8)))
         let created = try await awaitResult(of: createTask, "the preselected session.create response")
         XCTAssertEqual(created.sessionId, "rt-preselected")
+        client.disconnect()
+    }
+
+    /// Issue 5040: from Hermes 1.0.7 the create's answer carries the chat's
+    /// settings and no `session.info` comes before its first turn, so the
+    /// chip read "Model" until then. The new chat takes them from the
+    /// answer; an answer without any leaves them blank until session.info.
+    func testANewChatShowsTheModelItsCreateAnswered() async throws {
+        let (client, socket) = try await connectedClientForServerRequests()
+        let appState = AppState(defaults: makeScratchDefaults("NewChatModel"), loadSavedConnection: false)
+        appState.connection = HermesConnection(baseUrl: "https://test.example", ticket: "ticket")
+        appState.client = client
+        appState.isConnected = true
+
+        func newChat(_ id: String, info: [String: Any]?) async throws {
+            appState.runtime.model = "previous-model"
+            appState.runtime.provider = "previous"
+            appState.runtime.serviceTier = "ultrafast"
+            appState.runtime.reasoningEffort = "low"
+            let sentBefore = socket.sentTexts.count
+            let creating = Task<String?, Error> {
+                await appState.createAndReconcileSession(
+                    using: client, profile: appState.activeProfile, token: appState.beginReconciliation()
+                )
+            }
+            func createFrame() -> [String: Any]? {
+                socket.sentTexts.dropFirst(sentBefore).lazy
+                    .compactMap { try? JSONSerialization.jsonObject(with: Data($0.utf8)) as? [String: Any] }
+                    .first { $0["method"] as? String == "session.create" }
+            }
+            for _ in 0..<600 where createFrame() == nil { try await Task.sleep(for: .milliseconds(5)) }
+            let create = try XCTUnwrap(createFrame(), "session.create")
+            var result: [String: Any] = ["session_id": id, "stored_session_id": "stored-\(id)"]
+            result["info"] = info
+            try await deliverFrame(["jsonrpc": "2.0", "id": try XCTUnwrap(create["id"] as? Int), "result": result], to: socket)
+            let created = try await awaitResult(of: creating, "the new chat")
+            XCTAssertEqual(created, id)
+        }
+
+        try await newChat("rt-1", info: [
+            "model": "qwen4-test", "provider": "coder", "reasoning_effort": "high", "fast": true, "service_tier": "fast"
+        ])
+        XCTAssertEqual(appState.runtime.model, "qwen4-test")
+        XCTAssertEqual(appState.runtime.provider, "coder")
+        XCTAssertEqual(appState.runtime.reasoningEffort, "high")
+        XCTAssertTrue(appState.runtime.fast)
+        XCTAssertEqual(appState.runtime.serviceTier, "fast")
+        XCTAssertEqual(appState.sessions.first?.model, "qwen4-test", "its row in the list names it too")
+
+        try await newChat("rt-2", info: nil)
+        XCTAssertEqual(appState.runtime.model, "", "never the previous chat's")
+        XCTAssertEqual(appState.runtime.provider, "")
+        XCTAssertEqual(appState.runtime.serviceTier, "")
         client.disconnect()
     }
 
@@ -4470,6 +4564,15 @@ final class HermesClientTests: XCTestCase {
             "session busy",
             "A sentence from Hermes is shown as it is"
         )
+    }
+
+    /// Issue 5233: a gateway per profile answered every other profile with a
+    /// bare "profile_mismatch"; the text says what to do instead.
+    func testAProfileTheGatewayDoesNotServeSaysWhatToDo() throws {
+        let error = RpcError(code: 4001, message: "profile_mismatch", reason: "profile_mismatch", method: "session.resume")
+        let text = try XCTUnwrap(error.errorDescription)
+        XCTAssertTrue(text.contains("hermes gateway migrate --multiplex"), text)
+        XCTAssertEqual(error.reason, "profile_mismatch")
     }
 
     // MARK: - Roster adoption after opening a parent with no replayed start

@@ -611,6 +611,7 @@ extension AppState {
             // until those writes land. Never block the main thread on those
             // queues here (see SessionPresentationCache.waitForPendingWrites).
             flushPendingPresentationCache()
+            keepOpenRoomOnPhone()
             // The Chats list as it shows now, for the next cold launch.
             recordSavedChatList()
             keepConnectionTimelineInHistory()

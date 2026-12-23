@@ -108,7 +108,8 @@ final class ChatRowDisclosure {
     /// (ChatStepGroup.summaryKey), the same live and in history, since a
     /// live row's id (`tool-start-…`) isn't the one history draws it under
     /// when the chat opens again. A pick made before a call joined the run
-    /// moves to that key as it is read.
+    /// moves to that key as it is read. A worked section has a key of its
+    /// own too (ChatStepGroup.sectionKey), as one of notes alone has no call.
     func isGroupExpanded(_ group: ChatStepGroup, default defaultValue: Bool) -> Bool {
         followConversation()
         // A thought opened while it streamed is kept by its row id alone;
@@ -199,10 +200,10 @@ final class ChatRowDisclosure {
     }
 
     private static func runKey(_ group: ChatStepGroup) -> String {
-        group.summaryKey.map { "call:" + $0 } ?? group.id
+        group.summaryKey.map { "call:" + $0 } ?? group.sectionKey.map { "section:" + $0 } ?? group.id
     }
     private static func thinkingKeys(_ group: ChatStepGroup) -> [String] {
-        [group.summaryKey.map { "thinking:call:" + $0 }, thinkingKey(group.id)].compactMap { $0 }
+        [group.summaryKey.map { "thinking:call:" + $0 }, group.sectionKey.map { "thinking:section:" + $0 }, thinkingKey(group.id)].compactMap { $0 }
     }
     private static func toolCardKeys(_ message: ChatMessage) -> [String] {
         let callKey = ChatStepSummaries.key(toolIDs: [message.tool?.id]).map { "call:" + $0 }
@@ -210,7 +211,7 @@ final class ChatRowDisclosure {
     }
     private static func groupKey(_ id: String) -> String { "steps:" + id }
     private static func groupKeys(_ group: ChatStepGroup) -> [String] {
-        [group.summaryKey.map { "steps:call:" + $0 }, groupKey(group.id)].compactMap { $0 }
+        [group.summaryKey.map { "steps:call:" + $0 }, group.sectionKey.map { "steps:section:" + $0 }, groupKey(group.id)].compactMap { $0 }
     }
     private static func thinkingKey(_ id: String) -> String { "thinking:" + id }
 

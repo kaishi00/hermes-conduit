@@ -113,7 +113,7 @@ struct SessionUsageSection: View {
         DisclosureGroup {
             LazyVGrid(columns: [GridItem(.adaptive(minimum: 96), spacing: 8)], alignment: .leading, spacing: 8) {
                 if let rate = last.tokensPerSecond {
-                    UsageTile(label: AppLocalization.string("Speed"), value: ReplySpeeds.label(rate))
+                    UsageTile(label: AppLocalization.string("Reply speed", table: .settings), value: ReplySpeeds.label(rate))
                 }
                 if let ttft = last.ttftSeconds {
                     UsageTile(label: AppLocalization.string("First token", table: .settings), value: seconds(ttft))
@@ -127,7 +127,7 @@ struct SessionUsageSection: View {
                 if last.cacheWrite > 0 {
                     UsageTile(label: AppLocalization.string("Cache writes", table: .settings), value: tokens(last.cacheWrite))
                 }
-                if last.input > 0 {
+                if last.inputReported {
                     UsageTile(label: AppLocalization.string("Input"), value: tokens(last.input))
                 }
                 if last.output > 0 {

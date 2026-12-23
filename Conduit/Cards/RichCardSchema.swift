@@ -363,6 +363,13 @@ struct RichCardSchema {
         cleaned(text, hidden: nil).trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
+    /// What a text field shows: its line breaks and the spaces at its ends
+    /// stay, as its user types them (the card runtime's cleanTyped).
+    static func cleanTyped(_ text: String) -> String {
+        cleaned(text.replacingOccurrences(of: "\r\n", with: "\n").replacingOccurrences(of: "\r", with: "\n"),
+                hidden: nil, keeping: ["\n"])
+    }
+
     /// Control characters become spaces; a hidden one becomes U+FFFD, so a
     /// line of code shows where one was and a copied patch doesn't hide it.
     static func cleanLine(_ text: String) -> String {

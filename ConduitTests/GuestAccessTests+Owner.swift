@@ -312,6 +312,38 @@ extension GuestAccessTests {
         XCTAssertNotNil(model.errors["g_mei"])
     }
 
+    /// A list read that starts after a change was sent keeps showing the change; its failure then
+    /// shows the row that read brought (issue 5195).
+    @MainActor
+    func testARefreshDuringAPendingChangeKeepsShowingItUntilItsAnswer() async throws {
+        let patchStarted = GuestToggle(false)
+        let patchGate = GuestToggle(false)
+        let renamed = GuestToggle(false)
+        let client = GuestsClient { _, method, _, _ in
+            if method == "GET" {
+                var row = Self.guestRow
+                if renamed.value { row["name"] = "Mei Lin" }
+                return ["guests": [row], "private_sessions": []]
+            }
+            patchStarted.value = true
+            while !patchGate.value { try await Task.sleep(nanoseconds: 10_000_000) }
+            throw GuestsRouteStub.refusal("unavailable", status: 503)
+        }
+        let model = OwnerGuestsModel(client: client)
+        await model.load()
+        let patch = Task { await model.setCommands("g_mei", true) }
+        try await waitUntil { patchStarted.value }
+        renamed.value = true
+        await model.load()
+        XCTAssertEqual(model.guest("g_mei")?.commands, true)
+        XCTAssertEqual(model.guest("g_mei")?.name, "Mei Lin", "the rest of the row is the one just read")
+        patchGate.value = true
+        await patch.value
+        XCTAssertEqual(model.guest("g_mei")?.commands, false)
+        XCTAssertEqual(model.guest("g_mei")?.name, "Mei Lin")
+        XCTAssertNotNil(model.errors["g_mei"])
+    }
+
     /// A device removal is part of what a later failed change goes back to.
     @MainActor
     func testARemovedDeviceStaysRemovedAfterAFailedChange() async throws {
@@ -342,6 +374,31 @@ extension GuestAccessTests {
         XCTAssertEqual(model.bots.map(\.id), ["furina", "hidden_bot"])
         await model.make()
         XCTAssertEqual(stub.calls.first?.body?["bots"] as? [String], ["furina", "hidden_bot"])
+    }
+
+    /// Another guest's unreadable row doesn't stop a device invite; this guest named twice does (issue 5195).
+    @MainActor
+    func testADeviceInviteNeedsOnlyItsOwnGuestsRow() async throws {
+        let broken: [String: Any] = ["id": "broken"]
+        let cases: [([[String: Any]], Bool)] = [([Self.guestRow, broken], true), ([Self.guestRow, Self.guestRow], false),
+                                                 ([Self.guestRow, ["id": "g_mei"]], false), ([broken], false)]
+        for (rows, makes) in cases {
+            var posts = 0
+            let client = GuestsClient { path, method, _, _ in
+                if path == GuestsClient.path { return ["guests": rows] }
+                if method == "GET" {
+                    let profile = URLComponents(string: path)?.queryItems?.first?.value ?? "default"
+                    return GuestsRouteStub.sharingState(profile)
+                }
+                posts += 1
+                return ["url": GuestInvite.prefix + "abc", "invite": ["id": "inv_2", "name": "Mei", "expires_at": 1]]
+            }
+            let guest = try XCTUnwrap(GuestsClient.guest(Self.guestRow))
+            let model = ShareWithGuestModel(bot: nil, allBots: [], client: client, owner: "Eric", guest: guest)
+            await model.make()
+            XCTAssertEqual(posts, makes ? 1 : 0)
+            XCTAssertEqual(model.error == nil, makes)
+        }
     }
 
     // MARK: - Guests settings
@@ -476,6 +533,48 @@ extension GuestAccessTests {
                                                          isLoaded: true)
         XCTAssertFalse(appState.chatListSessions.map(\.id).contains("mei_private"))
         XCTAssertTrue(appState.chatListSessions.map(\.id).contains("plain"))
+    }
+
+    /// A new All profiles catalog waits for exclusions read after it: a failed read keeps the one
+    /// shown, whatever Settings read before (issue 5195).
+    @MainActor
+    func testANewAllProfilesCatalogNeedsFreshPrivateChatIDs() async throws {
+        let suite = "GuestAccessTests.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        addTeardownBlock { defaults.removePersistentDomain(forName: suite) }
+        KeychainHelper.useBackendForTesting(InMemoryKeychainBackend())
+        addTeardownBlock { KeychainHelper.useBackendForTesting(KeychainHelper.SystemKeychainBackend()) }
+        let state = AppState(defaults: defaults, loadSavedConnection: false, dashboardRegistry: SavedDashboardRegistry())
+        let id = try XCTUnwrap(state.resolveDashboardID(forURL: "https://conduit.example.test", registerIfMissing: true))
+        state.savedDashboardRegistry.activeDashboardID = id
+        func row(_ id: String) -> SessionSummary {
+            SessionSummary(id: id, storedSessionId: nil, alternateIds: [], title: "Chat", model: "Hermes",
+                           updatedLabel: "now", lastActivityAt: nil, profile: "atlas", source: .chat,
+                           isActive: false, isArchived: false, lineageRootId: nil)
+        }
+        state.profiles = ["default", "atlas"]
+        state.setActiveProfileForTesting("default")
+        state.allProfilesCatalog = AllProfilesCatalog(dashboardID: id, sessions: [row("shown")], isLoaded: true)
+        let offline = GuestToggle(false)
+        let hidden = GuestToggle(false)
+        let client = GuestsClient(dashboardID: id) { _, _, _, _ in
+            if offline.value { throw DashboardTicketBridgeError.notReady }
+            return ["guests": [], "private_sessions": hidden.value ? ["mei_private"] : [String]()]
+        }
+        let settings = OwnerGuestsModel(client: client)
+        settings.privacyState = state
+        await settings.load()
+        XCTAssertEqual(state.guestPrivateSessions[id], [])
+        let rows = [row("mei_private"), row("plain")]
+        offline.value = true
+        await state.publishAllProfilesCatalog(rows, dashboardID: id, exclusions: client)
+        XCTAssertEqual(state.allProfilesCatalog.sessions.map(\.id), ["shown"])
+        offline.value = false
+        hidden.value = true
+        await state.publishAllProfilesCatalog(rows, dashboardID: id, exclusions: client, isCurrent: { false })
+        XCTAssertEqual(state.allProfilesCatalog.sessions.map(\.id), ["shown"])
+        await state.publishAllProfilesCatalog(rows, dashboardID: id, exclusions: client)
+        XCTAssertEqual(state.allProfilesCatalog.sessions.map(\.id), ["plain"])
     }
 
     /// A project's lanes leave out Private guests' chats.

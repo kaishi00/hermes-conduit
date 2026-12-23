@@ -88,10 +88,15 @@ final class ShareWithGuestModel: ObservableObject {
     private func reconcileGuest(force: Bool = false) async throws -> Bool {
         guard let guestID else { return false }
         let started = phase
-        let list = try await client.list()
+        // Another guest's unreadable row doesn't matter here, only this one's.
+        let list = try await client.list(requireCompleteGuests: false)
         try Task.checkCancellation()
         guard phase == started, client.setupAvailable() else { throw DashboardTicketBridgeError.notReady }
-        guard let current = list.guests.first(where: { $0.id == guestID && !$0.revoked }),
+        let rows = list.guests.filter { $0.id == guestID }
+        // Unread or named twice says nothing about the guest; only a whole list proves they're gone.
+        let named = list.rowIDs.filter { $0 == guestID }.count
+        guard (rows.count == 1 && named == 1) || (rows.isEmpty && list.complete) else { throw HermesError.invalidResponse }
+        guard let current = rows.first, !current.revoked,
               !current.bots.isEmpty else { throw GuestsError(code: "unknown_guest") }
         let currentBots = current.bots.map { id in allBots.first { $0.id == id } ?? GuestBot(id: id, name: id) }
         let currentStale = current.staleBotIDs

@@ -1868,6 +1868,8 @@ struct ChatSettingsDetail: View {
         .init(key: ThinkingOpenMode.configKey, label: AppLocalization.string("Open thinking", table: .settings), help: AppLocalization.string("Always keeps Hermes' thinking open. While running opens it as Hermes thinks, then folds it when the reply is done. When I open them keeps it folded until you open it. Tool cards follow Open tool cards.", table: .settings), control: .labeledOptions([(value: ThinkingOpenMode.always.rawValue, label: AppLocalization.string("Always")), (value: ThinkingOpenMode.running.rawValue, label: AppLocalization.string("While running", table: .settings)), (value: ThinkingOpenMode.never.rawValue, label: AppLocalization.string("When I open them", table: .settings))], defaultValue: ThinkingOpenMode.never.rawValue)),
         .init(key: "display.tool_progress", label: AppLocalization.string("Tool cards", table: .settings), help: AppLocalization.string("Show tool calls and expandable details in conversations.", table: .settings), control: .textToggle(onValue: "all", offValue: "off", defaultValue: true)),
         .init(key: ToolCardsOpenMode.settingKey, label: AppLocalization.string("Open tool cards", table: .settings), help: AppLocalization.string("Always keeps steps and tool details open. While running opens the steps Hermes is working on, then folds them when the reply is done. When I open them keeps steps folded until you open them.", table: .settings), control: .labeledOptions([(value: ToolCardsOpenMode.always.rawValue, label: AppLocalization.string("Always")), (value: ToolCardsOpenMode.running.rawValue, label: AppLocalization.string("While running", table: .settings)), (value: ToolCardsOpenMode.never.rawValue, label: AppLocalization.string("When I open them", table: .settings))], defaultValue: ToolCardsOpenMode.running.rawValue)),
+        .init(key: ProfileDisplayPreferences.foldNotesConfigKey, label: AppLocalization.string("Fold progress notes", table: .settings), help: AppLocalization.string("Folds what Hermes says while it works, with its steps, into one row that shows how long it worked. The reply stays out. Open tool cards decides when the row opens.", table: .settings), control: .toggle(defaultValue: false)),
+        .init(key: ProfileDisplayPreferences.proactiveBoardsConfigKey, label: AppLocalization.string("Proactive boards", table: .settings), help: AppLocalization.string("Hermes draws a board or a diagram without being asked when a picture makes an answer easier to understand, like how a system fits together or the steps of a process. The explanation stays in its reply. Off, it draws only when you ask or an answer would be hard to read without one. Needs a Conduit plugin update.", table: .settings), control: .toggle(defaultValue: false)),
         .init(key: "display.memory_notifications", label: AppLocalization.string("Self-improvement updates", table: .settings), help: AppLocalization.string("Choose whether Conduit follows Hermes, always shows, or never shows maintenance updates.", table: .settings), control: .labeledOptions([(value: "default", label: AppLocalization.string("Use Hermes default", table: .settings)), (value: "on", label: AppLocalization.string("Always show", table: .settings)), (value: "off", label: AppLocalization.string("Never show", table: .settings))], defaultValue: "default")),
         .init(key: "agent.image_input_mode", label: AppLocalization.string("Image attachments", table: .settings), help: AppLocalization.string("How Hermes supplies images to a model.", table: .settings), control: .options(["auto", "native", "text"], defaultValue: "auto")),
         .init(key: "sessions.auto_archive", label: AppLocalization.string("Auto-archive stale chats", table: .settings), help: AppLocalization.string("Archive chats nobody has touched for a while. Pinned chats stay, and nothing is deleted.", table: .settings), control: .toggle(defaultValue: false), requiresSchema: true),
@@ -2308,9 +2310,9 @@ private struct ChatReturnBehaviorSettings: View {
         ) {
             Group {
                 if usesV2 {
-                    Text("Stored only on this device, not in your Hermes profile. If iOS closes Conduit while you're away, it reopens a chat when you come back. If you swipe Conduit away, it opens on Chats. Choose whether that chat is the one you left, at your exact reading position, or the newest conversation.")
+                    Text("Stored only on this device, not in your Hermes profile. If iOS closes Conduit while you're away, it reopens a chat when you come back. If you swipe Conduit away, it opens on Chats. Choose whether that chat is the one you left, at your exact reading position, the newest conversation, or a new chat.")
                 } else {
-                    Text("Stored only on this device, not in your Hermes profile. Choose which surface Conduit opens to and whether it preserves your exact reading position or follows the newest conversation.")
+                    Text("Stored only on this device, not in your Hermes profile. Choose which surface Conduit opens to and whether it preserves your exact reading position, follows the newest conversation, or starts a new chat.")
                 }
             }
             .scaledFont(.footnote)
@@ -2343,9 +2345,10 @@ private struct ChatReturnBehaviorSettings: View {
                 Picker("Conversation", selection: Binding(get: { behavior }, set: chooseBehavior)) {
                     Text("Continue").tag(ChatResumeBehavior.continueWhereLeftOff)
                     Text("Latest").tag(ChatResumeBehavior.latestActivity)
+                    Text("New chat").tag(ChatResumeBehavior.newChat)
                 }
                 .pickerStyle(.segmented)
-                .accessibilityHint("Choose whether Conduit preserves your exact reading position or follows the newest conversation.")
+                .accessibilityHint("Choose whether Conduit preserves your exact reading position, follows the newest conversation, or starts a new chat.")
             }
         }
     }

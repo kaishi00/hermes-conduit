@@ -37,6 +37,11 @@ final class HeldDashboardRequests {
     init(baseURL: String, dashboardID: UUID? = nil) {
         bridge = DashboardTicketBridge(baseURL: baseURL, dashboardID: dashboardID)
         bridge.webViewCanRun = { false }
+        // Never the simulator's own WebKit store: a loaded runner stalls it
+        // past the 2s cookie wait, and a request with a shorter deadline (a
+        // GPT-Live recall gets 1.5s) then ends before it's sent. A test about
+        // the cookie wait sets its own.
+        bridge.webKitCookiesForTesting = { _ in [] }
         if let host = URL(string: baseURL)?.host,
            let cookie = HTTPCookie(properties: [.name: "session", .value: "held", .domain: host, .path: "/"]) {
             bridge.backgroundIssuedCookies = [cookie]
@@ -63,8 +68,8 @@ final class HeldDashboardRequests {
 
     /// Waits until `count` requests have been sent in all.
     func waitForRequests(_ count: Int, file: StaticString = #filePath, line: UInt = #line) async throws {
-        // A cap, not a timing: the cookie lookup before each request can
-        // wait on WebKit's store for up to 2s.
+        // A cap, not a timing: a loaded runner can take a while to get to
+        // the send.
         for _ in 0..<1_000 where sent.count < count {
             if isShutDown { break }
             try await Task.sleep(for: .milliseconds(10))

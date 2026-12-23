@@ -450,7 +450,7 @@ extension AppState {
     /// failures always go to sign-in. A server that refuses this network
     /// (an IP allowlist, issue #2092) is unreachable from here too: signing
     /// in again can't get past it.
-    static func failureKeepsOfflineChat(_ failure: ConnectionFailure) -> Bool {
+    nonisolated static func failureKeepsOfflineChat(_ failure: ConnectionFailure) -> Bool {
         switch failure {
         case .hostNotFound, .unreachable, .connectionRefused, .timedOut, .offline, .localNetworkDenied, .dashboardUnavailable, .accessDenied:
             return true
@@ -478,8 +478,17 @@ extension AppState {
     /// Retry from the offline copy. With no connection yet (the cold-launch
     /// restore never completed) this re-runs the saved-dashboard restore;
     /// otherwise the normal reconnect path owns recovery.
+    /// A group chat opened from the phone's copy retries the same way.
     func retryFromOfflineChat() {
-        guard offlineChatPresentation != nil, !isConnecting else { return }
+        guard offlineChatPresentation != nil || activeRoomSavedAt != nil else { return }
+        // Another combined dashboard's chat waits for its own connection,
+        // whose retry resumes it (`resumeFarChatAfterReconnect`).
+        if let farDashboardID = farChatDashboardID {
+            // Its open went unanswered on a connection still up: it resumes there.
+            if copyWaitsWithNothingComing { return resumeFarChatAfterReconnect(farDashboardID) }
+            connectOtherCombinedDashboards(only: farDashboardID)
+        }
+        guard !isConnecting, farChatDashboardID == nil || !isConnected else { return }
         if connection == nil {
             loadSavedConnection(trigger: "retry from offline copy")
         } else {

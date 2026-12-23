@@ -397,6 +397,10 @@ extension AppState {
             Task { @MainActor in
                 guard let self, let client,
                       self.keptDashboardRuntimes[id]?.client === client else { return }
+                // Its chat on screen is saved as it stands, as the screen's
+                // own dashboard's is when its socket goes.
+                if self.farChatDashboardID == id { self.flushPendingPresentationCache() }
+                if self.activeRoomSurface?.dashboardID == id { self.keepOpenRoomOnPhone() }
                 // A call still starting on it has nothing to go on through.
                 self.endLiveCallStartLosingItsDashboard(id)
                 self.dropKeptDashboardRuntime(id, keepingLists: true)

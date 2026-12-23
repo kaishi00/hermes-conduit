@@ -489,6 +489,15 @@ final class DictationVocabularyStore: ObservableObject {
     /// Per-host baseline and desired lists, keyed by host identity. A pending
     /// delta is derived from these, so deletes and rewrites persist and
     /// repeated edits coalesce.
+    ///
+    /// Two kinds of copy here are kept for recovery by hand and never sent or
+    /// removed by the app, since either may hold the only copy of an edit:
+    /// - `quarantined:<uuid>` records: a dashboard-keyed record with unsent
+    ///   changes, set aside when that dashboard first names its Hermes. One is
+    ///   added per such upgrade (a plugin downgrade and upgrade again, with
+    ///   edits between, adds another), so they stay few.
+    /// - `<recordsKey>.unreadable`: the bytes of a value that didn't decode.
+    ///   There is one, and a later unreadable value replaces it.
     static let recordsKey = "conduit.dictation.vocabularyHosts"
 
     private static let hermesPrefix = "hermes:"
@@ -630,7 +639,12 @@ final class DictationVocabularyStore: ObservableObject {
         let hostKey: String
         // Older vocabulary endpoints lack identity, but their current
         // capability report can already bind edits across a plugin upgrade.
-        if let reportedID, let id = host.hermesID, id != reportedID { return }
+        if let reportedID, let id = host.hermesID, id != reportedID {
+            // Two answers from one dashboard naming two installs: neither is
+            // trusted with this device's words. No id goes in the log.
+            vocabularyLog.notice("Dictation words not shared: the list's Hermes isn't the one the plugin report named")
+            return
+        }
         if let hermesID = host.hermesID ?? reportedID, !hermesID.isEmpty {
             hostKey = Self.hermesPrefix + dashboardID.uuidString + ":" + hermesID
         } else {

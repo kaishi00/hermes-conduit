@@ -113,7 +113,7 @@ extension AppState {
             active: activeProfile,
             activeRows: listedSessions,
             // Other profiles' rows leave out Private guests' chats too, as the active profile's do.
-        combined: allProfilesCatalog.dashboardID == activeDashboardID ? allProfilesCatalog.sessions.filter { !isGuestPrivateRow($0) } : [],
+            combined: allProfilesCatalog.dashboardID == activeDashboardID ? allProfilesCatalog.sessions.filter { !isGuestPrivateRow($0) } : [],
             included: allProfilesIncluded
         )
     }
@@ -163,17 +163,24 @@ extension AppState {
             let rows = await Self.convertAllProfilesPage(batch)
             // A dashboard switched meanwhile has its own profiles.
             guard activeDashboardID == dashboardID, dashboardTicketBridge === bridge else { return }
-            // Only publish this catalog after exclusions at least as recent as its rows.
-            // Keep the previous catalog on failure rather than exposing new Private chats.
-            if canShareWithGuests {
-                guard await readGuestExclusions(using: guestsClient), !Task.isCancelled,
-                      activeDashboardID == dashboardID, dashboardTicketBridge === bridge else { return }
-            }
-            listAllProfilesCatalog(rows, dashboardID: dashboardID)
+            await publishAllProfilesCatalog(rows, dashboardID: dashboardID, exclusions: canShareWithGuests ? guestsClient : nil,
+                                            isCurrent: { self.dashboardTicketBridge === bridge })
         } catch {
             // A failed read keeps what All showed; the next poll asks again.
             sessionCatalogLog.notice("All profiles' chats unavailable: \(LogRedaction.describing(error), privacy: .public)")
         }
+    }
+
+    /// Only publishes a catalog after exclusions at least as recent as its rows, read from
+    /// `guests` where the host has them. Keeps the previous catalog on failure rather than
+    /// exposing new Private chats.
+    func publishAllProfilesCatalog(_ rows: [SessionSummary], dashboardID: UUID?, exclusions guests: GuestsClient?,
+                                   isCurrent: @MainActor () -> Bool = { true }) async {
+        if let guests {
+            guard await readGuestExclusions(using: guests), !Task.isCancelled,
+                  activeDashboardID == dashboardID, isCurrent() else { return }
+        }
+        listAllProfilesCatalog(rows, dashboardID: dashboardID)
     }
 
     /// Nonisolated and async: runs on the generic executor, off main.

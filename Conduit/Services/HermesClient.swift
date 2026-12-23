@@ -193,11 +193,19 @@ struct RpcError: Decodable, Error, LocalizedError, Sendable {
     /// A bare refusal token ("invalid_params") tells nobody what failed,
     /// so the text names the request and the keys Hermes named (#1618).
     /// Hermes' own sentences ("session not found") are shown as they are.
+    /// A profile the gateway doesn't serve says what to do about it
+    /// (issue 5233: one gateway per profile).
     var errorDescription: String? {
+        if isProfileMismatch {
+            return AppLocalization.string("This connection’s gateway doesn’t serve this profile. Run hermes gateway migrate --multiplex on the host to serve every profile from one gateway, or add this profile’s own dashboard.", table: .connection)
+        }
         guard let method, !message.contains(" ") else { return message }
         let named = ([message] + (fields ?? [])).joined(separator: ", ")
         return AppLocalization.string("Hermes refused \(method) (\(named))", table: .connection)
     }
+
+    /// The gateway doesn't serve the profile the request named.
+    var isProfileMismatch: Bool { message == "profile_mismatch" }
 
     /// Hermes refused the send because another live surface (Hermes
     /// Desktop, a terminal) owns this chat.
@@ -1476,6 +1484,9 @@ final class HermesClient: ObservableObject {
         let deadline: Task<Void, Never>
     }
     private var gatewayReadyWaiters: [UUID: GatewayReadyWaiter] = [:]
+    /// The gateway writes its ready first on every socket, so one that hasn't
+    /// come by now isn't coming: shorter than an answer's `requestTimeout`.
+    var gatewayReadyTimeout: Duration = .seconds(10)
     /// The gateway pushes `sessions.changed` when a stored chat moves, from
     /// any process, and says so in its `gateway.ready` (`change_events:
     /// true`, every Hermes since July 2026). The Chats list then reads the
@@ -2765,7 +2776,7 @@ final class HermesClient: ObservableObject {
     /// Waits for this socket's `gateway.ready` so a create that needs the
     /// server's shape (its `request_id`) is built for the right one (#5019).
     /// A drop fails the wait; a host that never sends the ready times out.
-    private func waitForGatewayReady(timeout: TimeInterval = requestTimeout) async -> Result<Void, Error> {
+    private func waitForGatewayReady() async -> Result<Void, Error> {
         if hasReadGatewayReady { return .success(()) }
         guard socket != nil, isConnected else { return .failure(HermesError.notConnected) }
         let id = UUID()
@@ -2775,8 +2786,8 @@ final class HermesClient: ObservableObject {
                     continuation.resume(returning: .failure(CancellationError()))
                     return
                 }
-                let deadline = Task { [weak self] in
-                    try? await Task.sleep(for: .seconds(timeout))
+                let deadline = Task { [weak self, gatewayReadyTimeout] in
+                    try? await Task.sleep(for: gatewayReadyTimeout)
                     guard !Task.isCancelled else { return }
                     self?.finishGatewayReadyWaiter(id, with: .failure(HermesError.timeout("gateway.ready")))
                 }
@@ -4069,8 +4080,11 @@ final class HermesClient: ObservableObject {
 
     /// `inProfile` creates the session in another profile on the same
     /// gateway (a voice job addressed to a bot); nil uses the client's own.
+    /// `reportsInfo` gets the settings the chat was created with, when
+    /// Hermes' answer carries them (`info`).
     func createSession(model: String? = nil, provider: String? = nil, reasoningEffort: String? = nil, fast: Bool? = nil, cwd: String? = nil, inProfile: String? = nil, requestID: String? = nil,
-                       stillCurrent: @MainActor () -> Bool = { true }) async throws -> (sessionId: String, storedSessionId: String?, profile: String?) {
+                       stillCurrent: @MainActor () -> Bool = { true },
+                       reportsInfo: @MainActor (SessionRuntimeSnapshot) -> Void = { _ in }) async throws -> (sessionId: String, storedSessionId: String?, profile: String?) {
         // A create that names its request_id is only deduplicated by the
         // session authority, and an early dashboard-shaped create is now
         // taken by the authority without learning the id (#5019). The
@@ -4127,6 +4141,7 @@ final class HermesClient: ObservableObject {
         let stored = object["stored_session_id"]?.stringValue
         let profile = object["profile"]?.stringValue ?? object["profile_id"]?.stringValue
         if let inProfile { noteSessionProfile(inProfile, for: [sid, stored]) }
+        if let info = object["info"]?.objectValue { reportsInfo(SessionRuntimeSnapshot(object: info)) }
         return (sid, stored, profile)
     }
 
@@ -5372,6 +5387,16 @@ final class HermesClient: ObservableObject {
         return id
     }
 
+    /// Changes an item in Hermes' own vault (`vault.update`). A field
+    /// `secret` leaves out keeps its saved value; no origin removes the
+    /// site. With the `revision` it was listed at, Hermes turns down an
+    /// edit over a change made since.
+    func updateVaultItem(id: String, revision: Int?, label: String, origin: String?, secret: [String: String]) async throws {
+        var params: [String: Any] = ["id": id, "label": label, "origin": origin ?? "", "secret": secret]
+        if let revision { params["expected_revision"] = revision }
+        _ = try await rpc("vault.update", params: params)
+    }
+
     /// Deletes an item from Hermes' own vault (`vault.remove`); false when
     /// it was already gone.
     func removeVaultItem(id: String) async throws -> Bool {
@@ -6004,6 +6029,19 @@ final class HermesClient: ObservableObject {
         let message = (error as? LocalizedError)?.errorDescription
             ?? String(describing: error)
         return message.lowercased().contains("session not found")
+    }
+
+    /// Whether `session.resume` says Hermes has no chat under that id and
+    /// profile: 4007 from the dashboard's gateway, `not_found` from the
+    /// session authority (issue 5227, which only 4007 counted before). A
+    /// 4001 with no reason isn't one: a resume doesn't answer it.
+    nonisolated static func isResumeNotFoundError(_ error: Error) -> Bool {
+        guard let refusal = error as? RpcError else { return false }
+        return refusal.code == 4007 || isAuthorityNotFound(refusal)
+    }
+
+    nonisolated static func isAuthorityNotFound(_ error: Error) -> Bool {
+        (error as? RpcError)?.reason == "not_found"
     }
 
     /// Whether `error` means the hosted room is gone/tombstoned: `groups.*`
@@ -6966,7 +7004,8 @@ enum MessageNormalizer {
                 // SQLite's 0/1: Hermes turns only `archived` and `pinned` into booleans.
                 isAutoArchived: obj["auto_archived"].flatMap { $0.boolValue ?? $0.intValue.map { $0 != 0 } },
                 endReason: obj["end_reason"]?.stringValue,
-                preview: Self.sessionListPreview(in: obj)
+                preview: Self.sessionListPreview(in: obj),
+                inboundDMAuthor: InboundDMAuthor.name(inSessionRow: obj)
             )
         }
     }
@@ -7168,8 +7207,13 @@ enum MessageNormalizer {
     ) -> [ChatMessage] {
         var messages: [ChatMessage] = []
         var callsById = [String: ChatMessage]()
+        // The reply row just read: a tool row straight after it is the call
+        // its words led into (a resume's compact rows keep them apart).
+        var justSaidID: String?
 
         for (index, item) in payload.enumerated() {
+            let saidID = justSaidID
+            justSaidID = nil
             let envelope = item.objectValue ?? [:]
             // Session history can wrap the actual persisted message in a
             // `message`, `payload`, or (when it is itself a message) `data`
@@ -7421,11 +7465,15 @@ enum MessageNormalizer {
                             status: .complete
                         )
                     )
+                    if let saidID, messages.last?.id == saidID {
+                        messages[messages.count - 1].aside = .beforeTool
+                    }
                     messages.append(m)
                 }
                 continue
             }
 
+            let retainedBefore = messages.count
             if let reasoning, !reasoning.isEmpty, !isDuplicateReasoning(reasoning, content) {
                 messages.append(ChatMessage(
                     id: "\(id)-reasoning",
@@ -7436,6 +7484,9 @@ enum MessageNormalizer {
                 ))
             }
 
+            let turnDuration = obj["_turnDuration"]?.doubleValue.flatMap {
+                $0.isFinite && $0 >= 0 ? $0 : nil
+            }
             // Only the server-approved projection is public. Never infer it
             // from provider sidecars or raw reasoning, even if this list is empty.
             if rawRole == "assistant", role == .assistant, displayKind == nil,
@@ -7449,6 +7500,7 @@ enum MessageNormalizer {
                         content: text, timestamp: extractTimestamp(obj), author: extractAuthor(obj)
                     )
                     note.historyCommentary = .init(sourceRowId: rowId, sourceTranscriptID: id)
+                    note.turnDuration = turnDuration
                     messages.append(note)
                 }
             }
@@ -7475,6 +7527,7 @@ enum MessageNormalizer {
                 rowId: rowId,
                 reactions: messageReactions(fromMetadata: obj["display_metadata"])
             )
+            base.turnDuration = turnDuration
             // A finished-agents notice opens to each agent's result, read
             // from the report Hermes wrote for the model, and only when no
             // `display_content` projection replaced it (issue 1553).
@@ -7486,6 +7539,15 @@ enum MessageNormalizer {
             if role == .user, displayMetadataObject(obj["display_metadata"])?[Self.queuedPromptMetadataKey]?.boolValue == true {
                 base.isQueuedPrompt = true
             }
+            // A client's own submission, or a row the gateway brought in:
+            // what lets a DM's inbound rows take their writer's name and
+            // nothing else (InboundDMAuthor). A kind Conduit doesn't know
+            // isn't plainly either, so its row stays unknown.
+            let hasUnknownKind = base.displayKind == nil
+                && obj["display_kind"]?.stringValue?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false
+            if role == .user, !hasUnknownKind {
+                base.operatorSubmitted = InboundDMAuthor.operatorSubmitted(metadata: obj["display_metadata"])
+            }
 
             // External session history occasionally includes a role-less
             // metadata envelope after the last real message. It normalizes to
@@ -7494,15 +7556,28 @@ enum MessageNormalizer {
             // Keep intentionally empty user rows (they can carry a locally
             // cached image attachment) and tool-only assistant rows, but omit
             // an assistant row that has no visible content of its own.
-            if !content.isEmpty || (role != .assistant && tools.isEmpty) {
+            let keptBase = !content.isEmpty || (role != .assistant && tools.isEmpty)
+            if keptBase {
+                if role == .assistant, base.displayKind == nil {
+                    if !tools.isEmpty {
+                        base.aside = .beforeTool
+                    } else {
+                        justSaidID = base.id
+                    }
+                }
                 messages.append(base)
+            } else if turnDuration != nil, tools.isEmpty, messages.count > retainedBefore {
+                messages[messages.count - 1].turnDuration = turnDuration
             }
 
             for (toolIndex, tool) in tools.enumerated() {
-                let callRow = ChatMessage(
+                var callRow = ChatMessage(
                     id: "\(id)-tool-\(toolIndex)", role: .tool, content: "",
                     timestamp: base.timestamp, author: base.author, tool: tool
                 )
+                if !keptBase, toolIndex == 0, turnDuration != nil {
+                    callRow.turnDuration = turnDuration
+                }
                 messages.append(callRow)
                 if let toolId = tool.id { callsById[toolId] = callRow }
             }

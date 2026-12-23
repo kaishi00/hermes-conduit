@@ -931,6 +931,10 @@ final class SharedChatSyncTests: XCTestCase {
         let retyped = collapse.isRetyped(words)
         XCTAssertFalse(collapse.defersEmptySave(words))
         if retyped { store.save(words, for: key) }
+        // The generation is taken once: a file staged or taken back beside the same words isn't another edit.
+        let staged = Attachment(id: "a1", name: "one.txt", uri: "file:///tmp/one.txt", mimeType: "text/plain", kind: .document)
+        XCTAssertFalse(collapse.isRetyped(ComposerDraft(text: "again", attachments: [staged])))
+        XCTAssertFalse(collapse.isRetyped(words))
         store.removeDraft(for: original)
         collapse.finish(id)
         XCTAssertEqual(store.peek(key), words)

@@ -488,6 +488,7 @@ final class ModelPickerTests: XCTestCase {
         state.runtime.model = ""
         state.shownChat.newChatOpenedSessionID = "created"
         XCTAssertNil(state.composerModelChoice, "A live chat with no pick cannot borrow a new draft")
+        XCTAssertTrue(state.showsJustCreatedChat, "an open Model sheet takes its first runtime, a pick or not (issue 5134)")
         state.shownChat.newChatModelChoice = pick
         XCTAssertEqual(chip(), "picked")
         XCTAssertEqual(state.composerModelChoice?.provider, "custom")
@@ -506,6 +507,7 @@ final class ModelPickerTests: XCTestCase {
         state.shownChat.newChatOpenedSessionID = "unrelated"
         state.shownChat.newChatModelChoice = pick
         XCTAssertNil(state.composerModelChoice)
+        XCTAssertFalse(state.showsJustCreatedChat)
     }
 
     func testRuntimeSelectionReplacesTheProvisionalRowWithoutUnlockingAnUnansweredCatalog() {

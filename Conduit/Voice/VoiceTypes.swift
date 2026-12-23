@@ -887,6 +887,8 @@ protocol SpeechPlaybackService: AnyObject {
     func playEncodedAudioData(_ data: Data) async throws
     func finish() throws
     func drain() async
+    /// The last stream's audio was given up on before all of it played.
+    var cutShort: Bool { get }
     func stop()
     /// Holds the current audio in place (Now Playing pause, #373). Returns
     /// false when nothing is playing that can be paused; a stream whose
@@ -913,6 +915,8 @@ protocol SpeechPlaybackService: AnyObject {
 }
 
 extension SpeechPlaybackService {
+    var cutShort: Bool { false }
+
     /// Services that never give way keep playing.
     var onTakenOverByCapture: (@MainActor () -> Void)? {
         get { nil }

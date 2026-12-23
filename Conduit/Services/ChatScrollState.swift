@@ -70,9 +70,23 @@ struct ChatMessageScrollTargetCache: Equatable {
     /// be another array's, so the same storage handed in again is the same
     /// rows.
     @EqualityIgnored private var lastMessages: [ChatMessage] = []
+    /// Settings > Chat's Fold progress notes, as the runs were last placed.
+    private var foldsNotes = false
 
     @discardableResult
-    mutating func update(for messages: [ChatMessage]) -> ChatMessageScrollTargetCacheUpdate {
+    mutating func update(for messages: [ChatMessage], foldsNotes: Bool = false) -> ChatMessageScrollTargetCacheUpdate {
+        guard foldsNotes != self.foldsNotes else { return update(rows: messages) }
+        // The same rows fold another way: every run is placed again.
+        self.foldsNotes = foldsNotes
+        let change = update(rows: messages)
+        guard !targets.isEmpty else { return change }
+        placeSteps(from: 0)
+        guard change == .unchanged else { return change }
+        renderingRevision &+= 1
+        return .renderingChanged
+    }
+
+    private mutating func update(rows messages: [ChatMessage]) -> ChatMessageScrollTargetCacheUpdate {
         // The rows a chat holds are handed in again on most updates: the
         // same array, told apart by its storage alone, with no message
         // compared.
@@ -249,6 +263,7 @@ struct ChatMessageScrollTargetCache: Equatable {
     /// that reaches it: a change at the end can grow that run, settle its
     /// steps, or end it.
     private mutating func placeSteps(from index: Int) {
+        guard !foldsNotes else { return placeWork(from: index) }
         var start = min(index, targets.count)
         while start > 0, targets[start - 1].isStep {
             start -= 1
@@ -277,6 +292,53 @@ struct ChatMessageScrollTargetCache: Equatable {
                 if targets[k].step != placement { targets[k].step = placement }
                 if targets[k].stepsAbove != nil { targets[k].stepsAbove = nil }
             }
+            runAbove = group
+            i = end
+        }
+    }
+
+    /// With Fold progress notes: each run of a turn's notes, thinking and
+    /// tools is one worked section. Placed again from the start of the turn
+    /// `index` is in, since its reply says which words were notes and how
+    /// long the turn took.
+    private mutating func placeWork(from index: Int) {
+        let start = targets[..<min(index, targets.count)].lastIndex { $0.message.startsATurn } ?? 0
+        let rows = targets[start...].map(\.message)
+        let work = ChatStepGroup.workFlags(rows)
+        var prompts: [String: Int] = [:]
+        for target in targets[..<start] where target.message.startsATurn {
+            prompts[ChatStepGroup.Worked.prompt(of: target.message), default: 0] += 1
+        }
+        var turn = ChatStepGroup.Worked(turn: rows[...])
+        var runAbove: ChatStepGroup?
+        var i = 0
+        while i < rows.count {
+            guard work[i] else {
+                if rows[i].startsATurn {
+                    turn = ChatStepGroup.Worked(turn: rows[i...])
+                    prompts[turn.prompt, default: 0] += 1
+                    turn.promptOrdinal = prompts[turn.prompt] ?? 1
+                }
+                if targets[start + i].step != nil { targets[start + i].step = nil }
+                let above = rows[i].role == .assistant && runAbove?.hasThinking == true ? runAbove : nil
+                if targets[start + i].stepsAbove != above { targets[start + i].stepsAbove = above }
+                runAbove = nil
+                i += 1
+                continue
+            }
+            var end = i
+            while end < rows.count, work[end] { end += 1 }
+            let group = ChatStepGroup(
+                members: rows[i..<end].map { ChatStepGroupMember($0) },
+                isTrailing: end == rows.count,
+                worked: turn
+            )
+            for k in i..<end {
+                let placement = ChatStepPlacement(group: group, index: k - i)
+                if targets[start + k].step != placement { targets[start + k].step = placement }
+                if targets[start + k].stepsAbove != nil { targets[start + k].stepsAbove = nil }
+            }
+            turn.section += 1
             runAbove = group
             i = end
         }

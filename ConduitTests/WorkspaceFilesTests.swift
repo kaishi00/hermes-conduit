@@ -424,6 +424,11 @@ extension HermesVoiceGatewayTimeoutTests {
         XCTAssertEqual(appState.absoluteWorkspacePath("/etc/hosts"), "/etc/hosts")
         XCTAssertEqual(appState.absoluteWorkspacePath("~/x.txt"), "~/x.txt")
         XCTAssertEqual(appState.absoluteWorkspacePath("C:\\work\\a.md"), "C:\\work\\a.md")
+        appState.runtime.cwd = "/w/odd\\"
+        XCTAssertEqual(appState.absoluteWorkspacePath("docs/a.md"), "/w/odd\\/docs/a.md", "a POSIX name may end in a backslash")
+        appState.runtime.cwd = "C:\\work\\"
+        XCTAssertEqual(appState.absoluteWorkspacePath("a.md"), "C:\\work\\a.md")
+        appState.runtime.cwd = "/home/me/app/"
 
         appState.revealWorkspaceFile("docs/a.md", line: 3)
         XCTAssertEqual(appState.workspaceReveal?.path, "/home/me/app/docs/a.md")

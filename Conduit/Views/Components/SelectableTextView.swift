@@ -156,7 +156,7 @@ struct SelectableTextView: UIViewRepresentable {
             drawsUntilTouched: drawsUntilTouched(in: context.environment)
         )
         hostView.selectionTint = context.environment.textSelectionTint
-        hostView.replyMessageID = context.environment.chatPinReplyAction?.messageID
+        hostView.replyMessageID = context.environment.chatQuoteSourceID ?? context.environment.chatPinReplyAction?.messageID
         return hostView
     }
 
@@ -170,7 +170,7 @@ struct SelectableTextView: UIViewRepresentable {
         }
         updateUIViewForTests(uiView, coordinator: context.coordinator)
         uiView.selectionTint = context.environment.textSelectionTint
-        uiView.replyMessageID = context.environment.chatPinReplyAction?.messageID
+        uiView.replyMessageID = context.environment.chatQuoteSourceID ?? context.environment.chatPinReplyAction?.messageID
     }
 
     /// Whether this text is drawn until something needs its text view: on
@@ -790,10 +790,11 @@ struct SelectableTextView: UIViewRepresentable {
                 bridged.addAttribute(.link, value: WorkspacePathLinks.url(forLink: link) ?? link, range: range)
                 bridged.addAttribute(.foregroundColor, value: linkColor, range: range)
             } else {
-                // A file path a reply names opens in the Folder tab (#1389).
+                // A file path a reply names opens in the Folder tab (#1389),
+                // and a web address in code as any other link.
                 let text = String(value[run.range].characters)
                 if run.inlinePresentationIntent?.contains(.code) == true {
-                    if let url = WorkspacePathLinks.url(forCode: text) {
+                    if let url = WorkspacePathLinks.url(forCode: text) ?? CodeWebAddress.url(forCode: text) {
                         bridged.addAttribute(.link, value: url, range: range)
                         bridged.addAttribute(.foregroundColor, value: linkColor, range: range)
                     }
@@ -1611,8 +1612,8 @@ final class SelectableTextViewHostView: UIView {
         }
     }
 
-    /// The reply this text belongs to, where its passages can be pinned:
-    /// a pinned passage's jump finds and flashes it here (#1147).
+    /// The reply or scheduled report this text belongs to, for quote marks.
+    /// Replies also use it to flash a pinned passage on a jump (#1147).
     var replyMessageID: String? {
         didSet {
             guard replyMessageID != oldValue else { return }
@@ -1817,6 +1818,18 @@ extension EnvironmentValues {
     var selectableTextDrawsUntilTouched: Bool {
         get { self[SelectableTextDrawsUntilTouchedKey.self] }
         set { self[SelectableTextDrawsUntilTouchedKey.self] = newValue }
+    }
+}
+
+private struct ChatQuoteSourceIDKey: EnvironmentKey {
+    static let defaultValue: String? = nil
+}
+
+extension EnvironmentValues {
+    /// A selectable passage can belong to a report without offering Pin.
+    var chatQuoteSourceID: String? {
+        get { self[ChatQuoteSourceIDKey.self] }
+        set { self[ChatQuoteSourceIDKey.self] = newValue }
     }
 }
 

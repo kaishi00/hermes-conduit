@@ -173,7 +173,12 @@ extension AppState {
             // While Conduit is still connecting (a cold launch from the
             // link, a reconnect) it waits for the connection, as a list's
             // tap does (`openBotChatFromList`).
-            let connected = await self.connectionComesUp(within: Self.listOpenConnectionWait)
+            // Its saved copy shows sooner, as from a list's tap.
+            let keepsCopy = !(self.client != nil && self.isConnected) && self.isRecoveringConnection
+                && Self.linkedBot(named: profile, in: self.shownBotRoster).flatMap { self.keptBotChatOpenID(of: $0) } != nil
+            let connected = await self.connectionComesUp(
+                within: keepsCopy ? Self.keptBotChatConnectionWait : Self.listOpenConnectionWait
+            )
             // A newer link or list tap, another dashboard or a server switch
             // while it waited is the later choice: this one says nothing.
             guard request == self.botChatOpenRequests, dashboardID == self.activeDashboardID,
@@ -181,6 +186,11 @@ extension AppState {
                   self.chatViewportTransitionIsCurrent(generation: navigation) else { return }
             // Offline, the roster can't say whether the bot is still there.
             guard connected else {
+                // Its saved copy is still its chat, as from a list's tap.
+                if let bot = Self.linkedBot(named: profile, in: self.shownBotRoster), await self.showKeptBotChat(of: bot) {
+                    self.dismissSidebarDrawer()
+                    return
+                }
                 self.errorMessage = Self.connectToChatWithBotsMessage
                 return
             }
@@ -204,7 +214,7 @@ extension AppState {
             // Like a chat link, a bot's chat comes forward over V2's Chats
             // list. True means this open finished and holds the viewport (a
             // superseded one returns false), as for the roster's own taps.
-            if await self.openBotChat(for: bot) {
+            if await self.openBotChatOrShowItsCopy(bot) == .opened {
                 self.dismissSidebarDrawer()
             }
         }
@@ -294,7 +304,9 @@ extension AppState {
             // the tap clears it, so any error after the open is its own.
             self.errorMessage = nil
             let opened = await self.requestOpenSession(target ?? fallback ?? id) { [weak self] sessionWasNotFound in
-                guard let self else { return }
+                // Its saved copy is up while Hermes can't be reached, under
+                // the banner that says so.
+                guard let self, sessionWasNotFound || self.isConnected || !self.copyWaitsForHermes else { return }
                 self.showChatOpenFailure(Self.linkedSessionFailureMessage(
                     current: self.errorMessage,
                     sessionWasNotFound: sessionWasNotFound,
@@ -307,7 +319,7 @@ extension AppState {
             // succeeded, so a dead link leaves the list up with its error).
             // Not while a newer open is still under way; one that already
             // finished has brought its own chat forward anyway.
-            if opened, self.explicitSessionOpenRequestID == nil { self.dismissSidebarDrawer() }
+            if opened || self.copyWaitsForHermes, self.explicitSessionOpenRequestID == nil { self.dismissSidebarDrawer() }
         }
     }
 

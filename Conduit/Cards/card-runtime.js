@@ -44,11 +44,17 @@
   function clean(text) {
     return text.replace(/[\u0000-\u001F\u007F-\u009F]/g, " ").replace(HIDDEN, "");
   }
+  // What a text field shows: as clean, but its line breaks and the spaces at
+  // its ends stay, or a space between two words goes as its user types it.
+  function cleanTyped(text) {
+    return text.replace(/\r\n?/g, "\n").replace(/[\u0000-\u0009\u000B-\u001F\u007F-\u009F]/g, " ").replace(HIDDEN, "");
+  }
   function usable(name) {
     return typeof name === "string" && NAME.test(name) && RESERVED.indexOf(name) < 0;
   }
   var STATE_TYPES = ["number", "text", "on", "numbers", "texts"];
   var MAX_ERRORS = 20;
+  var MAX_ERROR = 500;
   var MAX_TEXT = 500;
   var MAX_TEXTS = 100;
   var MAX_TEXTS_ITEM = 200;
@@ -56,6 +62,19 @@
 
   function copy(value) {
     return value === undefined ? undefined : JSON.parse(JSON.stringify(value));
+  }
+
+  // One error as the host hears it. A card writes its own errors, so each is
+  // cut here, before the worker copies the answer to the host.
+  function said(where, error) {
+    var text;
+    try {
+      text = String(error && error.message ? error.message : error);
+    } catch (unreadable) {
+      text = "an error that can't be read";
+    }
+    var full = where ? where + ": " + text : text;
+    return full.length > MAX_ERROR ? full.slice(0, MAX_ERROR - 1) + "\u2026" : full;
   }
 
   // A value of a state type, or undefined when it isn't one.
@@ -174,7 +193,7 @@
     var errors = [];
     function fail(where, error) {
       if (errors.length < MAX_ERRORS) {
-        errors.push(where + ": " + (error && error.message ? error.message : String(error)));
+        errors.push(said(where, error));
       }
     }
 
@@ -261,8 +280,14 @@
           } else {
             // As the host will read it, so its check never drops an element
             // the runtime drew and the paths stay the same.
-            text = clean(text).slice(0, LIMITS[bind.to]).trim();
-            if (!text) {
+            var typing = bind.to === "value" && element.kind === "field" && element.input === "text";
+            text = typing ? cleanTyped(text).slice(0, LIMITS.value) : clean(text).slice(0, LIMITS[bind.to]).trim();
+            if (typing || (!text && bind.to === "value" && element.kind === "field")) {
+              // A field with nothing in it draws empty, not back at its
+              // start: both Conduits take an empty bound value as empty,
+              // and keep the starting one when the key is missing.
+              out.value = text;
+            } else if (!text) {
               fail(at, bind.to + " can't be empty");
             } else if (((bind.to === "target" && element.action === "send") ||
                         (bind.to === "label" && element.action === "tap")) && !plain(text)) {
@@ -374,7 +399,7 @@
           answer = { errors: ["nothing loaded"] };
         }
       } catch (error) {
-        answer = { errors: [String(error && error.message ? error.message : error)] };
+        answer = { errors: [said("", error)] };
       }
       answer.id = data.id;
       root.postMessage(answer);

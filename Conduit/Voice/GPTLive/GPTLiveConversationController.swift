@@ -40,6 +40,9 @@ protocol GPTLiveSessionControlling: AnyObject {
     /// What of the briefing the host's session couldn't take (with
     /// `briefingApplied`), sent after the start.
     var briefingRest: String? { get }
+    /// True when `briefingRest` is the rules written again after memory
+    /// permission changed, rather than what the host left over.
+    var briefingRestRebuilt: Bool { get }
     /// The profile's voice instructions, sent with the briefing when the
     /// host didn't give the model the briefing (issue 4846).
     var voiceInstructions: String? { get }
@@ -72,6 +75,7 @@ protocol GPTLiveSessionControlling: AnyObject {
 
 extension GPTLiveSessionControlling {
     func resumeAudio() {}
+    var briefingRestRebuilt: Bool { false }
     var greetingApplied: Bool { false }
     var billing: GPTLiveBilling { .subscription }
     var dialect: GPTLiveProtocol.Dialect { .frameless }
@@ -1284,10 +1288,12 @@ final class GPTLiveConversationController: ObservableObject {
                 // the earlier one's appends never reached.
                 let dialect = session?.dialect ?? .frameless
                 let pieces = GPTLiveProtocol.contextAppendMessages(rest, channel: .instructions, delegationID: nil, dialect: dialect).count
+                let what = session?.briefingRestRebuilt == true
+                    ? "Rules written again (memory permission changed), instead of the rest of the briefing," : "Rest of the briefing"
                 let sent = appendContext(rest, channel: .instructions, delegationID: nil)
                 trace(sent
-                    ? "Rest of the briefing sent after the start: \(rest.unicodeScalars.count) characters (\(pieces) \(pieces == 1 ? "piece" : "pieces"), \(Self.wireChannelName(for: .instructions, dialect: dialect)))"
-                    : "Rest of the briefing not sent after the start")
+                    ? "\(what) sent after the start: \(rest.unicodeScalars.count) characters (\(pieces) \(pieces == 1 ? "piece" : "pieces"), \(Self.wireChannelName(for: .instructions, dialect: dialect)))"
+                    : "\(what) not sent after the start")
             }
             if rejoined {
                 // The opening was the call's first session's; the model is
@@ -1799,9 +1805,10 @@ final class GPTLiveConversationController: ObservableObject {
                     }
                     return userFinished(finished)
                 } ?? false
-                if let id = admission.retryID(for: finished ?? "", at: now().timeIntervalSinceReferenceDate),
+                admission.userFinished(acknowledging: VoiceThreadRouting.heldRequestAnswer(finished ?? "").isBareYes)
+                if let early = admission.retry(for: finished ?? "", at: now().timeIntervalSinceReferenceDate),
                    !handledLocally, deferred.isEmpty, !bridge.hasDraft, endRequestedAt == nil {
-                    takeDelegation(id: id, text: "")
+                    takeDelegation(id: early.id, text: early.text)
                 }
                 let query = recallText ?? ""
                 updateAutomaticMemory(handledLocally || staysLocal(query) ? "" : query,
@@ -1921,7 +1928,8 @@ final class GPTLiveConversationController: ObservableObject {
         if !consent && !readBack && !continuation {
             guard (opening || !parts.userWords.isEmpty),
                   admission.take(at: now().timeIntervalSinceReferenceDate, ga: session?.dialect == .ga, opening: opening) else {
-                if parts.userWords.isEmpty, !bridge.hasDraft, !Self.isConduitMarkerDelegation(text),
+                if parts.userWords.isEmpty, !bridge.hasDraft,
+                   !Self.isConduitMarkerDelegation(text) || LiveDelegationAdmission.namesJob(text),
                    admission.waitForWords(id: id, text: text, at: now().timeIntervalSinceReferenceDate) {
                     delegationWords[id] = nil
                     delegationUserEntries[id] = nil
@@ -2789,7 +2797,7 @@ final class GPTLiveConversationController: ObservableObject {
         // Only filter optional recall. A spoken guess must never change
         // delegation policy in place of the model's Mode marker.
         let words = text.lowercased().split(whereSeparator: { $0.isWhitespace || $0.isPunctuation }).joined(separator: " ")
-        let askFirst = #"^(?:(?:please|hermes|can you|could you|would you|will you) ){0,2}(?:please )?(?:from now on |always )?(?:ask me first\b|check with me before\b|stop checking(?: please)?$|stop asking(?: me)?(?: please)?$|send directly\b)"#
+        let askFirst = #"^(?:(?:hey|so|ok|okay|well) ){0,2}(?:(?:please|hermes|can you|could you|would you|will you) ){0,2}(?:please )?(?:from now on |always )?(?:ask me first\b|check with me before(?:(?: you)? send(?:ing)?\b|(?: \w+){1,6} (?:to|with) hermes(?: please)?$)|stop (?:checking(?: with me)?|asking(?: me)?)(?: before(?: you)? send(?:ing)?(?: \w+){0,3} to hermes)?(?: please)?$|send directly\b(?! to (?!hermes\b)))"#
         if words.range(of: askFirst, options: .regularExpression) != nil { return true }
         if VoiceSpokenCommands.asksToEndCall(text, endPhrases: activeEndPhrases) { return true }
         switch VoiceBackgroundJobCommands.parse(text) {

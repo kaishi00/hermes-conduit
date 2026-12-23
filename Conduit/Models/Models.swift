@@ -903,6 +903,17 @@ struct ChatMessage: Identifiable, Equatable {
         var sourceTranscriptID: String? = nil
     }
     var historyCommentary: HistoryCommentary? = nil
+    /// Words said on the way to more work: live, Hermes' `message.interim`;
+    /// in history, a row whose tool calls came next. Fold progress notes
+    /// folds them (ChatStepGroup.workFlags); everywhere else the row is a
+    /// reply like any other.
+    enum Aside: String, Codable {
+        case live
+        case beforeTool
+    }
+    var aside: Aside? = nil
+    /// Hermes' own duration for the row's turn, in seconds (`_turnDuration`).
+    var turnDuration: TimeInterval? = nil
     /// Saved commentary reads like assistant text but isn't a reply row.
     var isAssistantReply: Bool { role == .assistant && historyCommentary == nil }
     /// Tapback reactions persisted on the row, at most one per author.
@@ -921,6 +932,13 @@ struct ChatMessage: Identifiable, Equatable {
     /// stands between that turn's prompt and its reply
     /// (`display_metadata._queued_prompt`, issue 2764).
     var isQueuedPrompt = false
+    /// Whether a persisted user row was the operator's own submission
+    /// (`display_metadata.submission_id`): true for a client's row, false
+    /// for one Hermes kept without a submission, nil when the payload
+    /// carried no `display_metadata` to check or the row is live. Only a
+    /// false row can take a gateway DM's other writer's name
+    /// (InboundDMAuthor), so missing evidence never misattributes one.
+    var operatorSubmitted: Bool? = nil
     /// A queued prompt whose own turn has started (its `message.start`
     /// arrived while the row was in the transcript). Until then the row
     /// waits inside the running turn and doesn't start one (issue 3769).
@@ -993,10 +1011,13 @@ struct ChatMessage: Identifiable, Equatable {
             reactions: reactions
         )
         copy.historyCommentary = historyCommentary
+        copy.aside = aside
+        copy.turnDuration = turnDuration
         copy.stepDuration = stepDuration
         copy.connection = connection
         copy.delegationReport = delegationReport
         copy.isQueuedPrompt = isQueuedPrompt
+        copy.operatorSubmitted = operatorSubmitted
         copy.queuedTurnStarted = queuedTurnStarted
         copy.turnFailure = turnFailure
         return copy
@@ -1359,6 +1380,11 @@ struct SessionSummary: Identifiable, Equatable, Codable {
     /// 4b): the dashboard it was read from, through its kept connection.
     /// Nil for every row of the dashboard on screen.
     var combinedDashboardID: UUID? = nil
+    /// The one other writer of a gateway direct message, from the row's
+    /// `origin_json` (InboundDMAuthor): the name its inbound rows are
+    /// labelled with. Nil for a group or channel, a local chat, and a row
+    /// whose listing carried no origin, which are never labelled.
+    var inboundDMAuthor: String? = nil
 }
 
 /// A server-owned workspace from Hermes' `projects.*` capability. Projects are
@@ -1902,6 +1928,20 @@ struct ProfileDisplayPreferences: Equatable, Codable {
     /// `display.conduit_open_thinking`: whether a thought's text opens
     /// before the reader picks (ThinkingOpenMode).
     var openThinking = ThinkingOpenMode.never
+    /// `display.conduit_fold_progress_notes`: a turn's progress notes fold
+    /// with its steps behind one worked row. Conduit's own key; unset is off.
+    var foldsProgressNotes = false
+    /// `display.conduit_proactive_boards`: Hermes draws a board proactively
+    /// when a visual materially improves understanding, even without an
+    /// explicit request. Conduit's own key; unset is off.
+    var proactiveBoards = false
+
+    static let foldNotesConfigName = "conduit_fold_progress_notes"
+    /// The settings row's key, the config value itself.
+    static let foldNotesConfigKey = "display.\(foldNotesConfigName)"
+    static let proactiveBoardsConfigName = "conduit_proactive_boards"
+    /// The settings row's key, the config value itself.
+    static let proactiveBoardsConfigKey = "display.\(proactiveBoardsConfigName)"
 
     /// Hermes' reading of `display.memory_notifications`: a YAML bool is
     /// on or off, anything else but "off" (unset, "default", "verbose")
@@ -1951,12 +1991,14 @@ extension ProfileDisplayPreferences {
             expandToolsByDefault: display["expand_tools"] as? Bool ?? false,
             showReviews: Self.showsReviews(display["memory_notifications"]),
             openRunningSteps: display[ToolCardsOpenMode.openRunningConfigKey] as? Bool ?? true,
-            openThinking: ThinkingOpenMode(configValue: display[ThinkingOpenMode.configName])
+            openThinking: ThinkingOpenMode(configValue: display[ThinkingOpenMode.configName]),
+            foldsProgressNotes: display[Self.foldNotesConfigName] as? Bool ?? false,
+            proactiveBoards: display[Self.proactiveBoardsConfigName] as? Bool ?? false
         )
     }
 
     private enum CodingKeys: String, CodingKey {
-        case showReasoning, thinkingOnRequest, showToolProgress, expandToolsByDefault, showReviews, openRunningSteps, openThinking
+        case showReasoning, thinkingOnRequest, showToolProgress, expandToolsByDefault, showReviews, openRunningSteps, openThinking, foldsProgressNotes, proactiveBoards
     }
 
     /// Kept on the device: a field an older Conduit didn't keep takes its
@@ -1971,7 +2013,9 @@ extension ProfileDisplayPreferences {
             expandToolsByDefault: try container.decodeIfPresent(Bool.self, forKey: .expandToolsByDefault) ?? defaults.expandToolsByDefault,
             showReviews: try container.decodeIfPresent(Bool.self, forKey: .showReviews) ?? defaults.showReviews,
             openRunningSteps: try container.decodeIfPresent(Bool.self, forKey: .openRunningSteps) ?? defaults.openRunningSteps,
-            openThinking: ThinkingOpenMode(configValue: try container.decodeIfPresent(String.self, forKey: .openThinking))
+            openThinking: ThinkingOpenMode(configValue: try container.decodeIfPresent(String.self, forKey: .openThinking)),
+            foldsProgressNotes: try container.decodeIfPresent(Bool.self, forKey: .foldsProgressNotes) ?? defaults.foldsProgressNotes,
+            proactiveBoards: try container.decodeIfPresent(Bool.self, forKey: .proactiveBoards) ?? defaults.proactiveBoards
         )
     }
 }

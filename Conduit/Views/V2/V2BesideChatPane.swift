@@ -433,17 +433,23 @@ private struct V2BesideChatRows: View {
                         // turn still runs, so Open thinking's While running
                         // keeps it open, as the chat on screen does.
                         ThinkingCard(message: row, live: true)
+                            .allowsHitTesting(false)
                     } else {
+                        // Only a row with cards takes taps, and in it only its
+                        // cards (MessageBubble reads chatRowsKeptChat).
                         MessageBubble(message: row, gatewayResolver: gatewayResolver)
                             .equatable()
+                            .allowsHitTesting(BesideChatCards.holdsCards(row, boards: boards))
                     }
                 }
                 if let thinking = chat.liveThinkingRow {
                     // Only while its turn streams reasoning: Open thinking's While running opens it.
                     ThinkingCard(message: thinking, live: true, streaming: true)
+                        .allowsHitTesting(false)
                 }
                 if !state.streamingBuffer.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                     StreamingBubble(text: state.streamingBuffer, active: isRunning)
+                        .allowsHitTesting(false)
                 } else if isRunning {
                     ProgressView()
                         .controlSize(.small)
@@ -454,11 +460,26 @@ private struct V2BesideChatRows: View {
             }
             .padding(.horizontal, 16)
             .padding(.vertical, 12)
-            // Nothing here acts on its chat: Swap opens it to act on.
-            .allowsHitTesting(false)
+            // Nothing here acts on its chat but its cards (Eric, 2026-12-23),
+            // which act on it: Swap opens it for the rest.
         }
         .defaultScrollAnchor(.bottom)
-        .chatRowsBeside(profile: chat.profile, isBusy: isRunning, boards: boards)
+        .chatRowsBeside(profile: chat.profile, isBusy: isRunning, boards: boards, chat: chat)
+        // Its tool cards and running reply read files where its rows do.
+        .environment(\.gatewayMediaFiles, gatewayResolver)
+    }
+}
+
+/// The kept pane's cards, the only part of its rows that takes taps
+/// (Eric, 2026-12-23).
+enum BesideChatCards {
+    /// Whether `row` draws cards in the pane: Hermes' conduit_show with its
+    /// board, or a reply whose lines place boards the pane holds.
+    static func holdsCards(_ row: ChatMessage, boards: LineBoards.Placement) -> Bool {
+        if row.role == .tool, let tool = row.tool {
+            return ClarifyActivity.historyRecord(for: tool, rowID: row.id) == nil && RichBoard.board(for: tool) != nil
+        }
+        return boards.placed[row.id]?.contains { boards.shown[$0] != nil } == true
     }
 }
 

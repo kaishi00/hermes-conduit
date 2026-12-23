@@ -1619,6 +1619,56 @@ extension BotModeTests {
     }
 
     @MainActor
+    /// The steppers' values survive a failed Apply over a saved Custom pair,
+    /// so the retry sends the same pair.
+    func testAFailedCustomApplyKeepsItsStepsForTheRetry() throws {
+        let kept = try XCTUnwrap(BotWorkSettings.WatchBudget(reads: 45, wakeups: 20))
+        let settings = BotWorkSettings(policy: .lookups, coordination: .ask, watchBudget: kept)
+        var draft = WatchBudgetDraft(kept)
+        XCTAssertEqual(draft.choice(over: kept), .custom, "a saved Custom pair, before any step")
+        draft.reads = 60
+        let first = BotWorkSettingsView.customBudgetSettings(from: settings, reads: draft.reads, wakeups: draft.wakeups)
+
+        draft.apply()
+        XCTAssertEqual(draft.saving, .custom)
+        draft.finished(saved: false)
+        draft.committed(kept)
+
+        XCTAssertNil(draft.saving)
+        XCTAssertEqual([draft.reads, draft.wakeups], [60, 20])
+        XCTAssertEqual(draft.choice(over: kept), .custom)
+        let retry = BotWorkSettingsView.customBudgetSettings(from: settings, reads: draft.reads, wakeups: draft.wakeups)
+        XCTAssertNotNil(retry)
+        XCTAssertEqual(retry, first)
+
+        draft.apply()
+        draft.finished(saved: true)
+        let saved = try XCTUnwrap(retry?.watchBudget)
+        draft.committed(saved)
+        XCTAssertFalse(draft.isEditing)
+        XCTAssertEqual([draft.reads, draft.wakeups], [60, 20])
+        XCTAssertEqual(draft.choice(over: saved), .custom)
+    }
+
+    func testAPresetPickShowsWhileItSavesAndGoesBackWhenItFails() {
+        var draft = WatchBudgetDraft(.standard)
+        XCTAssertNil(draft.pick(.standard, over: .standard), "already that one")
+        XCTAssertNil(draft.saving)
+
+        XCTAssertEqual(draft.pick(.high, over: .standard), .high)
+        XCTAssertEqual(draft.choice(over: .standard), .high)
+        XCTAssertEqual(draft.saving, .high, "shown, not confirmed")
+        draft.finished(saved: false)
+        XCTAssertEqual(draft.choice(over: .standard), .standard)
+
+        XCTAssertNil(draft.pick(.custom, over: .standard), "Custom saves only on Apply")
+        XCTAssertNil(draft.saving)
+        XCTAssertEqual(draft.choice(over: .standard), .custom)
+        draft.reads = 99
+        XCTAssertEqual(draft.pick(.economy, over: .standard), .economy)
+        XCTAssertEqual(draft.reads, BotWorkSettings.WatchBudget.standard.reads, "steps not applied go")
+    }
+
     func testWatchBudgetSavesThroughSettingsRouteAndRejectsStaleAnswers() async throws {
         let suite = "BotWorkstreamsWatchBudgetSaveTests.\(UUID().uuidString)"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))

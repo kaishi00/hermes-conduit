@@ -15,7 +15,8 @@ import UserNotifications
 import XCTest
 @testable import Conduit
 
-/// Whether an ask for the scheduled jobs has returned.
+/// Whether an ask for the scheduled jobs has returned, or a switch is no
+/// longer wanted.
 @MainActor
 private final class ScheduledJobsAskDone {
     var done = false
@@ -710,6 +711,26 @@ final class AppStateMultiDashboardTests: XCTestCase {
         XCTAssertNil(appState.besideChatIDs)
         XCTAssertTrue(appState.windowChatIDs.isEmpty)
         XCTAssertEqual(appState.backgroundChats.map(\.sessionIDs), [["busy"]], "Only the reply still coming stays followed")
+    }
+
+    /// Issue 5240: the switch closes the connection a floated live card is
+    /// updated through, so the card goes too. The target's own card stays.
+    func testADashboardSwitchTakesDownTheFloatingCardOfTheOneLeft() async throws {
+        let mac = dashboard("Mac", "https://mac.tailnet.ts.net")
+        let vps = dashboard("VPS", "https://hermes.example.com")
+        let card = try XCTUnwrap(RichCard.cards(raw: [[
+            "type": "status", "title": "Deploy", "live": "deploy",
+            "status": ["state": "Step 1", "phase": "active"],
+        ]]).first)
+        for (owner, stays) in [(mac.id, false), (vps.id, true)] {
+            let appState = makeAppState(registry: SavedDashboardRegistry(activeDashboardID: mac.id, dashboards: [mac, vps]))
+            addTeardownBlock { @MainActor in appState.floatingLiveCard.dismiss() }
+            appState.floatingLiveCard.float(
+                card, dashboardID: owner, profile: "default", sessionID: "s1", sessionIDs: ["s1"], durableSessionID: "s1"
+            )
+            await appState.switchDashboard(to: vps.id)
+            XCTAssertEqual(appState.floatingLiveCard.active != nil, stays)
+        }
     }
 
     func testSwitchToUnknownDashboardIsInert() async {
@@ -1659,6 +1680,28 @@ final class AppStateMultiDashboardTests: XCTestCase {
         let id = track(try XCTUnwrap(registry.activeDashboardID))
         XCTAssertEqual(KeychainHelper.loadConnection(dashboardID: id)?.ticket, "fixture")
         XCTAssertEqual(SavedDashboardRegistryStore.setAsideRecords(), [debris])
+    }
+
+    /// JSON that can't hold a dashboard doesn't hold the upgrade either; any
+    /// object may be a later build's list and does (issue 5208).
+    func testOnlySetAsideJSONWithAnObjectMayHoldADashboard() {
+        let holds = { (text: String) in SavedDashboardRegistryStore.mayRestoreSetAside([Data(text.utf8)]) }
+        for text in ["null", "3", "true", "\"words\"", "[]", "[1, null, [\"a\"]]", "not JSON"] {
+            XCTAssertFalse(holds(text), text)
+        }
+        for text in ["{}", "{\"schemaVersion\": 99}", "[{\"id\": 1}]", "[[{}]]"] {
+            XCTAssertTrue(holds(text), text)
+        }
+    }
+
+    func testJSONFragmentSetAsideDoesNotDiscardTicketOnlyUpgrade() throws {
+        let fragments = [Data("null".utf8), Data("3".utf8), Data("[]".utf8)]
+        for fragment in fragments { XCTAssertTrue(SavedDashboardRegistryStore.setAside(fragment)) }
+        KeychainHelper.saveConnection(HermesConnection(baseUrl: "https://mac.example.com", ticket: "fixture"))
+        let registry = SavedDashboardMigrator.loadRegistry(defaults: defaults)
+        let id = track(try XCTUnwrap(registry.activeDashboardID))
+        XCTAssertEqual(KeychainHelper.loadConnection(dashboardID: id)?.ticket, "fixture")
+        XCTAssertEqual(SavedDashboardRegistryStore.setAsideRecords(), fragments)
     }
 
     func testUnreadableSetAsideCannotBeOverwrittenAndRefusedClearIsRetried() throws {
@@ -3318,6 +3361,67 @@ extension AppStateMultiDashboardTests {
         return (appState, held, vps)
     }
 
+    /// Issue 5271: a switch that ends a Classic call first tells the Hermes
+    /// left that the call is over, while its bridge still works, or its
+    /// calls would be held back until the presence ran out.
+    func testASwitchThatEndsAClassicCallLetsGoOfItsCallPresence() async throws {
+        let (appState, held, vps) = heldSwitchFixture()
+        // The server used last, which the switch leaves: it ends the call.
+        let left = try XCTUnwrap(appState.activeDashboardID)
+        defaults.set(left.uuidString, forKey: AppState.chatResumeServerIdentityKey)
+        appState.applyNotifierPluginReport(["ok": true, "version": "0.326.0", "capabilities": ["hermes-call-presence"]])
+        let controller = appState.voiceConversationController
+        defer { controller.stop() }
+        controller.beginVoiceTurn(sessionID: "session")
+        try await held.waitForRequests(1, method: "PUT")
+        try await held.answer(["ok": true], toMethod: "PUT")
+
+        let switching = Task { await appState.switchDashboard(to: vps.id) }
+        try await held.waitForRequests(2, method: "PUT")
+        XCTAssertEqual(appState.activeDashboardID, left, "nothing changes until it has gone")
+        XCTAssertFalse(held.bridge.isInvalidated)
+        let release = try XCTUnwrap(held.requests(method: "PUT").last)
+        XCTAssertTrue(release.path.hasSuffix("/calls/presence"))
+        let body = try XCTUnwrap(JSONSerialization.jsonObject(with: release.body ?? Data()) as? [String: Any])
+        XCTAssertEqual(body["hold_s"] as? Int, 0)
+        try await held.answer(["ok": true], toMethod: "PUT")
+        await switching.value
+        XCTAssertEqual(appState.activeDashboardID, vps.id)
+        XCTAssertFalse(controller.hasConversationSession)
+        XCTAssertTrue(held.bridge.isInvalidated)
+        XCTAssertNil(appState.hermesCallPresenceTask)
+        XCTAssertEqual(held.requests(method: "PUT").count, 2)
+    }
+
+    /// A Hermes that never answers holds a switch up for a moment only, and
+    /// a switch nobody wants any more leaves the call its presence.
+    func testASwitchWaitsOnlyAMomentForTheCallPresence() async throws {
+        let (appState, held, vps) = heldSwitchFixture()
+        let left = try XCTUnwrap(appState.activeDashboardID)
+        defaults.set(left.uuidString, forKey: AppState.chatResumeServerIdentityKey)
+        appState.applyNotifierPluginReport(["ok": true, "version": "0.326.0", "capabilities": ["hermes-call-presence"]])
+        let controller = appState.voiceConversationController
+        defer { controller.stop() }
+        controller.beginVoiceTurn(sessionID: "session")
+        try await held.waitForRequests(1, method: "PUT")
+        try await held.answer(["ok": true], toMethod: "PUT")
+
+        let givenUp = ScheduledJobsAskDone()
+        let dropped = Task { await appState.switchDashboard(to: vps.id, stillWanted: { !givenUp.done }) }
+        try await held.waitForRequests(2, method: "PUT")
+        givenUp.done = true
+        try await held.answer(["ok": true], toMethod: "PUT")
+        await dropped.value
+        XCTAssertEqual(appState.activeDashboardID, left)
+        XCTAssertTrue(controller.isConversationInUse)
+        try await held.waitForRequests(3, method: "PUT")  // held again
+        try await held.answer(["ok": true], toMethod: "PUT")
+
+        await appState.switchDashboard(to: vps.id)  // never answered
+        XCTAssertEqual(appState.activeDashboardID, vps.id)
+        XCTAssertFalse(controller.hasConversationSession)
+    }
+
     private func macSession(_ id: String) -> SessionSummary {
         SessionSummary(
             id: id,
@@ -3718,7 +3822,6 @@ extension AppStateMultiDashboardTests {
 
     func testAFarChatsDeleteLeavesTheScreensChatUnderItsIdAlone() async throws {
         let (appState, held, vps) = heldSwitchFixture()
-        // No dashboard id on its bridge: one reads a WebKit store of its own first.
         let farHeld = HeldDashboardRequests(baseURL: vps.normalizedURL)
         addTeardownBlock { @MainActor in farHeld.releaseAll() }
         let connection = HermesConnection(baseUrl: vps.normalizedURL, ticket: "held")
@@ -5123,6 +5226,69 @@ extension AppStateMultiDashboardTests {
         appState.revealWorkspaceFile("/w/app/README.md")
         XCTAssertEqual(appState.workspaceReveal?.path, "/w/app/README.md")
         XCTAssertEqual(lookups(), 4)
+    }
+
+    /// Issue 5111: a chat in the home folder names its sent files from
+    /// there (`.hermes/attachments/…`), so a tap on one did nothing.
+    func testASentFileNamedFromTheChatsFolderIsFoundOnTheHost() async throws {
+        let (appState, held, _) = heldSwitchFixture()
+        appState.setNotifierPluginStateForTesting(.reported(
+            version: "0.132.0",
+            capabilities: [WorkspaceFilesClient.capability, WorkspaceFilesClient.resolveCapability]
+        ))
+        appState.sessions = [macSession("chat-1")]
+        appState.activeSessionId = "chat-1"
+        appState.runtime.cwd = "/w/app"
+        let sent = ".hermes/attachments/notes.txt"
+
+        let full = await appState.hostPaths(ofSentFile: "/home/me/.hermes/attachments/notes.txt")
+        XCTAssertEqual(full, ["/home/me/.hermes/attachments/notes.txt"], "a full path is asked for as it is")
+
+        let found = Task { await appState.hostPaths(ofSentFile: sent) }
+        try await held.answer(["ok": true, "path": "/home/me/.hermes/attachments/notes.txt", "via": "chat"],
+                              toPathEnding: "/workspace/resolve")
+        let foundPaths = await found.value
+        XCTAssertEqual(foundPaths, ["/home/me/.hermes/attachments/notes.txt"], "the plugin knows where it is")
+
+        let missed = Task { await appState.hostPaths(ofSentFile: sent) }
+        try await held.answer(["ok": true, "path": NSNull()], toPathEnding: "/workspace/resolve")
+        let missedPaths = await missed.value
+        XCTAssertEqual(missedPaths, ["/w/app/.hermes/attachments/notes.txt", "~/.hermes/attachments/notes.txt"],
+                       "else the chat's folder, then the home folder")
+    }
+
+    /// #5258's review: another combined dashboard's chat, open in place, has
+    /// its files on that dashboard: found and read there, never on the one
+    /// on screen.
+    func testAFarChatsFilesAreReadFromItsOwnDashboard() async throws {
+        let (appState, held, vps) = heldSwitchFixture()
+        let connection = HermesConnection(baseUrl: vps.normalizedURL, ticket: "held")
+        let farHeld = HeldDashboardRequests(baseURL: vps.normalizedURL)
+        addTeardownBlock { @MainActor in farHeld.releaseAll() }
+        let kept = KeptDashboardRuntime(client: HermesClient(connection: connection, profile: "default"),
+                                        bridge: farHeld.bridge, connection: connection, keptAt: Date())
+        appState.keptDashboardRuntimes[vps.id] = kept
+        XCTAssertTrue(appState.chatMediaResolver === appState.gatewayMediaResolver, "the screen's own chat")
+
+        appState.runtime.cwd = "/mac/app"
+        kept.runtime.runtime.cwd = "/vps/app"
+        appState.farChat = FarChatOwner(dashboardID: vps.id, profile: "work")
+        addTeardownBlock { @MainActor in appState.farChat = nil }
+        let resolver = appState.chatMediaResolver
+        XCTAssertEqual(resolver.dashboardID, vps.id)
+        XCTAssertEqual(resolver.profile, "work")
+        XCTAssertTrue(appState.chatMediaResolver === resolver, "one instance, so its rows don't redraw")
+
+        let paths = await resolver.hostPaths(ofSentFile: ".hermes/attachments/a.txt")
+        XCTAssertEqual(paths, ["/vps/app/.hermes/attachments/a.txt", "~/.hermes/attachments/a.txt"])
+        let elsewhere = await appState.gatewayMediaResolver.hostPaths(ofSentFile: ".hermes/attachments/a.txt")
+        XCTAssertEqual(elsewhere, [".hermes/attachments/a.txt"], "the screen's reader isn't given the far host's paths")
+
+        let read = Task { await resolver.dataURL(for: "/vps/app/a.txt") }
+        try await farHeld.answer(["dataUrl": "data:text/plain;base64,aGk="], toPathEnding: "/api/fs/read-data-url")
+        let dataURL = await read.value
+        XCTAssertEqual(dataURL, "data:text/plain;base64,aGk=")
+        XCTAssertFalse(held.sent.contains { $0.path.hasPrefix("/api/fs/") }, "nothing was asked of the dashboard on screen")
     }
 
     func testAVoiceCallTranscriptOpenOnTheOldDashboardIsClosedBySwitching() async {

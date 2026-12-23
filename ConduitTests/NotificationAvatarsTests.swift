@@ -139,6 +139,31 @@ extension BotModeTests {
         XCTAssertNil(NotificationAvatars.sender(profile: "  ", dashboardID: dashboard, botName: "Hermes", title: "x", conversation: nil))
     }
 
+    func testABotsNewPictureIsANewPersonInTheSameChat() throws {
+        let dashboard = UUID().uuidString
+        func sender(_ conversation: String?) throws -> NotificationAvatars.Sender {
+            try XCTUnwrap(NotificationAvatars.sender(
+                profile: "angelos", dashboardID: dashboard, botName: "Angelos",
+                title: "Response ready", conversation: conversation
+            ))
+        }
+        let old = notificationPicture(.orange, width: 64, height: 64)
+        let new = notificationPicture(.blue, width: 64, height: 64)
+        let bot = try sender("session-1")
+        let before = NotificationSenderPicture.person(for: bot, picture: old, image: nil)
+        let again = NotificationSenderPicture.person(for: bot, picture: old, image: nil)
+        let after = NotificationSenderPicture.person(for: bot, picture: new, image: nil)
+
+        XCTAssertEqual(before.customIdentifier, again.customIdentifier, "the same picture stays the same person")
+        XCTAssertNotEqual(before.customIdentifier, after.customIdentifier)
+        XCTAssertNotEqual(before.personHandle?.value, after.personHandle?.value)
+        XCTAssertEqual(after.displayName, "Angelos")
+        XCTAssertTrue(after.customIdentifier?.hasPrefix(bot.handle + "#") == true)
+        // What keeps the chat's notifications together has no picture in it,
+        // a push that names no chat included.
+        XCTAssertEqual(try sender(nil).conversationID, bot.handle)
+    }
+
     func testACallNoticeConduitPostsIsFromItsBotInTheCallsChat() throws {
         let dashboard = UUID()
         let target = VoiceCallbackTarget(

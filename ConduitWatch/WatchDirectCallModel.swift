@@ -494,7 +494,16 @@ final class WatchDirectCallModel: ObservableObject {
 
     // Audio
     private var pendingSamples: [Int16] = []
+    /// The newest seconds the send cap turned away since a send last
+    /// completed. A connection that turns out to be dead hands them to the
+    /// next one (issue 5207); one that was only slow never sends them, as
+    /// the model can't use speech that late.
+    private var heldBackSamples: [Int16] = []
     private var sendsInFlight = 0
+    /// Counts the connections this call's audio went out on. A hung send
+    /// can finish after its connection was given up on, and says nothing
+    /// about the next one's.
+    private var uplinkConnection = 0
     private var lastPlaybackEndedAt: TimeInterval?
     private var activity = WatchVoiceActivity()
     private var speechEndAtTurnStart: TimeInterval?
@@ -680,6 +689,7 @@ final class WatchDirectCallModel: ObservableObject {
         guard isActive else { return }
         isMuted.toggle()
         pendingSamples = []
+        heldBackSamples = []
         cancelFlushTimer()
         activity.reset()
         // The server ends the user's turn now instead of waiting for audio.
@@ -1194,6 +1204,12 @@ final class WatchDirectCallModel: ObservableObject {
                     if firstDropAt == nil { firstDropAt = now }
                 }
             }
+            uplinkConnection += 1
+            sendsInFlight = 0
+            if !heldBackSamples.isEmpty {
+                pendingSamples = Self.newest(heldBackSamples + pendingSamples)
+                heldBackSamples = []
+            }
             // The answer the drop cut off stops playing and its turn is
             // over, as on the iPhone, so job news and the unanswered check
             // don't wait for a turnComplete that never comes. Unlike the
@@ -1278,6 +1294,7 @@ final class WatchDirectCallModel: ObservableObject {
         rejoinCause = cause
         samplesDroppedWhileDown += pendingSamples.count
         pendingSamples = []
+        heldBackSamples = []
         cancelFlushTimer()
         phase = .lost
         let relayToken = !wristDownRejoinFailed && canMintThroughRelay
@@ -1364,6 +1381,8 @@ final class WatchDirectCallModel: ObservableObject {
         // Calls made on the broken session can't be answered on the fresh
         // one: their answers go out as text updates instead.
         generationOffset += 1
+        uplinkConnection += 1
+        sendsInFlight = 0
         phase = .reconnecting
         WatchCallLog.shared.note("directRejoin", ["rejoin": rejoins, "wristDown": rejoinWristDown, "screen": "\(scenePhase)"])
         // Starts over without the resumption handle, on a token from the
@@ -1379,12 +1398,14 @@ final class WatchDirectCallModel: ObservableObject {
         // connection carries on in: a recap would be a turn of its own.
         guard let session, engine != .localLive else {
             pendingSamples = []
+            heldBackSamples = []
             cancelFlushTimer()
             return
         }
         // Whatever the microphone kept while the call was down would
         // talk over that.
         pendingSamples = []
+        heldBackSamples = []
         cancelFlushTimer()
         let text = WatchRejoin.prompt(transcript, after: rejoinCause)
         // Told once: a later drop is an ordinary one.
@@ -1901,7 +1922,7 @@ final class WatchDirectCallModel: ObservableObject {
         // phone) cannot establish what happened to the original start.
         if call.name == WatchJobAnswer.startJob, starts.needsCheck(wire.userWords) {
             guard let relay = toolRelay, relay.canRun(WatchJobAnswer.listJobs),
-                  let check = starts.retry(grant: relay.grantID) else {
+                  let check = starts.retry(grant: relay.grantID, spoken: wire.userWords) else {
                 answer(.toolResponse(id: call.id, name: call.name, result: WatchJobStarts.unknown,
                                      scheduling: GeminiLiveProtocol.Scheduling.whenIdle.rawValue, fallback: nil), generation: generation)
                 return
@@ -3225,26 +3246,36 @@ final class WatchDirectCallModel: ObservableObject {
         return false
     }
 
+    /// The last `preRoll` seconds of `samples`.
+    private static func newest(_ samples: [Int16]) -> [Int16] {
+        Array(samples.suffix(Int(WatchAudio.captureRate * preRoll)))
+    }
+
     private func flushUplink() {
         guard let session, session.isReady, !pendingSamples.isEmpty else { return }
         let samples = pendingSamples
         pendingSamples = []
         guard sendsInFlight < Self.maxSendsInFlight else {
             chunksDropped += 1
+            heldBackSamples = Self.newest(heldBackSamples + samples)
             return
         }
         let pcm = samples.withUnsafeBufferPointer { Data(buffer: $0) }
         chunksUp += 1
         sendsInFlight += 1
         let id = callID
+        let connection = uplinkConnection
         session.send(.audio(pcm), onSent: { [weak self] in
             guard let self, self.callID == id else { return }
-            self.sendsInFlight = max(0, self.sendsInFlight - 1)
             self.chunksSent += 1
+            guard self.uplinkConnection == connection else { return }
+            self.sendsInFlight = max(0, self.sendsInFlight - 1)
+            self.heldBackSamples = []
         }, onFailure: { [weak self] in
             guard let self, self.callID == id else { return }
-            self.sendsInFlight = max(0, self.sendsInFlight - 1)
             self.sendFailures += 1
+            guard self.uplinkConnection == connection else { return }
+            self.sendsInFlight = max(0, self.sendsInFlight - 1)
         })
     }
 
@@ -3278,6 +3309,7 @@ final class WatchDirectCallModel: ObservableObject {
                 return
             }
             pendingSamples = []
+            heldBackSamples = []
             cancelFlushTimer()
             activity.reset()
             microphoneStopped = true
@@ -3565,6 +3597,7 @@ final class WatchDirectCallModel: ObservableObject {
         guard endRequestedAt == nil, isActive else { return }
         endRequestedAt = now
         pendingSamples = []
+        heldBackSamples = []
         cancelFlushTimer()
         phase = .ending
     }
@@ -3664,6 +3697,7 @@ final class WatchDirectCallModel: ObservableObject {
         rejoinsHung = 0
         samplesDroppedWhileDown = 0
         generationOffset = 0
+        uplinkConnection = 0
         memoryTicket = nil
         pendingMemoryTools.removeAll()
         suppressingModelTurn = false
@@ -3761,6 +3795,7 @@ final class WatchDirectCallModel: ObservableObject {
         approvalsByVoice = 0
         approvalFailures = 0
         pendingSamples = []
+        heldBackSamples = []
         cancelFlushTimer()
         sendsInFlight = 0
         lastPlaybackEndedAt = nil

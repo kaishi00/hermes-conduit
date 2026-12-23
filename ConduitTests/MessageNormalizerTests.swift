@@ -48,6 +48,7 @@ final class MessageNormalizerTests: XCTestCase {
                 "reasoning": .string("private\nChecking\nReading"),
                 "display_reasoning": .string("private"),
                 "display_commentary": .array([.string("Checking"), .string("Reading")]),
+                "_turnDuration": .number(72),
                 "codex_message_items": .array([.object(["text": .string("secret sidecar")])]),
                 "tool_calls": .array([.object(["id": .string("call-1"), "name": .string("search")])])
             ]),
@@ -56,8 +57,60 @@ final class MessageNormalizerTests: XCTestCase {
         XCTAssertEqual(messages.map(\.role), [.reasoning, .assistant, .assistant, .assistant, .tool])
         XCTAssertEqual(messages.map(\.content), ["private", "Checking", "Reading", "Final answer", ""])
         XCTAssertEqual(messages.map(\.id), ["a-reasoning", "a-commentary-0", "a-commentary-1", "a", "a-tool-0"])
+        XCTAssertEqual(messages.map(\.turnDuration), [nil, 72, 72, 72, nil])
         XCTAssertEqual(messages.last?.tool?.id, "call-1")
         XCTAssertEqual(messages.last?.tool?.output, "result")
+    }
+
+    func testHistoryCarrierKeepsTurnDurationWhenItsEmptyBaseIsOmitted() throws {
+        let reasoningOnly = MessageNormalizer.normalizeMessages([
+            .object([
+                "id": .string("r"), "role": .string("assistant"), "content": .string(""),
+                "reasoning": .string("private"), "display_reasoning": .string("private"),
+                "display_commentary": .array([]), "_turnDuration": .number(72)
+            ])
+        ])
+        XCTAssertEqual(reasoningOnly.map(\.role), [.reasoning])
+        XCTAssertEqual(reasoningOnly.first?.turnDuration, 72)
+
+        let toolsOnly = MessageNormalizer.normalizeMessages([
+            .object([
+                "id": .string("t"), "role": .string("assistant"), "content": .string(""),
+                "tool_calls": .array([.object(["id": .string("call-1"), "name": .string("search")])]),
+                "_turnDuration": .number(72)
+            ])
+        ])
+        XCTAssertEqual(toolsOnly.map(\.role), [.tool])
+        XCTAssertEqual(toolsOnly.first?.turnDuration, 72)
+    }
+
+    /// Fold progress notes finds the words said on the way to a tool, in the
+    /// history route's rows and a resume's compact ones; words before a
+    /// question are part of it.
+    func testWordsStoredWithTheirToolCallAreMarkedAsSaidOnTheWay() {
+        func said(_ tool: String) -> AnyCodable {
+            .object([
+                "id": .string("s-\(tool)"), "role": .string("assistant"), "content": .string("Looking now"),
+                "tool_calls": .array([.object(["id": .string("call-\(tool)"), "name": .string(tool)])])
+            ])
+        }
+        XCTAssertEqual(MessageNormalizer.normalizeMessages([said("search")]).map(\.aside), [.beforeTool, nil])
+        let compact = MessageNormalizer.normalizeMessages([
+            .object(["id": .string("a"), "role": .string("assistant"), "content": .string("Looking now")]),
+            .object(["id": .string("t"), "role": .string("tool"), "name": .string("search"), "context": .string("logs")]),
+            .object(["id": .string("b"), "role": .string("assistant"), "content": .string("Done")])
+        ])
+        XCTAssertEqual(compact.map(\.aside), [.beforeTool, nil, nil])
+    }
+
+    func testOfflineCacheRoundTripsTurnDurationAndAside() throws {
+        var note = ChatMessage(id: "n", role: .assistant, content: "Checking", timestamp: "1")
+        note.aside = .live
+        note.turnDuration = 72
+        let cached = try XCTUnwrap(OfflineCachedMessage(note))
+        let decoded = try JSONDecoder().decode(OfflineCachedMessage.self, from: JSONEncoder().encode(cached))
+        XCTAssertEqual(decoded.chatMessage.turnDuration, 72)
+        XCTAssertEqual(decoded.chatMessage.aside, .live)
     }
 
     func testHistoryEmptyAndMalformedProjectionsNeverFallBackOrPromoteSidecars() {

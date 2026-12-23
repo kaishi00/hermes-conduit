@@ -85,6 +85,7 @@ extension AppState {
             recordNotificationDecision(decision, sessionIDs: ids, cacheSessionIDs: attempt.cardIDs)
         }, onFailed: { [weak self] wasRefused in
             attempt.refused = wasRefused
+            attempt.mayPass = self?.shownChat.reconciliationNotFoundMayPass == true
             // Runs on that dashboard's runtime, as the card was recorded.
             guard let self, let decision = target.decision,
                   let key = Self.pendingDecisionEvictionKey(for: decision),
@@ -241,6 +242,7 @@ extension AppState {
             }
             return requestOpenSession(primaryID, onFailed: { [weak self] wasRefused in
                 attempt.refused = wasRefused
+                attempt.mayPass = self?.shownChat.reconciliationNotFoundMayPass == true
                 guard let self, let decision = target.decision,
                       let key = Self.pendingDecisionEvictionKey(for: decision),
                       let first = attempt.cardIDs.first else { return }
@@ -285,11 +287,13 @@ extension AppState {
         case .retry:
             // One attempt, never retried: a failure held back for a retry
             // is this open's last word; none held is another open's turn.
-            guard attempt.refused != nil else { return .superseded }
+            guard let refused = attempt.refused else { return .superseded }
             // The room's sheet says it didn't open: the route's own words
             // would say it a second time (issue 3252).
             discardNotificationRouteFailure(for: target)
-            return .failed
+            guard refused else { return .failed }
+            if errorMessage == chatOpenFailureShown { errorMessage = shownError }
+            return .notFound
         case .superseded: return .superseded
         case .unverified, .afterCall: return .failed
         }
@@ -327,7 +331,7 @@ extension AppState {
             current: nil, sessionWasNotFound: refused,
             unavailable: AppLocalization.string("WidgetLaunch.ConversationUnavailable")
         )
-        if refused {
+        if refused, !attempt.mayPass {
             // The same open would hear the same answer.
             discardNotificationRouteFailure(for: target)
             showChatOpenFailure(message, sessionIDs: Self.notificationRouteChatIDs(target))
@@ -518,4 +522,6 @@ extension AppState {
 private final class FarNotificationOpenAttempt {
     var cardIDs: [String] = []
     var refused: Bool?
+    /// The refusal was the authority's `not_found`, which may pass.
+    var mayPass = false
 }

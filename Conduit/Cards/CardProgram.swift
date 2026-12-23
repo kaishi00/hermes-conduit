@@ -107,7 +107,12 @@ enum CardCode {
             } else if key == "tone" {
                 if let tone = value as? String, tones.contains(tone) { out["tone"] = tone }
             } else if let limit = limits[key], let text = value as? String {
-                let words = prefix(RichCardSchema.cleanText(text), limit).trimmingCharacters(in: .whitespacesAndNewlines)
+                // Trimmed, a space between two words would go as it's typed.
+                let typing = key == "value" && original["kind"] as? String == "field"
+                    && original["input"] as? String == "text"
+                let words = typing
+                    ? prefix(RichCardSchema.cleanTyped(text), limit)
+                    : prefix(RichCardSchema.cleanText(text), limit).trimmingCharacters(in: .whitespacesAndNewlines)
                 if words.isEmpty, key != "value" { continue }
                 // A send's message and a tap's label are the user's own words:
                 // never a command, as the host checks.

@@ -88,7 +88,8 @@ struct GroupRoomComposer: View {
             isCopy: isCopy,
             copyTakesPosts: appState.activeRoomCopyTakesPosts,
             hostSends: appState.readingRoomRuntime { appState.groupCapabilities?.supports("groups.send") == true },
-            isDisbanded: surface?.room.isDisbanded
+            isDisbanded: surface?.room.isDisbanded,
+            showsSavedCopy: appState.activeRoomSavedAt != nil
         )
     }
 
@@ -101,7 +102,8 @@ struct GroupRoomComposer: View {
         isCopy: Bool,
         copyTakesPosts: Bool,
         hostSends: Bool,
-        isDisbanded: Bool?
+        isDisbanded: Bool?,
+        showsSavedCopy: Bool
     ) -> Bool {
         !sendInFlight
             // An ambiguous-outcome pending message owns the composer: retry
@@ -109,6 +111,9 @@ struct GroupRoomComposer: View {
             // message typed meanwhile would be silently swallowed.
             && !hasPendingMessage
             && (isCopy ? copyTakesPosts : hostSends && isDisbanded == false)
+            // Nothing goes from a room showing the phone's copy: its words
+            // stay in the draft until Hermes is back.
+            && !showsSavedCopy
     }
 
     /// A room someone else hosts: posts go through your Hermes, and files

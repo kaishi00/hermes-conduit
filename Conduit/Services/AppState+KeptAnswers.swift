@@ -47,6 +47,12 @@ extension AppState {
         /// The Bots list's hosted rooms and their pictures
         /// (`KeptGroupRooms`), once per dashboard too.
         static let groupRooms = "rpc:groups.list"
+        /// One room's newest events (`KeptGroupRoomLog`), by the room's id:
+        /// one of many, so the rooms left longest ago go first, once per
+        /// dashboard.
+        static func groupRoomLog(_ id: String) -> String {
+            "\(OfflineChatCacheStore.lastOpenedRoutePrefix)rpc:groups.log?room_id=\(id)"
+        }
         /// The bot editor's details of a profile (`BotProfileDetails`: its
         /// description, SOUL, model, skills, tools and MCP servers, as
         /// `profiles.describe` gave them), kept in that profile's answers:

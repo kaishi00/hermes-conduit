@@ -45,9 +45,15 @@ struct OfflineCachedMessage: Codable, Equatable {
     /// before it was kept have none.
     let rowId: Int?
     let historyCommentary: ChatMessage.HistoryCommentary?
+    let aside: ChatMessage.Aside?
+    let turnDuration: TimeInterval?
     /// A finished-agents notice's results (issue 1553). Rows saved before
     /// it was kept have none and show the plain notice.
     let delegationReport: DelegationReport?
+    /// A user row's submission evidence (InboundDMAuthor), so a row Hermes
+    /// sends again unchanged equals the one drawn from the copy. Rows saved
+    /// before it was kept have none, and stay unlabelled.
+    let operatorSubmitted: Bool?
 
     static let storableRoles: Set<MessageRole> = [.user, .assistant, .reasoning, .system, .tool]
 
@@ -69,7 +75,10 @@ struct OfflineCachedMessage: Codable, Equatable {
         stepDuration = message.stepDuration
         rowId = message.rowId
         historyCommentary = message.historyCommentary
+        aside = message.aside
+        turnDuration = message.turnDuration
         delegationReport = message.delegationReport
+        operatorSubmitted = message.operatorSubmitted
     }
 
     var chatMessage: ChatMessage {
@@ -90,8 +99,11 @@ struct OfflineCachedMessage: Codable, Equatable {
             reactions: reactions ?? []
         )
         message.historyCommentary = historyCommentary
+        message.aside = aside
         message.stepDuration = stepDuration
+        message.turnDuration = turnDuration
         message.delegationReport = delegationReport
+        message.operatorSubmitted = operatorSubmitted
         return message
     }
 }
@@ -399,6 +411,10 @@ struct OfflineChatPresentation: Equatable {
     }
 
     var isBackgroundReply = false
+
+    /// The picked chat's open couldn't reach Hermes: this copy is the chat
+    /// until the reconnect resumes it in place, or Hermes refuses it.
+    var waitsForHermes = false
 
     var isPickedChat: Bool { picked != nil }
 
@@ -1472,6 +1488,17 @@ final class OfflineChatCacheStore {
                 keptAnswerBytes[url] = bytes
                 trimKeptAnswersLocked()
             }
+        }
+    }
+
+    /// Drops the answer kept for one route: what it was about is gone.
+    func removeAnswer(_ route: String, dashboardID: UUID, profile: String) {
+        let url = keptAnswerFileURL(route, dashboardID: dashboardID, profile: profile)
+        // Waited for, as the other removals are: a look at it meanwhile
+        // would read the file back into memory.
+        performAndWait {
+            memoryLock.withLock { forgetAnswerLocked(url) }
+            try? fileManager.removeItem(at: url)
         }
     }
 

@@ -56,8 +56,11 @@ final class GPTLiveAutomaticMemoryBinding {
     }
 
     private func matchesScope(_ state: AppState) -> Bool {
-        state.callIsConnected
-            && state.voiceCallDashboardID == dashboardID
+        state.callIsConnected && matchesIdentity(state)
+    }
+
+    private func matchesIdentity(_ state: AppState) -> Bool {
+        state.voiceCallDashboardID == dashboardID
             && state.voiceCallProfile == profile
             && state.voiceCallSpeakerProfile == speakerProfile
             && state.liveCallSpeakerStart == speakerStart
@@ -67,6 +70,14 @@ final class GPTLiveAutomaticMemoryBinding {
     func matchesCall(_ state: AppState) -> Bool {
         guard let setupBridge else { return false }
         return matchesScope(state) && state.callBridge === setupBridge
+    }
+
+    /// The same call for its offer, which goes over the bridge's HTTP: the
+    /// chat socket dropping while the offer waits for cookies or the page
+    /// leaves the bridge as it was, so it doesn't end the call (issue 5149).
+    func matchesOffer(_ state: AppState) -> Bool {
+        guard let setupBridge else { return false }
+        return matchesIdentity(state) && state.callBridge === setupBridge
     }
 
     func recallBridge(_ state: AppState) -> DashboardTicketBridge? {
@@ -302,9 +313,11 @@ final class AppState: ObservableObject {
     /// read only when a picture is tapped.
     lazy var chatImageGallery = ImageGallerySource { [weak self] in
         guard let self else { return [] }
-        return ChatImageGallery.items(in: self.chatRowsOnScreen, resolver: self.gatewayMediaResolver)
+        return ChatImageGallery.items(in: self.chatRowsOnScreen, resolver: self.chatMediaResolver)
     }
 
+    /// The far chat on screen's (`chatMediaResolver`).
+    var farChatMediaResolver: GatewayMediaDataURLResolver?
     var otherProfileGatewayMediaResolvers: [String: GatewayMediaDataURLResolver] = [:]
     /// Another combined dashboard's file readers, by dashboard and profile
     /// (its Artifacts in All).
@@ -525,6 +538,9 @@ final class AppState: ObservableObject {
     /// connects again, so the plugin drops its coordinator updates before
     /// the two-hour expiry (#5060's leftovers).
     var pendingVoiceCallLefts: [PendingVoiceCallLeft] = []
+    /// Releases whose send, retry included, hasn't ended: such a release is
+    /// in neither the queue nor landed yet.
+    var voiceCallLeftsSending = 0
     /// Each kept dashboard's profiles, read through its kept bridge (stage
     /// 4a's Needs you reads every one of them), with the bridge they were
     /// read through and when: a new kept connection reads them again, and
@@ -2019,6 +2035,12 @@ final class AppState: ObservableObject {
     /// The name the last mark was made for: only its open covers the chat,
     /// since a newer tap takes the screen from an earlier one still out.
     var botChatLatestMark: String?
+    /// The bot whose last open Hermes never answered at its lookup, which
+    /// says nothing about the chat (`openBotChatOrShowItsCopy`).
+    var botChatLookupUnanswered: String?
+    /// The bot whose last open Hermes answered and refused, whatever the
+    /// connection did since: no saved copy stands in for that answer.
+    var botChatOpenRefused: String?
     @Published var showModelPicker = false
     /// A model selected on the empty New Conversation composer. It is sent in
     /// session.create rather than switched after creation, which avoids the
@@ -2041,13 +2063,19 @@ final class AppState: ObservableObject {
         }
         // session.create cleared the previous runtime. Until session.info,
         // only the choice consumed by this exact chat can stand in for it.
-        if case .live(let id) = composerChatOnScreen, farChat == nil,
-           shownChat.newChatOpenedSessionID == id, chatRuntimeState.model.isEmpty,
+        if showsJustCreatedChat, chatRuntimeState.model.isEmpty,
            let choice = shownChat.newChatModelChoice,
            choice.owner.dashboard == activeDashboardID, choice.owner.profile == activeProfile {
             return choice
         }
         return newChatModelDraft
+    }
+
+    /// The chat on screen is the live one New Chat just made, not another
+    /// dashboard's: its first runtime is the model it was made with.
+    var showsJustCreatedChat: Bool {
+        guard case .live(let id) = composerChatOnScreen, farChat == nil else { return false }
+        return shownChat.newChatOpenedSessionID == id
     }
 
     // The pending New Chat already covers its empty composer. Look up the
@@ -3312,7 +3340,12 @@ final class AppState: ObservableObject {
                 && !self.isCarPlayVoiceSurfaceActive && !self.isNativeHermesCallAnswered
         },
         // A refused transcript says why, as the live modes do.
-        submitRefusal: { [weak self] in self?.callRefusalMessageForOpenChat() }
+        submitRefusal: { [weak self] in self?.callRefusalMessageForOpenChat() },
+        onUseChanged: { [weak self] in
+            // At once: another call may begin before the task below runs.
+            self?.forgetPausedClassicCall()
+            Task { @MainActor [weak self] in self?.syncHermesCallPresence() }
+        }
     )
     /// Classic voice audio: the default capture and playback, or one
     /// echo-cancelling engine when speaker talk-over is on, chosen for each
@@ -3484,6 +3517,10 @@ final class AppState: ObservableObject {
                 guard let self else { return false }
                 return [thread.runtimeSessionID, thread.storedSessionID ?? ""]
                     .contains { !$0.isEmpty && self.botConversationProfile(for: $0) != nil }
+            },
+            isClassicCallChat: { [weak self] thread in
+                guard let self else { return false }
+                return self.isOpenChat(thread) && self.voiceConversationController.isConversationInUse
             },
             threadAwaitsSeveralPrompts: { [weak self] thread in
                 guard let self, self.isOpenChat(thread) else { return false }
@@ -4676,10 +4713,11 @@ final class AppState: ObservableObject {
     var hermesCallToldCards: Set<String> = []
     /// The engine of the live call whose work Hermes may call about.
     var hermesCallbackEngine: VoiceCallEngine?
-    /// Keeps the host's call presence while a live call runs (#449), and
-    /// the profile it was set for.
+    /// Keeps the host's call presence while a live or Classic call runs
+    /// (#449, issue 5271), and the profile and dashboard it was set for.
     var hermesCallPresenceTask: Task<Void, Never>?
     var hermesCallPresenceProfile: String?
+    var hermesCallPresenceDashboardID: UUID?
     /// The last call's "away", which a new call's presence goes after.
     var hermesCallPresenceRelease: Task<Void, Never>?
     /// A call from Hermes rings or runs in CallKit (HermesNativeCalls): like
@@ -5141,8 +5179,9 @@ final class AppState: ObservableObject {
     var activeRoomPeopleRetries = 0
     /// Poll retries left for a roster read, even without an unnamed post.
     var roomRosterRetriesLeft = 0
-    /// The missing range already covered by a people read on a failed tail.
-    var roomFailedGapCursor: Int?
+    /// The missing range already covered by a people read on a failed tail,
+    /// and the newest roster change seen there.
+    var roomFailedGap: (cursor: Int, roster: Int)?
     /// The open room's last people read failed.
     var activeRoomPeopleReadFailed = false
     /// Whose the open room's people's posted messages are (RoomPosts.swift).
@@ -5200,6 +5239,23 @@ final class AppState: ObservableObject {
     /// a room opened again shows them at once while its tail loads, and the
     /// tail replaces them (#1352).
     var keptRoomReplays: [String: GroupRoomReplay] = [:]
+    /// The open room shows the events kept on the phone, opened while
+    /// Hermes couldn't be reached, and when they were kept. Nil once Hermes
+    /// has given the room's own.
+    @Published var activeRoomSavedAt: Date?
+    /// What the open room said when its log didn't come, so the poll that
+    /// brings it takes it off the screen.
+    var roomLoadFailureMessage: String?
+    /// The saved chats' wipes when Hermes was asked for the events the open
+    /// room is drawn from: a sign-out or Delete Saved Chats since keeps the
+    /// room off the phone (`keepOpenRoomOnPhone`) until they're all read
+    /// anew. A read of only what's new since doesn't count.
+    var activeRoomReadWipes: Int?
+    /// How many times every dashboard's saved chats were wiped this run, and
+    /// each one's alone (the open room's removal counts as one); not a
+    /// single deleted chat.
+    var savedChatWipes = 0
+    var savedChatWipesByDashboard: [UUID: Int] = [:]
     /// The files staged in a room's composer, kept with its text (between
     /// runs too). Their local copies are deleted when the draft is dropped.
     var groupRoomAttachments: [String: [Attachment]] {
@@ -5531,6 +5587,14 @@ final class AppState: ObservableObject {
                 return kept.runtime.conversationIdentityIndex.durableID(forRuntime: sessionID, profile: profile)
             }
             return self.conversationIdentityIndex.durableID(forRuntime: sessionID, profile: profile)
+        }
+        controller.firstNamedDurableID = { [weak self] sessionID, dashboardID, profile in
+            guard let self else { return nil }
+            if let dashboardID, dashboardID != self.dashboardIDOnScreen,
+               let kept = self.keptDashboardRuntimes[dashboardID] {
+                return kept.runtime.conversationIdentityIndex.firstNamedDurableID(forRuntime: sessionID, profile: profile)
+            }
+            return self.conversationIdentityIndex.firstNamedDurableID(forRuntime: sessionID, profile: profile)
         }
         controller.catalogDurableOwner = { [weak self] sessionID, dashboardID, profile in
             guard let self else { return nil }

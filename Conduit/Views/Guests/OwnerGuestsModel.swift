@@ -55,7 +55,6 @@ final class OwnerGuestsModel: ObservableObject {
         latestRead += 1
         let read = latestRead
         let seen = versions
-        let edits = generation
         let privacyRead = privacyState?.beginGuestPrivateRead(on: client.dashboardID)
         defer { loaded = true }
         do {
@@ -70,10 +69,11 @@ final class OwnerGuestsModel: ObservableObject {
             var rows = list.guests.filter { !$0.revoked }.compactMap { row -> OwnerGuest? in
                 guard versions[row.id] == seen[row.id] else { return guest(row.id) }
                 confirmed[row.id] = row
-                // Keep the optimistic display of a queued edit, but roll back to
-                // the server's current grant if that edit fails.
-                if edits[row.id] != generation[row.id], sending[row.id] != nil { return guest(row.id) }
-                return row
+                // An edit that hasn't been answered stays on top of this row, whether
+                // the read began before or after it: a failure goes back to the row.
+                var shown = row
+                for change in unanswered[row.id] ?? [] { change.apply(&shown) }
+                return shown
             }
             // A partial read may add usable rows, but omission is not proof of removal.
             if !list.complete {
@@ -300,6 +300,8 @@ final class OwnerGuestsModel: ObservableObject {
     /// One guest's changes go to Hermes one at a time, so each answer is the row with every change before it.
     private var sending: [String: Task<Void, Never>] = [:]
     private var generation: [String: Int] = [:]
+    /// Each guest's changes without an answer yet, oldest first.
+    private var unanswered: [String: [(generation: Int, apply: (inout OwnerGuest) -> Void)]] = [:]
     /// Each setting's own generation, so a failure stays unless a newer change to that same setting replaced it.
     private var errorGeneration: [String: [String: Int]] = [:]
     /// Which setting the row's current error belongs to.
@@ -309,7 +311,7 @@ final class OwnerGuestsModel: ObservableObject {
 
     /// Shows the change at once and sends it after the guest's earlier ones. The newest change's
     /// answer is shown; a failure goes back to Hermes' last word, unless a newer change is still to answer.
-    private func change(_ id: String, _ setting: String, _ apply: (inout OwnerGuest) -> Void, _ send: @escaping () async throws -> OwnerGuest) async {
+    private func change(_ id: String, _ setting: String, _ apply: @escaping (inout OwnerGuest) -> Void, _ send: @escaping () async throws -> OwnerGuest) async {
         guard let index = guests.firstIndex(where: { $0.id == id }) else { return }
         let before = guests[index]
         if confirmed[id] == nil { confirmed[id] = before }
@@ -320,6 +322,7 @@ final class OwnerGuestsModel: ObservableObject {
         }
         let mine = (generation[id] ?? 0) + 1
         generation[id] = mine
+        unanswered[id, default: []].append((mine, apply))
         let errorMine = (errorGeneration[id]?[setting] ?? 0) + 1
         errorGeneration[id, default: [:]][setting] = errorMine
         let previous = sending[id]
@@ -328,6 +331,7 @@ final class OwnerGuestsModel: ObservableObject {
             guard let self else { return }
             do {
                 let after = try await send()
+                self.unanswered[id]?.removeAll { $0.generation == mine }
                 guard self.guest(id) != nil else { return }
                 self.versions[id, default: 0] += 1
                 self.confirmed[id] = after
@@ -337,6 +341,7 @@ final class OwnerGuestsModel: ObservableObject {
                     self.errorSetting[id] = nil
                 }
             } catch {
+                self.unanswered[id]?.removeAll { $0.generation == mine }
                 if self.errorGeneration[id]?[setting] == errorMine {
                     self.errors[id] = GuestsError.message(for: error, guest: before.name)
                     self.errorSetting[id] = setting

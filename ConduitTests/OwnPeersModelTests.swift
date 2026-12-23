@@ -227,7 +227,12 @@ final class OwnPeersModelTests: XCTestCase {
             XCTFail("the mark went to another dashboard's Hermes")
             return ["ok": true]
         }
-        let model = OwnPeersModel(key: { currentKey }, client: { currentKey == "a" ? a.client : b.client })
+        var refreshed: [String] = []
+        let read = expectation(description: "the marked dashboard's room read again")
+        let model = OwnPeersModel(key: { currentKey }, client: { currentKey == "a" ? a.client : b.client }, refreshPeople: {
+            refreshed.append($0)
+            read.fulfill()
+        })
         await model.load("a")
 
         // Tap Save, then the dashboard switches before the save's task runs.
@@ -238,6 +243,8 @@ final class OwnPeersModelTests: XCTestCase {
         await save.value
         XCTAssertEqual(b.asked.count, 0, "the mark stayed with the Hermes its row came from")
         XCTAssertEqual(a.asked.map(\.method), ["GET", "PUT"])
+        await fulfillment(of: [read], timeout: 2)
+        XCTAssertEqual(refreshed, ["a"], "only a room of the dashboard whose mark changed (issue 5139)")
     }
 
     // MARK: - Own mark refresh (issue 4806)
@@ -251,7 +258,7 @@ final class OwnPeersModelTests: XCTestCase {
         }
         var refreshes = 0
         let refreshed = expectation(description: "the open room's people read again")
-        let model = OwnPeersModel(key: { "a" }, client: { server.client }, refreshPeople: {
+        let model = OwnPeersModel(key: { "a" }, client: { server.client }, refreshPeople: { _ in
             refreshes += 1
             if refreshes == 1 { refreshed.fulfill() }
         })
@@ -277,7 +284,7 @@ final class OwnPeersModelTests: XCTestCase {
         }
         var refreshes = 0
         let refreshed = expectation(description: "the open room's people read again after recovery")
-        let model = OwnPeersModel(key: { "a" }, client: { server.client }, refreshPeople: {
+        let model = OwnPeersModel(key: { "a" }, client: { server.client }, refreshPeople: { _ in
             refreshes += 1
             if refreshes == 1 { refreshed.fulfill() }
         })

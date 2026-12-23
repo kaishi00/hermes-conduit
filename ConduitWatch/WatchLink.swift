@@ -261,6 +261,16 @@ private final class SessionDelegateProxy: NSObject, WCSessionDelegate {
     }
 
     func session(_ session: WCSession, didReceiveMessage message: [String: Any]) {
+        receiveOff(message)
+    }
+
+    /// A confirmation the phone queued while this Watch was out of reach.
+    /// It names its call's grant, so a late or repeated one changes no other.
+    func session(_ session: WCSession, didReceiveUserInfo userInfo: [String: Any]) {
+        receiveOff(userInfo)
+    }
+
+    private func receiveOff(_ message: [String: Any]) {
         guard case .memoryOff(let ticket, let confirmed)? = WatchVoiceWire.decode(message) else { return }
         WatchVoiceMain.async { [weak self] in self?.link?.receiveOff(ticket, confirmed: confirmed) }
     }

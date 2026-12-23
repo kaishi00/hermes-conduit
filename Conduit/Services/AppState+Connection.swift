@@ -118,6 +118,25 @@ extension AppState {
         return resolver
     }
 
+    /// Where the chat on screen's files are read: the resolver above, or a
+    /// far chat's (another combined dashboard's, open in place) own
+    /// dashboard's, as its profile there. One instance per far chat, so its
+    /// rows compare equal from one draw to the next.
+    var chatMediaResolver: GatewayMediaDataURLResolver {
+        guard let far = farChat, far.dashboardID != dashboardIDOnScreen else { return gatewayMediaResolver }
+        if let cached = farChatMediaResolver, cached.dashboardID == far.dashboardID, cached.profile == far.profile {
+            return cached
+        }
+        // Its connection is gone: a reader that finds no file, never the
+        // dashboard on screen's.
+        guard let runtime = runtime(for: far.dashboardID) else {
+            return keptGatewayMediaResolver(dashboardID: far.dashboardID, profile: far.profile)
+        }
+        let resolver = act(onRuntime: runtime) { GatewayMediaDataURLResolver(appState: self, profile: far.profile) }
+        farChatMediaResolver = resolver
+        return resolver
+    }
+
     /// A stable resolver for another profile's media (a Live Voice job that
     /// ran there), cached so views read the same instance on every pass.
     func gatewayMediaResolver(for profile: String) -> GatewayMediaDataURLResolver {
@@ -1389,7 +1408,14 @@ extension AppState {
     func handleDisconnect() {
         let wasRunning = isBusy
         let wasConnected = isConnected
+        // The chat on screen as it stands, saved while it still counts as
+        // connected: leaving it offline and coming back shows these rows.
+        if wasConnected, connection != nil {
+            flushPendingPresentationCache()
+            keepOpenRoomOnPhone()
+        }
         isConnected = false
+        hideRestoreErrorUnderCopyWaitingForHermes()
         settleKeptChatTurnsAfterDisconnect()
         // Gateway compaction lifecycle state is unverifiable across a socket
         // loss (the orphan reaper may have torn the compressing session

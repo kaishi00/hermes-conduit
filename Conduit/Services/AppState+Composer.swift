@@ -24,14 +24,15 @@ extension AppState {
         composerIsEnabled
     }
 
-    /// Text selected in a reply attaches as a quote chip, after any already
+    /// Text selected in a reply or scheduled report attaches as a chip, after any already
     /// there, its passage marked in the reply while it waits (desktop issue
     /// 1672). Text selected anywhere else in the chat (your own message, a
     /// note) goes into the draft as a `>` quote.
     func quoteIntoComposer(_ selectedText: String, inMessage messageID: String? = nil, occurrence: QuoteOccurrence? = nil) {
         guard canQuoteIntoComposer() else { return }
         guard selectedText.contains(where: { !$0.isWhitespace }) else { return }
-        if let messageID, messages.contains(where: { $0.id == messageID && $0.role == .assistant }) {
+        if let messageID, let source = messages.first(where: { $0.id == messageID }),
+           Self.passageSource(source) != nil {
             let reference = ComposerReplyReference(
                 authorName: conversationAgentIdentity.name,
                 text: selectedText.trimmingCharacters(in: .whitespacesAndNewlines),
@@ -77,8 +78,8 @@ extension AppState {
         quoteIntoComposer(UserMessageCopyButton.copyText(for: message))
     }
 
-    /// A "Replying to" card's tap: scrolls to the reply it quoted, when the
-    /// transcript still holds it. False when it doesn't.
+    /// A "Replying to" card's tap: scrolls to the quoted reply or scheduled
+    /// report. False when the transcript no longer holds it.
     @discardableResult
     func showQuotedReply(_ quote: String, quotedIn messageID: String) -> Bool {
         guard let id = Self.quotedReplyMessageID(quote: quote, quotedIn: messageID, in: messages) else { return false }
@@ -107,9 +108,17 @@ extension AppState {
         }?.id
     }
 
-    /// The newest reply before `messageID` whose words are `quote`, or,
-    /// failing that, the newest that holds it (a passage selected in it).
-    /// The envelope carries only the words, so a reply is found by them, as
+    /// Reports offer only selected passages. Never search the job name
+    /// or delivery wrapper, even when the report is folded now.
+    private static func passageSource(_ message: ChatMessage) -> String? {
+        if message.role == .assistant { return message.content }
+        guard message.role == .system else { return nil }
+        return CronBotChatReport.parse(message.content)?.shown
+    }
+
+    /// The newest reply or scheduled report before `messageID` matching
+    /// `quote` in full, then the newest containing the selected passage.
+    /// The envelope carries only words, not a row ID. Compare them as
     /// a Markdown quote compares them (trailing spaces and blank edges
     /// dropped); a passage is looked for with whitespace folded, since a
     /// selection spans lines as drawn.
@@ -119,7 +128,10 @@ extension AppState {
         // A waiting message isn't in the transcript yet: it comes last.
         let index = transcript.firstIndex { $0.id == messageID } ?? transcript.endIndex
         let earlier = transcript[..<index]
-        if let whole = earlier.last(where: { $0.role == .assistant && ChatQuote.blockquote($0.content) == quoted }) {
+        if let whole = earlier.last(where: { message in
+            guard let words = passageSource(message) else { return false }
+            return ChatQuote.blockquote(words) == quoted
+        }) {
             return whole.id
         }
         let passage = passageFolded(quote)
@@ -129,14 +141,45 @@ extension AppState {
         // (`Yes`, `No`; #4654's review).
         guard passage.count >= PinnedPassageMatch.minimumLineLength else {
             return earlier.last { reply in
-                reply.role == .assistant && reply.content.split(whereSeparator: \.isNewline).contains {
+                guard let words = passageSource(reply) else { return false }
+                if words.contains("```") || words.contains("~~~") {
+                    return selectionWords(words).split(whereSeparator: \.isNewline).contains {
+                        passageFolded(String($0)) == passage
+                    }
+                }
+                return words.split(whereSeparator: \.isNewline).contains {
                     passageFolded(drawnLine(String($0))) == passage
                 }
             }?.id
         }
         return earlier.last {
-            $0.role == .assistant && passageFolded($0.content).contains(passage)
+            guard let words = passageSource($0) else { return false }
+            // Keep literal matches (e.g. code), then try the drawn lines:
+            // a selection spanning blocks omits heading, list and quote marks.
+            let literal = passageFolded(words)
+            if literal.contains(passage) { return true }
+            // Avoid parsing unrelated rows while searching a long chat.
+            guard words.contains(where: \.isNewline), let first = passage.split(separator: " ").first,
+                  literal.contains(String(first)) else { return false }
+            return passageFolded(selectionWords(words)).contains(passage)
         }?.id
+    }
+
+    /// Match the transcript's blocks, including the selection pill's cell
+    /// separator. A code comment starting with # isn't a heading.
+    private static func selectionWords(_ words: String) -> String {
+        MarkdownParser.parse(words).map { block -> String in
+            switch block {
+            case .heading(_, let text), .paragraph(let text), .callout(_, let text): return text
+            case .quote(let lines): return lines.map(\.text).joined(separator: "\n")
+            case .unorderedList(let items, _), .orderedList(let items, _, _): return items.joined(separator: "\n")
+            case .columns(let columns): return columns.joined(separator: " | ")
+            case .table(let headers, _, let rows):
+                return ([headers] + rows).map { $0.joined(separator: " | ") }.joined(separator: "\n")
+            case .code(_, let source): return source
+            case .image, .math, .divider, .htmlPreview, .desktopCard, .htmlPage, .fold, .livePage: return ""
+            }
+        }.joined(separator: "\n")
     }
 
     /// Quotes given back by Edit and resend or /undo carry only their words:
@@ -153,7 +196,7 @@ extension AppState {
             guard quote.messageID == nil,
                   let id = quotedReplyMessageID(quote: quote.text, quotedIn: "", in: earlier),
                   let reply = earlier.first(where: { $0.id == id }) else { return quote }
-            let whole = ChatQuote.blockquote(reply.content) == ChatQuote.blockquote(quote.text)
+            let whole = reply.role == .assistant && ChatQuote.blockquote(reply.content) == ChatQuote.blockquote(quote.text)
             return ComposerQuote(authorName: quote.authorName, text: quote.text, comment: quote.comment,
                                  messageID: id, isPassage: !whole)
         }

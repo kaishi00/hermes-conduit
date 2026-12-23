@@ -208,11 +208,25 @@ final class ChatState {
     /// that its requested session no longer exists. Callers use this to
     /// retire a saved automatic-return target instead of retrying it forever.
     var reconciliationSessionWasNotFound = false
+    /// Set with `reconciliationSessionWasNotFound` when the session
+    /// authority said so (`not_found`): it also answers that while it hands
+    /// a chat over, so on its own it isn't proof the chat was deleted.
+    var reconciliationNotFoundMayPass = false
+    /// Whether a chat the list still has is gone all the same: refused for
+    /// good (4007, a Kanban worker). The authority's `not_found` about a
+    /// listed chat is tried again instead (issue 5227).
+    var reconciliationListedSessionIsGone: Bool {
+        reconciliationSessionWasNotFound && !reconciliationNotFoundMayPass
+    }
     /// Set when the resume RPC refused a Kanban worker's transcript (4132).
     /// Hermes never reopens one as a chat, so it also counts as not found:
     /// a saved automatic-return target is retired and a notification isn't
     /// retried. This flag keeps its own message from being reworded.
     var reconciliationWasKanbanWorker = false
+    /// Set when the resume failed because Hermes couldn't be reached (the
+    /// socket down, no answer in time), not because Hermes refused the
+    /// chat: its saved copy stays up, for the reconnect to replace.
+    var reconciliationCouldNotReachHermes = false
     var reconciliation: AppState.Reconciliation?
     /// Side-agent answers that came in while a reconciliation was open.
     /// Hermes keeps no copy of them, so unlike the buffered stream they
@@ -389,7 +403,7 @@ final class ChatState {
     /// while a held send waited behind them (#3420): a read bringing their
     /// words in later doesn't wait for that start again.
     var otherAppStartsSeen: [String] = []
-    /// The user's sends the authority took as a new turn, by admission id,
+    /// The user's sends the authority took (`noteOwnSend`), by admission id,
     /// with their bubble's id: one Hermes then lists as waiting behind
     /// another client's turn moves to the dock too. Cleared when it starts.
     var ownSendRowIDs: [String: String] = [:]

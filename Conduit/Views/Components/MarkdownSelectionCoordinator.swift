@@ -956,6 +956,17 @@ final class MarkdownSelectionCoordinator: ObservableObject {
         publishIfVisibleSelectionChanged(from: before)
     }
 
+    /// The selection pill lives at the chat root, outside the selected
+    /// report's environment. Read its source from a mounted block.
+    var quoteSourceID: String? {
+        if let pinReplyAction { return pinReplyAction.messageID }
+        for span in activeSpans {
+            let host = recordsByID[span.segmentID]?.textView?.superview as? SelectableTextViewHostView
+            if let id = host?.replyMessageID { return id }
+        }
+        return nil
+    }
+
     /// The reply's pin action, from any of its mounted blocks: a selection
     /// across blocks pins its passage from the pill (#1147).
     var pinReplyAction: ChatPinReplyAction? {
