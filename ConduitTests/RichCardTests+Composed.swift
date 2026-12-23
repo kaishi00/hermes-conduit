@@ -292,7 +292,14 @@ extension AppStateVoiceCapabilityTests {
         let section = try XCTUnwrap((sections["items"] as? [String: Any])?["properties"] as? [String: Any])
         let element = try XCTUnwrap(((section["items"] as? [String: Any])?["items"] as? [String: Any])?["properties"]
             as? [String: Any])
-        XCTAssertFalse(((element["kind"] as? [String: Any])?["enum"] as? [String] ?? []).contains("field"))
+        let kinds = (element["kind"] as? [String: Any])?["enum"] as? [String] ?? []
+        XCTAssertFalse(kinds.isEmpty)
+        let words = try XCTUnwrap(((section["items"] as? [String: Any])?["items"] as? [String: Any])?["description"] as? String)
+        for kind in ["field", "chart", "table"] {
+            XCTAssertFalse(kinds.contains(kind), kind)
+            XCTAssertFalse(words.contains(kind), kind)
+        }
+        for kind in kinds { XCTAssertTrue(words.contains(kind + ": "), kind) }
         XCTAssertEqual((element["action"] as? [String: Any])?["enum"] as? [String], ["open", "copy"])
         // Interactive cards' parts never reach a live model (#4990).
         XCTAssertNil(properties["state"])

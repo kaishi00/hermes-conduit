@@ -19,6 +19,8 @@ struct RichChartView: View {
     @ScaledMetric(relativeTo: .body) private var rowHeight: CGFloat = 26
     /// The label a finger holds, by its place.
     @State private var held: String?
+    /// Where along a scatter's x axis a finger is.
+    @State private var heldAcross: Double?
 
     /// One value of a chart, at its label's place.
     private struct Point: Identifiable {
@@ -64,7 +66,10 @@ struct RichChartView: View {
     private var unit: String { chart.unit.map { " \($0)" } ?? "" }
 
     private func written(_ value: Double) -> String {
-        value.formatted(.number.precision(.fractionLength(0...4)).locale(AppLocalization.formattingLocale)) + unit
+        // Four decimals, or three digits where they'd all be zeros.
+        let isTiny = value != 0 && abs(value) < 0.0001
+        return value.formatted(.number.precision(isTiny ? .significantDigits(1...3) : .fractionLength(0...4))
+            .locale(AppLocalization.formattingLocale)) + unit
     }
 
     /// Every series' values with their labels, for VoiceOver.
@@ -83,8 +88,13 @@ struct RichChartView: View {
     private var names: [String] {
         var seen: Set<String> = []
         return chart.series.enumerated().map { place, series in
-            let name = series.name ?? "\(place + 1)"
-            return seen.insert(name).inserted ? name : "\(name) (\(place + 1))"
+            let given = series.name ?? "\(place + 1)"
+            var name = given, number = place + 1
+            while !seen.insert(name).inserted {
+                name = "\(given) (\(number))"
+                number += 1
+            }
+            return name
         }
     }
 
@@ -124,11 +134,7 @@ struct RichChartView: View {
                 histogramMarks
             }
             if let place = heldPlace {
-                RuleMark(x: .value(Self.labelName, String(place)))
-                    .foregroundStyle(Color.secondary.opacity(0.4))
-                    .annotation(position: .top, overflowResolution: .init(x: .fit(to: .chart), y: .fit(to: .chart))) {
-                        readout(place)
-                    }
+                rule(at: String(place), place: place)
             }
         }
         .chartForegroundStyleScale(domain: names, range: names.indices.map(Self.color))
@@ -159,6 +165,24 @@ struct RichChartView: View {
         held.flatMap(Int.init).flatMap { chart.labels.indices.contains($0) ? $0 : nil }
     }
 
+    /// The line through what a finger holds, with its values.
+    private func rule(at across: some Plottable, place: Int) -> some ChartContent {
+        RuleMark(x: .value(Self.labelName, across))
+            .foregroundStyle(Color.secondary.opacity(0.4))
+            .annotation(position: .top, overflowResolution: .init(x: .fit(to: .chart), y: .fit(to: .chart))) {
+                readout(place)
+            }
+    }
+
+    /// The color a series' marks wear where more than one is told apart.
+    private func dot(_ line: Int) -> Color? {
+        switch chart.kind {
+        case .heatmap: nil
+        case .scatter where chart.series.count > 1: line == 0 || chart.series.count == 2 ? nil : Self.color(line - 1)
+        default: isSingle ? nil : Self.color(line)
+        }
+    }
+
     /// The values at a label, beside the finger.
     private func readout(_ place: Int) -> some View {
         let names = names
@@ -166,8 +190,8 @@ struct RichChartView: View {
             Text(verbatim: chart.labels[place]).foregroundStyle(.secondary)
             ForEach(Array(chart.series.enumerated()), id: \.offset) { line, series in
                 HStack(spacing: 5) {
-                    if !isSingle {
-                        Circle().fill(Self.color(line)).frame(width: 7, height: 7)
+                    if let color = dot(line) {
+                        Circle().fill(color).frame(width: 7, height: 7)
                     }
                     if chart.series.count > 1 {
                         Text(verbatim: names[line]).foregroundStyle(.secondary)
@@ -292,11 +316,19 @@ struct RichChartView: View {
         let names = names
         let across = chart.series[0].values
         let single = chart.series.count == 2
-        return Chart(points(1..<chart.series.count)) { point in
-            PointMark(x: .value(names[0], across[point.place]), y: .value(valueName, point.value))
-                .symbolSize(60)
-                .foregroundStyle(by: .value(Self.seriesName, names[point.line]))
+        // The point nearest the finger, sideways.
+        let near = heldAcross.flatMap { at in across.indices.min { abs(across[$0] - at) < abs(across[$1] - at) } }
+        return Chart {
+            ForEach(points(1..<chart.series.count)) { point in
+                PointMark(x: .value(Self.labelName, across[point.place]), y: .value(valueName, point.value))
+                    .symbolSize(point.place == near ? 110 : 60)
+                    .foregroundStyle(by: .value(Self.seriesName, names[point.line]))
+            }
+            if let near {
+                rule(at: across[near], place: near)
+            }
         }
+        .chartXSelection(value: $heldAcross)
         .chartForegroundStyleScale(domain: Array(names.dropFirst()),
                                    range: names.dropFirst().indices.map { single ? Color.conduitAccent : Self.color($0 - 1) })
         .chartLegend(single ? .hidden : .visible)
@@ -312,13 +344,20 @@ struct RichChartView: View {
     private var heatmap: some View {
         let all = chart.series.flatMap(\.values)
         let low = all.min() ?? 0, high = all.max() ?? 0
+        let names = names
         return VStack(alignment: .leading, spacing: 8) {
-            Chart(points(0..<chart.series.count)) { point in
-                RectangleMark(x: .value(Self.labelName, point.key), y: .value(Self.seriesName, String(point.line)),
-                              width: .ratio(0.94), height: .ratio(0.9))
-                    .foregroundStyle(Color.conduitAccent.opacity(high > low ? 0.08 + 0.92 * (point.value - low) / (high - low) : 0.6))
-                    .cornerRadius(3)
+            Chart {
+                ForEach(points(0..<chart.series.count)) { point in
+                    RectangleMark(x: .value(Self.labelName, point.key), y: .value(Self.seriesName, String(point.line)),
+                                  width: .ratio(0.94), height: .ratio(0.9))
+                        .foregroundStyle(Color.conduitAccent.opacity(high > low ? 0.08 + 0.92 * (point.value - low) / (high - low) : 0.6))
+                        .cornerRadius(3)
+                }
+                if let place = heldPlace {
+                    rule(at: String(place), place: place)
+                }
             }
+            .chartXSelection(value: $held)
             .chartXScale(domain: chart.labels.indices.map { String($0) })
             .chartYScale(domain: chart.series.indices.map { String($0) })
             .chartXAxis { labelAxis(every: (chart.labels.count + 7) / 8) }
@@ -326,7 +365,8 @@ struct RichChartView: View {
                 AxisMarks(position: .leading) { value in
                     AxisValueLabel {
                         if let line = value.as(String.self).flatMap(Int.init), chart.series.indices.contains(line) {
-                            Text(verbatim: chart.series[line].name ?? "").lineLimit(1)
+                            // One row alone needs no number.
+                            Text(verbatim: chart.series.count > 1 ? names[line] : chart.series[line].name ?? "").lineLimit(1)
                         }
                     }
                 }

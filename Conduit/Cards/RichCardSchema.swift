@@ -1280,6 +1280,9 @@ struct RichCardSchema {
             // Charts and tables have their own cards there.
             kind["enum"] = kinds.filter { !["field", "chart", "table"].contains($0) }
             elementProperties["kind"] = kind
+            // Its words name only the kinds left.
+            element["description"] = "One element. text: text with a role and tone. metric: a big value with a label. badge: a short tag. "
+                + "icon: an SF Symbol. image: a picture. progress: a bar from 0 to 1. divider: a line. button: an action."
             for key in ["chart", "table", "input", "lines", "options", "min", "max", "step", "placeholder", "id", "on", "bind"] {
                 elementProperties[key] = nil
             }
