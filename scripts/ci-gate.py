@@ -10,7 +10,10 @@ Policy:
   smoke       must be success (the one macOS job: the build, and on a
               scheduled or dispatched run the unit and UI smoke classes), or skipped when the plan job
               succeeded and said the change doesn't need it (--smoke-needed
-              false: a PR that changes only docs and review config)
+              false: a PR that changes only docs and review config).
+              --smoke-needed held is a fork's PR that waits for a maintainer's
+              run-review label before it gets a Mac: skipped, and the gate
+              fails, since nothing compiled the change
   self-test   must be success (the CI-tooling regression suites)
 
 Otherwise no hosted job is legitimately skipped: the plan job fails closed on
@@ -28,14 +31,18 @@ import argparse
 import sys
 
 REQUIRED_SUCCESS = ("plan", "smoke", "self-test")
+HELD = ("this PR hasn't been built on a Mac yet. Nothing is wrong with it: a maintainer adds "
+        "the run-review label to start that build, and CI runs again by itself")
 
 
 def verdict(plan: str, smoke: str, self_test: str, smoke_needed: str = "true") -> tuple:
     """Return (passed, reason). Reason lists every violated expectation."""
     results = {"plan": plan, "smoke": smoke, "self-test": self_test}
     failures = []
+    if plan == "success" and smoke == "skipped" and smoke_needed == "held":
+        failures.append(HELD)
     for name in REQUIRED_SUCCESS:
-        if (name == "smoke" and plan == "success" and smoke_needed == "false"
+        if (name == "smoke" and plan == "success" and smoke_needed in ("false", "held")
                 and smoke == "skipped"):
             continue
         if results[name] != "success":
@@ -49,7 +56,8 @@ def main(argv=None) -> int:
     parser.add_argument("--smoke", required=True)
     parser.add_argument("--self-test", required=True)
     parser.add_argument("--smoke-needed", default="true",
-                        help="the plan job's smoke output; only 'false' lets a skipped smoke pass")
+                        help="the plan job's smoke output; only 'false' lets a skipped smoke pass, "
+                             "and 'held' says why it doesn't")
     args = parser.parse_args(argv)
 
     passed, reason = verdict(args.plan, args.smoke, args.self_test, args.smoke_needed)

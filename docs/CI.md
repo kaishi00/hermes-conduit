@@ -16,7 +16,7 @@ per account, waiting for a runner had become the main cost.
 
 | Workflow | When | What runs | Gates a merge? |
 |---|---|---|---|
-| `.github/workflows/ci.yml` | every PR and every push to `main`, `linked-rooms` or `all-live` (each of those branches runs its own copy) | the Linux validation and CI-tooling self-test, and **one macOS job** (`Smoke`, left out of a docs-only PR or one-commit docs-only push) that builds the app and its test targets once and runs `GuestAccessTests` on guest PRs ([Tests every 3 hours](#tests-every-3-hours)) | yes, through the single `CI Gate` check |
+| `.github/workflows/ci.yml` | every PR and every push to `main`, `linked-rooms` or `all-live` (each of those branches runs its own copy) | the Linux validation and CI-tooling self-test, and **one macOS job** (`Smoke`, left out of a docs-only PR or one-commit docs-only push, and [held on a fork's PR](#fork-prs-and-the-mac)) that builds the app and its test targets once and runs `GuestAccessTests` on guest PRs ([Tests every 3 hours](#tests-every-3-hours)) | yes, through the single `CI Gate` check |
 | `.github/workflows/ci.yml`, scheduled | every 3 hours on `main`, dispatched by a timer on the Hermes host at :11 past 00, 03, ... UTC ([scripts/nightly-timer/](../scripts/nightly-timer/README.md)) with its own cron (:41) as a backup, either skipped when the run on `main` before it tested the same head (passed, failed or hit its timeout), and on demand (Actions > CI > Run workflow, any branch) | the same build, then on a booted simulator the pinned unit smoke tests, the unit classes the merges since that run touched, and the pinned UI smoke tests | no; whoever merged a break fixes `main` forward |
 | `.github/workflows/nightly.yml` | nightly on `main` at 3:17 AM ET, dispatched by a timer on the Hermes host ([scripts/nightly-timer/](../scripts/nightly-timer/README.md)) with its own cron as a backup that skips when that run happened, and on demand (Actions > Nightly > Run workflow) | **every unit class** except the timing families in `unit_shards` balanced jobs, the timing/performance/dormancy families repeated 3 times, and the **complete UI suite** in `nightly_ui_shards` jobs, no job retrying its own tests (`nightly-rerun.yml` reruns only a nightly run's jobs that never got a runner; an invocation whose simulator runtime was lost before any test ran runs once more after a reboot, `scripts/ci-recover-lost-runtime.sh`) | no; a failed nightly run opens a `nightly-red` issue (`ci-red-issues.yml`) and emails the owner |
 | `.github/workflows/ci-red-issues.yml` | each scheduled or dispatched CI or Nightly run on `main` that completes | `scripts/ci-red-issue.py`: a failed scheduled smoke run (its Smoke job ran and failed or hit its timeout, which GitHub reports as cancelled) or nightly run (not one lost only to unacquired jobs before its third attempt) opens a `smoke-red` or `nightly-red` issue naming the run, its failed jobs and the merges since the last pass, or comments on the open one; a passing run closes it | no |
@@ -423,6 +423,27 @@ and Hermes instances live at once) until Eric has tested each stage; its
 TestFlight builds are archived from that branch, see
 [RELEASE_WORKFLOW.md](RELEASE_WORKFLOW.md#builds-from-a-long-lived-branch).
 
+#### Fork PRs and the Mac
+
+A fork's PR gets a macOS runner only when its author is on the trusted list
+(`opencode-review.yml`'s; `ci.yml` has a copy, and a test keeps them the same)
+or it has the `run-review` label. On 2026-12-23 one contributor's 20 draft PRs
+in hermes-conduit-desktop held the five runners for hours, with `main`, our PRs
+and a desktop release queued behind them, so Eric asked that other
+contributors' PRs not take one by themselves. The Linux checks still run on
+every push. The plan job's `smoke` output is `held` (never for a PR that needs
+no Mac build, such as a docs-only one), Smoke is skipped, and `CI Gate` fails
+with a message that nothing is wrong with the PR, because nothing has compiled
+it.
+
+A maintainer adds `run-review` after reading the PR. That starts the reviews,
+and `opencode-review.yml`'s `mac-build` job runs the head's CI again when no
+macOS job built it (stopping it first if it's still going). The plan job reads
+the PR's labels when it runs, not from the event, so that rerun and every later
+push build while the label stays. hermes-conduit-desktop has the same rule for
+its macOS package, which is left out of the matrix; Linux and Windows still
+package.
+
 A nightly run schedules 8 macOS jobs (2 unit shards + 3 timing repeats + 3 UI
 shards), so three of them queue behind the ceiling, and a nightly that
 overlaps a PR run slows both. That is accepted: nightly results are not
@@ -767,7 +788,8 @@ protection. It passes only when:
   its build, its guest PR tests, or on a scheduled run its unit or UI smoke step, failed. The one
   legitimate skip is the plan job's: its `smoke` output is `false` on a PR
   or push that doesn't need the macOS build, and the gate passes a skipped `smoke`
-  only then. Otherwise `plan-tests.py smoke` fails closed on an empty curated
+  only then. A fork's PR waiting for the `run-review` label has `held` there, and
+  fails the gate ([Fork PRs and the Mac](#fork-prs-and-the-mac)). Otherwise `plan-tests.py smoke` fails closed on an empty curated
   selection and both smoke test steps refuse to run unfiltered, so a
   `skipped` job means an upstream failure cascade — which fails the gate.
 
