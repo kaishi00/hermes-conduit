@@ -455,7 +455,11 @@ jobs:
       - name: Card schema matches the plugin's
         # Conduit/Cards/card-schema.json and the shared test vectors are
         # copies of hermes-conduit-notifier main's cards/, so the two sides
-        # read one definition.
+        # read one definition; so is the card runtime. A copy that is only
+        # behind warns; one the plugin never had fails. The token reads the
+        # plugin's history.
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: python3 scripts/check-card-schema.py --repo-root .
 
       - name: Feature map paths exist
