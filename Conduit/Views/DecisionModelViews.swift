@@ -111,10 +111,10 @@ struct DecisionModelEntryPage: View {
         SettingsDetailContainer {
             ConduitSettingsSection(title: AppLocalization.string("Decision Model", table: .bots), symbol: "arrow.triangle.branch", tint: .blue) {
                 field(AppLocalization.string("Model Name", table: .bots), id: "model") {
-                    TextField("gpt-6-luna", text: $entry.model)
+                    TextField(text: $entry.model, prompt: Text(verbatim: "gpt-6-luna")) { EmptyView() }
                 }
-                field(AppLocalization.string("Endpoint", table: .bots), id: "endpoint") {
-                    TextField("https://api.openai.com/v1/decisions", text: $entry.endpoint)
+                field(AppLocalization.string("Endpoint"), id: "endpoint") {
+                    TextField(text: $entry.endpoint, prompt: Text(verbatim: "https://api.openai.com/v1/decisions")) { EmptyView() }
                         .keyboardType(.URL)
                 }
                 if !entry.endpoint.isEmpty, let problem = entry.problem {
@@ -147,7 +147,7 @@ struct DecisionModelEntryPage: View {
             isPresented: Binding(get: { warning != nil }, set: { if !$0 { warning = nil } }),
             presenting: warning
         ) { _ in
-            Button(AppLocalization.string("Use It Anyway", table: .voice)) { Task { @MainActor in await submit(confirmed: true) } }
+            Button(AppLocalization.string("Use It Anyway")) { Task { @MainActor in await submit(confirmed: true) } }
             Button(AppLocalization.string("Cancel"), role: .cancel) {}
         } message: { Text(verbatim: $0) }
     }
