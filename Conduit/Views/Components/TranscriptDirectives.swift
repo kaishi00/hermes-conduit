@@ -221,7 +221,7 @@ enum TranscriptDirectives {
     }
 
     /// `text` with each card it writes as `said` names it; nil drops it.
-    private static func writtenCardsSaid(_ text: String, as said: (String?) -> String?) -> String {
+    static func writtenCardsSaid(_ text: String, as said: (String?) -> String?) -> String {
         let pieces = cardPieces(in: text)
         guard pieces != [.text(text)] else { return text }
         return pieces.compactMap { piece -> String? in

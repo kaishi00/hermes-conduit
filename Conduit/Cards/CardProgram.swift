@@ -511,6 +511,8 @@ final class CardProgram: ObservableObject {
         enqueue { [weak self] in
             guard let self else { return }
             let answer = await self.ask(worker, ["op": "event", "event": event], limit: CardCode.eventLimit)
+            // One that took too long was heard, and stopped the card: sent to
+            // the card it grows into, it would stop that one too.
             done(self.worker == worker)
             guard self.worker == worker else { return }
             guard let answer else { return self.fail(card) }
