@@ -173,7 +173,12 @@ extension AppState {
             // While Conduit is still connecting (a cold launch from the
             // link, a reconnect) it waits for the connection, as a list's
             // tap does (`openBotChatFromList`).
-            let connected = await self.connectionComesUp(within: Self.listOpenConnectionWait)
+            // Its saved copy shows sooner, as from a list's tap.
+            let keepsCopy = !(self.client != nil && self.isConnected)
+                && Self.linkedBot(named: profile, in: self.shownBotRoster).flatMap { self.keptBotChatOpenID(of: $0) } != nil
+            let connected = await self.connectionComesUp(
+                within: keepsCopy ? Self.keptBotChatConnectionWait : Self.listOpenConnectionWait
+            )
             // A newer link or list tap, another dashboard or a server switch
             // while it waited is the later choice: this one says nothing.
             guard request == self.botChatOpenRequests, dashboardID == self.activeDashboardID,

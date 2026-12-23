@@ -3160,11 +3160,13 @@ final class OfflineChatCacheTests: XCTestCase {
     func testABotChatOpensOfflineFromItsSavedCopy() async throws {
         useInMemoryKeychain()
         let link = HermesLink()
+        var timesOut = false
         var resumed: [String] = []
         var operations = connectedLifecycle(catalog: { _ in [] }, opened: OpenedChats())
         operations.openSession = nil
         operations.openSessionWithProfile = { _, sessionID, _, profile in
             if link.isDown { throw HermesError.notConnected }
+            if timesOut { throw HermesError.timeout("session.resume") }
             let bot = profile ?? "default"
             resumed.append("\(bot):\(sessionID)")
             return SessionResumeResult(
@@ -3227,6 +3229,20 @@ final class OfflineChatCacheTests: XCTestCase {
         await waitUntil { appState.offlineChatPresentation == nil && !appState.messages.isEmpty }
         XCTAssertEqual(resumed.last, "scout:scout-chat", "The reconnect resumed it in place")
         XCTAssertEqual(appState.activeBotChatProfile, "scout")
+
+        // Hermes not answering in time, with the connection still up, leaves
+        // the copy up too, under the reason rather than back on the list.
+        timesOut = true
+        appState.showSidebar = true
+        appState.beginOpeningBotChat("atlas", label: "atlas")
+        let unanswered = await appState.openBotChatFromList(atlas)
+        XCTAssertTrue(unanswered)
+        XCTAssertTrue(appState.isConnected)
+        XCTAssertFalse(appState.showSidebar)
+        XCTAssertEqual(appState.activeBotChatProfile, "atlas")
+        XCTAssertEqual(appState.chatRowsOnScreen.map(\.id), ["atlas-reply-1"])
+        XCTAssertTrue(appState.copyWaitsForHermes)
+        XCTAssertNotNil(appState.errorMessage)
     }
 
     /// Opened offline at launch, before there is any connection, a Bot Chat

@@ -297,7 +297,7 @@ extension AppState {
         let epoch = botRosterEpoch
         let waited = !(client != nil && isConnected) && isRecoveringConnection
         let request = botChatOpenRequests
-        let keepsCopy = keptBotChatOpenID(of: bot) != nil
+        let keepsCopy = waited && keptBotChatOpenID(of: bot) != nil
         _ = await connectionComesUp(within: keepsCopy ? min(connectionWait, Self.keptBotChatConnectionWait) : connectionWait)
         // While it waited, a newer tap or navigation took over, or the
         // list came back (Back): this tap stands down, saying nothing.
@@ -309,9 +309,12 @@ extension AppState {
             outcome = .opened
         } else {
             let opened = await openBotChatOutcome(for: bot)
-            // The connection went while it was opening.
-            if opened == .failed, !isConnected, await showKeptBotChat(of: bot) {
-                if errorMessageWrites != writes { errorMessage = nil }
+            // The connection went while it was opening, or Hermes never
+            // answered and the bot's copy stands in for its chat.
+            let copyStandsIn = copyWaitsForHermes && activeBotChatProfile.map { profilesMatch($0, bot.name) } == true
+            if opened == .failed, !isConnected || copyStandsIn, await showKeptBotChat(of: bot) {
+                // Still connected, no banner says why: the error stays.
+                if !isConnected, errorMessageWrites != writes { errorMessage = nil }
                 outcome = .opened
             } else {
                 outcome = opened
@@ -343,7 +346,7 @@ extension AppState {
     /// The id `bot`'s saved copy opens by while Hermes can't be asked for
     /// it: the canonical chat the roster names when the copy is of that one,
     /// else the copy's own stored id. Nil with no copy.
-    private func keptBotChatOpenID(of bot: BotProfile) -> String? {
+    func keptBotChatOpenID(of bot: BotProfile) -> String? {
         guard actingOnRuntimeOnScreen, let kept = keptBotChatCopy(of: bot.name) else { return nil }
         let openedAs = kept.transcript.sessionID
         return [bot.canonicalSession?.resolvedID, bot.canonicalSessionID, confirmedDurableSessionID(forRuntime: openedAs)]

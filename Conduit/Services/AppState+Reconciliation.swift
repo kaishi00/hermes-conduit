@@ -2743,6 +2743,9 @@ extension AppState {
             }
             // A later restore of the chat that works takes it down again.
             shownChat.chatErrorShown = chatSyncErrorMessage.map { ChatErrorShown(message: $0, isRestoreFailure: true) }
+            // A reconnect's resume that lost its connection too leaves the
+            // copy's banner to say so.
+            hideRestoreErrorUnderCopyWaitingForHermes()
             settleReconciliation(token, automaticSyncOperationID: automaticSyncOperationID)
             chatResumeCoordinator.abandonPendingAutomaticSync(ownedBy: automaticSyncOperationID)
             return false
