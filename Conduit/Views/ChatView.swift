@@ -3253,7 +3253,7 @@ struct SettledAssistantMessageContent: View, Equatable {
 
             if !message.content.isEmpty {
                 if placedBoards.isEmpty {
-                    markdown(message.content)
+                    words(message.content)
                 } else {
                     // Cut at the lines that place a board, each board drawn
                     // where its line was.
@@ -3262,8 +3262,7 @@ struct SettledAssistantMessageContent: View, Equatable {
                         ForEach(Array(pieces.enumerated()), id: \.offset) { _, piece in
                             switch piece {
                             case .text(let text):
-                                markdown(text)
-                                    .allowsHitTesting(keptChat == nil)
+                                words(text)
                             case .board(let id):
                                 PlacedBoardView(id: id, reply: message.id)
                             }
@@ -3279,6 +3278,26 @@ struct SettledAssistantMessageContent: View, Equatable {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    /// The reply's words. In a chat kept beside they're cut at the cards the
+    /// reply writes, so those take taps and the words around them don't.
+    @ViewBuilder
+    private func words(_ source: String) -> some View {
+        if keptChat == nil {
+            markdown(source)
+        } else {
+            VStack(alignment: .leading, spacing: 10) {
+                ForEach(Array(TranscriptDirectives.cardPieces(in: source).enumerated()), id: \.offset) { _, piece in
+                    switch piece {
+                    case .text(let text):
+                        markdown(text).allowsHitTesting(false)
+                    case .card(let block, _):
+                        markdown(block)
+                    }
+                }
+            }
+        }
     }
 
     private func markdown(_ source: String) -> some View {

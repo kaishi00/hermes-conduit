@@ -1,0 +1,332 @@
+//
+//  ReplyCards.swift
+//  Conduit
+//
+//  Cards Hermes writes straight into a reply (docs/FEATURE_MAP.md: Cards
+//  Hermes shows, stage 2): a fenced `ui` block of JSX-style tags. The plugin
+//  compiles it (POST /boards/ui, its card_markup.py) to the composed card
+//  conduit_show would have drawn, with the same checks, so Conduit draws
+//  what comes back and never reads the markup itself. While the reply
+//  streams, the markup so far is sent as its tags close, one ask at a time
+//  and the newest wins, so the card grows as Hermes writes it, and what the
+//  user did to it stays (GrowingCards). A block whose card doesn't come
+//  shows as the code it is. Conduit for desktop does the same
+//  (desktop src/renderer/src/state/replyCards.ts).
+//
+
+import SwiftUI
+
+/// A block's card and its Markdown, for a card this Conduit can't draw.
+struct ReplyCard: Equatable {
+    /// The markup it was compiled from.
+    let markup: String
+    let card: RichCard?
+    let markdown: String
+
+    /// Whether it draws as `other` does: the same card, whatever was
+    /// written since that drew nothing.
+    func looksLike(_ other: ReplyCard?) -> Bool {
+        guard let other else { return false }
+        return card?.normalizedJSON == other.card?.normalizedJSON && markdown == other.markdown
+    }
+}
+
+/// How a chat's `ui` blocks reach its own host's compiler; nil where the
+/// chat has none (a saved copy, a plugin without "ui-cards").
+struct ReplyCardAccess {
+    enum Answer {
+        case card(ReplyCard)
+        /// Nothing in the block draws.
+        case nothing
+    }
+
+    /// Nil when the host didn't answer.
+    let compile: @MainActor (_ markup: String, _ isFinal: Bool) async -> Answer?
+
+    static let capability = "ui-cards"
+
+    static func path(profile: String) -> String {
+        var components = URLComponents()
+        components.queryItems = [URLQueryItem(name: "profile", value: profile)]
+        return "/api/plugins/conduit_push/boards/ui?" + (components.percentEncodedQuery ?? "")
+    }
+
+    /// Through a dashboard's plugin, its bridge taken as each ask goes.
+    static func through(profile: String, bridge: @escaping @MainActor () -> DashboardTicketBridge?) -> ReplyCardAccess {
+        ReplyCardAccess { markup, isFinal in
+            guard let bridge = bridge() else { return nil }
+            let block: [String: Any] = ["markup": markup, "final": isFinal]
+            let answer: [String: Any]? = try? await bridge.requestJSON(
+                path: path(profile: profile), method: "POST", body: ["blocks": [block]],
+                timeoutMilliseconds: 10_000, readsOnly: true)
+            return read(answer, markup: markup)
+        }
+    }
+
+    /// The plugin's answer for one block, or nil when it isn't one.
+    static func read(_ answer: [String: Any]?, markup: String) -> Answer? {
+        guard let first = (answer?["cards"] as? [Any])?.first else { return nil }
+        guard let entry = first as? [String: Any], let json = entry["card"] as? [String: Any],
+              json["type"] as? String == RichCard.Kind.composed.rawValue else { return .nothing }
+        return .card(ReplyCard(markup: markup, card: RichCard(normalized: json, id: 0),
+                               markdown: entry["markdown"] as? String ?? ""))
+    }
+}
+
+/// The blocks compiled this launch, so a row drawn again draws its cards at
+/// once: each whole block, and the newest part of one being written.
+@MainActor
+final class ReplyCards {
+    static let shared = ReplyCards()
+    static let maxKept = 200
+
+    private struct Entry {
+        let markup: String
+        let isFinal: Bool
+        let card: ReplyCard?
+    }
+
+    /// Least recently kept first.
+    private var entries: [Entry] = []
+
+    func keep(_ card: ReplyCard?, markup: String, isFinal: Bool) {
+        entries.removeAll { ($0.isFinal == isFinal && $0.markup == markup) || (!$0.isFinal && markup.hasPrefix($0.markup)) }
+        entries.append(Entry(markup: markup, isFinal: isFinal, card: card))
+        if entries.count > Self.maxKept { entries.removeFirst(entries.count - Self.maxKept) }
+    }
+
+    /// A whole block's answer: its card, `.some(nil)` when nothing in it
+    /// draws, nil when it wasn't compiled.
+    func whole(_ markup: String) -> ReplyCard?? {
+        entries.last { $0.isFinal && $0.markup == markup }.map(\.card)
+    }
+
+    /// The card of what was written of a block before this much of it: a
+    /// reply that settles, or a row scrolled back, starts from it.
+    func earlier(_ markup: String) -> ReplyCard? {
+        entries.last { !$0.isFinal && $0.card != nil && markup.hasPrefix($0.markup) }?.card
+    }
+
+    /// What's asked for a block: while it's being written, up to its last
+    /// closed tag, since nothing after that draws yet.
+    nonisolated static func askable(_ markup: String, isFinal: Bool) -> String {
+        if isFinal { return markup }
+        guard let end = markup.lastIndex(of: ">") else { return "" }
+        return String(markup[...end])
+    }
+}
+
+/// One block's card as it's written.
+@MainActor
+final class ReplyCardModel: ObservableObject {
+    /// The least time between two asks while the block is being written.
+    static let askGap: Duration = .milliseconds(250)
+    /// How long a whole block may go without a card before it shows as
+    /// code; a card that still comes replaces it.
+    static let codeAfter: Duration = .seconds(5)
+    /// When a whole block's ask that failed goes again.
+    static let again: [Duration] = [.seconds(1), .seconds(4), .seconds(15)]
+
+    @Published private(set) var shown: ReplyCard?
+    /// The whole block was compiled, and nothing in it draws.
+    @Published private(set) var drawsNothing = false
+
+    private var access: ReplyCardAccess?
+    private var wanted: (markup: String, isFinal: Bool)?
+    private var asking = false
+    private var failures = 0
+    private let kept: ReplyCards
+
+    init(kept: ReplyCards? = nil) {
+        self.kept = kept ?? ReplyCards.shared
+    }
+
+    /// The block as it's written now, and how to compile it.
+    func write(_ markup: String, isFinal: Bool, access: ReplyCardAccess?) {
+        self.access = access
+        let asked = ReplyCards.askable(markup, isFinal: isFinal)
+        guard !asked.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+        if isFinal, let whole = kept.whole(asked) {
+            wanted = nil
+            return show(whole, isFinal: true)
+        }
+        if shown == nil, let earlier = kept.earlier(asked) { shown = earlier }
+        wanted = (asked, isFinal)
+        ask()
+    }
+
+    private func ask() {
+        guard !asking, wanted != nil, access != nil else { return }
+        asking = true
+        Task { [weak self] in
+            while let pause = await self?.askOnce() {
+                try? await Task.sleep(for: pause)
+            }
+        }
+    }
+
+    /// Asks for the newest markup; how long to wait before the next ask, or
+    /// nil when there's none to make.
+    private func askOnce() async -> Duration? {
+        guard let next = wanted, let access else {
+            asking = false
+            return nil
+        }
+        wanted = nil
+        let answer = await access.compile(next.markup, next.isFinal)
+        switch answer {
+        case .card(let card):
+            failures = 0
+            kept.keep(card, markup: next.markup, isFinal: next.isFinal)
+            show(card, isFinal: next.isFinal)
+        case .nothing:
+            failures = 0
+            if next.isFinal { kept.keep(nil, markup: next.markup, isFinal: true) }
+            show(nil, isFinal: next.isFinal)
+        case nil:
+            // A part's next one asks again anyway; a whole block has none.
+            if next.isFinal, wanted == nil, failures < Self.again.count {
+                wanted = next
+                failures += 1
+                return Self.again[failures - 1]
+            }
+        }
+        guard wanted != nil else {
+            asking = false
+            return nil
+        }
+        return Self.askGap
+    }
+
+    private func show(_ card: ReplyCard?, isFinal: Bool) {
+        // A part that draws nothing yet leaves what's shown.
+        if isFinal { drawsNothing = card == nil }
+        guard card != nil || isFinal else { return }
+        if let card, card.looksLike(shown) { return }
+        if shown != card { shown = card }
+    }
+}
+
+// MARK: - A card that grows
+
+/// What the user did to a card a reply is still writing, for the card it
+/// grows into: in the same row, or in the settled one that takes its place.
+@MainActor
+final class GrowingCard {
+    let markup: String
+    let chat: String?
+    /// The program of the view that draws it, while that view lasts.
+    private(set) weak var owner: CardProgram?
+    /// When its view went.
+    var leftAt: Date?
+    var values: [String: String] = [:]
+    var open = false
+    /// Its code's state: the values it declares, what it last drew and
+    /// holds, and whether the host's kept state couldn't be read.
+    var declared: [String] = []
+    var drawn: [String: Any]?
+    var state: [String: Any] = [:]
+    var hostUnread = false
+    /// Each field's newest change its code hasn't answered.
+    var unanswered: [String: (path: String, value: String)] = [:]
+
+    init(markup: String, chat: String?, owner: CardProgram?) {
+        self.markup = markup
+        self.chat = chat
+        self.owner = owner
+    }
+
+    /// Whether it's still on screen, or was a moment ago.
+    func isCurrent(now: Date = Date()) -> Bool {
+        if let leftAt { return now.timeIntervalSince(leftAt) < GrowingCards.keptFor }
+        return owner != nil
+    }
+}
+
+@MainActor
+enum GrowingCards {
+    /// How long a card whose row went may still be taken up by another row.
+    static let keptFor: TimeInterval = 10
+    private static let maxKept = 40
+    private static var cards: [GrowingCard] = []
+
+    /// The card `markup` grew from: the newest one whose markup it starts
+    /// with, in this chat.
+    static func before(_ markup: String, chat: String?, sameChat: @MainActor (String, String) -> Bool) -> GrowingCard? {
+        cards.last { card in
+            guard card.isCurrent(), markup.hasPrefix(card.markup) else { return false }
+            guard let old = card.chat, let chat else { return card.chat == chat }
+            return old == chat || sameChat(old, chat)
+        }
+    }
+
+    static func add(_ card: GrowingCard) {
+        cards.removeAll { !$0.isCurrent() || ($0.owner != nil && $0.owner === card.owner) }
+        cards.append(card)
+        if cards.count > maxKept { cards.removeFirst(cards.count - maxKept) }
+    }
+}
+
+// MARK: - The block in a reply
+
+/// A `ui` block where the reply has it: its card, or `code` where no card
+/// comes (another surface than a chat's rows, a plugin that doesn't compile
+/// it, a block that draws nothing).
+struct ReplyCardBlock<Code: View>: View {
+    let markup: String
+    /// False while the reply may still be writing it.
+    let isComplete: Bool
+    @ViewBuilder let code: () -> Code
+
+    @Environment(\.chatRowState) private var rowState
+    @Environment(\.chatRowActions) private var rowActions
+    @Environment(\.chatRowsKeptChat) private var keptChat
+    @StateObject private var model = ReplyCardModel()
+    @State private var isLate = false
+
+    /// Whether a fenced block's language makes it a card.
+    static func draws(_ language: String) -> Bool { TranscriptDirectives.isCardLanguage(language) }
+
+    /// As a board's (ChatBoardView): a kept chat's own, the open chat's
+    /// otherwise, and nil outside a chat's rows.
+    private var context: RichCardActionContext? {
+        guard let appState = rowActions?.appState else { return nil }
+        if let keptChat { return appState.richCardActionContext(keptChat: keptChat) }
+        return appState.richCardActionContext(canSend: rowState.cardsCanSend, keepsCardState: !rowState.isOffline)
+    }
+
+    var body: some View {
+        let context = context
+        let access = context?.replyCards
+        let asked = ReplyCards.askable(markup, isFinal: isComplete)
+        Group {
+            if let shown = model.shown {
+                if let card = shown.card {
+                    RichComposedCard(card: card, growing: shown.markup)
+                } else {
+                    RichBoardMarkdown(markdown: shown.markdown)
+                }
+            } else if access != nil, !model.drawsNothing, !isLate {
+                Text(AppLocalization.string("Loading…"))
+                    .scaledFont(.caption)
+                    .foregroundStyle(.secondary)
+            } else {
+                code()
+            }
+        }
+        .environment(\.richCardActions, context)
+        .environment(\.richCardHostDashboard, keptChat?.dashboardID ?? rowActions?.appState.richCardHostDashboard)
+        .frame(maxWidth: model.shown == nil ? nil : 560, alignment: .leading)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .onAppear { model.write(markup, isFinal: isComplete, access: access) }
+        .onChange(of: asked) { _, _ in model.write(markup, isFinal: isComplete, access: access) }
+        .onChange(of: isComplete) { _, _ in model.write(markup, isFinal: isComplete, access: access) }
+        // The plugin's report landing after the row was drawn asks then.
+        .onChange(of: access != nil) { _, _ in model.write(markup, isFinal: isComplete, access: access) }
+        .task(id: isComplete) {
+            guard isComplete else { return }
+            try? await Task.sleep(for: ReplyCardModel.codeAfter)
+            if !Task.isCancelled { isLate = true }
+        }
+    }
+}

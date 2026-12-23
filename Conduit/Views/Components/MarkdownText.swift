@@ -1124,35 +1124,12 @@ struct MarkdownBlockView: View {
             )
 
         case .code(let language, let source):
-            switch MarkdownBlockView.codePresentation(language: language, source: source) {
-            case .guardedMermaid:
-                // The #88 Mermaid guard, applied per block: a diagram past
-                // the guard size renders as a copyable bounded card no
-                // matter how small the enclosing message is.
-                GuardedSourceCard(
-                    title: "Mermaid",
-                    icon: "point.3.connected.trianglepath.dotted",
-                    source: source,
-                    guardBytes: MarkdownLargeDocumentPolicy.mermaidGuardBytes
-                )
-            case .mermaid:
-                MarkupBlock(kind: .mermaid, source: source, isComplete: !isStreamingTail)
-            case .svg:
-                MarkupBlock(kind: .svg, source: source, isComplete: !isStreamingTail)
-            case .slicedCode:
-                LargeCodeBlockView(
-                    source: source,
-                    language: language,
-                    usesAccentSurface: usesAccentSurface
-                )
-            case .code:
-                ChatCodeBlock(
-                    source: source,
-                    language: language,
-                    usesAccentSurface: usesAccentSurface,
-                    selectionCoordinator: selectionCoordinator,
-                    selectionSegment: selectionSegment(id: "block-\(blockIndex)-code")
-                )
+            // A card the reply wrote (ReplyCards). Only what Hermes said
+            // draws one, and it reads host files; words the user sent don't.
+            if ReplyCardBlock<EmptyView>.draws(language), gatewayMediaDataURL != nil, !usesAccentSurface {
+                ReplyCardBlock(markup: source, isComplete: !isStreamingTail) { codeView(language: language, source: source) }
+            } else {
+                codeView(language: language, source: source)
             }
 
         case .divider:
@@ -1160,6 +1137,40 @@ struct MarkdownBlockView: View {
                 .fill(Color.secondary.opacity(0.22))
                 .frame(height: 1)
                 .padding(.vertical, 5)
+        }
+    }
+
+    @ViewBuilder
+    private func codeView(language: String, source: String) -> some View {
+        switch MarkdownBlockView.codePresentation(language: language, source: source) {
+        case .guardedMermaid:
+            // The #88 Mermaid guard, applied per block: a diagram past
+            // the guard size renders as a copyable bounded card no
+            // matter how small the enclosing message is.
+            GuardedSourceCard(
+                title: "Mermaid",
+                icon: "point.3.connected.trianglepath.dotted",
+                source: source,
+                guardBytes: MarkdownLargeDocumentPolicy.mermaidGuardBytes
+            )
+        case .mermaid:
+            MarkupBlock(kind: .mermaid, source: source, isComplete: !isStreamingTail)
+        case .svg:
+            MarkupBlock(kind: .svg, source: source, isComplete: !isStreamingTail)
+        case .slicedCode:
+            LargeCodeBlockView(
+                source: source,
+                language: language,
+                usesAccentSurface: usesAccentSurface
+            )
+        case .code:
+            ChatCodeBlock(
+                source: source,
+                language: language,
+                usesAccentSurface: usesAccentSurface,
+                selectionCoordinator: selectionCoordinator,
+                selectionSegment: selectionSegment(id: "block-\(blockIndex)-code")
+            )
         }
     }
 

@@ -13,6 +13,9 @@ import UIKit
 
 struct RichComposedCard: View {
     let card: RichCard
+    /// The markup of a card its reply may still be writing (ReplyCards): as
+    /// it grows, what the user did to it stays. Nil for any other card.
+    var growing: String? = nil
 
     @State private var values: [String: String] = [:]
     /// A card with state or code runs it (CardProgram): what it draws shows,
@@ -20,6 +23,8 @@ struct RichComposedCard: View {
     @StateObject private var program = CardProgram()
     @State private var open = false
     @State private var selectedFrameID: String?
+    /// What this row keeps of a growing card.
+    @State private var grown: GrowingCard?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.richCardActions) private var context
 
@@ -130,12 +135,14 @@ struct RichComposedCard: View {
                 }
             }
         }
-        .onAppear {
-            startValues()
-            startCode()
+        .onAppear { start() }
+        .onDisappear {
+            program.end()
+            grown?.leftAt = Date()
         }
-        .onDisappear { program.end() }
-        .onChange(of: card.normalizedJSON) { _, _ in restart() }
+        .onChange(of: card.normalizedJSON) { _, _ in
+            if growing == nil { restart() } else { start() }
+        }
         // What the code drew shows in each field the user isn't moving now.
         .onChange(of: program.answers) { _, _ in
             guard card.runsCode, let drawn = program.drawn else { return }
@@ -165,6 +172,7 @@ struct RichComposedCard: View {
         // A board's tabs draw one card at a time, so a tab switch remounts
         // this view: what was typed and folded is kept for when it's back.
         .onChange(of: values) { old, new in
+            grown?.values = new
             // Seeding a card's starting values on mount isn't typing: only
             // a change to a filled card counts, so scrolling past cards
             // doesn't push out the one typed in.
@@ -172,6 +180,7 @@ struct RichComposedCard: View {
             RichCardFieldMemory.shared.keep(card: card, chat: chat, values: new, open: open, sameChat: sameChat)
         }
         .onChange(of: open) { _, new in
+            grown?.open = new
             RichCardFieldMemory.shared.keep(card: card, chat: chat, values: values, open: new, sameChat: sameChat)
         }
     }
@@ -190,15 +199,38 @@ struct RichComposedCard: View {
     private func restart() {
         values = [:]
         open = false
+        grown = nil
+        start()
+    }
+
+    private func start() {
+        let before = grow()
         startValues()
-        startCode()
+        startCode(from: before)
+    }
+
+    /// Takes up what the user did to the card this one grew from, here or
+    /// in the row it takes the place of; nil when it grew from none.
+    private func grow() -> GrowingCard? {
+        guard let growing else { return nil }
+        let before = GrowingCards.before(growing, chat: chat, sameChat: sameChat)
+        if let before, values.isEmpty {
+            values = before.values
+            open = before.open
+        }
+        let now = GrowingCard(markup: growing, chat: chat, owner: program)
+        now.values = values
+        now.open = open
+        GrowingCards.add(now)
+        grown = now
+        return before
     }
 
     /// Runs the card's code, saving its state on the chat's host.
-    private func startCode() {
+    private func startCode(from before: GrowingCard? = nil) {
         // A live card that lost its code stops what ran for it.
         guard card.runsCode else { return program.end() }
-        program.start(card, access: context?.cardState)
+        program.start(card, access: context?.cardState, growing: grown, from: before)
     }
 
     private func startValues() {

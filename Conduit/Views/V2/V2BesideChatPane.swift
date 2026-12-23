@@ -474,11 +474,13 @@ private struct V2BesideChatRows: View {
 /// (Eric, 2026-12-23).
 enum BesideChatCards {
     /// Whether `row` draws cards in the pane: Hermes' conduit_show with its
-    /// board, or a reply whose lines place boards the pane holds.
+    /// board, or a reply that writes a card or whose lines place boards the
+    /// pane holds.
     static func holdsCards(_ row: ChatMessage, boards: LineBoards.Placement) -> Bool {
         if row.role == .tool, let tool = row.tool {
             return ClarifyActivity.historyRecord(for: tool, rowID: row.id) == nil && RichBoard.board(for: tool) != nil
         }
+        if row.role == .assistant, TranscriptDirectives.writesCard(row.content) { return true }
         return boards.placed[row.id]?.contains { boards.shown[$0] != nil } == true
     }
 }

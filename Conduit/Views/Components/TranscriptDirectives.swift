@@ -120,19 +120,22 @@ enum TranscriptDirectives {
             text,
             preview: { file in "(a file in the chat: \(fileName(file)))" },
             card: { card in "(a card in the chat made for Hermes Desktop, from \(card.plugin))" },
+            written: { title in title.map { "(a card in the chat: \($0))" } ?? "(a card in the chat)" },
             page: "(a page in the chat)",
             pulse: { added in added.error == nil ? "(a line in the chat says it was added to Pulse)" : "(a line in the chat says it was not added to Pulse)" }
         )
     }
 
     /// `text` with each directive written as `preview` and `card` say, and
-    /// each page the reply wrote in HTML as `page` (ReplyHTML), its other
+    /// each card the reply wrote as a `ui` block as `written` says of its
+    /// title, each page it wrote in HTML as `page` (ReplyHTML), its other
     /// tags taken off; nil drops it. The plugin's Pulse line is written as
     /// `pulse` says, and dropped by default: the reply's own words say what
     /// was added. A line left empty goes; a fenced code block is code.
-    static func rewriting(_ text: String, preview: (String) -> String?, card: (DesktopCardDirective) -> String?, page: String?,
+    static func rewriting(_ text: String, preview: (String) -> String?, card: (DesktopCardDirective) -> String?,
+                          written: (String?) -> String?, page: String?,
                           pulse: (PulseAddedDirective) -> String? = { _ in nil }) -> String {
-        let text = ReplyHTML.withoutTags(ReplyHTML.pagesSaid(text, as: page))
+        let text = ReplyHTML.withoutTags(ReplyHTML.pagesSaid(writtenCardsSaid(text, as: written), as: page))
         return rewritingLines(text) { line in
             guard let segments = segments(in: line) else { return line }
             let kept = segments.compactMap { segment -> String? in
@@ -147,6 +150,86 @@ enum TranscriptDirectives {
             }
             return kept.isEmpty ? nil : kept.joined(separator: " ")
         }
+    }
+
+    // MARK: Cards a reply writes (a fenced `ui` block, ReplyCards)
+
+    /// Whether a fenced block's language makes it a card.
+    static func isCardLanguage(_ language: String) -> Bool {
+        language.trimmingCharacters(in: .whitespaces).lowercased() == "ui"
+    }
+
+    enum CardPiece: Equatable {
+        case text(String)
+        /// A `ui` block, its fence lines included, and the markup in it.
+        case card(source: String, markup: String)
+    }
+
+    /// `text` cut at its `ui` blocks, one still open running to the end; one
+    /// inside another fence is an example.
+    static func cardPieces(in text: String) -> [CardPiece] {
+        guard text.range(of: #"(?im)^[ \t]*(?:`{3,}|~{3,})[ \t]*ui[ \t]*\r?$"#, options: .regularExpression) != nil else {
+            return [.text(text)]
+        }
+        let lines = text.replacingOccurrences(of: "\r\n", with: "\n").components(separatedBy: "\n")
+        var pieces: [CardPiece] = []
+        var run: [String] = []
+        var fence = CodeFence()
+        var index = 0
+        while index < lines.count {
+            let isInside = fence.isOpen
+            let isFenced = fence.isCode(lines[index])
+            let opening = lines[index].trimmingCharacters(in: .whitespaces)
+            guard !isInside, isFenced, let mark = opening.first,
+                  isCardLanguage(String(opening.drop { $0 == mark })) else {
+                run.append(lines[index])
+                index += 1
+                continue
+            }
+            if !run.isEmpty { pieces.append(.text(run.joined(separator: "\n"))) }
+            run = []
+            let start = index
+            index += 1
+            while index < lines.count {
+                _ = fence.isCode(lines[index])
+                index += 1
+                if !fence.isOpen { break }
+            }
+            let markup = lines[(start + 1)..<(fence.isOpen ? index : index - 1)]
+            pieces.append(.card(source: lines[start..<index].joined(separator: "\n"), markup: markup.joined(separator: "\n")))
+        }
+        if !run.isEmpty { pieces.append(.text(run.joined(separator: "\n"))) }
+        return pieces
+    }
+
+    /// Whether the reply writes a card.
+    static func writesCard(_ text: String) -> Bool {
+        cardPieces(in: text).contains { piece in
+            if case .card = piece { return true }
+            return false
+        }
+    }
+
+    /// The title a block gives its card.
+    static func cardTitle(_ markup: String) -> String? {
+        let expression = try! NSRegularExpression(
+            pattern: #"<Card\b[^>]*?\btitle=(?:"([^"\n]{1,120})"|'([^'\n]{1,120})')"#, options: [.caseInsensitive])
+        let whole = markup as NSString
+        guard let match = expression.firstMatch(in: markup, range: NSRange(location: 0, length: whole.length)) else { return nil }
+        let range = match.range(at: 1).location != NSNotFound ? match.range(at: 1) : match.range(at: 2)
+        return whole.substring(with: range)
+    }
+
+    /// `text` with each card it writes as `said` names it; nil drops it.
+    private static func writtenCardsSaid(_ text: String, as said: (String?) -> String?) -> String {
+        let pieces = cardPieces(in: text)
+        guard pieces != [.text(text)] else { return text }
+        return pieces.compactMap { piece -> String? in
+            switch piece {
+            case .text(let words): return words
+            case .card(_, let markup): return said(cardTitle(markup))
+            }
+        }.joined(separator: "\n")
     }
 
     /// `text` without the plugin's hidden board lines, every other
@@ -434,6 +517,9 @@ struct PulseAddedDirective: Equatable {
 /// with nothing after it.
 struct CodeFence {
     private var open: (mark: Character, length: Int)?
+
+    /// Whether the last line read left a fenced block open.
+    var isOpen: Bool { open != nil }
 
     /// Whether `line` is a fence line or inside a fenced block. Call it
     /// for every line, in order.

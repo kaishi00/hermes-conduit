@@ -160,7 +160,7 @@ enum MarkdownSelectionSegmentPlan {
 
     private static func drawsCodeAsMarkup(language: String, source: String) -> Bool {
         let normalized = MarkdownLanguage.normalized(language)
-        return normalized == "mermaid" || (normalized == "svg" && SVGDiagram.isDrawable(source))
+        return normalized == "mermaid" || TranscriptDirectives.isCardLanguage(language) || (normalized == "svg" && SVGDiagram.isDrawable(source))
     }
 }
 

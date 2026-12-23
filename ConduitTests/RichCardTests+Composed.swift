@@ -765,6 +765,138 @@ extension AppStateVoiceCapabilityTests {
         await waitUntil("its last change is saved") { host.saves == [4] }
     }
 
+    // MARK: A card a reply is still writing (ReplyCards, GrowingCards)
+
+    @MainActor
+    func testACardThatGrowsGoesOnFromWhatItsUserDidToIt() async throws {
+        let runtime = PlayedRuntime()
+        let host = KeepingHost()
+        let program = CardProgram(runtime: runtime)
+        let first = GrowingCard(markup: "<Card title=\"Grows in place\">", chat: "c", owner: program)
+        GrowingCards.add(first)
+        program.start(try XCTUnwrap(RichCard(normalized: codeCard, id: 0)), access: host.access, growing: first)
+        await waitUntil("it starts") { program.answers == 1 }
+        program.change(path: "sections.0.items.2", fieldID: "people", value: "4")
+        await waitUntil("the change is answered") { program.answers == 2 }
+        XCTAssertTrue(first.unanswered.isEmpty)
+
+        var grown = codeCard
+        grown["sections"] = (codeCard["sections"] as? [[String: Any]] ?? []) + [["items": [["kind": "text", "text": "More"]]]]
+        let before = GrowingCards.before("<Card title=\"Grows in place\"><Text>More</Text>", chat: "c", sameChat: { $0 == $1 })
+        XCTAssertTrue(before === first)
+        let second = GrowingCard(markup: "<Card title=\"Grows in place\"><Text>More</Text>", chat: "c", owner: program)
+        GrowingCards.add(second)
+        program.start(try XCTUnwrap(RichCard(normalized: grown, id: 0)), access: host.access, growing: second, from: before)
+        XCTAssertTrue(program.running, "it shows what it was until the new one is drawn")
+        await waitUntil("the grown card draws") { program.answers == 3 }
+        XCTAssertEqual(runtime.savedPeople(1), 4, "on the value the user left, not the host's")
+        XCTAssertEqual(host.reads, 1, "it declares nothing new, so the host isn't asked again")
+        XCTAssertEqual(program.drawn?.sections.count, 2)
+        program.end()
+        await waitUntil("the change is saved") { host.saves == [4] }
+    }
+
+    @MainActor
+    func testASettledRowTakesUpTheCardOfTheRowItReplaces() throws {
+        let program = CardProgram(runtime: PlayedRuntime())
+        let streamed = GrowingCard(markup: "<Card title=\"Settles\"><Text>a</Text>", chat: "c", owner: program)
+        GrowingCards.add(streamed)
+        let whole = streamed.markup + "</Card>"
+        let same: @MainActor (String, String) -> Bool = { $0 == $1 }
+        XCTAssertTrue(GrowingCards.before(whole, chat: "c", sameChat: same) === streamed)
+        XCTAssertNil(GrowingCards.before(whole, chat: "d", sameChat: same), "another chat's")
+        XCTAssertTrue(GrowingCards.before(whole, chat: "d", sameChat: { _, _ in true }) === streamed, "the chat under another id")
+        XCTAssertNil(GrowingCards.before("<Card title=\"Other\">", chat: "c", sameChat: same), "a card it didn't grow into")
+        streamed.leftAt = Date()
+        XCTAssertTrue(GrowingCards.before(whole, chat: "c", sameChat: same) === streamed)
+        streamed.leftAt = Date(timeIntervalSinceNow: -GrowingCards.keptFor - 1)
+        XCTAssertNil(GrowingCards.before(whole, chat: "c", sameChat: same), "one long gone")
+    }
+
+    func testAGrownCardKeepsWhatWasTypedInAFieldNoStateHolds() throws {
+        let card: [String: Any] = ["type": "composed", "sections": [["items": [
+            ["kind": "field", "id": "name", "input": "text"],
+            ["kind": "field", "id": "people", "input": "stepper", "value": "2", "bind": [["to": "value", "expr": "people"]]],
+        ]]]]
+        let before: [String: Any] = ["sections": [["items": [
+            ["kind": "field", "id": "name", "value": "Mei"], ["kind": "field", "id": "people", "value": "5"],
+        ]]]]
+        let sections = try XCTUnwrap(CardCode.withFields(card, from: before)["sections"] as? [[String: Any]])
+        let items = try XCTUnwrap(sections.first?["items"] as? [[String: Any]])
+        XCTAssertEqual(items.map { $0["value"] as? String }, ["Mei", "2"], "a bound field shows its state's value")
+    }
+
+    func testTheCardsAReplyWritesAreCutFromItsWords() {
+        let block = "```ui\n<Card title=\"Bagels\">\n</Card>\n```"
+        let text = "Here:\n\(block)\nDone."
+        XCTAssertEqual(TranscriptDirectives.cardPieces(in: text), [
+            .text("Here:"), .card(source: block, markup: "<Card title=\"Bagels\">\n</Card>"), .text("Done."),
+        ])
+        XCTAssertEqual(TranscriptDirectives.cardPieces(in: "~~~UI\n<Card>"), [.card(source: "~~~UI\n<Card>", markup: "<Card>")],
+                       "one still being written")
+        let example = "````\n\(block)\n````"
+        XCTAssertEqual(TranscriptDirectives.cardPieces(in: example), [.text(example)], "an example in another block")
+        XCTAssertFalse(TranscriptDirectives.writesCard("```uix\n<Card>\n```"))
+        XCTAssertEqual(TranscriptDirectives.cardTitle("<Card live='b' title='Tip split'>"), "Tip split")
+        XCTAssertNil(TranscriptDirectives.cardTitle("<Card>"))
+        XCTAssertEqual(PreviewText.plain(text), "Here: 🗂 Bagels Done.")
+        XCTAssertEqual(TranscriptDirectives.naming(in: text), "Here:\n(a card in the chat: Bagels)\nDone.")
+    }
+
+    func testOnlyWhatDrawsIsAskedForWhileACardIsWritten() {
+        XCTAssertEqual(ReplyCards.askable("<Card title=\"a", isFinal: false), "")
+        XCTAssertEqual(ReplyCards.askable("<Card><Text>Hel", isFinal: false), "<Card><Text>")
+        XCTAssertEqual(ReplyCards.askable("<Card><Text>Hel", isFinal: true), "<Card><Text>Hel")
+    }
+
+    func testThePluginsAnswerForABlock() throws {
+        let card: [String: Any] = ["type": "composed", "title": "T", "sections": [["items": [["kind": "text", "text": "a"]]]]]
+        guard case .card(let read)? = ReplyCardAccess.read(["cards": [["card": card, "markdown": "a"]]], markup: "<Card>") else {
+            return XCTFail("not read")
+        }
+        XCTAssertEqual(read.card?.title, "T")
+        XCTAssertEqual(read.markdown, "a")
+        guard case .nothing? = ReplyCardAccess.read(["cards": [NSNull()]], markup: "<Card>") else { return XCTFail("nothing draws") }
+        XCTAssertNil(ReplyCardAccess.read(nil, markup: "<Card>"), "no answer")
+        XCTAssertNil(ReplyCardAccess.read(["cards": [Any]()], markup: "<Card>"))
+    }
+
+    @MainActor
+    func testABlockAsksOneAtATimeAndTheNewestWins() async throws {
+        var asked: [String] = []
+        let access = ReplyCardAccess { markup, isFinal in
+            asked.append(markup)
+            try? await Task.sleep(for: .milliseconds(60))
+            return .card(ReplyCard(markup: markup, card: nil, markdown: markup))
+        }
+        let kept = ReplyCards()
+        let model = ReplyCardModel(kept: kept)
+        model.write("<Card>", isFinal: false, access: access)
+        await waitUntil("the first is asked") { asked == ["<Card>"] }
+        model.write("<Card><Text>a</Text>", isFinal: false, access: access)
+        model.write("<Card><Text>a</Text></Card>", isFinal: true, access: access)
+        await waitUntil("the whole card shows") { model.shown?.markdown == "<Card><Text>a</Text></Card>" }
+        XCTAssertEqual(asked, ["<Card>", "<Card><Text>a</Text></Card>"])
+
+        // The settled row starts from it, with nothing asked.
+        let settled = ReplyCardModel(kept: kept)
+        settled.write("<Card><Text>a</Text></Card>", isFinal: true, access: access)
+        XCTAssertNotNil(settled.shown)
+        XCTAssertEqual(asked.count, 2)
+    }
+
+    @MainActor
+    func testABlockThatDrawsNothingShowsItsCodeOnceItsWhole() async {
+        let access = ReplyCardAccess { _, _ in .nothing }
+        let model = ReplyCardModel(kept: ReplyCards())
+        model.write("<Card>", isFinal: false, access: access)
+        try? await Task.sleep(for: .milliseconds(30))
+        XCTAssertFalse(model.drawsNothing, "more of it may")
+        model.write("<Card></Card>", isFinal: true, access: access)
+        await waitUntil("it says so") { model.drawsNothing }
+        XCTAssertNil(model.shown)
+    }
+
     // MARK: Saving a card's state (CardStateSaver)
 
     /// A host that records each save and answers as told; a save can be

@@ -33,8 +33,12 @@ extension TranscriptDirectives {
     /// Aloud, voice read-backs): previews go, a Desktop card or a page the
     /// reply wrote is a short note, and tags go.
     static func readable(from text: String) -> String {
-        rewriting(text, preview: { _ in nil }, card: { _ in DesktopCardDirective.spokenNote }, page: ReplyHTML.spokenNote)
+        rewriting(text, preview: { _ in nil }, card: { _ in DesktopCardDirective.spokenNote },
+                  written: { ($0 ?? AppLocalization.string("Card")) + "." }, page: ReplyHTML.spokenNote)
     }
+
+    /// Shown where a card the reply wrote is in a preview line.
+    static func cardPreviewNote(_ title: String?) -> String { "🗂 " + (title ?? AppLocalization.string("Card")) }
 }
 
 /// What a Desktop card says about itself.

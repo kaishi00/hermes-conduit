@@ -699,11 +699,13 @@ final class PresentedScreensSync: ObservableObject {
     /// "pulse-prep": a calendar entry's card draws its prep lines (notifier#1680).
     /// "card-code": a composed card's state, code, binds and run buttons run
     /// on the device (CardProgram); until every Conduit says so, the host
-    /// sends cards without them (card_schema.without_code).
+    /// sends cards without them (card_schema.without_code). "ui-cards": a
+    /// card a reply writes as a `ui` block is drawn there (ReplyCards), so
+    /// Hermes hears it may write one.
     static let features = ["maps-navigate", "show-cards", "chat-cards", "info-cards", "media-cards", "live-cards",
                            "text-drafts", "email-texts", "board-cards", "room-boards", "diff-cards", "composed-cards", "review-cards", "room-asks", "link-asks",
                            "room-work", "pulse-looks", "pulse-more-shapes", "placed-boards", "reply-html", "pc-asks", "pulse-added", "local-card-media", "live-card-frames",
-                           "pulse-prep", "card-code"]
+                           "pulse-prep", "card-code", "ui-cards"]
     /// The longest Say instead the host keeps.
     static let maxEditText = 2_000
     /// Card ids remembered as seen, so a card is shown at most once.
