@@ -2688,8 +2688,10 @@ extension AppState {
                   profile == activeProfile,
                   let activeClient = self.client,
                   activeClient === client else {
-                // A reconnect replaced the socket under this resume.
-                if token == shownChat.reconciliationToken, profile == activeProfile, self.client !== client {
+                // A reconnect replaced the socket under this resume, unless
+                // Hermes had already refused it.
+                if token == shownChat.reconciliationToken, profile == activeProfile, self.client !== client,
+                   !(error is RpcError) {
                     shownChat.reconciliationCouldNotReachHermes = true
                 }
                 settleReconciliation(token, automaticSyncOperationID: automaticSyncOperationID)

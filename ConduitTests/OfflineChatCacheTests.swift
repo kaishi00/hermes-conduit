@@ -3162,6 +3162,7 @@ final class OfflineChatCacheTests: XCTestCase {
         let link = HermesLink()
         var timesOut = false
         var lookupTimesOut = false
+        var lookupRefused = false
         var resumed: [String] = []
         var operations = connectedLifecycle(catalog: { _ in [] }, opened: OpenedChats())
         operations.openSession = nil
@@ -3180,6 +3181,7 @@ final class OfflineChatCacheTests: XCTestCase {
         operations.findBotChat = { _, profile in
             if link.isDown { throw HermesError.notConnected }
             if lookupTimesOut { throw HermesError.timeout("session.find") }
+            if lookupRefused { throw RpcError(code: 5000, message: "database is locked") }
             return [BotChatLookupRow(id: "\(profile)-chat", title: "Bot Chat")]
         }
         let (appState, _, _) = makeAppState(lifecycleOperations: operations, reconnectScheduler: { _, _ in {} })
@@ -3252,6 +3254,17 @@ final class OfflineChatCacheTests: XCTestCase {
         await waitUntil { appState.activeBotChatProfile == "scout" && appState.copyWaitsForHermes }
         XCTAssertFalse(appState.chatRowsOnScreen.isEmpty)
         XCTAssertNotNil(appState.errorMessage)
+
+        // A try after it that Hermes refuses is an answer: that copy doesn't
+        // stand in for the chat again.
+        lookupTimesOut = false
+        lookupRefused = true
+        appState.showSidebar = true
+        appState.beginOpeningBotChat("scout", label: "scout")
+        let refused = await appState.openBotChatFromList(botProfile("scout"))
+        XCTAssertFalse(refused)
+        XCTAssertFalse(appState.copyWaitsForHermes)
+        XCTAssertNotNil(appState.botsListNotice)
     }
 
     /// Opened offline at launch, before there is any connection, a Bot Chat

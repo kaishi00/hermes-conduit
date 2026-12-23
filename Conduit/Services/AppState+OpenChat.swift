@@ -748,7 +748,7 @@ extension AppState {
             // A cancelled or server-switched flight abandons silently, like
             // every other stage; only a current flight speaks.
             guard botOpenFenceIsCurrent(epoch: epoch, client: client) else { return false }
-            refuseBotChatConfirmation(bot, transition: viewportTransitionGeneration)
+            refuseBotChatConfirmation(bot, error: error, transition: viewportTransitionGeneration)
             return false
         }
         guard botOpenFenceIsCurrent(epoch: epoch, client: client) else { return false }
@@ -789,6 +789,7 @@ extension AppState {
             guard chatViewportTransitionIsCurrent(transition) else { return false }
             errorMessage = AppLocalization.string("Update Hermes to use Bot Mode.")
         } else if !Task.isCancelled, chatViewportTransitionIsCurrent(transition) {
+            if !Self.couldNotReachHermes(error) { dropBotChatCopyHermesAnsweredFor(bot) }
             switch stage {
             case .lookup:
                 if Self.couldNotReachHermes(error) { botChatLookupUnanswered = bot.name }
@@ -808,8 +809,16 @@ extension AppState {
         return false
     }
 
-    private func refuseBotChatConfirmation(_ bot: BotProfile, transition: UInt64?) {
+    /// Hermes answered an open of `bot`'s Bot Chat and didn't open it: the
+    /// copy an earlier try left waiting on screen doesn't stand in for it.
+    private func dropBotChatCopyHermesAnsweredFor(_ bot: BotProfile) {
+        guard activeBotChatProfile.map({ profilesMatch($0, bot.name) }) == true else { return }
+        dropCopyWaitingForHermes()
+    }
+
+    private func refuseBotChatConfirmation(_ bot: BotProfile, error: Error? = nil, transition: UInt64?) {
         guard chatViewportTransitionIsCurrent(transition) else { return }
+        if error.map(Self.couldNotReachHermes) != true { dropBotChatCopyHermesAnsweredFor(bot) }
         showChatOpenFailure(AppLocalization.string(
             "Could not confirm \(bot.displayLabel)'s Bot Chat — not starting a new chat."
         ))
