@@ -20,13 +20,13 @@ final class ProjectPinActivity {
     /// trouble, which each read replaces. Kept here, so a List rebuild
     /// draws them at once.
     private var shown: (board: Board, pins: [ProjectPin]?, failure: String?)?
-    /// The boards with a change on its way.
-    private var writing: Set<Board> = []
+    /// How many changes each board has on their way.
+    private var writing: [Board: Int] = [:]
 
     /// Another board's rows and trouble never show under this one.
     func pins(on board: Board) -> [ProjectPin]? { shown?.board == board ? shown?.pins : nil }
     func failure(on board: Board) -> String? { shown?.board == board ? shown?.failure : nil }
-    func isWriting(_ board: Board) -> Bool { writing.contains(board) }
+    func isWriting(_ board: Board) -> Bool { writing[board, default: 0] > 0 }
 
     /// A read's answer; one that failed keeps the rows already shown.
     func show(_ rows: [ProjectPin]?, failure: String?, on board: Board) {
@@ -76,8 +76,8 @@ final class ProjectPinActivity {
 
     func write(_ board: Board, step: @MainActor () async throws -> Void, refresh: () -> Void) async -> String? {
         var problem: String?
-        writing.insert(board)
-        defer { writing.remove(board) }
+        writing[board, default: 0] += 1
+        defer { writing[board, default: 1] -= 1 }
         do {
             try await step()
         } catch is CancellationError {
