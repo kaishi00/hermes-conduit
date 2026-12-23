@@ -14579,7 +14579,7 @@ or only its connection log.
 - Gateway-side stages (the resume's history restore) aren't recorded: the phone's numbers say how long the resume took, not why.
 - A return to the app's freshness read isn't a chat open, so it isn't listed.
 
-**Checked:** 2026-12-23, 400a82c86 plus this change (not yet a pull request).
+**Checked:** 2026-12-23, #5316.
 
 ## Open chat's freshness glyph
 
@@ -14656,7 +14656,7 @@ count, and what it shows when a resume fails over rows on screen.
 - A resume that times out while the socket still counts as up is "couldn't reach Hermes", so it gets the red line, not the restore pill.
 - Tapping the failed chat again in a list opens it from the start, as any failed chat.
 
-**Checked:** 2026-12-23, 400a82c86 plus this change (not yet a pull request).
+**Checked:** 2026-12-23, #5316.
 
 ## Chats list changes made elsewhere
 
