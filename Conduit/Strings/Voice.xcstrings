@@ -45803,6 +45803,88 @@
         }
       }
     },
+    "For a model that thinks before it answers. Off starts talking soonest, and higher levels think longer. If your model's server refuses the setting, keep Model default." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Für ein Modell, das vor der Antwort nachdenkt. Mit „Aus“ beginnt es am schnellsten zu sprechen, höhere Stufen denken länger. Wenn der Server deines Modells die Einstellung ablehnt, lass „Modellstandard“ ausgewählt."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Para un modelo que piensa antes de responder. Con Desactivado empieza a hablar antes, y los niveles más altos piensan más tiempo. Si el servidor de tu modelo rechaza el ajuste, deja Predeterminado del modelo."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pour un modèle qui réfléchit avant de répondre. Désactivé commence à parler le plus tôt, et les niveaux plus élevés réfléchissent plus longtemps. Si le serveur de votre modèle refuse ce réglage, gardez Par défaut du modèle."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Untuk model yang berpikir sebelum menjawab. Mati paling cepat mulai berbicara, dan tingkat yang lebih tinggi berpikir lebih lama. Jika server model Anda menolak pengaturan ini, biarkan Default model."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Per un modello che riflette prima di rispondere. Con Disattivato inizia a parlare prima, e i livelli più alti riflettono più a lungo. Se il server del tuo modello rifiuta l’impostazione, lascia Predefinito del modello."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "回答の前に考えるモデル向けの設定です。オフが最も早く話し始め、レベルが高いほど長く考えます。モデルのサーバーがこの設定を受け付けない場合は、「モデルのデフォルト」のままにしてください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "답하기 전에 생각하는 모델을 위한 설정입니다. 끔이 가장 빨리 말하기 시작하고, 수준이 높을수록 더 오래 생각합니다. 모델의 서버가 이 설정을 거부하면 모델 기본값으로 두세요."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dla modelu, który myśli przed odpowiedzią. Wyłączone zaczyna mówić najszybciej, a wyższe poziomy myślą dłużej. Jeśli serwer Twojego modelu odrzuca to ustawienie, zostaw Według modelu."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Para um modelo que pensa antes de responder. Desativado começa a falar mais cedo, e níveis mais altos pensam por mais tempo. Se o servidor do seu modelo recusar o ajuste, mantenha Padrão do modelo."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Для модели, которая думает перед ответом. «Выкл.» начинает говорить раньше всего, а более высокие уровни думают дольше. Если сервер вашей модели не принимает эту настройку, оставьте «Как у модели»."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Yanıtlamadan önce düşünen bir model için. Kapalı en erken konuşmaya başlar, yüksek düzeyler daha uzun düşünür. Modelinizin sunucusu bu ayarı kabul etmezse Model varsayılanı seçili kalsın."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "适用于回答前会思考的模型。“关闭”最快开始说话，级别越高思考越久。如果模型的服务器不接受此设置，请保留“模型默认”。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "適用於回答前會思考的模型。「關閉」最快開始說話，等級越高思考越久。如果模型的伺服器不接受此設定，請保留「模型預設」。"
+          }
+        }
+      }
+    },
     "This server's own model answers Live calls, and the Conduit plugin runs every other call's turns on it, so there's nothing to set up on it." : {
       "localizations" : {
         "de" : {
@@ -56545,84 +56627,166 @@
         }
       }
     },
-    "For a model that thinks before it answers. Off starts talking soonest, and higher levels think longer. If your model's server refuses the setting, keep Model default." : {
+    "Custom voice…" : {
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Für ein Modell, das vor der Antwort nachdenkt. Mit „Aus“ beginnt es am schnellsten zu sprechen, höhere Stufen denken länger. Wenn der Server deines Modells die Einstellung ablehnt, lass „Modellstandard“ ausgewählt."
+            "value" : "Eigene Stimme …"
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Para un modelo que piensa antes de responder. Con Desactivado empieza a hablar antes, y los niveles más altos piensan más tiempo. Si el servidor de tu modelo rechaza el ajuste, deja Predeterminado del modelo."
+            "value" : "Voz personalizada…"
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Pour un modèle qui réfléchit avant de répondre. Désactivé commence à parler le plus tôt, et les niveaux plus élevés réfléchissent plus longtemps. Si le serveur de votre modèle refuse ce réglage, gardez Par défaut du modèle."
+            "value" : "Voix personnalisée…"
           }
         },
         "id" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Untuk model yang berpikir sebelum menjawab. Mati paling cepat mulai berbicara, dan tingkat yang lebih tinggi berpikir lebih lama. Jika server model Anda menolak pengaturan ini, biarkan Default model."
+            "value" : "Suara khusus…"
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Per un modello che riflette prima di rispondere. Con Disattivato inizia a parlare prima, e i livelli più alti riflettono più a lungo. Se il server del tuo modello rifiuta l’impostazione, lascia Predefinito del modello."
+            "value" : "Voce personalizzata…"
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "回答の前に考えるモデル向けの設定です。オフが最も早く話し始め、レベルが高いほど長く考えます。モデルのサーバーがこの設定を受け付けない場合は、「モデルのデフォルト」のままにしてください。"
+            "value" : "カスタム音声…"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "답하기 전에 생각하는 모델을 위한 설정입니다. 끔이 가장 빨리 말하기 시작하고, 수준이 높을수록 더 오래 생각합니다. 모델의 서버가 이 설정을 거부하면 모델 기본값으로 두세요."
+            "value" : "사용자 지정 음성…"
           }
         },
         "pl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Dla modelu, który myśli przed odpowiedzią. Wyłączone zaczyna mówić najszybciej, a wyższe poziomy myślą dłużej. Jeśli serwer Twojego modelu odrzuca to ustawienie, zostaw Według modelu."
+            "value" : "Własny głos…"
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Para um modelo que pensa antes de responder. Desativado começa a falar mais cedo, e níveis mais altos pensam por mais tempo. Se o servidor do seu modelo recusar o ajuste, mantenha Padrão do modelo."
+            "value" : "Voz personalizada…"
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Для модели, которая думает перед ответом. «Выкл.» начинает говорить раньше всего, а более высокие уровни думают дольше. Если сервер вашей модели не принимает эту настройку, оставьте «Как у модели»."
+            "value" : "Свой голос…"
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Yanıtlamadan önce düşünen bir model için. Kapalı en erken konuşmaya başlar, yüksek düzeyler daha uzun düşünür. Modelinizin sunucusu bu ayarı kabul etmezse Model varsayılanı seçili kalsın."
+            "value" : "Özel ses…"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "适用于回答前会思考的模型。“关闭”最快开始说话，级别越高思考越久。如果模型的服务器不接受此设置，请保留“模型默认”。"
+            "value" : "自定义语音…"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "適用於回答前會思考的模型。「關閉」最快開始說話，等級越高思考越久。如果模型的伺服器不接受此設定，請保留「模型預設」。"
+            "value" : "自訂語音…"
+          }
+        }
+      }
+    },
+    "The ID of a voice you made in your OpenAI account, which starts with voice_. Your ChatGPT plan may not offer it: use the API key then. Needs the latest Conduit plugin on your Hermes server." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Die ID einer Stimme, die du in deinem OpenAI-Konto erstellt hast. Sie beginnt mit voice_. Dein ChatGPT-Abo bietet sie womöglich nicht an: Nutze dann den API-Schlüssel. Benötigt das neueste Conduit-Plugin auf deinem Hermes-Server."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "El ID de una voz que creaste en tu cuenta de OpenAI, que empieza por voice_. Puede que tu plan de ChatGPT no la ofrezca: usa entonces la clave API. Requiere la última versión del plugin de Conduit en tu servidor de Hermes."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "L’ID d’une voix créée dans votre compte OpenAI, qui commence par voice_. Votre forfait ChatGPT ne la propose peut-être pas : utilisez alors la clé API. Nécessite la dernière version du plugin Conduit sur votre serveur Hermes."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ID suara yang Anda buat di akun OpenAI, diawali dengan voice_. Paket ChatGPT Anda mungkin tidak menyediakannya: gunakan kunci API. Memerlukan plugin Conduit terbaru di server Hermes Anda."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "L’ID di una voce creata nel tuo account OpenAI, che inizia con voice_. Il tuo piano ChatGPT potrebbe non offrirla: in tal caso usa la chiave API. Richiede l’ultima versione del plugin Conduit sul tuo server Hermes."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "OpenAI アカウントで作成した音声の ID です。voice_ で始まります。ChatGPT プランでは使えない場合があります。そのときは API キーを使ってください。Hermes サーバーに最新の Conduit プラグインが必要です。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "OpenAI 계정에서 만든 음성의 ID이며 voice_로 시작합니다. ChatGPT 요금제에서 제공하지 않을 수 있습니다. 그럴 때는 API 키를 사용하세요. Hermes 서버에 최신 Conduit 플러그인이 필요합니다."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ID głosu utworzonego na Twoim koncie OpenAI, zaczynające się od voice_. Twój plan ChatGPT może go nie oferować: użyj wtedy klucza API. Wymaga najnowszej wtyczki Conduit na serwerze Hermes."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O ID de uma voz que você criou na sua conta da OpenAI, que começa com voice_. Seu plano do ChatGPT pode não oferecê-la: nesse caso, use a chave de API. Requer o plugin mais recente do Conduit no seu servidor Hermes."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ID голоса, созданного в вашей учётной записи OpenAI. Он начинается с voice_. Ваш план ChatGPT может его не предлагать: тогда используйте ключ API. Нужен последний плагин Conduit на сервере Hermes."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "OpenAI hesabınızda oluşturduğunuz sesin kimliği; voice_ ile başlar. ChatGPT planınız bunu sunmayabilir: o zaman API anahtarını kullanın. Hermes sunucunuzda en son Conduit eklentisi gerekir."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "你在 OpenAI 账户中创建的语音的 ID，以 voice_ 开头。你的 ChatGPT 套餐可能不提供该语音，此时请使用 API 密钥。需要 Hermes 服务器上装有最新的 Conduit 插件。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "你在 OpenAI 帳號中建立的語音的 ID，以 voice_ 開頭。你的 ChatGPT 方案可能不提供該語音，此時請使用 API 金鑰。Hermes 伺服器需裝有最新的 Conduit 外掛程式。"
           }
         }
       }

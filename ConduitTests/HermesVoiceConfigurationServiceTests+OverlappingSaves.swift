@@ -117,6 +117,57 @@ extension HermesVoiceConfigurationServiceTests {
         XCTAssertEqual(server?["drive_turns"] as? Bool, true)
     }
 
+    /// Issue 5282: another client's save between this one's read and its
+    /// write stays: only what this one changes is sent.
+    func testASaveKeepsWhatAnotherClientSavedSinceItsRead() async {
+        let requester = SlowConfigRequester(config: [
+            "approvals": ["mode": "ask"],
+            "stt": ["provider": "local"],
+            "voice": ["speech_server": ["url": "ws://a", "voice": "alloy"]],
+        ])
+        let service = HermesVoiceConfigurationService(requester: requester, profile: "default")
+        requester.otherClientSaves = [
+            "approvals": ["mode": "smart"], "stt": ["provider": "groq"], "voice": ["speech_server": ["url": "ws://b"]],
+        ]
+
+        let live = await service.saveLiveTranscription(true)
+        let voice = await service.save(value: "marin", for: "voice.speech_server.voice")
+        let drives = await service.saveSpeechServerDrivesTurns(true)
+
+        XCTAssertEqual([live, voice, drives], [true, true, true])
+        XCTAssertEqual((requester.config["approvals"] as? [String: Any])?["mode"] as? String, "smart")
+        let stt = requester.config["stt"] as? [String: Any]
+        XCTAssertEqual(stt?["provider"] as? String, "groq")
+        XCTAssertEqual(stt?["streaming"] as? Bool, true)
+        let server = (requester.config["voice"] as? [String: Any])?["speech_server"] as? [String: Any]
+        XCTAssertEqual(server?["url"] as? String, "ws://b")
+        XCTAssertEqual(server?["voice"] as? String, "marin")
+        XCTAssertEqual(server?["drive_turns"] as? Bool, true)
+    }
+
+    /// What a settings page's save sends: the keys it changed, whole lists,
+    /// and a switch turned into a Boolean where a number stood.
+    func testConfigChangesAreOnlyWhatChanged() {
+        let read: [String: Any] = [
+            "model": "m", "approvals": ["mode": "ask", "timeout": 60], "agent": ["reasoning_effort": "low"],
+            "fallback_providers": [["model": "a"]], "display": ["language": "en", "raw": 1], "empty": [String: Any](),
+        ]
+        var new = read
+        new["approvals"] = ["mode": "smart", "timeout": 60]
+        new["fallback_providers"] = [["model": "a"], ["model": "b"]]
+        new["display"] = ["language": "en", "raw": true]
+        new["agent"] = nil
+        new["voice"] = ["enabled": false]
+        let changes = ProfileConfigChanges.from(read, to: new)
+
+        XCTAssertEqual(Set(changes.keys), ["approvals", "fallback_providers", "display", "voice"])
+        XCTAssertEqual(changes["approvals"] as? [String: String], ["mode": "smart"])
+        XCTAssertEqual((changes["fallback_providers"] as? [[String: String]])?.count, 2)
+        XCTAssertEqual(changes["display"] as? [String: Bool], ["raw": true])
+        XCTAssertEqual(changes["voice"] as? [String: Bool], ["enabled": false])
+        XCTAssertTrue(ProfileConfigChanges.from(read, to: read).isEmpty)
+    }
+
     func testAFailedSaveDoesNotHoldUpTheNextOne() async {
         let requester = SlowConfigRequester(config: [:])
         requester.failsPUTsSettingURL = true
@@ -145,6 +196,8 @@ private final class SlowConfigRequester: VoiceConfigurationRequesting {
     private(set) var config: [String: Any]
     /// Refuses a PUT that sets the speech server address.
     var failsPUTsSettingURL = false
+    /// What another client saves right after each read.
+    var otherClientSaves: [String: Any] = [:]
     private var inFlight = 0
     private(set) var maximumInFlight = 0
 
@@ -161,6 +214,7 @@ private final class SlowConfigRequester: VoiceConfigurationRequesting {
             inFlight += 1
             maximumInFlight = max(maximumInFlight, inFlight)
             let read = config
+            config = Self.merged(config, otherClientSaves)
             for _ in 0..<5 { await Task.yield() }
             return read
         default:

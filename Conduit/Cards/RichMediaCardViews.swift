@@ -583,11 +583,11 @@ private struct RichMediaViewer: View {
     @State private var resumes: AnyCancellable?
     @State private var itemFailure: AnyCancellable?
 
-    /// An iPhone turned sideways: the video fills the screen under the bar,
-    /// its words wait for the phone to turn back, and the same player
-    /// carries on throughout (issue 4641).
+    /// An iPhone turned sideways: the video or photo fills the screen under
+    /// the bar, its words wait for the phone to turn back, and the same
+    /// player carries on throughout (issues 4641, 5184).
     private var sideways: Bool {
-        item.kind == .video && UIDevice.current.userInterfaceIdiom == .phone && verticalSizeClass == .compact
+        UIDevice.current.userInterfaceIdiom == .phone && verticalSizeClass == .compact
     }
 
     var body: some View {
@@ -643,8 +643,8 @@ private struct RichMediaViewer: View {
                 }
             }
         }
-        // A video turns with the phone; a photo keeps the app's portrait.
-        .turnsWithPhone(item.kind == .video)
+        // Both turn with the phone (issues 4641, 5184).
+        .turnsWithPhone()
         .onAppear {
             guard item.kind == .video, let videoURL = item.url, player == nil else { return }
             RichAudioPlayer.shared.stop(endingSession: false)

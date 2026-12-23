@@ -26,6 +26,9 @@ struct ReplySourcesSettingsSection: View {
             Text(AppLocalization.string("A reply to a message you sent from a source turned off here sends no Response ready notification. Applies to this profile on this dashboard.", table: .notifications))
                 .scaledFont(.footnote)
                 .foregroundStyle(.secondary)
+            Text(AppLocalization.string("With the latest Conduit plugin, an approval asked in a chat from a source turned off here waits 45 seconds for your answer there before it notifies.", table: .notifications))
+                .scaledFont(.footnote)
+                .foregroundStyle(.secondary)
             if loadedKey == key {
                 ForEach(ReplySource.allCases) { source in
                     toggle(source)

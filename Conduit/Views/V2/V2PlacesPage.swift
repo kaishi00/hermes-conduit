@@ -335,7 +335,7 @@ struct V2PlacesPage: View {
             V2StudioScreen(appState: appState, opening: opening.film)
         }
         .sheet(item: $openPage) { row in
-            PageViewerSheet(summary: row.page, client: appState.pagesClient(for: row.source))
+            appState.pageViewer(row)
         }
     }
 

@@ -9255,94 +9255,6 @@
         }
       }
     },
-    "Conduit doesn't ask you to update. New versions, security fixes included, wait here until you update. An update you start still asks for its restart." : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Conduit bittet dich nicht um Updates. Neue Versionen, auch mit Sicherheitskorrekturen, warten hier, bis du aktualisierst. Ein Update, das du startest, fragt trotzdem nach seinem Neustart."
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Conduit doesn't ask you to update. New versions, security fixes included, wait here until you update. An update you start still asks for its restart."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Conduit no te pide actualizar. Las versiones nuevas, incluidas las correcciones de seguridad, esperan aquí hasta que actualices. Una actualización que inicies sigue pidiendo su reinicio."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Conduit ne vous demande pas de mettre à jour. Les nouvelles versions, correctifs de sécurité compris, attendent ici jusqu’à votre mise à jour. Une mise à jour que vous lancez demande toujours son redémarrage."
-          }
-        },
-        "id" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Conduit tidak meminta Anda memperbarui. Versi baru, termasuk perbaikan keamanan, menunggu di sini sampai Anda memperbarui. Pembaruan yang Anda mulai tetap meminta untuk dimulai ulang."
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Conduit non ti chiede di aggiornare. Le nuove versioni, correzioni di sicurezza comprese, aspettano qui finché non aggiorni. Un aggiornamento che avvii chiede comunque il suo riavvio."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Conduit はアップデートを求めません。セキュリティ修正を含む新しいバージョンは、アップデートするまでここで待機します。開始したアップデートは、引き続き再起動を求めます。"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Conduit가 업데이트를 요청하지 않습니다. 보안 수정을 포함한 새 버전은 업데이트할 때까지 여기에서 기다립니다. 직접 시작한 업데이트는 여전히 재시작을 요청합니다."
-          }
-        },
-        "pl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Conduit nie prosi o aktualizację. Nowe wersje, również z poprawkami bezpieczeństwa, czekają tutaj, aż je zaktualizujesz. Aktualizacja, którą rozpoczniesz, nadal poprosi o ponowne uruchomienie."
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "O Conduit não pede para atualizar. Versões novas, incluindo correções de segurança, ficam aqui até você atualizar. Uma atualização que você iniciar ainda pede a reinicialização."
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Conduit не просит обновиться. Новые версии, включая исправления безопасности, ждут здесь, пока вы не обновите. Обновление, которое вы запустили, всё равно попросит перезапуск."
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Conduit güncellemenizi istemez. Güvenlik düzeltmeleri dahil yeni sürümler, siz güncelleyene kadar burada bekler. Başlattığınız bir güncelleme yine de yeniden başlatma ister."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Conduit 不会请你更新。新版本（包括安全修复）会在这里等你更新。你开始的更新仍会请你重启。"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Conduit 不會請你更新。新版本（包括安全性修正）會在這裡等你更新。你開始的更新仍會請你重新啟動。"
-          }
-        }
-      }
-    },
     "A workstream that a Hermes restart stops stays interrupted instead of picking up again, because the plugin couldn't find how this Hermes stops its turns." : {
       "localizations" : {
         "de" : {
@@ -11471,6 +11383,252 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Conduit 無法從通知中回答。點一下以在聊天中回答。"
+          }
+        }
+      }
+    },
+    "Conduit doesn't ask you to update, even for security fixes. An update you start still asks for its restart." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conduit bittet dich nicht um Updates, auch nicht bei Sicherheitskorrekturen. Ein Update, das du startest, fragt trotzdem nach seinem Neustart."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conduit no te pide actualizar, ni siquiera para correcciones de seguridad. Una actualización que inicies sigue pidiendo su reinicio."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conduit ne vous demande pas de mettre à jour, même pour les correctifs de sécurité. Une mise à jour que vous lancez demande toujours son redémarrage."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conduit tidak meminta Anda memperbarui, bahkan untuk perbaikan keamanan. Pembaruan yang Anda mulai tetap meminta untuk dimulai ulang."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conduit non ti chiede di aggiornare, nemmeno per le correzioni di sicurezza. Un aggiornamento che avvii chiede comunque il suo riavvio."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conduit は、セキュリティ修正であってもアップデートを求めません。開始したアップデートは、引き続き再起動を求めます。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conduit가 보안 수정이 있어도 업데이트를 요청하지 않습니다. 직접 시작한 업데이트는 여전히 재시작을 요청합니다."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conduit nie prosi o aktualizację, nawet z poprawkami bezpieczeństwa. Aktualizacja, którą rozpoczniesz, nadal poprosi o ponowne uruchomienie."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O Conduit não pede para atualizar, nem para correções de segurança. Uma atualização que você iniciar ainda pede a reinicialização."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conduit не просит обновиться, даже ради исправлений безопасности. Обновление, которое вы запустили, всё равно попросит перезапуск."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conduit, güvenlik düzeltmeleri için bile güncellemenizi istemez. Başlattığınız bir güncelleme yine de yeniden başlatma ister."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conduit 不会请你更新，即使有安全修复。你开始的更新仍会请你重启。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conduit 不會請你更新，即使有安全性修正。你開始的更新仍會請你重新啟動。"
+          }
+        }
+      }
+    },
+    "This choice is only about Conduit's notices. Hermes may also update its plugins by itself, to the newest version. To turn that off, run hermes plugins auto-update off on the dashboard's host." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Diese Auswahl betrifft nur die Hinweise von Conduit. Hermes aktualisiert seine Plugins eventuell auch selbst auf die neueste Version. Um das auszuschalten, führe hermes plugins auto-update off auf dem Host des Dashboards aus."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Esta opción solo afecta a los avisos de Conduit. Hermes también puede actualizar sus plugins por su cuenta a la versión más nueva. Para desactivarlo, ejecuta hermes plugins auto-update off en el host del panel."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ce choix ne concerne que les avis de Conduit. Hermes peut aussi mettre à jour ses plugins de lui-même, vers la version la plus récente. Pour désactiver cela, lancez hermes plugins auto-update off sur l’hôte du tableau de bord."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pilihan ini hanya untuk pemberitahuan Conduit. Hermes juga dapat memperbarui pluginnya sendiri ke versi terbaru. Untuk mematikannya, jalankan hermes plugins auto-update off di host dasbor."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Questa scelta riguarda solo gli avvisi di Conduit. Hermes può anche aggiornare i suoi plugin da solo, alla versione più recente. Per disattivarlo, esegui hermes plugins auto-update off sull’host della dashboard."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "この選択は Conduit のお知らせだけに関するものです。Hermes が自動でプラグインを最新バージョンにアップデートすることもあります。オフにするには、ダッシュボードのホストで hermes plugins auto-update off を実行してください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 선택은 Conduit의 알림에만 적용됩니다. Hermes가 스스로 플러그인을 최신 버전으로 업데이트할 수도 있습니다. 이를 끄려면 대시보드 호스트에서 hermes plugins auto-update off를 실행하세요."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ten wybór dotyczy tylko powiadomień Conduit. Hermes może też sam aktualizować swoje wtyczki do najnowszej wersji. Aby to wyłączyć, uruchom hermes plugins auto-update off na hoście pulpitu."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Esta escolha vale só para os avisos do Conduit. O Hermes também pode atualizar os plugins sozinho, para a versão mais nova. Para desativar isso, execute hermes plugins auto-update off no host do painel."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Этот выбор касается только уведомлений Conduit. Hermes может и сам обновлять свои плагины до новейшей версии. Чтобы отключить это, выполните hermes plugins auto-update off на хосте панели."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu seçim yalnızca Conduit bildirimleriyle ilgilidir. Hermes, eklentilerini kendiliğinden de en yeni sürüme güncelleyebilir. Bunu kapatmak için panonun ana makinesinde hermes plugins auto-update off komutunu çalıştırın."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此选项只影响 Conduit 的提醒。Hermes 也可能自行将插件更新到最新版本。要关闭此功能，请在仪表盘所在主机上运行 hermes plugins auto-update off。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此選項只影響 Conduit 的提醒。Hermes 也可能自行將外掛更新到最新版本。若要關閉此功能，請在儀表板所在主機上執行 hermes plugins auto-update off。"
+          }
+        }
+      }
+    },
+    "With the latest Conduit plugin, an approval asked in a chat from a source turned off here waits 45 seconds for your answer there before it notifies." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mit dem neuesten Conduit-Plugin wartet eine Freigabe, um die in einem Chat aus einer hier ausgeschalteten Quelle gebeten wird, 45 Sekunden auf deine Antwort dort, bevor sie eine Mitteilung sendet."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Con la última versión del plugin de Conduit, una aprobación pedida en un chat de un origen desactivado aquí espera 45 segundos tu respuesta allí antes de enviar una notificación."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Avec la dernière version du plugin Conduit, une approbation demandée dans un chat d’une source désactivée ici attend votre réponse là-bas pendant 45 secondes avant d’envoyer une notification."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dengan plugin Conduit terbaru, persetujuan yang diminta di chat dari sumber yang dimatikan di sini menunggu jawabanmu di sana selama 45 detik sebelum mengirim notifikasi."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Con l’ultima versione del plugin Conduit, un’approvazione chiesta in una chat da un’origine disattivata qui aspetta lì la tua risposta per 45 secondi prima di inviare una notifica."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "最新の Conduit プラグインでは、ここでオフにした送信元のチャットで求められた承認は、通知を送る前に、そこでの回答を45秒間待ちます。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "최신 Conduit 플러그인에서는 여기서 끈 출처의 채팅에서 요청된 승인이 알림을 보내기 전에 그곳에서의 답변을 45초 동안 기다려요."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Z najnowszą wtyczką Conduit prośba o zgodę w czacie ze źródła wyłączonego tutaj czeka tam 45 sekund na Twoją odpowiedź, zanim wyśle powiadomienie."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Com o plugin mais recente do Conduit, uma aprovação pedida em um chat de uma origem desativada aqui espera 45 segundos pela sua resposta lá antes de enviar uma notificação."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "С последним плагином Conduit запрос на одобрение в чате из выключенного здесь источника 45 секунд ждёт вашего ответа там и только потом присылает уведомление."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "En son Conduit eklentisiyle, burada kapatılan bir kaynağın sohbetinde istenen onay, bildirim göndermeden önce oradaki yanıtını 45 saniye bekler."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "使用最新的 Conduit 插件时，在此处已关闭来源的聊天中发出的审批请求，会先在那里等你回应 45 秒，然后才发送通知。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "使用最新的 Conduit 外掛時，在此處已關閉來源的聊天中發出的核准要求，會先在那裡等你回應 45 秒，然後才傳送通知。"
           }
         }
       }

@@ -1416,6 +1416,8 @@ struct WorkspaceFileSheet: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { fileToolbar }
         }
+        // As the Markdown reader does (issue 5184).
+        .turnsWithPhone()
         .presentationDragIndicator(.visible)
         .interactiveDismissDisabled(hasChanges)
         .onChange(of: Set(drafts.filter { $0.value.changed }.keys), initial: true) { _, changed in

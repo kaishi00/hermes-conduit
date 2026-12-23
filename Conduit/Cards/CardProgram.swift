@@ -253,7 +253,7 @@ enum CardCode {
 
     /// Each named state value as the card starts it, written out.
     static func starts(_ card: [String: Any], of names: [String]) -> [String: String] {
-        let entries = (card["state"] as? [[String: Any]] ?? []).compactMap { entry -> (String, String)? in
+        let entries = dictionaries(card["state"]).compactMap { entry -> (String, String)? in
             guard let name = entry["name"] as? String, names.contains(name) else { return nil }
             return (name, sortedJSON([entry]))
         }
@@ -385,18 +385,20 @@ final class CardProgram: ObservableObject {
         lastState = nil
         stopped = false
         let held = before?.drawn == nil ? nil : before
+        let gives = CardCode.starts(json, of: filled)
+        let given = filled.filter { held?.filled[$0] == nil || held?.filled[$0] != gives[$0] }
         if let held {
             // What it held is this card's until its own code answers.
             growing?.drawn = held.drawn
-            growing?.state = held.state
+            // Less what a tool gives now, so a start before that answer brings no old value back.
+            growing?.state = held.state.filter { !given.contains($0.key) }
             growing?.declared = held.declared
             growing?.hostUnread = held.hostUnread
             if drawn == nil { drawn = held.drawn.flatMap { RichCard(normalized: $0, id: card.id) } }
         } else {
             drawn = nil
         }
-        let gives = CardCode.starts(json, of: filled)
-        launch(again: nil, grownFrom: held, given: filled.filter { held?.filled[$0] == nil || held?.filled[$0] != gives[$0] })
+        launch(again: nil, grownFrom: held, given: given)
         growing?.filled = gives
         // A change made as the card grew goes to its code again: a place in
         // it never moves as more of the card is written. Changes and taps go

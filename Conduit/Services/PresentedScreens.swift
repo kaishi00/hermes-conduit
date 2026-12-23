@@ -708,7 +708,7 @@ final class PresentedScreensSync: ObservableObject {
     static let features = ["maps-navigate", "show-cards", "chat-cards", "info-cards", "media-cards", "live-cards",
                            "text-drafts", "email-texts", "board-cards", "room-boards", "diff-cards", "composed-cards", "review-cards", "room-asks", "link-asks",
                            "room-work", "pulse-looks", "pulse-more-shapes", "placed-boards", "reply-html", "pc-asks", "pulse-added", "local-card-media", "live-card-frames",
-                           "pulse-prep", "card-code", "ui-cards", "card-pictures", "card-data"]
+                           "pulse-prep", "card-code", "ui-cards", "card-pictures", "card-data", "card-pages"]
     /// The longest Say instead the host keeps.
     static let maxEditText = 2_000
     /// Card ids remembered as seen, so a card is shown at most once.

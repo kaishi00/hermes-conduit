@@ -1074,5 +1074,7 @@ struct HTMLPreviewSheet: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("Done") { dismiss() } } }
         }
+        // A wide page can fill the phone turned sideways (issue 5184).
+        .turnsWithPhone()
     }
 }

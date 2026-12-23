@@ -123,6 +123,73 @@ final class AppStateReadAloudTests: XCTestCase {
         harness.appState.isNativeHermesCallActive = false
     }
 
+    /// Issue 5291: the gateway stays through a drop, but not its word that
+    /// Hermes can't speak, which may have been the connection's doing.
+    func testAReconnectLetsHermesSpeakAgain() async {
+        let harness = makeHarness(snapshot: ttsOnlySnapshot)
+        let app = harness.appState
+        let gateway = HermesVoiceGateway(
+            bridge: harness.bridge,
+            baseURL: "https://example.com",
+            profile: app.activeProfile,
+            profileParameter: app.notifierPlugin.dashboardProfileParameter
+        )
+        harness.readAloudController.setGateway(gateway)
+        let round = gateway.hermesSpeechRound
+        gateway.noteHermesSpeechFailed(in: round)
+        app.refreshReadAloudGateway()
+        XCTAssertTrue(gateway.hermesSpeechFailed, "Nothing dropped")
+
+        app.isConnected = false
+        await app.refreshVoiceCapabilities()
+        XCTAssertTrue(harness.readAloudController.gateway === gateway)
+
+        // The reconnect's voice check turns voice back on first.
+        app.isConnected = true
+        app.isVoiceEnabled = true
+        app.refreshReadAloudGateway()
+        XCTAssertTrue(harness.readAloudController.gateway === gateway)
+        XCTAssertFalse(gateway.hermesSpeechFailed)
+        // A reading begun before the drop fails only now.
+        gateway.noteHermesSpeechFailed(in: round)
+        XCTAssertFalse(gateway.hermesSpeechFailed)
+    }
+
+    /// Issue 5291: the chat's socket dropping says nothing about the audio
+    /// already here, nor about whose voice reads the profile's replies.
+    func testAConnectionDropLeavesReadAloudPlayingInHermesVoice() async {
+        var snapshot = ttsOnlySnapshot
+        snapshot.selectedTTSProvider = "openai"
+        let harness = makeHarness(snapshot: snapshot)
+        let app = harness.appState
+        let messageA = ChatMessage(id: "msg-a", role: .assistant, content: "Response A", timestamp: "1")
+        XCTAssertEqual(app.voiceSpeechOutput, .hermes)
+        app.toggleReadAloud(message: messageA)
+        await awaitUntil("read aloud to reach playing") {
+            harness.readAloudController.state == .playing(messageID: "msg-a")
+        }
+
+        app.isConnected = false
+        await app.refreshVoiceCapabilities()
+
+        XCTAssertEqual(harness.readAloudController.state, .playing(messageID: "msg-a"))
+        XCTAssertTrue(harness.readAloudPlayback.isPlaying)
+        XCTAssertNotNil(app.readAloudUnavailableReason, "a new reading waits for the connection")
+
+        // Back, before the voice check answers: still Hermes' voice.
+        app.isConnected = true
+        XCTAssertEqual(app.voiceSpeechOutput, .hermes)
+        XCTAssertTrue(harness.readAloudController.gateway === harness.readAloudGateway)
+
+        // Another profile's voice isn't this answer's to give.
+        app.isConnected = false
+        app.setActiveProfileForTesting("work")
+        await app.refreshVoiceCapabilities()
+        XCTAssertEqual(harness.readAloudController.state, .idle)
+        XCTAssertNil(harness.readAloudController.gateway)
+        XCTAssertEqual(app.voiceSpeechOutput, .onDevice)
+    }
+
     func testStoppingActiveReadAloudDoesNotResetVoiceController() async {
         let harness = makeHarness(snapshot: ttsOnlySnapshot)
         let messageA = ChatMessage(id: "msg-a", role: .assistant, content: "Response A", timestamp: "1")

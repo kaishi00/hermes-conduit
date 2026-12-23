@@ -128,12 +128,18 @@ extension AppState {
             read: { self.qwenLiveSearchMode == .google ? "automatic" : self.qwenLiveSearchMode.rawValue },
             write: { self.setQwenLiveSearchMode(GeminiLiveSearchMode(rawValue: $0) ?? .automatic) }
         ))
+        // A custom voice the user set by its ID is offered while it's in use.
+        var gptVoices: [(value: String, title: String)] = [(value: "default", title: "Host's configured voice")]
+        gptVoices += GPTLiveVoice.all.map { (value: $0.name, title: "\($0.name) (\($0.style))") }
+        if let own = gptLiveVoice, GPTLiveVoice.isCustom(own) {
+            gptVoices.append((value: own, title: "The user's custom voice"))
+        }
         catalog.append(choiceDescriptor(
             key: "voice.gpt.voice", section: "GPT-Live", title: "GPT-Live voice",
             description: "The voice GPT-Live speaks with. default is the host's configured voice (voice.gpt_live in Hermes config, cove unless changed).",
             tier: .small, displayTitle: { AppLocalization.string("GPT-Live voice") },
-            choices: [(value: "default", title: "Host's configured voice")] + GPTLiveVoice.all.map { (value: $0.name, title: "\($0.name) (\($0.style))") },
-            display: { $0 == "default" ? AppLocalization.string("Default") : $0.capitalized },
+            choices: gptVoices,
+            display: { $0 == "default" ? AppLocalization.string("Default") : GPTLiveVoice.displayName($0) },
             read: { self.gptLiveVoice ?? "default" },
             write: { self.setGPTLiveVoice($0 == "default" ? nil : $0) }
         ))

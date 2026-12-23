@@ -1168,6 +1168,7 @@ extension AppState {
         readAloudSpeaker = nil
         voiceConversationController.setGateway(nil)
         voiceCapabilitySnapshot = .unavailable
+        voiceCapabilityProfile = nil
         isVoiceEnabled = false
         retireCapabilitySnapshot()
         retireOutstandingPreferredReturnSurfaceRequests()

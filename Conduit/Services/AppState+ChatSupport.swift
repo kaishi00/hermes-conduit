@@ -387,6 +387,7 @@ extension AppState {
         if let speechOutput { voiceSpeechOutputChoice = speechOutput }
         readAloudGatewayBridge = bridge
         voiceCapabilitySnapshot = snapshot
+        voiceCapabilityProfile = activeProfile
         self.isVoiceEnabled = isVoiceEnabled
         if let transcriptionMode { voiceTranscriptionMode = transcriptionMode }
         if let appleSpeechAvailability { self.appleSpeechAvailability = appleSpeechAvailability }
