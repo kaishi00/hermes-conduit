@@ -1568,18 +1568,23 @@ final class GroupChatSessionSafetyTests: XCTestCase {
         XCTAssertEqual(kept, true)
         XCTAssertEqual(box.calls.last?.path, "\(RoomLeadPushes.path)?room_id=room-1")
 
-        var error = await appState.saveRoomLeadPushes(false, roomID: "room-1")
+        let dashboardID = appState.activeRoomSurface?.dashboardID
+        XCTAssertNotNil(dashboardID)
+        var error = await appState.saveRoomLeadPushes(false, roomID: "room-1", dashboardID: dashboardID)
         XCTAssertNil(error)
         XCTAssertEqual(box.calls.last?.method, "PUT")
         XCTAssertEqual(box.calls.last?.body?["room_id"] as? String, "room-1")
         XCTAssertEqual(box.calls.last?.body?["lead_only"] as? Bool, false)
 
         box.answer = ["ok": false]
-        error = await appState.saveRoomLeadPushes(true, roomID: "room-1")
+        error = await appState.saveRoomLeadPushes(true, roomID: "room-1", dashboardID: dashboardID)
         XCTAssertNotNil(error)
         // Drafted for another room: refused, nothing sent.
         let count = box.calls.count
-        error = await appState.saveRoomLeadPushes(true, roomID: "room-2")
+        error = await appState.saveRoomLeadPushes(true, roomID: "room-2", dashboardID: dashboardID)
+        XCTAssertNotNil(error)
+        // As is another dashboard's room of the same id.
+        error = await appState.saveRoomLeadPushes(true, roomID: "room-1", dashboardID: UUID())
         XCTAssertNotNil(error)
         XCTAssertEqual(box.calls.count, count)
         appState.closeGroupRoom()

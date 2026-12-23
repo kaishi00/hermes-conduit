@@ -1852,18 +1852,20 @@ extension AppState {
         return response["lead_only"] as? Bool
     }
 
-    /// Sets whether only the lead's replies in a room push. Returns the
-    /// error to show, or nil once the host took it.
-    func saveRoomLeadPushes(_ leadOnly: Bool, roomID: String) async -> String? {
+    /// Sets whether only the lead's replies in a room push. `dashboardID` is
+    /// the open room's: ids are a host's own, so another dashboard's room
+    /// can carry the same one. Returns the error to show, or nil once the
+    /// host took it.
+    func saveRoomLeadPushes(_ leadOnly: Bool, roomID: String, dashboardID: UUID?) async -> String? {
         // A far room acts on its own dashboard's runtime.
         if let runtime = roomRuntimeToEnter {
-            return await actAcrossAwaits(onRuntime: runtime) { await saveRoomLeadPushes(leadOnly, roomID: roomID) }
+            return await actAcrossAwaits(onRuntime: runtime) { await saveRoomLeadPushes(leadOnly, roomID: roomID, dashboardID: dashboardID) }
         }
         guard isConnected else {
             return AppLocalization.string("Connect to Hermes to change this group chat's settings.")
         }
         // Drafted for one room, as its other settings (saveActiveRoomSettings).
-        guard activeRoomSurface?.room.roomID == roomID else {
+        guard let surface = activeRoomSurface, surface.room.roomID == roomID, surface.dashboardID == dashboardID else {
             return AppLocalization.string("That chat is no longer available.")
         }
         do {

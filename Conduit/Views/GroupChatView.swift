@@ -3127,6 +3127,7 @@ struct GroupRoomSettingsSheet: View {
         }
         attempt = (eventID, context)
         let pushes = leadPushesChanged ? leadPushes : nil
+        let dashboardID = appState.activeRoomSurface?.dashboardID
         isSaving = true
         failure = nil
         Task {
@@ -3140,7 +3141,7 @@ struct GroupRoomSettingsSheet: View {
                 if error == nil { original = context }
             }
             if error == nil, let pushes {
-                error = await appState.saveRoomLeadPushes(pushes, roomID: roomID)
+                error = await appState.saveRoomLeadPushes(pushes, roomID: roomID, dashboardID: dashboardID)
             }
             isSaving = false
             if let error {
