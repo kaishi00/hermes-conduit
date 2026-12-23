@@ -23,6 +23,8 @@
   "use strict";
 
   var LIMITS = { text: 500, value: 2000, change: 40, label: 80, target: 1000 };
+  // A button under the card says less than one in a section.
+  var MAX_ACTION_LABEL = 40;
   var TONES = ["neutral", "accent", "good", "warning", "bad"];
   var NAME = /^[A-Za-z_$][A-Za-z0-9_$]*$/;
   // The words card_schema.py's _JS_RESERVED refuses: a name here can't be a
@@ -147,7 +149,7 @@
     var out = copy(chart);
     if (labels !== undefined) {
       if (!Array.isArray(labels)) return "labels must be a list";
-      out.labels = Array.from(labels).slice(0, MAX_POINTS).map(function (label) { return dataText(label, MAX_LABEL) || "\u2026"; });
+      out.labels = Array.from(labels.slice(0, MAX_POINTS)).map(function (label) { return dataText(label, MAX_LABEL) || "\u2026"; });
     }
     if (values !== undefined) {
       if (!Array.isArray(values)) return "values must be a list of numbers";
@@ -352,7 +354,8 @@
             // As the host will read it, so its check never drops an element
             // the runtime drew and the paths stay the same.
             var typing = bind.to === "value" && element.kind === "field" && element.input === "text";
-            text = typing ? cut(cleanTyped(text), LIMITS.value) : cut(clean(text), LIMITS[bind.to]).trim();
+            var limit = bind.to === "label" && where.indexOf("actions.") === 0 ? MAX_ACTION_LABEL : LIMITS[bind.to];
+            text = typing ? cut(cleanTyped(text), limit) : cut(clean(text), limit).trim();
             if (typing || (!text && bind.to === "value" && element.kind === "field")) {
               // A field with nothing in it draws empty, not back at its
               // start: both Conduits take an empty bound value as empty,
