@@ -412,7 +412,7 @@ extension AppState {
         // One gone since the last read takes what the phone kept of it.
         if let dashboardID = client.dashboardID, let last = linkedRoomCopies, last.dashboardID == dashboardID {
             for gone in Set(last.copies.map(\.id)).subtracting(copies.map(\.id)) {
-                forgetRoomCopyOnPhone(gone, dashboardID: dashboardID)
+                forgetRoomOnPhone(gone, dashboardID: dashboardID)
             }
         }
         // The room screen reads them each quiet tick: unchanged, nothing is published.
@@ -464,7 +464,7 @@ extension AppState {
             return .refused(RoomCopyText.deleteRefusal(for: error))
         }
         linkedRosterGeneration &+= 1
-        if let dashboardID = client.dashboardID { forgetRoomCopyOnPhone(copy.id, dashboardID: dashboardID) }
+        if let dashboardID = client.dashboardID { forgetRoomOnPhone(copy.id, dashboardID: dashboardID) }
         if var copies = linkedRoomCopies, copies.dashboardID == client.dashboardID {
             copies.copies.removeAll { $0.id == copy.id }
             linkedRoomCopies = copies

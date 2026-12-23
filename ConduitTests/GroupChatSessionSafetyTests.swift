@@ -46,6 +46,12 @@ final class GroupChatSessionSafetyTests: XCTestCase {
         }
     }
 
+    /// What happens while Hermes is asked for a room's log.
+    @MainActor
+    private final class LogReadHook {
+        var run: (() -> Void)?
+    }
+
     // MARK: - Opened offline (2026-12-23)
 
     /// A room left online opens on the events the phone kept while Hermes
@@ -119,6 +125,9 @@ final class GroupChatSessionSafetyTests: XCTestCase {
         host.events = [memberEvent(roomID: "room-1", seq: 2), memberEvent(roomID: "room-1", seq: 3)]
         host.room = roomWithLatest(3)
         connect(second)
+        await second.refreshGroupChatSupport()
+        let early = await second.sendGroupRoomMessage("hello")
+        XCTAssertFalse(early, "Connected, but the room still shows the phone's copy")
         await second.pollActiveRoomNow(epoch: second.groupRoomEpoch)
         XCTAssertEqual(second.activeRoomReplay.events.map(\.seq), [2, 3])
         XCTAssertNil(second.activeRoomSavedAt)
@@ -148,6 +157,7 @@ final class GroupChatSessionSafetyTests: XCTestCase {
         let dashboard = SavedDashboard(id: UUID(), label: "Groups", normalizedURL: "https://groups.example")
         let room = roomWithLatest(1)
         let event = memberEvent(roomID: "room-1", seq: 1)
+        let duringLogRead = LogReadHook()
         let appState = AppState(
             defaults: defaults,
             loadSavedConnection: false,
@@ -159,8 +169,9 @@ final class GroupChatSessionSafetyTests: XCTestCase {
                 list: { _ in ([room], nil) },
                 state: { _, _ in (room, nil) },
                 log: { _, _, sinceSeq, _ in
-                    GroupLogPage(events: sinceSeq < 1 ? [event] : [], cursor: 1, latestSeq: 1, hasMore: false,
-                                 authorityGatewayID: "gw-a", authorityEpoch: 1)
+                    duringLogRead.run?()
+                    return GroupLogPage(events: sinceSeq < 1 ? [event] : [], cursor: 1, latestSeq: 1, hasMore: false,
+                                        authorityGatewayID: "gw-a", authorityEpoch: 1)
                 }
             ),
             sessionPresentationCache: SessionPresentationCache(defaults: defaults),
@@ -175,10 +186,23 @@ final class GroupChatSessionSafetyTests: XCTestCase {
         appState.keepOpenRoomOnPhone()
         XCTAssertNil(store.keptAnswer(route, dashboardID: dashboard.id, profile: ""))
 
+        // A poll that brings only what's new doesn't bring them back.
         await appState.pollActiveRoomNow(epoch: appState.groupRoomEpoch)
-        appState.keepOpenRoomOnPhone()
-        XCTAssertNotNil(store.keptAnswer(route, dashboardID: dashboard.id, profile: ""))
         appState.closeGroupRoom()
+        XCTAssertNil(store.keptAnswer(route, dashboardID: dashboard.id, profile: ""))
+
+        // Nor does a read the wipe came during.
+        duringLogRead.run = { appState.deleteSavedChats() }
+        await appState.openGroupRoom(room)
+        XCTAssertEqual(appState.activeRoomReplay.events.map(\.seq), [1])
+        appState.closeGroupRoom()
+        XCTAssertNil(store.keptAnswer(route, dashboardID: dashboard.id, profile: ""))
+
+        // Read anew since, it's kept.
+        duringLogRead.run = nil
+        await appState.openGroupRoom(room)
+        appState.closeGroupRoom()
+        XCTAssertNotNil(store.keptAnswer(route, dashboardID: dashboard.id, profile: ""))
 
         // Left, then deleted with the saved chats: what this run still holds
         // of it isn't shown offline.

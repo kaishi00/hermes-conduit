@@ -5231,10 +5231,14 @@ final class AppState: ObservableObject {
     /// Hermes couldn't be reached, and when they were kept. Nil once Hermes
     /// has given the room's own.
     @Published var activeRoomSavedAt: Date?
-    /// The saved chats' removals as Hermes last gave the open room's
-    /// events: a sign-out or Delete Saved Chats since keeps them off the
-    /// phone (`keepOpenRoomOnPhone`).
-    var activeRoomReadRemovals: Int?
+    /// The saved chats' wipes when Hermes was asked for the events the open
+    /// room is drawn from: a sign-out or Delete Saved Chats since keeps the
+    /// room off the phone (`keepOpenRoomOnPhone`) until they're all read
+    /// anew. A read of only what's new since doesn't count.
+    var activeRoomReadWipes: Int?
+    /// How many times saved chats were wiped this run: one dashboard's or
+    /// every one's, not a single deleted chat.
+    var savedChatWipes = 0
     /// The files staged in a room's composer, kept with its text (between
     /// runs too). Their local copies are deleted when the draft is dropped.
     var groupRoomAttachments: [String: [Attachment]] {

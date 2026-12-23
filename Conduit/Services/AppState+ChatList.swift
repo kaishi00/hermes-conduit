@@ -723,6 +723,7 @@ extension AppState {
 #endif
 
     func wipeOfflineChatCache(dashboardID: UUID?) {
+        savedChatWipes &+= 1
         if let dashboardID {
             offlineChatCache.removeDashboard(dashboardID)
             keptBotChatCopies = keptBotChatCopies.filter { !$0.key.hasPrefix("\(dashboardID.uuidString)|") }
@@ -809,6 +810,7 @@ extension AppState {
         // Pending messages are the user's words, including those parked
         // on other dashboards. Keep their files rather than rewriting only
         // the messages currently loaded in memory.
+        savedChatWipes &+= 1
         offlineChatCache.removeSavedChats()
         keptBotChatCopies.removeAll()
         // Other combined dashboards' bots drawn from the rosters just removed

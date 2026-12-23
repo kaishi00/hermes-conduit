@@ -479,12 +479,12 @@ extension AppState {
 
     /// Keeps the open room's newest events on the phone, as the room is
     /// left, the connection goes or Conduit leaves the screen, so it opens
-    /// offline and after a restart. Only events Hermes gave since the saved
-    /// chats were last wiped.
+    /// offline and after a restart. Not events read before the saved chats
+    /// were last wiped.
     func keepOpenRoomOnPhone() {
         guard let surface = activeRoomSurface,
               activeRoomSavedAt == nil,
-              activeRoomReadRemovals == offlineChatCache.removals,
+              activeRoomReadWipes == savedChatWipes,
               activeRoomReplay.roomID == surface.room.roomID, !activeRoomReplay.events.isEmpty else { return }
         keepFarRead(
             KeptGroupRoomLog(replay: activeRoomReplay.keptTail, savedAt: Date()),
@@ -550,16 +550,14 @@ extension AppState {
         }
     }
 
-    private func forgetRoomOnPhone(_ id: String, dashboardID: UUID) {
+    /// What the phone keeps of a room goes with the room, or with your
+    /// Hermes' copy of it (`id`: the copy's). Open still, leaving it
+    /// doesn't keep it again.
+    func forgetRoomOnPhone(_ id: String, dashboardID: UUID) {
         offlineChatCache.removeAnswer(KeptRoute.groupRoomLog(id), dashboardID: dashboardID, profile: KeptRoute.everyProfile)
-    }
-
-    /// What the phone keeps of a room someone else hosts goes with your
-    /// Hermes' copy of it. Open still, leaving it doesn't keep it again.
-    func forgetRoomCopyOnPhone(_ id: String, dashboardID: UUID) {
-        forgetRoomOnPhone(id, dashboardID: dashboardID)
-        if activeRoomSurface?.copy?.id == id, activeRoomSurface?.dashboardID == dashboardID {
-            activeRoomReadRemovals = nil
+        if let surface = activeRoomSurface, surface.dashboardID == dashboardID,
+           (surface.copy?.id ?? surface.room.roomID) == id {
+            activeRoomReadWipes = nil
         }
     }
 
@@ -812,7 +810,7 @@ extension AppState {
         groupRoomPollTask = nil
         activeRoomLogRead = nil
         activeRoomSavedAt = nil
-        activeRoomReadRemovals = nil
+        activeRoomReadWipes = nil
         activeRoomSurface = nil
         chatErrorBehindRoom = nil
         activeRoomReplay = GroupRoomReplay(roomID: "")
@@ -1251,7 +1249,7 @@ extension AppState {
         }
         activeRoomLogRead = nil
         activeRoomSavedAt = kept?.savedAt
-        activeRoomReadRemovals = nil
+        activeRoomReadWipes = nil
         activeRoomSurface = GroupRoomSurface(dashboardID: dashboardID, room: room)
         activeRoomReplay = kept?.replay ?? keptRoomReplays[Self.roomKey(dashboardID: dashboardID, roomID: room.roomID)]
             ?? GroupRoomReplay(roomID: room.roomID)
@@ -1319,6 +1317,7 @@ extension AppState {
             }
             let latest = state.latestSeq ?? 0
             let start = max(0, latest - window)
+            let wipes = savedChatWipes
             let page = try await groupsLog(
                 client,
                 roomID: room.roomID,
@@ -1330,7 +1329,7 @@ extension AppState {
             replay.adoptInitialTail(page: page)
             activeRoomReplay = replay
             activeRoomSavedAt = nil
-            activeRoomReadRemovals = offlineChatCache.removals
+            activeRoomReadWipes = wipes
             activeRoomLogRead = room.roomID
             settlePendingRoomSend(from: replay.events)
             startRoomPolling()
@@ -1438,7 +1437,6 @@ extension AppState {
             }
             // A room whose open read failed is read once a poll catches it up.
             activeRoomLogRead = surface.room.roomID
-            activeRoomReadRemovals = offlineChatCache.removals
             rereadActiveRoomPeopleForPosts(fresh)
             readActiveRoomLooksIfDue()
             // Driver status tracks the DRIVER, not the log: refresh even on
@@ -1511,6 +1509,9 @@ extension AppState {
         let text = rawText.trimmingCharacters(in: .whitespacesAndNewlines)
         // Files alone are a message too; a retry brings the pending ones.
         guard !text.isEmpty || !attachments.isEmpty || groupRoomOutbox.pending?.text == text else { return false }
+        // Nothing goes, a Retry in the transcript included, while the room
+        // shows the phone's copy: Hermes says first how it stands.
+        guard activeRoomSavedAt == nil else { return false }
         if activeRoomSurface?.copy != nil { return await postInActiveRoomCopy(text) }
         guard let surface = activeRoomSurface, surface.copy == nil, let client, isConnected,
               groupCapabilities?.supports("groups.send") == true,
@@ -1656,12 +1657,13 @@ extension AppState {
             var fresh = GroupRoomReplay(roomID: state.roomID)
             let window = min(GroupRoomReplay.tailWindow, groupCapabilities?.maxLogLimit ?? 500)
             let start = max(0, (state.latestSeq ?? 0) - window)
+            let wipes = savedChatWipes
             let tail = try await groupsLog(
                 client, roomID: state.roomID, sinceSeq: start, limit: window)
             guard groupRoomEpoch == epoch else { return }
             fresh.adoptInitialTail(page: tail)
             activeRoomReplay = fresh
-            activeRoomReadRemovals = offlineChatCache.removals
+            activeRoomReadWipes = wipes
             activeRoomLogRead = state.roomID
             settlePendingRoomSend(from: fresh.events)
             roomFailedGap = nil
@@ -1877,6 +1879,9 @@ extension AppState {
         if activeRoomSurface?.copy == nil, activeRoomSurface?.room.roomID == roomID,
            activeRoomSurface?.dashboardID == activeDashboardID {
             closeGoneRoomSurface()
+        } else if let dashboardID = activeDashboardID {
+            // Now, not with the read below, which can fail.
+            forgetRoomOnPhone(roomID, dashboardID: dashboardID)
         }
         await refreshGroupRooms()
         return nil
@@ -2171,7 +2176,7 @@ extension AppState {
         // Someone else hosts it: no notification of yours names it.
         activeRoomLogRead = nil
         activeRoomSavedAt = kept?.savedAt
-        activeRoomReadRemovals = nil
+        activeRoomReadWipes = nil
         activeRoomSurface = GroupRoomSurface(dashboardID: dashboardID, room: copy.room, copy: copy)
         activeRoomReplay = kept?.replay ?? GroupRoomReplay(roomID: copy.roomID)
         activeRoomDriverStatus = copy.state
@@ -2208,12 +2213,13 @@ extension AppState {
         let client = roomCopiesClient
         do {
             let window = GroupRoomReplay.tailWindow
+            let wipes = savedChatWipes
             let page = try await client.log(roomID: copy.roomID, sinceSeq: max(0, copy.lastSeq - window), limit: window)
             guard groupRoomEpoch == epoch else { return }
             var replay = GroupRoomReplay(roomID: copy.roomID)
             replay.adoptInitialTail(page: page)
             activeRoomReplay = replay
-            activeRoomReadRemovals = offlineChatCache.removals
+            activeRoomReadWipes = wipes
             activeRoomCopyTailRead = true
         } catch is CancellationError {
             return
@@ -2227,6 +2233,15 @@ extension AppState {
             errorMessage = AppLocalization.string("Could not load this group chat: \(UserFacingError.message(for: error))")
             activeRoomCopyNeedsTail = true
         }
+        readOpenedCopyPeople(copy, epoch: epoch)
+        await refreshActiveRoomCopyPost(epoch: epoch)
+        // One whose opening read failed is polled until its tail comes.
+        if !copy.isOver || activeRoomCopyNeedsTail || activeRoomCopyPostUnsettled { startRoomPolling() }
+    }
+
+    /// Who's who in a copy just opened, or first read since it was opened
+    /// offline.
+    private func readOpenedCopyPeople(_ copy: RoomCopy, epoch: Int) {
         Task {
             await self.readActiveRoomPeople(epoch: epoch)
             // One that's over isn't polled: your name is asked again here.
@@ -2239,9 +2254,6 @@ extension AppState {
                 await self.readActiveRoomPeople(epoch: epoch)
             }
         }
-        await refreshActiveRoomCopyPost(epoch: epoch)
-        // One whose opening read failed is polled until its tail comes.
-        if !copy.isOver || activeRoomCopyNeedsTail || activeRoomCopyPostUnsettled { startRoomPolling() }
     }
 
     /// One tick of a copy's room screen: the log after the cursor, then,
@@ -2256,17 +2268,25 @@ extension AppState {
             // room from its first event.
             if activeRoomCopyNeedsTail {
                 let window = GroupRoomReplay.tailWindow
+                let wipes = savedChatWipes
                 let tail = try await client.log(
                     roomID: copy.roomID, sinceSeq: max(0, copy.lastSeq - window), limit: window)
                 guard groupRoomEpoch == epoch, activeRoomSurface?.copy?.id == copy.id else { return }
                 var replay = GroupRoomReplay(roomID: copy.roomID)
                 replay.adoptInitialTail(page: tail)
                 activeRoomReplay = replay
+                let openedOffline = activeRoomSavedAt != nil
                 activeRoomSavedAt = nil
-                activeRoomReadRemovals = offlineChatCache.removals
+                activeRoomReadWipes = wipes
                 activeRoomCopyNeedsTail = false
                 activeRoomCopyTailRead = true
                 errorMessage = nil
+                // What opening it online reads beside its log.
+                if openedOffline {
+                    readOpenedCopyPeople(copy, epoch: epoch)
+                    await refreshActiveRoomCopyPost(epoch: epoch)
+                    guard groupRoomEpoch == epoch else { return }
+                }
                 // As it stands now: it may have ended, or been left, since;
                 // a post that may still settle keeps it polled.
                 if activeRoomSurface?.copy?.isOver == true, !activeRoomCopyPostUnsettled { stopRoomCopyPolling() }
@@ -2278,6 +2298,7 @@ extension AppState {
             let fresh = page.events.filter { $0.roomID == copy.roomID && $0.seq > activeRoomReplay.cursor }
             if activeRoomReplay.hasGap || activeRoomReplay.pageSkipsAhead(page) {
                 let window = GroupRoomReplay.tailWindow
+                let wipes = savedChatWipes
                 let tail: GroupLogPage
                 do {
                     tail = try await client.log(
@@ -2292,6 +2313,7 @@ extension AppState {
                 let cursor = activeRoomReplay.cursor
                 roomFailedGap = nil
                 activeRoomReplay = replay
+                activeRoomReadWipes = wipes
                 rereadActiveRoomPeopleForPosts(fresh, rosterChanged: replay.events.contains {
                     $0.seq > cursor && $0.kind == "room.members_changed"
                 })
@@ -2299,7 +2321,6 @@ extension AppState {
                 if !fresh.isEmpty { activeRoomReplay.adopt(page: page) }
                 rereadActiveRoomPeopleForPosts(fresh)
             }
-            activeRoomReadRemovals = offlineChatCache.removals
             readActiveRoomLooksIfDue()
             await refreshActiveRoomCopyPost(epoch: epoch)
             if fresh.isEmpty || activeRoomReplay.cursor >= page.latestSeq {

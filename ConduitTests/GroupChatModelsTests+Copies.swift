@@ -603,6 +603,39 @@ extension GroupChatModelsTests {
         XCTAssertNil(appState.activeRoomSurface, "its room screen closes")
     }
 
+    /// A joined room opened offline on the phone's events reads who's who
+    /// once Hermes is back, as opening it online does.
+    @MainActor
+    func testACopyOpenedOfflineReadsItsPeopleOnceConnected() async throws {
+        let routes = CopiesRoutes(copies: [copiesCopy(lastSeq: 1)])
+        routes.events = [copiesEvent(1)]
+        routes.people = ["ok": true, "people": [[String: Any]]()]
+        let appState = try copiesAppState(routes)
+        copiesConnect(appState)
+        appState.applyNotifierPluginReport(copiesPluginReport)
+        await appState.refreshGroupChatSupport()
+        let dashboardID = try XCTUnwrap(appState.activeDashboardID)
+        let store = appState.offlineChatCache
+        defer { store.removeDashboard(dashboardID) }
+        let copy = try XCTUnwrap(appState.linkedRoomCopyRows.first)
+        await appState.openRoomCopy(copy)
+        await copiesWait("opening people", until: { !routes.peopleReads.isEmpty })
+        appState.isConnected = false
+        appState.closeGroupRoom()
+        store.waitForPendingWrites()
+
+        await appState.openRoomCopy(copy)
+        XCTAssertNotNil(appState.activeRoomSavedAt)
+        XCTAssertEqual(appState.activeRoomReplay.events.map(\.seq), [1])
+        let reads = routes.peopleReads.count
+
+        appState.isConnected = true
+        await appState.pollActiveRoom()
+        XCTAssertNil(appState.activeRoomSavedAt)
+        await copiesWait("people once connected", until: { routes.peopleReads.count > reads })
+        appState.closeGroupRoom()
+    }
+
     @MainActor
     func testARefusedDeleteKeepsTheCopy() async throws {
         let routes = CopiesRoutes(copies: [copiesCopy(status: "left", yours: [])])

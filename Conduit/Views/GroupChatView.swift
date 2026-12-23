@@ -176,12 +176,12 @@ struct GroupChatView: View {
     /// A pill per member under the title, with how its turn went: the
     /// room's statuses, which the transcript no longer lists (Desktop's
     /// layout, Eric 2026-11-06).
-    /// Over a room showing the phone's copy while Hermes can't be reached,
-    /// the banner a chat's saved copy has takes its place: how each turn
+    /// Over a room showing the phone's copy, the banner a chat's saved copy
+    /// has takes its place until Hermes' own events are in: how each turn
     /// went isn't known.
     @ViewBuilder
     private var statusStrip: some View {
-        if let savedAt = appState.activeRoomSavedAt, !appState.isConnected, !appState.isRecoveringConnection {
+        if let savedAt = appState.activeRoomSavedAt {
             OfflineChatBanner(savedAt: savedAt, showsCopy: true)
                 .padding(.horizontal, 18)
                 .padding(.vertical, 6)
