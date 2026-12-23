@@ -59,9 +59,11 @@ extension AppState {
             composer: composer,
             send: { [weak self] text in
                 Task { @MainActor in
-                    guard let self, !(await self.sendInKeptChat(chat, text: text, returnsWordsIfItsPaneWent: false)) else { return }
-                    // Nothing went: its composer says so, as for its own
-                    // send, and the card's button stays to tap again.
+                    guard let self else { return }
+                    // As its own send, a send clears the last notice; one
+                    // that doesn't go says so, and the button stays to tap again.
+                    chat.state.composerNotice = nil
+                    guard !(await self.sendInKeptChat(chat, text: text, returnsWordsIfItsPaneWent: false)) else { return }
                     chat.state.composerNotice = AppLocalization.string(
                         "Couldn't send here. Try again, or open the chat to send from there.", table: .chat)
                 }
