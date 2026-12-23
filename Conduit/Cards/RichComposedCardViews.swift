@@ -466,6 +466,18 @@ private struct RichElementView: View {
             .frame(width: inRow ? 120 : nil)
         case .divider:
             Divider()
+        case .chart, .table:
+            VStack(alignment: .leading, spacing: 6) {
+                if let label = element.label {
+                    Text(verbatim: label).scaledFont(.caption).foregroundStyle(.secondary)
+                }
+                if let chart = element.chart {
+                    RichChartView(chart: chart)
+                } else if let table = element.table {
+                    RichTableView(table: table)
+                }
+            }
+            .frame(width: inRow ? 240 : nil)
         case .field:
             if let field = element.field {
                 RichFieldView(field: field, inRow: inRow, value: Binding(

@@ -192,7 +192,7 @@ struct GeminiLiveSettingsSection: View {
                             model.setThinking(chosen)
                         }
                     ) {
-                        Text("Thinking").foregroundStyle(.secondary)
+                        Text(AppLocalization.string("Thinking (setting)")).foregroundStyle(.secondary)
                     }
                     Text(AppLocalization.string("Lets Gemini think before it answers, so it hands more of your requests to Hermes and does better at tasks with several steps. Higher levels think longer, so replies take a little longer to start. Off answers fastest. Applies to the next conversation.", table: .voice))
                         .scaledFont(.caption)
