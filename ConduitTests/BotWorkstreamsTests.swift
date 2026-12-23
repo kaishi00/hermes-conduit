@@ -9,6 +9,24 @@ import XCTest
 /// route gives it, and a Bot Chat's work tool calls as transcript cards.
 /// An extension of BotModeTests, so the test plan gains no class.
 extension BotModeTests {
+    /// What one workstream passed on to another, and who chose to.
+    func testAPassedOnFindingSaysFromWhomAndWhoChose() throws {
+        func item(_ more: [String: Any]) throws -> BotWorkCoordination.Item {
+            let row: [String: Any] = ["id": "E9", "kind": "passed", "ref": "W2", "from": "W1", "text": "Python is 3.14 now", "at": 1_798_000_000]
+            return try XCTUnwrap(BotWorkCoordination.Item(row: row.merging(more) { _, new in new }))
+        }
+        let chosen = try item(["by": "model", "state": "delivered"])
+        XCTAssertEqual(chosen.headline, "Passed from W1 to W2")
+        XCTAssertEqual(chosen.stateText, "In its chat")
+        XCTAssertEqual(chosen.passedBy, "The decision model chose to pass this on.")
+        XCTAssertEqual(try item(["by": "model", "state": "waiting"]).stateText, "Not in its chat yet")
+        let own = try item(["by": "worker", "state": ""])
+        XCTAssertNil(own.stateText)
+        XCTAssertEqual(own.passedBy, "W1 passed this on itself.")
+        XCTAssertNil(try item(["kind": "sent", "state": "delivered"]).passedBy)
+        XCTAssertFalse(chosen.canAnswer)
+    }
+
     /// Work whose assignment is held up is waiting: it's no question for the user.
     func testAHeldUpAssignmentReadsAsWaiting() throws {
         let row = try XCTUnwrap(BotWorkItem(row: ["ref": "W1", "kind": "workstream", "status": "waiting", "session_id": "s", "assignment_state": "blocked"]))

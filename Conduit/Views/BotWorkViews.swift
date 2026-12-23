@@ -1036,6 +1036,7 @@ struct BotWorkWhySheet: View {
         case .flag: return "eye"
         case .sent: return "paperplane"
         case .proposal: return "questionmark.bubble"
+        case .passed: return "arrow.turn.up.right"
         }
     }
 
@@ -1062,6 +1063,12 @@ struct BotWorkWhySheet: View {
                                 .scaledFont(.caption)
                         }
                         .foregroundStyle(.secondary)
+                        if let passedBy = item.passedBy {
+                            Text(passedBy)
+                                .scaledFont(.footnote)
+                                .foregroundStyle(.secondary)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
                         if !item.answer.isEmpty {
                             Text(item.answer)
                                 .scaledFont(.footnote)

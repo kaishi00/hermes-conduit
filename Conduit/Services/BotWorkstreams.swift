@@ -361,6 +361,8 @@ struct BotWorkCoordination: Equatable {
     struct Item: Equatable, Identifiable {
         enum Kind: String {
             case flag, sent, proposal
+            /// What one workstream passed on to another.
+            case passed
         }
 
         let id: String
@@ -376,8 +378,13 @@ struct BotWorkCoordination: Equatable {
         /// Bot Chat (past the hourly limit it's only kept on the board).
         let with: [String]
         let woke: Bool
-        /// A send's state: "delivered", "waiting" or "not_arrived".
+        /// A send's state: "delivered", "waiting" or "not_arrived"; empty for
+        /// a passed-on finding nothing is known about yet.
         let state: String
+        /// Who passed a finding on: the workstream it came from, and whether
+        /// the decision model chose to, or the workstream did itself.
+        let from: String
+        let isByModel: Bool
         /// A proposal's: "open", "approved", "declined", "answered" (one of
         /// its choices, or the user's words) or "dismissed" (no answer), and
         /// that answer.
@@ -426,6 +433,8 @@ struct BotWorkCoordination: Equatable {
             with = (row["with"] as? [String] ?? []).filter { !$0.isEmpty }
             woke = row["woke"] as? Bool ?? true
             state = row["state"] as? String ?? ""
+            from = row["from"] as? String ?? ""
+            isByModel = row["by"] as? String == "model"
             status = row["status"] as? String ?? ""
             answer = row["answer"] as? String ?? ""
             let actions = row["actions"] as? [String] ?? []
@@ -478,6 +487,8 @@ struct BotWorkCoordination: Equatable {
                 return AppLocalization.string("\(ref) may affect \(with.joined(separator: ", "))", table: .bots)
             case .sent:
                 return AppLocalization.string("Sent to \(ref)", table: .bots)
+            case .passed:
+                return AppLocalization.string("Passed from \(from) to \(ref)", table: .bots)
             case .proposal:
                 let about = refs.joined(separator: ", ")
                 return about.isEmpty ? AppLocalization.string("Asked you", table: .bots) : AppLocalization.string("Asked you about \(about)", table: .bots)
@@ -489,8 +500,9 @@ struct BotWorkCoordination: Equatable {
             switch kind {
             case .flag:
                 return woke ? nil : AppLocalization.string("Kept on the board", table: .bots)
-            case .sent:
+            case .sent, .passed:
                 switch state {
+                case "" where kind == .passed: return nil
                 case "delivered": return AppLocalization.string("In its chat", table: .bots)
                 case "not_arrived": return AppLocalization.string("Didn’t arrive", table: .bots)
                 default: return AppLocalization.string("Not in its chat yet", table: .bots)
@@ -521,8 +533,16 @@ struct BotWorkCoordination: Equatable {
             switch kind {
             case .flag: return AppLocalization.string("What a helper model read while the work ran.", table: .bots)
             case .sent: return AppLocalization.string("What was on \(botName)’s board in the half hour before.", table: .bots)
-            case .proposal: return nil
+            case .proposal, .passed: return nil
             }
+        }
+
+        /// Who chose to pass a finding on; nil for anything else.
+        var passedBy: String? {
+            guard kind == .passed else { return nil }
+            return isByModel
+                ? AppLocalization.string("The decision model chose to pass this on.", table: .bots)
+                : AppLocalization.string("\(from) passed this on itself.", table: .bots)
         }
     }
 
