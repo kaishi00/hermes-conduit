@@ -207,9 +207,9 @@ extension AppState {
             text: prompt, attachments: [attachment], context: context, onBusy: { replyIsRunning = true }
         )
         guard !sent, replyIsRunning else { return sent }
-        guard await submitComposer(text: words, context: context, busyMode: mode, runsSlashCommands: false) else { return false }
+        // The words go alone; a retry stages the audio again.
         if let staged = URL(string: attachment.uri) { try? FileManager.default.removeItem(at: staged) }
-        return true
+        return await submitComposer(text: words, context: context, busyMode: mode, runsSlashCommands: false)
     }
 
     /// Whether the recorder's message is for the chat on screen: by its

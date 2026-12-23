@@ -499,6 +499,11 @@ final class HermesDictationRecognizer: DictationRecognizer {
                 onUpdate?(.text(partial, isFinal: true))
                 return
             }
+            if text.isEmpty, clip == nil, !partial.isEmpty {
+                // Only the live words, which stopped before the end.
+                onUpdate?(.cutShort)
+                return
+            }
             deliver(text.isEmpty ? partial : text)
         } catch {
             guard !Task.isCancelled else { return }
