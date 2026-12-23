@@ -38,6 +38,7 @@ struct LargeMarkdownDocumentView: View {
     var keepsLineBreaks = true
 
     @Environment(\.chatRowDisclosure) private var disclosure
+    @Environment(\.markdownTapsCardsOnly) private var tapsCardsOnly
     @State private var expanded = false
 
     var body: some View {
@@ -78,6 +79,7 @@ struct LargeMarkdownDocumentView: View {
                     expanded = true
                 }
             )
+            .allowsHitTesting(!tapsCardsOnly)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }

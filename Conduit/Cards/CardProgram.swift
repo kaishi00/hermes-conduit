@@ -150,6 +150,31 @@ enum CardCode {
         return out
     }
 
+    /// A card with what its user put in the fields no state value holds,
+    /// taken from the card drawn before it, by the field's id.
+    static func withFields(_ card: [String: Any], from before: [String: Any]?) -> [String: Any] {
+        var values: [String: String] = [:]
+        for section in dictionaries(before?["sections"]) {
+            for item in dictionaries(section["items"]) where item["kind"] as? String == "field" {
+                if let id = item["id"] as? String, let value = item["value"] as? String { values[id] = value }
+            }
+        }
+        guard !values.isEmpty, card["sections"] is [Any] else { return card }
+        var out = card
+        out["sections"] = dictionaries(card["sections"]).map { section in
+            var section = section
+            section["items"] = dictionaries(section["items"]).map { item in
+                guard item["kind"] as? String == "field", let value = (item["id"] as? String).flatMap({ values[$0] }),
+                      !dictionaries(item["bind"]).contains(where: { $0["to"] as? String == "value" }) else { return item }
+                var item = item
+                item["value"] = value
+                return item
+            }
+            return section
+        }
+        return out
+    }
+
     // MARK: The card's state on the host
 
     static let stateTypes = ["number", "text", "on", "numbers", "texts"]
@@ -255,7 +280,13 @@ final class CardProgram: ObservableObject {
     private var awaiting: [Int: CheckedContinuation<[String: Any]?, Never>] = [:]
     /// Each field's newest change not answered yet, by field id.
     private var pending: [String: Int] = [:]
-    private var changes = 0
+    /// Counts the changes and taps made in any card, so those one card hands
+    /// to another keep their order.
+    private static var changes = 0
+    static func nextChange() -> Int {
+        changes += 1
+        return changes
+    }
     /// The state the code last answered with: where a card starts again
     /// after the web process went down.
     private var lastState: [String: Any]?
@@ -271,6 +302,9 @@ final class CardProgram: ObservableObject {
     private var busyLosses = 0
     /// Asks the code is working on: not one still waiting for the page.
     private var asking = 0
+    /// What's kept of a card a reply is still writing, for the card it
+    /// grows into (GrowingCards); nil for any other.
+    private var growing: GrowingCard?
     private let runtime: any CardRuntimeHosting
 
     init(runtime: (any CardRuntimeHosting)? = nil) {
@@ -300,19 +334,62 @@ final class CardProgram: ObservableObject {
     func isPending(_ fieldID: String) -> Bool { pending[fieldID] != nil }
 
     /// Starts the card's code (again, after the card or the chat changed).
-    func start(_ card: RichCard, access: RichCardStateAccess?) {
+    /// A card a reply is still writing (`growing`) goes on from `before`,
+    /// what it was, and shows that until the new one is drawn; any other
+    /// starts over.
+    func start(_ card: RichCard, access: RichCardStateAccess?, growing: GrowingCard? = nil, from before: GrowingCard? = nil) {
+        // One started again as it is (its chat's host begins to keep card
+        // state) goes on with what its own code hadn't answered.
+        let earlier = before ?? growing
+        let unanswered = earlier?.unanswered ?? [:]
+        let typing = earlier?.held ?? []
+        let runs = earlier?.runs ?? []
+        growing?.runs = []
+        // A change on its way to the host still goes a second after the last
+        // one, and again if it fails: here as the card grows, or from the
+        // settled row that takes its place, so one saver has them in order.
+        let saving = before?.saver.flatMap { $0.isSettled ? nil : $0 }
+        let savedAs = before?.savedAs
+        before?.handOver()
+        if saver === saving { saver = nil }
         end()
+        self.growing = growing
+        growing?.leftAt = nil
         self.card = card
         self.access = access
         json = (card.normalizedJSON.data(using: .utf8)
             .flatMap { try? JSONSerialization.jsonObject(with: $0) } as? [String: Any]) ?? [:]
+        if let saving {
+            if CardCode.stateKey(json) == savedAs { saver = saving } else { saving.flush() }
+        }
+        growing?.saver = saver
+        growing?.savedAs = CardCode.stateKey(json)
         losses = 0
         busyLosses = 0
         hostUnread = false
         lastState = nil
         stopped = false
-        drawn = nil
-        launch(again: nil)
+        let held = before?.drawn == nil ? nil : before
+        if let held {
+            // What it held is this card's until its own code answers.
+            growing?.drawn = held.drawn
+            growing?.state = held.state
+            growing?.declared = held.declared
+            growing?.hostUnread = held.hostUnread
+            if drawn == nil { drawn = held.drawn.flatMap { RichCard(normalized: $0, id: card.id) } }
+        } else {
+            drawn = nil
+        }
+        launch(again: nil, grownFrom: held)
+        // A change made as the card grew goes to its code again: a place in
+        // it never moves as more of the card is written. Changes and taps go
+        // in the order the user made them.
+        let changed = unanswered.map { fieldID, change in
+            (at: change.at, send: { self.change(path: change.path, fieldID: fieldID, value: change.value) })
+        }
+        let tapped = runs.map { tap in (at: tap.id, send: { self.run(path: tap.path) }) }
+        for made in (changed + tapped).sorted(by: { $0.at < $1.at }) { made.send() }
+        for fieldID in typing { hold(fieldID: fieldID) }
     }
 
     /// Stops the card's code; a save waiting goes now.
@@ -321,21 +398,31 @@ final class CardProgram: ObservableObject {
         saver?.flush()
         saver = nil
         card = nil
+        growing?.leftAt = Date()
     }
 
     /// A field's new value, at its place in the card ("sections.0.items.1").
     func change(path: String, fieldID: String, value: String) {
-        changes += 1
-        let mine = changes
+        let mine = Self.nextChange()
         pending[fieldID] = mine
-        send(["path": path, "value": value]) { [weak self] in
-            if self?.pending[fieldID] == mine { self?.pending[fieldID] = nil }
+        let growing = growing
+        growing?.unanswered[fieldID] = (path, value, mine)
+        growing?.held.remove(fieldID)
+        send(["path": path, "value": value]) { [weak self] heard in
+            guard let self, self.pending[fieldID] == mine else { return }
+            self.pending[fieldID] = nil
+            if heard { growing?.unanswered[fieldID] = nil }
         }
     }
 
     /// A run button tapped, at its place ("actions.0").
     func run(path: String) {
-        send(["path": path], done: {})
+        let mine = Self.nextChange()
+        let growing = growing
+        growing?.runs.append((mine, path))
+        send(["path": path]) { heard in
+            if heard { growing?.runs.removeAll { $0.id == mine } }
+        }
     }
 
     // MARK: The worker
@@ -346,13 +433,19 @@ final class CardProgram: ObservableObject {
     /// to be saved. A host that can't say leaves the card on its own state,
     /// saving nothing, as when a first read fails: the host may hold a newer
     /// one that a save would replace whole.
-    private func launch(again: [String: Any]?) {
+    ///
+    /// `grownFrom` is the card this one grew from as its reply was written:
+    /// it goes on from the values that one held, and the host is read only
+    /// for a value it didn't have.
+    private func launch(again: [String: Any]?, grownFrom before: GrowingCard? = nil) {
         guard let card else { return }
         let worker = UUID().uuidString
         self.worker = worker
         runtime.listen(worker) { [weak self] reply in self?.heard(reply, from: worker) }
         let json = self.json
         let access = self.access
+        let declared = CardCode.declaredState(json).map { "\($0.name) \($0.type)" }
+        let held = before.map { (state: $0.state, drawn: $0.drawn, declared: $0.declared, unread: $0.hostUnread) }
         // The load is asked first, so a change made while the saved state
         // is read waits for it.
         enqueue { [weak self] in
@@ -362,7 +455,9 @@ final class CardProgram: ObservableObject {
             // A restarted card with a change on its way to the host goes on
             // from its own state.
             let readsHost = again == nil || self?.saver?.isSettled != false
-            if readsHost, let access, !CardCode.declaredState(json).isEmpty {
+            if let held, held.declared == declared {
+                unread = held.unread
+            } else if readsHost, let access, !CardCode.declaredState(json).isEmpty {
                 if let states = await access.read() {
                     if let kept = states[CardCode.stateKey(json)] {
                         saved = CardCode.savedState(kept)
@@ -379,9 +474,19 @@ final class CardProgram: ObservableObject {
             // to what it was before another device's change.
             if readsHost {
                 self.hostUnread = unread
-                if unread { self.saver = nil }
+                if unread {
+                    self.saver = nil
+                    self.growing?.saver = nil
+                }
             }
-            var message: [String: Any] = ["op": "load", "card": json]
+            var loaded = json
+            if let held {
+                saved = (saved ?? [:]).merging(held.state) { _, own in own }
+                loaded = CardCode.withFields(json, from: held.drawn)
+            }
+            self.growing?.declared = declared
+            self.growing?.hostUnread = unread
+            var message: [String: Any] = ["op": "load", "card": loaded]
             if let saved { message["saved"] = saved }
             let answer = await self.ask(worker, message, limit: CardCode.loadLimit)
             guard self.worker == worker else { return }
@@ -392,6 +497,7 @@ final class CardProgram: ObservableObject {
             let written = CardCode.sortedJSON(CardCode.stateEntries(json, state: answer["state"]))
             if self.saver == nil, !self.hostUnread, let access {
                 self.saver = CardStateSaver(access: access, kept: written)
+                self.growing?.saver = self.saver
             } else if again != nil, fromHost {
                 self.saver?.hostHas(written)
             }
@@ -399,12 +505,16 @@ final class CardProgram: ObservableObject {
         }
     }
 
-    private func send(_ event: [String: Any], done: @escaping () -> Void) {
-        guard let worker, !stopped, let card else { return done() }
+    /// `done` says whether the code heard it: not when its worker was stopped
+    /// first, as a card that grows in another row's does.
+    private func send(_ event: [String: Any], done: @escaping (_ heard: Bool) -> Void) {
+        guard let worker, !stopped, let card else { return done(true) }
         enqueue { [weak self] in
             guard let self else { return }
             let answer = await self.ask(worker, ["op": "event", "event": event], limit: CardCode.eventLimit)
-            done()
+            // One that took too long was heard, and stopped the card: sent to
+            // the card it grows into, it would stop that one too.
+            done(self.worker == worker)
             guard self.worker == worker else { return }
             guard let answer else { return self.fail(card) }
             // An answer with only errors changes nothing, and the field shows
@@ -495,6 +605,7 @@ final class CardProgram: ObservableObject {
         stopWorker()
         stopped = true
         drawn = card
+        growing?.drawn = nil
     }
 
     private func answered(_ answer: [String: Any]) {
@@ -504,6 +615,8 @@ final class CardProgram: ObservableObject {
         answers += 1
         let state = answer["state"] as? [String: Any]
         lastState = state
+        growing?.drawn = checked
+        growing?.state = state ?? [:]
         guard let saver else { return }
         let entries = CardCode.stateEntries(json, state: state)
         var body: [String: Any] = ["key": CardCode.stateKey(json), "state": entries]
@@ -514,15 +627,18 @@ final class CardProgram: ObservableObject {
     /// Marks a field the user is still typing (a number not yet one): the
     /// code's answer to an earlier change doesn't overwrite it.
     func hold(fieldID: String) {
-        changes += 1
-        pending[fieldID] = changes
+        pending[fieldID] = Self.nextChange()
+        growing?.unanswered[fieldID] = nil
+        growing?.held.insert(fieldID)
     }
 }
 
 /// One card's saves on its chat's host: a second after the last change, one
 /// at a time, the newest state once the one on its way lands, and only what
-/// the host doesn't have yet. Its key and chat are fixed when it's made, so a
-/// card that replaces it never lends it either (each card has its own).
+/// the host doesn't have yet. Its key and chat are fixed when it's made. A
+/// card that replaces another makes its own, unless the other's still has a
+/// change to save: that one goes along in the growing card, so its saves stay
+/// in order.
 @MainActor
 final class CardStateSaver {
     private let access: RichCardStateAccess

@@ -118,6 +118,9 @@ extension AppState {
                                             tap: tap)
         context.sameChat = { [weak self] old, new in self?.richCardChatsAreSame(old, new) ?? (old == new) }
         context.storeProfile = profile
+        if keepsCardState, notifierPlugin.reports(ReplyCardAccess.capability) {
+            context.replyCards = .through(profile: profile) { [weak self] in try? self?.richChecklistBridge(for: dashboardID) }
+        }
         if keepsCardState, notifierPlugin.reports(RichCardStateAccess.capability) {
             let readPath = RichCardStateAccess.readPath(profile: profile, sessionIDs: sessionIDs)
             let savePath = RichCardStateAccess.savePath(profile: profile)

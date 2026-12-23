@@ -25,6 +25,7 @@ struct TranscriptCellEnvironment: Equatable {
         "textSelectionTint",
         "markupDrawsInPlace",
         "markdownReferences",
+        "markdownTapsCardsOnly",
         "chatPinReplyAction",
         "chatQuoteSourceID",
         "richChecklistContext",

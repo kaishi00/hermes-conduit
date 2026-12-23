@@ -359,6 +359,10 @@ struct RichCardActionContext {
     /// host, while its plugin has /boards/card-state; nil otherwise, and the
     /// card's code starts from the card's own values each time.
     var cardState: RichCardStateAccess? = nil
+    /// Where a card a reply writes is compiled (ReplyCards): the chat's
+    /// host, while its plugin has /boards/ui; nil otherwise, and the block
+    /// shows as the code it is.
+    var replyCards: ReplyCardAccess? = nil
 
     static let capability = "card-taps"
     /// The plugin forgets a tap whose message didn't go (DELETE

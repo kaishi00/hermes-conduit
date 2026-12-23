@@ -75,6 +75,9 @@ extension AppState {
             },
             tap: tap)
         context.storeProfile = profile
+        if reports.contains(ReplyCardAccess.capability) {
+            context.replyCards = .through(profile: profile) { [weak self] in self?.keptChatCardBridge(chat) }
+        }
         if reportsState {
             let savePath = RichCardStateAccess.savePath(profile: profile)
             // A running card keeps this access, so each read and save asks
@@ -144,7 +147,7 @@ extension AppState {
               // The dashboard on screen keeps its reports through a drop.
               chat.dashboardID != dashboardIDOnScreen || runtimeOnScreen.isConnected else { return [] }
         let all = [RichCardActionContext.capability, RichCardActionContext.dropCapability,
-                   RichCardStateAccess.capability, RichChecklistContext.capability]
+                   RichCardStateAccess.capability, ReplyCardAccess.capability, RichChecklistContext.capability]
         return act(onRuntime: runtime) { all.filter { notifierPlugin.reports($0) } }
     }
 
