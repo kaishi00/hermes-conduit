@@ -22,8 +22,10 @@ extension AppState {
         let sessionIDs = keptChatCardSessions(chat)
         guard !sessionIDs.isEmpty,
               let chatKey = RichCardActionContext.chat(dashboard: "\(chat.dashboardID)", profile: chat.profile,
-                                                       sessionID: chat.durableSessionID.flatMap { sessionIDs.contains($0) ? $0 : nil }
-                                                           ?? sessionIDs.first) else { return nil }
+                                                       // The card's own key here, never sent: it stays
+                                                       // put through a rebind so typed fields and a
+                                                       // tap's hold keep (#5266's review).
+                                                       sessionID: chat.durableSessionID ?? sessionIDs.first) else { return nil }
         let profile = keptChatConversationProfile(chat)
         let reports = keptChatCardReports(chat)
         let reportsTaps = reports.contains(RichCardActionContext.capability)
