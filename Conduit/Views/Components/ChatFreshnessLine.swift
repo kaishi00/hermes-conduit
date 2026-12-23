@@ -110,7 +110,7 @@ struct ChatFreshnessLine: View {
     private func failurePill(_ message: String, id: String) -> some View {
         HStack(spacing: 8) {
             Image(systemName: "exclamationmark.triangle")
-                .font(.caption.weight(.semibold))
+                .scaledFont(.caption.weight(.semibold))
                 .foregroundStyle(Color.orange)
                 .accessibilityHidden(true)
             Text(message)
