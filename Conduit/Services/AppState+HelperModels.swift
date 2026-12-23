@@ -311,8 +311,20 @@ extension AppState {
         )
     }
 
+    /// Saves a decision model entered by hand (Edit Bot > Work) to the work
+    /// watch's slot, with its endpoint and key in one write. An empty key
+    /// leaves the saved one as it is.
+    func setDecisionModel(_ entry: DecisionModelEntry, confirmed: Bool, profile: String) async -> HelperModelSaveResult {
+        await setHelperModel(
+            entry.setting, confirmed: confirmed, profile: profile, endpoint: entry.endpointBody,
+            offline: AppLocalization.string("Connect to Hermes to change this profile's models."),
+            failure: { AppLocalization.string("Could not save the helper model: \($0)") }
+        )
+    }
+
     private func setHelperModel(
-        _ setting: VoiceReplyModelSetting, confirmed: Bool, profile: String? = nil, offline: String, failure: (String) -> String
+        _ setting: VoiceReplyModelSetting, confirmed: Bool, profile: String? = nil, endpoint: [String: String] = [:],
+        offline: String, failure: (String) -> String
     ) async -> HelperModelSaveResult {
         let profile = profile ?? activeProfile
         guard let owner = currentDashboardRuntimeOwner() else { return .refused(offline) }
@@ -324,7 +336,7 @@ extension AppState {
                 try await dashboardTicketBridge.requestJSON(
                     path: dashboardPath("/api/model/set", profile: profile),
                     method: "POST",
-                    body: setting.assignmentBody(profile: profile, confirmed: confirmed)
+                    body: setting.assignmentBody(profile: profile, confirmed: confirmed).merging(endpoint) { _, new in new }
                 )
             }
             if result["confirm_required"] as? Bool == true {

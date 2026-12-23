@@ -979,6 +979,57 @@ struct BotWorkSettings: Equatable {
     /// wakeups. Nil on a plugin without them, or a malformed pair, which
     /// shows no budget controls and never sends a watch_budget change.
     var watchBudget: WatchBudget?
+    /// The model that decides which workstreams should hear about a finding;
+    /// nil on a plugin that takes none, which keeps the Watch Model row.
+    var decision: DecisionModel?
+
+    /// Whether that model passes findings on, for the switch.
+    var passesOnFindings: Bool {
+        get { decision?.isOn ?? false }
+        set { decision?.isOn = newValue }
+    }
+
+    /// The decision model as the host keeps it. Its key never comes back.
+    struct DecisionModel: Equatable {
+        /// Which request the model's endpoint takes: Jev's, OpenAI's
+        /// Decisions, or an ordinary chat.
+        enum Format: String {
+            case systemone, decisions, chat
+        }
+
+        var isOn: Bool
+        var provider = ""
+        var model = ""
+        /// Set when it was entered by hand.
+        var endpoint = ""
+        var format: Format?
+        var hasKey = false
+
+        init(isOn: Bool, provider: String = "", model: String = "", endpoint: String = "", format: Format? = nil, hasKey: Bool = false) {
+            self.isOn = isOn
+            self.provider = provider
+            self.model = model
+            self.endpoint = endpoint
+            self.format = format
+            self.hasKey = hasKey
+        }
+
+        /// Nil unless the host sent both the switch and the model.
+        init?(response: [String: Any]) {
+            guard let route = response["impact_route"] as? String, route == "on" || route == "off",
+                  let row = response["decision_model"] as? [String: Any] else { return nil }
+            isOn = route == "on"
+            let provider = row["provider"] as? String ?? ""
+            let model = row["model"] as? String ?? ""
+            // Hermes' "auto" is no pick: the bot's own model never decides.
+            guard !model.isEmpty, !provider.isEmpty, provider != "auto" else { return }
+            self.provider = provider
+            self.model = model
+            endpoint = row["endpoint"] as? String ?? ""
+            format = (row["format"] as? String).flatMap(Format.init(rawValue:))
+            hasKey = row["has_key"] as? Bool ?? false
+        }
+    }
 
     /// The watch's hourly budget for coordination, as the plugin keeps it:
     /// helper model reads and Bot Chat wakeups in a rolling hour.
@@ -1095,7 +1146,8 @@ struct BotWorkSettings: Equatable {
          afterRestart: AfterRestart = .continue, approvals: Approvals = .chats,
          chatApprovals: String = "manual", workstreamModel: Model? = nil, coordination: Coordination? = nil,
          quickSteps: Int? = nil, quickStepsChoices: [Int] = [], unavailable: String? = nil,
-         watchBudget: WatchBudget? = nil) {
+         watchBudget: WatchBudget? = nil,
+         decision: DecisionModel? = nil) {
         self.policy = policy
         self.policies = policies
         self.maxRunning = maxRunning
@@ -1109,6 +1161,7 @@ struct BotWorkSettings: Equatable {
         self.quickStepsChoices = quickStepsChoices
         self.unavailable = unavailable
         self.watchBudget = watchBudget
+        self.decision = decision
     }
 
     init?(response: [String: Any]) {
@@ -1130,7 +1183,8 @@ struct BotWorkSettings: Equatable {
             quickSteps: (response["quick_steps"] as? Int).flatMap { $0 > 0 ? $0 : nil },
             quickStepsChoices: (response["quick_steps_choices"] as? [Int]) ?? [],
             unavailable: (response["unavailable"] as? String).flatMap { $0.isEmpty ? nil : $0 },
-            watchBudget: WatchBudget(response["watch_budget"])
+            watchBudget: WatchBudget(response["watch_budget"]),
+            decision: DecisionModel(response: response)
         )
     }
 
@@ -1147,6 +1201,11 @@ struct BotWorkSettings: Equatable {
         // sends it, and always as the full validated pair.
         if let watchBudget, let oldBudget = old.watchBudget, watchBudget != oldBudget {
             body["watch_budget"] = watchBudget.body
+        }
+        // Only the switch is the plugin's: the model is saved to Hermes'
+        // helper slot.
+        if let decision, let oldDecision = old.decision, decision.isOn != oldDecision.isOn {
+            body["impact_route"] = decision.isOn ? "on" : "off"
         }
         if workstreamModel != old.workstreamModel {
             // null: back to the bot's own.
@@ -1188,6 +1247,14 @@ final class BotWorkSettingsClient {
             throw BotWorkstreamsClient.Failure.malformed
         }
         return settings
+    }
+
+    /// The Test button: the host asks the saved decision model one made-up
+    /// question.
+    @MainActor
+    func testDecisionModel() async throws -> DecisionModelTest {
+        let path = DashboardPath.withProfile(Self.path + "/test-model", profile: profile, parameter: parameter)
+        return DecisionModelTest(response: try await request(path, "POST", [:]))
     }
 
     /// Saves `change` (the plugin's field names); the settings as they are now.

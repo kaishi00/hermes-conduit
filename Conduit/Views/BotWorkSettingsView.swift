@@ -61,6 +61,8 @@ struct BotWorkSettingsView: View {
         // Back from its page, or set on Models & providers meanwhile.
         .onReceive(NotificationCenter.default.publisher(for: HelperModelSlot.saved)) { _ in
             Task { await readWatchSlot() }
+            // The host names the model it now asks, and which request it takes.
+            if settings?.decision != nil { Task { await load() } }
         }
         .onChange(of: settings?.watchBudget, initial: true) { _, budget in
             if let budget { budgetDraft.committed(budget) }
@@ -144,7 +146,10 @@ struct BotWorkSettingsView: View {
                 caption(Self.coordinationCaption(coordination, botName: botName))
                 if coordination != .off {
                     caption(AppLocalization.string("This doesn’t change what workstreams may do: their approvals stay as set under Safety.", table: .bots))
-                    if let watchSlot {
+                    if let decision = settings.decision {
+                        // Only Automatic passes anything on by itself.
+                        if coordination == .auto { decisionControls(decision) }
+                    } else if let watchSlot {
                         // The same slot as Models & providers > Helper
                         // models, in this bot's profile.
                         NavigationLink {
@@ -216,6 +221,17 @@ struct BotWorkSettingsView: View {
                 caption(Self.approvalsCaption(settings, botName: botName))
             }
         }
+    }
+
+    /// The model that passes findings on, over this bot's own slot.
+    private func decisionControls(_ decision: BotWorkSettings.DecisionModel) -> some View {
+        DecisionModelControls(
+            decision: decision,
+            isOn: binding(\.passesOnFindings),
+            picker: watchSlot.map { HelperModelPage(slot: $0, settings: watchModelSettings) },
+            save: { await appState.setDecisionModel($0, confirmed: $1, profile: profile) },
+            test: { await appState.testDecisionModel(profile: profile) }
+        )
     }
 
     /// The watch budget's controls, only where the host sent a valid pair
