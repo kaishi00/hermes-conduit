@@ -572,7 +572,7 @@ final class VoiceMessageRecorder: ObservableObject {
                 heardItAll = phase == .finishing
                 recognizerDone()
             }
-        case .failed:
+        case .failed, .cutShort:
             // Recording goes on; the words so far stay.
             recognizerDone()
         }

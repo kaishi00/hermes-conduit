@@ -409,27 +409,32 @@ final class VoiceMessageLockTests: XCTestCase {
     }
 
     /// Words that stop short of the recording never go without its audio.
-    func testAMessageWhoseRecognizerFailedMidwayWaitsItsTurnWithItsAudio() async throws {
-        let rig = Rig(failsAfterFirstWords: true)
-        let harness = makeHarness()
-        openChat("chat-a", in: harness)
-        harness.appState.busyInputMode = .steer
-        harness.appState.turnState = .running
-        await harness.appState.startVoiceMessage(recorder: rig.recorder)
-        rig.recorder.isHeld = true
-        rig.recorder.lock()
-        for _ in 0..<100 where rig.recorder.meter.transcript.isEmpty { await Task.yield() }
-        XCTAssertEqual(rig.recorder.meter.transcript, "only the start")
-        rig.feed(seconds: 1)
+    func testAMessageWhoseRecognizerFailedWaitsItsTurnWithItsAudio() async throws {
+        for moment in FailingRecognizer.Moment.allCases {
+            let rig = Rig(fails: moment)
+            let harness = makeHarness()
+            openChat("chat-a", in: harness)
+            harness.appState.busyInputMode = .steer
+            harness.appState.turnState = .running
+            await harness.appState.startVoiceMessage(recorder: rig.recorder)
+            rig.recorder.isHeld = true
+            rig.recorder.lock()
+            if moment == .recording {
+                for _ in 0..<100 where rig.recorder.meter.transcript.isEmpty { await Task.yield() }
+                XCTAssertEqual(rig.recorder.meter.transcript, "only the start")
+            }
+            rig.feed(seconds: 1)
 
-        let sent = await harness.appState.sendVoiceMessageWhenStopped(take: rig.recorder.take, recorder: rig.recorder)
+            let sent = await harness.appState.sendVoiceMessageWhenStopped(take: rig.recorder.take, recorder: rig.recorder)
 
-        XCTAssertTrue(sent)
-        XCTAssertTrue(harness.transport.steers.isEmpty)
-        XCTAssertEqual(harness.transport.queuedPrompts, ["chat-a"])
-        let prompt = try XCTUnwrap(harness.transport.prompts.first?.text)
-        XCTAssertTrue(prompt.contains("@file:/test/voice.m4a"), "with its audio")
-        XCTAssertTrue(prompt.contains("Partial transcript"), prompt)
+            XCTAssertTrue(sent, "\(moment)")
+            XCTAssertTrue(harness.transport.steers.isEmpty, "\(moment)")
+            XCTAssertEqual(harness.transport.queuedPrompts, ["chat-a"], "\(moment)")
+            let prompt = try XCTUnwrap(harness.transport.prompts.first?.text)
+            XCTAssertTrue(prompt.contains("@file:/test/voice.m4a"), "with its audio")
+            XCTAssertTrue(prompt.contains("Partial transcript"), prompt)
+            XCTAssertTrue(prompt.contains("only the start"), prompt)
+        }
     }
 
     func testASentMessageWhoseIdCameToNameAnotherChatIsKeptNotSent() async throws {
@@ -927,7 +932,7 @@ final class VoiceMessageLockTests: XCTestCase {
             directory: FileManager.default.temporaryDirectory.appendingPathComponent("VoiceMessages-\(UUID().uuidString)", isDirectory: true)
         )
 
-        init(makeRecognizerGate: Gate? = nil, hangsOnStop: Bool = false, hearsWords: Bool = true, failsAfterFirstWords: Bool = false) {
+        init(makeRecognizerGate: Gate? = nil, hangsOnStop: Bool = false, hearsWords: Bool = true, fails: FailingRecognizer.Moment? = nil) {
             let source = source
             let clock = clock
             var recognizerGate = makeRecognizerGate
@@ -939,7 +944,7 @@ final class VoiceMessageLockTests: XCTestCase {
                     let gate = recognizerGate
                     recognizerGate = nil
                     await gate?.wait()
-                    if failsAfterFirstWords { return FailingRecognizer() }
+                    if let fails { return FailingRecognizer(fails) }
                     return hangsOnStop ? HangingStopRecognizer() : FrameCountingRecognizer(hearsWords: hearsWords)
                 },
                 now: { clock.now },
@@ -1171,22 +1176,39 @@ private final class FrameCountingRecognizer: DictationRecognizer {
     }
 }
 
-/// Hears a few words, then fails while the recording goes on.
+/// Hears a few words, then fails: while the recording goes on, or as it
+/// settles its last words.
 @MainActor
 private final class FailingRecognizer: DictationRecognizer {
     let settleTimeout: Duration = .seconds(2)
     let holdsWordsWhileSettling = false
+    enum Moment: CaseIterable { case recording, settling }
+    private let moment: Moment
+    private var onUpdate: (@MainActor (DictationUpdate) -> Void)?
+
+    init(_ moment: Moment) {
+        self.moment = moment
+    }
 
     func begin(format: AVAudioFormat, onUpdate: @escaping @MainActor (DictationUpdate) -> Void) throws -> any DictationAudioInput {
-        Task { @MainActor in
-            onUpdate(.text("only the start", isFinal: false))
-            onUpdate(.failed("gone"))
-        }
+        self.onUpdate = onUpdate
+        if moment == .recording { fail(with: .failed("gone")) }
         return CountingInput()
     }
 
-    func endAudio() {}
+    func endAudio() {
+        if moment == .settling { fail(with: .cutShort) }
+    }
+
     func cancel() {}
+
+    private func fail(with end: DictationUpdate) {
+        guard let onUpdate else { return }
+        Task { @MainActor in
+            onUpdate(.text("only the start", isFinal: false))
+            onUpdate(end)
+        }
+    }
 }
 
 /// Never finishes settling on `endAudio()`, holding `phase == .finishing`

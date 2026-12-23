@@ -2721,8 +2721,10 @@ struct GroupRoomSettingsSheet: View {
     @State private var attempt: (eventID: String, context: GroupRoomContext)?
     @State private var isSaving = false
     @State private var failure: String?
-    /// The room the draft was read from.
+    /// The room the draft was read from, and its dashboard: another one's
+    /// room can carry the same id.
     @State private var roomID: String?
+    @State private var dashboardID: UUID?
     /// A change to the room's members on its way (issue 4704): one at a
     /// time, applied as it's picked, apart from Save.
     @State private var changingMembers = false
@@ -2879,6 +2881,7 @@ struct GroupRoomSettingsSheet: View {
             draft = context
             original = context
             roomID = appState.activeRoomSurface?.room.roomID
+            dashboardID = appState.activeRoomSurface?.dashboardID
             loaded = true
         }
         // Again once the plugin says it has the setting: its report can land
@@ -2893,6 +2896,9 @@ struct GroupRoomSettingsSheet: View {
         // The room closed, or another opened, under the sheet.
         .onChange(of: appState.activeRoomSurface?.room.roomID) { _, current in
             if current != roomID { dismiss() }
+        }
+        .onChange(of: appState.activeRoomSurface?.dashboardID) { _, current in
+            if current != dashboardID { dismiss() }
         }
     }
 
@@ -3127,7 +3133,6 @@ struct GroupRoomSettingsSheet: View {
         }
         attempt = (eventID, context)
         let pushes = leadPushesChanged ? leadPushes : nil
-        let dashboardID = appState.activeRoomSurface?.dashboardID
         isSaving = true
         failure = nil
         Task {
