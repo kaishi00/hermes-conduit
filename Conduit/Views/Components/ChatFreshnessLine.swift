@@ -70,6 +70,8 @@ struct ChatFreshnessLine: View {
                     .padding(6)
                     .background(.regularMaterial, in: Circle())
                     .transition(reduceMotion ? .opacity : .scale(scale: 0.55).combined(with: .opacity))
+                    // It only says so: a tap goes to the message under it.
+                    .allowsHitTesting(false)
                     .accessibilityHidden(true)
                     .accessibilityIdentifier("chat.freshness.confirmed")
             case .couldNotCheck:

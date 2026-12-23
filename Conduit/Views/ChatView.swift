@@ -1463,12 +1463,25 @@ private struct ChatJumpControls: View {
         let hasPendingClarify = pendingClarifyMessageID != nil
             && inputs.visibilityTrackedMessageID == pendingClarifyMessageID
             && inputs.isVisibilityTrackedMessageOffscreen
-        ZStack(alignment: .bottom) {
-            // Keeps the onChange below in place while no button shows.
-            Color.clear.frame(width: 0, height: 0)
+        let showsButton = inputs.showsJumpToLatest || hasPendingClarify
+        VStack(spacing: 0) {
+            // The end of the transcript is on screen: its glyph. Off screen
+            // only a failure stays, above the button, since nothing else
+            // says it. One line in both places, so scrolling between them
+            // neither restarts nor announces it again.
+            ChatFreshnessLine(
+                freshness: showsButton && !freshness.isFailure ? .hidden : freshness,
+                confirmedAt: confirmedAt,
+                retry: retryFreshness
+            )
+            .id(conversation)
+            .padding(.horizontal, 18)
+            // Hard against the composer's edge: the jump button's 14 pt
+            // lift put it over a last message that runs to the end.
+            .padding(.bottom, showsButton ? 4 : 2)
             // Both actions share this overlay slot; the offscreen pending
             // question takes priority, and latest reappears when it is visible.
-            if inputs.showsJumpToLatest || hasPendingClarify {
+            if showsButton {
                 Button {
                     ChatViewportWatch.shared.command(
                         hasPendingClarify
@@ -1515,14 +1528,6 @@ private struct ChatJumpControls: View {
                 ))
                 .padding(.horizontal, 18)
                 .padding(.bottom, 14)
-            } else {
-                // The end of the transcript is on screen: its glyph.
-                // Hard against the composer's edge: the jump button's 14 pt
-                // lift put it over a last message that runs to the end.
-                ChatFreshnessLine(freshness: freshness, confirmedAt: confirmedAt, retry: retryFreshness)
-                    .id(conversation)
-                    .padding(.horizontal, 18)
-                    .padding(.bottom, 2)
             }
         }
         .onChange(of: inputs.isFollowingLatest) { _, _ in followingChanged() }

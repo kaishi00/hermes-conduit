@@ -34,6 +34,9 @@ enum ChatFreshness: Equatable {
     /// try again, rather than leaving the chat.
     case couldNotRestore
 
+    /// One that stays until something succeeds, with a Retry.
+    var isFailure: Bool { self == .couldNotCheck || self == .couldNotRestore }
+
     struct Inputs: Equatable {
         /// The chat has at least one row to show.
         var hasRows: Bool
