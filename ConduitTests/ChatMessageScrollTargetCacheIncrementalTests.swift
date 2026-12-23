@@ -105,10 +105,17 @@ final class ChatMessageScrollTargetCacheIncrementalTests: XCTestCase {
             let rows = [message("u", "Check the build", role: .user), said, question, message("r", "Done")]
             XCTAssertEqual(folded(rows).targets.map { $0.step?.index }, [nil, nil, nil, nil])
         }
+        let tool = ChatMessage(id: "t2", role: .tool, content: "", timestamp: "2026-01-01T00:00:02Z",
+                               tool: ToolActivity(id: "call-2", name: "search", input: nil, output: "ok", status: .complete))
         var saved = message("s", "One question first")
         saved.historyCommentary = .init(sourceRowId: 1, sourceTranscriptID: "row")
         let card = ChatMessage(id: "c", role: .clarify, content: "Which one?", timestamp: "2026-01-01T00:00:01Z")
         XCTAssertEqual(folded([saved, question]).targets.map { $0.step?.index }, [nil, nil])
+        let thought = ChatMessage(id: "th", role: .reasoning, content: "Which day", timestamp: "2026-01-01T00:00:01Z")
+        XCTAssertNil(folded([saved, thought, card]).targets.first?.step, "thinking between them")
+        saved.content = "::conduit-board{id=\"cb-0123456789ab\"}"
+        XCTAssertNil(folded([saved, tool]).targets.first?.step, "words that draw a board")
+        saved.content = "One question first"
         XCTAssertEqual(folded([saved, card]).targets.map { $0.step?.index }, [nil, nil], "the live question's card")
     }
 
