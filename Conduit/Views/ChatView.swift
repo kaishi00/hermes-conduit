@@ -102,12 +102,14 @@ struct ChatView: View {
         appState.showsOfflineChatCopy
     }
 
-    /// Only a real offline state says the chat on screen is a saved copy.
+    /// Only a real offline state says the chat on screen is a saved copy, or
+    /// an open Hermes never answered (`copyWaitsWithNothingComing`).
     /// While Hermes is on its way, between retries too, the copy reads as
     /// the chat itself, and the header and the composer say Conduit is
     /// connecting.
     private var showsOfflineBanner: Bool {
-        showsOfflineCopy && !appState.chatIsConnected && !appState.chatIsRecoveringConnection
+        showsOfflineCopy && !appState.chatIsRecoveringConnection
+            && (!appState.chatIsConnected || appState.copyWaitsWithNothingComing)
     }
 
     /// A message sent while this chat was on its way, waiting below its
@@ -889,7 +891,8 @@ struct ChatView: View {
                     transcriptRevision: appState.chatTranscriptRevision,
                     viewportTransitionGeneration: appState.chatViewportTransitionGeneration,
                     isInitialSync: true,
-                    isProvisional: showsOfflineCopy
+                    isProvisional: showsOfflineCopy,
+                    foldsNotes: foldsNotes
                 )
                 scroller.trackMessageVisibility(of: appState.pendingClarifyMessageID)
                 // An unread open that finished before this view was up.
@@ -970,6 +973,9 @@ struct ChatView: View {
             }
     }
 
+    /// Settings > Chat's Fold progress notes, for the chat on screen.
+    private var foldsNotes: Bool { appState.chatDisplayPreferences.foldsProgressNotes }
+
     private func transcriptObservers(content: some View) -> some View {
         content
             // Keyed by the rows' revision: comparing the rows themselves,
@@ -981,6 +987,7 @@ struct ChatView: View {
                     transcriptRevision: appState.chatTranscriptRevision,
                     viewportTransitionGeneration: appState.chatViewportTransitionGeneration,
                     isProvisional: showsOfflineCopy,
+                    foldsNotes: foldsNotes,
                     activeSessionKey: drawnScrollSessionKey
                 )
             }
@@ -988,12 +995,15 @@ struct ChatView: View {
             // changing; the scroller still learns they're the chat's now, so
             // the next turn arms the hold. Either order with the rows'
             // change works: the second call finds them unchanged.
-            .onChange(of: showsOfflineCopy) { _, _ in
+            // Fold progress notes, switched here or on another device, folds
+            // the same rows another way.
+            .onChange(of: [showsOfflineCopy, foldsNotes]) { _, _ in
                 scroller.transcriptChanged(
                     messages: appState.chatRowsOnScreen,
                     transcriptRevision: appState.chatTranscriptRevision,
                     viewportTransitionGeneration: appState.chatViewportTransitionGeneration,
                     isProvisional: showsOfflineCopy,
+                    foldsNotes: foldsNotes,
                     activeSessionKey: drawnScrollSessionKey
                 )
             }
@@ -1017,6 +1027,7 @@ struct ChatView: View {
             .onChange(of: appState.pendingQuotedReplyJump) { _, jump in
                 guard let jump else { return }
                 appState.pendingQuotedReplyJump = nil
+                openWorkedSection(of: jump.messageID)
                 scroller.explicitMessageRequested(id: jump.messageID)
             }
             .onAppear {
@@ -1109,6 +1120,7 @@ struct ChatView: View {
         pinnedRevealFallbackReveal = nil
         appState.pendingPinnedReplyReveal = nil
         let passage = reveal.pin.passage
+        openWorkedSection(of: id)
         DispatchQueue.main.async {
             scroller.explicitMessageRequested(id: id)
             if let passage { PinnedPassageFlasher.flash(passage, inMessage: id) }
@@ -1181,12 +1193,23 @@ struct ChatView: View {
         }
     }
 
+    /// A reply folded in its turn's worked section shows before the
+    /// jump to it.
+    private func openWorkedSection(of messageID: String) {
+        guard let step = scroller.targetCache.targets.first(where: { $0.id == messageID })?.step,
+              step.group.worked != nil,
+              !step.runIsOpen(preferences: appState.chatDisplayPreferences, isBusy: appState.chatOnScreenIsBusy, disclosure: rowDisclosure)
+        else { return }
+        rowDisclosure.willToggleGroup(step.group, to: true)
+    }
+
     /// A pinned reply not loaded yet sits in an older part of the chat: the
     /// top of the transcript, where Load earlier messages is, is as close
     /// as the chat can go.
     private func jumpToPinnedReply(_ pin: PinnedReply) {
         if let id = PinnedReplies.messageID(for: pin, in: appState.messages, among: appState.openChatPinnedReplies) {
             ChatViewportWatch.shared.command("explicitPinnedReply (bar)")
+            openWorkedSection(of: id)
             scroller.explicitMessageRequested(id: id)
             if let passage = pin.passage { PinnedPassageFlasher.flash(passage, inMessage: id) }
         } else {
@@ -1245,6 +1268,7 @@ struct ChatView: View {
                     viewportTransitionGeneration: appState.chatViewportTransitionGeneration,
                     isInitialSync: true,
                     isProvisional: showsOfflineCopy,
+                    foldsNotes: foldsNotes,
                     activeSessionKey: drawnScrollSessionKey
                 )
                 scroller.renderedSessionChanged(
@@ -1732,7 +1756,9 @@ struct MessageBubble: View, Equatable {
                 )
             }
         case .assistant:
-            if hasGoneLineBoard || !rowState.placedFollowUps(in: message.id).isEmpty {
+            if let step {
+                ChatStepRow(message: message, placement: step, gatewayResolver: gatewayResolver)
+            } else if hasGoneLineBoard || !rowState.placedFollowUps(in: message.id).isEmpty {
                 // The boards its ::conduit-board lines name draw inside the
                 // reply, where the lines are (SettledAssistantMessageContent,
                 // issue 3215). Under it: the follow-ups of the one it took
@@ -1753,7 +1779,7 @@ struct MessageBubble: View, Equatable {
             }
         case .reasoning:
             if let step {
-                ChatStepRow(message: message, placement: step)
+                ChatStepRow(message: message, placement: step, gatewayResolver: gatewayResolver)
             } else {
                 ThinkingCard(message: message)
             }
@@ -1771,7 +1797,7 @@ struct MessageBubble: View, Equatable {
                 // whatever the tool-progress setting.
                 ChatBoardView(board: board, rowID: message.id, followUps: true)
             } else if let step {
-                ChatStepRow(message: message, placement: step)
+                ChatStepRow(message: message, placement: step, gatewayResolver: gatewayResolver)
             } else {
                 ToolCard(message: message)
             }

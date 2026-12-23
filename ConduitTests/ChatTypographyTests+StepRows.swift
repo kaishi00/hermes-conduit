@@ -580,4 +580,66 @@ extension ChatTypographyTests {
         // Its prompt past the rows drawn: every thought shown is the turn's.
         XCTAssertEqual(BesideChatTurn.runningThoughts(in: Array(rows.suffix(3)), isRunning: true), ["r2", "r3"])
     }
+
+    @MainActor
+    func testProgressNotesJoinTheirTurnsWorkedRun() throws {
+        let user = ChatMessage(id: "u", role: .user, content: "Check", timestamp: "2026-10-16T09:00:00Z")
+        var note = ChatMessage(id: "n1", role: .assistant, content: "Checking", timestamp: "2026-10-16T09:00:02Z")
+        note.historyCommentary = .init(sourceRowId: 5)
+        let call = ChatMessage(
+            id: "t1", role: .tool, content: "", timestamp: "2026-10-16T09:00:03Z",
+            tool: ToolActivity(id: "call_abcdef123456", name: "terminal", input: nil, output: nil, status: .complete)
+        )
+        var liveNote = ChatMessage(id: "n2", role: .assistant, content: "Still checking", timestamp: "2026-10-16T09:00:04Z")
+        liveNote.aside = .live
+        var answer = ChatMessage(id: "a", role: .assistant, content: "Done.", timestamp: "2026-10-16T09:01:12Z")
+        answer.turnDuration = 72
+
+        var cache = ChatMessageScrollTargetCache()
+        cache.update(for: [user, note, call, liveNote, answer], foldsNotes: true)
+        XCTAssertEqual(cache.targets.map { $0.step?.index }, [nil, 0, 1, 2, nil])
+        let group = try XCTUnwrap(cache.targets[1].step?.group)
+        XCTAssertEqual(group.members.map(\.messageID), ["n1", "t1", "n2"])
+        XCTAssertEqual(group.members.map(\.kind), [.note, .tool, .note])
+        XCTAssertEqual(group.visibleMembers(showReasoning: false, showTools: false).map(\.messageID), ["n1", "n2"])
+        XCTAssertEqual(group.worked?.startAt, "2026-10-16T09:00:00Z")
+        XCTAssertEqual(group.worked?.endAt, "2026-10-16T09:01:12Z")
+        XCTAssertEqual(group.worked?.duration, 72)
+        XCTAssertEqual(ChatStepTiming.workedSpan(of: group, isLive: false), 72)
+        XCTAssertFalse(cache.targets[1].step!.drawsRow(
+            messageID: "n2", preferences: ProfileDisplayPreferences(), isBusy: false, disclosure: ChatRowDisclosure()
+        ))
+    }
+
+    @MainActor
+    func testLiveWorkedTimeCountsFromTheTurnsStart() throws {
+        var note = ChatMessage(id: "n", role: .assistant, content: "Checking", timestamp: "2026-10-16T09:00:02Z")
+        note.aside = .live
+        var turn = ChatStepGroup.Worked()
+        turn.startAt = "2026-10-16T09:00:00Z"
+        let now = try XCTUnwrap(MessageTimestampFormatter.date(from: "2026-10-16T09:00:10Z"))
+        let live = ChatStepGroup(members: [ChatStepGroupMember(note)], isTrailing: true, worked: turn)
+        XCTAssertEqual(ChatStepTiming.workedSpan(of: live, isLive: true, now: now), 10)
+        turn.endAt = "2026-10-16T09:00:12Z"
+        let settled = ChatStepGroup(members: [ChatStepGroupMember(note)], isTrailing: false, worked: turn)
+        XCTAssertEqual(ChatStepTiming.workedSpan(of: settled, isLive: false, now: now), 12)
+    }
+
+    /// Fold progress notes is Conduit's own key, off until switched on, and
+    /// kept on the phone; what an older Conduit kept reads as off.
+    func testFoldProgressNotesReadsItsKeyAndIsOffByDefault() throws {
+        XCTAssertEqual(ProfileDisplayPreferences.foldNotesConfigKey, "display.conduit_fold_progress_notes")
+        XCTAssertFalse(ProfileDisplayPreferences(display: [:]).foldsProgressNotes)
+        var preferences = ProfileDisplayPreferences(display: ["conduit_fold_progress_notes": true])
+        XCTAssertTrue(preferences.foldsProgressNotes)
+        let round = try JSONDecoder().decode(ProfileDisplayPreferences.self, from: JSONEncoder().encode(preferences))
+        XCTAssertTrue(round.foldsProgressNotes)
+        let older = #"{"showReasoning":true}"#
+        XCTAssertFalse(try JSONDecoder().decode(ProfileDisplayPreferences.self, from: Data(older.utf8)).foldsProgressNotes)
+        preferences.applySaved(ProfileDisplayPreferences.foldNotesConfigKey, value: .bool(false))
+        XCTAssertFalse(preferences.foldsProgressNotes)
+        let row = try XCTUnwrap(ChatSettingsDetail.fields.first { $0.key == ProfileDisplayPreferences.foldNotesConfigKey })
+        guard case .toggle(let defaultValue) = row.control else { return XCTFail("Fold progress notes is a toggle") }
+        XCTAssertFalse(defaultValue)
+    }
 }

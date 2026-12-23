@@ -223,6 +223,10 @@ final class ChatState {
     /// a saved automatic-return target is retired and a notification isn't
     /// retried. This flag keeps its own message from being reworded.
     var reconciliationWasKanbanWorker = false
+    /// Set when the resume failed because Hermes couldn't be reached (the
+    /// socket down, no answer in time), not because Hermes refused the
+    /// chat: its saved copy stays up, for the reconnect to replace.
+    var reconciliationCouldNotReachHermes = false
     var reconciliation: AppState.Reconciliation?
     /// Side-agent answers that came in while a reconciliation was open.
     /// Hermes keeps no copy of them, so unlike the buffered stream they

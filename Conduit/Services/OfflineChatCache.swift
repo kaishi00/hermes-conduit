@@ -45,6 +45,8 @@ struct OfflineCachedMessage: Codable, Equatable {
     /// before it was kept have none.
     let rowId: Int?
     let historyCommentary: ChatMessage.HistoryCommentary?
+    let aside: ChatMessage.Aside?
+    let turnDuration: TimeInterval?
     /// A finished-agents notice's results (issue 1553). Rows saved before
     /// it was kept have none and show the plain notice.
     let delegationReport: DelegationReport?
@@ -73,6 +75,8 @@ struct OfflineCachedMessage: Codable, Equatable {
         stepDuration = message.stepDuration
         rowId = message.rowId
         historyCommentary = message.historyCommentary
+        aside = message.aside
+        turnDuration = message.turnDuration
         delegationReport = message.delegationReport
         operatorSubmitted = message.operatorSubmitted
     }
@@ -95,7 +99,9 @@ struct OfflineCachedMessage: Codable, Equatable {
             reactions: reactions ?? []
         )
         message.historyCommentary = historyCommentary
+        message.aside = aside
         message.stepDuration = stepDuration
+        message.turnDuration = turnDuration
         message.delegationReport = delegationReport
         message.operatorSubmitted = operatorSubmitted
         return message
@@ -405,6 +411,10 @@ struct OfflineChatPresentation: Equatable {
     }
 
     var isBackgroundReply = false
+
+    /// The picked chat's open couldn't reach Hermes: this copy is the chat
+    /// until the reconnect resumes it in place, or Hermes refuses it.
+    var waitsForHermes = false
 
     var isPickedChat: Bool { picked != nil }
 

@@ -1299,6 +1299,22 @@ extension AppState {
         return ns.domain == NSPOSIXErrorDomain || ns.domain == NSURLErrorDomain
     }
 
+    /// The request failed because Hermes couldn't be reached: the socket was
+    /// down or went, no answer came in time, or the host didn't answer. A
+    /// refusal and a cancel are answers, not an unreachable Hermes.
+    nonisolated static func couldNotReachHermes(_ error: Error) -> Bool {
+        if error is RpcError || error is CancellationError { return false }
+        if let hermes = error as? HermesError {
+            switch hermes {
+            case .notConnected, .connectionClosed, .timeout: return true
+            default: return false
+            }
+        }
+        // A frame whose write failed carries the socket's own error.
+        if (error as NSError).domain == NSPOSIXErrorDomain { return true }
+        return failureKeepsOfflineChat(ConnectionFailureClassifier.classify(error))
+    }
+
     /// Whether a New Chat whose create the socket dropped goes again on the
     /// reconnect that came (issue 4264): only when the user is still on the
     /// chat they left (by durable id), no other New Chat started meanwhile,
@@ -1950,6 +1966,7 @@ extension AppState {
         shownChat.reconciliationNotFoundMayPass = false
         shownChat.reconciliationAwaitsTheList = false
         shownChat.reconciliationWasKanbanWorker = false
+        shownChat.reconciliationCouldNotReachHermes = false
         refreshActiveChatScrollSessionIdentity(isReconciling: true)
         turnState = .synchronizing
         // The resume RPC can overlap a user-initiated config.set. Capture the
@@ -2206,6 +2223,7 @@ extension AppState {
                 // the rejected claim.)
                 shownChat.durablePersistedRowIDs = savedDurablePersistedRowIDs
                 shownChat.reconciliationWasIdentityRejected = true
+                dropCopyWaitingForHermes()
                 // Unstick the synchronizing wait without clobbering a live
                 // running turn; the transcript and identity above are left
                 // exactly as they were.
@@ -2680,6 +2698,12 @@ extension AppState {
                   profile == activeProfile,
                   let activeClient = self.client,
                   activeClient === client else {
+                // A reconnect replaced the socket under this resume, unless
+                // Hermes had already refused it.
+                if token == shownChat.reconciliationToken, profile == activeProfile, self.client !== client,
+                   !(error is RpcError) {
+                    shownChat.reconciliationCouldNotReachHermes = true
+                }
                 settleReconciliation(token, automaticSyncOperationID: automaticSyncOperationID)
                 return false
             }
@@ -2748,6 +2772,14 @@ extension AppState {
             turnState = .reconnecting
             shownChat.reconciliationSessionWasNotFound = resumeRPCFailedSessionNotFound
             shownChat.reconciliationNotFoundMayPass = resumeRPCFailedSessionNotFound && HermesClient.isAuthorityNotFound(error)
+            shownChat.reconciliationCouldNotReachHermes = !resumeRPCFailedSessionNotFound
+                && Self.couldNotReachHermes(error)
+            // Hermes answered, and this chat isn't coming: a copy that waited
+            // for it doesn't stay up read-only with nothing on its way.
+            if !shownChat.reconciliationCouldNotReachHermes {
+                dropCopyWaitingForHermes()
+                if let conversationProfile { botChatOpenRefused = conversationProfile }
+            }
             switch error {
             case is LegacyTranscriptOversizedError, DashboardTicketBridgeError.oversizedResponse:
                 // Oversized history responses carry their own user-facing
@@ -2767,6 +2799,9 @@ extension AppState {
             }
             // A later restore of the chat that works takes it down again.
             shownChat.chatErrorShown = chatSyncErrorMessage.map { ChatErrorShown(message: $0, isRestoreFailure: true) }
+            // A reconnect's resume that lost its connection too leaves the
+            // copy's banner to say so.
+            hideRestoreErrorUnderCopyWaitingForHermes()
             settleReconciliation(token, automaticSyncOperationID: automaticSyncOperationID)
             chatResumeCoordinator.abandonPendingAutomaticSync(ownedBy: automaticSyncOperationID)
             return false
