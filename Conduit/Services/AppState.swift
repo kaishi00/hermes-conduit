@@ -3342,7 +3342,9 @@ final class AppState: ObservableObject {
         // A refused transcript says why, as the live modes do.
         submitRefusal: { [weak self] in self?.callRefusalMessageForOpenChat() },
         onUseChanged: { [weak self] in
-            Task { @MainActor [weak self] in self?.classicVoiceUseChanged() }
+            // At once: another call may begin before the task below runs.
+            self?.forgetPausedClassicCall()
+            Task { @MainActor [weak self] in self?.syncHermesCallPresence() }
         }
     )
     /// Classic voice audio: the default capture and playback, or one
@@ -4716,8 +4718,6 @@ final class AppState: ObservableObject {
     var hermesCallPresenceTask: Task<Void, Never>?
     var hermesCallPresenceProfile: String?
     var hermesCallPresenceDashboardID: UUID?
-    /// The bridge it was last sent over, which its "away" goes over too.
-    weak var hermesCallPresenceBridge: DashboardTicketBridge?
     /// The last call's "away", which a new call's presence goes after.
     var hermesCallPresenceRelease: Task<Void, Never>?
     /// A call from Hermes rings or runs in CallKit (HermesNativeCalls): like

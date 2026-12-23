@@ -1183,6 +1183,9 @@ final class VoiceConversationController: ObservableObject {
         // itself (a background agent finished, or a Bot Chat's coordinator
         // reports work, Eric 2026-11-02) is said when it's quiet, in any
         // chat (issue 5271).
+        if case .started = event, expectedAssistantSessionIDs.contains(sessionID) {
+            lastOwnReply = nil  // a new turn: the same words again are its own, no replay
+        }
         if case .completed(_, let content, _) = event, isVoiceSessionActive, !isAwaitingVoiceAssistant,
            expectedAssistantSessionIDs.contains(sessionID), let backgroundJobs {
             let reply = (content ?? "").trimmingCharacters(in: .whitespacesAndNewlines)

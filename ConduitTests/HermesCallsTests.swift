@@ -866,12 +866,12 @@ extension VoiceConversationControllerTests {
         defer { controller.stop() }
 
         controller.beginVoiceTurn(sessionID: "session")
-        appState.classicVoiceUseChanged()
+        appState.syncHermesCallPresence()
         XCTAssertNil(appState.hermesCallPresenceTask, "the host hasn't said it takes one")
         appState.applyNotifierPluginReport(["ok": true, "version": "0.326.0", "capabilities": ["hermes-call-presence"]])
         try await held.waitForRequests(1, method: "PUT")
         try await held.answer(["ok": true], toMethod: "PUT")
-        appState.classicVoiceUseChanged()  // the same call: nothing more to say
+        appState.syncHermesCallPresence()  // the same call: nothing more to say
 
         // Kept open in the background: Hermes may ring.
         controller.suspendRuntimeForLifecycle()

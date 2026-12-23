@@ -4332,10 +4332,16 @@ final class VoiceBackgroundJobSupervisor: ObservableObject, VoiceBackgroundJobHa
     }
 
     /// The messages that can start a turn, oldest first: a steer goes into
-    /// the turn under way. `oldestRow` leaves out the older ones that Load
-    /// earlier put above it since.
+    /// the turn under way. `oldestRow` (`oldestStoredRow` at the time) leaves
+    /// out the older ones that Load earlier put above it since.
     private static func prompts(in messages: [ChatMessage], from oldestRow: Int?) -> [ChatMessage] {
         messages.filter { $0.role == .user && !$0.isSteer && ($0.rowId ?? .max) >= (oldestRow ?? .min) }
+    }
+
+    /// The oldest stored row shown, whoever wrote it: a page of history can
+    /// begin with replies and hold none of the user's messages.
+    private static func oldestStoredRow(in messages: [ChatMessage]) -> Int? {
+        messages.compactMap(\.rowId).min()
     }
 
     /// `prompt` as `lastTakenPrompt` keeps it.
@@ -4343,7 +4349,7 @@ final class VoiceBackgroundJobSupervisor: ObservableObject, VoiceBackgroundJobHa
         let all = prompts(in: messages, from: nil)
         let upTo = all.prefix(through: all.firstIndex { $0.id == prompt.id } ?? all.endIndex - 1)
         return TakenPrompt(words: words(prompt), occurrence: upTo.filter { words($0) == words(prompt) }.count,
-                           oldestRow: all.compactMap(\.rowId).min())
+                           oldestRow: oldestStoredRow(in: messages))
     }
 
     private static func words(_ message: ChatMessage) -> String {
@@ -4407,8 +4413,7 @@ final class VoiceBackgroundJobSupervisor: ObservableObject, VoiceBackgroundJobHa
         }
         if !isBotChat {
             classicTurnChats.insert(sessionID)
-            let shown = Self.prompts(in: messages, from: nil)
-            classicTurnPrompts[sessionID] = (shown.count, shown.compactMap(\.rowId).min())
+            classicTurnPrompts[sessionID] = (Self.prompts(in: messages, from: nil).count, Self.oldestStoredRow(in: messages))
         }
         // A steer goes into the turn under way: never a turn's prompt.
         let prompts = messages.indices.filter { messages[$0].role == .user && !messages[$0].isSteer }

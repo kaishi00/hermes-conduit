@@ -2628,6 +2628,13 @@ extension VoiceConversationControllerTests {
         supervisor.observe(.messageStart(sessionId: "rt-chat"))
         fake.openMessages?.append(message("q3", .user, "yes", rowId: 15))
         XCTAssertFalse(supervisor.noteChatReport("Hello.", sessionID: "rt-chat"))
+
+        // A page that holds only replies has a boundary too.
+        supervisor.classicCallPaused(ended: true)
+        fake.openMessages = [message("a9", .assistant, "Still at it.", rowId: 40)]
+        supervisor.observe(.messageStart(sessionId: "rt-chat"))
+        fake.openMessages?.insert(message("q9", .user, "look into it", rowId: 30), at: 0)
+        XCTAssertTrue(supervisor.noteChatReport("The third is done.", sessionID: "rt-chat"))
     }
 
     /// Issue 5271: turns run unseen between two Classic calls, and what the
@@ -5539,6 +5546,30 @@ extension VoiceConversationControllerTests {
         XCTAssertEqual(gateway.stream?.appended, ["The helper is done."])
         XCTAssertTrue(spy.texts.isEmpty)
         XCTAssertNil(supervisor.takePendingNotice(), "nothing left to say again")
+    }
+
+    /// #5277's review: a turn's completion sent twice is said once, but
+    /// another turn that ends with the same words is said too.
+    func testClassicSaysTwoBackgroundTurnsWithTheSameWords() {
+        let fake = FakeVoiceJobBackend()
+        fake.classicCallChat = true
+        fake.openMessages = []
+        let supervisor = VoiceBackgroundJobSupervisor(backend: fake.backend, pollInterval: .seconds(3_600))
+        let controller = VoiceConversationController(
+            capture: MockCapture(permissionGranted: true), playback: MockPlayback(), gateway: MockGateway(transcript: ""),
+            submit: { _ in true }, interrupt: { true }, backgroundJobs: supervisor
+        )
+        defer { controller.stop() }
+        controller.beginVoiceTurn(sessionID: "session")
+        for _ in 0..<2 {
+            supervisor.observe(.messageStart(sessionId: "session"))
+            controller.receiveAssistantEvent(.started(sessionID: "session"))
+            controller.receiveAssistantEvent(.completed(sessionID: "session", content: "Done."))
+            controller.receiveAssistantEvent(.completed(sessionID: "session", content: "Done."))
+        }
+        XCTAssertEqual(supervisor.takePendingNotice(), .speak("Done."))
+        XCTAssertEqual(supervisor.takePendingNotice(), .speak("Done."))
+        XCTAssertNil(supervisor.takePendingNotice())
     }
 
     /// Issue 5271: what holds the host's calls back. A conversation kept
