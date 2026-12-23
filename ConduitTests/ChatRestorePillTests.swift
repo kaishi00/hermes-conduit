@@ -12,6 +12,10 @@ final class ChatRestorePillTests: XCTestCase {
         /// Rows that reach the screen while a full open's resume is out, as
         /// a saved copy's or a stream's do.
         var rowsDuringResume: [ChatMessage] = []
+        /// An error line something else puts up while the resume is out.
+        var lineDuringResume: String?
+        /// Bot Chats resume through the profile seam.
+        var botChats = false
         /// The resume refuses the whole transcript, and no history is there.
         var tooLong = false
         /// The history read answers with this HTTP status.
@@ -61,6 +65,7 @@ final class ChatRestorePillTests: XCTestCase {
                 openSession: { _, sessionID, compact in
                     host.resumes += 1
                     if !host.rowsDuringResume.isEmpty { host.app?.messages = host.rowsDuringResume }
+                    if let line = host.lineDuringResume { host.app?.errorMessage = line }
                     if let failure = host.failure { throw failure }
                     if host.tooLong, !compact { throw RpcError(code: 4130, message: "too long") }
                     return SessionResumeResult(
@@ -79,6 +84,20 @@ final class ChatRestorePillTests: XCTestCase {
             operations.persistedTranscript = { _, _, _ in
                 .failed(DashboardTicketBridgeError.http(status: status, detail: "history"))
             }
+        }
+        if host.botChats {
+            operations.openSessionWithProfile = { _, _, _, profile in
+                host.resumes += 1
+                if let failure = host.failure { throw failure }
+                let bot = profile ?? "default"
+                return SessionResumeResult(
+                    sessionId: "\(bot)-runtime-\(host.resumes)",
+                    storedSessionId: "\(bot)-chat",
+                    messages: [ChatMessage(id: "\(bot)-reply", role: .assistant, content: "Hi", timestamp: "1")],
+                    snapshot: SessionRuntimeSnapshot(object: ["running": .bool(false)])
+                )
+            }
+            operations.findBotChat = { _, profile in [BotChatLookupRow(id: "\(profile)-chat", title: "Bot Chat")] }
         }
         let app = AppState(
             defaults: defaults,
@@ -153,13 +172,56 @@ final class ChatRestorePillTests: XCTestCase {
     /// A line something else left up says nothing about this restore.
     func testAStaleErrorLineDoesNotTakeThePillAway() async {
         let host = Host()
-        let app = openChat(host, failingWith: transient)
-        app.errorMessage = "Unable to refresh this conversation. Try again."
+        let app = makeApp(host)
+        host.failure = transient
+        host.rowsDuringResume = [kept]
+        host.lineDuringResume = "Unable to refresh this conversation. Try again."
 
-        await app.refreshActiveSession()
+        let outcome = await app.openSessionOutcome("chat-a")
 
+        XCTAssertEqual(outcome, .restoreFailed)
         XCTAssertEqual(app.messages, [kept])
         XCTAssertTrue(app.openChatOpenFailureCanBeRetried)
+    }
+
+    func testAnOpenOverTheSavedCopyKeepsItWhenTheRestoreFailsForNow() async throws {
+        let host = Host()
+        let app = makeApp(host)
+        host.failure = transient
+        try seedCopy(app)
+
+        let outcome = await app.openSessionOutcome("chat-a")
+
+        XCTAssertEqual(outcome, .restoreFailed)
+        XCTAssertEqual(app.chatRowsOnScreen.map(\.id), ["m1"])
+        XCTAssertTrue(app.openChatOpenFailureCanBeRetried)
+    }
+
+    func testABotChatTapWhoseRestoreFailsStaysOnTheBot() async {
+        let host = Host()
+        host.botChats = true
+        let app = makeApp(host)
+        app.showLogin = false
+        func bot(_ name: String) -> BotProfile {
+            BotProfile(
+                name: name, botTitle: nil, displayName: name, profileDescription: "",
+                model: nil, provider: nil, hasAvatar: false, isPinned: false, isHiddenByMeta: false,
+                appearanceColor: nil, canonicalSession: nil, lastActive: nil
+            )
+        }
+        let openedAtlas = await app.openBotChat(for: bot("atlas"))
+        let openedScout = await app.openBotChat(for: bot("scout"))
+        XCTAssertTrue(openedAtlas)
+        XCTAssertTrue(openedScout)
+        host.failure = transient
+
+        let outcome = await app.openBotChatFromListOutcome(bot("atlas"))
+
+        XCTAssertEqual(outcome, .restoreFailed)
+        XCTAssertEqual(app.activeBotChatProfile, "atlas")
+        XCTAssertEqual(app.chatRowsOnScreen.map(\.id), ["atlas-reply"])
+        XCTAssertTrue(app.openChatOpenFailureCanBeRetried)
+        XCTAssertNil(app.botsListNotice)
     }
 
     func testRefusalsATryCannotChangeKeepTheirLineAndOfferNoRetry() async {
@@ -323,9 +385,14 @@ final class ChatRestorePillTests: XCTestCase {
 
         XCTAssertTrue(app.sendWhenConnected("Use main", replyReference: nil))
 
-        await waitUntil { !host.sends.isEmpty }
-        XCTAssertNil(app.pendingComposerSend)
-        try? await Task.sleep(for: .milliseconds(600))
+        await waitUntil {
+            !host.sends.isEmpty && app.pendingComposerSend == nil && !app.isChatRefreshing
+                && !app.shownChat.pendingComposerSendCheckScheduled
+        }
+        // Whatever checks were queued behind it have run, and one more
+        // finds nothing to send.
+        for _ in 0..<20 { await Task.yield() }
+        app.settlePendingComposerSend()
         XCTAssertEqual(host.sends, ["Use main"])
         XCTAssertEqual(host.resumes, 2, "one read for the waiting message")
     }
@@ -339,6 +406,8 @@ final class ChatRestorePillTests: XCTestCase {
 
         await app.refreshActiveSession()
 
+        XCTAssertEqual(host.resumes, 2, "refused whole, then resumed compact")
+        XCTAssertNil(app.errorMessage)
         XCTAssertEqual(app.messages, [kept])
         XCTAssertNil(app.chatTranscriptConfirmedAt)
     }
