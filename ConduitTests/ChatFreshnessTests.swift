@@ -125,6 +125,15 @@ final class ChatFreshnessTests: XCTestCase {
         XCTAssertEqual(ChatFreshness.outlineProgress(elapsed: -1), 0)
     }
 
+    func testAResultNeverDrawsTheOtherResultsColour() {
+        for progress in [0.0, 0.5, 1] {
+            XCTAssertEqual(ChatFreshness.Outline.failure.opacity(of: .success, progress: progress), 0)
+            XCTAssertEqual(ChatFreshness.Outline.success.opacity(of: .failure, progress: progress), 0)
+            XCTAssertEqual(ChatFreshness.Outline.arc.opacity(of: .success, progress: progress), 0)
+        }
+        XCTAssertEqual(ChatFreshness.Outline.failure.opacity(of: .failure, progress: 1), 1)
+    }
+
     func testWhatOneChatShowsNeverShowsOnAnother() {
         let paced = ChatFreshnessShown(conversation: "a", state: .upToDate)
         XCTAssertEqual(paced.state(for: "a"), .upToDate)

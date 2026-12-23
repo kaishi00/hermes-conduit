@@ -326,7 +326,10 @@ struct ChatFreshnessRing: View {
         let line = StrokeStyle(lineWidth: 1.8 + 0.7 * progress, lineCap: .round)
         return ZStack {
             shape.stroke(Color.secondary, style: line).opacity(1 - progress)
-            shape.stroke(outline == .failure ? Color.red : Color.green, style: line).opacity(progress)
+            // A layer each: one stroke changing colour animated a failure
+            // through the green it held, unseen, while still an arc.
+            shape.stroke(Color.green, style: line).opacity(outline.opacity(of: .success, progress: progress))
+            shape.stroke(Color.red, style: line).opacity(outline.opacity(of: .failure, progress: progress))
         }
         .rotationEffect(.degrees(turn))
     }

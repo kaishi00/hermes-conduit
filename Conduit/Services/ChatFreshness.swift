@@ -106,6 +106,11 @@ enum ChatFreshness: Equatable {
         case arc
         case success
         case failure
+
+        /// How strongly `result`'s colour is drawn: never another's.
+        func opacity(of result: Outline, progress: Double) -> Double {
+            self == result ? progress : 0
+        }
     }
 
     var outline: Outline {
