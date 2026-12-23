@@ -105,6 +105,11 @@ final class ChatMessageScrollTargetCacheIncrementalTests: XCTestCase {
             let rows = [message("u", "Check the build", role: .user), said, question, message("r", "Done")]
             XCTAssertEqual(folded(rows).targets.map { $0.step?.index }, [nil, nil, nil, nil])
         }
+        var saved = message("s", "One question first")
+        saved.historyCommentary = .init(sourceRowId: 1, sourceTranscriptID: "row")
+        let card = ChatMessage(id: "c", role: .clarify, content: "Which one?", timestamp: "2026-01-01T00:00:01Z")
+        XCTAssertEqual(folded([saved, question]).targets.map { $0.step?.index }, [nil, nil])
+        XCTAssertEqual(folded([saved, card]).targets.map { $0.step?.index }, [nil, nil], "the live question's card")
     }
 
     func testReplyAfterSteerRefreshesEarlierGroupsTiming() {

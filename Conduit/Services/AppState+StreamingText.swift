@@ -460,6 +460,12 @@ extension AppState {
         // The interim row the answer settled onto is the reply now.
         if let rowIndex = settledRowIndex, messages[rowIndex].aside != nil {
             messages[rowIndex].aside = nil
+            // Its time is the interim's: tools may have run since, so the
+            // turn's length is counted to now.
+            if messages[rowIndex].turnDuration == nil,
+               let start = messages[...rowIndex].last(where: \.startsATurn)?.timestamp {
+                messages[rowIndex].turnDuration = ChatStepTiming.elapsed(from: start, to: Date())
+            }
         }
 
         // A turn that ended on an error: its reply row draws the error card

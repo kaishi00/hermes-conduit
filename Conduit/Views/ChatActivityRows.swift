@@ -757,9 +757,9 @@ struct ChatStepGroup: Equatable {
             // says. Read here, off the rows: a call can become a board only
             // once its result is in.
             let next = index + 1 < messages.count ? messages[index + 1] : nil
-            let introduces = next.map { $0.role == .tool && $0.tool != nil && !isStep($0) } ?? false
-            flags[index] = message.historyCommentary != nil
-                || (!introduces && (message.aside == .live || (message.aside == .beforeTool && answered)))
+            let introduces = next.map { $0.role == .clarify || ($0.role == .tool && $0.tool != nil && !isStep($0)) } ?? false
+            flags[index] = !introduces && (message.historyCommentary != nil || message.aside == .live
+                || (message.aside == .beforeTool && answered))
             if !flags[index] { answered = true }
         }
         return flags
@@ -996,21 +996,34 @@ struct ChatStepRow: View {
 }
 
 /// A progress note in its turn's worked section: what Hermes said while it
-/// worked, as text rather than a reply with its actions.
+/// worked, with the actions a note has outside the section (Copy, Read aloud
+/// and the ⋯ with Quote).
 private struct ChatProgressNoteRow: View {
     let message: ChatMessage
     var gatewayResolver: GatewayMediaDataURLResolver?
+    @Environment(\.chatRowActions) private var rowActions
 
     var body: some View {
         HStack(alignment: .top, spacing: ChatStepStyle.iconGap) {
             ChatStepIcon(symbol: ChatStepStyle.noteSymbol, tint: .secondary, size: ChatStepStyle.iconSize)
-            MarkdownText(
-                source: message.content,
-                gatewayMediaDataURL: gatewayResolver.map { resolver in
-                    { path in await resolver.dataURL(for: path) }
+            VStack(alignment: .leading, spacing: 0) {
+                MarkdownText(
+                    source: message.content,
+                    gatewayMediaDataURL: gatewayResolver.map { resolver in
+                        { path in await resolver.dataURL(for: path) }
+                    }
+                )
+                .frame(maxWidth: .infinity, alignment: .leading)
+                if let rowActions {
+                    HStack(spacing: 4) {
+                        Spacer(minLength: 0)
+                        AssistantMessageActions(message: message)
+                        ReadAloudButton(message: message, controller: rowActions.appState.messageReadAloudController)
+                        AssistantMessageMoreMenu(message: message)
+                    }
+                    .conduitFixedGlyph()
                 }
-            )
-            .frame(maxWidth: .infinity, alignment: .leading)
+            }
         }
         .padding(.horizontal, ChatStepStyle.rowHorizontalPadding)
         .padding(.vertical, ChatStepStyle.rowVerticalPadding)

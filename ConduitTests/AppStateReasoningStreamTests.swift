@@ -903,6 +903,26 @@ final class AppStateReasoningStreamTests: XCTestCase {
         XCTAssertFalse(state.messages.contains { $0.role == .partial })
     }
 
+    /// The previewed answer's row keeps the interim's time, so the turn's
+    /// length is counted to its end, the tools after it included.
+    func testPreviewedFinalAnswerCountsTheWholeTurn() throws {
+        let state = makeAppState()
+        installActiveSession(state, id: "stored-a")
+        let started = ISO8601DateFormatter().string(from: Date().addingTimeInterval(-72))
+        state.messages = [ChatMessage(id: "u", role: .user, content: "Check", timestamp: started)]
+        state.handleStreamEvent(.messageStart(sessionId: "stored-a"))
+        state.handleStreamEvent(.messageDelta(sessionId: "stored-a", text: "Here it is."))
+        state.handleStreamEvent(try frame(#"""
+        {"type": "message.interim", "session_id": "stored-a", "payload": {"text": "Here it is.", "already_streamed": true}}
+        """#))
+        state.handleStreamEvent(try frame(#"""
+        {"type": "message.complete", "session_id": "stored-a", "payload": {"text": "Here it is.", "status": "complete", "response_previewed": true}}
+        """#))
+        state.handleStreamEvent(.messageStart(sessionId: "stored-a"))
+        let reply = try XCTUnwrap(state.messages.first { $0.content == "Here it is." })
+        XCTAssertEqual(try XCTUnwrap(reply.turnDuration), 72, accuracy: 10)
+    }
+
     /// A final answer Hermes marks as already delivered (`response_previewed`
     /// / `response_reused`: the turn ended on the text it sealed as an
     /// interim) settles onto that row and is not painted a second time.
