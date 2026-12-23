@@ -333,6 +333,8 @@ struct ContextWindowBar: View {
 struct SettingsSnapshot: Identifiable {
     let id = UUID()
     let server: String?
+    /// The dashboard `profile` is on: two can both have a "default".
+    let dashboardID: UUID?
     let profile: String
     let defaultProfileName: String
     /// The active profile as people see it: Hermes' display name when set.
@@ -648,7 +650,6 @@ struct SettingsView: View {
             if let bridge = appState.dashboardTicketBridge {
                 // One decode per render, not one per seeded field.
                 let voicePreferences = appState.activeProfileVoicePreferences
-                let dashboardID = appState.activeDashboardID
                 VoiceSettingsRoute(
                     bridge: bridge,
                     profile: snapshot.profile,
@@ -772,7 +773,7 @@ struct SettingsView: View {
                         // switch of profile or dashboard included: never on
                         // the next one.
                         setVoice: { voice in
-                            guard appState.activeProfile == snapshot.profile, appState.activeDashboardID == dashboardID else { return }
+                            guard appState.activeProfile == snapshot.profile, appState.activeDashboardID == snapshot.dashboardID else { return }
                             appState.setGPTLiveVoice(voice)
                         },
                         memory: appState.gptLiveMemoryEnabled,
@@ -786,7 +787,7 @@ struct SettingsView: View {
                         setBilling: { appState.setGPTLiveBilling($0) },
                         apiVoice: appState.gptLiveAPIVoice,
                         setAPIVoice: { voice in
-                            guard appState.activeProfile == snapshot.profile, appState.activeDashboardID == dashboardID else { return }
+                            guard appState.activeProfile == snapshot.profile, appState.activeDashboardID == snapshot.dashboardID else { return }
                             appState.setGPTLiveAPIVoice(voice)
                         },
                         apiMaxMinutes: appState.gptLiveAPIMaxMinutes,
@@ -900,8 +901,10 @@ struct SettingsView: View {
                         ? { Task { await appState.syncAgentSettings() } }
                         : nil
                 )
-                // A change Hermes made reseeds the page's values.
-                .id(appState.agentSettings.revision)
+                // A change Hermes made reseeds the page's values. A switch of
+                // profile or dashboard ends the page as it was, so what it
+                // saves as it goes still checks the ones it opened on.
+                .id("\(snapshot.id)|\(appState.agentSettings.revision)")
                 .task { await appState.syncAgentSettings() }
             } else {
                 SettingsDetailContainer {
