@@ -157,7 +157,8 @@ right away, and real work goes to Hermes as jobs with their cards in the
 call's chat, the same way GPT-Live works. Set the fast model's address,
 model and key in step 3 of that screen. A model that thinks before it answers
 is slow to start talking: set **Thinking** to Off there (it shows once the
-plugin on your Hermes host has the setting). A provider that asks for a header
+plugin on your Hermes host has the setting), or leave it on Model default if
+the model's server refuses that. A provider that asks for a header
 of its own takes it from `headers` in the config file, as the
 [notifier's README](https://github.com/kaishi00/hermes-conduit-notifier#agent-mode-a-fast-model-in-front-of-hermes-plugin-049)
 shows. Without a fast model, Hermes answers

@@ -277,7 +277,7 @@ struct LocalLiveFrontModelSettingsView: View {
                         choices: Self.thinkingChoices(keeping: effort),
                         onSelect: { thinkingDraft = $0 }
                     ) {
-                        Text("Thinking").scaledFont(.subheadline.weight(.semibold))
+                        Text(AppLocalization.string("Thinking (setting)")).scaledFont(.subheadline.weight(.semibold))
                     }
                     .accessibilityIdentifier("voice.localLive.frontModel.thinking")
                     Text(AppLocalization.string("For a model that thinks before it answers. Off starts talking soonest, and higher levels think longer. If your model's server refuses the setting, keep Model default.", table: .voice))
