@@ -1678,8 +1678,11 @@ extension AppState {
     /// its way either. It's a read-only copy, under the offline banner,
     /// whose Retry connects again and resumes the chat.
     var copyWaitsWithNothingComing: Bool {
-        copyWaitsForHermes && chatIsConnected && reconciliation == nil
-            && !isConnecting && reconnectTask == nil && activeAutomaticSyncOperation == nil
+        guard copyWaitsForHermes, chatIsConnected, reconciliation == nil else { return false }
+        // Another combined dashboard's chat has its own connection: this
+        // one's recovery brings it nothing.
+        return farChatDashboardID != nil
+            || !isConnecting && reconnectTask == nil && activeAutomaticSyncOperation == nil
     }
 
     /// Says an open failed: the chat couldn't be opened, or isn't there any

@@ -243,11 +243,13 @@ extension ComposerDraftStoreTests {
 
         func accepts(
             sendInFlight: Bool = false, pending: Bool = false, isCopy: Bool = false,
-            copyTakesPosts: Bool = false, hostSends: Bool = true, isDisbanded: Bool? = false
+            copyTakesPosts: Bool = false, hostSends: Bool = true, isDisbanded: Bool? = false,
+            showsSavedCopy: Bool = false
         ) -> Bool {
             GroupRoomComposer.roomAccepts(
                 sendInFlight: sendInFlight, hasPendingMessage: pending, isCopy: isCopy,
-                copyTakesPosts: copyTakesPosts, hostSends: hostSends, isDisbanded: isDisbanded
+                copyTakesPosts: copyTakesPosts, hostSends: hostSends, isDisbanded: isDisbanded,
+                showsSavedCopy: showsSavedCopy
             )
         }
         XCTAssertTrue(accepts())
@@ -258,6 +260,8 @@ extension ComposerDraftStoreTests {
         XCTAssertFalse(accepts(isDisbanded: nil), "no room showing")
         XCTAssertTrue(accepts(isCopy: true, copyTakesPosts: true, hostSends: false, isDisbanded: nil), "a copy follows its host")
         XCTAssertFalse(accepts(isCopy: true, copyTakesPosts: false))
+        XCTAssertFalse(accepts(showsSavedCopy: true), "nothing goes from the phone's saved copy")
+        XCTAssertFalse(accepts(isCopy: true, copyTakesPosts: true, showsSavedCopy: true))
     }
 
     func testMCPReloadThatLeftServersOutNamesThem() {

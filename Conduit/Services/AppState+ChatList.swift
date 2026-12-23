@@ -722,11 +722,19 @@ extension AppState {
     var chatPickedFromSavedListIDForTesting: String? { chatPickedFromSavedList?.rowID }
 #endif
 
+    /// How often this dashboard's saved chats were wiped this run, alone or
+    /// with every other's.
+    func savedChatWipeCount(of dashboardID: UUID) -> Int {
+        savedChatWipes &+ savedChatWipesByDashboard[dashboardID, default: 0]
+    }
+
     func wipeOfflineChatCache(dashboardID: UUID?) {
         if let dashboardID {
+            savedChatWipesByDashboard[dashboardID, default: 0] &+= 1
             offlineChatCache.removeDashboard(dashboardID)
             keptBotChatCopies = keptBotChatCopies.filter { !$0.key.hasPrefix("\(dashboardID.uuidString)|") }
         } else {
+            savedChatWipes &+= 1
             offlineChatCache.removeAll()
             keptBotChatCopies.removeAll()
         }
@@ -809,6 +817,7 @@ extension AppState {
         // Pending messages are the user's words, including those parked
         // on other dashboards. Keep their files rather than rewriting only
         // the messages currently loaded in memory.
+        savedChatWipes &+= 1
         offlineChatCache.removeSavedChats()
         keptBotChatCopies.removeAll()
         // Other combined dashboards' bots drawn from the rosters just removed

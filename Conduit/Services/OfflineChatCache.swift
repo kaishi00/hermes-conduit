@@ -1491,6 +1491,17 @@ final class OfflineChatCacheStore {
         }
     }
 
+    /// Drops the answer kept for one route: what it was about is gone.
+    func removeAnswer(_ route: String, dashboardID: UUID, profile: String) {
+        let url = keptAnswerFileURL(route, dashboardID: dashboardID, profile: profile)
+        // Waited for, as the other removals are: a look at it meanwhile
+        // would read the file back into memory.
+        performAndWait {
+            memoryLock.withLock { forgetAnswerLocked(url) }
+            try? fileManager.removeItem(at: url)
+        }
+    }
+
     /// An answer without its credential-shaped keys, at any depth: any key
     /// (`api_key`, `ssh_key`, `api_keys`), a token, a password, passphrase or
     /// secret, credentials, an Authorization header, auth or a cookie (a

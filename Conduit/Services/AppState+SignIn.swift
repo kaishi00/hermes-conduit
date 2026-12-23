@@ -478,8 +478,9 @@ extension AppState {
     /// Retry from the offline copy. With no connection yet (the cold-launch
     /// restore never completed) this re-runs the saved-dashboard restore;
     /// otherwise the normal reconnect path owns recovery.
+    /// A group chat opened from the phone's copy retries the same way.
     func retryFromOfflineChat() {
-        guard offlineChatPresentation != nil else { return }
+        guard offlineChatPresentation != nil || activeRoomSavedAt != nil else { return }
         // Another combined dashboard's chat waits for its own connection,
         // whose retry resumes it (`resumeFarChatAfterReconnect`).
         if let farDashboardID = farChatDashboardID {
