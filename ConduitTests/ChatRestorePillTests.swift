@@ -1,0 +1,238 @@
+import XCTest
+@testable import Conduit
+
+/// A restore that fails for now over rows on screen: the chat stays under
+/// its "Couldn't restore this conversation" pill, and only a tap treats that
+/// as staying on the chat.
+@MainActor
+final class ChatRestorePillTests: XCTestCase {
+    /// What the next resume does, and what reached Hermes.
+    private final class Host {
+        var failure: RpcError?
+        /// Rows that reach the screen while a full open's resume is out, as
+        /// a saved copy's or a stream's do.
+        var rowsDuringResume: [ChatMessage] = []
+        /// The resume refuses the whole transcript, and no history is there.
+        var tooLong = false
+        var resumes = 0
+        var sends: [String] = []
+        weak var app: AppState?
+    }
+
+    private let kept = ChatMessage(id: "m1", role: .assistant, content: "Which branch?", timestamp: "1")
+    private let fresh = ChatMessage(id: "m2", role: .assistant, content: "Main it is.", timestamp: "2")
+    private let transient = RpcError(code: 5000, message: "history restore failed")
+
+    private func chat() -> SessionSummary {
+        SessionSummary(
+            id: "chat-a", alternateIds: [], title: "chat-a", model: "Hermes", updatedLabel: "now",
+            profile: "default", source: .chat, isActive: false, isArchived: false, lineageRootId: nil
+        )
+    }
+
+    private func makeApp(_ host: Host) -> AppState {
+        let defaults = makeScratchDefaults("ChatRestorePillTests")
+        let dashboard = SavedDashboard(id: UUID(), label: "One", normalizedURL: "https://one.example")
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("ChatRestorePillTests-\(UUID().uuidString)", isDirectory: true)
+        let store = OfflineChatCacheStore(directory: directory, writesAsynchronously: false)
+        addTeardownBlock {
+            store.waitForPendingWrites()
+            try? FileManager.default.removeItem(at: directory)
+        }
+        let row = chat()
+        let fresh = self.fresh
+        let app = AppState(
+            defaults: defaults,
+            loadSavedConnection: false,
+            dashboardRegistry: SavedDashboardRegistry(activeDashboardID: dashboard.id, dashboards: [dashboard]),
+            clearSessionPresentationCache: {},
+            chatResumeLifecycleOperations: ChatResumeLifecycleOperations(
+                loadCatalog: { _, _ in [row] },
+                openSession: { _, sessionID, compact in
+                    host.resumes += 1
+                    if !host.rowsDuringResume.isEmpty { host.app?.messages = host.rowsDuringResume }
+                    if let failure = host.failure { throw failure }
+                    if host.tooLong, !compact { throw RpcError(code: 4130, message: "too long") }
+                    return SessionResumeResult(
+                        sessionId: sessionID,
+                        messages: host.tooLong ? [] : [fresh],
+                        snapshot: SessionRuntimeSnapshot(object: ["running": .bool(false)])
+                    )
+                },
+                refreshContext: { _, _ in },
+                sendPrompt: { _, _, text in
+                    host.sends.append(text)
+                    return .accepted
+                }
+            ),
+            sessionPresentationCache: SessionPresentationCache(defaults: defaults),
+            offlineChatCache: store
+        )
+        host.app = app
+        let connection = HermesConnection(baseUrl: "https://one.example", ticket: "ticket")
+        app.connection = connection
+        app.client = HermesClient(connection: connection, profile: "default")
+        app.isConnecting = false
+        app.isConnected = true
+        app.sessions = [row]
+        return app
+    }
+
+    /// The chat open with its rows, and a resume that fails from now on.
+    private func openChat(_ host: Host, failingWith failure: RpcError?) -> AppState {
+        let app = makeApp(host)
+        app.activeSessionId = "chat-a"
+        app.messages = [kept]
+        host.failure = failure
+        return app
+    }
+
+    private func waitUntil(
+        _ condition: @MainActor () -> Bool,
+        file: StaticString = #filePath,
+        line: UInt = #line
+    ) async {
+        let deadline = ContinuousClock.now + .seconds(5)
+        while !condition() {
+            guard ContinuousClock.now < deadline else {
+                XCTFail("Timed out waiting for the condition", file: file, line: line)
+                return
+            }
+            try? await Task.sleep(for: .milliseconds(10))
+        }
+    }
+
+    func testARestoreThatFailsForNowKeepsTheRowsWithNoErrorLine() async {
+        let host = Host()
+        let app = openChat(host, failingWith: transient)
+
+        await app.refreshActiveSession()
+
+        XCTAssertEqual(app.messages, [kept])
+        XCTAssertNil(app.errorMessage)
+        XCTAssertTrue(app.openChatOpenFailureCanBeRetried)
+    }
+
+    /// A line something else left up says nothing about this restore.
+    func testAStaleErrorLineDoesNotTakeThePillAway() async {
+        let host = Host()
+        let app = openChat(host, failingWith: transient)
+        app.errorMessage = "Unable to refresh this conversation. Try again."
+
+        await app.refreshActiveSession()
+
+        XCTAssertEqual(app.messages, [kept])
+        XCTAssertTrue(app.openChatOpenFailureCanBeRetried)
+    }
+
+    func testRefusalsATryCannotChangeKeepTheirLineAndOfferNoRetry() async {
+        for refusal in [
+            RpcError(code: 4007, message: "session not found"),
+            RpcError(code: 4001, message: "session not found"),
+            RpcError(code: 4130, message: "session history too long to resume"),
+            RpcError(code: 4132, message: "Session is a Kanban worker transcript.")
+        ] {
+            let host = Host()
+            let app = openChat(host, failingWith: refusal)
+
+            await app.refreshActiveSession()
+
+            XCTAssertFalse(app.openChatOpenFailureCanBeRetried, "\(refusal.code)")
+            XCTAssertNotNil(app.errorMessage, "\(refusal.code)")
+        }
+    }
+
+    func testAFailedRestoreIsNotAnOpenForAProgrammaticCaller() async {
+        let host = Host()
+        let app = makeApp(host)
+        host.failure = transient
+        host.rowsDuringResume = [kept]
+
+        let outcome = await app.openSessionOutcome("chat-a")
+
+        XCTAssertEqual(outcome, .restoreFailed)
+        XCTAssertEqual(app.activeSessionId, "chat-a")
+        XCTAssertTrue(app.openChatOpenFailureCanBeRetried)
+    }
+
+    func testATapOnAFailedRestoreTellsItsCallerItFailed() async {
+        let host = Host()
+        let app = makeApp(host)
+        host.failure = transient
+        host.rowsDuringResume = [kept]
+        var refusals: [Bool] = []
+
+        let opened = await app.requestOpenSession("chat-a", onFailed: { refusals.append($0) }).value
+
+        XCTAssertFalse(opened)
+        XCTAssertEqual(refusals, [false])
+        XCTAssertEqual(app.activeSessionId, "chat-a", "the tapped chat stays")
+    }
+
+    func testANotificationRouteTriesAFailedRestoreAgain() async {
+        let host = Host()
+        let app = makeApp(host)
+        host.failure = transient
+        host.rowsDuringResume = [kept]
+
+        let outcome = await app.openNotificationTargetOutcome(
+            ConduitNotificationTarget(profile: "default", sessionId: "chat-a", type: "response.ready")
+        )
+
+        XCTAssertEqual(outcome, .retry)
+    }
+
+    func testRetryOverLiveRowsKeepsThemUntilHermesAnswers() async {
+        let host = Host()
+        let app = openChat(host, failingWith: transient)
+        await app.refreshActiveSession()
+
+        app.retryOpenChatRead()
+        XCTAssertEqual(app.messages, [kept], "not cleared on the way")
+        await waitUntil { host.resumes == 2 && app.openChatOpenFailureCanBeRetried }
+        XCTAssertEqual(app.messages, [kept], "a repeat failure keeps the rows and the pill")
+
+        host.failure = nil
+        app.retryOpenChatRead()
+        await waitUntil { app.messages.map(\.id) == ["m2"] }
+        XCTAssertFalse(app.openChatOpenFailed)
+        XCTAssertNotNil(app.chatTranscriptConfirmedAt)
+    }
+
+    func testAMessageSentUnderThePillRestoresTheChatAndGoesOnce() async {
+        let host = Host()
+        let app = openChat(host, failingWith: transient)
+        await app.refreshActiveSession()
+        host.failure = nil
+
+        XCTAssertTrue(app.sendWhenConnected("Use main", replyReference: nil))
+
+        await waitUntil { !host.sends.isEmpty }
+        XCTAssertNil(app.pendingComposerSend)
+        try? await Task.sleep(for: .milliseconds(600))
+        XCTAssertEqual(host.sends, ["Use main"])
+        XCTAssertEqual(host.resumes, 2, "one read for the waiting message")
+    }
+
+    /// A resume refused as too long keeps the rows on screen, which no read
+    /// of Hermes then proved current.
+    func testRowsKeptFromTheScreenAreNotCalledUpToDate() async {
+        let host = Host()
+        host.tooLong = true
+        let app = openChat(host, failingWith: nil)
+
+        await app.refreshActiveSession()
+
+        XCTAssertEqual(app.messages, [kept])
+        XCTAssertNil(app.chatTranscriptConfirmedAt)
+    }
+
+    func testAnOldConfirmationIsNotTheLinesNews() {
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        XCTAssertNil(ChatFreshness.confirmationRemaining(since: nil, now: now))
+        XCTAssertNil(ChatFreshness.confirmationRemaining(since: now.addingTimeInterval(-10), now: now))
+        XCTAssertNil(ChatFreshness.confirmationRemaining(since: now.addingTimeInterval(10), now: now))
+        XCTAssertEqual(ChatFreshness.confirmationRemaining(since: now.addingTimeInterval(-1), now: now), 2)
+    }
+}
