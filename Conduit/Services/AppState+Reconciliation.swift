@@ -2214,6 +2214,7 @@ extension AppState {
                 shownChat.durablePersistedRowIDs = savedDurablePersistedRowIDs
                 shownChat.reconciliationWasIdentityRejected = true
                 dropCopyWaitingForHermes()
+                if let conversationProfile { botChatOpenRefused = conversationProfile }
                 // Unstick the synchronizing wait without clobbering a live
                 // running turn; the transcript and identity above are left
                 // exactly as they were.

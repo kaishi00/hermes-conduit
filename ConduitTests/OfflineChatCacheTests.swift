@@ -3293,7 +3293,7 @@ final class OfflineChatCacheTests: XCTestCase {
         XCTAssertNotNil(appState.botsListNotice)
 
         // Nor when the connection goes with the answer.
-        dropsAsItRefuses = { appState.handleDisconnectForTesting() }
+        dropsAsItRefuses = { [weak appState] in appState?.handleDisconnectForTesting() }
         appState.showSidebar = true
         appState.beginOpeningBotChat("atlas", label: "atlas")
         let refusedThenDropped = await appState.openBotChatFromList(atlas)
