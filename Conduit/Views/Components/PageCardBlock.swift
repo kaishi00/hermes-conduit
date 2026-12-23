@@ -41,6 +41,20 @@ final class PageStorageCache {
     }
 }
 
+/// Which pages are kept cards, as this launch has read them, so a row drawn
+/// again draws the right one at once.
+@MainActor
+enum PageKinds {
+    private static var cards: [String: Bool] = [:]
+
+    static func key(_ id: String, client: PagesClient, dashboard: UUID?) -> String {
+        [dashboard?.uuidString ?? "", client.profile, id].joined(separator: "|")
+    }
+
+    static func isCard(_ key: String) -> Bool? { cards[key] }
+    static func note(_ key: String, isCard: Bool) { cards[key] = isCard }
+}
+
 struct PageCardBlock: View {
     @ObservedObject var appLanguage = AppLanguageStore.shared
     let directive: PageDirective
@@ -49,25 +63,50 @@ struct PageCardBlock: View {
 
     @Environment(\.gatewayMediaFiles) private var gatewayMediaFiles
     @State private var storages = PageStorageCache()
+    /// Whether the page is a kept card; nil until the host says.
+    @State private var readKind: Bool?
 
     var body: some View {
         if let client = gatewayMediaFiles?.pagesClient {
-            // A reply that names a version shows that one as it was: its
-            // page reads its data but can't change it.
-            let storage = storages.storage(for: directive.id, client: client, readOnly: directive.version != nil,
-                                           dashboard: gatewayMediaFiles?.dashboardID)
-            HTMLPreviewBlock(
-                path: "",
-                gatewayMediaDataURL: nil,
-                isComplete: isComplete,
-                hosted: HostedPage(id: directive.id, version: directive.version, client: client, storage: storage)
-            ) {
-                // A very large reply shows sources while it streams: the page
-                // isn't gone, it's drawn once the reply settles.
-                PageUnavailableCard(reason: .notDrawn)
+            let key = PageKinds.key(directive.id, client: client, dashboard: gatewayMediaFiles?.dashboardID)
+            let isCard = PageKinds.isCard(key) ?? readKind
+            Group {
+                if isCard == true, isComplete {
+                    KeptCardBlock(directive: directive, client: client, listsAll: gatewayMediaFiles?.currentAppState)
+                        .id("\(key)|\(directive.version ?? 0)")
+                } else {
+                    // Until the kind is known it waits as it does for a line still being written.
+                    page(client, isKnown: isCard != nil)
+                }
+            }
+            .task(id: "\(key)|\(isComplete)") {
+                guard isComplete, PageKinds.isCard(key) == nil else { return }
+                readKind = nil
+                let meta = try? await client.meta(directive.id)
+                guard !Task.isCancelled else { return }
+                if let meta { PageKinds.note(key, isCard: meta.summary.isCard) }
+                // Unread, it's drawn as a page, which says what's wrong.
+                readKind = meta?.summary.isCard ?? false
             }
         } else {
             PageUnavailableCard(reason: .notAvailable)
+        }
+    }
+
+    private func page(_ client: PagesClient, isKnown: Bool) -> some View {
+        // A reply that names a version shows that one as it was: its
+        // page reads its data but can't change it.
+        let storage = storages.storage(for: directive.id, client: client, readOnly: directive.version != nil,
+                                       dashboard: gatewayMediaFiles?.dashboardID)
+        return HTMLPreviewBlock(
+            path: "",
+            gatewayMediaDataURL: nil,
+            isComplete: isComplete && isKnown,
+            hosted: HostedPage(id: directive.id, version: directive.version, client: client, storage: storage)
+        ) {
+            // A very large reply shows sources while it streams: the page
+            // isn't gone, it's drawn once the reply settles.
+            PageUnavailableCard(reason: .notDrawn)
         }
     }
 }

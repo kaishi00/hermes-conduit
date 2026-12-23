@@ -78,6 +78,11 @@ extension AppState {
         if reports.contains(ReplyCardAccess.capability) {
             context.replyCards = .through(profile: profile) { [weak self] in self?.keptChatCardBridge(chat) }
         }
+        if reports.contains(PagesClient.cardsCapability) {
+            context.keeping = CardKeeping(client: .through(profile: profile) { [weak self] in
+                self?.keptChatCardBridge(chat)
+            }, sessionIDs: sessionIDs)
+        }
         if reportsState {
             let savePath = RichCardStateAccess.savePath(profile: profile)
             // A running card keeps this access, so each read and save asks
@@ -140,14 +145,15 @@ extension AppState {
     }
 
     /// What the kept chat's dashboard's plugin takes for its cards, of
-    /// taps, dropped taps, card state and checklists; none once it isn't
+    /// taps, dropped taps, card state, checklists and kept cards; none once it isn't
     /// kept or connected.
     func keptChatCardReports(_ chat: BackgroundChat) -> [String] {
         guard isKeptChat(chat), let runtime = keptChatRuntime(for: chat),
               // The dashboard on screen keeps its reports through a drop.
               chat.dashboardID != dashboardIDOnScreen || runtimeOnScreen.isConnected else { return [] }
         let all = [RichCardActionContext.capability, RichCardActionContext.dropCapability,
-                   RichCardStateAccess.capability, ReplyCardAccess.capability, RichChecklistContext.capability]
+                   RichCardStateAccess.capability, ReplyCardAccess.capability, RichChecklistContext.capability,
+                   PagesClient.cardsCapability]
         return act(onRuntime: runtime) { all.filter { notifierPlugin.reports($0) } }
     }
 

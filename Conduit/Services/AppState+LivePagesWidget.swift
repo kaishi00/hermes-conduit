@@ -344,6 +344,7 @@ private struct LivePagesWidgetDestination: View {
         Group {
             if let page, owner == appState.livePagesWorkspace {
                 PageViewerSheet(summary: page, client: appState.pagesClient)
+                    .environment(\.gatewayMediaFiles, appState.gatewayMediaResolver)
             } else {
                 NavigationStack {
                     Group {

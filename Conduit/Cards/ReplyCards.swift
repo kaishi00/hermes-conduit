@@ -380,6 +380,9 @@ struct ReplyCardBlock<Code: View>: View {
                 if let card = shown.card {
                     RichComposedCard(card: card, growing: ReplyCards.unfilled(shown.markup),
                                      whole: isComplete ? ReplyCards.unfilled(markup) : nil, filled: shown.filled)
+                    if isComplete, let keeping = context?.keeping {
+                        KeepCardButton(markup: markup, keeping: keeping)
+                    }
                 } else {
                     RichBoardMarkdown(markdown: shown.markdown)
                 }
