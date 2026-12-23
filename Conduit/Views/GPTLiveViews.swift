@@ -102,10 +102,12 @@ struct GPTLiveVoicePicker: View {
                 if GPTLiveVoice.isCustom(voice) { draft = voice } else { typing = true }
             }
             .onChange(of: typing) { _, now in if !now { save() } }
-            .onChange(of: voice) { _, now in
+            .onChange(of: voice) { old, now in
                 guard GPTLiveVoice.isCustom(now) else { return }
                 asksForID = false
-                if !typing { draft = now }
+                // What's being typed stays; an ID nobody edited follows the
+                // voice, so leaving the field can't put the old one back.
+                if !typing || typed == old { draft = now }
             }
             // Leaving Settings with the keyboard still up keeps what was typed.
             .onDisappear(perform: save)
@@ -398,6 +400,10 @@ struct GPTLiveSettingsSection: View {
             // The host reports its own voice; a voice chosen here overrides it.
             case .available(let modelName, let hostVoice?) where (asked == .api ? apiVoice : voice).isEmpty:
                 line = AppLocalization.string("Available (\(modelName), voice \(hostVoice))", table: .voice)
+            // The host answers for its own voice; a custom one can run on
+            // another model, so none is named.
+            case .available where asked == .api && GPTLiveVoice.isCustom(apiVoice):
+                line = AppLocalization.string("Ready")
             case .available(let modelName, _):
                 line = AppLocalization.string("Available (\(modelName))", table: .voice)
             default:
