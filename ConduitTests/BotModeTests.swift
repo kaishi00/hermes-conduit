@@ -5211,6 +5211,36 @@ final class BotModeTests: XCTestCase {
         XCTAssertEqual(harness.appState.activeBotChatProfile, "default")
     }
 
+    /// A push's chat the session authority didn't find is tried again with the
+    /// route's other passing failures; one Hermes refused for good isn't.
+    func testAPushForAChatNotFoundForAMomentIsTriedAgain() async {
+        let delay = AppState.resumeAskAgainDelay
+        AppState.resumeAskAgainDelay = .zero
+        defer { AppState.resumeAskAgainDelay = delay }
+        var refusal = RpcError(code: 4001, message: "not_found", reason: "not_found", method: "session.resume")
+        let harness = makeBotHarness(lifecycleOperations: ChatResumeLifecycleOperations(
+            loadCatalog: { _, _ in [self.makeSessionSummary(id: "ordinary-1", title: "Design review")] },
+            openSessionWithProfile: { _, _, _, _ in throw refusal },
+            refreshContext: { _, _ in },
+            botRoster: { _ in BotRosterSnapshot(bots: [], supportsBotProtocol: false) },
+            findBotChat: { _, _ in [] }
+        ))
+        let connection = HermesConnection(baseUrl: "https://one.example", ticket: "ticket")
+        harness.appState.client = HermesClient(connection: connection, profile: "default")
+        harness.appState.connection = connection
+        await harness.appState.refreshBotRoster()
+        let target = ConduitNotificationTarget(profile: "default", sessionId: "ordinary-1", type: "response")
+
+        let passing = await harness.appState.openNotificationTargetOutcome(target)
+        XCTAssertEqual(passing, .retry)
+        XCTAssertEqual(harness.appState.notificationRouteFailure?.target, target, "its words wait for the retries' end")
+
+        refusal = RpcError(code: 4007, message: "session not found")
+        let refused = await harness.appState.openNotificationTargetOutcome(target)
+        XCTAssertEqual(refused, .failed)
+        XCTAssertNil(harness.appState.notificationRouteFailure)
+    }
+
     /// Crossing into another profile that is on the roster is still a workspace
     /// switch when the conversation is not that profile's Bot Chat.
     func testPushForOtherWorkspaceIsNotRefusedBecauseItsProfileIsOnTheRoster() async {

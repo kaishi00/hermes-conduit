@@ -595,7 +595,8 @@ extension AppState {
     /// route its pushes to the bot's own chat and hide it from its
     /// profile's list. A chat Hermes refused (gone, or another one) reads
     /// gone, and the restore error the refusal left is put back: the
-    /// opener replaces the chat.
+    /// opener replaces the chat, once Hermes' record agrees when the refusal
+    /// may pass (`notFound`).
     func openRoomChatSession(_ chatID: String, profile: String, title: String) async -> RoomChatOpenOutcome {
         let shownError = errorMessage
         guard !profilesMatch(profile, activeProfile) else {
@@ -610,7 +611,7 @@ extension AppState {
             case .failed:
                 guard result.refused else { return .failed }
                 errorMessage = shownError
-                return .gone
+                return shownChat.reconciliationNotFoundMayPass ? .notFound : .gone
             }
         }
         let target = ConduitNotificationTarget(
@@ -622,7 +623,16 @@ extension AppState {
         let outcome = await openNotificationTargetOutcome(target, asRoute: false)
         // One attempt, never retried: a failure the route held back for a
         // retry is this open's last word.
-        if outcome == .retry { publishNotificationRouteFailure(for: target) }
+        if outcome == .retry {
+            // Hermes answered from the chat's own profile that it isn't
+            // there: whether that passes is the opener's to ask.
+            if shownChat.reconciliationNotFoundMayPass, profilesMatch(profile, activeProfile) {
+                discardNotificationRouteFailure(for: target)
+                errorMessage = shownError
+                return .notFound
+            }
+            publishNotificationRouteFailure(for: target)
+        }
         switch outcome {
         case .opened: return .opened
         case .failed:
@@ -2538,8 +2548,9 @@ extension AppState {
             return .opened
         }
         // Hermes answered that the conversation is gone, or is another one:
-        // the same open would get the same answer.
-        if refused {
+        // the same open would get the same answer. The authority's
+        // `not_found` may pass, so it's tried again with the rest.
+        if refused, !shownChat.reconciliationNotFoundMayPass {
             discardNotificationRouteFailure(for: target)
             return .failed
         }

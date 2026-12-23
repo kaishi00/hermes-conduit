@@ -749,9 +749,11 @@ extension AppState {
                 // `reconciliationListedSessionIsGone`). So is one the list
                 // may still have further down: its older pages are read
                 // after this sync, and the retry decides with all of them.
+                // The list as it is now too: a read that landed while the
+                // chat was asked for may have brought it.
                 let savedIDs = storedReferenceAliases.union([missingSavedSessionID])
                 let savedMayBeListed = catalogLoad.olderPagesDeferred
-                    || allSessions.contains { Self.resumeRow($0, isAmong: savedIDs) }
+                    || (allSessions + sessions + cronSessions).contains { Self.resumeRow($0, isAmong: savedIDs) }
                 if !succeeded,
                    savedMayBeListed ? shownChat.reconciliationListedSessionIsGone : shownChat.reconciliationSessionWasNotFound,
                    automaticChatResumeWorkIsCurrent(

@@ -626,6 +626,29 @@ final class MissingSessionRecoveryTests: XCTestCase {
         XCTAssertEqual(f.scheduler.scheduledCount, 0)
     }
 
+    /// A list read that lands while the chat is asked for may bring it.
+    func testAChatListedWhileItWasAskedForIsKept() async {
+        let requests = Requests()
+        let f = makeFixture(
+            saved: "late",
+            catalog: [session("other")],
+            open: { id in
+                if id == "late" { throw self.authorityNotFound }
+                return self.resumed(id)
+            },
+            requests: requests
+        )
+        requests.onOpen = { id in
+            if id == "late" { f.appState.sessions = [self.session("late"), self.session("other")] }
+        }
+
+        await coldLaunchSync(f)
+
+        XCTAssertEqual(requests.ids, ["late", "late"])
+        XCTAssertEqual(f.store.lastSessionID(for: "default"), "late")
+        XCTAssertEqual(f.scheduler.scheduledCount, 1)
+    }
+
     /// The Bot Chat left off in is asked for by its saved id, listed or not.
     /// While the list has it, it's kept too.
     func testAListedBotChatTheAuthorityDoesNotFindIsKept() async {
