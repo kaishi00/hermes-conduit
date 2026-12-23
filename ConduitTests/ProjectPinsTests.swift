@@ -195,7 +195,7 @@ final class ProjectPinsTests: XCTestCase {
         let lifetime = page.activity.lifetime
         page.held.bridge.webKitCookiesForTesting = { [weak page] _ in
             guard let page else { return [] }
-            page.held.bridge.webKitCookiesForTesting = nil
+            page.held.bridge.webKitCookiesForTesting = { _ in [] }
             page.end(.drop)
             try? await page.until("the drop") { page.activity.lifetime != lifetime }
             page.comeBack(from: .drop)

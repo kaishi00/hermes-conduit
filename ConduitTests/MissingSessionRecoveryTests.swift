@@ -152,6 +152,11 @@ final class MissingSessionRecoveryTests: XCTestCase {
             behavior: .newChat
         )
         XCTAssertNil(f.appState.offlineChatPresentation?.displayedTranscript, "the last chat's copy isn't shown first")
+        // A launch has read the bots by the time it opens a chat. Without
+        // that, the new chat is saved as one that may be a bot's, and the
+        // next sync, whose list lacks it, opens the last chat instead.
+        f.appState.botModePhase = .available
+        f.appState.botRosterVerifiedForCurrentConnection = true
 
         await coldLaunchSync(f)
         XCTAssertEqual(requests.ids, [])

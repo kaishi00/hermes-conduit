@@ -3822,7 +3822,6 @@ extension AppStateMultiDashboardTests {
 
     func testAFarChatsDeleteLeavesTheScreensChatUnderItsIdAlone() async throws {
         let (appState, held, vps) = heldSwitchFixture()
-        // No dashboard id on its bridge: one reads a WebKit store of its own first.
         let farHeld = HeldDashboardRequests(baseURL: vps.normalizedURL)
         addTeardownBlock { @MainActor in farHeld.releaseAll() }
         let connection = HermesConnection(baseUrl: vps.normalizedURL, ticket: "held")
