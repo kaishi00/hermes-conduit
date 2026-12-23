@@ -861,6 +861,10 @@ struct SettingsView: View {
                         enabled: appState.voicePushToTalkEnabled,
                         setEnabled: { appState.setVoicePushToTalk($0) }
                     ),
+                    turnPause: VoiceTurnPauseSettingsModel(
+                        choice: appState.voiceTurnPause,
+                        setChoice: { appState.setVoiceTurnPause($0) }
+                    ),
                     // Only V2 has the big button beside a chat.
                     chatVoiceButton: V2ShellPreference.isOn ? ChatVoiceButtonSettingsModel(
                         choice: ChatVoiceButtonAction.offeredChoice(appState.chatVoiceButtonOverride),

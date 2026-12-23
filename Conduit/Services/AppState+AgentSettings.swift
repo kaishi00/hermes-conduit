@@ -234,6 +234,15 @@ extension AppState {
             write: { _ = self.setVoicePushToTalk($0) }
         ))
         catalog.append(choiceDescriptor(
+            key: "voice.turn_pause", section: "Conversation", title: "Pause before sending",
+            description: "In Classic voice, how long the user can pause before their turn ends and is sent. standard: about 1 second. longer: 3.5 seconds. longest: 5 seconds. Also in CarPlay, on a locked phone and in calls from Hermes; a held push-to-talk turn ends when the button is released instead.",
+            tier: .small, displayTitle: { AppLocalization.string("Pause before sending", table: .voice) },
+            choices: [(value: "standard", title: "Standard"), (value: "longer", title: "Longer"), (value: "longest", title: "Longest")],
+            display: { VoiceTurnPause(rawValue: $0)?.title ?? $0 },
+            read: { self.voiceTurnPause.rawValue },
+            write: { if let pause = VoiceTurnPause(rawValue: $0) { _ = self.setVoiceTurnPause(pause) } }
+        ))
+        catalog.append(choiceDescriptor(
             key: "voice.chat_button", section: "Conversation", title: "Chat voice button",
             description: "What the mic in a chat's message box does on this profile, with the keyboard up or down. app: follow the app-wide choice in Settings > Appearance. dictation: type what the user says into the message. voice_message: record an audio message (sent with its transcript). A chat beside the one on screen (the beside pane, a chat window) always dictates. A live call is always its own button: at the bottom right on an iPhone or iPad, in the chat's top bar on a Mac.",
             tier: .small, displayTitle: { AppLocalization.string("Chat voice button") },

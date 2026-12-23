@@ -70,6 +70,14 @@ extension AppState {
         return sent
     }
 
+    /// Words `submitVoiceTranscript` sends now wait for a turn of their own
+    /// behind the running one. Not when they answer a card that turn waits
+    /// on, nor once Hermes put them into it (a gateway without Queue).
+    var voiceWordsQueueBehindRunningTurn: Bool {
+        turnState.isRunning && chatBusyInputMode == .queue && !openChatWaitsOnUserAnswer
+            && client?.refusesQueuedPrompts != true && messages.last(where: { $0.role == .user })?.isSteer != true
+    }
+
     /// Speech while Hermes thinks: the words steer the running turn, as
     /// the composer's Steer does, whatever the composer's busy mode is.
     /// With no running turn the controller sends them as a new turn; a
@@ -564,6 +572,7 @@ extension AppState {
         if voicePushToTalkEnabled != (preferences.pushToTalk ?? false) {
             voicePushToTalkEnabled = preferences.pushToTalk ?? false
         }
+        if voiceTurnPause != (preferences.turnPause ?? .standard) { voiceTurnPause = preferences.turnPause ?? .standard }
         if chatVoiceButtonOverride != preferences.chatVoiceButton { chatVoiceButtonOverride = preferences.chatVoiceButton }
         voiceConversationController.setProfilePreferences(preferences)
         // Voice settings shows this profile's unsaved calls, not the last one's.
@@ -687,6 +696,16 @@ extension AppState {
         guard isConnected else { return false }
         updateActiveProfileVoicePreferences { $0.pushToTalk = enabled ? true : nil }
         voicePushToTalkEnabled = enabled
+        return true
+    }
+
+    /// How long a pause ends a turn in Classic voice (issue 5268). Applies
+    /// at once, also in an open conversation.
+    @discardableResult
+    func setVoiceTurnPause(_ pause: VoiceTurnPause) -> Bool {
+        guard isConnected else { return false }
+        updateActiveProfileVoicePreferences { $0.turnPause = pause == .standard ? nil : pause }
+        voiceTurnPause = pause
         return true
     }
 

@@ -590,6 +590,9 @@ protocol VoiceBackgroundJobHandling: AnyObject {
     /// True when Hermes started it itself (a background agent finished, a
     /// Bot Chat's coordinator reports work), queued to be spoken as a notice.
     func noteChatReport(_ reply: String, sessionID: String) -> Bool
+    /// Whether Hermes started the latest turn of the chat with one of these
+    /// ids itself, as far as its transcript showed when it began.
+    func hermesStartedLatestTurn(in sessionIDs: Set<String>) -> Bool
 }
 
 @MainActor
@@ -4319,16 +4322,22 @@ final class VoiceBackgroundJobSupervisor: ObservableObject, VoiceBackgroundJobHa
         guard backend.isBotChat(thread) || backend.isClassicCallChat(thread) else { return false }
         // Another device's message is drawn only once its turn runs: a stored
         // one that came in meanwhile is this turn's, so its reply stays quiet
-        // and the next turn doesn't take it for its own.
+        // and the next turn doesn't take it for its own. One Hermes still holds
+        // for the next turn (Queue) began none yet (issue 5278).
         if asked == .nobody, let atStart, let messages = backend.openThreadMessages(thread) {
             let prompts = Self.prompts(in: messages, from: atStart.oldestRow)
-            if prompts.count > atStart.count, prompts[atStart.count].rowId != nil {
-                lastTakenPrompt[sessionID] = Self.taking(prompts[atStart.count], in: messages)
+            let taken = prompts.dropFirst(atStart.count).first { !$0.isQueuedPrompt || $0.queuedTurnStarted }
+            if let taken, taken.rowId != nil {
+                lastTakenPrompt[sessionID] = Self.taking(taken, in: messages)
                 return false
             }
         }
         guard !text.isEmpty, asked == .nobody else { return false }
         return queueWorkUpdate(text)
+    }
+
+    func hermesStartedLatestTurn(in sessionIDs: Set<String>) -> Bool {
+        sessionIDs.contains { turnAsked[$0] == .nobody }
     }
 
     /// The messages that can start a turn, oldest first: a steer goes into

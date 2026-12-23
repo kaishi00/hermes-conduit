@@ -44,6 +44,39 @@ extension ContinuousConversationPreferenceTests {
         XCTAssertFalse(controller.isPushToTalkHeld)
     }
 
+    /// Issue 5268: a longer pause keeps a hands-free turn open, and a
+    /// change applies to the conversation already open.
+    func testTheChosenPauseEndsAHandsFreeTurn() async throws {
+        let older = try JSONDecoder().decode(VoiceProfilePreferences.self, from: Data(#"{"turnPause":"someday"}"#.utf8))
+        XCTAssertNil(older.turnPause, "a choice this version doesn't know is Standard")
+        let cases: [(VoiceTurnPause?, TimeInterval, TimeInterval)] = [(nil, 1.2, 1.3), (.longer, 3.4, 3.6), (.longest, 4.9, 5.1)]
+        for (pause, short, long) in cases {
+            var preferences = VoiceProfilePreferences()
+            preferences.turnPause = pause
+            let kept = try JSONDecoder().decode(VoiceProfilePreferences.self, from: JSONEncoder().encode(preferences))
+            XCTAssertEqual(kept.turnPause, pause)
+            let gateway = MockGateway(transcript: "Let me think about that")
+            let submitted = SubmitSpy()
+            let controller = VoiceConversationController(
+                capture: MockCapture(permissionGranted: true), playback: MockPlayback(), gateway: gateway,
+                submit: { await submitted.submit($0) }, interrupt: { true }
+            )
+            controller.beginVoiceTurn(sessionID: "session")
+            await controller.startListening()
+            controller.setProfilePreferences(kept)
+            let start = Date()
+            controller.ingestAudioLevel(0.1, at: start)
+            controller.ingestAudioLevel(0, at: start.addingTimeInterval(short))
+            await drainPendingMainActorWork()
+            XCTAssertEqual(controller.state, .listening)
+            XCTAssertEqual(gateway.transcriptionCount, 0)
+            controller.ingestAudioLevel(0, at: start.addingTimeInterval(long))
+            await submitted.waitUntilSubmitted(1)
+            XCTAssertEqual(submitted.texts, ["Let me think about that"])
+            controller.stop()
+        }
+    }
+
     func testPushToTalkSlideAwayCancelsWithoutSending() async {
         let capture = MockCapture(permissionGranted: true)
         let gateway = MockGateway(transcript: "Never mind")

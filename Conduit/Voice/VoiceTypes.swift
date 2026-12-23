@@ -105,6 +105,9 @@ struct VoiceProfilePreferences: Codable, Equatable {
     /// Push to talk in Classic voice (#886): hold the main button to speak,
     /// release to send. Silence never ends a held turn. Nil is off.
     var pushToTalk: Bool? = nil
+    /// How long a pause ends a hands-free turn in Classic voice (issue
+    /// 5268). Nil is Standard.
+    var turnPause: VoiceTurnPause? = nil
     /// What the mic in a chat's composer does on this profile
     /// (`ChatVoiceButtonAction` raw value). Nil follows the app's choice.
     var chatVoiceButton: String? = nil
@@ -258,6 +261,7 @@ struct VoiceProfilePreferences: Codable, Equatable {
         continueWakeConversation = try container.decodeIfPresent(Bool.self, forKey: .continueWakeConversation) ?? false
         keepListeningWhenLocked = try? container.decodeIfPresent(Bool.self, forKey: .keepListeningWhenLocked)
         pushToTalk = try? container.decodeIfPresent(Bool.self, forKey: .pushToTalk)
+        turnPause = try? container.decodeIfPresent(VoiceTurnPause.self, forKey: .turnPause)
         chatVoiceButton = try? container.decodeIfPresent(String.self, forKey: .chatVoiceButton)
         // A list that is still a built-in list as shipped follows the app
         // language now; a customized one is kept.
@@ -337,6 +341,31 @@ struct VoiceProfilePreferences: Codable, Equatable {
             runtimeProvider.isEmpty ? nil : runtimeProvider,
             reasoning
         )
+    }
+}
+
+/// How long the user may pause in Classic voice before their turn ends and
+/// goes to Hermes: on the phone, locked or not, in CarPlay and in calls from
+/// Hermes. A held push-to-talk turn ends on release instead.
+enum VoiceTurnPause: String, Codable, Equatable, CaseIterable {
+    case standard
+    case longer
+    case longest
+
+    var seconds: TimeInterval {
+        switch self {
+        case .standard: return VoiceConversationController.Configuration().trailingSilence
+        case .longer: return 3.5
+        case .longest: return 5
+        }
+    }
+
+    var title: String {
+        switch self {
+        case .standard: return AppLocalization.string("Standard")
+        case .longer: return AppLocalization.string("Longer", table: .voice)
+        case .longest: return AppLocalization.string("Longest", table: .voice)
+        }
     }
 }
 
