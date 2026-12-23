@@ -14486,7 +14486,7 @@ or only its connection log.
 - Gateway-side stages (the resume's history restore) aren't recorded: the phone's numbers say how long the resume took, not why.
 - A return to the app's freshness read isn't a chat open, so it isn't listed.
 
-**Checked:** 2026-12-21, adde826 (not yet a pull request).
+**Checked:** 2026-12-23, 400a82c86 plus this change (not yet a pull request).
 
 ## Open chat's freshness glyph
 
@@ -14495,10 +14495,28 @@ the newest Hermes has, in place of words: a dot breathing inside a still
 ring while a saved copy is up (Hermes reachable) or a resume or read is in
 flight; a green check that pops in and fades after three seconds once an
 authoritative read proves it; and, when a read that should have settled it
-failed, a warning with "Couldn't check for new messages" and a Retry that
-opens the chat again. It floats over the transcript's bottom edge, so it
-moves no row. With the end of the transcript off screen, a ring turns
-around the jump-to-latest button instead.
+failed, a warning with "Couldn't check for new messages" and a Retry. It
+floats over the transcript's bottom edge, so it moves no row. With the end
+of the transcript off screen, a ring turns around the jump-to-latest button
+while checking, and a failure sits above that button and is announced.
+
+A restore that fails for now over rows already on screen keeps the chat and
+shows "Couldn't restore this conversation" with a Retry, with no red line
+under the composer. "For now" means Hermes answered and nothing about the
+answer says the next try would hear it again: not a chat that is gone (4007,
+or the session authority's `not_found`), too long to resume (4130), a
+different or foreign chat, another workspace's, or a Kanban worker's, which
+keep their own lines. An open that couldn't reach Hermes is not this either:
+the saved copy and the offline banner speak (see the offline entry). A saved
+copy on screen stays up under the pill. Only a tap stays on the chat; a
+notification or Reply route, a widget, CarPlay, voice and a room's chat take
+it as a failed open (`SessionOpenOutcome.restoreFailed`), so a route tries
+again and nothing is marked read.
+
+Retry over live rows reads the chat again as a refresh does, leaving the
+rows and the older ones Load earlier brought in; over a saved copy it opens
+the chat again. A message sent under the pill waits in the chat and starts
+one such read, then goes once the chat is live.
 
 **Siblings:** the offline banner (Hermes unreachable: it speaks, the glyph
 stays out) · the saved copy's opening row and the opening row (an empty
@@ -14506,34 +14524,38 @@ chat: they speak, the glyph stays out) · the running turn's thinking,
 working and streaming rows (they speak at the same spot, so the glyph stays
 out while a turn runs) · the jump-to-latest button (carries the ring) · the
 Chats list "Updating…" capsule (the list's own staleness, not a chat's) ·
-not needed: Bots Home, Watch, CarPlay and the widget (they open no
-transcript of their own), a Kept chat's composer · text: the glyph is
-wordless except the failure (one new key in Localizable.xcstrings,
-translated in every shipped language; drafted, native review pending), and
-its Reduce Motion caption reuses "Checking…"
+the Bots list and Bots Home (a restore that fails for now stays on the
+bot's chat) · not needed: Watch and the widget (they open no transcript of
+their own), a Kept chat's composer · text: the glyph is wordless except the
+failures (four keys in `Conduit/Strings/Chat.xcstrings`, translated in every
+shipped language; drafted, native review pending), and Retry and the Reduce
+Motion caption reuse shared keys
 
 **Desktop app:** unchecked: look at whether desktop's transcript says a
-cached session is still loading, and whether its resume reads the stored
-message count.
+cached session is still loading, whether its resume reads the stored message
+count, and what it shows when a resume fails over rows on screen.
 
 **Code**
-- What to say: `Conduit/Services/ChatFreshness.swift` (ChatFreshness, Inputs, resolve; a running turn outranks all, checking outranks stale, stale outranks a confirmation, a confirmation lingers 3 s, a future stamp is ignored)
-- Facts: `Conduit/Services/AppState+ChatOpenTrace.swift` (noteChatTranscriptConfirmed), `Conduit/Services/AppState+Reconciliation.swift` (applyChatResume's landing), `Conduit/Services/AppState+TranscriptFreshness.swift` (the merge and the unchanged verdict; reset with the conversation), `Conduit/Services/AppState.swift` (chatTranscriptConfirmedAt; transcriptFreshnessIsStale now publishes when it changes)
-- The glyph: `Conduit/Views/Components/ChatFreshnessLine.swift` (ChatFreshnessLine, ChatFreshnessRing: a check under 0.6 s never shows, one that shows stays 0.4 s, holds still under Reduce Motion, Low Power Mode and heat like ConduitOrb); placed in `Conduit/Views/ChatView.swift` (ChatJumpControls draws it in the slot the jump button leaves)
-- Tests: `ConduitTests/ChatFreshnessTests.swift`
+- What to say: `Conduit/Services/ChatFreshness.swift` (ChatFreshness, Inputs, resolve, confirmationRemaining; a running turn outranks all, a failed restore outranks checking, checking outranks stale, stale outranks a confirmation, a confirmation lingers 3 s, a future stamp is ignored)
+- The restore failure: `Conduit/Services/AppState+Reconciliation.swift` (the reconcile's failure branch marks it quiet), `Conduit/Services/ChatState.swift` (ChatErrorShown.isQuiet), `Conduit/Services/AppState+PendingSend.swift` (openChatOpenFailureCanBeRetried; the read a waiting message starts), `Conduit/Services/AppState+OpenChat.swift` (restoreFailed, the copy kept for Retry), `Conduit/Services/AppState+Session.swift` (retryOpenChatRead), `Conduit/Services/AppState+SendMessage.swift` (no resend into a failed restore)
+- Facts: `Conduit/Services/AppState+ChatOpenTrace.swift` (noteChatTranscriptConfirmed), `Conduit/Services/AppState+Reconciliation.swift` (applyChatResume's landing; rows kept from the screen aren't stamped), `Conduit/Services/AppState+TranscriptFreshness.swift` (the merge and the unchanged verdict; reset with the conversation), `Conduit/Services/AppState.swift` (chatTranscriptConfirmedAt; transcriptFreshnessIsStale publishes when it changes)
+- The glyph: `Conduit/Views/Components/ChatFreshnessLine.swift` (ChatFreshnessLine, ChatFreshnessRing: a check under 0.6 s never shows, one that shows stays 0.4 s, holds still under Reduce Motion, Low Power Mode and heat like ConduitOrb); placed in `Conduit/Views/ChatView.swift` (ChatJumpControls draws it in the slot the jump button leaves, or above the button for a failure; keyed by conversation)
+- Tests: `ConduitTests/ChatFreshnessTests.swift`, `ConduitTests/AppStateChatResumeTests.swift` (the restore pill's cases)
 
 **Rulings**
 - Breathing dot in secondary grey, not an orb and not the working blue: orbs mean a bot is working, and nothing here is a bot (2026-12-22).
 - It says "up to date" only for a moment after proof, then goes quiet: a line that stays on would promise what nobody is checking (2026-12-21).
 - Stale outranks a recent confirmation: a confirmation from before a failed read proves nothing now.
 - The failure alone has words and a tap target: an icon can't say what failed.
+- Whether a restore can be retried is the reconcile's own verdict, never read from the error line, which something else may have written.
 
 **Open gaps**
 - It can't say how many messages are new: the resume's message count and the rows on screen count different things, so a number would be a guess.
 - A return to the app shows the check after the freshness read but not the dot during it: that read doesn't set the synchronizing state.
-- Retry opens the chat again (requestOpenSession), which no longer treats a chat with a stale transcript as settled; like any open it drops rows Load earlier brought in.
+- A resume that times out while the socket still counts as up is "couldn't reach Hermes", so it gets the red line, not the restore pill.
+- Tapping the failed chat again in a list opens it from the start, as any failed chat.
 
-**Checked:** 2026-12-22, adde826 (not yet a pull request; Linux package tests for ChatFreshness, native Xcode tests pending).
+**Checked:** 2026-12-23, 400a82c86 plus this change (not yet a pull request).
 
 ## Chats list changes made elsewhere
 
