@@ -41,6 +41,16 @@ enum PastedText {
         AttachmentSizeLimit.allows(byteCount: Int64(text.utf8.count), megabytes: limitMegabytes)
     }
 
+    /// Past this a sent paste opens in Quick Look, which reads a file as it
+    /// scrolls, instead of being laid out whole in a page.
+    static let maxReadableBytes = 1_000_000
+
+    /// Whether a sent paste's file is small enough to read in a page.
+    static func opensAsText(fileAt url: URL) -> Bool {
+        guard let bytes = (try? url.resourceValues(forKeys: [.fileSizeKey]))?.fileSize else { return false }
+        return bytes <= maxReadableBytes
+    }
+
     /// Desktop's name for a saved paste, `pasted_content_<stamp>_<hex>.txt`,
     /// which its chat reads as pasted content rather than a file.
     static func filename(now: Date = Date()) -> String {

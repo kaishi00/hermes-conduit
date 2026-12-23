@@ -131,6 +131,16 @@ extension ComposerAttachmentPolicyTests {
     }
 
     /// Issue 5111: what a sent file's chip can read back from the host.
+    func testAnEnormousPasteOpensAsAFileInstead() throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID().uuidString).txt")
+        defer { try? FileManager.default.removeItem(at: url) }
+        XCTAssertFalse(PastedText.opensAsText(fileAt: url), "there's no such file")
+        try Data(count: PastedText.maxReadableBytes).write(to: url)
+        XCTAssertTrue(PastedText.opensAsText(fileAt: url))
+        try Data(count: PastedText.maxReadableBytes + 1).write(to: URL(fileURLWithPath: url.path))
+        XCTAssertFalse(PastedText.opensAsText(fileAt: URL(fileURLWithPath: url.path)))
+    }
+
     func testASentFilesReferenceIsReadFromTheHostWhenItIsAPath() {
         XCTAssertTrue(AppState.namesHostFile("/root/.hermes/attachments/notes.txt"))
         XCTAssertTrue(AppState.namesHostFile("~/.hermes/attachments/notes.txt"))

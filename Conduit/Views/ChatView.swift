@@ -3067,7 +3067,7 @@ struct UserDocumentAttachmentChip: View {
     }
 
     private func open() {
-        if let localFileURL, !isPastedText {
+        if let localFileURL, !(isPastedText && PastedText.opensAsText(fileAt: localFileURL)) {
             tooLarge = false
             failed = !MediaPreviewPresenter.shared.present(fileURL: localFileURL, title: AttachmentTypePolicy.displayName(for: attachment))
             return
@@ -3105,7 +3105,7 @@ struct UserDocumentAttachmentChip: View {
                     MediaPreviewPresenter.removeDirectory(download.directory)
                     return .failed
                 }
-                if isPastedText {
+                if isPastedText, PastedText.opensAsText(fileAt: download.file) {
                     let outcome = await presentPaste(fileAt: download.file)
                     MediaPreviewPresenter.removeDirectory(download.directory)
                     return outcome
@@ -3119,7 +3119,7 @@ struct UserDocumentAttachmentChip: View {
             guard !Task.isCancelled else { return .failed }
             guard let dataURL = await gatewayResolver.dataURL(for: path) else { continue }
             guard !Task.isCancelled else { return .failed }
-            if isPastedText {
+            if isPastedText, dataURL.utf8.count <= PastedText.maxReadableBytes {
                 return presentPaste(await Task.detached(priority: .userInitiated) {
                     DataURLLimits.decodeBase64DataURL(dataURL).map { String(decoding: $0, as: UTF8.self) }
                 }.value)
