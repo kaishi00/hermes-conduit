@@ -322,8 +322,11 @@ extension View {
     /// `isBusy`: a reply runs in that chat. `boards`: where its rows' boards
     /// go (LineBoards.placement), so a reply draws the board its line places
     /// as it does in the chat opened.
-    func chatRowsBeside(profile: String, isBusy: Bool, boards: LineBoards.Placement = .init()) -> some View {
-        modifier(BesideChatRowsEnvironment(profile: profile, isBusy: isBusy, boards: boards))
+    /// `chat`: the kept chat itself, whose cards act on it (Eric,
+    /// 2026-12-23); nil draws its cards with open and copy only.
+    func chatRowsBeside(profile: String, isBusy: Bool, boards: LineBoards.Placement = .init(),
+                        chat: BackgroundChat? = nil) -> some View {
+        modifier(BesideChatRowsEnvironment(profile: profile, isBusy: isBusy, boards: boards, chat: chat))
     }
 }
 
@@ -368,12 +371,14 @@ private struct BesideChatRowsEnvironment: ViewModifier {
     let profile: String
     let isBusy: Bool
     let boards: LineBoards.Placement
+    let chat: BackgroundChat?
 
     func body(content: Content) -> some View {
         content
             .environment(\.chatRowState, last.keeping(ChatRowState.beside(appState, profile: profile, isBusy: isBusy,
                                                                           boards: boards)))
             .environment(\.chatRowActions, ChatRowActions(appState: appState))
+            .environment(\.chatRowsKeptChat, chat)
     }
 }
 
@@ -403,5 +408,20 @@ private final class LastChatRowState {
         if let value, value == next { return value }
         value = next
         return next
+    }
+}
+
+private struct ChatRowsKeptChatKey: EnvironmentKey {
+    static let defaultValue: BackgroundChat? = nil
+}
+
+extension EnvironmentValues {
+    /// The chat kept beside (or in a window of its own) whose rows these
+    /// are: its cards act on it, not on the chat on screen, and nothing
+    /// else in its rows takes a tap (A chat beside the open one). Nil in
+    /// every other chat's rows.
+    var chatRowsKeptChat: BackgroundChat? {
+        get { self[ChatRowsKeptChatKey.self] }
+        set { self[ChatRowsKeptChatKey.self] = newValue }
     }
 }

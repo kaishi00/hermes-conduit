@@ -3152,6 +3152,8 @@ struct SettledAssistantMessageContent: View, Equatable {
     /// 3215): the reply is cut at those lines and each board drawn between
     /// the parts. The boards themselves come from the row state.
     var placedBoards: [String] = []
+    /// In a chat kept beside, only the reply's cards take taps.
+    @Environment(\.chatRowsKeptChat) private var keptChat
 
     static func == (lhs: Self, rhs: Self) -> Bool {
         // ONE comparison expression for every configuration: the field list a
@@ -3208,6 +3210,7 @@ struct SettledAssistantMessageContent: View, Equatable {
                             switch piece {
                             case .text(let text):
                                 markdown(text)
+                                    .allowsHitTesting(keptChat == nil)
                             case .board(let id):
                                 PlacedBoardView(id: id, reply: message.id)
                             }
@@ -3219,6 +3222,7 @@ struct SettledAssistantMessageContent: View, Equatable {
             if let code = message.code {
                 ChatCodeBlock(source: code)
                     .frame(maxWidth: .infinity, alignment: .leading)
+                    .allowsHitTesting(keptChat == nil)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -3245,8 +3249,21 @@ struct ChatBoardView: View {
     var followUps = false
     @Environment(\.chatRowState) private var rowState
     @Environment(\.chatRowActions) private var rowActions
+    @Environment(\.chatRowsKeptChat) private var keptChat
     /// Acted on, not observed: what a row shows comes from `rowState`.
     private var appState: AppState { rowActions.required }
+
+    /// A kept chat's own, never the open chat's when it has none (its
+    /// dashboard not connected): its cards then open and copy only.
+    private var cardActions: RichCardActionContext? {
+        if let keptChat { return appState.richCardActionContext(keptChat: keptChat) }
+        return appState.richCardActionContext(canSend: rowState.cardsCanSend, keepsCardState: !rowState.isOffline)
+    }
+
+    private var checklistContext: RichChecklistContext? {
+        if let keptChat { return appState.richChecklistContext(keptChat: keptChat) }
+        return rowState.isOffline ? nil : appState.richChecklistContext
+    }
 
     var body: some View {
         let current = RichCard.current(board.cards, row: rowID, latestLiveRows: rowState.latestLiveRows)
@@ -3270,15 +3287,18 @@ struct ChatBoardView: View {
                                    edit: { appState.requestBoardFollowUp(.edit, text: $0) })
             }
         }
-        .environment(\.richChecklistContext, appState.richChecklistContext)
+        // A chat kept beside (or in a window) acts on itself, through its
+        // own dashboard (Eric, 2026-12-23); its rows' state carries none of
+        // the open chat's.
+        .environment(\.richChecklistContext, checklistContext)
         .environment(\.richChecklistInChat, true)
         // The row state carries cardTaps, so a card-taps report redraws this row.
-        // A chat kept beside (or offline) is read from no host: its cards'
-        // code keeps no state there, never the open chat's.
-        .environment(\.richCardActions, appState.richCardActionContext(canSend: rowState.cardsCanSend,
-                                                                        keepsCardState: !rowState.isOffline))
-        // A far chat's diffs and review rounds are its own dashboard's.
-        .environment(\.richCardHostDashboard, appState.richCardHostDashboard)
+        // An offline chat is read from no host: its cards' code keeps no
+        // state there, never the open chat's.
+        .environment(\.richCardActions, cardActions)
+        // A far chat's diffs and review rounds are its own dashboard's, a
+        // kept chat's its own.
+        .environment(\.richCardHostDashboard, keptChat?.dashboardID ?? appState.richCardHostDashboard)
         .frame(maxWidth: 560, alignment: .leading)
         .frame(maxWidth: .infinity, alignment: .leading)
     }
@@ -3616,6 +3636,9 @@ struct AssistantBubble: View {
     private var appState: AppState { rowActions.required }
     @Environment(\.sizeCategory) private var sizeCategory
     @Environment(\.chatTextSize) private var chatTextSize
+    /// In a chat kept beside, only the reply's cards take taps: its
+    /// reactions and actions would act on the chat on screen.
+    @Environment(\.chatRowsKeptChat) private var keptChat
     @State private var showsTapback = false
 
     var body: some View {
@@ -3655,6 +3678,7 @@ struct AssistantBubble: View {
                     agentName: identity.name,
                     onTap: rowState.canReact(to: message) ? { showsTapback = true } : nil
                 )
+                .allowsHitTesting(keptChat == nil)
             }
 
             HStack(spacing: 4) {
@@ -3701,6 +3725,7 @@ struct AssistantBubble: View {
             .padding(.top, 2)
             // Keep footer glyphs fixed within their reserved button frames.
             .conduitFixedGlyph()
+            .allowsHitTesting(keptChat == nil)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }

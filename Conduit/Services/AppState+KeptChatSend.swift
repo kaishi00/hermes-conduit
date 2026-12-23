@@ -45,7 +45,7 @@ extension AppState {
 
     /// The profile `chat` talks to: its bot's in a Bot Chat, else its own.
     /// That bot is the listener, never one of its @ mentions.
-    private func keptChatConversationProfile(_ chat: BackgroundChat) -> String {
+    func keptChatConversationProfile(_ chat: BackgroundChat) -> String {
         readingKeptChatRuntime(chat) {
             chat.sessionIDs.lazy.compactMap { self.botChatSessionProfiles[$0] }
                 .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }

@@ -1,0 +1,123 @@
+//
+//  AppState+KeptChatCards.swift
+//  Conduit
+//
+//  The cards of a chat kept beside the one on screen, or in a window of its
+//  own (A chat beside the open one, Cards Hermes shows in
+//  docs/FEATURE_MAP.md; intelligent UI stage 1c part 3): its cards' fields,
+//  sends, taps and code act on that chat, through its own dashboard and
+//  composer, as the open chat's do on it (Eric, 2026-12-23).
+//
+
+import Foundation
+
+extension AppState {
+    /// The kept chat's way to act from a card, as `richCardActionContext`
+    /// is the open chat's: a send goes into that chat as its composer's
+    /// would, a tap to its dashboard's plugin with its ids, and a card's
+    /// state is kept on its dashboard. Nil when the chat has no id to name
+    /// or its dashboard isn't connected here.
+    func richCardActionContext(keptChat chat: BackgroundChat) -> RichCardActionContext? {
+        guard isKeptChat(chat), let runtime = keptChatRuntime(for: chat) else { return nil }
+        let sessionIDs = Self.keptChatCardSessionIDs(chat)
+        guard !sessionIDs.isEmpty,
+              let chatKey = RichCardActionContext.chat(dashboard: "\(chat.dashboardID)", profile: chat.profile,
+                                                       sessionID: chat.durableSessionID ?? sessionIDs.first) else { return nil }
+        let profile = keptChatConversationProfile(chat)
+        let (reportsTaps, reportsDrops, reportsState) = act(onRuntime: runtime) {
+            (notifierPlugin.reports(RichCardActionContext.capability),
+             notifierPlugin.reports(RichCardActionContext.dropCapability),
+             notifierPlugin.reports(RichCardStateAccess.capability))
+        }
+        let composer = chat.state.predictive
+        let tap: (@MainActor ([String: Any], String) async throws -> Void)?
+        if reportsTaps {
+            tap = { [weak self] body, message in
+                guard let self, let bridge = self.keptChatCardBridge(chat) else { throw DashboardTicketBridgeError.notReady }
+                var body = body
+                body["sessions"] = Array(sessionIDs.prefix(4))
+                let answer: [String: Any] = try await bridge.requestJSON(
+                    path: RichCardActionContext.tapPath(profile: profile), method: "POST", body: body)
+                // The message goes into that chat while its own composer is
+                // empty, as on the open chat; otherwise the host forgets the tap.
+                guard self.canSendInKeptChat(chat), composer.isEmpty,
+                      await self.sendInKeptChat(chat, text: message, returnsWordsIfItsPaneWent: false) else {
+                    if let id = answer["id"] as? String, reportsDrops {
+                        let _: [String: Any]? = try? await bridge.requestJSON(
+                            path: RichCardActionContext.dropPath(profile: profile, id: id), method: "DELETE")
+                    }
+                    throw DashboardTicketBridgeError.notReady
+                }
+            }
+        } else {
+            tap = nil
+        }
+        var context = RichCardActionContext(
+            sessionIDs: sessionIDs, chat: chatKey,
+            canSend: canSendInKeptChat(chat) && !chat.isRunning,
+            composer: composer,
+            send: { [weak self] text in
+                Task { @MainActor in await self?.sendInKeptChat(chat, text: text, returnsWordsIfItsPaneWent: false) }
+            },
+            tap: tap)
+        context.storeProfile = profile
+        if reportsState {
+            let readPath = RichCardStateAccess.readPath(profile: profile, sessionIDs: sessionIDs)
+            let savePath = RichCardStateAccess.savePath(profile: profile)
+            context.cardState = RichCardStateAccess(
+                read: { [weak self] in
+                    guard let bridge = self?.keptChatCardBridge(chat) else { return nil }
+                    let answer: [String: Any]? = try? await bridge.requestJSON(path: readPath, timeoutMilliseconds: 5000)
+                    return answer?["states"] as? [String: Any]
+                },
+                save: { [weak self] body in
+                    guard let bridge = self?.keptChatCardBridge(chat) else { return false }
+                    var body = body
+                    body["sessions"] = Array(sessionIDs.prefix(4))
+                    let answer: [String: Any]? = try? await bridge.requestJSON(path: savePath, method: "POST", body: body)
+                    return answer != nil
+                })
+        }
+        return context
+    }
+
+    /// The kept chat's checklists, ticked on its own dashboard with its ids,
+    /// as `richChecklistContext` is the open chat's.
+    func richChecklistContext(keptChat chat: BackgroundChat) -> RichChecklistContext? {
+        guard isKeptChat(chat), let runtime = keptChatRuntime(for: chat),
+              act(onRuntime: runtime, { notifierPlugin.reports(RichChecklistContext.capability) }) else { return nil }
+        let sessionIDs = Self.keptChatCardSessionIDs(chat)
+        guard !sessionIDs.isEmpty else { return nil }
+        let profile = keptChatConversationProfile(chat)
+        let scope = RichChecklistContext.scope(
+            profile: RichChecklistContext.keyProfile(profile, dashboard: chat.dashboardID),
+            sessionIDs: sessionIDs)
+        return RichChecklistContext(
+            scope: scope,
+            sessionIDs: sessionIDs,
+            read: { [weak self] in
+                guard let bridge = self?.keptChatCardBridge(chat) else { throw DashboardTicketBridgeError.notReady }
+                return RichChecklistContext.ticks(try await bridge.requestJSON(
+                    path: RichChecklistContext.readPath(profile: profile, sessionIDs: sessionIDs)))
+            },
+            save: { [weak self] body in
+                guard let bridge = self?.keptChatCardBridge(chat) else { throw DashboardTicketBridgeError.notReady }
+                return RichChecklistContext.ticks(try await bridge.requestJSON(
+                    path: RichChecklistContext.savePath(profile: profile), method: "POST", body: body))
+            })
+    }
+
+    /// The ids a kept chat's cards name to the host: every id it was known
+    /// by, its stored one included.
+    nonisolated static func keptChatCardSessionIDs(_ chat: BackgroundChat) -> [String] {
+        Array(Set(chat.sessionIDs + [chat.durableSessionID].compactMap { $0 }).filter { !$0.isEmpty }).sorted()
+    }
+
+    /// The kept chat's own dashboard's plugin bridge: the screen's for a
+    /// chat on the dashboard on screen, else its kept connection's. Nil once
+    /// the chat is kept no longer or its dashboard isn't connected.
+    func keptChatCardBridge(_ chat: BackgroundChat) -> DashboardTicketBridge? {
+        guard isKeptChat(chat), let runtime = keptChatRuntime(for: chat) else { return nil }
+        return act(onRuntime: runtime) { dashboardTicketBridge }
+    }
+}
