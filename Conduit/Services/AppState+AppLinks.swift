@@ -174,7 +174,7 @@ extension AppState {
             // link, a reconnect) it waits for the connection, as a list's
             // tap does (`openBotChatFromList`).
             // Its saved copy shows sooner, as from a list's tap.
-            let keepsCopy = !(self.client != nil && self.isConnected)
+            let keepsCopy = !(self.client != nil && self.isConnected) && self.isRecoveringConnection
                 && Self.linkedBot(named: profile, in: self.shownBotRoster).flatMap { self.keptBotChatOpenID(of: $0) } != nil
             let connected = await self.connectionComesUp(
                 within: keepsCopy ? Self.keptBotChatConnectionWait : Self.listOpenConnectionWait

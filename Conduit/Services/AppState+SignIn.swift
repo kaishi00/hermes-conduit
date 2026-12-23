@@ -482,7 +482,11 @@ extension AppState {
         guard offlineChatPresentation != nil else { return }
         // Another combined dashboard's chat waits for its own connection,
         // whose retry resumes it (`resumeFarChatAfterReconnect`).
-        if let farDashboardID = farChatDashboardID { connectOtherCombinedDashboards(only: farDashboardID) }
+        if let farDashboardID = farChatDashboardID {
+            // Its open went unanswered on a connection still up: it resumes there.
+            if copyWaitsWithNothingComing { return resumeFarChatAfterReconnect(farDashboardID) }
+            connectOtherCombinedDashboards(only: farDashboardID)
+        }
         guard !isConnecting, farChatDashboardID == nil || !isConnected else { return }
         if connection == nil {
             loadSavedConnection(trigger: "retry from offline copy")

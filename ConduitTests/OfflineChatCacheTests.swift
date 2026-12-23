@@ -3254,6 +3254,11 @@ final class OfflineChatCacheTests: XCTestCase {
         await waitUntil { appState.activeBotChatProfile == "scout" && appState.copyWaitsForHermes }
         XCTAssertFalse(appState.chatRowsOnScreen.isEmpty)
         XCTAssertNotNil(appState.errorMessage)
+        // Nothing is bringing the chat: the copy says so and takes no
+        // message that would wait for nothing.
+        await waitUntil { appState.copyWaitsWithNothingComing }
+        XCTAssertFalse(appState.composerTakesText)
+        XCTAssertEqual(appState.composerPlaceholder, AppLocalization.string("Read-only saved copy"))
 
         // A try after it that Hermes refuses is an answer: that copy doesn't
         // stand in for the chat again.

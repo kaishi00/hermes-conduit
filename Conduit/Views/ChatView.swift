@@ -102,12 +102,14 @@ struct ChatView: View {
         appState.showsOfflineChatCopy
     }
 
-    /// Only a real offline state says the chat on screen is a saved copy.
+    /// Only a real offline state says the chat on screen is a saved copy, or
+    /// an open Hermes never answered (`copyWaitsWithNothingComing`).
     /// While Hermes is on its way, between retries too, the copy reads as
     /// the chat itself, and the header and the composer say Conduit is
     /// connecting.
     private var showsOfflineBanner: Bool {
-        showsOfflineCopy && !appState.chatIsConnected && !appState.chatIsRecoveringConnection
+        showsOfflineCopy && !appState.chatIsRecoveringConnection
+            && (!appState.chatIsConnected || appState.copyWaitsWithNothingComing)
     }
 
     /// A message sent while this chat was on its way, waiting below its

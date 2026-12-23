@@ -347,7 +347,7 @@ extension AppState {
         let reason = errorMessageWrites != writes ? errorMessage : nil
         guard await showKeptBotChat(of: bot) else { return .failed }
         if isConnected {
-            // No offline banner says why while the socket is up.
+            // The banner says it's a copy; with the socket up, this says why.
             if errorMessage == nil, let reason { errorMessage = reason }
         } else if errorMessageWrites != writes {
             errorMessage = nil
@@ -1637,7 +1637,8 @@ extension AppState {
 
     /// The banner over a copy waiting for Hermes says it can't be reached:
     /// the failed resume's own error under it would say it twice. While the
-    /// connection still counts as up there is no banner, so the error stays.
+    /// connection still counts as up the error stays, as nothing else says
+    /// what went wrong.
     func hideRestoreErrorUnderCopyWaitingForHermes() {
         guard !isConnected, copyWaitsForHermes,
               let shown = shownChat.chatErrorShown, shown.isRestoreFailure,
@@ -1655,6 +1656,15 @@ extension AppState {
     /// The chat on screen is its saved copy because its open couldn't reach
     /// Hermes (`OfflineChatPresentation.waitsForHermes`).
     var copyWaitsForHermes: Bool { offlineChatPresentation?.waitsForHermes == true }
+
+    /// That copy with nothing bringing its chat: its open got no answer in
+    /// time while the connection still counts as up, so no reconnect is on
+    /// its way either. It's a read-only copy, under the offline banner,
+    /// whose Retry connects again and resumes the chat.
+    var copyWaitsWithNothingComing: Bool {
+        copyWaitsForHermes && chatIsConnected && reconciliation == nil
+            && !isConnecting && reconnectTask == nil && activeAutomaticSyncOperation == nil
+    }
 
     /// Says an open failed: the chat couldn't be opened, or isn't there any
     /// more. It's the open's word, not the chat's, so it stays across chat
