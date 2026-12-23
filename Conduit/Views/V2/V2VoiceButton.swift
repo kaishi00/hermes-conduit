@@ -563,7 +563,7 @@ struct V2VoiceButtonContent: View, Equatable {
             case .opened: break
             // A newer navigation took over: not a failure, and not this chat.
             case .superseded: return
-            case .failed:
+            case .failed, .restoreFailed:
                 reportCouldNotOpen()
                 return
             }

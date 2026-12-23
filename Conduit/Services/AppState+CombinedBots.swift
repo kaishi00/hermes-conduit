@@ -686,7 +686,7 @@ extension AppState {
                 await self.openBotChatOutcome(for: far)
             }
             switch outcome {
-            case .opened:
+            case .opened, .restoreFailed:
                 // Its chat comes forward over the grid, as a link's does.
                 self.dismissSidebarDrawer()
             case .superseded:

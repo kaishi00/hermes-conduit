@@ -921,7 +921,7 @@ extension AppState {
         // construction; the rewound chat must still be the one on screen.
         guard composerSessionIDsAreEquivalent(context.sessionID, current.sessionID)
             || composerSessionIDsAreEquivalent(context.durableSessionID, current.sessionID) else { return keepWordsInTheirChat() }
-        if reopened == .failed {
+        if reopened == .failed || reopened == .restoreFailed {
             // Taken back, but the chat on screen still shows it: say so,
             // and keep the words (a /retry's too) in the composer.
             appendSlashOutput(
@@ -1082,7 +1082,7 @@ extension AppState {
             guard composerSessionIDsAreEquivalent(context.sessionID, current.sessionID)
                 || composerSessionIDsAreEquivalent(context.durableSessionID, current.sessionID) else { return true }
             appendSlashOutput(
-                reopened == .failed
+                reopened != .opened
                     ? note + "\n\n" + AppLocalization.string("Open the chat again to see the messages the restore took back.")
                     : note,
                 context: current

@@ -1015,7 +1015,7 @@ extension AppState {
                 switch await openSessionOutcome(thread.storedSessionID ?? thread.runtimeSessionID) {
                 case .opened: inChat = true
                 case .superseded: return
-                case .failed:
+                case .failed, .restoreFailed:
                     showChatOpenFailure(AppLocalization.string("Couldn't open that chat for voice."))
                     return
                 }

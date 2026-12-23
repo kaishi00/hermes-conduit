@@ -362,7 +362,8 @@ struct BotRosterView: View {
                     // (Eric 2026-11-04), unless it opens beside the list.
                     if openBeside == nil { appState.botZoom.tap(bot.name) }
                     Task {
-                        if await !appState.openBotChatFromList(bot) { appState.botZoom.openFailed(bot.name) }
+                        let outcome = await appState.openBotChatFromListOutcome(bot)
+                        if outcome != .opened, outcome != .restoreFailed { appState.botZoom.openFailed(bot.name) }
                     }
                 },
                 onClose: { overviewBot = nil },

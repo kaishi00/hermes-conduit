@@ -60,6 +60,7 @@ extension AppState {
     static func chatOpenTraceOutcome(_ outcome: SessionOpenOutcome) -> String {
         switch outcome {
         case .opened: "opened"
+        case .restoreFailed: "restore failed"
         case .superseded: "superseded"
         case .failed: "failed"
         }
