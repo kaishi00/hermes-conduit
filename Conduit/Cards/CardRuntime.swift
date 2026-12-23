@@ -109,8 +109,14 @@ final class CardRuntime: NSObject, CardRuntimeHosting {
 
     /// Every load the page could make, blocked, but the page itself (a
     /// worker's blob: script is no load from anywhere, so it still starts).
-    private static let blockEverything = """
-    [{"trigger":{"url-filter":"^(https?|wss?|ftp|file|data):"},"action":{"type":"block"}},
+    /// One rule per scheme: WebKit refuses a list whose filter has `|`, and
+    /// with no list the page never loads, so no card's code runs.
+    static let blockEverything = """
+    [{"trigger":{"url-filter":"^https?:"},"action":{"type":"block"}},
+     {"trigger":{"url-filter":"^wss?:"},"action":{"type":"block"}},
+     {"trigger":{"url-filter":"^ftp:"},"action":{"type":"block"}},
+     {"trigger":{"url-filter":"^file:"},"action":{"type":"block"}},
+     {"trigger":{"url-filter":"^data:"},"action":{"type":"block"}},
      {"trigger":{"url-filter":"^https://card-runtime\\\\.invalid/$","resource-type":["document"]},
       "action":{"type":"ignore-previous-rules"}}]
     """
