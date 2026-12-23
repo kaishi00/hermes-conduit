@@ -5231,13 +5231,17 @@ final class AppState: ObservableObject {
     /// Hermes couldn't be reached, and when they were kept. Nil once Hermes
     /// has given the room's own.
     @Published var activeRoomSavedAt: Date?
+    /// What the open room said when its log didn't come, so the poll that
+    /// brings it takes it off the screen.
+    var roomLoadFailureMessage: String?
     /// The saved chats' wipes when Hermes was asked for the events the open
     /// room is drawn from: a sign-out or Delete Saved Chats since keeps the
     /// room off the phone (`keepOpenRoomOnPhone`) until they're all read
     /// anew. A read of only what's new since doesn't count.
     var activeRoomReadWipes: Int?
     /// How many times every dashboard's saved chats were wiped this run, and
-    /// each one's alone; not a single deleted chat.
+    /// each one's alone (the open room's removal counts as one); not a
+    /// single deleted chat.
     var savedChatWipes = 0
     var savedChatWipesByDashboard: [UUID: Int] = [:]
     /// The files staged in a room's composer, kept with its text (between

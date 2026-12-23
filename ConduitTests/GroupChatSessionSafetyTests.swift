@@ -236,6 +236,10 @@ final class GroupChatSessionSafetyTests: XCTestCase {
         await second.pollActiveRoomNow(epoch: second.groupRoomEpoch)
         XCTAssertNil(second.activeRoomSavedAt)
         XCTAssertNotNil(second.errorMessage)
+        // Its log came after all.
+        host.failure = nil
+        await second.pollActiveRoomNow(epoch: second.groupRoomEpoch)
+        XCTAssertNil(second.errorMessage)
         second.closeGroupRoom()
     }
 
@@ -287,6 +291,12 @@ final class GroupChatSessionSafetyTests: XCTestCase {
         duringLogRead.run = { appState.deleteSavedChats() }
         await appState.openGroupRoom(room)
         XCTAssertEqual(appState.activeRoomReplay.events.map(\.seq), [1])
+        appState.closeGroupRoom()
+        XCTAssertNil(store.keptAnswer(route, dashboardID: dashboard.id, profile: ""))
+
+        // Nor does a read the room's own removal came during.
+        duringLogRead.run = { appState.forgetRoomOnPhone("room-1", dashboardID: dashboard.id) }
+        await appState.openGroupRoom(room)
         appState.closeGroupRoom()
         XCTAssertNil(store.keptAnswer(route, dashboardID: dashboard.id, profile: ""))
 
