@@ -1426,13 +1426,14 @@ private struct ChatJumpControls: View {
     let followingChanged: @MainActor () -> Void
     /// Whether the rows are the newest Hermes has (ChatFreshness): a glyph
     /// at the transcript's end, or a ring on the jump button while the end
-    /// is off screen.
+    /// is off screen, both from the one paced state.
     var freshness: ChatFreshness = .hidden
     var confirmedAt: Date? = nil
     /// The chat drawn: what the glyph shows belongs to it, so another
     /// chat's line starts empty and its Retry can't act on the next one.
     var conversation = ""
     var retryFreshness: @MainActor () -> Void = {}
+    @State private var pacedFreshness = ChatFreshnessShown()
 
     private var jumpIcon: String {
         switch pendingKind {
@@ -1464,15 +1465,13 @@ private struct ChatJumpControls: View {
             && inputs.visibilityTrackedMessageID == pendingClarifyMessageID
             && inputs.isVisibilityTrackedMessageOffscreen
         let showsButton = inputs.showsJumpToLatest || hasPendingClarify
+        let shownFreshness = pacedFreshness.state(for: conversation)
         VStack(spacing: 0) {
             // The end of the transcript is on screen: its glyph. Off screen
-            // only a failure stays, above the button, since nothing else
-            // says it. One line in both places, so scrolling leaves a
-            // failure as it is; a check or confirmation hidden off screen
-            // starts over, announcement and all, when the end returns.
+            // only a failure stays, above the button, since it needs its
+            // words and Retry; the button's ring says the rest.
             ChatFreshnessLine(
-                freshness: showsButton && !freshness.isFailure ? .hidden : freshness,
-                confirmedAt: confirmedAt,
+                shown: showsButton && !shownFreshness.isFailure ? .hidden : shownFreshness,
                 retry: retryFreshness
             )
             .id(conversation)
@@ -1510,7 +1509,7 @@ private struct ChatJumpControls: View {
                         Image(systemName: "arrow.down")
                             .font(.system(size: 15, weight: .bold))
                             .frame(width: 44, height: 44)
-                            .overlay { if freshness == .checking { ChatFreshnessRing() } }
+                            .overlay { ChatFreshnessRing(outline: shownFreshness.outline).id(conversation) }
                     }
                 }
                 .conduitGlassControl(
@@ -1531,6 +1530,12 @@ private struct ChatJumpControls: View {
                 .padding(.bottom, 14)
             }
         }
+        .modifier(ChatFreshnessPacing(
+            freshness: freshness,
+            confirmedAt: confirmedAt,
+            conversation: conversation,
+            paced: $pacedFreshness
+        ))
         .onChange(of: inputs.isFollowingLatest) { _, _ in followingChanged() }
     }
 }

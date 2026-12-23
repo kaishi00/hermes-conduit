@@ -12,13 +12,15 @@
 //    couldn't check a warning, the words and a Retry. A glyph can't say
 //                   this, and it stays until a check succeeds
 //
-//  What to say comes from ChatFreshness (pure, tested). This view only
-//  paces it: a check that finishes at once never shows, one that shows
-//  stays long enough to be seen, and a confirmation leaves on its own.
+//  What to say comes from ChatFreshness (pure, tested). ChatFreshnessPacing
+//  paces it once for both places it shows: a check that finishes at once
+//  never shows, one that shows stays long enough to be seen, and a
+//  confirmation leaves on its own.
 //
 //  It floats over the transcript's bottom edge, so it moves no row. With
-//  the end of the transcript off screen, ChatJumpControls draws a ring on
-//  its jump-to-latest button instead (ChatFreshnessRing).
+//  the end of the transcript off screen, ChatJumpControls rings its
+//  jump-to-latest button instead (ChatFreshnessRing): a turning arc while
+//  checking, which closes into a green or red outline with the result.
 //
 //  Under Reduce Motion, in Low Power Mode and while the phone runs hot the
 //  glyph holds still, as the orbs do (ConduitOrb.moves), and the checking
@@ -28,25 +30,11 @@
 import SwiftUI
 
 struct ChatFreshnessLine: View {
-    /// `ChatFreshness.resolve` over the chat on screen's facts.
-    let freshness: ChatFreshness
-    /// When the rows were last proved current: a line that comes back
-    /// later doesn't say "up to date" for an old proof.
-    var confirmedAt: Date? = nil
+    /// The paced state (`ChatFreshnessPacing`).
+    let shown: ChatFreshness
     var retry: () -> Void = {}
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @ObservedObject private var devicePower = DevicePowerState.shared
-    @State private var shown: ChatFreshness = .hidden
-    @State private var checkingShownAt: Date?
-
-    /// A check shorter than this never shows: most opens settle inside it.
-    static let checkingDelay: Duration = .milliseconds(600)
-    /// Once shown, the check stays at least this long, so it reads as a
-    /// check and not a flicker.
-    static let checkingMinimum: TimeInterval = 0.4
-    static let hideDelay: Duration = .milliseconds(250)
-    /// How long the confirmation takes to fade away.
-    static let fadeOut: TimeInterval = 0.6
 
     private var moves: Bool {
         !reduceMotion && ConduitOrb.moves(
@@ -82,8 +70,6 @@ struct ChatFreshnessLine: View {
                     .transition(.opacity)
             }
         }
-        .task(id: freshness) { await settle(to: freshness) }
-        .onChange(of: shown) { _, now in announce(now) }
     }
 
     // MARK: - States
@@ -135,8 +121,49 @@ struct ChatFreshnessLine: View {
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier(id)
     }
+}
 
-    // MARK: - Pacing
+/// Paces the chat's freshness for the glyph, the failure pill and the jump
+/// button's ring alike, so scrolling between them restarts and announces
+/// nothing.
+struct ChatFreshnessPacing: ViewModifier {
+    /// `ChatFreshness.resolve` over the chat on screen's facts.
+    let freshness: ChatFreshness
+    /// When the rows were last proved current: a confirmation shows only
+    /// for what is left of its time.
+    let confirmedAt: Date?
+    let conversation: String
+    @Binding var paced: ChatFreshnessShown
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var checkingShownAt: Date?
+
+    /// A check shorter than this never shows: most opens settle inside it.
+    static let checkingDelay: Duration = .milliseconds(600)
+    /// Once shown, the check stays at least this long, so it reads as a
+    /// check and not a flicker.
+    static let checkingMinimum: TimeInterval = 0.4
+    static let hideDelay: Duration = .milliseconds(250)
+    /// How long the confirmation takes to fade away.
+    static let fadeOut: TimeInterval = 0.6
+
+    private struct Key: Hashable {
+        let conversation: String
+        let freshness: ChatFreshness
+        /// A new proof while "up to date" is already resolved shows again.
+        let proof: Date?
+    }
+
+    private var shown: ChatFreshness { paced.state(for: conversation) }
+
+    func body(content: Content) -> some View {
+        content
+            .task(id: Key(
+                conversation: conversation,
+                freshness: freshness,
+                proof: freshness == .upToDate ? confirmedAt : nil
+            )) { await settle(to: freshness) }
+            .onChange(of: shown) { _, now in announce(now) }
+    }
 
     private func settle(to target: ChatFreshness) async {
         switch target {
@@ -151,8 +178,8 @@ struct ChatFreshnessLine: View {
         case .upToDate:
             await holdCheckingBriefly()
             guard !Task.isCancelled else { return }
-            // The state may have been resolved a while before this line
-            // appeared, so the proof's age is read now.
+            // The state may have been resolved a while before this ran,
+            // so the proof's age is read now.
             guard let remaining = ChatFreshness.confirmationRemaining(since: confirmedAt) else {
                 show(.hidden)
                 return
@@ -179,10 +206,11 @@ struct ChatFreshnessLine: View {
     }
 
     private func show(_ next: ChatFreshness, fadeDuration: TimeInterval? = nil) {
-        guard shown != next else { return }
+        let entry = ChatFreshnessShown(conversation: conversation, state: next)
+        guard paced != entry else { return }
         let animation = fadeDuration.map { Animation.easeOut(duration: $0) }
             ?? ConduitMotion.ease(reduceMotion: reduceMotion)
-        withAnimation(animation) { shown = next }
+        withAnimation(animation) { paced = entry }
         checkingShownAt = next == .checking ? Date() : nil
     }
 
@@ -227,12 +255,18 @@ private struct FreshnessBreathingDot: View {
     }
 }
 
-/// A ring turning around the jump-to-latest button while a check runs and
-/// the end of the transcript is off screen. Holds a still arc where motion
-/// stops.
+/// The ring around the jump-to-latest button while the end of the transcript
+/// is off screen: an arc turning while a check runs, which closes from where
+/// it is into a full green or red outline with the result. Where motion
+/// stops, the arc holds still and the outline is simply there, as it is for a
+/// result whose arc this ring never drew.
 struct ChatFreshnessRing: View {
+    let outline: ChatFreshness.Outline
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @ObservedObject private var devicePower = DevicePowerState.shared
+    /// The arc is drawn and not yet closed, so a result grows from it.
+    @State private var arcDrawn = false
+    @State private var grewAt: Date?
 
     private var moves: Bool {
         !reduceMotion && ConduitOrb.moves(
@@ -242,18 +276,66 @@ struct ChatFreshnessRing: View {
     }
 
     var body: some View {
-        TimelineView(.animation(paused: !moves)) { context in
-            let turn = moves
-                ? context.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 1.4) / 1.4 * 360
-                : 0
-            Circle()
-                .trim(from: 0, to: 0.28)
-                .stroke(Color.secondary, style: StrokeStyle(lineWidth: 1.8, lineCap: .round))
-                .rotationEffect(.degrees(turn))
-                .padding(-3)
+        ZStack {
+            if outline != .none {
+                TimelineView(.animation(paused: !moves || (outline != .arc && grewAt == nil && !arcDrawn))) { context in
+                    ring(at: context.date)
+                }
+                .transition(.opacity)
+                .accessibilityIdentifier(identifier)
+            }
         }
+        .padding(-3)
         .allowsHitTesting(false)
         .accessibilityHidden(true)
-        .accessibilityIdentifier("chat.freshness.ring")
+        .onAppear { arcDrawn = outline == .arc }
+        .onChange(of: outline) { _, now in
+            switch now {
+            case .arc:
+                arcDrawn = true
+                grewAt = nil
+            case .success, .failure:
+                if arcDrawn, moves { grewAt = Date() }
+                arcDrawn = false
+            case .none:
+                arcDrawn = false
+                grewAt = nil
+            }
+        }
+        .task(id: grewAt) {
+            guard grewAt != nil else { return }
+            try? await Task.sleep(for: .seconds(ChatFreshness.outlineGrowth))
+            guard !Task.isCancelled else { return }
+            grewAt = nil
+        }
+    }
+
+    private func ring(at date: Date) -> some View {
+        let progress: Double = if outline == .arc {
+            0
+        } else if let grewAt {
+            ChatFreshness.outlineProgress(elapsed: date.timeIntervalSince(grewAt))
+        } else {
+            // The frame between the result and its onChange is still the arc.
+            arcDrawn && moves ? 0 : 1
+        }
+        let turn = moves
+            ? date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 1.4) / 1.4 * 360
+            : 0
+        let shape = Circle().trim(from: 0, to: ChatFreshness.outlineLength(progress: progress))
+        let line = StrokeStyle(lineWidth: 1.8 + 0.7 * progress, lineCap: .round)
+        return ZStack {
+            shape.stroke(Color.secondary, style: line).opacity(1 - progress)
+            shape.stroke(outline == .failure ? Color.red : Color.green, style: line).opacity(progress)
+        }
+        .rotationEffect(.degrees(turn))
+    }
+
+    private var identifier: String {
+        switch outline {
+        case .none, .arc: "chat.freshness.ring"
+        case .success: "chat.freshness.ring.success"
+        case .failure: "chat.freshness.ring.failure"
+        }
     }
 }

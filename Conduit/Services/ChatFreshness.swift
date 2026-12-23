@@ -98,6 +98,41 @@ enum ChatFreshness: Equatable {
         return confirmationLinger - age
     }
 
+    /// What rings the jump-to-latest button while the transcript's end is
+    /// off screen.
+    enum Outline: Equatable {
+        case none
+        /// The turning arc of a check in flight.
+        case arc
+        case success
+        case failure
+    }
+
+    var outline: Outline {
+        switch self {
+        case .hidden: .none
+        case .checking: .arc
+        case .upToDate: .success
+        case .couldNotCheck, .couldNotRestore: .failure
+        }
+    }
+
+    /// The part of the circle the arc covers.
+    static let arcLength: Double = 0.28
+    /// How long the arc takes to close into the result's full outline.
+    static let outlineGrowth: TimeInterval = 0.55
+
+    /// How far along the growth is after `elapsed`, eased out, 0 to 1.
+    static func outlineProgress(elapsed: TimeInterval) -> Double {
+        let t = min(max(elapsed / outlineGrowth, 0), 1)
+        return 1 - (1 - t) * (1 - t)
+    }
+
+    /// The part of the circle drawn that far along: the arc's at 0.
+    static func outlineLength(progress: Double) -> Double {
+        arcLength + (1 - arcLength) * progress
+    }
+
     static func resolve(_ input: Inputs, now: Date = Date()) -> ChatFreshness {
         // A chat with nothing on screen has its own opening and empty
         // states; a banner or an error already says what's wrong, and a
@@ -110,5 +145,16 @@ enum ChatFreshness: Equatable {
         if input.isStale { return .couldNotCheck }
         if confirmationRemaining(since: input.confirmedAt, now: now) != nil { return .upToDate }
         return .hidden
+    }
+}
+
+/// What the open chat's freshness shows now, after pacing, and whose it is:
+/// another chat's never shows on this one, not even for a frame.
+struct ChatFreshnessShown: Equatable {
+    var conversation = ""
+    var state: ChatFreshness = .hidden
+
+    func state(for conversation: String) -> ChatFreshness {
+        self.conversation == conversation ? state : .hidden
     }
 }

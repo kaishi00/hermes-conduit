@@ -14500,8 +14500,13 @@ flight; a green check that pops in and fades after three seconds once an
 authoritative read proves it; and, when a read that should have settled it
 failed, a warning with "Couldn't check for new messages" and a Retry. It
 floats over the transcript's bottom edge, so it moves no row. With the end
-of the transcript off screen, a ring turns around the jump-to-latest button
-while checking, and a failure sits above that button and is announced.
+of the transcript off screen, an arc turns around the jump-to-latest button
+while checking and closes, from where it is, into a full outline with the
+result: green, fading as the check does, or red for as long as the failure
+lasts, with the failure's pill above the button. A check too fast to draw the
+arc shows the green outline at once; under Reduce Motion, in Low Power Mode
+and while hot the outlines appear without growing. One paced state drives the
+glyph, pill and ring, so scrolling restarts and announces nothing.
 
 A restore that fails for now over rows already on screen keeps the chat and
 shows "Couldn't restore this conversation" with a Retry, with no red line
@@ -14545,7 +14550,7 @@ count, and what it shows when a resume fails over rows on screen.
 - What to say: `Conduit/Services/ChatFreshness.swift` (ChatFreshness, Inputs, resolve, confirmationRemaining; a running turn outranks all, a failed restore outranks checking, checking outranks stale, stale outranks a confirmation, a confirmation lingers 3 s, a future stamp is ignored)
 - The restore failure: `Conduit/Services/AppState+Reconciliation.swift` (the reconcile's failure branch marks it quiet), `Conduit/Services/ChatState.swift` (ChatErrorShown.isQuiet), `Conduit/Services/AppState+PendingSend.swift` (openChatOpenFailureCanBeRetried; the read a waiting message starts), `Conduit/Services/AppState+OpenChat.swift` (restoreFailed, the copy kept for Retry), `Conduit/Services/AppState+Session.swift` (retryOpenChatRead), `Conduit/Services/AppState+SendMessage.swift` (no resend into a failed restore)
 - Facts: `Conduit/Services/AppState+ChatOpenTrace.swift` (noteChatTranscriptConfirmed), `Conduit/Services/AppState+Reconciliation.swift` (applyChatResume's landing; rows kept from the screen aren't stamped), `Conduit/Services/AppState+TranscriptFreshness.swift` (the merge and the unchanged verdict; reset with the conversation), `Conduit/Services/AppState.swift` (chatTranscriptConfirmedAt; transcriptFreshnessIsStale publishes when it changes)
-- The glyph: `Conduit/Views/Components/ChatFreshnessLine.swift` (ChatFreshnessLine, ChatFreshnessRing: a check under 0.6 s never shows, one that shows stays 0.4 s, holds still under Reduce Motion, Low Power Mode and heat like ConduitOrb); placed in `Conduit/Views/ChatView.swift` (ChatJumpControls draws it in the slot the jump button leaves, or above the button for a failure; keyed by conversation)
+- The glyph: `Conduit/Views/Components/ChatFreshnessLine.swift` (ChatFreshnessPacing: a check under 0.6 s never shows, one that shows stays 0.4 s; ChatFreshnessLine; ChatFreshnessRing; all hold still under Reduce Motion, Low Power Mode and heat like ConduitOrb), `Conduit/Services/ChatFreshness.swift` (Outline, the growth's length and easing, ChatFreshnessShown); placed in `Conduit/Views/ChatView.swift` (ChatJumpControls draws the line in the slot the jump button leaves, or above the button for a failure, and the ring on the button; keyed by conversation)
 - Tests: `ConduitTests/ChatFreshnessTests.swift`, `ConduitTests/ChatRestorePillTests.swift` (the restore pill's cases), `ConduitTests/AppStateForegroundLifecycleTests.swift` (no resend after a lost runtime; the unchanged read's confirmation), `ConduitTests/CrossProfilePresentationCacheTests.swift` (a far chat's Retry)
 
 **Rulings**

@@ -107,4 +107,27 @@ final class ChatFreshnessTests: XCTestCase {
     func testASettledChatWithNoConfirmationSaysNothing() {
         XCTAssertEqual(resolve(.init(hasRows: true)), .hidden)
     }
+
+    func testEachResultRingsTheButtonAsItReads() {
+        XCTAssertEqual(ChatFreshness.hidden.outline, .none)
+        XCTAssertEqual(ChatFreshness.checking.outline, .arc)
+        XCTAssertEqual(ChatFreshness.upToDate.outline, .success)
+        XCTAssertEqual(ChatFreshness.couldNotCheck.outline, .failure)
+        XCTAssertEqual(ChatFreshness.couldNotRestore.outline, .failure)
+    }
+
+    func testTheOutlineGrowsFromTheArcToAFullCircle() {
+        let steps = stride(from: 0.0, through: ChatFreshness.outlineGrowth, by: 0.05)
+            .map { ChatFreshness.outlineLength(progress: ChatFreshness.outlineProgress(elapsed: $0)) }
+        XCTAssertEqual(steps.first, ChatFreshness.arcLength, "no jump from the arc")
+        XCTAssertEqual(steps, steps.sorted())
+        XCTAssertEqual(ChatFreshness.outlineLength(progress: ChatFreshness.outlineProgress(elapsed: 60)), 1, accuracy: 1e-9)
+        XCTAssertEqual(ChatFreshness.outlineProgress(elapsed: -1), 0)
+    }
+
+    func testWhatOneChatShowsNeverShowsOnAnother() {
+        let paced = ChatFreshnessShown(conversation: "a", state: .upToDate)
+        XCTAssertEqual(paced.state(for: "a"), .upToDate)
+        XCTAssertEqual(paced.state(for: "b"), .hidden)
+    }
 }
