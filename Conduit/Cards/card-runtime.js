@@ -44,6 +44,11 @@
   function clean(text) {
     return text.replace(/[\u0000-\u001F\u007F-\u009F]/g, " ").replace(HIDDEN, "");
   }
+  // What a text field shows: as clean, but its line breaks and the spaces at
+  // its ends stay, or a space between two words goes as its user types it.
+  function cleanTyped(text) {
+    return text.replace(/\r\n?/g, "\n").replace(/[\u0000-\u0009\u000B-\u001F\u007F-\u009F]/g, " ").replace(HIDDEN, "");
+  }
   function usable(name) {
     return typeof name === "string" && NAME.test(name) && RESERVED.indexOf(name) < 0;
   }
@@ -275,12 +280,13 @@
           } else {
             // As the host will read it, so its check never drops an element
             // the runtime drew and the paths stay the same.
-            text = clean(text).slice(0, LIMITS[bind.to]).trim();
-            if (!text && bind.to === "value" && element.kind === "field") {
-              // A text field cleared by its user draws empty, not back at
-              // its start: both Conduits take an empty bound value as
-              // empty, and keep the starting one when the key is missing.
-              out.value = "";
+            var typing = bind.to === "value" && element.kind === "field" && element.input === "text";
+            text = typing ? cleanTyped(text).slice(0, LIMITS.value) : clean(text).slice(0, LIMITS[bind.to]).trim();
+            if (typing || (!text && bind.to === "value" && element.kind === "field")) {
+              // A field with nothing in it draws empty, not back at its
+              // start: both Conduits take an empty bound value as empty,
+              // and keep the starting one when the key is missing.
+              out.value = text;
             } else if (!text) {
               fail(at, bind.to + " can't be empty");
             } else if (((bind.to === "target" && element.action === "send") ||
