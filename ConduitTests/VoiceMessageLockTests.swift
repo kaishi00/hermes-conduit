@@ -534,6 +534,22 @@ final class VoiceMessageLockTests: XCTestCase {
         rig.recorder.cancel()
     }
 
+    /// Another dashboard came on screen after the audio went up: that one
+    /// never hears of this chat, and the message goes over its own connection.
+    func testAMessageIsHandedOverOnlyOnTheConnectionItsFileWentUpOn() async throws {
+        let (harness, asked) = arrivalHarness([["state": "sent", "status": "started", "text": "x"]])
+        let recordedOn = try XCTUnwrap(harness.appState.client)
+        openChat("chat-b", in: harness)
+        XCTAssertFalse(harness.appState.client === recordedOn)
+
+        let sent = try await harness.appState.sendVoiceMessageOnArrival(
+            seconds: 1, reference: "@file:/test/voice.m4a", sessionID: "chat-a", client: recordedOn, busy: .queue
+        )
+
+        XCTAssertNil(sent)
+        XCTAssertTrue(asked.calls.isEmpty)
+    }
+
     func testAMessageForAChatThatWasLeftIsWrittenOutThereAndNeverSteers() async throws {
         let rig = Rig(fails: .settling)
         let (harness, asked) = arrivalHarness([["state": "sent", "status": "queued", "text": "x"]])

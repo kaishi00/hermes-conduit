@@ -160,7 +160,9 @@ enum VoiceMessageArrival {
             let converter = DictationAudioConverter(output: output)
             var pcm = Data()
             while file.framePosition < file.length {
-                guard (try? file.read(into: buffer)) != nil, buffer.frameLength > 0 else { break }
+                // Part of it would pass for all of its words.
+                guard (try? file.read(into: buffer)) != nil else { return nil }
+                guard buffer.frameLength > 0 else { break }
                 guard let converted = converter.convert(buffer), let channel = converted.floatChannelData?[0] else { continue }
                 pcm.append(VoicePCMEncoding.encode(channel, count: Int(converted.frameLength)).data)
             }

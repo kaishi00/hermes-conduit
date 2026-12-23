@@ -319,7 +319,7 @@ extension AppState {
                         duration: seconds, transcript: words.isEmpty ? voice.voiceHeard ?? "" : words, complete: !words.isEmpty
                     )
                     promptText = Self.promptText(written, fileReferences: fileReferences)
-                    surfaceReport = reportSurface(promptText)
+                    surfaceReport = activeDashboardID == surfaceReportedOn ? reportSurface(promptText) : nil
                     await surfaceReport?.value
                 }
                 if !written.isEmpty, let row = messages.firstIndex(where: { $0.id == userMessage.id }) {

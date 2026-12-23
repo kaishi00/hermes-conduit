@@ -267,7 +267,9 @@ extension AppState {
         client: HermesClient,
         busy: BusyInputMode
     ) async throws -> VoiceMessageArrival.Sent? {
-        guard notifierPlugin.reports(VoiceMessageArrival.capability), let reference,
+        // Only over the connection its file went up on: another dashboard on
+        // screen since is never told of this one's chat.
+        guard self.client === client, notifierPlugin.reports(VoiceMessageArrival.capability), let reference,
               let file = client.voiceMessageFiles.removeValue(forKey: reference), !file.isEmpty else { return nil }
         let profile = client.sessionProfile(for: sessionID) ?? activeProfile
         let parameter = notifierPlugin.dashboardProfileParameter
@@ -282,11 +284,21 @@ extension AppState {
             route: { DashboardPath.withProfile($0, profile: profile, parameter: parameter) }
         ) { [weak self] path, method, body in
             if let requester = self?.voiceMessageRequester { return try await requester(path, method, body) }
-            guard let bridge = self?.dashboardTicketBridge else { throw DashboardTicketBridgeError.notReady }
-            // Natively, like a read: the page iOS suspends soon after the
-            // phone is locked doesn't hold it up, and its id keeps one that
-            // is asked twice a single message.
-            return try await bridge.requestJSON(path: path, method: method, body: body, readsOnly: true)
+            guard let bridge = self?.dashboardTicketBridge, !bridge.isInvalidated else {
+                throw DashboardTicketBridgeError.notReady
+            }
+            do {
+                // Natively, like a read: the page iOS suspends soon after
+                // the phone is locked doesn't hold it up. Asked again only
+                // from `send`, which counts the tries.
+                return try await bridge.requestJSON(
+                    path: path, method: method, body: body, readsOnly: true, retriesDroppedRead: method == "GET"
+                )
+            } catch DashboardTicketBridgeError.notReady where bridge.isInvalidated {
+                // Its dashboard was left while this was on its way: what
+                // came back isn't said, so it may have been taken.
+                throw DashboardTicketBridgeError.http(status: 0, detail: "")
+            }
         }
     }
 
