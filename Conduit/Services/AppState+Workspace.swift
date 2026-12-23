@@ -236,13 +236,15 @@ extension AppState {
         let trimmed = path.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !Self.isAbsoluteWorkspacePath(trimmed) else { return [trimmed] }
         let far = farChat
+        // Read before the wait: another chat may be open by its end.
+        let joined = absoluteWorkspacePath(trimmed, far: far)
         let ids = activeChatArtifactSessionIDs
         if !ids.isEmpty, workspacePlugin(far).reports(WorkspaceFilesClient.resolveCapability),
            let found = try? await workspaceFilesClient(profile: workspaceProfile(far: far), far: far)
                .resolve(path: trimmed, sessionIDs: ids) {
             return [found]
         }
-        return Self.sentFileCandidates(trimmed, inFolder: absoluteWorkspacePath(trimmed, far: far))
+        return Self.sentFileCandidates(trimmed, inFolder: joined)
     }
 
     /// `joined` is `path` in the chat's folder, or `path` itself when the
