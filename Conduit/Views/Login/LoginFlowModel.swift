@@ -94,6 +94,9 @@ struct LoginSeed: Identifiable {
     /// Hermes' session token a computer sent (ComputerSignIn.swift), for the
     /// session token's form.
     var sessionToken: String? = nil
+    /// A sign-in code's name for its dashboard (DashboardConnectLink.name),
+    /// which a dashboard the sign-in saves takes.
+    var name: String? = nil
 
     /// Nothing filled in.
     static var blank: LoginSeed {
@@ -223,6 +226,12 @@ final class LoginFlowModel {
     private(set) var seededSessionToken: String? = nil
     /// The address the session token came with: the token goes to no other.
     @ObservationIgnored private var seededSessionTokenOrigin: String? = nil
+    /// A sign-in code's name and the address it came with (seededName(for:)).
+    @ObservationIgnored private var seededName: String? = nil
+    @ObservationIgnored private var seededNameOrigin: String? = nil
+    /// The dashboards saved when the code was filled in, which keep their
+    /// names whatever the code calls them.
+    @ObservationIgnored private var dashboardsSavedBeforeSeed: Set<UUID> = []
     private static let logger = Logger(subsystem: "com.milim.relay", category: "login")
 
     // The address step. An edit makes any answer still on its way for the
@@ -387,6 +396,10 @@ final class LoginFlowModel {
         password = seed.password
         seededSessionToken = seed.sessionToken
         seededSessionTokenOrigin = seed.sessionToken == nil ? nil : seed.address
+        seededName = seed.name
+        seededNameOrigin = seed.name == nil ? nil : seed.address
+        // Only a dashboard saved after this takes the code's name.
+        dashboardsSavedBeforeSeed = Set(appState?.savedDashboardRegistry.dashboards.map(\.id) ?? [])
         prefilledUsername = nil
         clearFailure()
     }
@@ -401,6 +414,10 @@ final class LoginFlowModel {
         let handoff = LoginCloudflareHandoff.apply(result, to: oldAddress, keeping: cloudflareState)
         let leavesTheCodesDashboard = signsInFromLink
             && !LoginCloudflareHandoff.sameOrigin(oldAddress, handoff.serverURL)
+        // Still the code's flow: what was saved before the code stays the
+        // line, not what an attempt since saved.
+        let savedBeforeSeed = dashboardsSavedBeforeSeed
+        defer { dashboardsSavedBeforeSeed = savedBeforeSeed }
         apply(LoginSeed(
             address: handoff.serverURL,
             username: leavesTheCodesDashboard ? "" : handoff.username,
@@ -408,8 +425,33 @@ final class LoginFlowModel {
             cloudflare: handoff.cloudflare,
             // A computer-sent session token stays with the dashboard it came
             // with, whatever was edited since.
-            sessionToken: seededSessionToken(for: handoff.serverURL)
+            sessionToken: seededSessionToken(for: handoff.serverURL),
+            name: seededName(for: handoff.serverURL)
         ))
+    }
+
+    /// The sign-in code's name, when `baseURL` is the code's own dashboard
+    /// by either scheme, as the saved dashboards count a host that changed
+    /// scheme: a name never follows the address elsewhere.
+    func seededName(for baseURL: String) -> String? {
+        guard let name = seededName, let origin = seededNameOrigin else { return nil }
+        func withoutScheme(_ typed: String) -> Set<String> {
+            Set(LoginAddress.candidates(typed).compactMap { candidate in
+                (try? ConnectionURLPolicy.normalizedBaseURL(candidate))?
+                    .split(separator: "://", maxSplits: 1).last.map(String.init)
+            })
+        }
+        return withoutScheme(origin).isDisjoint(with: withoutScheme(baseURL)) ? nil : name
+    }
+
+    /// A sign-in that worked names the dashboard it saved after the code's
+    /// name, and only that one: a dashboard saved before the code opened
+    /// (by either scheme, or one the person renamed) keeps its name.
+    func nameSavedDashboardFromCode(at baseURL: String) {
+        guard let appState, let name = seededName(for: baseURL),
+              let id = appState.resolveDashboardID(forURL: baseURL, registerIfMissing: false),
+              !dashboardsSavedBeforeSeed.contains(id) else { return }
+        appState.nameDashboardFromSignInCode(id, name)
     }
 
     /// The computer-sent session token, when `baseURL` is the dashboard it
@@ -912,6 +954,7 @@ final class LoginFlowModel {
 
     /// A sign-in finished: its dashboard stays whatever happens to the sheet.
     private func finishSignIn(at baseURL: String) {
+        nameSavedDashboardFromCode(at: baseURL)
         if let appState, let id = appState.resolveDashboardID(forURL: baseURL, registerIfMissing: false) {
             unfinishedAddresses = unfinishedAddresses.filter {
                 appState.resolveDashboardID(forURL: $0, registerIfMissing: false) != id
