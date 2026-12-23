@@ -467,6 +467,31 @@ final class OfflineChatCacheTests: XCTestCase {
         XCTAssertNil(store.loadTranscript("c", dashboardID: dashboard, profile: "default"))
     }
 
+    /// The same for a chat Hermes keeps under a stored id, which its saved
+    /// row has as its own: the id on screen is one of that row's aliases.
+    func testASaveBeforeTheWholeListFindsAnUnlistedChatByTheIDOnScreen() {
+        let store = makeStore()
+        let dashboard = UUID()
+        let row = [ChatMessage(id: "m", role: .user, content: "hi", timestamp: "1")]
+        var a = session("a")
+        a.alternateIds = ["c"]
+        var c = session("c")
+        c.storedSessionId = "st-c"
+        store.record(dashboardID: dashboard, profile: "default", sessionID: "st-c", title: "C", messages: row, sessions: [a, c])
+        store.record(dashboardID: dashboard, profile: "default", sessionID: "a", title: "A", messages: row, sessions: [a, c])
+
+        store.record(dashboardID: dashboard, profile: "default", sessionID: "a", activeID: "c", identities: Set(a.nestingIDs), title: "C again",
+                     messages: row, sessions: [a], listsEveryChat: false)
+        XCTAssertEqual(store.loadTranscript("st-c", dashboardID: dashboard, profile: "default")?.title, "C again")
+        XCTAssertEqual(store.loadTranscript("a", dashboardID: dashboard, profile: "default")?.title, "A")
+
+        // A chat the live list has is saved under that row, whatever a saved one lists.
+        store.record(dashboardID: dashboard, profile: "default", sessionID: "a", activeID: "a", identities: Set(a.nestingIDs), title: "A again",
+                     messages: row, sessions: [a], listsEveryChat: false)
+        XCTAssertEqual(store.loadTranscript("a", dashboardID: dashboard, profile: "default")?.title, "A again")
+        XCTAssertEqual(store.loadTranscript("st-c", dashboardID: dashboard, profile: "default")?.title, "C again")
+    }
+
     /// The chat on screen is saved under its own row, not under one before
     /// it that lists its id, nor under a chat whose id its own row lists
     /// (issue 5285).

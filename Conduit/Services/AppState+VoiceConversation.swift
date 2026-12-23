@@ -1868,6 +1868,7 @@ extension AppState {
     /// `speakingAs`: a room bot's or a Bot Chat's profile, so Hermes reads
     /// its message with that profile's own voice. Nil is the active profile.
     private func assignReadAloudGateway(speakingAs profile: String? = nil) {
+        readAloudGatewayKeptThroughDrop = false
         readAloudSpeaker = profile.map { ($0, activeProfile) }
         if let factory = readAloudGatewayFactoryForTesting {
             messageReadAloudController.setGateway(factory(profile ?? activeProfile))

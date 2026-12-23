@@ -917,12 +917,16 @@ final class OfflineChatCacheStore {
             let catalogRows = sessions
                 .filter { $0.source != .cron && !$0.isArchived }
                 .map(OfflineCachedSession.init)
+            let activeListed = activeID.map { id in
+                sessions.contains { $0.id == id || $0.storedSessionId == id }
+            } ?? true
             recordRows(
                 rows,
                 dashboardID: dashboardID,
                 profile: profile,
                 sessionID: sessionID,
                 activeID: activeID,
+                activeListed: activeListed,
                 identities: identities,
                 title: title,
                 catalogRows: catalogRows,
@@ -939,6 +943,7 @@ final class OfflineChatCacheStore {
         profile: String,
         sessionID: String?,
         activeID: String?,
+        activeListed: Bool,
         identities: Set<String>,
         title: String,
         catalogRows: [OfflineCachedSession],
@@ -955,9 +960,15 @@ final class OfflineChatCacheStore {
         let resolutionRows = catalogRows.isEmpty ? snapshot.sessions : catalogRows
         // Before the whole list is in, a chat it doesn't have yet is saved
         // under its own saved row, not under one that only lists its id.
-        let unlisted = listsEveryChat ? nil : snapshot.sessions.first { saved in
-            saved.id == activeID && !catalogRows.contains { $0.id == saved.id }
-        }?.id
+        // A saved row keeps the id the chat went by on screen among its
+        // aliases.
+        let unlisted = listsEveryChat || activeListed ? nil : SavedRowIdentity.row(
+            of: activeID,
+            identities: [],
+            in: snapshot.sessions.filter { saved in !catalogRows.contains { $0.id == saved.id } },
+            ownIDs: { [$0.id] },
+            aliases: \.aliases
+        )?.id
         guard let sessionID = unlisted ?? sessionID
             ?? SavedRowIdentity.row(
                 of: activeID, identities: allIdentities, in: resolutionRows, ownIDs: { [$0.id] }, aliases: \.aliases

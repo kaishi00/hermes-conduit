@@ -1032,7 +1032,7 @@ extension AppState {
         // stands in only for one row, as a profile switch's restore reads
         // it (`presentRestoredChatAfterProfileChange`).
         if snapshot.sessions.contains(where: { $0.id == sessionID }) { return nil }
-        let aliasRows = snapshot.sessions.filter { $0.matches([sessionID]) }
+        let aliasRows = snapshot.sessions.filter { $0.aliases.contains(sessionID) }
         guard aliasRows.count == 1, let row = aliasRows.first, snapshot.transcript(for: row.id) != nil else { return nil }
         return row.id
     }
