@@ -500,6 +500,10 @@ final class WatchDirectCallModel: ObservableObject {
     /// the model can't use speech that late.
     private var heldBackSamples: [Int16] = []
     private var sendsInFlight = 0
+    /// Counts the connections this call's audio went out on. A hung send
+    /// can finish after its connection was given up on, and says nothing
+    /// about the next one's.
+    private var uplinkConnection = 0
     private var lastPlaybackEndedAt: TimeInterval?
     private var activity = WatchVoiceActivity()
     private var speechEndAtTurnStart: TimeInterval?
@@ -1200,6 +1204,8 @@ final class WatchDirectCallModel: ObservableObject {
                     if firstDropAt == nil { firstDropAt = now }
                 }
             }
+            uplinkConnection += 1
+            sendsInFlight = 0
             if !heldBackSamples.isEmpty {
                 pendingSamples = Self.newest(heldBackSamples + pendingSamples)
                 heldBackSamples = []
@@ -1375,6 +1381,8 @@ final class WatchDirectCallModel: ObservableObject {
         // Calls made on the broken session can't be answered on the fresh
         // one: their answers go out as text updates instead.
         generationOffset += 1
+        uplinkConnection += 1
+        sendsInFlight = 0
         phase = .reconnecting
         WatchCallLog.shared.note("directRejoin", ["rejoin": rejoins, "wristDown": rejoinWristDown, "screen": "\(scenePhase)"])
         // Starts over without the resumption handle, on a token from the
@@ -3256,15 +3264,18 @@ final class WatchDirectCallModel: ObservableObject {
         chunksUp += 1
         sendsInFlight += 1
         let id = callID
+        let connection = uplinkConnection
         session.send(.audio(pcm), onSent: { [weak self] in
             guard let self, self.callID == id else { return }
+            self.chunksSent += 1
+            guard self.uplinkConnection == connection else { return }
             self.sendsInFlight = max(0, self.sendsInFlight - 1)
             self.heldBackSamples = []
-            self.chunksSent += 1
         }, onFailure: { [weak self] in
             guard let self, self.callID == id else { return }
-            self.sendsInFlight = max(0, self.sendsInFlight - 1)
             self.sendFailures += 1
+            guard self.uplinkConnection == connection else { return }
+            self.sendsInFlight = max(0, self.sendsInFlight - 1)
         })
     }
 

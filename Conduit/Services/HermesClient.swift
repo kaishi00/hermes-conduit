@@ -193,7 +193,12 @@ struct RpcError: Decodable, Error, LocalizedError, Sendable {
     /// A bare refusal token ("invalid_params") tells nobody what failed,
     /// so the text names the request and the keys Hermes named (#1618).
     /// Hermes' own sentences ("session not found") are shown as they are.
+    /// A profile the gateway doesn't serve says what to do about it
+    /// (issue 5233: one gateway per profile).
     var errorDescription: String? {
+        if message == "profile_mismatch" {
+            return AppLocalization.string("This connection’s gateway doesn’t serve this profile. Run hermes gateway migrate --multiplex on the host to serve every profile from one gateway, or add this profile’s own dashboard.", table: .connection)
+        }
         guard let method, !message.contains(" ") else { return message }
         let named = ([message] + (fields ?? [])).joined(separator: ", ")
         return AppLocalization.string("Hermes refused \(method) (\(named))", table: .connection)

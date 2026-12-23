@@ -4789,6 +4789,21 @@ extension HermesVoiceGatewayTimeoutTests {
         socket.release()
     }
 
+    /// The user stopped talking, or muted, right as a chunk hung: the turn
+    /// or tool answer behind it is enough to see the stall.
+    func testLiveVoiceSocketWriterGivesUpWithOnlyATurnBehindAHungChunk() async {
+        let socket = StallingLiveSocket()
+        let writer = LiveVoiceSocketWriter(socket: socket, stallCheckInterval: .milliseconds(20))
+        var failure: Error?
+        writer.enqueue(["a1"], isAudio: true) { _ in }
+        await settle(until: { socket.isStalled })
+        writer.enqueue(["turn"], isAudio: false) { failure = $0 }
+
+        await settle(until: { failure != nil })
+        XCTAssertTrue(failure is LiveVoiceSocketWriter.Backlogged)
+        socket.release()
+    }
+
     /// A picture or a long turn may take a slow link longer than a
     /// microphone chunk: only a chunk on the socket counts as stalled.
     func testLiveVoiceSocketWriterWaitsForASlowTurn() async throws {

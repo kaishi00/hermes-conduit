@@ -75,7 +75,8 @@ extension AppState {
         yieldsToNewerReads: Bool = false,
         joinsReadInFlight: Bool = false,
         cronFollowsTheChat: Bool = false,
-        cronFollowsTheTap: Bool = false
+        cronFollowsTheTap: Bool = false,
+        cronWaitsAfterFailure: Bool = false
     ) async throws -> ProfileCatalogLoad {
         let isFullRead = !forceRefresh && !deferringOlderPages
         let key = CatalogReadKey(
@@ -105,7 +106,8 @@ extension AppState {
                 yieldsToNewerReads: yieldsToNewerReads,
                 sharesNewestPage: joinsReadInFlight,
                 cronFollowsTheChat: cronFollowsTheChat,
-                cronFollowsTheTap: cronFollowsTheTap
+                cronFollowsTheTap: cronFollowsTheTap,
+                cronWaitsAfterFailure: cronWaitsAfterFailure
             )
             finishCatalogRead(leader, with: .success(load))
             return load
@@ -128,7 +130,8 @@ extension AppState {
         yieldsToNewerReads: Bool,
         sharesNewestPage: Bool,
         cronFollowsTheChat: Bool,
-        cronFollowsTheTap: Bool
+        cronFollowsTheTap: Bool,
+        cronWaitsAfterFailure: Bool
     ) async throws -> ProfileCatalogLoad {
         catalogReadSequence &+= 1
         let readSequence = catalogReadSequence
@@ -169,7 +172,10 @@ extension AppState {
                     // 2026-12-04). A tapped notification's open waits for
                     // no cron rows, forced read or not
                     // (`cronFollowsTheTap`): they held a tap 10 to 30 s on a
-                    // host with 3,965 cron chats (issue 5173).
+                    // host with 3,965 cron chats (issue 5173). The forced
+                    // read after that open asked for its chat, not for
+                    // them, so it waits out a failure as an unforced one
+                    // does (`cronWaitsAfterFailure`).
                     let cronPlan = SessionCatalogCache.cronReadPlan(
                         due: sessionCatalogCache.shouldLoadFullHistory(
                             forKey: cronKey,
@@ -179,7 +185,8 @@ extension AppState {
                         cachedRows: sessionCatalogCache.cachedSessions(forKey: cronKey)?.count,
                         followsTheChat: cronFollowsTheChat && !forceRefresh,
                         followsTheTap: cronFollowsTheTap,
-                        failedLately: !forceRefresh && sessionCatalogCache.cronReadFailedLately(forKey: cronKey)
+                        failedLately: (!forceRefresh || cronWaitsAfterFailure)
+                            && sessionCatalogCache.cronReadFailedLately(forKey: cronKey)
                     )
                     let reusesCachedCron = cronPlan.reusesCached
                     async let cronFetch: [SessionSummary]? = reusesCachedCron

@@ -2135,7 +2135,8 @@ extension AppState {
                     _ = await self?.loadSessions(
                         forceRefresh: true,
                         requiredViewportTransitionGeneration: nil,
-                        reportsFailure: false
+                        reportsFailure: false,
+                        cronWaitsAfterFailure: true
                     )
                 }
             }

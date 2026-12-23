@@ -144,8 +144,8 @@ final class LiveVoiceSocketWriter {
             stall = LiveSendStall()
             return false
         }
-        guard stall.check(done: framesDone, waiting: audioIsOnTheSocket && queuedAudio > 1) else { return true }
-        liveVoiceWriterLogger.error("Live voice socket stopped taking audio: \(self.queuedAudio, privacy: .public) frames outstanding")
+        guard stall.check(done: framesDone, waiting: audioIsOnTheSocket && !queue.isEmpty) else { return true }
+        liveVoiceWriterLogger.error("Live voice socket stopped taking audio: \(self.queue.count + 1, privacy: .public) frames outstanding")
         fail(with: Backlogged())
         return false
     }

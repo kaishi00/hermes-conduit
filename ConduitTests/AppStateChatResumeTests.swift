@@ -8983,6 +8983,16 @@ final class AppStateChatResumeTests: XCTestCase {
                 ($0.query ?? "").contains("source=cron") && !($0.query ?? "").contains("exclude_sources=")
             }, "forced: \(forced)")
         }
+        // The list read after the open waits out a failed cron read; a pull
+        // to refresh asks again at once.
+        appState.sessionCatalogCache.noteCronRead(forKey: "default:cron", failed: true)
+        for waits in [true, false] {
+            let sentBefore = held.sent.count
+            _ = try await appState.profileCatalog(using: client, forceRefresh: true, cronWaitsAfterFailure: waits)
+            XCTAssertEqual(held.sent.dropFirst(sentBefore).contains {
+                ($0.query ?? "").contains("source=cron") && !($0.query ?? "").contains("exclude_sources=")
+            }, !waits)
+        }
     }
 
     /// A tap on another profile's chat in All: once the route has switched
