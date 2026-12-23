@@ -2519,7 +2519,9 @@ extension AppState {
             guard applyChatResume(
                 presentationResult,
                 automaticWorkToken: automaticWorkToken,
-                automaticSyncOperationID: automaticSyncOperationID
+                automaticSyncOperationID: automaticSyncOperationID,
+                // Rows kept from the screen weren't read from Hermes.
+                confirmsTranscript: !keepsRowsOnScreen
             ) else {
                 if let reopenedTranscript { putBackLeftBackfilledTranscript(reopenedTranscript) }
                 settleReconciliation(token, automaticSyncOperationID: automaticSyncOperationID)
@@ -3396,7 +3398,8 @@ extension AppState {
     func applyChatResume(
         _ result: SessionResumeResult,
         automaticWorkToken: ChatResumeAutomaticWorkToken? = nil,
-        automaticSyncOperationID: UUID? = nil
+        automaticSyncOperationID: UUID? = nil,
+        confirmsTranscript: Bool = true
     ) -> Bool {
         guard automaticChatResumeWorkIsCurrent(
             automaticWorkToken,
@@ -3697,7 +3700,7 @@ extension AppState {
         )
 
         noteChatOpenStage("Rows landed, \(messages.count) rows")
-        noteChatTranscriptConfirmed()
+        if confirmsTranscript { noteChatTranscriptConfirmed() }
         noteConnectionStep("Chat ready")
         // An omitted running state is ambiguous while a decision or live
         // projection is present, but an explicit false is authoritative: the
