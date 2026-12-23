@@ -36,6 +36,11 @@ struct KeptVoiceMessage: Codable, Equatable, Sendable {
     /// The send had started: the message may already be in the chat.
     var sendStarted: Bool
     let recordedAt: Date
+    /// `wordsSettled`, from a build that sets it only when the recognizer's
+    /// last words came. Earlier builds also set it after a recognizer that
+    /// failed or ran out of time, so without this key the transcript may be
+    /// part of the message and its audio goes with it.
+    var heardItAll: Bool?
 }
 
 /// The kept voice messages, in Application Support, out of iCloud backups.

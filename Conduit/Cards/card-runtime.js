@@ -277,9 +277,10 @@
             // the runtime drew and the paths stay the same.
             text = clean(text).slice(0, LIMITS[bind.to]).trim();
             if (!text && bind.to === "value" && element.kind === "field") {
-              // A text field cleared by its user: it draws empty, as the
-              // host draws a field with no value, not back at its start.
-              delete out.value;
+              // A text field cleared by its user draws empty, not back at
+              // its start: both Conduits take an empty bound value as
+              // empty, and keep the starting one when the key is missing.
+              out.value = "";
             } else if (!text) {
               fail(at, bind.to + " can't be empty");
             } else if (((bind.to === "target" && element.action === "send") ||

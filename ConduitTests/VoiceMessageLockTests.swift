@@ -704,6 +704,7 @@ final class VoiceMessageLockTests: XCTestCase {
         XCTAssertEqual(kept.sessionID, "durable-a", "by the chat's durable id")
         XCTAssertEqual(kept.transcript, recording.transcript)
         XCTAssertTrue(kept.wordsSettled)
+        XCTAssertEqual(kept.heardItAll, true)
         XCTAssertFalse(kept.sendStarted)
 
         rig.recorder.noteSendStarted()
@@ -841,6 +842,29 @@ final class VoiceMessageLockTests: XCTestCase {
         appState.forgetKeptVoiceMessages(ofDashboard: screen, recorder: rig.recorder, store: rig.store)
         XCTAssertEqual(rig.recorder.phase, .idle)
         XCTAssertEqual(rig.store.messages().map(\.fileName), ["other-dashboard.m4a"])
+    }
+
+    /// Earlier builds called the words settled after a recognizer that failed
+    /// too, so a message they kept goes with its audio.
+    func testAMessageKeptByAnEarlierBuildDoesNotCountItsWordsAsWhole() throws {
+        let rig = Rig()
+        _ = rig.store.prepareDirectory()
+        func message(_ name: String, heardItAll: Bool?) throws -> KeptVoiceMessage {
+            try Data([1, 2, 3]).write(to: rig.store.audioURL(name))
+            return KeptVoiceMessage(
+                fileName: name, dashboard: nil, profile: "default", sessionID: "chat-a",
+                duration: 2, transcript: "half of", wordsSettled: true, sendStarted: false,
+                recordedAt: Date(), heardItAll: heardItAll
+            )
+        }
+
+        XCTAssertTrue(rig.recorder.restore(try message("earlier.m4a", heardItAll: nil), sessionID: "chat-a"))
+        XCTAssertEqual(rig.recorder.recording?.transcriptIsComplete, false)
+        rig.recorder.cancel()
+
+        XCTAssertTrue(rig.recorder.restore(try message("now.m4a", heardItAll: true), sessionID: "chat-a"))
+        XCTAssertEqual(rig.recorder.recording?.transcriptIsComplete, true)
+        rig.recorder.cancel()
     }
 
     func testARecordingWithNoChatToKeepItForIsNotDescribed() async {

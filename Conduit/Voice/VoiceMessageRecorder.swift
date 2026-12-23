@@ -500,7 +500,8 @@ final class VoiceMessageRecorder: ObservableObject {
             transcript: transcript.trimmingCharacters(in: .whitespacesAndNewlines),
             wordsSettled: settled,
             sendStarted: false,
-            recordedAt: now()
+            recordedAt: now(),
+            heardItAll: settled
         ))
     }
 
@@ -541,7 +542,7 @@ final class VoiceMessageRecorder: ObservableObject {
         meter.levels = []
         meter.transcript = kept.transcript
         recordedBefore = kept.duration
-        recording = Recording(url: url, duration: kept.duration, transcript: kept.transcript, transcriptIsComplete: kept.wordsSettled)
+        recording = Recording(url: url, duration: kept.duration, transcript: kept.transcript, transcriptIsComplete: kept.heardItAll == true)
         phase = .recorded
         // Kept after a relaunch or after a send that failed while Conduit
         // ran: the note fits both.
