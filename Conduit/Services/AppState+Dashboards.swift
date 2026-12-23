@@ -1606,6 +1606,24 @@ extension AppState {
         relabelWidgetSnapshot(dashboardID: id)
     }
 
+    /// A sign-in code's name (DashboardConnectLink.name) for the dashboard
+    /// its sign-in just saved: the code named it, so Hermes' own name never
+    /// replaces it, and Rename still can (an empty one goes back to the
+    /// automatic name). Unique among the other saved dashboards' names
+    /// ("Kitchen Mac 2"). A dashboard the person named keeps its name.
+    func nameDashboardFromSignInCode(_ id: UUID, _ name: String) {
+        guard let index = savedDashboardRegistry.dashboards.firstIndex(where: { $0.id == id }),
+              !savedDashboardRegistry.dashboards[index].isNamed,
+              let cleaned = DashboardConnectLink.displayName(name) else { return }
+        var registry = savedDashboardRegistry
+        let others = registry.dashboards.filter { $0.id != id }.map(\.label)
+        registry.dashboards[index].named = true
+        registry.dashboards[index].label = SavedDashboardLabel.unique(cleaned, among: others)
+        guard registry != savedDashboardRegistry else { return }
+        commitDashboardRegistry(registry)
+        relabelWidgetSnapshot(dashboardID: id)
+    }
+
     /// What a dashboard's plugin calls its Hermes (the capabilities route's
     /// `name`), read on connect and through a kept connection. A dashboard
     /// the person hasn't named, at an address that names nothing (an IP
