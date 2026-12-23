@@ -31,6 +31,9 @@ struct TranscriptCellEnvironment: Equatable {
         "richChecklistInChat",
         "richCardActions",
         "richCardHostDashboard",
+        // The kept pane sets it on its own rows (chatRowsBeside), which
+        // draw outside the transcript; a transcript row's is nil.
+        "chatRowsKeptChat",
         // The call screen's control row sets it for its own buttons; no
         // transcript row reads it.
         "liveVoiceCallButtonSlotWidth",
