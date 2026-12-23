@@ -132,6 +132,12 @@ final class ChatResumeCoordinator {
         if reference != nil { noteChatOpen() }
     }
 
+    /// The saved chat under a new label (its bot was renamed). Opens
+    /// nothing, so a New chat launch still starts its own.
+    func relabelSession(_ reference: SessionReference, for profile: String) {
+        store.setLastSession(reference, for: profile)
+    }
+
     /// This launch has its chat, whichever it is: nothing opens a new one
     /// by itself from here.
     func noteChatOpen() { opensNewChat = false }

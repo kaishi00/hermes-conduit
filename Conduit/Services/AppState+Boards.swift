@@ -340,18 +340,9 @@ extension AppState {
     /// runtime alias that has since been rebound to a different chat; nil
     /// when only such an alias is left (issue 5239).
     func resolveFloatingLiveCardJumpTarget(_ state: FloatingLiveCardState) async -> String? {
-        var orderedCandidates: [String] = []
-        let floatedDurable = floatingLiveCard.durableID(of: state)
-        if let durable = floatedDurable {
-            orderedCandidates.append(durable)
-        }
-        if !state.primarySessionID.isEmpty, !orderedCandidates.contains(state.primarySessionID) {
-            orderedCandidates.append(state.primarySessionID)
-        }
-        for id in state.sessionIDs.sorted() where !id.isEmpty && !orderedCandidates.contains(id) {
-            orderedCandidates.append(id)
-        }
-        guard !orderedCandidates.isEmpty else { return nil }
+        let durableBeforeSwitch = floatingLiveCard.durableID(of: state)
+        guard durableBeforeSwitch != nil || !state.primarySessionID.isEmpty
+                || state.sessionIDs.contains(where: { !$0.isEmpty }) else { return nil }
         if let targetDashboard = state.dashboardID,
            targetDashboard != dashboardIDOnScreen,
            savedDashboardRegistry.dashboard(with: targetDashboard) != nil {
@@ -361,6 +352,19 @@ extension AppState {
         if !state.workspaceProfile.isEmpty, state.workspaceProfile != activeProfile {
             let switched = await switchProfile(to: state.workspaceProfile, reusing: nil)
             guard switched, activeProfile == state.workspaceProfile else { return nil }
+        }
+        // The switch may have just brought the durable ID of a card floated
+        // without one.
+        let floatedDurable = floatingLiveCard.durableID(of: state) ?? durableBeforeSwitch
+        var orderedCandidates: [String] = []
+        if let durable = floatedDurable {
+            orderedCandidates.append(durable)
+        }
+        if !state.primarySessionID.isEmpty, !orderedCandidates.contains(state.primarySessionID) {
+            orderedCandidates.append(state.primarySessionID)
+        }
+        for id in state.sessionIDs.sorted() where !id.isEmpty && !orderedCandidates.contains(id) {
+            orderedCandidates.append(id)
         }
         // Reject any runtime alias that Hermes has since rebound to a different durable chat.
         let validCandidates = orderedCandidates.filter { candidate in

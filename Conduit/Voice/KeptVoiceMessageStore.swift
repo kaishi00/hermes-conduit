@@ -30,7 +30,8 @@ struct KeptVoiceMessage: Codable, Equatable, Sendable {
     let duration: TimeInterval
     /// What was said, so far as its words came before Conduit stopped.
     var transcript: String
-    /// False while its last words were still on their way.
+    /// False while its last words were still on their way, or when they
+    /// never came: the transcript is only part of the message.
     var wordsSettled: Bool
     /// The send had started: the message may already be in the chat.
     var sendStarted: Bool

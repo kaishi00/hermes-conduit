@@ -2763,6 +2763,10 @@ struct GroupRoomSettingsSheet: View {
             && GroupRoomTurns.member(withID: draft.leadMemberID, in: members)?.isPeer == false
     }
 
+    private var canReadLeadPushes: Bool {
+        appState.readingRoomRuntime { appState.isConnected && appState.notifierPlugin.reports(RoomLeadPushes.capability) }
+    }
+
     private var leadPushesChanged: Bool { offersLeadPushes && leadPushes != originalLeadPushes }
 
     var body: some View {
@@ -2877,8 +2881,11 @@ struct GroupRoomSettingsSheet: View {
             roomID = appState.activeRoomSurface?.room.roomID
             loaded = true
         }
-        .task {
-            guard let roomID = appState.activeRoomSurface?.room.roomID,
+        // Again once the plugin says it has the setting: its report can land
+        // after the sheet opens.
+        .task(id: canReadLeadPushes) {
+            guard canReadLeadPushes, leadPushes == nil,
+                  let roomID = appState.activeRoomSurface?.room.roomID,
                   let kept = await appState.readRoomLeadPushes(roomID: roomID) else { return }
             leadPushes = kept
             originalLeadPushes = kept

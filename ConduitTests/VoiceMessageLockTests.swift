@@ -408,6 +408,30 @@ final class VoiceMessageLockTests: XCTestCase {
         XCTAssertEqual(harness.transport.queuedPrompts, ["chat-a"])
     }
 
+    /// Words that stop short of the recording never go without its audio.
+    func testAMessageWhoseRecognizerFailedMidwayWaitsItsTurnWithItsAudio() async throws {
+        let rig = Rig(failsAfterFirstWords: true)
+        let harness = makeHarness()
+        openChat("chat-a", in: harness)
+        harness.appState.busyInputMode = .steer
+        harness.appState.turnState = .running
+        await harness.appState.startVoiceMessage(recorder: rig.recorder)
+        rig.recorder.isHeld = true
+        rig.recorder.lock()
+        for _ in 0..<100 where rig.recorder.meter.transcript.isEmpty { await Task.yield() }
+        XCTAssertEqual(rig.recorder.meter.transcript, "only the start")
+        rig.feed(seconds: 1)
+
+        let sent = await harness.appState.sendVoiceMessageWhenStopped(take: rig.recorder.take, recorder: rig.recorder)
+
+        XCTAssertTrue(sent)
+        XCTAssertTrue(harness.transport.steers.isEmpty)
+        XCTAssertEqual(harness.transport.queuedPrompts, ["chat-a"])
+        let prompt = try XCTUnwrap(harness.transport.prompts.first?.text)
+        XCTAssertTrue(prompt.contains("@file:/test/voice.m4a"), "with its audio")
+        XCTAssertTrue(prompt.contains("Partial transcript"), prompt)
+    }
+
     func testASentMessageWhoseIdCameToNameAnotherChatIsKeptNotSent() async throws {
         let rig = Rig()
         let harness = makeHarness()
@@ -903,7 +927,7 @@ final class VoiceMessageLockTests: XCTestCase {
             directory: FileManager.default.temporaryDirectory.appendingPathComponent("VoiceMessages-\(UUID().uuidString)", isDirectory: true)
         )
 
-        init(makeRecognizerGate: Gate? = nil, hangsOnStop: Bool = false, hearsWords: Bool = true) {
+        init(makeRecognizerGate: Gate? = nil, hangsOnStop: Bool = false, hearsWords: Bool = true, failsAfterFirstWords: Bool = false) {
             let source = source
             let clock = clock
             var recognizerGate = makeRecognizerGate
@@ -915,6 +939,7 @@ final class VoiceMessageLockTests: XCTestCase {
                     let gate = recognizerGate
                     recognizerGate = nil
                     await gate?.wait()
+                    if failsAfterFirstWords { return FailingRecognizer() }
                     return hangsOnStop ? HangingStopRecognizer() : FrameCountingRecognizer(hearsWords: hearsWords)
                 },
                 now: { clock.now },
@@ -1144,6 +1169,24 @@ private final class FrameCountingRecognizer: DictationRecognizer {
         onUpdate = nil
         input = nil
     }
+}
+
+/// Hears a few words, then fails while the recording goes on.
+@MainActor
+private final class FailingRecognizer: DictationRecognizer {
+    let settleTimeout: Duration = .seconds(2)
+    let holdsWordsWhileSettling = false
+
+    func begin(format: AVAudioFormat, onUpdate: @escaping @MainActor (DictationUpdate) -> Void) throws -> any DictationAudioInput {
+        Task { @MainActor in
+            onUpdate(.text("only the start", isFinal: false))
+            onUpdate(.failed("gone"))
+        }
+        return CountingInput()
+    }
+
+    func endAudio() {}
+    func cancel() {}
 }
 
 /// Never finishes settling on `endAudio()`, holding `phase == .finishing`

@@ -177,6 +177,9 @@ final class MissingSessionRecoveryTests: XCTestCase {
         XCTAssertEqual(next.pick, .newChat)
         next.rememberSession(nil, for: "default")
         XCTAssertEqual(next.pick, .newChat, "no chat is open yet")
+        next.relabelSession(.bot(botName: "work", label: "Renamed", sessionID: "saved"), for: "default")
+        XCTAssertEqual(next.lastSessionID(for: "default"), "saved")
+        XCTAssertEqual(next.pick, .newChat, "a rename opens no chat")
         next.noteChatOpen()
         XCTAssertEqual(next.pick, .continueWhereLeftOff)
     }
