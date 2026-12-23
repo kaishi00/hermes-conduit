@@ -2931,8 +2931,9 @@ enum AttachmentPreviewFilename {
 }
 
 /// A message's file that isn't a picture: opens in Quick Look, a long paste
-/// in a page to read and copy (issue 5111), and audio plays in place. A chat's sent files, and a group room's
-/// (GroupMessageFiles), read from the room's files.
+/// in a page to read and copy (issue 5111), and audio plays in place. A
+/// chat's sent files, and a group room's (GroupMessageFiles), read from the
+/// room's files.
 struct UserDocumentAttachmentChip: View {
     let attachment: Attachment
     let gatewayResolver: GatewayMediaDataURLResolver?
