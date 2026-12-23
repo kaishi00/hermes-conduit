@@ -139,7 +139,8 @@ enum ChatImageGallery {
                 items += markdownItems(message.content, resolver: resolver, recognizesGatewayMedia: resolver != nil)
             default:
                 if let tool = message.tool,
-                   case .media(let paths)? = ToolResultPresentation.cached(toolName: tool.name, output: tool.output)?.body {
+                   let paths = ToolResultPresentation.cached(toolName: tool.name, input: tool.input, output: tool.output)?.mediaPaths,
+                   !paths.isEmpty {
                     let source = paths.map(ToolResultPresentation.mediaTag(for:)).joined(separator: "\n\n")
                     items += markdownItems(source, resolver: resolver, recognizesGatewayMedia: resolver != nil)
                 }
