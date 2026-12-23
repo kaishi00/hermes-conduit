@@ -693,7 +693,10 @@ extension AppState {
     /// its way, unless Hermes couldn't be reached: the reconnect brings it.
     func openChatPickedFromSavedList(_ sessionID: String) {
         requestOpenSession(sessionID) { [weak self] _ in
-            guard let self, let copy = self.offlineChatPresentation,
+            // A restore that failed for now keeps the copy: its rows are
+            // what the pill and its Retry sit over.
+            guard let self, !self.openChatOpenFailureCanBeRetried,
+                  let copy = self.offlineChatPresentation,
                   copy.isPickedChat, !copy.waitsForHermes else { return }
             self.dismissOfflineChatPresentation()
         }

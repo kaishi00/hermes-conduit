@@ -32,6 +32,18 @@ final class ChatRestorePillTests: XCTestCase {
         )
     }
 
+    /// The rows of the copy `seedCopy` leaves on the phone.
+    private func seedCopy(_ app: AppState) throws {
+        app.offlineChatCache.record(
+            dashboardID: try XCTUnwrap(app.activeDashboardID),
+            profile: "default",
+            sessionID: "chat-a",
+            title: "chat-a",
+            messages: [kept],
+            sessions: [chat()]
+        )
+    }
+
     private func makeApp(_ host: Host) -> AppState {
         let defaults = makeScratchDefaults("ChatRestorePillTests")
         let dashboard = SavedDashboard(id: UUID(), label: "One", normalizedURL: "https://one.example")
@@ -192,6 +204,28 @@ final class ChatRestorePillTests: XCTestCase {
         XCTAssertFalse(opened)
         XCTAssertEqual(refusals, [false])
         XCTAssertEqual(app.activeSessionId, "chat-a", "the tapped chat stays")
+    }
+
+    /// A chat picked in the saved list while connecting opens once the list
+    /// lands. Its restore failing for now leaves the copy under the pill.
+    func testAPickedSavedChatKeepsItsCopyWhenItsRestoreFailsForNow() async throws {
+        let host = Host()
+        let app = makeApp(host)
+        host.failure = transient
+        try seedCopy(app)
+        app.isConnected = false
+        app.presentOfflineChatIfAvailable(dashboardID: try XCTUnwrap(app.activeDashboardID))
+        app.isConnecting = true
+        app.openListedSession(chat())
+        XCTAssertEqual(app.offlineChatPresentation?.isPickedChat, true)
+        app.isConnecting = false
+        app.isConnected = true
+
+        app.openChatPickedFromSavedList("chat-a")
+        await waitUntil { host.resumes == 1 && app.explicitSessionOpenTask == nil }
+
+        XCTAssertEqual(app.chatRowsOnScreen.map(\.id), ["m1"])
+        XCTAssertTrue(app.openChatOpenFailureCanBeRetried)
     }
 
     func testANotificationRouteTriesAFailedRestoreAgain() async {
