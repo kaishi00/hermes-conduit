@@ -64,9 +64,9 @@ enum ComputerSignIn {
             return given.isEmpty ? (URL(string: url)?.host ?? url) : given
         }
 
-        /// The sign-in code sheet's link: the address, the password sign-in,
-        /// Hermes' session token (filled into its form) and the Cloudflare
-        /// Access service token when it has them. Anything else is signed in
+        /// The sign-in code sheet's link: the address, the computer's name
+        /// for it, the password sign-in, Hermes' session token (filled into
+        /// its form) and the Cloudflare Access service token when it has them. Anything else is signed in
         /// on the sign-in step.
         var connectLink: DashboardConnectLink {
             let password = method == "password" ? self.password : nil
@@ -76,7 +76,7 @@ enum ComputerSignIn {
             if let id = lowered["cf-access-client-id"], let secret = lowered["cf-access-client-secret"], !id.isEmpty, !secret.isEmpty {
                 cloudflare = LoginCloudflareState(isEnabled: true, clientID: id, clientSecret: secret)
             }
-            return DashboardConnectLink(address: url, username: password == nil ? nil : username, password: password, cloudflare: cloudflare, sessionToken: sessionToken)
+            return DashboardConnectLink(address: url, username: password == nil ? nil : username, password: password, name: name, cloudflare: cloudflare, sessionToken: sessionToken)
         }
     }
 

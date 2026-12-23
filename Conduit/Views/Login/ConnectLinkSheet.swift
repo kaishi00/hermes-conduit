@@ -3,7 +3,8 @@
 //  Conduit
 //
 //  "Sign in to <name>?" for a sign-in code (DashboardConnectLink), scanned
-//  or tapped as a link. It shows which dashboard and which username, with
+//  or tapped as a link: the saved dashboard's name, else the code's, else
+//  the address's. It shows which dashboard and which username, with
 //  Save sign-in and Face ID, and signs in only on the tap. The code's
 //  password is saved only once the sign-in works, like a typed one.
 //
@@ -62,7 +63,8 @@ struct ConnectLinkSheet: View {
                 username: link.username ?? "",
                 password: link.password ?? "",
                 cloudflare: link.cloudflare ?? LoginSeed.blank.cloudflare,
-                sessionToken: link.sessionToken
+                sessionToken: link.sessionToken,
+                name: codeName
             ))
         }
         .onChange(of: scenePhase) { _, phase in
@@ -89,7 +91,18 @@ struct ConnectLinkSheet: View {
     }
 
     private var name: String {
-        savedDashboard?.label ?? SavedDashboardLabel.derive(from: address)
+        savedDashboard?.label ?? codeName ?? SavedDashboardLabel.derive(from: address)
+    }
+
+    /// The code's name for a dashboard not saved yet, unless another saved
+    /// dashboard already goes by it: a code can't make "Sign in to Home?"
+    /// read as the Home already saved at another address.
+    private var codeName: String? {
+        guard savedDashboard == nil, let name = link.name else { return nil }
+        let taken = appState.savedDashboardRegistry.dashboards.contains {
+            $0.label.compare(name, options: [.caseInsensitive, .diacriticInsensitive]) == .orderedSame
+        }
+        return taken ? nil : name
     }
 
     private var isOnlyOnHermesComputer: Bool {
