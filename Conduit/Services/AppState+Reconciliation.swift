@@ -4503,7 +4503,7 @@ extension AppState {
                 tool.id.flatMap { $0.isEmpty ? nil : $0 } ?? tool.name
             }
             return Signature(role: message.role, content: message.content, tool: tool,
-                             isCommentary: message.isProgressNote)
+                             isCommentary: message.historyCommentary != nil)
         }
         // Only a message both lists hold once pairs: a text repeated ("yes",
         // "continue") can't tell which copy is which, above all against a

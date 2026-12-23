@@ -338,7 +338,7 @@ extension AppState {
         let turn = messages.index(after: userIndex)
         guard turn < messages.endIndex else { return nil }
         return messages[turn...].lastIndex {
-            $0.role == role && !$0.isProgressNote && $0.content.trimmingCharacters(in: .whitespacesAndNewlines) == text
+            $0.role == role && $0.historyCommentary == nil && $0.content.trimmingCharacters(in: .whitespacesAndNewlines) == text
         }
     }
 
@@ -427,7 +427,7 @@ extension AppState {
             // copy below the steps (issue 4430).
             settledRowIndex = twinIndex
         } else if !displayContent.isEmpty,
-                  (isDistinctFailedCompletion || messages.last?.isProgressNote == true
+                  (isDistinctFailedCompletion || messages.last?.historyCommentary != nil
                     || messages.last?.role != displayRole || messages.last?.content != displayContent) {
             messages.append(ChatMessage(
                 id: resolvedMessageID,
@@ -457,10 +457,11 @@ extension AppState {
             settledRowIndex = messages.lastIndex(where: { $0.isAssistantReply })
         }
 
-        // The row a live interim comment settled onto is now the reply.
-        if let rowIndex = settledRowIndex, messages[rowIndex].isLiveCommentary {
-            messages[rowIndex].isLiveCommentary = false
+        // The interim row the answer settled onto is the reply now.
+        if let rowIndex = settledRowIndex, messages[rowIndex].aside != nil {
+            messages[rowIndex].aside = nil
         }
+
         // A turn that ended on an error: its reply row draws the error card
         // (Turn errors), attached only to the row matched or created above.
         if let failure = turnFailure,
@@ -562,7 +563,7 @@ extension AppState {
             timestamp: Self.localTimestamp(),
             author: actingProfile
         )
-        note.isLiveCommentary = true
+        note.aside = .live
         messages.append(note)
         shownChat.interimRowID = id
         shownChat.runningTurnNoteIDs.insert(id)

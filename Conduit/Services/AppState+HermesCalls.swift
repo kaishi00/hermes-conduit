@@ -508,13 +508,10 @@ extension AppState {
         // An ended call's jobs go back before this one notes anything.
         handBackEndedCallJobsNow()
         // The call tells the user how the job went; no voice conversation
-        // announces it again once the opening actually carries the result.
+        // announces it again.
+        voiceBackgroundJobSupervisor.noteCallAnswered(sessionIDs: call.sessionIDs)
         let thread = liveVoiceThreadForOpenChat()
         let opening = phoneHermesCallOpening(for: call, thread: thread)
-        voiceBackgroundJobSupervisor.noteCallAnswered(
-            sessionIDs: call.sessionIDs,
-            delivered: call.waitsOnUser || opening.result != nil
-        )
         let profile = activeProfile
         let intent = PendingVoiceIntent(profile: profile, startsFreshConversation: false, source: .hermesCall)
         // Classic talks in the chat it opens in, and a scheduled run's chat

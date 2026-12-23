@@ -39,8 +39,6 @@ struct HermesCallRequest: Equatable {
         case question
     }
 
-    /// Whether the call is about something Hermes waits on the user for.
-    var waitsOnUser: Bool { kind == .approval || kind == .question }
     /// The host's watch id; empty when the push lost its call object.
     let id: String
     /// How the job ended, or what Hermes waits on; nil when the push didn't

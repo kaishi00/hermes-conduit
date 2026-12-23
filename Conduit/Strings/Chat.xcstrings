@@ -62280,106 +62280,12 @@
         }
       }
     },
-    "Working for %@" : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Arbeitet seit %@"
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Working for %@"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Trabajando durante %@"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Travaille pendant %@"
-          }
-        },
-        "id" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Bekerja selama %@"
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Lavora da %@"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@ 作業中"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@ 동안 작업 중"
-          }
-        },
-        "pl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Pracuje przez %@"
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Trabalhando por %@"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Работает %@"
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@ çalışıyor"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "已工作 %@"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "已工作 %@"
-          }
-        }
-      }
-    },
     "Worked" : {
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Gearbeitet"
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Worked"
           }
         },
         "es" : {
@@ -62397,7 +62303,7 @@
         "id" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Bekerja"
+            "value" : "Telah bekerja"
           }
         },
         "it" : {
@@ -62421,7 +62327,7 @@
         "pl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Pracował"
+            "value" : "Praca zakończona"
           }
         },
         "pt-BR" : {
@@ -62433,7 +62339,7 @@
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Работал"
+            "value" : "Работа выполнена"
           }
         },
         "tr" : {
@@ -62445,13 +62351,13 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "已完成"
+            "value" : "工作已完成"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "已完成"
+            "value" : "工作已完成"
           }
         }
       }
@@ -62462,12 +62368,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Hat %@ gearbeitet"
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Worked for %@"
           }
         },
         "es" : {
@@ -62485,7 +62385,7 @@
         "id" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Bekerja selama %@"
+            "value" : "Telah bekerja selama %@"
           }
         },
         "it" : {
@@ -62497,7 +62397,7 @@
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%@ 作業しました"
+            "value" : "%@作業しました"
           }
         },
         "ko" : {
@@ -62509,7 +62409,7 @@
         "pl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Pracował przez %@"
+            "value" : "Praca trwała %@"
           }
         },
         "pt-BR" : {
@@ -62533,13 +62433,95 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "用时 %@"
+            "value" : "工作了 %@"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "用時 %@"
+            "value" : "工作了 %@"
+          }
+        }
+      }
+    },
+    "Working for %@" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Arbeitet seit %@"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Trabajando desde hace %@"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Travaille depuis %@"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sedang bekerja selama %@"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Al lavoro da %@"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@作業中"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@째 작업 중"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pracuje już %@"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Trabalhando há %@"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Работает уже %@"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ süredir çalışıyor"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已工作 %@"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已工作 %@"
           }
         }
       }

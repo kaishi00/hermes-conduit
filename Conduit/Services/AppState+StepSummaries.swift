@@ -20,7 +20,7 @@ extension AppState {
         let shownStepPreferences = farChatDashboardIDInScope != nil ? chatDisplayPreferences : displayPreferences
         reapStepSummaryQuestions()
         guard ChatStepSummaries.isEnabled(), !sessionId.isEmpty, !isBusy, canAskStepSummaries,
-              let run = ChatStepSummaries.lastRun(in: messages),
+              let run = ChatStepSummaries.lastRun(in: messages, foldsNotes: shownStepPreferences.foldsProgressNotes),
               ChatStepSummaries.isAsked(
                   run,
                   showingTools: shownStepPreferences.showToolProgress,
@@ -47,7 +47,10 @@ extension AppState {
         reapStepSummaryQuestions()
         guard let sessionId = activeSessionId, !sessionId.isEmpty, canAskStepSummaries,
               let start = messages.firstIndex(where: { $0.id == firstMessageID }) else { return }
-        let run = messages[start...].prefix(while: ChatStepGroup.isWork)
+        let joins = chatDisplayPreferences.foldsProgressNotes
+            ? ChatStepGroup.workFlags(messages) : messages.map(ChatStepGroup.isStep)
+        let end = joins[start...].firstIndex(of: false) ?? messages.endIndex
+        let run = messages[start..<end].filter(ChatStepGroup.isStep)
         let steps = run.compactMap { $0.role == .tool ? $0.tool : nil }
         guard !steps.isEmpty, !steps.contains(where: { $0.status == .running }),
               let toolID = ChatStepSummaries.key(toolIDs: run.map { $0.tool?.id }) else { return }

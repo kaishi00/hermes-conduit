@@ -566,16 +566,6 @@ extension VoiceConversationControllerTests {
         XCTAssertNil(supervisor.takePendingNotice(), "The call that was answered told it")
     }
 
-    func testAnsweringWithoutResultLeavesTheJobsNotice() async {
-        let (supervisor, _, _) = hermesCallSupervisor()
-        beginHermesCall(supervisor)
-        _ = await supervisor.performVoiceCommand(.start(instructions: "check the router"))
-        supervisor.noteCallAnswered(sessionIDs: ["st-1"], delivered: false)
-        supervisor.observe(.messageComplete(sessionId: "rt-1", messageId: nil, content: "All good.", reasoning: nil))
-
-        XCTAssertNotNil(supervisor.takePendingNotice(), "The call had no result to tell")
-    }
-
     func testCallMeMarkersAndToolArgumentsNameTheScope() {
         XCTAssertEqual(GPTLiveDelegationBridge.callMeMarker(in: "Call me:")?.scope, .latest)
         XCTAssertEqual(GPTLiveDelegationBridge.callMeMarker(in: " call me: check the server")?.rest, "check the server")

@@ -97,19 +97,20 @@ enum ChatStepSummaries {
 
     /// The finished turn's last run of steps, when it folds and has a tool
     /// call to describe: the steps closest to the end, after the user's
-    /// last message. Progress notes bound the worked section but aren't
-    /// counted as steps.
-    static func lastRun(in messages: [ChatMessage]) -> [ChatMessage]? {
+    /// last message. With Fold progress notes, the worked section's steps,
+    /// whatever notes stand between them.
+    static func lastRun(in messages: [ChatMessage], foldsNotes: Bool = false) -> [ChatMessage]? {
+        let joins = foldsNotes ? ChatStepGroup.workFlags(messages) : messages.map(ChatStepGroup.isStep)
         var end = messages.endIndex
-        while end > messages.startIndex, !ChatStepGroup.isWork(messages[end - 1]) {
+        while end > messages.startIndex, !joins[end - 1] {
             if messages[end - 1].role == .user { return nil }
             end -= 1
         }
         var start = end
-        while start > messages.startIndex, ChatStepGroup.isWork(messages[start - 1]) {
+        while start > messages.startIndex, joins[start - 1] {
             start -= 1
         }
-        let run = messages[start..<end].filter { $0.role == .tool || $0.role == .reasoning }
+        let run = messages[start..<end].filter(ChatStepGroup.isStep)
         let tools = run.filter { $0.role == .tool }
         // A step still running means the turn hasn't settled.
         guard !tools.contains(where: { $0.tool?.status == .running }) else { return nil }

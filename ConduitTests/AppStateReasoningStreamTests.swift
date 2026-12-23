@@ -873,11 +873,9 @@ final class AppStateReasoningStreamTests: XCTestCase {
         let commentary = try XCTUnwrap(state.messages.firstIndex { $0.content == "Looking at the logs first." })
         let tool = try XCTUnwrap(state.messages.firstIndex { $0.role == .tool })
         XCTAssertLessThan(commentary, tool)
-        XCTAssertTrue(state.messages[commentary].isProgressNote)
-        XCTAssertFalse(state.messages[commentary].isAssistantReply)
+        XCTAssertEqual(state.messages[commentary].aside, .live)
         let answer = try XCTUnwrap(state.messages.lastIndex { $0.content == "All clear." })
-        XCTAssertFalse(state.messages[answer].isProgressNote)
-        XCTAssertTrue(state.messages[answer].isAssistantReply)
+        XCTAssertNil(state.messages[answer].aside)
     }
 
     /// Streamed commentary beside a tool call (`already_streamed: true`) is
@@ -927,7 +925,7 @@ final class AppStateReasoningStreamTests: XCTestCase {
             state.handleStreamEvent(.messageStart(sessionId: "stored-a"))
 
             XCTAssertEqual(assistantRows(in: state), ["Here it is."], flags)
-            XCTAssertFalse(state.messages.first { $0.content == "Here it is." }?.isProgressNote ?? true, "the previewed reply settles onto its interim row as the reply")
+            XCTAssertNil(try XCTUnwrap(state.messages.first { $0.content == "Here it is." }).aside, "the previewed reply settles onto its interim row as the reply")
         }
     }
 

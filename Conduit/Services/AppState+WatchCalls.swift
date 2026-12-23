@@ -120,7 +120,6 @@ extension AppState {
         guard watchConnectionIsCurrent(connection) else {
             throw WatchDirectPrepareError(WatchVoiceStartFailure.connectionChanged)
         }
-        noteWatchCallAnswered(for: target, opening: hermesCall)
         func instruction(_ hostToolsBriefing: String) -> String {
             GeminiLiveConversationController.instructions(
                 search: search,
@@ -233,7 +232,6 @@ extension AppState {
         guard watchConnectionIsCurrent(connection) else {
             throw WatchDirectPrepareError(WatchVoiceStartFailure.connectionChanged)
         }
-        noteWatchCallAnswered(for: target, opening: hermesCall)
         return WatchBridgePlan(
             briefing: GPTLiveConversationController.briefing(
                 memory: nil, // Reusable setup: private notes arrive only on a live connection.
@@ -340,7 +338,6 @@ extension AppState {
         guard watchConnectionIsCurrent(connection) else {
             throw WatchDirectPrepareError(WatchVoiceStartFailure.connectionChanged)
         }
-        noteWatchCallAnswered(for: target, opening: hermesCall)
         func instruction(_ hostToolsBriefing: String) -> String {
             GeminiLiveConversationController.instructions(
                 search: search,
@@ -437,10 +434,6 @@ extension AppState {
         var greeting = AppState.localLiveSpokenGreeting(preferences.liveVoiceStyle.greeting)
         let hermesCall = await hermesCallLookup
         let waiting = await waitingLookup
-        guard watchConnectionIsCurrent(connection) else {
-            throw WatchDirectPrepareError(WatchVoiceStartFailure.connectionChanged)
-        }
-        noteWatchCallAnswered(for: target, opening: hermesCall)
         if let hermesCall {
             // Why Hermes called, with the question's choices or the
             // command; one the Watch can't answer is answered on the iPhone.
@@ -459,10 +452,14 @@ extension AppState {
         )
     }
 
-    /// The call's opening carries the result; the caller tells the supervisor
-    /// once the call is actually starting on a still-current connection.
+    /// What a Watch call that answers a call from Hermes opens with
+    /// (designs/hermes-calls-watch.md): the news the phone's own answer
+    /// gives, with the reply read from the call's chat. Nil for any other
+    /// Watch call. The call tells the user how the job went, so no voice
+    /// conversation announces it again.
     func watchHermesCallOpening(for target: ConduitNotificationTarget?) async -> HermesCallOpening? {
         guard let target, let call = target.call else { return nil }
+        voiceBackgroundJobSupervisor.noteCallAnswered(sessionIDs: call.sessionIDs)
         var result: String?
         // Read on the dashboard in use only: another's chat isn't there.
         if target.dashboardID == nil || target.dashboardID == activeDashboardID {
@@ -474,14 +471,6 @@ extension AppState {
             )).settled.text
         }
         return HermesCallOpening(kind: call.kind, title: call.title, result: result, reason: call.reason, sessionIDs: call.sessionIDs)
-    }
-
-    func noteWatchCallAnswered(for target: ConduitNotificationTarget?, opening: HermesCallOpening?) {
-        guard let target, let call = target.call else { return }
-        voiceBackgroundJobSupervisor.noteCallAnswered(
-            sessionIDs: call.sessionIDs,
-            delivered: call.waitsOnUser || opening?.result != nil
-        )
     }
 
     /// The connection a Watch call started now would belong to: the bot

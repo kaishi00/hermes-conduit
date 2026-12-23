@@ -7173,8 +7173,13 @@ enum MessageNormalizer {
     ) -> [ChatMessage] {
         var messages: [ChatMessage] = []
         var callsById = [String: ChatMessage]()
+        // The reply row just read: a tool row straight after it is the call
+        // its words led into (a resume's compact rows keep them apart).
+        var justSaidID: String?
 
         for (index, item) in payload.enumerated() {
+            let saidID = justSaidID
+            justSaidID = nil
             let envelope = item.objectValue ?? [:]
             // Session history can wrap the actual persisted message in a
             // `message`, `payload`, or (when it is itself a message) `data`
@@ -7426,6 +7431,9 @@ enum MessageNormalizer {
                             status: .complete
                         )
                     )
+                    if let saidID, messages.last?.id == saidID, ChatStepGroup.isStep(m) {
+                        messages[messages.count - 1].aside = .beforeTool
+                    }
                     messages.append(m)
                 }
                 continue
@@ -7516,6 +7524,16 @@ enum MessageNormalizer {
             // an assistant row that has no visible content of its own.
             let keptBase = !content.isEmpty || (role != .assistant && tools.isEmpty)
             if keptBase {
+                if role == .assistant, base.displayKind == nil {
+                    // Words leading into a question or a board are part of
+                    // what it says, not a note on the way.
+                    if let call = tools.first {
+                        let row = ChatMessage(id: id, role: .tool, content: "", timestamp: base.timestamp, tool: call)
+                        if ChatStepGroup.isStep(row) { base.aside = .beforeTool }
+                    } else {
+                        justSaidID = base.id
+                    }
+                }
                 messages.append(base)
             } else if turnDuration != nil, tools.isEmpty, messages.count > retainedBefore {
                 messages[messages.count - 1].turnDuration = turnDuration

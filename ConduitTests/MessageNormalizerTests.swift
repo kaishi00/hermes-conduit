@@ -84,14 +84,34 @@ final class MessageNormalizerTests: XCTestCase {
         XCTAssertEqual(toolsOnly.first?.turnDuration, 72)
     }
 
-    func testOfflineCacheRoundTripsTurnDuration() throws {
+    /// Fold progress notes finds the words said on the way to a tool, in the
+    /// history route's rows and a resume's compact ones; words before a
+    /// question are part of it.
+    func testWordsStoredWithTheirToolCallAreMarkedAsSaidOnTheWay() {
+        func said(_ tool: String) -> AnyCodable {
+            .object([
+                "id": .string("s-\(tool)"), "role": .string("assistant"), "content": .string("Looking now"),
+                "tool_calls": .array([.object(["id": .string("call-\(tool)"), "name": .string(tool)])])
+            ])
+        }
+        XCTAssertEqual(MessageNormalizer.normalizeMessages([said("search")]).map(\.aside), [.beforeTool, nil])
+        XCTAssertEqual(MessageNormalizer.normalizeMessages([said("clarify")]).map(\.aside), [nil, nil])
+        let compact = MessageNormalizer.normalizeMessages([
+            .object(["id": .string("a"), "role": .string("assistant"), "content": .string("Looking now")]),
+            .object(["id": .string("t"), "role": .string("tool"), "name": .string("search"), "context": .string("logs")]),
+            .object(["id": .string("b"), "role": .string("assistant"), "content": .string("Done")])
+        ])
+        XCTAssertEqual(compact.map(\.aside), [.beforeTool, nil, nil])
+    }
+
+    func testOfflineCacheRoundTripsTurnDurationAndAside() throws {
         var note = ChatMessage(id: "n", role: .assistant, content: "Checking", timestamp: "1")
-        note.isLiveCommentary = true
+        note.aside = .live
         note.turnDuration = 72
         let cached = try XCTUnwrap(OfflineCachedMessage(note))
         let decoded = try JSONDecoder().decode(OfflineCachedMessage.self, from: JSONEncoder().encode(cached))
         XCTAssertEqual(decoded.chatMessage.turnDuration, 72)
-        XCTAssertTrue(decoded.chatMessage.isLiveCommentary)
+        XCTAssertEqual(decoded.chatMessage.aside, .live)
     }
 
     func testHistoryEmptyAndMalformedProjectionsNeverFallBackOrPromoteSidecars() {
