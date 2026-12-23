@@ -438,7 +438,7 @@ extension AppState {
     /// that finds the connection let go or replaced, keeps nothing.
     func readKeptPluginReport(_ kept: KeptDashboardRuntime, for id: UUID) {
         Task { @MainActor [weak self] in
-            guard let self, let response = try? await self.readKeptDashboardJSON(kept.bridge, path: NotifierPluginStatus.path),
+            guard let self, let response = try? await self.readKeptPluginReport(kept.bridge, of: id),
                   self.keptDashboardRuntimes[id]?.bridge === kept.bridge else { return }
             self.keepPluginReport(response, of: kept, for: id)
         }
@@ -470,7 +470,11 @@ extension AppState {
         // this kept dashboard was away (#5060's leftovers).
         flushPendingVoiceCallLefts(for: id)
         // Which versions to install, chosen here while it was away.
-        Task { await syncOtherDashboardPluginChannel(id, report: response) }
+        let told = pluginChannelTells[id]
+        Task {
+            guard pluginChannelTells[id] == told else { return }
+            await syncOtherDashboardPluginChannel(id, report: response)
+        }
     }
 
     /// Ensures a kept runtime knows what its plugin serves (from the report

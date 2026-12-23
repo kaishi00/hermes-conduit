@@ -152,7 +152,7 @@ extension AppState {
                 // read through its kept connection, with none of the
                 // screen's follow-on syncs (widgets, Watch, sharing), which
                 // would take that dashboard for the one on screen.
-                if let response = try? await readKeptDashboardJSON(kept.bridge, path: NotifierPluginStatus.path),
+                if let response = try? await readKeptPluginReport(kept.bridge, of: id),
                    keptDashboardRuntimes[id]?.bridge === kept.bridge {
                     keepPluginReport(response, of: kept, for: id)
                 }

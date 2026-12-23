@@ -21,9 +21,6 @@ struct OtherDashboardPlugin: Equatable {
     var runtime: NotifierPluginStatus.Runtime?
     var managedBy: String?
     var hostChannel: NotifierPluginHostChannel?
-    /// How many times its plugin was told a channel, so a read under way
-    /// meanwhile doesn't bring back the one before.
-    var channelsTold = 0
     /// A status read under way.
     var checking = false
     var update = NotifierPluginUpdateSlot()
@@ -74,16 +71,10 @@ extension AppState {
     func readOtherDashboardPlugin(_ id: UUID) async {
         guard let bridge = otherDashboardBridge(id) else { return }
         otherDashboardPlugins[id, default: OtherDashboardPlugin()].checking = true
-        let told = otherDashboardPlugins[id]?.channelsTold ?? 0
         do {
-            let response = try await readKeptDashboardJSON(bridge, path: NotifierPluginStatus.path)
+            let response = try await readKeptPluginReport(bridge, of: id)
             // Signed out of meanwhile: its row is gone, and stays gone.
-            if otherDashboardBridge(id) === bridge {
-                let before = otherDashboardPlugins[id]
-                takeOtherDashboardPluginReport(response, for: id)
-                // Told a channel while this was read: what it kept then stands.
-                if let before, before.channelsTold > told { otherDashboardPlugins[id]?.hostChannel = before.hostChannel }
-            }
+            if otherDashboardBridge(id) === bridge { takeOtherDashboardPluginReport(response, for: id) }
         } catch {
             let state = NotifierPluginStatus.state(from: error)
             if state != .unknown, isCombinedDashboard(id), otherDashboardBridge(id) === bridge {
@@ -133,7 +124,6 @@ extension AppState {
             try await bridge.requestJSON(path: NotifierPluginHostChannel.path, method: "POST", body: body)
         }
         guard let answer, otherDashboardBridge(id) === bridge, isCombinedDashboard(id) else { return }
-        otherDashboardPlugins[id]?.channelsTold += 1
         guard otherDashboardPlugins[id]?.hostChannel != answer else { return }
         otherDashboardPlugins[id]?.hostChannel = answer
         clearSettledOtherDashboardPluginOutcome(id)
@@ -292,7 +282,12 @@ extension AppState {
             // group signs it in again: each request takes the one it has now.
             guard let self, let bridge = self.otherDashboardBridge(id) else { throw DashboardTicketBridgeError.notReady }
             let timeout = path.hasPrefix("/api/dashboard/agent-plugins") ? 180_000 : 12_000
-            return try await bridge.requestJSON(path: path, method: method, body: body, timeoutMilliseconds: timeout)
+            guard path == NotifierPluginStatus.path else {
+                return try await bridge.requestJSON(path: path, method: method, body: body, timeoutMilliseconds: timeout)
+            }
+            return try await self.pluginReport(of: id) {
+                try await bridge.requestJSON(path: path, method: method, body: body, timeoutMilliseconds: timeout)
+            }
         }, install: false, renewSignIn: { [weak self] in
             // A restart that ends the sign-in drops its socket too: the
             // group's quiet sign-in brings a new connection.
@@ -394,7 +389,7 @@ extension AppState {
         var json: [String: Any]?
         while json == nil, Date().timeIntervalSince(started) < Self.notifierPluginGatewayWaitLimit {
             if let bridge = otherDashboardBridge(id) {
-                json = try? await readKeptDashboardJSON(bridge, path: NotifierPluginStatus.path)
+                json = try? await readKeptPluginReport(bridge, of: id)
             }
             if json == nil {
                 try? await Task.sleep(for: .seconds(2))

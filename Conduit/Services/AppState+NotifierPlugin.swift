@@ -293,6 +293,23 @@ extension AppState {
         clearSettledNotifierPluginUpdateOutcome()
     }
 
+    /// A dashboard's capabilities answer, read again when its plugin was told
+    /// which versions to install meanwhile: the older answer names the
+    /// channel it had before, and acting on that would tell it back.
+    func pluginReport(of dashboardID: UUID, read: () async throws -> [String: Any]) async throws -> [String: Any] {
+        while true {
+            let told = pluginChannelTells[dashboardID]
+            let response = try await read()
+            if pluginChannelTells[dashboardID] == told { return response }
+        }
+    }
+
+    func readKeptPluginReport(_ bridge: DashboardTicketBridge, of dashboardID: UUID) async throws -> [String: Any] {
+        try await pluginReport(of: dashboardID) {
+            try await readKeptDashboardJSON(bridge, path: NotifierPluginStatus.path)
+        }
+    }
+
     /// What the plugin on `dashboardID` keeps after it was told, or nil when
     /// there was nothing to tell it or it couldn't be: the next read asks
     /// again. One change at a time: a choice made while one is on its way is
@@ -312,6 +329,7 @@ extension AppState {
                 return kept
             }
             guard let response = try? await post(body), let answer = NotifierPluginHostChannel(from: response) else { return kept }
+            pluginChannelTells[dashboardID, default: 0] += 1
             kept = answer
             host = answer
             guard notifierPluginNoticeChannel != choice else {

@@ -1967,6 +1967,9 @@ final class AppState: ObservableObject {
     /// The dashboards being told which plugin versions to install, one
     /// change at a time (tellNotifierPluginChannel).
     var dashboardsBeingToldPluginChannel: Set<UUID> = []
+    /// How often each was told, so a report from before the last time isn't
+    /// taken for what it says now (pluginReport).
+    var pluginChannelTells: [UUID: Int] = [:]
     /// The list open's shared status read (refreshNotifierPluginStatusOnce),
     /// and the bridge it reads through.
     var notifierPluginStatusSharedRefresh: (bridge: ObjectIdentifier, task: Task<Void, Never>)?

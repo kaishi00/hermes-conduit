@@ -550,6 +550,28 @@ final class VoiceMessageLockTests: XCTestCase {
         XCTAssertTrue(asked.calls.isEmpty)
     }
 
+    /// The bridge says the same "not ready" for a request it never sent and
+    /// for one whose answer it dropped: only the second may have been taken.
+    func testARequestThatWentOutBeforeItsBridgeWasLetGoMayHaveBeenTaken() async throws {
+        for goesOut in [true, false] {
+            let held = HeldDashboardRequests(baseURL: "https://one.example")
+            let bridge = held.bridge
+            bridge.loadWithoutPageForTesting = { [weak bridge] request in
+                bridge?.invalidate()
+                let url = try XCTUnwrap(request.url)
+                return (Data(), try XCTUnwrap(HTTPURLResponse(url: url, statusCode: 504, httpVersion: nil, headerFields: nil)))
+            }
+            if !goesOut { bridge.invalidate() }
+            do {
+                _ = try await VoiceMessageArrival.ask(bridge, path: VoiceMessageArrival.path, method: "POST", body: ["id": "voice-1"])
+                XCTFail("goesOut \(goesOut): answered")
+            } catch {
+                XCTAssertEqual(VoiceMessageArrival.wasUnanswered(error), goesOut)
+            }
+            held.shutdown()
+        }
+    }
+
     func testAMessageForAChatThatWasLeftIsWrittenOutThereAndNeverSteers() async throws {
         let rig = Rig(fails: .settling)
         let (harness, asked) = arrivalHarness([["state": "sent", "status": "queued", "text": "x"]])

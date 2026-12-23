@@ -136,6 +136,32 @@ enum VoiceMessageArrival {
         }
     }
 
+    /// Whether a request left the phone.
+    @MainActor
+    private final class Departure {
+        var isPast = false
+    }
+
+    /// Asks Hermes natively, like a read: the page iOS suspends soon after
+    /// the phone is locked doesn't hold it up. A hand-over is asked again
+    /// only from `send`, which counts the tries.
+    @MainActor
+    static func ask(
+        _ bridge: DashboardTicketBridge, path: String, method: String, body: [String: Any]?
+    ) async throws -> [String: Any] {
+        let departure = Departure()
+        do {
+            return try await bridge.requestJSON(
+                path: path, method: method, body: body, readsOnly: true, retriesDroppedRead: method == "GET",
+                beforeSend: { departure.isPast = true }
+            )
+        } catch DashboardTicketBridgeError.notReady where departure.isPast {
+            // It went out, and the bridge was let go or its page stalled
+            // before the answer: Hermes may have taken it.
+            throw DashboardTicketBridgeError.http(status: 0, detail: "")
+        }
+    }
+
     /// Nothing said what became of the call, so it may have been taken.
     static func wasUnanswered(_ error: Error) -> Bool {
         switch error as? DashboardTicketBridgeError {

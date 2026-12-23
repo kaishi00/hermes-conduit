@@ -287,18 +287,7 @@ extension AppState {
             guard let bridge = self?.dashboardTicketBridge, !bridge.isInvalidated else {
                 throw DashboardTicketBridgeError.notReady
             }
-            do {
-                // Natively, like a read: the page iOS suspends soon after
-                // the phone is locked doesn't hold it up. Asked again only
-                // from `send`, which counts the tries.
-                return try await bridge.requestJSON(
-                    path: path, method: method, body: body, readsOnly: true, retriesDroppedRead: method == "GET"
-                )
-            } catch DashboardTicketBridgeError.notReady where bridge.isInvalidated {
-                // Its dashboard was left while this was on its way: what
-                // came back isn't said, so it may have been taken.
-                throw DashboardTicketBridgeError.http(status: 0, detail: "")
-            }
+            return try await VoiceMessageArrival.ask(bridge, path: path, method: method, body: body)
         }
     }
 
