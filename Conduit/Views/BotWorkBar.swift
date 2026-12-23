@@ -200,15 +200,16 @@ struct BotWorkBar: View {
             shortest: shortestName
         )
         let first = items[start.first].ref
+        let before = items.prefix(start.first).reduce(0) { $0 + (widths[$1.ref] ?? 0) }
         return ScrollViewReader { proxy in
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 0) {
                     ForEach(items, id: \.ref) { item in
                         let name = names[item.ref] ?? item.shownTitle
-                        nameButton(item, name: name, cut: item.ref == first ? start.cut : nil)
-                            // Measured on a copy nobody sees: the cut is
-                            // worked out from the names' own widths, so it
-                            // mustn't change the one it's worked out from.
+                        nameButton(item, name: name, cut: item.ref == first ? start.cut : nil, spare: start.tail)
+                            // Measured on a copy nobody sees: the cut and
+                            // the room to spare are worked out from the
+                            // names' own widths, so they mustn't change them.
                             .background {
                                 nameLabel(item, name: name)
                                     .fixedSize()
@@ -217,10 +218,11 @@ struct BotWorkBar: View {
                             }
                             .id(item.ref)
                     }
-                    // Past the soft end, and as far as the row needs to
-                    // start on a whole name.
-                    Color.clear.frame(width: Self.fade + start.tail, height: 1)
+                    // Past the soft end.
+                    Color.clear.frame(width: Self.fade, height: 1)
                 }
+                // As far as the row needs to start on a whole name.
+                .frame(minWidth: start.tail > 0 ? before + room : nil, alignment: .leading)
             }
             // A sideways scroll takes the height it's offered: only the names'.
             .fixedSize(horizontal: false, vertical: true)
@@ -244,15 +246,17 @@ struct BotWorkBar: View {
         }
     }
 
-    /// `cut`: the width it's cut to, nil at its own.
-    private func nameButton(_ item: BotWorkItem, name: String, cut: CGFloat?) -> some View {
+    /// `cut`: the width it's cut to, nil at its own. `spare`: the row's room
+    /// left over, for the open one's name when it's longer than the others'
+    /// may be: cut short beside an empty space, it looked broken.
+    private func nameButton(_ item: BotWorkItem, name: String, cut: CGFloat?, spare: CGFloat) -> some View {
         let isOpen = item.sessionID == place.openSession
         return Button {
             guard !isOpen else { return }
             Haptics.light()
             appState.openWorkstream(item, profile: place.profile, in: place.farDashboardID)
         } label: {
-            nameLabel(item, name: name).frame(width: cut, alignment: .leading)
+            nameLabel(item, name: name, spare: isOpen ? spare : 0).frame(width: cut, alignment: .leading)
         }
         .buttonStyle(.plain)
         .accessibilityLabel(Text(verbatim: "\(item.shownTitle), \(item.statusText)"))
@@ -261,11 +265,11 @@ struct BotWorkBar: View {
         .accessibilityIdentifier("botWork.name.\(item.ref)")
     }
 
-    private func nameLabel(_ item: BotWorkItem, name: String) -> some View {
+    private func nameLabel(_ item: BotWorkItem, name: String, spare: CGFloat = 0) -> some View {
         let isFinished = !BotWorkBarList.isGoing(item) && item.status != "ready"
         return HStack(spacing: 6) {
             mark(item, isFinished: isFinished)
-            AtMostWidth(width: longestName) { Text(verbatim: name) }
+            AtMostWidth(width: longestName + spare) { Text(verbatim: name) }
         }
         .modifier(BotWorkBarName(isOpen: item.sessionID == place.openSession, isQuiet: isFinished))
     }

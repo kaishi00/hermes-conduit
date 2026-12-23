@@ -83,8 +83,8 @@ enum BotWorkBarList {
     // MARK: - The row
 
     /// Where the row starts: on the name at `first`, cut to `cut` when it
-    /// only fills what the ones after it leave, with `tail` of room added
-    /// after the last name.
+    /// only fills what the ones after it leave, with `tail` of room left
+    /// after the last name, which an open one too long for the row takes.
     struct Start: Equatable {
         var first = 0
         var cut: CGFloat?
