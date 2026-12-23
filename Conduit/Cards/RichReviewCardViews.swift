@@ -584,6 +584,8 @@ struct RichReviewFullScreen: View {
                     .navigationBarTitleDisplayMode(.inline)
                     .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("Done") { dismiss() } } }
             }
+            // As its page does (`HTMLPreviewSheet`).
+            .turnsWithPhone()
         }
     }
 }

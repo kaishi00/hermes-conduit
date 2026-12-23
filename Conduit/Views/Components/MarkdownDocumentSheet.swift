@@ -186,6 +186,8 @@ struct MarkdownDocumentSheet: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { toolbar }
         }
+        // Wide tables and code read better sideways (issue 5184).
+        .turnsWithPhone()
         .interactiveDismissDisabled(openingEditor || saving || draft?.hasChanges == true)
         .task(id: shareText) {
             removeShareDirectory()

@@ -475,7 +475,7 @@ struct PageViewerSheet: View {
 
     var body: some View {
         NavigationStack {
-            Group {
+            ZStack {
                 if let html = model.html {
                     HTMLPreviewWebView(
                         html: HTMLPreviewPage.framed(html, theme: HTMLPreviewTheme(light: colorScheme == .light),
@@ -499,6 +499,10 @@ struct PageViewerSheet: View {
                     ProgressView()
                 }
             }
+            // A wide page can fill the phone turned sideways (issue 5184). On
+            // the page, not the stack: All Live Pages pushed over it is a
+            // list, which stays in portrait.
+            .turnsWithPhone()
             .navigationTitle(Text(verbatim: model.title))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -655,6 +659,8 @@ private struct PresentedLivePage: View {
                 ToolbarItem(placement: .cancellationAction) { Button("Done") { dismiss() } }
             }
         }
+        // Slides are wide (issue 5184).
+        .turnsWithPhone()
     }
 }
 

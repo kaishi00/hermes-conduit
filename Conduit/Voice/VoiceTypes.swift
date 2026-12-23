@@ -587,8 +587,17 @@ struct GPTLiveVoice: Equatable, Identifiable {
     /// The name as shown in the picker ("Cove · Composed").
     var label: String { "\(Self.displayName(name)) · \(style)" }
 
-    /// A voice's name as the picker shows it ("cove" → "Cove").
-    static func displayName(_ name: String) -> String { name.prefix(1).uppercased() + name.dropFirst() }
+    /// A voice's name as the picker shows it ("cove" → "Cove"); a custom
+    /// voice's ID as it is.
+    static func displayName(_ name: String) -> String {
+        isCustom(name) ? name : name.prefix(1).uppercased() + name.dropFirst()
+    }
+
+    /// Whether this is the ID of a voice made in the user's own OpenAI
+    /// account (desktop issue 2301), as the notifier takes one.
+    static func isCustom(_ name: String) -> Bool {
+        name.range(of: "^voice_[A-Za-z0-9_-]{1,64}$", options: .regularExpression) == name.startIndex..<name.endIndex
+    }
 }
 
 /// What a Gemini Live session actually searches with.

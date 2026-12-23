@@ -767,7 +767,12 @@ struct SettingsView: View {
                             }
                         },
                         voice: appState.gptLiveVoice,
-                        setVoice: { appState.setGPTLiveVoice($0) },
+                        // A custom voice's ID is saved as its field goes, a
+                        // switch of profile included: never on the next one.
+                        setVoice: { voice in
+                            guard appState.activeProfile == snapshot.profile else { return }
+                            appState.setGPTLiveVoice(voice)
+                        },
                         memory: appState.gptLiveMemoryEnabled,
                         setMemory: { appState.setGPTLiveMemoryEnabled($0) },
                         watchMemoryPending: appState.watchMemorySyncPending(.gptLive),
@@ -778,7 +783,10 @@ struct SettingsView: View {
                         billing: appState.gptLiveBilling,
                         setBilling: { appState.setGPTLiveBilling($0) },
                         apiVoice: appState.gptLiveAPIVoice,
-                        setAPIVoice: { appState.setGPTLiveAPIVoice($0) },
+                        setAPIVoice: { voice in
+                            guard appState.activeProfile == snapshot.profile else { return }
+                            appState.setGPTLiveAPIVoice(voice)
+                        },
                         apiMaxMinutes: appState.gptLiveAPIMaxMinutes,
                         setAPIMaxMinutes: { appState.setGPTLiveAPIMaxMinutes($0) },
                         apiHermesCalls: appState.gptLiveAPIHermesCalls,
