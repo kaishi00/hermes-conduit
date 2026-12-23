@@ -20,6 +20,9 @@ struct BotWorkSettingsView: View {
     /// Hermes' helper model slot the plugin's work watch reads with, in
     /// this bot's profile; nil until read, or on a plugin without it.
     @State private var watchSlot: HelperModelSlot?
+    /// The Test button's last answer, until the model changes.
+    @State private var decisionTest: DecisionModelTest?
+    @State private var isTestingDecision = false
     /// Names the newest slot read: an older one that answers later is
     /// dropped.
     @State private var watchReads = 0
@@ -61,6 +64,11 @@ struct BotWorkSettingsView: View {
         // Back from its page, or set on Models & providers meanwhile.
         .onReceive(NotificationCenter.default.publisher(for: HelperModelSlot.saved)) { _ in
             Task { await readWatchSlot() }
+            // The host names the model it now asks, and which request it takes.
+            if settings?.decision != nil {
+                decisionTest = nil
+                Task { await load() }
+            }
         }
         .onChange(of: settings?.watchBudget, initial: true) { _, budget in
             if let budget { budgetDraft.committed(budget) }
@@ -144,7 +152,10 @@ struct BotWorkSettingsView: View {
                 caption(Self.coordinationCaption(coordination, botName: botName))
                 if coordination != .off {
                     caption(AppLocalization.string("This doesn’t change what workstreams may do: their approvals stay as set under Safety.", table: .bots))
-                    if let watchSlot {
+                    if let decision = settings.decision {
+                        // Only Automatic passes anything on by itself.
+                        if coordination == .auto { decisionControls(decision) }
+                    } else if let watchSlot {
                         // The same slot as Models & providers > Helper
                         // models, in this bot's profile.
                         NavigationLink {
@@ -216,6 +227,68 @@ struct BotWorkSettingsView: View {
                 caption(Self.approvalsCaption(settings, botName: botName))
             }
         }
+    }
+
+    /// Who passes findings on between workstreams: the switch, the model
+    /// from the usual picker or entered by hand, and a test of it.
+    @ViewBuilder
+    private func decisionControls(_ decision: BotWorkSettings.DecisionModel) -> some View {
+        Toggle(AppLocalization.string("Let a Model Pass On Findings", table: .bots), isOn: binding(\.passesOnFindings))
+            .tint(.conduitAccent)
+            .accessibilityIdentifier("bot.work.decision.on")
+        caption(AppLocalization.string("When a workstream finds or changes something, this model decides which others should hear about it. It’s sent the finding and what the others are working on. Off: they only message each other themselves.", table: .bots))
+        if decision.isOn {
+            if let watchSlot {
+                NavigationLink {
+                    HelperModelPage(slot: watchSlot, settings: watchModelSettings)
+                } label: {
+                    ModelChooserLinkRow(
+                        title: AppLocalization.string("Decision Model", table: .bots),
+                        value: decision.model.isEmpty ? AppLocalization.string("Choose a Model", table: .bots) : decision.model,
+                        detail: decision.endpoint.isEmpty ? decision.provider : AppLocalization.string("Entered by Hand", table: .bots)
+                    )
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("bot.work.decision.model")
+            }
+            if !decision.endpoint.isEmpty { caption(decision.endpoint) }
+            if let words = decision.formatCaption { caption(words) }
+            NavigationLink {
+                DecisionModelEntryPage(decision: decision) { entry, confirmed in
+                    await appState.setDecisionModel(entry, confirmed: confirmed, profile: profile)
+                }
+            } label: {
+                Text(decision.endpoint.isEmpty
+                    ? AppLocalization.string("Enter One by Hand", table: .bots)
+                    : AppLocalization.string("Edit Endpoint", table: .bots))
+            }
+            .buttonStyle(.settings)
+            .accessibilityIdentifier("bot.work.decision.byHand")
+            Button {
+                Task { @MainActor in await testDecisionModel() }
+            } label: {
+                if isTestingDecision { ProgressView() } else { Text(AppLocalization.string("Test", table: .bots)) }
+            }
+            .buttonStyle(.settings)
+            .disabled(isTestingDecision || isSaving || decision.model.isEmpty)
+            .accessibilityIdentifier("bot.work.decision.test")
+            if let decisionTest {
+                Text(verbatim: decisionTest.text)
+                    .scaledFont(.footnote)
+                    .foregroundStyle(decisionTest.works ? Color.secondary : Color.red)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+    }
+
+    @MainActor
+    private func testDecisionModel() async {
+        guard !isTestingDecision else { return }
+        isTestingDecision = true
+        decisionTest = nil
+        defer { isTestingDecision = false }
+        decisionTest = await appState.testDecisionModel(profile: profile)
+            ?? DecisionModelTest(works: false, text: AppLocalization.string("Couldn’t run the test. Try again.", table: .bots))
     }
 
     /// The watch budget's controls, only where the host sent a valid pair

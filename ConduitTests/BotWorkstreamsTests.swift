@@ -1879,6 +1879,87 @@ extension BotModeTests {
         XCTAssertFalse(BotWorkSettingsView.showsWatchBudget(coordinationMissing))
     }
 
+    // MARK: The decision model
+
+    private func decisionResponse(_ route: Any?, _ model: [String: Any]?) -> [String: Any] {
+        var response: [String: Any] = ["ok": true, "policy": "lookups", "max_running": 3, "coordination": "auto"]
+        response["impact_route"] = route
+        response["decision_model"] = model
+        return response
+    }
+
+    func testDecisionModelNeedsAHostThatTakesOne() throws {
+        XCTAssertNil(try XCTUnwrap(BotWorkSettings(response: decisionResponse(nil, nil))).decision)
+        XCTAssertNil(try XCTUnwrap(BotWorkSettings(response: decisionResponse("on", nil))).decision)
+        XCTAssertNil(try XCTUnwrap(BotWorkSettings(response: decisionResponse("sometimes", ["provider": "a", "model": "b"]))).decision)
+
+        let jev = try XCTUnwrap(BotWorkSettings(response: decisionResponse("on", [
+            "provider": "opencode-go", "model": "jev-1.16", "endpoint": "", "format": "systemone", "has_key": false
+        ])).decision)
+        XCTAssertEqual(jev, .init(isOn: true, provider: "opencode-go", model: "jev-1.16", format: .systemone))
+
+        // Hermes' "auto" is the bot's own model, which never decides.
+        let unset = try XCTUnwrap(BotWorkSettings(response: decisionResponse("off", ["provider": "auto", "model": "x"])).decision)
+        XCTAssertEqual(unset, .init(isOn: false))
+        XCTAssertNil(unset.formatCaption)
+    }
+
+    func testDecisionModelSwitchIsTheOnlyPartThePluginIsSent() throws {
+        let on = try XCTUnwrap(BotWorkSettings(response: decisionResponse("on", ["provider": "p", "model": "m"])))
+        var off = on
+        off.passesOnFindings = false
+        XCTAssertEqual(off.change(from: on) as? [String: String], ["impact_route": "off"])
+        var another = on
+        another.decision?.model = "other"
+        XCTAssertTrue(another.change(from: on).isEmpty)
+        // A host without one is never sent the switch.
+        let older = try XCTUnwrap(BotWorkSettings(response: decisionResponse(nil, nil)))
+        var tried = older
+        tried.passesOnFindings = true
+        XCTAssertTrue(tried.change(from: older).isEmpty)
+    }
+
+    func testDecisionModelEnteredByHand() {
+        var entry = DecisionModelEntry()
+        XCTAssertNotNil(entry.problem)
+        entry.model = " gpt-6-luna "
+        for address in ["api.openai.com/v1/decisions", "ftp://example.com/x", "https://", "https://me:pw@api.openai.com/v1/decisions"] {
+            entry.endpoint = address
+            XCTAssertNotNil(entry.problem, address)
+        }
+        entry.endpoint = " https://api.openai.com/v1/decisions "
+        XCTAssertNil(entry.problem)
+        // An empty key leaves the saved one alone, so it isn't sent.
+        XCTAssertEqual(entry.endpointBody, ["base_url": "https://api.openai.com/v1/decisions"])
+        entry.key = " sk-hand "
+        XCTAssertEqual(entry.endpointBody, ["base_url": "https://api.openai.com/v1/decisions", "api_key": "sk-hand"])
+        let body = entry.setting.assignmentBody(profile: "herta")
+        XCTAssertEqual(body["task"] as? String, "conduit_work_watch")
+        XCTAssertEqual(body["provider"] as? String, "custom")
+        XCTAssertEqual(body["model"] as? String, "gpt-6-luna")
+        XCTAssertFalse(String(describing: entry.setting).contains("sk-hand"))
+    }
+
+    func testDecisionModelTestSaysWhatHappened() {
+        XCTAssertEqual(DecisionModelTest(response: ["works": true, "model": "jev-1.16"]), .init(works: true, text: "It works: jev-1.16 answered."))
+        XCTAssertEqual(DecisionModelTest(response: ["works": false, "why": "http-401"]).text, "The provider refused the key.")
+        XCTAssertEqual(DecisionModelTest(response: [:]).text, "Couldn’t reach the model.")
+    }
+
+    @MainActor
+    func testDecisionModelTestAsksTheHostForTheBot() async throws {
+        var asked: [(String, String)] = []
+        let client = BotWorkSettingsClient(profile: "herta", parameter: "conduit_profile") { path, method, _ in
+            asked.append((path, method))
+            return ["ok": true, "works": true, "model": "jev-1.16"]
+        }
+        let answer = try await client.testDecisionModel()
+        XCTAssertTrue(answer.works)
+        XCTAssertEqual(asked.count, 1)
+        XCTAssertEqual(asked[0].1, "POST")
+        XCTAssertTrue(asked[0].0.hasPrefix("/api/plugins/conduit_push/workstreams/settings/test-model?conduit_profile=herta"), asked[0].0)
+    }
+
     func testWatchBudgetPresetsCustomApplyAndCaptions() throws {
         XCTAssertEqual(BotWorkSettingsView.watchBudgetChoices().map(\.id),
                        [.economy, .standard, .high, .custom])

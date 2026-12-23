@@ -598,6 +598,13 @@ extension AppState {
         return saved
     }
 
+    /// Asks the host to try a bot's saved decision model; nil when the host
+    /// couldn't be asked.
+    func testDecisionModel(profile: String) async -> DecisionModelTest? {
+        guard servesBotWorkSettings, isConnected else { return nil }
+        return try? await botWorkSettingsClient(profile: profile).testDecisionModel()
+    }
+
     /// A bot's work as read. The open chat's title reads it too (a
     /// workstream's chat takes its task's title), and the chat screen
     /// watches only AppState, so it's told when that changes.
