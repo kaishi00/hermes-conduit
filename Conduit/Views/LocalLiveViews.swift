@@ -212,6 +212,7 @@ struct LocalLiveFrontModelSettingsView: View {
     @State private var urlDraft = ""
     @State private var modelDraft = ""
     @State private var keyDraft = ""
+    @State private var thinkingDraft = ""
     @State private var isSaving = false
     /// A save's error, or a read's that kept what's shown.
     @State private var errorMessage: String?
@@ -223,6 +224,21 @@ struct LocalLiveFrontModelSettingsView: View {
     static let baseURLKey = "voice.local_live.front_model.base_url"
     static let modelKey = "voice.local_live.front_model.model"
     static let apiKeyKey = "voice.local_live.front_model.api_key"
+    static let reasoningEffortKey = "voice.local_live.front_model.reasoning_effort"
+
+    /// What Thinking offers: the model's own default ("", which the plugin
+    /// reads as unset) and the levels, with one set by hand kept.
+    static func thinkingChoices(keeping effort: String) -> [(id: String, title: String)] {
+        let offered: [ReasoningEffortLevel] = [.off, .low, .medium, .high]
+        var choices: [(id: String, title: String)] = [(id: "", title: AppLocalization.string("Model default", table: .voice))]
+        choices += ReasoningEffortLevel.allCases
+            .filter { offered.contains($0) || $0.rawValue == effort }
+            .map { (id: $0.rawValue, title: $0.title) }
+        if !choices.contains(where: { $0.id == effort }) {
+            choices.append((id: effort, title: ReasoningEffortLevel.displayTitle(for: effort)))
+        }
+        return choices
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -253,6 +269,21 @@ struct LocalLiveFrontModelSettingsView: View {
                         .autocorrectionDisabled()
                         .textInputAutocapitalization(.never)
                         .accessibilityIdentifier("voice.localLive.frontModel.key")
+                }
+                // A plugin from before the setting would ignore it.
+                if let effort = status?.reasoningEffort {
+                    ConduitMenuPicker(
+                        value: thinkingDraft,
+                        choices: Self.thinkingChoices(keeping: effort),
+                        onSelect: { thinkingDraft = $0 }
+                    ) {
+                        Text("Thinking").scaledFont(.subheadline.weight(.semibold))
+                    }
+                    .accessibilityIdentifier("voice.localLive.frontModel.thinking")
+                    Text(AppLocalization.string("For a model that thinks before it answers. Off starts talking soonest, and higher levels think longer. If your model's server refuses the setting, keep Model default.", table: .voice))
+                        .scaledFont(.caption)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
                 HStack(spacing: 16) {
                     Button(AppLocalization.string("Save")) { Task { await save() } }
@@ -325,6 +356,7 @@ struct LocalLiveFrontModelSettingsView: View {
 
     private var hasChanges: Bool {
         trimmedURL != (status?.baseURL ?? "") || trimmedModel != (status?.model ?? "")
+            || thinkingDraft != (status?.reasoningEffort ?? "")
             || !keyDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
@@ -357,6 +389,7 @@ struct LocalLiveFrontModelSettingsView: View {
         status = service.lastFrontModel
         urlDraft = status?.baseURL ?? ""
         modelDraft = status?.model ?? ""
+        thinkingDraft = status?.reasoningEffort ?? ""
     }
 
     private func apply(_ voice: SpeechServerVoiceStatus) {
@@ -364,6 +397,7 @@ struct LocalLiveFrontModelSettingsView: View {
         status = voice.frontModel
         urlDraft = voice.frontModel?.baseURL ?? ""
         modelDraft = voice.frontModel?.model ?? ""
+        thinkingDraft = voice.frontModel?.reasoningEffort ?? ""
         loaded = true
     }
 
@@ -376,6 +410,9 @@ struct LocalLiveFrontModelSettingsView: View {
         }
         if trimmedModel != (status?.model ?? "") {
             guard await save(trimmedModel, for: Self.modelKey) else { return }
+        }
+        if thinkingDraft != (status?.reasoningEffort ?? "") {
+            guard await save(thinkingDraft, for: Self.reasoningEffortKey) else { return }
         }
         let key = keyDraft.trimmingCharacters(in: .whitespacesAndNewlines)
         var keyWritten: Bool?
