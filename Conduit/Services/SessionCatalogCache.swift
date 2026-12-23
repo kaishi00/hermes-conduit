@@ -179,8 +179,8 @@ struct SessionCatalogCache {
         followsTheTap: Bool = false,
         failedLately: Bool = false
     ) -> (reusesCached: Bool, deferred: Bool) {
-        if followsTheTap { return (true, due || cachedRows == nil) }
         if failedLately { return (true, false) }
+        if followsTheTap { return (true, due || cachedRows == nil) }
         guard let cachedRows else { return (false, false) }
         guard due else { return (true, false) }
         let deferred = followsTheChat && cachedRows > 0

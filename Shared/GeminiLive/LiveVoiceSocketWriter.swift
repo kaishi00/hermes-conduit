@@ -144,8 +144,11 @@ final class LiveVoiceSocketWriter {
             stall = LiveSendStall()
             return false
         }
-        guard stall.check(done: framesDone, waiting: audioIsOnTheSocket && queuedAudio > 1) else { return true }
-        liveVoiceWriterLogger.error("Live voice socket stopped taking audio: \(self.queuedAudio, privacy: .public) frames outstanding")
+        // A private frame that lost its permission will never go out, so it
+        // isn't waiting: alone, it's cancelled in its turn as `drain` does.
+        let waiting = audioIsOnTheSocket && queue.contains { $0.permitted?() != false }
+        guard stall.check(done: framesDone, waiting: waiting) else { return true }
+        liveVoiceWriterLogger.error("Live voice socket stopped taking audio: \(self.queue.count + 1, privacy: .public) frames outstanding")
         fail(with: Backlogged())
         return false
     }
