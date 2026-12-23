@@ -253,7 +253,7 @@ enum CardCode {
 
     /// Each named state value as the card starts it, written out.
     static func starts(_ card: [String: Any], of names: [String]) -> [String: String] {
-        let entries = (card["state"] as? [[String: Any]] ?? []).compactMap { entry -> (String, String)? in
+        let entries = dictionaries(card["state"]).compactMap { entry -> (String, String)? in
             guard let name = entry["name"] as? String, names.contains(name) else { return nil }
             return (name, sortedJSON([entry]))
         }
