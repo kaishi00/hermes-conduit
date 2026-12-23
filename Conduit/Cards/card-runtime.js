@@ -130,9 +130,14 @@
     return undefined;
   }
 
+  // The first `limit` characters as the host counts them: an emoji is one, never half of one.
+  function cut(text, limit) {
+    return Array.from(text).slice(0, limit).join("");
+  }
+
   function dataText(value, limit) {
     var text = asText(value);
-    return text === undefined ? undefined : Array.from(clean(text).trim()).slice(0, limit).join("").trim();
+    return text === undefined ? undefined : cut(clean(text).trim(), limit).trim();
   }
 
   // A bound chart's labels and values together, since each has to fit the
@@ -142,7 +147,7 @@
     var out = copy(chart);
     if (labels !== undefined) {
       if (!Array.isArray(labels)) return "labels must be a list";
-      out.labels = labels.slice(0, MAX_POINTS).map(function (label) { return dataText(label, MAX_LABEL) || "\u2026"; });
+      out.labels = Array.from(labels).slice(0, MAX_POINTS).map(function (label) { return dataText(label, MAX_LABEL) || "\u2026"; });
     }
     if (values !== undefined) {
       if (!Array.isArray(values)) return "values must be a list of numbers";
@@ -347,7 +352,7 @@
             // As the host will read it, so its check never drops an element
             // the runtime drew and the paths stay the same.
             var typing = bind.to === "value" && element.kind === "field" && element.input === "text";
-            text = typing ? cleanTyped(text).slice(0, LIMITS.value) : clean(text).slice(0, LIMITS[bind.to]).trim();
+            text = typing ? cut(cleanTyped(text), LIMITS.value) : cut(clean(text), LIMITS[bind.to]).trim();
             if (typing || (!text && bind.to === "value" && element.kind === "field")) {
               // A field with nothing in it draws empty, not back at its
               // start: both Conduits take an empty bound value as empty,
