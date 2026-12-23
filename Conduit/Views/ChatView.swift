@@ -780,6 +780,8 @@ struct ChatView: View {
                     scrollEventRouter.saveChatScrollPosition(for: renderedScrollSessionKey)
                 },
                 freshness: chatFreshness,
+                confirmedAt: appState.chatTranscriptConfirmedAt,
+                conversation: drawnConversation,
                 retryFreshness: { appState.retryOpenChatRead() }
             )
         }
@@ -1426,6 +1428,10 @@ private struct ChatJumpControls: View {
     /// at the transcript's end, or a ring on the jump button while the end
     /// is off screen.
     var freshness: ChatFreshness = .hidden
+    var confirmedAt: Date? = nil
+    /// The chat drawn: what the glyph shows belongs to it, so another
+    /// chat's line starts empty and its Retry can't act on the next one.
+    var conversation = ""
     var retryFreshness: @MainActor () -> Void = {}
 
     private var jumpIcon: String {
@@ -1513,7 +1519,8 @@ private struct ChatJumpControls: View {
                 // The end of the transcript is on screen: its glyph.
                 // Hard against the composer's edge: the jump button's 14 pt
                 // lift put it over a last message that runs to the end.
-                ChatFreshnessLine(freshness: freshness, retry: retryFreshness)
+                ChatFreshnessLine(freshness: freshness, confirmedAt: confirmedAt, retry: retryFreshness)
+                    .id(conversation)
                     .padding(.horizontal, 18)
                     .padding(.bottom, 2)
             }

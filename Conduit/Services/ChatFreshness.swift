@@ -85,6 +85,16 @@ enum ChatFreshness: Equatable {
     /// How long "Up to date" stays after a confirmation.
     static let confirmationLinger: TimeInterval = 3
 
+    /// How much of that is left for a proof made at `confirmedAt`, or nil
+    /// when there is none to tell of.
+    static func confirmationRemaining(since confirmedAt: Date?, now: Date = Date()) -> TimeInterval? {
+        guard let confirmedAt else { return nil }
+        let age = now.timeIntervalSince(confirmedAt)
+        // A confirmation stamped in the future is a clock step, not proof.
+        guard age >= 0, age < confirmationLinger else { return nil }
+        return confirmationLinger - age
+    }
+
     static func resolve(_ input: Inputs, now: Date = Date()) -> ChatFreshness {
         // A chat with nothing on screen has its own opening and empty
         // states; a banner or an error already says what's wrong, and a
@@ -95,12 +105,7 @@ enum ChatFreshness: Equatable {
         if input.openFailed { return input.openFailedRetryable ? .couldNotRestore : .hidden }
         if input.isSynchronizing || input.savedCopyOnScreen { return .checking }
         if input.isStale { return .couldNotCheck }
-        if let confirmedAt = input.confirmedAt {
-            let age = now.timeIntervalSince(confirmedAt)
-            // A confirmation stamped in the future is a clock step, not
-            // proof; say nothing.
-            if age >= 0, age < confirmationLinger { return .upToDate }
-        }
+        if confirmationRemaining(since: input.confirmedAt, now: now) != nil { return .upToDate }
         return .hidden
     }
 }

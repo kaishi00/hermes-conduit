@@ -30,6 +30,9 @@ import SwiftUI
 struct ChatFreshnessLine: View {
     /// `ChatFreshness.resolve` over the chat on screen's facts.
     let freshness: ChatFreshness
+    /// When the rows were last proved current: a line that comes back
+    /// later doesn't say "up to date" for an old proof.
+    var confirmedAt: Date? = nil
     var retry: () -> Void = {}
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @ObservedObject private var devicePower = DevicePowerState.shared
@@ -146,10 +149,16 @@ struct ChatFreshnessLine: View {
         case .upToDate:
             await holdCheckingBriefly()
             guard !Task.isCancelled else { return }
+            // The state may have been resolved a while before this line
+            // appeared, so the proof's age is read now.
+            guard let remaining = ChatFreshness.confirmationRemaining(since: confirmedAt) else {
+                show(.hidden)
+                return
+            }
             show(.upToDate)
             // Nothing re-resolves when the linger ends, so the fade is
             // this task's: it ends with the task if the state moves on.
-            try? await Task.sleep(for: .seconds(ChatFreshness.confirmationLinger))
+            try? await Task.sleep(for: .seconds(remaining))
             guard !Task.isCancelled else { return }
             show(.hidden, fadeDuration: Self.fadeOut)
         case .couldNotCheck, .couldNotRestore:
