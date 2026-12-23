@@ -1289,7 +1289,7 @@ extension AppStateVoiceCapabilityTests {
         let still = CardExport.still(set)
         XCTAssertNil(still["code"])
         XCTAssertNil(still["actions"])
-        XCTAssertEqual(((still["sections"] as? [[String: Any]])?.first?["items"] as? [[String: Any]])?.count, 2)
+        XCTAssertEqual(((still["sections"] as? [[String: Any]])?.first?["items"] as? [[String: Any]])?.count, 3, "each part keeps its place")
         XCTAssertEqual(CardExport.filename("Loan: a/b\n\"c\"", "png"), "Loan a b c.png")
         XCTAssertEqual(CardExport.filename(" ", "csv"), "Card.csv")
         XCTAssertEqual(CardExport(["markdown": "m", "tables": [["title": NSNull(), "csv": "a"]]])?.tables, [.init(title: nil, csv: "a")])
@@ -1330,6 +1330,11 @@ extension AppStateVoiceCapabilityTests {
         let first = try await height(CardLook())
         let second = try await height(CardLook(tabs: [0: 1]))
         XCTAssertGreaterThan(second, first + 200)
+        let buttons: [String: Any] = ["type": "composed", "title": "Go", "sections": [
+            ["items": [["kind": "button", "label": "Site", "action": "open", "target": "https://example.com"]]],
+        ]]
+        let onlyButtons = await CardPicture.png(of: buttons, in: EnvironmentValues())
+        XCTAssertNotNil(onlyButtons, "a card of buttons still has its title")
 
         XCTAssertEqual(CardPicture.fittingScale(height: 900), 2)
         XCTAssertEqual(CardPicture.fittingScale(height: 16_000), 1)

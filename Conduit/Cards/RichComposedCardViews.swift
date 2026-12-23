@@ -365,6 +365,7 @@ private struct RichComposedSection: View {
     var overrideImageSource: RichCardImageSource? = nil
     @Binding var values: [String: String]
     var run: ((_ path: String) -> Void)? = nil
+    @Environment(\.cardPicture) private var picture
 
     var body: some View {
         let shown = section.elements.filter { $0.kind != .button }
@@ -392,7 +393,7 @@ private struct RichComposedSection: View {
                     VStack(alignment: .leading, spacing: 8) { elements(shown) }
                 }
             }
-            if !buttons.isEmpty {
+            if !buttons.isEmpty, picture == nil {
                 RichCardButtonRow(card: card, buttons: buttons, values: values,
                                   run: run.map { run in { run("sections.\(place).items.\(buttonElements[$0].place)") } })
             }
@@ -404,8 +405,7 @@ private struct RichComposedSection: View {
         ForEach(elements, id: \.place) { element in
             RichElementView(
                 element: element,
-                // Among what's drawn, not its place: a card's picture has no buttons.
-                spot: [section.place, elements.firstIndex { $0.place == element.place } ?? 0],
+                spot: [section.place, element.place],
                 inRow: inRow,
                 liveSlot: card.live.map { "\($0)#s\(section.place)e\(element.place)" },
                 overrideImageSource: element.place == overrideImageIndex ? overrideImageSource : nil,
@@ -417,7 +417,7 @@ private struct RichComposedSection: View {
 
 private struct RichElementView: View {
     let element: RichElement
-    /// Its section's place, and its own among what's drawn there.
+    /// Its section's place and its own.
     let spot: [Int]
     /// Side by side in a row: takes its own width rather than the card's.
     var inRow = false

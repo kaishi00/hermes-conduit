@@ -46,20 +46,21 @@ struct CardExport {
         }
     }
 
-    /// The card as its picture shows it: at rest, with no code to run and
-    /// nothing to tap.
+    /// The card as its picture shows it: at rest, with no code to run. The
+    /// buttons among its parts stay, for the picture to leave out, so each
+    /// part keeps its place.
     static func still(_ card: [String: Any]) -> [String: Any] {
-        var still = changingItems(of: card) { $0["kind"] as? String == "button" ? nil : $0 }
+        var still = card
         for key in ["code", "state", "actions", "frames"] { still[key] = nil }
         return still
     }
 
-    private static func changingItems(of card: [String: Any], _ change: ([String: Any]) -> [String: Any]?) -> [String: Any] {
+    private static func changingItems(of card: [String: Any], _ change: ([String: Any]) -> [String: Any]) -> [String: Any] {
         guard let sections = card["sections"] as? [[String: Any]] else { return card }
         var card = card
         card["sections"] = sections.map { section in
             guard let items = section["items"] as? [[String: Any]] else { return section }
-            return section.merging(["items": items.compactMap(change)]) { _, new in new }
+            return section.merging(["items": items.map(change)]) { _, new in new }
         }
         return card
     }
@@ -115,7 +116,7 @@ final class DrawnCard {
 struct CardLook {
     /// The tab picked in a section, by the section's place.
     var tabs: [Int: Int] = [:]
-    /// A table's sort, by its section's place and its own among what's drawn there.
+    /// A table's sort, by its section's place and its own.
     var sorts: [[Int]: RichTableSort] = [:]
     var frame: RichCardImageSource?
 }
@@ -192,12 +193,14 @@ struct ExportCardMenu: View {
     }
 
     private func copyText(_ access: CardExportAccess) async throws {
-        UIPasteboard.general.string = try await access.export(drawn.json?() ?? [:]).markdown
+        guard let json = drawn.json?() else { throw PagesClient.Failure.malformed }
+        UIPasteboard.general.string = try await access.export(json).markdown
         Haptics.success()
     }
 
     private func shareTable(_ index: Int, _ access: CardExportAccess) async throws {
-        let tables = try await access.export(drawn.json?() ?? [:]).tables
+        guard let json = drawn.json?() else { throw PagesClient.Failure.malformed }
+        let tables = try await access.export(json).tables
         guard tables.indices.contains(index) else { throw PagesClient.Failure.malformed }
         try await share(Data(tables[index].csv.utf8), named: CardExport.filename(tables[index].title ?? title, "csv"))
     }
