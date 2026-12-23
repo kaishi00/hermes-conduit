@@ -906,7 +906,12 @@ extension AppState {
                          stillWanted: @escaping () -> Bool = { true }) async {
         await Task { @MainActor in
             guard stillWanted() else { return }
-            await self.runDashboardSwitch(to: id, widgetLease: widgetLease)
+            // A call this switch ends lets the Hermes left ring again, while
+            // its connection still works (issue 5271).
+            let released = await self.releaseHermesCallPresence(beforeSwitchTo: id)
+            if stillWanted() { await self.runDashboardSwitch(to: id, widgetLease: widgetLease) }
+            // Nothing switched after all: the call goes on and holds it again.
+            if released { self.syncHermesCallPresence() }
         }.value
     }
 
