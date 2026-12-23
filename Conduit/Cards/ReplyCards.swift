@@ -130,11 +130,16 @@ final class ReplyCardModel: ObservableObject {
     @Published private(set) var shown: ReplyCard?
     /// The whole block was compiled, and nothing in it draws.
     @Published private(set) var drawsNothing = false
+    /// The host didn't answer the last few asks: the code shows, until it does.
+    @Published private(set) var unreachable = false
+    /// How many asks in a row go unanswered before then.
+    static let missesAllowed = 3
 
     private var access: ReplyCardAccess?
     private var wanted: (markup: String, isFinal: Bool)?
     private var asking = false
     private var failures = 0
+    private var misses = 0
     private let kept: ReplyCards
 
     init(kept: ReplyCards? = nil) {
@@ -174,6 +179,9 @@ final class ReplyCardModel: ObservableObject {
         }
         wanted = nil
         let answer = await access.compile(next.markup, next.isFinal)
+        misses = answer == nil ? misses + 1 : 0
+        let isUnreachable = misses >= Self.missesAllowed
+        if unreachable != isUnreachable { unreachable = isUnreachable }
         switch answer {
         case .card(let card):
             failures = 0
@@ -229,6 +237,8 @@ final class GrowingCard {
     var hostUnread = false
     /// Each field's newest change its code hasn't answered.
     var unanswered: [String: (path: String, value: String)] = [:]
+    /// The fields holding a number not yet one (CardProgram.hold).
+    var held: Set<String> = []
 
     init(markup: String, chat: String?, owner: CardProgram?) {
         self.markup = markup
@@ -306,7 +316,7 @@ struct ReplyCardBlock<Code: View>: View {
                 } else {
                     RichBoardMarkdown(markdown: shown.markdown)
                 }
-            } else if access != nil, !model.drawsNothing, !isLate {
+            } else if access != nil, !model.drawsNothing, !model.unreachable, !isLate {
                 Text(AppLocalization.string("Loading…"))
                     .scaledFont(.caption)
                     .foregroundStyle(.secondary)

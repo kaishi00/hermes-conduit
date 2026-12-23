@@ -797,6 +797,39 @@ extension AppStateVoiceCapabilityTests {
     }
 
     @MainActor
+    func testANumberHalfTypedStaysAsTheCardGrows() async throws {
+        let runtime = PlayedRuntime()
+        let program = CardProgram(runtime: runtime)
+        let first = GrowingCard(markup: "<Card title=\"Half typed\">", chat: "c", owner: program)
+        program.start(try XCTUnwrap(RichCard(normalized: codeCard, id: 0)), access: nil, growing: first)
+        await waitUntil("it starts") { program.answers == 1 }
+        program.hold(fieldID: "people")
+        let second = GrowingCard(markup: "<Card title=\"Half typed\"><Text>a</Text>", chat: "c", owner: program)
+        program.start(try XCTUnwrap(RichCard(normalized: codeCard, id: 0)), access: nil, growing: second, from: first)
+        await waitUntil("the grown card draws") { program.answers == 2 }
+        XCTAssertTrue(program.isPending("people"), "what's typed stays until it's a number")
+        program.change(path: "sections.0.items.2", fieldID: "people", value: "4")
+        await waitUntil("the change is answered") { program.answers == 3 }
+        XCTAssertFalse(program.isPending("people"))
+        XCTAssertTrue(second.held.isEmpty)
+        program.end()
+    }
+
+    @MainActor
+    func testABlockWhoseHostDoesntAnswerShowsItsCodeWhileItsWritten() async {
+        let model = ReplyCardModel(kept: ReplyCards())
+        let access = ReplyCardAccess { _, _ in nil }
+        var markup = "<Card>"
+        for _ in 0..<ReplyCardModel.missesAllowed {
+            XCTAssertFalse(model.unreachable)
+            model.write(markup, isFinal: false, access: access)
+            try? await Task.sleep(for: .milliseconds(40))
+            markup += "<Divider />"
+        }
+        XCTAssertTrue(model.unreachable)
+    }
+
+    @MainActor
     func testASettledRowTakesUpTheCardOfTheRowItReplaces() throws {
         let program = CardProgram(runtime: PlayedRuntime())
         let streamed = GrowingCard(markup: "<Card title=\"Settles\"><Text>a</Text>", chat: "c", owner: program)

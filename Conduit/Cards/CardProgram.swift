@@ -333,6 +333,7 @@ final class CardProgram: ObservableObject {
     /// starts over.
     func start(_ card: RichCard, access: RichCardStateAccess?, growing: GrowingCard? = nil, from before: GrowingCard? = nil) {
         let unanswered = before?.unanswered ?? [:]
+        let typing = before?.held ?? []
         end()
         self.growing = growing
         growing?.leftAt = nil
@@ -360,6 +361,7 @@ final class CardProgram: ObservableObject {
         // A change made as the card grew goes to its code again: a place in
         // it never moves as more of the card is written.
         for (fieldID, change) in unanswered { self.change(path: change.path, fieldID: fieldID, value: change.value) }
+        for fieldID in typing { hold(fieldID: fieldID) }
     }
 
     /// Stops the card's code; a save waiting goes now.
@@ -378,6 +380,7 @@ final class CardProgram: ObservableObject {
         pending[fieldID] = mine
         let growing = growing
         growing?.unanswered[fieldID] = (path, value)
+        growing?.held.remove(fieldID)
         send(["path": path, "value": value]) { [weak self] in
             guard let self, self.pending[fieldID] == mine else { return }
             self.pending[fieldID] = nil
@@ -586,6 +589,8 @@ final class CardProgram: ObservableObject {
     func hold(fieldID: String) {
         changes += 1
         pending[fieldID] = changes
+        growing?.unanswered[fieldID] = nil
+        growing?.held.insert(fieldID)
     }
 }
 
