@@ -2025,9 +2025,14 @@ final class CompactResumeTranscriptTests: XCTestCase {
         harness.appState.farNotificationReplyLandingIDs = []
         XCTAssertEqual(resumes.value, 1, "Still not resumed again")
 
-        // Not connected, a tap opens it as before.
+        // Not connected, it isn't settled, but a tap leaves its rows up: there
+        // is nothing newer to read until the reconnect.
         harness.appState.isConnected = false
         XCTAssertFalse(harness.appState.openChatIsSettled(as: "stored-a"), "Not while the dashboard isn't connected")
+        let offline = await harness.appState.requestOpenSession("stored-a").value
+        XCTAssertTrue(offline)
+        XCTAssertEqual(resumes.value, 1, "Nothing was asked of a Hermes that can't be reached")
+        XCTAssertEqual(harness.appState.messages.count, 240)
     }
 
     /// Pins the request contract: the production history request is an

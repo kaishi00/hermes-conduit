@@ -181,6 +181,11 @@ extension AppState {
                   self.chatViewportTransitionIsCurrent(generation: navigation) else { return }
             // Offline, the roster can't say whether the bot is still there.
             guard connected else {
+                // Its saved copy is still its chat, as from a list's tap.
+                if let bot = Self.linkedBot(named: profile, in: self.shownBotRoster), await self.showKeptBotChat(of: bot) {
+                    self.dismissSidebarDrawer()
+                    return
+                }
                 self.errorMessage = Self.connectToChatWithBotsMessage
                 return
             }
@@ -294,7 +299,9 @@ extension AppState {
             // the tap clears it, so any error after the open is its own.
             self.errorMessage = nil
             let opened = await self.requestOpenSession(target ?? fallback ?? id) { [weak self] sessionWasNotFound in
-                guard let self else { return }
+                // Its saved copy is up while Hermes can't be reached, under
+                // the banner that says so.
+                guard let self, sessionWasNotFound || self.isConnected || !self.copyWaitsForHermes else { return }
                 self.showChatOpenFailure(Self.linkedSessionFailureMessage(
                     current: self.errorMessage,
                     sessionWasNotFound: sessionWasNotFound,
@@ -307,7 +314,7 @@ extension AppState {
             // succeeded, so a dead link leaves the list up with its error).
             // Not while a newer open is still under way; one that already
             // finished has brought its own chat forward anyway.
-            if opened, self.explicitSessionOpenRequestID == nil { self.dismissSidebarDrawer() }
+            if opened || self.copyWaitsForHermes, self.explicitSessionOpenRequestID == nil { self.dismissSidebarDrawer() }
         }
     }
 

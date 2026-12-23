@@ -406,6 +406,10 @@ struct OfflineChatPresentation: Equatable {
 
     var isBackgroundReply = false
 
+    /// The picked chat's open couldn't reach Hermes: this copy is the chat
+    /// until the reconnect resumes it in place, or Hermes refuses it.
+    var waitsForHermes = false
+
     var isPickedChat: Bool { picked != nil }
 
     /// The chat the composer types into while this is on screen: the saved
