@@ -780,10 +780,7 @@ struct ChatView: View {
                     scrollEventRouter.saveChatScrollPosition(for: renderedScrollSessionKey)
                 },
                 freshness: chatFreshness,
-                retryFreshness: {
-                    // The same open a tap on the chat makes.
-                    if let id = appState.activeSessionId { appState.requestOpenSession(id) }
-                }
+                retryFreshness: { appState.retryOpenChatRead() }
             )
         }
         // A preview in this chat offers its controls in place (#3578); the

@@ -1169,6 +1169,19 @@ extension AppState {
         return created
     }
 
+    /// The Retry on the chat's freshness pill. Rows of the live chat stay
+    /// where they are while it is read again, as a refresh reads it: a full
+    /// open would clear them, and the older ones Load earlier brought in.
+    /// Only a saved copy opens again from the start.
+    func retryOpenChatRead() {
+        guard let sessionId = activeSessionId else { return }
+        if showsOfflineChatCopy || messages.isEmpty {
+            requestOpenSession(sessionId)
+        } else {
+            Task { await self.refreshActiveSession() }
+        }
+    }
+
     /// Re-resume the currently visible conversation. This uses the same
     /// snapshot/event buffering path as foreground recovery, so a refresh
     /// during a turn cannot leave the composer with stale busy state.
