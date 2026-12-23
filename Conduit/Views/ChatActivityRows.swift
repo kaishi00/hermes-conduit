@@ -745,21 +745,33 @@ struct ChatStepGroup: Equatable {
     static func workFlags(_ messages: [ChatMessage]) -> [Bool] {
         var flags = [Bool](repeating: false, count: messages.count)
         var answered = false
+        // The turn's next call is a question or a board, past any words,
+        // thinking or notices between: the words leading into it are part of
+        // what it says. Read here, off the rows: a call can become a board
+        // only once its result is in.
+        var introduces = false
         for index in messages.indices.reversed() {
             let message = messages[index]
-            if message.startsATurn { answered = false }
+            if message.startsATurn {
+                answered = false
+                introduces = false
+            }
             guard message.role == .assistant else {
                 flags[index] = isStep(message)
+                if message.role == .clarify {
+                    introduces = true
+                } else if message.role == .tool, let tool = message.tool {
+                    // A show still running is about to be a board.
+                    let drawing = tool.status == .running && tool.name.lowercased() == RichCard.toolName
+                    introduces = !flags[index] || drawing
+                }
                 continue
             }
             guard !message.content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { continue }
-            // Words leading into a question or a board are part of what it
-            // says. Read here, off the rows: a call can become a board only
-            // once its result is in.
-            let next = index + 1 < messages.count ? messages[index + 1] : nil
-            let introduces = next.map { $0.role == .clarify || ($0.role == .tool && $0.tool != nil && !isStep($0)) } ?? false
+            // Words that draw a board stay out with it (LineBoards).
             flags[index] = !introduces && (message.historyCommentary != nil || message.aside == .live
                 || (message.aside == .beforeTool && answered))
+                && !(message.content.contains("::conduit-board") && !LineBoards.ids(in: message.content).isEmpty)
             if !flags[index] { answered = true }
         }
         return flags

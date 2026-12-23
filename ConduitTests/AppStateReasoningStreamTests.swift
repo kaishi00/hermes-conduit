@@ -915,6 +915,8 @@ final class AppStateReasoningStreamTests: XCTestCase {
         state.handleStreamEvent(try frame(#"""
         {"type": "message.interim", "session_id": "stored-a", "payload": {"text": "Here it is.", "already_streamed": true}}
         """#))
+        state.handleStreamEvent(.toolStart(sessionId: "stored-a", toolName: "todo", toolInput: nil, toolID: "t1"))
+        state.handleStreamEvent(.toolComplete(sessionId: "stored-a", toolName: "todo", toolOutput: "ok", toolID: "t1"))
         state.handleStreamEvent(try frame(#"""
         {"type": "message.complete", "session_id": "stored-a", "payload": {"text": "Here it is.", "status": "complete", "response_previewed": true}}
         """#))

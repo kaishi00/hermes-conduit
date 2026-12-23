@@ -137,6 +137,23 @@ extension AppStateVoiceCapabilityTests {
         XCTAssertNil(RichBoard.followUpRow(in: [asked, board, later]), "only the turn's last board offers them")
     }
 
+    func testOnlyRowsWithCardsTakeTapsInAChatKeptBeside() throws {
+        let answer: [String: Any] = ["ok": true, "cards": [["type": "callout", "callout": ["text": "Done."]]]]
+        let board = ChatMessage(id: "b1", role: .tool, content: "", timestamp: "2026-11-03T22:00:00Z", tool: try boardTool(answer))
+        let other = ChatMessage(id: "t2", role: .tool, content: "", timestamp: "2026-11-03T22:00:00Z",
+                                tool: ToolActivity(id: "t2", name: "terminal", input: "{}", output: "ok", status: .complete))
+        let reply = ChatMessage(id: "a1", role: .assistant, content: "Here.", timestamp: "2026-11-03T22:00:01Z")
+        let placing = ChatMessage(id: "a2", role: .assistant, content: "Look:", timestamp: "2026-11-03T22:00:02Z")
+        var boards = LineBoards.Placement()
+        XCTAssertTrue(BesideChatCards.holdsCards(board, boards: boards), "Hermes' conduit_show with its board")
+        XCTAssertFalse(BesideChatCards.holdsCards(other, boards: boards), "another tool's row")
+        XCTAssertFalse(BesideChatCards.holdsCards(reply, boards: boards), "a reply placing no board")
+        boards.placed = ["a2": ["k1"]]
+        XCTAssertFalse(BesideChatCards.holdsCards(placing, boards: boards), "a board the pane doesn't hold")
+        boards.shown = ["k1": try XCTUnwrap(RichBoard.board(for: try boardTool(answer)))]
+        XCTAssertTrue(BesideChatCards.holdsCards(placing, boards: boards), "a reply placing a board the pane holds")
+    }
+
     @MainActor
     func testFollowUpsShowOnlyWhileASendCanGo() throws {
         let suite = "RichBoardFollowUpTests-\(UUID().uuidString)"
