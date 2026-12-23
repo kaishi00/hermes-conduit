@@ -152,7 +152,7 @@
       var flat = lists.length === 1 && lists[0] === values;
       if (!flat && lists.length !== out.series.length) return "values needs one list for each of the chart's " + out.series.length + " series";
       for (var l = 0; l < lists.length; l++) {
-        if (!Array.isArray(lists[l]) || !lists[l].every(function (value) { return typeof value === "number" && isFinite(value); })) {
+        if (!Array.isArray(lists[l]) || !Array.from(lists[l]).every(function (value) { return typeof value === "number" && isFinite(value); })) {
           return "values must be numbers";
         }
         out.series[l].values = lists[l].slice(0, MAX_POINTS).map(function (value) {
@@ -319,6 +319,8 @@
       var out = copy(element);
       if (Object.prototype.hasOwnProperty.call(typed, where)) out.value = typed[where];
       var data = {};
+      // One of a chart's binds threw: the other's would name the wrong values.
+      var halfDone = false;
       (element.bind || []).forEach(function (bind, b) {
         var at = where + ".bind." + b;
         var value;
@@ -326,6 +328,7 @@
           value = evaluate(bind.expr, values);
         } catch (error) {
           fail(at, error);
+          if (bind.to === "labels" || bind.to === "values") halfDone = true;
           return;
         }
         if (bind.to === "labels" || bind.to === "values" || bind.to === "rows") {
@@ -362,7 +365,7 @@
           }
         }
       });
-      if (element.kind === "chart" && element.chart && (data.labels !== undefined || data.values !== undefined)) {
+      if (element.kind === "chart" && element.chart && !halfDone && (data.labels !== undefined || data.values !== undefined)) {
         var chart = chartWith(element.chart, data.labels, data.values);
         if (typeof chart === "string") fail(where, chart);
         else out.chart = chart;
