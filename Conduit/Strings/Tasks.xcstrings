@@ -6450,7 +6450,7 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Impossible de modifier les notifications de ce job : %@"
+            "value" : "Impossible de modifier les notifications de cette tâche : %@"
           }
         },
         "id" : {

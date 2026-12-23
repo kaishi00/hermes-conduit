@@ -5410,6 +5410,17 @@ final class FakeVoiceBackgroundJobs: VoiceBackgroundJobHandling {
         pending.append(.speak(reply))
         return true
     }
+
+    /// Whether the turn under way is one Hermes started itself.
+    var hermesStartedTurn = false
+
+    func hermesStartedLatestTurn(in sessionIDs: Set<String>) -> Bool { hermesStartedTurn }
+}
+
+/// The open chat's turn, for a hand-back queued behind it.
+@MainActor
+private final class HandBackChat {
+    var isRunning = true
 }
 
 @MainActor
@@ -5417,7 +5428,8 @@ extension VoiceConversationControllerTests {
     private func makeJobController(
         transcript: String = "test",
         jobs: FakeVoiceBackgroundJobs?,
-        submitResult: Bool = true
+        submitResult: Bool = true,
+        queuesBehindRunningTurn: (@MainActor () -> Bool)? = nil
     ) -> (VoiceConversationController, MockCapture, MockGateway, SubmitSpy) {
         let capture = MockCapture(permissionGranted: true)
         let gateway = MockGateway(transcript: transcript, startsPlaybackOnOpen: true)
@@ -5432,6 +5444,7 @@ extension VoiceConversationControllerTests {
             gateway: gateway,
             submit: submitAction,
             interrupt: { true },
+            queuesBehindRunningTurn: queuesBehindRunningTurn,
             backgroundJobs: jobs
         )
         return (controller, capture, gateway, spy)
@@ -5548,6 +5561,67 @@ extension VoiceConversationControllerTests {
         XCTAssertNil(supervisor.takePendingNotice(), "nothing left to say again")
     }
 
+    /// Issue 5278: words queued behind a turn Hermes started itself get
+    /// their own answer spoken; that turn's reply waits for a quiet moment.
+    func testWordsQueuedBehindATurnHermesStartedGetTheirOwnAnswer() async {
+        let done = VoiceAssistantEvent.completed(sessionID: "session", content: "The helper is done.")
+        let cases: [(Bool, VoiceAssistantEvent)] = [
+            (true, done), (true, .interrupted(sessionID: "session")),
+            (true, .failed(sessionID: "session", message: "Boom")), (false, done)
+        ]
+        for (queue, ends) in cases {
+            let fake = FakeVoiceJobBackend()
+            fake.classicCallChat = true
+            fake.openMessages = []
+            let supervisor = VoiceBackgroundJobSupervisor(backend: fake.backend, pollInterval: .seconds(3_600))
+            let gateway = MockGateway(transcript: "What time is it?", startsPlaybackOnOpen: true)
+            let spy = SubmitSpy()
+            let controller = VoiceConversationController(
+                capture: MockCapture(permissionGranted: true), playback: MockPlayback(), gateway: gateway,
+                submit: { text in
+                    var row = ChatMessage(id: "q", role: .user, content: text, rawContent: nil, timestamp: "", author: nil, attachments: nil)
+                    row.rowId = 9
+                    row.isQueuedPrompt = true
+                    fake.openMessages?.append(row)
+                    return await spy.submit(text)
+                },
+                interrupt: { true }, queuesBehindRunningTurn: { queue }, backgroundJobs: supervisor
+            )
+            defer { controller.stop() }
+            controller.beginVoiceTurn(sessionID: "session")
+            await controller.startListening()
+            supervisor.observe(.messageStart(sessionId: "session"))
+            controller.receiveAssistantEvent(.started(sessionID: "session"))
+            let start = Date()
+            controller.ingestAudioLevel(0.1, at: start)
+            controller.ingestAudioLevel(0, at: start.addingTimeInterval(1.3))
+            await spy.waitUntilSubmitted(1)
+            await drainPendingMainActorWork()
+
+            controller.receiveAssistantEvent(.delta(sessionID: "session", text: "The helper is done."))
+            controller.receiveAssistantEvent(ends)
+            guard queue else {
+                // The words went into that turn, or took its place: as before.
+                await gateway.waitUntilSpeechAppended(1)
+                XCTAssertEqual(gateway.stream?.appended, ["The helper is done."])
+                continue
+            }
+            XCTAssertNil(gateway.stream, "not the answer to the words")
+            XCTAssertEqual(controller.state, .thinking, "still waiting for it")
+
+            supervisor.observe(.messageStart(sessionId: "session"))
+            controller.receiveAssistantEvent(.started(sessionID: "session"))
+            controller.receiveAssistantEvent(.completed(sessionID: "session", content: "It is ten."))
+            await gateway.waitUntilSpeechAppended(1)
+            XCTAssertEqual(gateway.streams.first?.appended, ["It is ten."])
+            if case .completed = ends {
+                await gateway.waitUntilSpeechAppended(2)
+                XCTAssertEqual(gateway.streams.last?.appended, ["The helper is done."], "then the news, once it's quiet")
+            }
+            XCTAssertNil(supervisor.takePendingNotice())
+        }
+    }
+
     /// #5277's review: a turn's completion sent twice is said once, but
     /// another turn that ends with the same words is said too.
     func testClassicSaysTwoBackgroundTurnsWithTheSameWords() {
@@ -5627,6 +5701,27 @@ extension VoiceConversationControllerTests {
         // A reply that turns up after the release stays unowned.
         controller.receiveAssistantEvent(.started(sessionID: "session"))
         controller.receiveAssistantEvent(.delta(sessionID: "session", text: "Late."))
+        XCTAssertEqual(gateway.stream?.appended, ["Open it in Conduit."])
+    }
+
+    /// #5284's review: queued behind a turn Hermes started, a hand-back waits
+    /// for it, but not for good when that turn ends without telling the call.
+    func testAHandBackBehindATurnThatEndedUnheardIsReleased() async {
+        let jobs = FakeVoiceBackgroundJobs()
+        jobs.hermesStartedTurn = true
+        jobs.pending = [.submit(prompt: "HAND-BACK", fallback: "Open it in Conduit.")]
+        let chat = HandBackChat()
+        let (controller, _, gateway, spy) = makeJobController(jobs: jobs, queuesBehindRunningTurn: { chat.isRunning })
+        controller.backgroundHandBackStartTimeout = .milliseconds(50)
+
+        controller.beginVoiceTurn(sessionID: "session")
+        await controller.startListening()
+        await spy.waitUntilSubmitted(1)
+        try? await Task.sleep(for: .milliseconds(200))
+        XCTAssertNil(gateway.stream, "the turn ahead of it still runs")
+
+        chat.isRunning = false
+        await gateway.waitUntilSpeechAppended(1)
         XCTAssertEqual(gateway.stream?.appended, ["Open it in Conduit."])
     }
 

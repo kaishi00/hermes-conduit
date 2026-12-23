@@ -1305,6 +1305,7 @@ extension AppState {
         continuousConversationEnabled = true
         keepVoiceListeningWhenLocked = false
         voicePushToTalkEnabled = false
+        voiceTurnPause = .standard
         chatVoiceButtonOverride = nil
         voiceCallSaveBlockedKeys = []
         pendingVoiceCallSaves = 0

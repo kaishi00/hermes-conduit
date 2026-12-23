@@ -2580,6 +2580,8 @@ final class AppState: ObservableObject {
     @Published var keepVoiceListeningWhenLocked = false
     /// Push to talk in Classic voice (#886), for the active profile.
     @Published var voicePushToTalkEnabled = false
+    /// How long a pause ends a turn in Classic voice, for the active profile.
+    @Published var voiceTurnPause = VoiceTurnPause.standard
     /// The active profile's own choice for the mic in a chat's
     /// composer (`ChatVoiceButtonAction` raw value); nil follows the app's.
     @Published var chatVoiceButtonOverride: String?
@@ -3328,6 +3330,7 @@ final class AppState: ObservableObject {
             guard let self else { return .failed }
             return await self.steerForVoice(text)
         },
+        queuesBehindRunningTurn: { [weak self] in self?.voiceWordsQueueBehindRunningTurn ?? false },
         onEndConversation: { [weak self] in
             self?.closeVoiceConversation()
         },

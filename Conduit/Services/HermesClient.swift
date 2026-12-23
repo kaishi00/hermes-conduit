@@ -7101,7 +7101,7 @@ enum MessageNormalizer {
                 continue
             }
         }
-        return "recently"
+        return AppLocalization.string("recently")
     }
 
     /// A row's time as the session list shows it: the time alone today,

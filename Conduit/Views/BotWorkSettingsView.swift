@@ -310,7 +310,7 @@ struct BotWorkSettingsView: View {
     static func watchBudgetChoices() -> [(id: BotWorkSettings.WatchBudget.Preset, title: String)] {
         [
             (id: .economy, title: AppLocalization.string("Economy", table: .bots)),
-            (id: .standard, title: AppLocalization.string("Standard", table: .bots)),
+            (id: .standard, title: AppLocalization.string("Standard")),
             (id: .high, title: AppLocalization.string("High")),
             (id: .custom, title: AppLocalization.string("Custom")),
         ]

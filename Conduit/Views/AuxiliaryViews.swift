@@ -861,6 +861,10 @@ struct SettingsView: View {
                         enabled: appState.voicePushToTalkEnabled,
                         setEnabled: { appState.setVoicePushToTalk($0) }
                     ),
+                    turnPause: VoiceTurnPauseSettingsModel(
+                        choice: appState.voiceTurnPause,
+                        setChoice: { appState.setVoiceTurnPause($0) }
+                    ),
                     // Only V2 has the big button beside a chat.
                     chatVoiceButton: V2ShellPreference.isOn ? ChatVoiceButtonSettingsModel(
                         choice: ChatVoiceButtonAction.offeredChoice(appState.chatVoiceButtonOverride),
@@ -1683,7 +1687,7 @@ private struct SettingsHomeRowLabel: View {
 
     var body: some View {
         HStack(spacing: 12) {
-            Image(systemName: row.icon).scaledFont(.subheadline.weight(.semibold)).conduitFixedGlyph().foregroundStyle(.conduitAccent).frame(width: 25)
+            Image(systemName: row.icon).scaledFont(.subheadline.weight(.semibold)).conduitFixedGlyph().foregroundStyle(.conduitAccent).frame(width: 25).accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
                 Text(row.title).scaledFont(.subheadline.weight(.semibold))
                 HStack(spacing: 5) {
@@ -1694,7 +1698,7 @@ private struct SettingsHomeRowLabel: View {
                 }
             }
             Spacer(minLength: 8)
-            Image(systemName: "chevron.right").scaledFont(.caption.weight(.semibold)).foregroundStyle(.conduitTertiary)
+            Image(systemName: "chevron.right").scaledFont(.caption.weight(.semibold)).foregroundStyle(.conduitTertiary).accessibilityHidden(true)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.vertical, 5)

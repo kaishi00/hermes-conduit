@@ -10,8 +10,9 @@ either "Ready to talk." or only the steps that still need a fix. Then come
 Voice mode and the chosen mode's own settings. In Classic those are
 **Listens with** and **Speaks with**, each a page of its own that lists every
 choice by where it runs (On this iPhone, On Hermes, Your own service) with
-the chosen one's setup under it, then Push to talk, Continuous Conversation
-and Keep listening when locked. After the mode come the cards every mode
+the chosen one's setup under it, then Push to talk, Pause before sending (how
+long a pause ends a hands-free turn: about 1 second, 3.5 or 5),
+Continuous Conversation and Keep listening when locked. After the mode come the cards every mode
 shares: Read Aloud (its voice row opens Speaks with), Microphone and output,
 Calls (talking over Hermes, keeping the phone awake, the call orb), the wake
 phrase, spoken controls and the voice models. Each setting has one place;

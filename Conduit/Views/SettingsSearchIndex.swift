@@ -52,7 +52,7 @@ extension SettingsSearch {
         Card(page: .voice, title: .key("Voice"), within: [], rows: []),
         Card(page: .voice, title: .key("Set up voice", .voice), within: [], rows: [.key("Enable voice on this device")]),
         Card(page: .voice, title: .key("Voice mode"), within: [], rows: [.key("Mode")]),
-        Card(page: .voice, title: .key("Classic"), within: [], rows: [.key("Listens with", .voice), .key("Speaks with"), .key("Push to talk"), .key("Continuous Conversation"), .key("Keep listening when locked")]),
+        Card(page: .voice, title: .key("Classic"), within: [], rows: [.key("Listens with", .voice), .key("Speaks with"), .key("Push to talk"), .key("Pause before sending", .voice), .key("Continuous Conversation"), .key("Keep listening when locked")]),
         Card(page: .voice, title: .key("Chat voice button"), within: [], rows: [.key("Tap")]),
         Card(page: .voice, title: .key("Calls", .voice), within: [], rows: [.key("Talk over Hermes on the speaker"), .key("Keep phone awake during voice conversations"), .key("Animate the call orb")]),
         Card(page: .voice, title: .key("Read Aloud"), within: [], rows: [.key("Read replies aloud"), .key("Speed"), .key("Speaking voice", .voice)]),

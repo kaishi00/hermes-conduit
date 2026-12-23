@@ -64,6 +64,9 @@ struct ToolResultPresentation: Equatable {
     /// Nil when the result has only a status worth showing (an exit code,
     /// an error, a notice).
     var body: Body?
+    /// The picture the call looked at, drawn over `body` (issue 5279): a
+    /// file on the Hermes host as `.media`, one on the web as `.links`.
+    var lookedAt: Body?
     /// A failed call's own words.
     var error: String?
     /// A command's exit status, when it isn't 0.
@@ -83,12 +86,26 @@ struct ToolResultPresentation: Equatable {
     private static let todoTools: Set<String> = ["todo_list", "todo"]
     private static let commandTools: Set<String> = ["terminal", "process_manage", "process", "execute_code"]
 
+    /// The host files the row draws, in order.
+    var mediaPaths: [String] {
+        [lookedAt, body].flatMap { part -> [String] in
+            if case .media(let paths)? = part { return paths }
+            return []
+        }
+    }
+
     /// The readable part of `output` for the `toolName` call, or nil when
     /// Conduit has nothing to add to the raw result: the tool isn't one it
-    /// knows, or the result isn't the shape Hermes writes.
-    static func make(toolName: String, output: String?) -> ToolResultPresentation? {
-        guard let object = jsonObject(output) else { return nil }
+    /// knows, or the result isn't the shape Hermes writes. `input` is the
+    /// call's arguments, which alone name the picture a look was at.
+    static func make(toolName: String, input: String? = nil, output: String?) -> ToolResultPresentation? {
         let name = toolName.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let lookedAt = readsInput(name) ? picture(jsonObject(input)?["image_url"]) : nil
+        guard let object = jsonObject(output) else {
+            // A model that sees pictures itself gets the picture, and the
+            // result is only a line saying so.
+            return output == nil ? nil : lookedAt.map { ToolResultPresentation(lookedAt: $0) }
+        }
         let error = text(object["error"])
         let notice = text(object["fallback_warning"])
         var exitCode: Int?
@@ -127,33 +144,51 @@ struct ToolResultPresentation: Equatable {
             body = nil
         }
 
-        guard body != nil || error != nil || exitCode != nil || notice != nil else { return nil }
-        return ToolResultPresentation(body: body, error: error, exitCode: exitCode, notice: notice)
+        // A look that failed says why; its picture may never have been read.
+        let seen = error == nil ? lookedAt : nil
+        guard body != nil || seen != nil || error != nil || exitCode != nil || notice != nil else { return nil }
+        return ToolResultPresentation(body: body, lookedAt: seen, error: error, exitCode: exitCode, notice: notice)
     }
+
+    /// The tools whose readable part needs the call's arguments too.
+    private static func readsInput(_ name: String) -> Bool { name == "vision_analyze" }
 
     /// `make`, remembered per result: an opened row is drawn again on every
     /// change to its message, and with tools expanded by default every
     /// settled row would parse its result each time.
-    static func cached(toolName: String, output: String?) -> ToolResultPresentation? {
-        guard let output else { return nil }
-        let bytes = output.utf8.count
-        guard bytes <= parseLimit else { return nil }
+    static func cached(toolName: String, input: String?, output: String?) -> ToolResultPresentation? {
+        guard var output else { return nil }
         let name = toolName.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        // Kept only when read: a picture sent as a data URL is far too long
+        // to parse or keep.
+        let input = readsInput(name) && (input?.utf8.count ?? 0) <= parseLimit ? input : nil
+        if output.utf8.count > parseLimit {
+            // A live look's result can hold the picture itself: the call's
+            // arguments still name it.
+            guard input != nil else { return nil }
+            output = ""
+        }
+        let bytes = output.utf8.count
         // A short key; the hit is checked against the whole result, so a
         // hash collision only costs a parse.
-        let key = "\(name):\(bytes):\(output.hashValue)" as NSString
-        if let hit = memo.object(forKey: key), hit.toolName == name, hit.output == output { return hit.value }
-        let value = make(toolName: name, output: output)
-        memo.setObject(Memo(toolName: name, output: output, value: value), forKey: key, cost: bytes)
+        let key = "\(name):\(bytes):\(output.hashValue):\(input?.hashValue ?? 0)" as NSString
+        if let hit = memo.object(forKey: key), hit.toolName == name, hit.input == input, hit.output == output {
+            return hit.value
+        }
+        let value = make(toolName: name, input: input, output: output)
+        memo.setObject(Memo(toolName: name, input: input, output: output, value: value), forKey: key,
+                       cost: bytes + (input?.utf8.count ?? 0))
         return value
     }
 
     private final class Memo {
         let toolName: String
+        let input: String?
         let output: String
         let value: ToolResultPresentation?
-        init(toolName: String, output: String, value: ToolResultPresentation?) {
+        init(toolName: String, input: String?, output: String, value: ToolResultPresentation?) {
             self.toolName = toolName
+            self.input = input
             self.output = output
             self.value = value
         }
@@ -280,6 +315,14 @@ struct ToolResultPresentation: Equatable {
             return .media([reference])
         }
         return nil
+    }
+
+    /// The picture a call was given, as `file` takes one; a `file://`
+    /// address is the path in it.
+    private static func picture(_ value: Any?) -> Body? {
+        guard let reference = text(value)?.trimmingCharacters(in: .whitespacesAndNewlines) else { return nil }
+        guard reference.lowercased().hasPrefix("file://") else { return file(reference) }
+        return file(String(reference.dropFirst("file://".count)))
     }
 
     /// Every part in `file_paths`, when each is a file the row can show.
