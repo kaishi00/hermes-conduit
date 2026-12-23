@@ -308,17 +308,7 @@ extension AppState {
         } else if !(client != nil && isConnected), await showKeptBotChat(of: bot) {
             outcome = .opened
         } else {
-            let opened = await openBotChatOutcome(for: bot)
-            // The connection went while it was opening, or Hermes never
-            // answered and the bot's copy stands in for its chat.
-            let copyStandsIn = copyWaitsForHermes && activeBotChatProfile.map { profilesMatch($0, bot.name) } == true
-            if opened == .failed, !isConnected || copyStandsIn, await showKeptBotChat(of: bot) {
-                // Still connected, no banner says why: the error stays.
-                if !isConnected, errorMessageWrites != writes { errorMessage = nil }
-                outcome = .opened
-            } else {
-                outcome = opened
-            }
+            outcome = await openBotChatOrShowItsCopy(bot)
         }
         // A server switch retired the list's marks with the rest of Bot
         // Mode's state: this open has no mark left to end, and a tap on the
@@ -341,6 +331,28 @@ extension AppState {
         }
         endOpeningBotChat(bot.name)
         return outcome == .opened
+    }
+
+    /// Opens `bot`'s Bot Chat for a list's tap or a link, and shows its
+    /// saved copy when Hermes couldn't be reached for it: the connection
+    /// went while it opened, or no answer came to its lookup or its resume
+    /// with the socket still up. A refusal is Hermes' answer, and fails.
+    func openBotChatOrShowItsCopy(_ bot: BotProfile) async -> BotChatOpenOutcome {
+        let writes = errorMessageWrites
+        botChatLookupUnanswered = nil
+        let opened = await openBotChatOutcome(for: bot)
+        guard opened == .failed else { return opened }
+        let copyStandsIn = copyWaitsForHermes && activeBotChatProfile.map { profilesMatch($0, bot.name) } == true
+        guard !isConnected || copyStandsIn || botChatLookupUnanswered == bot.name else { return .failed }
+        let reason = errorMessageWrites != writes ? errorMessage : nil
+        guard await showKeptBotChat(of: bot) else { return .failed }
+        if isConnected {
+            // No offline banner says why while the socket is up.
+            if errorMessage == nil, let reason { errorMessage = reason }
+        } else if errorMessageWrites != writes {
+            errorMessage = nil
+        }
+        return .opened
     }
 
     /// The id `bot`'s saved copy opens by while Hermes can't be asked for
@@ -779,6 +791,7 @@ extension AppState {
         } else if !Task.isCancelled, chatViewportTransitionIsCurrent(transition) {
             switch stage {
             case .lookup:
+                if Self.couldNotReachHermes(error) { botChatLookupUnanswered = bot.name }
                 showChatOpenFailure(AppLocalization.string(
                     "Could not check \(bot.displayLabel)'s Bot Chat — not starting a new chat."
                 ))

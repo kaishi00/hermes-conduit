@@ -214,7 +214,7 @@ extension AppState {
             // Like a chat link, a bot's chat comes forward over V2's Chats
             // list. True means this open finished and holds the viewport (a
             // superseded one returns false), as for the roster's own taps.
-            if await self.openBotChat(for: bot) {
+            if await self.openBotChatOrShowItsCopy(bot) == .opened {
                 self.dismissSidebarDrawer()
             }
         }

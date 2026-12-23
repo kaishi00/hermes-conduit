@@ -3161,6 +3161,7 @@ final class OfflineChatCacheTests: XCTestCase {
         useInMemoryKeychain()
         let link = HermesLink()
         var timesOut = false
+        var lookupTimesOut = false
         var resumed: [String] = []
         var operations = connectedLifecycle(catalog: { _ in [] }, opened: OpenedChats())
         operations.openSession = nil
@@ -3178,6 +3179,7 @@ final class OfflineChatCacheTests: XCTestCase {
         }
         operations.findBotChat = { _, profile in
             if link.isDown { throw HermesError.notConnected }
+            if lookupTimesOut { throw HermesError.timeout("session.find") }
             return [BotChatLookupRow(id: "\(profile)-chat", title: "Bot Chat")]
         }
         let (appState, _, _) = makeAppState(lifecycleOperations: operations, reconnectScheduler: { _, _ in {} })
@@ -3242,6 +3244,13 @@ final class OfflineChatCacheTests: XCTestCase {
         XCTAssertEqual(appState.activeBotChatProfile, "atlas")
         XCTAssertEqual(appState.chatRowsOnScreen.map(\.id), ["atlas-reply-1"])
         XCTAssertTrue(appState.copyWaitsForHermes)
+        XCTAssertNotNil(appState.errorMessage)
+
+        // Nor does a lookup it never answered, from a link too.
+        lookupTimesOut = true
+        appState.openLinkedBotChat("scout")
+        await waitUntil { appState.activeBotChatProfile == "scout" && appState.copyWaitsForHermes }
+        XCTAssertFalse(appState.chatRowsOnScreen.isEmpty)
         XCTAssertNotNil(appState.errorMessage)
     }
 
