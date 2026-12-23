@@ -155,7 +155,7 @@ struct RichChartView: View {
             histogramMarks
         }
         if let place = heldPlace {
-            rule(at: String(place), place: place)
+            rule(at: String(place), places: [place])
         }
     }
 
@@ -176,11 +176,11 @@ struct RichChartView: View {
     }
 
     /// The line through what a finger holds, with its values.
-    private func rule(at across: some Plottable, place: Int) -> some ChartContent {
+    private func rule(at across: some Plottable, places: [Int]) -> some ChartContent {
         RuleMark(x: .value(Self.labelName, across))
             .foregroundStyle(Color.secondary.opacity(0.4))
             .annotation(position: .top, overflowResolution: .init(x: .fit(to: .chart), y: .fit(to: .chart))) {
-                readout(place)
+                readout(places)
             }
     }
 
@@ -193,8 +193,20 @@ struct RichChartView: View {
         }
     }
 
-    /// The values at a label, beside the finger.
-    private func readout(_ place: Int) -> some View {
+    /// The values at a label, or at the few a scatter has there, beside the finger.
+    private func readout(_ places: [Int]) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            ForEach(places.prefix(4), id: \.self) { place in
+                values(at: place)
+            }
+        }
+        .scaledFont(.caption)
+        .monospacedDigit()
+        .padding(8)
+        .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(.thickMaterial))
+    }
+
+    private func values(at place: Int) -> some View {
         let names = names
         return VStack(alignment: .leading, spacing: 2) {
             Text(verbatim: chart.labels[place]).foregroundStyle(.secondary)
@@ -209,14 +221,10 @@ struct RichChartView: View {
                     Text(verbatim: written(series.values[place])).fontWeight(.semibold)
                 }
             }
-            if chart.kind == .waterfall, let values = chart.series.first?.values {
-                Text(verbatim: "= " + written(values.prefix(place + 1).reduce(0, +))).foregroundStyle(.secondary)
+            if chart.kind == .waterfall, let changes = chart.series.first?.values {
+                Text(verbatim: "= " + written(changes.prefix(place + 1).reduce(0, +))).foregroundStyle(.secondary)
             }
         }
-        .scaledFont(.caption)
-        .monospacedDigit()
-        .padding(8)
-        .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(.thickMaterial))
     }
 
     @ChartContentBuilder
@@ -348,14 +356,15 @@ struct RichChartView: View {
     @ChartContentBuilder
     private func scatterMarks(names: [String]) -> some ChartContent {
         let across: [Double] = chart.series[0].values
-        let near: Int? = nearPlace
+        // Points can share an x: each is read out.
+        let held: Double? = nearPlace.map { across[$0] }
         ForEach(points(1..<chart.series.count)) { point in
             PointMark(x: .value(Self.labelName, across[point.place]), y: .value(valueName, point.value))
-                .symbolSize(point.place == near ? 110 : 60)
+                .symbolSize(across[point.place] == held ? 110 : 60)
                 .foregroundStyle(by: .value(Self.seriesName, names[point.line]))
         }
-        if let near {
-            rule(at: across[near], place: near)
+        if let held {
+            rule(at: held, places: across.indices.filter { across[$0] == held })
         }
     }
 
@@ -395,7 +404,7 @@ struct RichChartView: View {
                 .cornerRadius(3)
         }
         if let place = heldPlace {
-            rule(at: String(place), place: place)
+            rule(at: String(place), places: [place])
         }
     }
 
