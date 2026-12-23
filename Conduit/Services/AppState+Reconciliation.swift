@@ -2819,8 +2819,15 @@ extension AppState {
                 let asksNoRetry = refusal.map {
                     HermesClient.isSessionNotFoundError($0) || HermesClient.isResumeTooLongError($0)
                 } ?? false
+                // A server error on the history read, with the socket up,
+                // is an answer too, though the offline copy's rule counts
+                // it as Hermes being away.
+                var serverError = false
+                if case DashboardTicketBridgeError.http(let status, _) = error {
+                    serverError = (500...599).contains(status)
+                }
                 if !chatRowsOnScreen.isEmpty, !resumeRPCFailedSessionNotFound, !asksNoRetry,
-                   !shownChat.reconciliationCouldNotReachHermes,
+                   !shownChat.reconciliationCouldNotReachHermes || (serverError && isConnected),
                    !shownChat.reconciliationWasIdentityRejected {
                     quietRestoreFailure = failure
                     transcriptFreshnessIsStale = true

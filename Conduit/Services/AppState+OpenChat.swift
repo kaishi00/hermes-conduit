@@ -1614,7 +1614,7 @@ extension AppState {
             && shownChat.reconciliationToken == token
             && openChatOpenFailureCanBeRetried
         if chatViewportTransitionIsCurrent(generation: transitionGeneration) {
-            if !reconciled, !Task.isCancelled, widgetLease?.isCurrent != false,
+            if !reconciled, !Task.isCancelled, widgetLease?.isCurrent != false, !keepsCopyForRetry,
                openCouldNotReachHermes(token: token, client: openingClient) {
                 keepCopyWaitingForHermes(
                     openedAs: sessionId,

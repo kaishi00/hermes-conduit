@@ -14507,7 +14507,9 @@ answer says the next try would hear it again: not a chat that is gone (4007,
 or the session authority's `not_found`), too long to resume (4130), a
 different or foreign chat, another workspace's, or a Kanban worker's, which
 keep their own lines. An open that couldn't reach Hermes is not this either:
-the saved copy and the offline banner speak (see the offline entry). A saved
+the saved copy and the offline banner speak (see the offline entry). A
+history read answered with a server error while the socket is up counts as
+answered here, though the saved copy's rule counts it as away. A saved
 copy on screen stays up under the pill. Only a tap stays on the chat; a
 notification or Reply route, a widget, CarPlay, voice and a room's chat take
 it as a failed open (`SessionOpenOutcome.restoreFailed`), so a route tries

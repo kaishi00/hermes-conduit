@@ -14,6 +14,8 @@ final class ChatRestorePillTests: XCTestCase {
         var rowsDuringResume: [ChatMessage] = []
         /// The resume refuses the whole transcript, and no history is there.
         var tooLong = false
+        /// The history read answers with this HTTP status.
+        var historyStatus: Int?
         var resumes = 0
         var sends: [String] = []
         weak var app: AppState?
@@ -42,12 +44,7 @@ final class ChatRestorePillTests: XCTestCase {
         }
         let row = chat()
         let fresh = self.fresh
-        let app = AppState(
-            defaults: defaults,
-            loadSavedConnection: false,
-            dashboardRegistry: SavedDashboardRegistry(activeDashboardID: dashboard.id, dashboards: [dashboard]),
-            clearSessionPresentationCache: {},
-            chatResumeLifecycleOperations: ChatResumeLifecycleOperations(
+        var operations = ChatResumeLifecycleOperations(
                 loadCatalog: { _, _ in [row] },
                 openSession: { _, sessionID, compact in
                     host.resumes += 1
@@ -65,7 +62,18 @@ final class ChatRestorePillTests: XCTestCase {
                     host.sends.append(text)
                     return .accepted
                 }
-            ),
+        )
+        if let status = host.historyStatus {
+            operations.persistedTranscript = { _, _, _ in
+                .failed(DashboardTicketBridgeError.http(status: status, detail: "history"))
+            }
+        }
+        let app = AppState(
+            defaults: defaults,
+            loadSavedConnection: false,
+            dashboardRegistry: SavedDashboardRegistry(activeDashboardID: dashboard.id, dashboards: [dashboard]),
+            clearSessionPresentationCache: {},
+            chatResumeLifecycleOperations: operations,
             sessionPresentationCache: SessionPresentationCache(defaults: defaults),
             offlineChatCache: store
         )
@@ -112,6 +120,22 @@ final class ChatRestorePillTests: XCTestCase {
         XCTAssertEqual(app.messages, [kept])
         XCTAssertNil(app.errorMessage)
         XCTAssertTrue(app.openChatOpenFailureCanBeRetried)
+    }
+
+    /// The socket is up and the history read answered with an error: that is
+    /// Hermes answering. No answer at all is the offline copy's to say.
+    func testAHistoryServerErrorOffersTheRetryAndNoAnswerDoesNot() async {
+        for (status, offered) in [(500, true), (0, false)] {
+            let host = Host()
+            host.historyStatus = status
+            let app = openChat(host, failingWith: nil)
+
+            await app.refreshActiveSession()
+
+            XCTAssertEqual(app.messages, [kept], "\(status)")
+            XCTAssertEqual(app.openChatOpenFailureCanBeRetried, offered, "\(status)")
+            XCTAssertEqual(app.errorMessage == nil, offered, "\(status)")
+        }
     }
 
     /// A line something else left up says nothing about this restore.
