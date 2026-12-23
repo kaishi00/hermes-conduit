@@ -1391,7 +1391,10 @@ extension AppState {
         let wasConnected = isConnected
         // The chat on screen as it stands, saved while it still counts as
         // connected: leaving it offline and coming back shows these rows.
-        if wasConnected, connection != nil { flushPendingPresentationCache() }
+        if wasConnected, connection != nil {
+            flushPendingPresentationCache()
+            keepOpenRoomOnPhone()
+        }
         isConnected = false
         hideRestoreErrorUnderCopyWaitingForHermes()
         settleKeptChatTurnsAfterDisconnect()
