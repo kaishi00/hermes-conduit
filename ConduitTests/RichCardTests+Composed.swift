@@ -910,6 +910,7 @@ extension AppStateVoiceCapabilityTests {
         await waitUntil("the change is answered") { streamed.answers == 2 }
         let second = GrowingCard(markup: "<Card title=\"Unsaved\"></Card>", chat: "c", owner: settled)
         settled.start(card, access: host.access, growing: second, from: first)
+        XCTAssertNil(first.saver, "one card at a time saves it")
         streamed.end()
         await waitUntil("the settled row draws") { settled.answers == 1 }
         try? await Task.sleep(for: .milliseconds(50))
@@ -917,6 +918,30 @@ extension AppStateVoiceCapabilityTests {
         host.takesSaves = true
         settled.end()
         await waitUntil("the settled row's end saves it") { host.saves == [4] }
+    }
+
+    @MainActor
+    func testWhatACardWaitsForGoesToOneCardOnly() async throws {
+        let runtime = PlayedRuntime()
+        let streamed = CardProgram(runtime: runtime)
+        let settled = CardProgram(runtime: runtime)
+        let card = try XCTUnwrap(RichCard(normalized: codeCard, id: 0))
+        let first = GrowingCard(markup: "<Card title=\"Once\">", chat: "c", owner: streamed)
+        streamed.start(card, access: nil, growing: first)
+        await waitUntil("it starts") { streamed.answers == 1 }
+        runtime.answers = false
+        streamed.change(path: "sections.0.items.2", fieldID: "people", value: "4")
+        streamed.run(path: "sections.0.items.3")
+        XCTAssertFalse(first.unanswered.isEmpty)
+        XCTAssertFalse(first.runs.isEmpty)
+        let second = GrowingCard(markup: "<Card title=\"Once\"></Card>", chat: "c", owner: settled)
+        settled.start(card, access: nil, growing: second, from: first)
+        XCTAssertFalse(second.unanswered.isEmpty)
+        XCTAssertFalse(second.runs.isEmpty)
+        XCTAssertTrue(first.unanswered.isEmpty)
+        XCTAssertTrue(first.runs.isEmpty)
+        streamed.end()
+        settled.end()
     }
 
     @MainActor

@@ -274,6 +274,16 @@ final class GrowingCard {
         unanswered = before.unanswered
         held = before.held
         runs = before.runs
+        before.handOver()
+    }
+
+    /// What was still to be answered or saved goes on in the card that took
+    /// it up, so no other card that starts the same gets it too.
+    func handOver() {
+        unanswered = [:]
+        held = []
+        runs = []
+        saver = nil
     }
 
     /// Whether it's still on screen, or was a moment ago.

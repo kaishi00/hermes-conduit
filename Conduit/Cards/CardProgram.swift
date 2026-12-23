@@ -350,6 +350,7 @@ final class CardProgram: ObservableObject {
         // settled row that takes its place, so one saver has them in order.
         let saving = before?.saver.flatMap { $0.isSettled ? nil : $0 }
         let savedAs = before?.savedAs
+        before?.handOver()
         if saver === saving { saver = nil }
         end()
         self.growing = growing
