@@ -277,9 +277,13 @@ final class GrowingCard {
         before.handOver()
     }
 
-    /// What was still to be answered or saved goes on in the card that took
-    /// it up, so no other card that starts the same gets it too.
+    /// Another card took this one up: what was still to be answered or
+    /// saved goes on there, and no other card that starts the same goes on
+    /// from this older one.
+    private(set) var isTaken = false
+
     func handOver() {
+        isTaken = true
         unanswered = [:]
         held = []
         runs = []
@@ -304,7 +308,7 @@ enum GrowingCards {
     /// with, in this chat. `whole` is its block once that's all written.
     static func before(_ markup: String, whole: String? = nil, chat: String?, sameChat: @MainActor (String, String) -> Bool) -> GrowingCard? {
         cards.last { card in
-            guard card.isCurrent(), markup.hasPrefix(card.markup) else { return false }
+            guard card.isCurrent(), !card.isTaken, markup.hasPrefix(card.markup) else { return false }
             if let written = card.whole, written != whole { return false }
             guard let old = card.chat, let chat else { return card.chat == chat }
             return old == chat || sameChat(old, chat)

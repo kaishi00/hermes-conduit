@@ -940,6 +940,11 @@ extension AppStateVoiceCapabilityTests {
         XCTAssertFalse(second.runs.isEmpty)
         XCTAssertTrue(first.unanswered.isEmpty)
         XCTAssertTrue(first.runs.isEmpty)
+        // Another block that starts the same goes on from neither.
+        second.whole = second.markup
+        GrowingCards.add(first)
+        GrowingCards.add(second)
+        XCTAssertNil(GrowingCards.before("<Card title=\"Once\"><Divider />", chat: "c", sameChat: { $0 == $1 }))
         streamed.end()
         settled.end()
     }
