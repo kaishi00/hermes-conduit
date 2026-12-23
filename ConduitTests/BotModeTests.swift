@@ -2929,6 +2929,27 @@ final class BotModeTests: XCTestCase {
         )
     }
 
+    /// A bot whose profile this gateway doesn't serve says what to do about
+    /// it, not that its Bot Chat couldn't be checked (issue 5233).
+    func testABotOnAProfileTheGatewayDoesNotServeSaysWhatToDo() async {
+        let refusal = RpcError(code: 4001, message: "profile_mismatch", reason: "profile_mismatch", method: "session.list")
+        let harness = makeBotHarness(lifecycleOperations: ChatResumeLifecycleOperations(
+            refreshContext: { _, _ in },
+            findBotChat: { _, _ in throw refusal }
+        ))
+        harness.appState.client = HermesClient(
+            connection: HermesConnection(baseUrl: "https://one.example", ticket: "ticket"),
+            profile: "default"
+        )
+        harness.appState.showSidebar = true
+
+        let opened = await harness.appState.openBotChatFromList(makeBot(name: "atlas"))
+
+        XCTAssertFalse(opened)
+        XCTAssertEqual(harness.appState.botsListNotice, refusal.localizedDescription)
+        XCTAssertTrue(harness.appState.botsListNotice?.contains("hermes gateway migrate --multiplex") == true)
+    }
+
     /// #442: going atlas → scout → atlas used to leave scout's chat as the
     /// open atlas chat's durable identity (Bot Chats have no catalog row to
     /// correct it). The next preserve-current sync — the one a follow-up send

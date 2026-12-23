@@ -8936,8 +8936,20 @@ final class AppStateChatResumeTests: XCTestCase {
         XCTAssertTrue(appState.sessions.contains { $0.id == "oldest" })
         XCTAssertNil(appState.errorMessage, "the open's list read recovered: no failure shows")
 
+        // The whole list doesn't wait for a scheduled-run read that just
+        // failed: on a slow host it would hold the tap for it again.
+        appState.sessionCatalogCache.noteCronRead(forKey: "default:cron", failed: true)
+        let cronBefore = cronReadsSent
+        let afterCronFailure = try await read("ancient") { offset in
+            offset == 0 ? (olderRows, 201) : ([row("ancient")], 201)
+        }
+        XCTAssertEqual(afterCronFailure, .fullList)
+        XCTAssertTrue(appState.sessions.contains { $0.id == "ancient" })
+        XCTAssertEqual(cronReadsSent, cronBefore, "a failed cron read waits its minute out")
+
         // A scheduled run's own notification needs the runs: they're read
-        // beside the newest page, and the whole list isn't.
+        // beside the newest page, and the whole list isn't, even when their
+        // last read just failed.
         let runBefore = livePagesSent.count
         let run = "cron_job1_20261222_080000"
         var runRow = row(run)
@@ -8982,6 +8994,16 @@ final class AppStateChatResumeTests: XCTestCase {
             XCTAssertFalse(held.sent.dropFirst(sentBefore).contains {
                 ($0.query ?? "").contains("source=cron") && !($0.query ?? "").contains("exclude_sources=")
             }, "forced: \(forced)")
+        }
+        // The list read after the open waits out a failed cron read; a pull
+        // to refresh asks again at once.
+        appState.sessionCatalogCache.noteCronRead(forKey: "default:cron", failed: true)
+        for waits in [true, false] {
+            let sentBefore = held.sent.count
+            _ = try await appState.profileCatalog(using: client, forceRefresh: true, cronWaitsAfterFailure: waits)
+            XCTAssertEqual(held.sent.dropFirst(sentBefore).contains {
+                ($0.query ?? "").contains("source=cron") && !($0.query ?? "").contains("exclude_sources=")
+            }, !waits)
         }
     }
 

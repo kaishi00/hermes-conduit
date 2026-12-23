@@ -4525,6 +4525,15 @@ final class HermesClientTests: XCTestCase {
         )
     }
 
+    /// Issue 5233: a gateway per profile answered every other profile with a
+    /// bare "profile_mismatch"; the text says what to do instead.
+    func testAProfileTheGatewayDoesNotServeSaysWhatToDo() throws {
+        let error = RpcError(code: 4001, message: "profile_mismatch", reason: "profile_mismatch", method: "session.resume")
+        let text = try XCTUnwrap(error.errorDescription)
+        XCTAssertTrue(text.contains("hermes gateway migrate --multiplex"), text)
+        XCTAssertEqual(error.reason, "profile_mismatch")
+    }
+
     // MARK: - Roster adoption after opening a parent with no replayed start
 
     func testDelegateRosterAdoptionRetriesAHandlerError() async throws {

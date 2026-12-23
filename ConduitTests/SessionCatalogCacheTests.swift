@@ -296,6 +296,11 @@ final class SessionCatalogCacheTests: XCTestCase {
         XCTAssertEqual(plan(due: true, rows: 0), [true, true])
         XCTAssertEqual(plan(due: true, rows: nil), [true, true], "a launch from the notification: none read yet")
         XCTAssertEqual(plan(due: false, rows: 3), [true, false], "not due: nothing owed after")
+        let failed = SessionCatalogCache.cronReadPlan(
+            due: true, cachedRows: nil, followsTheChat: false, followsTheTap: true, failedLately: true
+        )
+        XCTAssertTrue(failed.reusesCached)
+        XCTAssertFalse(failed.deferred, "one that just failed isn't owed after the open either")
     }
 
     /// A cron read that failed isn't sent again by the next reads nobody
