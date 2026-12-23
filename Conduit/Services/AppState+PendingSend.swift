@@ -204,6 +204,14 @@ extension AppState {
         case .newChat, .none: break
         }
         schedulePendingComposerSendCheck()
+        // Under the restore pill nothing is opening the chat: one read of
+        // it brings it live, and the message goes then.
+        if openChatOpenFailureCanBeRetried, chatIsConnected {
+            Task { @MainActor [weak self] in
+                guard let self, self.openChatOpenFailureCanBeRetried else { return }
+                await self.refreshActiveSession()
+            }
+        }
         return true
     }
 
