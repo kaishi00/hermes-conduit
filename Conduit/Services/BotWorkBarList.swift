@@ -82,18 +82,32 @@ enum BotWorkBarList {
 
     // MARK: - The row
 
-    /// Where the row starts so the open workstream shows whole and the row
-    /// begins on a whole name, and the room to add after its last name for
-    /// that. `widths` are the names' in order, `room` is the row's, none
+    /// Where the row starts: on the name at `first`, cut to `cut` when it
+    /// only fills what the ones after it leave, with `tail` of room added
+    /// after the last name.
+    struct Start: Equatable {
+        var first = 0
+        var cut: CGFloat?
+        var tail: CGFloat = 0
+    }
+
+    /// The row starts on a name, with the open workstream whole and as many
+    /// whole names before it as fit. When the last name then ends short of
+    /// the row's end, the one before the first fills the gap, cut at its own
+    /// end: an empty half read as there being no other workstreams. A gap
+    /// under `shortest` is too little to know a name by, and stays.
+    /// `widths` are the names' own, in order; `room` is the row's, none
     /// before it's measured: the row starts at its first name until then.
-    static func start(widths: [CGFloat], open: Int?, room: CGFloat) -> (first: Int, tail: CGFloat) {
-        guard room > 0, let open, widths.indices.contains(open), widths.reduce(0, +) > room else { return (0, 0) }
+    static func start(widths: [CGFloat], open: Int?, room: CGFloat, shortest: CGFloat) -> Start {
+        guard room > 0, let open, widths.indices.contains(open), widths.reduce(0, +) > room else { return Start() }
         var first = open
         var used = widths[open]
         while first > 0, used + widths[first - 1] <= room {
             first -= 1
             used += widths[first]
         }
-        return (first, max(0, room - widths[first...].reduce(0, +)))
+        let gap = room - widths[first...].reduce(0, +)
+        guard gap > 0 else { return Start(first: first) }
+        return first > 0 && gap >= shortest ? Start(first: first - 1, cut: gap) : Start(first: first, tail: gap)
     }
 }

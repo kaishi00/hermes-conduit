@@ -1,3 +1,4 @@
+import SwiftUI
 import UIKit
 import XCTest
 
@@ -282,22 +283,80 @@ extension BotModeTests {
         XCTAssertEqual(BotWorkBarList.names(untitled)["W3"], "Tidy the notes")
     }
 
-    /// The open workstream shows whole, and the row starts on a whole name.
-    func testTheWorkBarsRowStartsOnAWholeName() {
-        func start(_ widths: [CGFloat], _ open: Int?, _ room: CGFloat) -> [CGFloat] {
-            let start = BotWorkBarList.start(widths: widths, open: open, room: room)
-            return [CGFloat(start.first), start.tail]
+    /// The bar's row starts on a name, with the open workstream whole, and
+    /// is never left half empty beside it.
+    func testTheWorkBarsRowStartsOnANameAndFills() {
+        func start(_ widths: [CGFloat], _ open: Int?, _ room: CGFloat) -> BotWorkBarList.Start {
+            BotWorkBarList.start(widths: widths, open: open, room: room, shortest: 60)
         }
-        XCTAssertEqual(start([80, 90, 100], 2, 300), [0, 0], "all fit: it stays put")
-        XCTAssertEqual(start([110, 90, 115], 1, 212), [0, 0], "in reach beside the first")
-        XCTAssertEqual(start([110, 90, 115], 2, 212), [1, 7], "from the second, whole")
-        XCTAssertEqual(start([110, 90, 250], 2, 212), [2, 0], "wider than the row: itself first")
-        XCTAssertEqual(start([110, 90, 115], nil, 212), [0, 0], "in the Bot Chat")
-        XCTAssertEqual(start([110], 4, 50), [0, 0])
+        XCTAssertEqual(start([80, 90, 100], 2, 300), .init(), "all fit: it stays put")
+        XCTAssertEqual(start([110, 90, 115], 1, 212), .init(), "in reach beside the first")
+        XCTAssertEqual(start([110, 90, 115], 2, 212), .init(first: 1, tail: 7), "from the second, whole")
+        XCTAssertEqual(start([110, 120, 115], 2, 212), .init(first: 1, cut: 97), "the one before fills the gap, cut")
+        XCTAssertEqual(start([110, 150, 90, 40], 2, 230), .init(first: 1, cut: 100), "with names after it too")
+        XCTAssertEqual(start([110, 150, 90, 200], 2, 230), .init(first: 2), "the next one fills it")
+        XCTAssertEqual(start([110, 120, 160], 2, 212), .init(first: 2, tail: 52), "too little to know a name by")
+        XCTAssertEqual(start([110, 90, 250], 2, 212), .init(first: 2), "wider than the row: itself first")
+        XCTAssertEqual(start([110, 90, 115], nil, 212), .init(), "in the Bot Chat")
+        XCTAssertEqual(start([110], 4, 50), .init())
         // Not measured yet: it starts at the front, so the measured answer
         // is a change even when only the open one fits.
-        XCTAssertEqual(start([0, 0, 0], 2, -12), [0, 0])
-        XCTAssertEqual(start([110, 90, 115], 2, 120), [2, 5])
+        XCTAssertEqual(start([0, 0, 0], 2, -12), .init())
+        XCTAssertEqual(start([110, 90, 115], 2, 120), .init(first: 2, tail: 5))
+    }
+
+    /// The bar goes while someone types and comes back on the workstream
+    /// they're in, not on the first name with that one out of sight.
+    @MainActor
+    func testTheWorkBarComesBackOnTheOpenWorkstream() throws {
+        let suite = "BotWorkstreamsTests.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        addTeardownBlock { defaults.removePersistentDomain(forName: suite) }
+        let appState = AppState(defaults: defaults, loadSavedConnection: false)
+        appState.botWork.set(try XCTUnwrap(BotWorkSnapshot(response: [
+            "ok": true, "policy": "strict", "bot": "Herta", "bot_chat": "botchat",
+            "counts": ["working": 1, "needs_you": 1, "ready": 1, "waiting": 0],
+            "work": [
+                barRow("W5", "needs_you", at: 9, ["title": "Faster startup"]), barRow("W6", "running", at: 8, ["title": "Login bug"]),
+                barRow("W4", "ready", at: 7, ["title": "Release notes"]), barRow("W3", "done", at: 6, ["title": "Tidy the inbox"]),
+            ],
+        ], profile: "herta")))
+        let typing = WorkBarTyping()
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let window = UIWindow(windowScene: scene)
+        window.frame = CGRect(x: 0, y: 0, width: 393, height: 300)
+        window.rootViewController = UIHostingController(rootView: WorkBarHost(
+            typing: typing, appState: appState,
+            place: BotWorkPlace(profile: "herta", openSession: "s-W3", farDashboardID: nil, botName: "Herta", picture: nil)
+        ))
+        window.makeKeyAndVisible()
+        defer {
+            window.isHidden = true
+            window.rootViewController = nil
+        }
+        func row(in view: UIView) -> UIScrollView? {
+            (view as? UIScrollView) ?? view.subviews.lazy.compactMap { row(in: $0) }.first
+        }
+        /// At its end, where the open one, the last, is whole.
+        func isOnTheOpenOne() -> Bool {
+            guard let names = row(in: window), names.contentOffset.x > 1 else { return false }
+            return abs(names.contentOffset.x + names.bounds.width - names.contentSize.width) < 1
+        }
+        func settle(until done: @MainActor () -> Bool) {
+            let end = Date().addingTimeInterval(3)
+            while !done(), Date() < end {
+                window.layoutIfNeeded()
+                RunLoop.main.run(until: Date().addingTimeInterval(0.02))
+            }
+        }
+        settle(until: isOnTheOpenOne)
+        XCTAssertTrue(isOnTheOpenOne(), "opened on it")
+        typing.isTyping = true
+        settle(until: { row(in: window) == nil })
+        XCTAssertNil(row(in: window), "gone while words are typed")
+        typing.isTyping = false
+        settle(until: isOnTheOpenOne)
+        XCTAssertTrue(isOnTheOpenOne(), "back on it, not on the first name")
     }
 
     /// On a phone the bar steps aside while words are typed; a wide window
@@ -4218,5 +4277,29 @@ private final class SwapStageRecorder: TranscriptSwapStage {
         showsChatRows = false
         rowsAreAway = false
         played = []
+    }
+}
+
+/// Whether someone is typing, as the chat screen tells the bar.
+private final class WorkBarTyping: ObservableObject {
+    @Published var isTyping = false
+}
+
+/// The bar over a bot's composer alone, at the foot of a phone's width.
+private struct WorkBarHost: View {
+    @ObservedObject var typing: WorkBarTyping
+    let appState: AppState
+    let place: BotWorkPlace
+
+    var body: some View {
+        VStack(spacing: 0) {
+            Spacer()
+            BotWorkBarGate(
+                appState: appState, work: appState.botWork, swapMotion: nil, place: place, shows: !typing.isTyping,
+                all: BotWorkBarGate.All(isOpen: false, opensBeside: false, toggle: {})
+            )
+            .equatable()
+        }
+        .environmentObject(appState)
     }
 }

@@ -114,6 +114,8 @@ struct BotWorkBar: View {
     @State private var isPlaced = false
     /// A longer name is cut off there, so a second one shows beside it.
     @ScaledMetric(relativeTo: .footnote) private var longestName: CGFloat = 150
+    /// The least of a name worth showing: its dot and a few letters.
+    @ScaledMetric(relativeTo: .footnote) private var shortestName: CGFloat = 64
 
     /// The bar's height, all of it a name's to tap, and the row's soft end.
     static let height: CGFloat = 46
@@ -194,15 +196,25 @@ struct BotWorkBar: View {
         let start = BotWorkBarList.start(
             widths: items.map { widths[$0.ref] ?? 0 },
             open: items.firstIndex { $0.sessionID == place.openSession },
-            room: room - Self.fade
+            room: room - Self.fade,
+            shortest: shortestName
         )
         let first = items[start.first].ref
         return ScrollViewReader { proxy in
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 0) {
                     ForEach(items, id: \.ref) { item in
-                        nameButton(item, name: names[item.ref] ?? item.shownTitle)
-                            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { widths[item.ref] = $0 }
+                        let name = names[item.ref] ?? item.shownTitle
+                        nameButton(item, name: name, cut: item.ref == first ? start.cut : nil)
+                            // Measured on a copy nobody sees: the cut is
+                            // worked out from the names' own widths, so it
+                            // mustn't change the one it's worked out from.
+                            .background {
+                                nameLabel(item, name: name)
+                                    .fixedSize()
+                                    .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { widths[item.ref] = $0 }
+                                    .hidden()
+                            }
                             .id(item.ref)
                     }
                     // Past the soft end, and as far as the row needs to
@@ -220,34 +232,42 @@ struct BotWorkBar: View {
                         .frame(width: Self.fade)
                 }
             }
-            .onChange(of: "\(first)|\(Int(start.tail))|\(place.openSession ?? "")") {
+            // At once too: the bar comes back after typing with the names
+            // already measured, and its new row starts at the first of them.
+            .onChange(of: "\(first)|\(Int(start.cut ?? 0))|\(Int(start.tail))|\(place.openSession ?? "")", initial: true) {
                 withAnimation(isPlaced ? ConduitMotion.ease(reduceMotion: reduceMotion) : nil) {
                     proxy.scrollTo(first, anchor: .leading)
                 }
                 isPlaced = room > 0
             }
+            .onDisappear { isPlaced = false }
         }
     }
 
-    private func nameButton(_ item: BotWorkItem, name: String) -> some View {
+    /// `cut`: the width it's cut to, nil at its own.
+    private func nameButton(_ item: BotWorkItem, name: String, cut: CGFloat?) -> some View {
         let isOpen = item.sessionID == place.openSession
-        let isFinished = !BotWorkBarList.isGoing(item) && item.status != "ready"
         return Button {
             guard !isOpen else { return }
             Haptics.light()
             appState.openWorkstream(item, profile: place.profile, in: place.farDashboardID)
         } label: {
-            HStack(spacing: 6) {
-                mark(item, isFinished: isFinished)
-                AtMostWidth(width: longestName) { Text(verbatim: name) }
-            }
-            .modifier(BotWorkBarName(isOpen: isOpen, isQuiet: isFinished))
+            nameLabel(item, name: name).frame(width: cut, alignment: .leading)
         }
         .buttonStyle(.plain)
         .accessibilityLabel(Text(verbatim: "\(item.shownTitle), \(item.statusText)"))
         .accessibilityHint(isOpen ? "" : AppLocalization.string("Open \(item.ref)’s chat", table: .bots))
         .accessibilityAddTraits(isOpen ? .isSelected : [])
         .accessibilityIdentifier("botWork.name.\(item.ref)")
+    }
+
+    private func nameLabel(_ item: BotWorkItem, name: String) -> some View {
+        let isFinished = !BotWorkBarList.isGoing(item) && item.status != "ready"
+        return HStack(spacing: 6) {
+            mark(item, isFinished: isFinished)
+            AtMostWidth(width: longestName) { Text(verbatim: name) }
+        }
+        .modifier(BotWorkBarName(isOpen: item.sessionID == place.openSession, isQuiet: isFinished))
     }
 
     /// A dot in its state's color while there's something to do or see, its
@@ -296,16 +316,16 @@ struct BotWorkBar: View {
     }
 }
 
-/// One line of text at its own width, up to `width`. A sideways scroll
-/// offers its names no width, where a frame's maximum alone may leave the
-/// text its whole length.
+/// One line of text at its own width, up to `width` or the room it's
+/// offered. A sideways scroll offers its names no width, where a frame's
+/// maximum alone may leave the text its whole length.
 private struct AtMostWidth: Layout {
     let width: CGFloat
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
         guard let text = subviews.first else { return .zero }
         let whole = text.sizeThatFits(.unspecified)
-        return CGSize(width: min(whole.width, width), height: whole.height)
+        return CGSize(width: min(whole.width, width, proposal.width ?? .infinity), height: whole.height)
     }
 
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
@@ -320,11 +340,16 @@ private struct BotWorkBarName: ViewModifier {
     var isQuiet = false
     var leading: CGFloat = 9
 
+    /// Dimmer than the names beside it and still easy to read: the system's
+    /// secondary gray is 3.5 to 1 on the bar's glass, under the 4.5 small
+    /// text needs.
+    private static let quiet = Color.primary.opacity(0.62)
+
     func body(content: Content) -> some View {
         content
             .scaledFont(.footnote.weight(.semibold))
             .lineLimit(1)
-            .foregroundStyle(isOpen ? Color.conduitAccent : isQuiet ? Color.secondary : Color.primary)
+            .foregroundStyle(isOpen ? Color.conduitAccent : isQuiet ? Self.quiet : Color.primary)
             .padding(.leading, leading)
             .padding(.trailing, 9)
             .frame(minHeight: 36)
