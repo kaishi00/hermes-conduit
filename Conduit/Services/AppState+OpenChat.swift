@@ -1573,8 +1573,8 @@ extension AppState {
             // began meanwhile and set them for its own chat (#1918).
             let verdictIsOwn = shownChat.reconciliationToken == token
             // A followed chat goes on being followed, unless Hermes no
-            // longer has it.
-            if let leftReply, verdictIsOwn && shownChat.reconciliationSessionWasNotFound {
+            // longer has it: a refusal that may pass keeps its rows.
+            if let leftReply, verdictIsOwn && shownChat.reconciliationListedSessionIsGone {
                 releaseFollowedChat(answering: leftReply.sessionIDs)
             }
             return (

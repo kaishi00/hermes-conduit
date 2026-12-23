@@ -76,6 +76,7 @@ final class MissingSessionRecoveryTests: XCTestCase {
         catalog: [SessionSummary],
         open: @escaping @MainActor (String) throws -> SessionResumeResult,
         persistedTranscript: (@MainActor (String, String, String) async -> PersistedTranscriptFetchOutcome)? = nil,
+        catalogHasOlderPages: Bool = false,
         requests: Requests
     ) -> Fixture {
         let defaults = makeScratchDefaults("MissingSessionRecoveryTests")
@@ -93,6 +94,7 @@ final class MissingSessionRecoveryTests: XCTestCase {
             refreshContext: { _, _ in },
             loadBotRoster: {}
         )
+        operations.catalogHasOlderPages = catalogHasOlderPages
         operations.createSession = { [unowned requests] _, _ in
             requests.createCalls += 1
             if let state = requests.appState {
@@ -645,6 +647,56 @@ final class MissingSessionRecoveryTests: XCTestCase {
         XCTAssertEqual(Set(requests.ids), ["bot-chat"], "no other chat opens in its place")
         XCTAssertEqual(f.store.lastSessionID(for: "default"), "bot-chat")
         XCTAssertEqual(f.scheduler.scheduledCount, 1)
+    }
+
+    /// The list's newest page doesn't have it, but the older ones, read after
+    /// the sync, still may.
+    func testAChatTheNewestPageLacksIsKeptWhileOlderPagesAreUnread() async {
+        let requests = Requests()
+        let f = makeFixture(
+            saved: "older",
+            catalog: [session("other")],
+            open: { id in
+                if id == "older" { throw self.authorityNotFound }
+                return self.resumed(id)
+            },
+            catalogHasOlderPages: true,
+            requests: requests
+        )
+
+        await coldLaunchSync(f)
+
+        XCTAssertEqual(requests.ids, ["older", "older"])
+        XCTAssertEqual(f.store.lastSessionID(for: "default"), "older")
+        XCTAssertEqual(f.scheduler.scheduledCount, 1)
+    }
+
+    /// A chat left mid-reply keeps its rows when Hermes only says not_found:
+    /// opening it again shows them. A 4007 lets it go.
+    func testAFollowedChatTheAuthorityDoesNotFindGoesOnBeingFollowed() async {
+        for (error, followed) in [(authorityNotFound, 1), (notFound, 0)] {
+            let requests = Requests()
+            let f = makeFixture(
+                saved: "other",
+                catalog: [session("left"), session("other")],
+                open: { _ in throw error },
+                requests: requests
+            )
+            let dashboard = UUID()
+            f.appState.savedDashboardRegistry.activeDashboardID = dashboard
+            f.appState.sessions = [session("left"), session("other")]
+            f.appState.backgroundChats = [BackgroundChat(
+                sessionIDs: ["left"], durableSessionID: "left", title: "Left", dashboardID: dashboard,
+                profile: "default", isBotChat: false,
+                rows: [ChatMessage(id: "u1", role: .user, content: "Tell me a story", timestamp: "1")],
+                streamingText: "Once"
+            )]
+
+            let opened = await f.appState.requestOpenSession("left").value
+
+            XCTAssertFalse(opened)
+            XCTAssertEqual(f.appState.backgroundChats.count, followed, error.message)
+        }
     }
 
     /// Its stored id is asked for once after its runtime id's two.

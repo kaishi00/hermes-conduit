@@ -138,7 +138,7 @@ extension AppState {
         if let loadCatalog = chatResumeLifecycleOperations.loadCatalog {
             return ProfileCatalogLoad(
                 sessions: try await loadCatalog(client, forceRefresh),
-                olderPagesDeferred: false
+                olderPagesDeferred: deferringOlderPages && chatResumeLifecycleOperations.catalogHasOlderPages
             )
         }
         let profile = activeProfile

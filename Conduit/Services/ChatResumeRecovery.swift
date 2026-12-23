@@ -29,6 +29,9 @@ struct ChatResumeLifecycleOperations {
 
     var connectClient: (@MainActor (HermesClient) async throws -> Void)?
     var loadCatalog: (@MainActor (HermesClient, Bool) async throws -> [SessionSummary])?
+    /// `loadCatalog`'s rows are the newest page of a longer list, for a read
+    /// that leaves the older pages for later.
+    var catalogHasOlderPages = false
     /// Test seam for the newest chats read ahead of the list on Jump to
     /// latest activity (`newestChatsBeforeList`).
     var loadNewestChats: (@MainActor (HermesClient) async throws -> [SessionSummary])?

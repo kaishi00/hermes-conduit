@@ -746,11 +746,14 @@ extension AppState {
                 }
                 // A Bot Chat comes here whether the list has it or not, and a
                 // listed chat is given up only for good (see
-                // `reconciliationListedSessionIsGone`).
+                // `reconciliationListedSessionIsGone`). So is one the list
+                // may still have further down: its older pages are read
+                // after this sync, and the retry decides with all of them.
                 let savedIDs = storedReferenceAliases.union([missingSavedSessionID])
-                let savedIsListed = allSessions.contains { Self.resumeRow($0, isAmong: savedIDs) }
+                let savedMayBeListed = catalogLoad.olderPagesDeferred
+                    || allSessions.contains { Self.resumeRow($0, isAmong: savedIDs) }
                 if !succeeded,
-                   savedIsListed ? shownChat.reconciliationListedSessionIsGone : shownChat.reconciliationSessionWasNotFound,
+                   savedMayBeListed ? shownChat.reconciliationListedSessionIsGone : shownChat.reconciliationSessionWasNotFound,
                    automaticChatResumeWorkIsCurrent(
                     automaticWorkToken,
                     syncOperationID: automaticOperationID
