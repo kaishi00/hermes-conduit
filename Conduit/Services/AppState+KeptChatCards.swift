@@ -22,7 +22,8 @@ extension AppState {
         let sessionIDs = keptChatCardSessions(chat)
         guard !sessionIDs.isEmpty,
               let chatKey = RichCardActionContext.chat(dashboard: "\(chat.dashboardID)", profile: chat.profile,
-                                                       sessionID: chat.durableSessionID ?? sessionIDs.first) else { return nil }
+                                                       sessionID: chat.durableSessionID.flatMap { sessionIDs.contains($0) ? $0 : nil }
+                                                           ?? sessionIDs.first) else { return nil }
         let profile = keptChatConversationProfile(chat)
         let reports = keptChatCardReports(chat)
         let reportsTaps = reports.contains(RichCardActionContext.capability)
@@ -113,13 +114,21 @@ extension AppState {
         return RichChecklistContext(
             scope: scope,
             sessionIDs: sessionIDs,
+            // As the card's own reads and saves, each asks again which ids
+            // are still this chat's.
             read: { [weak self] in
-                guard let bridge = self?.keptChatCardBridge(chat) else { throw DashboardTicketBridgeError.notReady }
+                guard let self, let bridge = self.keptChatCardBridge(chat) else { throw DashboardTicketBridgeError.notReady }
+                let ids = self.keptChatCardSessions(chat)
+                guard !ids.isEmpty else { throw DashboardTicketBridgeError.notReady }
                 return RichChecklistContext.ticks(try await bridge.requestJSON(
-                    path: RichChecklistContext.readPath(profile: profile, sessionIDs: sessionIDs)))
+                    path: RichChecklistContext.readPath(profile: profile, sessionIDs: ids)))
             },
             save: { [weak self] body in
-                guard let bridge = self?.keptChatCardBridge(chat) else { throw DashboardTicketBridgeError.notReady }
+                guard let self, let bridge = self.keptChatCardBridge(chat) else { throw DashboardTicketBridgeError.notReady }
+                let ids = self.keptChatCardSessions(chat)
+                guard !ids.isEmpty else { throw DashboardTicketBridgeError.notReady }
+                var body = body
+                body["sessions"] = Array(ids.prefix(4))
                 return RichChecklistContext.ticks(try await bridge.requestJSON(
                     path: RichChecklistContext.savePath(profile: profile), method: "POST", body: body))
             })
