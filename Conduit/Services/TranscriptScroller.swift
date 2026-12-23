@@ -1123,7 +1123,8 @@ final class TranscriptScroller: ObservableObject {
         restorationSystemCancelled()
         isDragging = false
         cancelLatestAnimation()
-        awaitedMessage = nil
+        // Drops a jump waiting for its row, or already on its way.
+        cancelDisclosureSettle()
         // A landing belongs to the open that asked for it. The hold stays
         // armed: the reply may still be running when the chat is back.
         replyStartLandingPending = false
