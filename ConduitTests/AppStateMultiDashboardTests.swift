@@ -3360,6 +3360,34 @@ extension AppStateMultiDashboardTests {
         return (appState, held, vps)
     }
 
+    /// Issue 5271: a switch that ends a Classic call still tells the Hermes
+    /// left that the call is over, before its bridge goes, or its calls
+    /// would be held back until the presence ran out.
+    func testASwitchThatEndsAClassicCallLetsGoOfItsCallPresence() async throws {
+        let (appState, held, vps) = heldSwitchFixture()
+        // The server used last, which the switch leaves: it ends the call.
+        let left = try XCTUnwrap(appState.activeDashboardID)
+        defaults.set(left.uuidString, forKey: AppState.chatResumeServerIdentityKey)
+        appState.applyNotifierPluginReport(["ok": true, "version": "0.326.0", "capabilities": ["hermes-call-presence"]])
+        let controller = appState.voiceConversationController
+        defer { controller.stop() }
+        controller.beginVoiceTurn(sessionID: "session")
+        try await held.waitForRequests(1, method: "PUT")
+        try await held.answer(["ok": true], toMethod: "PUT")
+
+        await appState.switchDashboard(to: vps.id)
+        XCTAssertFalse(controller.hasConversationSession)
+        XCTAssertFalse(held.bridge.isInvalidated, "until the release has gone")
+        try await held.waitForRequests(2, method: "PUT")
+        let release = try XCTUnwrap(held.requests(method: "PUT").last)
+        XCTAssertTrue(release.path.hasSuffix("/calls/presence"))
+        let body = try XCTUnwrap(JSONSerialization.jsonObject(with: release.body ?? Data()) as? [String: Any])
+        XCTAssertEqual(body["hold_s"] as? Int, 0)
+        try await held.answer(["ok": true], toMethod: "PUT")
+        for _ in 0..<1_000 where !held.bridge.isInvalidated { try await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertTrue(held.bridge.isInvalidated)
+    }
+
     private func macSession(_ id: String) -> SessionSummary {
         SessionSummary(
             id: id,

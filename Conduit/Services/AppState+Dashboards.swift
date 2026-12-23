@@ -1148,7 +1148,7 @@ extension AppState {
         isConnected = false
         isConnecting = false
         connectedAt = nil
-        dashboardTicketBridge?.invalidate()
+        if let bridge = dashboardTicketBridge { retireBridgeAfterCallPresence(bridge) }
         dashboardTicketBridge = nil
         notifierPlugin = freshNotifierPluginStatus
         // A status read from the outgoing visit never answers this one (#2620's review).

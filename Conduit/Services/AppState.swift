@@ -4716,6 +4716,8 @@ final class AppState: ObservableObject {
     var hermesCallPresenceTask: Task<Void, Never>?
     var hermesCallPresenceProfile: String?
     var hermesCallPresenceDashboardID: UUID?
+    /// The bridge it was last sent over, which its "away" goes over too.
+    weak var hermesCallPresenceBridge: DashboardTicketBridge?
     /// The last call's "away", which a new call's presence goes after.
     var hermesCallPresenceRelease: Task<Void, Never>?
     /// A call from Hermes rings or runs in CallKit (HermesNativeCalls): like

@@ -677,7 +677,6 @@ extension AppState {
         endHermesCallPresence()
         hermesCallPresenceProfile = profile
         hermesCallPresenceDashboardID = dashboardID
-        let client = hermesCallPresenceClient(on: dashboardID)
         // A call started right after the last one hung up: its "away" lands
         // first, never over this call's presence.
         let release = hermesCallPresenceRelease
@@ -685,7 +684,11 @@ extension AppState {
             await release?.value
             while !Task.isCancelled {
                 do {
-                    try await client.setPresence(profile: profile, seconds: Self.hermesCallPresenceSeconds)
+                    // Read each time: a reconnect can replace it.
+                    guard let bridge = self?.callPresenceBridge(on: dashboardID) else { throw DashboardTicketBridgeError.notReady }
+                    self?.hermesCallPresenceBridge = bridge
+                    try await Self.callPresenceClient(over: bridge)
+                        .setPresence(profile: profile, seconds: Self.hermesCallPresenceSeconds)
                 } catch {
                     hermesCallsStateLogger.notice("Call presence not set: \(LogRedaction.message(error), privacy: .public)")
                 }
@@ -705,29 +708,50 @@ extension AppState {
     func endHermesCallPresence() {
         guard let task = hermesCallPresenceTask, let profile = hermesCallPresenceProfile else { return }
         task.cancel()
-        let client = hermesCallPresenceClient(on: hermesCallPresenceDashboardID)
+        // The dashboard's bridge now, or the one it held the presence over
+        // when it isn't connected here any more.
+        let bridge = callPresenceBridge(on: hermesCallPresenceDashboardID) ?? hermesCallPresenceBridge
         hermesCallPresenceTask = nil
         hermesCallPresenceProfile = nil
         hermesCallPresenceDashboardID = nil
         let end = beginVoiceTranscriptBackgroundTask(named: "conduit.hermesCalls.presence")
         let previous = hermesCallPresenceRelease
-        hermesCallPresenceRelease = Task {
+        hermesCallPresenceRelease = Task { [weak self] in
             await previous?.value
             await task.value
-            try? await client.setPresence(profile: profile, seconds: 0)
+            if let bridge { try? await Self.callPresenceClient(over: bridge).setPresence(profile: profile, seconds: 0) }
+            // Nothing is owed over it any more, unless another call began.
+            if let self, self.hermesCallPresenceTask == nil { self.hermesCallPresenceBridge = nil }
             end()
         }
     }
 
-    /// The presence route of one dashboard, whichever is on screen when the
-    /// request goes: a hang-up as the dashboard changes still tells the
-    /// Hermes that was told of the call, never the next one.
-    private func hermesCallPresenceClient(on dashboardID: UUID?) -> HermesCallsClient {
-        HermesCallsClient(request: { [weak self] path, method, body in
-            guard let self else { throw DashboardTicketBridgeError.notReady }
-            let bridge = dashboardID == nil ? self.callBridge : self.runtime(for: dashboardID)?.dashboardTicketBridge
-            guard let bridge else { throw DashboardTicketBridgeError.notReady }
-            return try await bridge.requestJSON(path: path, method: method, body: body)
+    /// A dashboard switch lets this bridge go. A call held the presence over
+    /// it: its "away" goes first, or the Hermes left would hold its calls
+    /// back until the presence ran out.
+    func retireBridgeAfterCallPresence(_ bridge: DashboardTicketBridge) {
+        guard hermesCallPresenceBridge === bridge else {
+            bridge.invalidate()
+            return
+        }
+        // Classic's stop is told a turn later: the call ends with the switch.
+        endHermesCallPresence()
+        hermesCallPresenceBridge = nil
+        guard let release = hermesCallPresenceRelease else {
+            bridge.invalidate()
+            return
+        }
+        bridge.invalidate(after: release)
+    }
+
+    /// The bridge to one dashboard, whichever is on screen.
+    private func callPresenceBridge(on dashboardID: UUID?) -> DashboardTicketBridge? {
+        dashboardID == nil ? callBridge : runtime(for: dashboardID)?.dashboardTicketBridge
+    }
+
+    private static func callPresenceClient(over bridge: DashboardTicketBridge) -> HermesCallsClient {
+        HermesCallsClient(request: { path, method, body in
+            try await bridge.requestJSON(path: path, method: method, body: body)
         })
     }
 

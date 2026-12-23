@@ -839,6 +839,8 @@ final class DashboardTicketBridge: NSObject {
         case loadFailure
     }
     private(set) var isInvalidated = false
+    /// Let go of, with one last request on its way: `invalidate(after:)`.
+    private var isRetiring = false
     private var cookieMirrorObserver: DashboardCookieMirrorObserver?
     private var requestID = 0
     /// Identity of the current dashboard navigation, used to ignore failure
@@ -1033,16 +1035,27 @@ final class DashboardTicketBridge: NSObject {
     /// Never after invalidation: a disconnect that cleared the mirror must
     /// not see it written back.
     func mirrorCookies() async {
-        guard !isInvalidated, let dashboardID, let url = URL(string: baseURL) else { return }
+        guard !isInvalidated, !isRetiring, let dashboardID, let url = URL(string: baseURL) else { return }
         await DashboardCookiePersistence.capture(
             from: webView.configuration.websiteDataStore.httpCookieStore,
             for: url,
             shouldPersist: { [weak self] in
                 guard let self else { return false }
-                return !self.isInvalidated
+                return !self.isInvalidated && !self.isRetiring
             },
             dashboardID: dashboardID
         )
+    }
+
+    /// Invalidates it once `lastRequest` is done. From now on it mirrors no
+    /// cookies: the next dashboard's, on the same host, may be in the store.
+    func invalidate(after lastRequest: Task<Void, Never>) {
+        guard !isInvalidated else { return }
+        isRetiring = true
+        Task {
+            await lastRequest.value
+            invalidate()
+        }
     }
 
     func invalidate() {
@@ -1816,7 +1829,7 @@ extension DashboardTicketBridge: WKNavigationDelegate {
                         for: expectedURL,
                         shouldPersist: { [weak self] in
                             guard let self else { return false }
-                            return !self.isInvalidated
+                            return !self.isInvalidated && !self.isRetiring
                         },
                         dashboardID: dashboardID
                     )

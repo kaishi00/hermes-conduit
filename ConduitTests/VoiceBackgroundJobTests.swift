@@ -2597,6 +2597,37 @@ extension VoiceConversationControllerTests {
         fake.openMessages?.append(message("q3", .user, "from the desktop", rowId: 7))
         XCTAssertFalse(supervisor.noteChatReport("Hello, desktop.", sessionID: "rt-chat"))
         XCTAssertNil(supervisor.takePendingNotice())
+        fake.openMessages?.append(message("a4", .assistant, "Hello, desktop.", rowId: 8))
+
+        // That message had its turn: the next one Hermes starts is said.
+        supervisor.observe(.messageStart(sessionId: "rt-chat"))
+        XCTAssertTrue(supervisor.noteChatReport("Another helper is done.", sessionID: "rt-chat"))
+        XCTAssertEqual(supervisor.takePendingNotice(), .speak("Another helper is done."))
+    }
+
+    /// #5277's review: Load earlier puts older messages above the ones a
+    /// turn started with, here with the same words. None of them is new.
+    func testLoadingEarlierMessagesKeepsABackgroundReplySpoken() {
+        func message(_ id: String, _ role: MessageRole, _ text: String, rowId: Int) -> ChatMessage {
+            var message = ChatMessage(id: id, role: role, content: text, rawContent: nil, timestamp: "", author: nil, attachments: nil)
+            message.rowId = rowId
+            return message
+        }
+        let (supervisor, fake) = makeThreadSupervisor()
+        supervisor.liveThread = nil
+        fake.classicCallChat = true
+        fake.openMessages = [message("q2", .user, "yes", rowId: 11), message("a2", .assistant, "Started.", rowId: 12)]
+        supervisor.observe(.messageStart(sessionId: "rt-chat"))
+        fake.openMessages?.insert(contentsOf: [message("q1", .user, "yes", rowId: 1), message("a1", .assistant, "Ok.", rowId: 2)], at: 0)
+        XCTAssertTrue(supervisor.noteChatReport("The helper is done.", sessionID: "rt-chat"))
+
+        // Nor does the next turn take one of them for its prompt.
+        supervisor.observe(.messageStart(sessionId: "rt-chat"))
+        XCTAssertTrue(supervisor.noteChatReport("So is the other.", sessionID: "rt-chat"))
+        // A message from another device still keeps its reply quiet.
+        supervisor.observe(.messageStart(sessionId: "rt-chat"))
+        fake.openMessages?.append(message("q3", .user, "yes", rowId: 15))
+        XCTAssertFalse(supervisor.noteChatReport("Hello.", sessionID: "rt-chat"))
     }
 
     /// Issue 5271: turns run unseen between two Classic calls, and what the
