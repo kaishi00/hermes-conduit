@@ -221,7 +221,9 @@ extension AppState {
         guard let folder = chatWorkspaceFolder(far: far) else { return trimmed }
         var relative = trimmed
         while relative.hasPrefix("./") { relative.removeFirst(2) }
-        let separator = folder.hasSuffix("/") || folder.hasSuffix("\\") ? "" : "/"
+        // A POSIX folder's name may end in a backslash: only a slash ends it.
+        let posix = folder.hasPrefix("/") || folder.hasPrefix("~")
+        let separator = folder.hasSuffix("/") || (!posix && folder.hasSuffix("\\")) ? "" : "/"
         return folder + separator + relative
     }
 

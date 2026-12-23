@@ -144,9 +144,12 @@ final class GatewayMediaDataURLResolver {
     }
 
     /// Where a sent message's file may be on the host, likeliest first
-    /// (`AppState.hostPaths(ofSentFile:)`). A room's file names its own.
+    /// (`AppState.hostPaths(ofSentFile:)`), on the dashboard this reads
+    /// from, which is the open chat's (`AppState.chatMediaResolver`). A
+    /// room's file names its own.
     func hostPaths(ofSentFile path: String) async -> [String] {
-        guard source == .hermes, let appState = currentAppState else { return [path] }
+        guard source == .hermes, let appState = currentAppState,
+              dashboardID == appState.farChatDashboardID ?? appState.dashboardIDOnScreen else { return [path] }
         return await appState.hostPaths(ofSentFile: path)
     }
 

@@ -529,6 +529,13 @@ final class MissingSessionRecoveryTests: XCTestCase {
 
     // MARK: - The session authority's not_found (issue 5227)
 
+    override func setUp() async throws {
+        try await super.setUp()
+        let delay = AppState.resumeAskAgainDelay
+        AppState.resumeAskAgainDelay = .zero
+        addTeardownBlock { @MainActor in AppState.resumeAskAgainDelay = delay }
+    }
+
     private let authorityNotFound = RpcError(code: 4001, message: "not_found", reason: "not_found", method: "session.resume")
 
     /// Opening a chat said "Hermes refused session.resume (not_found)", and
@@ -574,9 +581,9 @@ final class MissingSessionRecoveryTests: XCTestCase {
         XCTAssertNotNil(f.appState.errorMessage)
     }
 
-    /// The authority's not_found leads a cold launch to another chat, as the
-    /// dashboard's 4007 does, once it has said it twice.
-    func testAListedChatTheAuthorityDoesNotFindFallsBackToAnother() async {
+    /// The authority also says not_found while it hands a chat over: one the
+    /// list still has is asked for again later, never given up for another.
+    func testAListedChatTheAuthorityDoesNotFindIsKeptAndTriedAgain() async {
         let requests = Requests()
         let f = makeFixture(
             saved: "gone",
@@ -590,10 +597,47 @@ final class MissingSessionRecoveryTests: XCTestCase {
 
         await coldLaunchSync(f)
 
+        XCTAssertEqual(requests.ids, ["gone", "gone"])
+        XCTAssertEqual(f.scheduler.scheduledCount, 1)
+        XCTAssertFalse(f.appState.conversationIsGone(sessionIDs: ["gone"], dashboardID: f.appState.activeDashboardID, profile: "default"),
+                       "a message waiting for it stays its own")
+    }
+
+    /// One the list doesn't have either is gone: a cold launch opens another.
+    func testAnUnlistedChatTheAuthorityDoesNotFindFallsBackToAnother() async {
+        let requests = Requests()
+        let f = makeFixture(
+            saved: "gone",
+            catalog: [session("other")],
+            open: { id in
+                if id == "gone" { throw self.authorityNotFound }
+                return self.resumed(id)
+            },
+            requests: requests
+        )
+
+        await coldLaunchSync(f)
+
         XCTAssertEqual(requests.ids, ["gone", "gone", "other"])
         XCTAssertEqual(f.appState.activeSessionId, "other")
         XCTAssertNil(f.appState.errorMessage)
         XCTAssertEqual(f.scheduler.scheduledCount, 0)
+    }
+
+    /// Its stored id is asked for once after its runtime id's two.
+    func testAListedChatIsAskedForByItsStoredIDWithoutAnotherWait() async {
+        let requests = Requests()
+        let f = makeFixture(
+            saved: "stored-a",
+            catalog: [session("runtime-old", storedID: "stored-a"), session("other")],
+            open: { _ in throw self.authorityNotFound },
+            requests: requests
+        )
+
+        await coldLaunchSync(f)
+
+        XCTAssertEqual(requests.ids, ["runtime-old", "runtime-old", "stored-a"])
+        XCTAssertEqual(f.scheduler.scheduledCount, 1)
     }
 
     /// A tapped row whose runtime Hermes has dropped opens by its stored id.

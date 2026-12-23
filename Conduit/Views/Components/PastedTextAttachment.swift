@@ -279,6 +279,8 @@ struct SentPastedTextSheet: View {
 
     @Environment(\.dismiss) private var dismiss
     @State private var copied = false
+    /// A new tap starts the confirmation over.
+    @State private var copyCount = 0
 
     var body: some View {
         NavigationStack {
@@ -291,6 +293,7 @@ struct SentPastedTextSheet: View {
                             UIPasteboard.general.string = text
                             Haptics.selection()
                             copied = true
+                            copyCount += 1
                         }
                         .accessibilityIdentifier("chat.pastedText.copy")
                     }
@@ -298,6 +301,10 @@ struct SentPastedTextSheet: View {
                         Button(AppLocalization.string("Done")) { dismiss() }
                     }
                 }
+        }
+        .task(id: copyCount) {
+            guard copyCount > 0 else { return }
+            await AskHermesPromptView.runCopiedConfirmation { copied = false }
         }
         .presentationDetents([.large])
         .presentationDragIndicator(.visible)

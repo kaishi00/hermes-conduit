@@ -302,9 +302,11 @@ final class AppState: ObservableObject {
     /// read only when a picture is tapped.
     lazy var chatImageGallery = ImageGallerySource { [weak self] in
         guard let self else { return [] }
-        return ChatImageGallery.items(in: self.chatRowsOnScreen, resolver: self.gatewayMediaResolver)
+        return ChatImageGallery.items(in: self.chatRowsOnScreen, resolver: self.chatMediaResolver)
     }
 
+    /// The far chat on screen's (`chatMediaResolver`).
+    var farChatMediaResolver: GatewayMediaDataURLResolver?
     var otherProfileGatewayMediaResolvers: [String: GatewayMediaDataURLResolver] = [:]
     /// Another combined dashboard's file readers, by dashboard and profile
     /// (its Artifacts in All).

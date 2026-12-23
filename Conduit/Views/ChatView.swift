@@ -612,7 +612,7 @@ struct ChatView: View {
         // needs its text view: rows scrolling in mount no UITextViews.
         .environment(\.selectableTextDrawsUntilTouched, true)
         // Gateway videos, audio and documents open from a download (#569).
-        .environment(\.gatewayMediaFiles, appState.gatewayMediaResolver)
+        .environment(\.gatewayMediaFiles, appState.chatMediaResolver)
         // A tapped picture pages through the chat's pictures.
         .environment(\.imageGallery, appState.chatImageGallery)
         // Pictures' sizes from earlier launches, read once off the main
@@ -843,7 +843,7 @@ struct ChatView: View {
     private func messageRow(_ target: ChatMessageScrollTarget) -> some View {
         MessageBubble(
             message: target.message,
-            gatewayResolver: appState.gatewayMediaResolver,
+            gatewayResolver: appState.chatMediaResolver,
             step: target.step,
             stepsAbove: target.stepsAbove,
             reviewRun: target.reviewRun
@@ -4730,7 +4730,7 @@ struct ToolCard: View {
                 expandToolsByDefault: rowState.displayPreferences.expandToolsByDefault,
                 sizeCategory: sizeCategory,
                 grouped: grouped,
-                gatewayResolver: appState.gatewayMediaResolver
+                gatewayResolver: appState.chatMediaResolver
             )
             .equatable()
         }
@@ -6262,6 +6262,7 @@ struct StreamingBubble: View {
     let text: String
     let active: Bool
     @Environment(\.chatRowState) private var rowState
+    @Environment(\.gatewayMediaFiles) private var gatewayMediaFiles
     @Environment(\.chatRowActions) private var rowActions
     /// Acted on, not observed: what a row shows comes from `rowState`.
     private var appState: AppState { rowActions.required }
@@ -6297,7 +6298,9 @@ struct StreamingBubble: View {
                 text: text,
                 active: active,
                 gatewayMediaDataURL: { path in
-                    await appState.gatewayMediaDataURL(for: path, profile: rowState.activeProfile)
+                    // The chat's own reader: a far chat's files are on its dashboard.
+                    if let gatewayMediaFiles { return await gatewayMediaFiles.dataURL(for: path) }
+                    return await appState.gatewayMediaDataURL(for: path, profile: rowState.activeProfile)
                 }
             )
             .frame(maxWidth: .infinity, alignment: .leading)

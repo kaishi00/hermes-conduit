@@ -673,7 +673,7 @@ extension AppState {
                 }
                 if !succeeded,
                    purpose == .automaticReturn,
-                   shownChat.reconciliationSessionWasNotFound,
+                   shownChat.reconciliationListedSessionIsGone,
                    resumeRecoveryOwnsViewport(
                     token: token,
                     profile: profile,
@@ -820,7 +820,7 @@ extension AppState {
                             chatSyncErrorMessage = nil
                         }
                         if !fallbackSucceeded,
-                           shownChat.reconciliationSessionWasNotFound,
+                           shownChat.reconciliationListedSessionIsGone,
                            resumeRecoveryOwnsViewport(
                             token: token,
                             profile: profile,
@@ -848,7 +848,7 @@ extension AppState {
                         }
                         if !fallbackSucceeded,
                            !shownChat.reconciliationWasIdentityRejected,
-                           !shownChat.reconciliationSessionWasNotFound,
+                           !shownChat.reconciliationListedSessionIsGone,
                            automaticChatResumeWorkIsCurrent(
                             automaticWorkToken,
                             syncOperationID: automaticOperationID
@@ -1118,7 +1118,7 @@ extension AppState {
                 if chatSyncErrorMessage == handledError { chatSyncErrorMessage = nil }
                 return .completed
             }
-            if shownChat.reconciliationSessionWasNotFound {
+            if shownChat.reconciliationListedSessionIsGone {
                 dead.formUnion(fallbackIDs)
                 dead.formUnion([fallback.storedSessionId].compactMap { $0 })
                 deadResumeRowIDs[deadRowKey, default: []].formUnion(dead)
@@ -1216,7 +1216,9 @@ extension AppState {
             automaticWorkToken: automaticWorkToken,
             automaticSyncOperationID: automaticSyncOperationID,
             requiredViewportTransitionGeneration: requiredViewportTransitionGeneration,
-            historySourceUnavailable: historySourceUnavailable
+            historySourceUnavailable: historySourceUnavailable,
+            // The runtime id was asked for twice already, a moment apart.
+            askedAgain: true
         )
         // The runtime id's "Failed to restore this conversation" was handled
         // by this resume; the conversation is on screen.
@@ -1939,6 +1941,7 @@ extension AppState {
         shownChat.durablePersistedRowIDs = []
         shownChat.reconciliationWasIdentityRejected = false
         shownChat.reconciliationSessionWasNotFound = false
+        shownChat.reconciliationNotFoundMayPass = false
         shownChat.reconciliationAwaitsTheList = false
         shownChat.reconciliationWasKanbanWorker = false
         refreshActiveChatScrollSessionIdentity(isReconciling: true)
@@ -2738,6 +2741,7 @@ extension AppState {
             replayBufferedDecisionPrompts(for: token)
             turnState = .reconnecting
             shownChat.reconciliationSessionWasNotFound = resumeRPCFailedSessionNotFound
+            shownChat.reconciliationNotFoundMayPass = resumeRPCFailedSessionNotFound && HermesClient.isAuthorityNotFound(error)
             switch error {
             case is LegacyTranscriptOversizedError, DashboardTicketBridgeError.oversizedResponse:
                 // Oversized history responses carry their own user-facing
@@ -2775,7 +2779,9 @@ extension AppState {
     ///   bot's.
     /// - The session authority answers `not_found` too while it lets a chat
     ///   go or takes it back, so the same request goes once more after a
-    ///   moment, and only a second refusal counts as the chat being gone.
+    ///   moment, and only a second refusal counts as the chat not being
+    ///   there. A chat the list still has isn't given up for it even then
+    ///   (`reconciliationListedSessionIsGone`): the next sync asks again.
     private func resumeAddressAfterNotFound(
         _ sessionId: String,
         refusal: Error,
@@ -2805,7 +2811,8 @@ extension AppState {
         return (target, scope)
     }
 
-    private static let resumeAskAgainDelay: Duration = .milliseconds(800)
+    /// A seam for tests.
+    static var resumeAskAgainDelay: Duration = .milliseconds(800)
 
     /// Whether the rows on screen are the chat these ids name: the open
     /// chat by any id it answers to (its durable id, a rotated runtime, the
