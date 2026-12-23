@@ -43,6 +43,86 @@ struct GPTLiveSettingsModel {
     var keepStatus: (LiveVoiceStatusLine, GPTLiveBilling) -> Void = { _, _ in }
 }
 
+/// GPT-Live's voice on one billing: OpenAI's voices, and Custom voice…, which
+/// opens a field for the ID of a voice made in the user's own OpenAI account
+/// (desktop issue 2301).
+struct GPTLiveVoicePicker: View {
+    /// The voice in use; empty is the host's.
+    let voice: String
+    let choices: [(id: String, title: String)]
+    let onSelect: (String) -> Void
+    /// Custom voice… was picked and no ID is saved yet.
+    @State private var asksForID = false
+    @State private var draft: String
+    @FocusState private var typing: Bool
+
+    /// The picker's own tag; no voice is called that.
+    private static let customID = "custom"
+
+    init(voice: String, choices: [(id: String, title: String)], onSelect: @escaping (String) -> Void) {
+        self.voice = voice
+        self.choices = choices
+        self.onSelect = onSelect
+        _draft = State(initialValue: GPTLiveVoice.isCustom(voice) ? voice : "")
+    }
+
+    private var isCustom: Bool { asksForID || GPTLiveVoice.isCustom(voice) }
+    private var typed: String { draft.trimmingCharacters(in: .whitespacesAndNewlines) }
+
+    var body: some View {
+        ConduitMenuPicker(
+            value: isCustom ? Self.customID : voice,
+            choices: choices + [(id: Self.customID, title: AppLocalization.string("Custom voice…", table: .voice))],
+            onSelect: { chosen in
+                guard chosen != Self.customID else {
+                    asksForID = true
+                    return
+                }
+                asksForID = false
+                draft = ""
+                onSelect(chosen)
+            }
+        ) {
+            Text("Voice").foregroundStyle(.secondary)
+        }
+        if isCustom {
+            LabeledContent {
+                TextField(AppLocalization.string("Voice ID", table: .voice), text: $draft, prompt: Text(verbatim: "voice_…"))
+                    .multilineTextAlignment(.trailing)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                    .submitLabel(.done)
+                    .focused($typing)
+                    .onSubmit(save)
+                    .accessibilityIdentifier("voice.gpt.custom-voice")
+            } label: {
+                Text(AppLocalization.string("Voice ID", table: .voice)).foregroundStyle(.secondary)
+            }
+            .onAppear {
+                if GPTLiveVoice.isCustom(voice) { draft = voice } else { typing = true }
+            }
+            .onChange(of: typing) { _, now in if !now { save() } }
+            .onChange(of: voice) { _, now in
+                guard GPTLiveVoice.isCustom(now) else { return }
+                asksForID = false
+                if !typing { draft = now }
+            }
+            // Leaving Settings with the keyboard still up keeps what was typed.
+            .onDisappear(perform: save)
+            Text(AppLocalization.string("The ID of a voice you made in your OpenAI account, which starts with voice_. Your ChatGPT plan may not offer it: use the API key then. Needs the latest Conduit plugin on your Hermes server.", table: .voice))
+                .scaledFont(.caption)
+                .foregroundStyle(!typing && !typed.isEmpty && !GPTLiveVoice.isCustom(typed) ? AnyShapeStyle(.orange) : AnyShapeStyle(.secondary))
+        }
+    }
+
+    /// Saves a whole ID; anything else stays in the field, its caption in
+    /// orange, and the voice in use stays as it was.
+    private func save() {
+        guard isCustom, GPTLiveVoice.isCustom(typed), typed != voice else { return }
+        onSelect(typed)
+    }
+}
+
 struct GPTLiveSettingsSection: View {
     let model: GPTLiveSettingsModel
     /// Off when Voice settings picks the mode with its own picker: the
@@ -88,8 +168,8 @@ struct GPTLiveSettingsSection: View {
 
     private var apiVoiceChoices: [(id: String, title: String)] {
         var choices = [(id: "", title: AppLocalization.string("Server default", table: .voice))]
-        choices += GPTLiveVoice.apiNames.map { (id: $0, title: "\($0.prefix(1).uppercased())\($0.dropFirst())") }
-        if !apiVoice.isEmpty, !GPTLiveVoice.apiNames.contains(apiVoice) {
+        choices += GPTLiveVoice.apiNames.map { (id: $0, title: GPTLiveVoice.displayName($0)) }
+        if !apiVoice.isEmpty, !GPTLiveVoice.isCustom(apiVoice), !GPTLiveVoice.apiNames.contains(apiVoice) {
             choices.append((id: apiVoice, title: apiVoice))
         }
         return choices
@@ -128,7 +208,7 @@ struct GPTLiveSettingsSection: View {
         var choices = [(id: "", title: AppLocalization.string("Server default", table: .voice))]
         choices += options.map { (id: $0.name, title: $0.label) }
         // A voice saved by a newer build that this one doesn't list.
-        if !voice.isEmpty, !options.contains(where: { $0.name == voice }) {
+        if !voice.isEmpty, !GPTLiveVoice.isCustom(voice), !options.contains(where: { $0.name == voice }) {
             choices.append((id: voice, title: voice))
         }
         return choices
@@ -173,17 +253,11 @@ struct GPTLiveSettingsSection: View {
                 .conduitGlassControl(cornerRadius: 16, tint: .conduitAccent.opacity(0.14))
                 billingSettings
                 if billing == .subscription {
-                    ConduitMenuPicker(
-                        value: voice,
-                        choices: voiceChoices,
-                        onSelect: { chosen in
-                            voice = chosen
-                            model.setVoice(chosen.isEmpty ? nil : chosen)
-                            // The status line names the voice in use.
-                            if status != nil { Task { await check() } }
-                        }
-                    ) {
-                        Text("Voice").foregroundStyle(.secondary)
+                    GPTLiveVoicePicker(voice: voice, choices: voiceChoices) { chosen in
+                        voice = chosen
+                        model.setVoice(chosen.isEmpty ? nil : chosen)
+                        // The status line names the voice in use.
+                        if status != nil { Task { await check() } }
                     }
                     Text("The voice GPT-Live speaks with. Server default uses the voice set on your Hermes server (voice.gpt_live in the profile's config). The model is set there too. Applies to the next conversation.")
                         .scaledFont(.caption)
@@ -276,16 +350,10 @@ struct GPTLiveSettingsSection: View {
 
     /// The API key's own voice, time limit and Hermes calls.
     @ViewBuilder private var apiSettings: some View {
-        ConduitMenuPicker(
-            value: apiVoice,
-            choices: apiVoiceChoices,
-            onSelect: { chosen in
-                apiVoice = chosen
-                model.setAPIVoice(chosen.isEmpty ? nil : chosen)
-                if status != nil { Task { await check() } }
-            }
-        ) {
-            Text("Voice").foregroundStyle(.secondary)
+        GPTLiveVoicePicker(voice: apiVoice, choices: apiVoiceChoices) { chosen in
+            apiVoice = chosen
+            model.setAPIVoice(chosen.isEmpty ? nil : chosen)
+            if status != nil { Task { await check() } }
         }
         Text("The voice GPT-Live speaks with on the API key. Server default uses voice.gpt_live.voice in the profile's config. Applies to the next conversation.")
             .scaledFont(.caption)

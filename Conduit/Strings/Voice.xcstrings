@@ -56544,6 +56544,170 @@
           }
         }
       }
+    },
+    "Custom voice…" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Eigene Stimme …"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Voz personalizada…"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Voix personnalisée…"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Suara khusus…"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Voce personalizzata…"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "カスタム音声…"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "사용자 지정 음성…"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Własny głos…"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Voz personalizada…"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Свой голос…"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Özel ses…"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "自定义语音…"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "自訂語音…"
+          }
+        }
+      }
+    },
+    "The ID of a voice you made in your OpenAI account, which starts with voice_. Your ChatGPT plan may not offer it: use the API key then. Needs the latest Conduit plugin on your Hermes server." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Die ID einer Stimme, die du in deinem OpenAI-Konto erstellt hast. Sie beginnt mit voice_. Dein ChatGPT-Abo bietet sie womöglich nicht an: Nutze dann den API-Schlüssel. Benötigt das neueste Conduit-Plugin auf deinem Hermes-Server."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "El ID de una voz que creaste en tu cuenta de OpenAI, que empieza por voice_. Puede que tu plan de ChatGPT no la ofrezca: usa entonces la clave API. Requiere la última versión del plugin de Conduit en tu servidor de Hermes."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "L’ID d’une voix créée dans votre compte OpenAI, qui commence par voice_. Votre forfait ChatGPT ne la propose peut-être pas : utilisez alors la clé API. Nécessite la dernière version du plugin Conduit sur votre serveur Hermes."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ID suara yang Anda buat di akun OpenAI, diawali dengan voice_. Paket ChatGPT Anda mungkin tidak menyediakannya: gunakan kunci API. Memerlukan plugin Conduit terbaru di server Hermes Anda."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "L’ID di una voce creata nel tuo account OpenAI, che inizia con voice_. Il tuo piano ChatGPT potrebbe non offrirla: in tal caso usa la chiave API. Richiede l’ultima versione del plugin Conduit sul tuo server Hermes."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "OpenAI アカウントで作成した音声の ID です。voice_ で始まります。ChatGPT プランでは使えない場合があります。そのときは API キーを使ってください。Hermes サーバーに最新の Conduit プラグインが必要です。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "OpenAI 계정에서 만든 음성의 ID이며 voice_로 시작합니다. ChatGPT 요금제에서 제공하지 않을 수 있습니다. 그럴 때는 API 키를 사용하세요. Hermes 서버에 최신 Conduit 플러그인이 필요합니다."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ID głosu utworzonego na Twoim koncie OpenAI, zaczynające się od voice_. Twój plan ChatGPT może go nie oferować: użyj wtedy klucza API. Wymaga najnowszej wtyczki Conduit na serwerze Hermes."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O ID de uma voz que você criou na sua conta da OpenAI, que começa com voice_. Seu plano do ChatGPT pode não oferecê-la: nesse caso, use a chave de API. Requer o plugin mais recente do Conduit no seu servidor Hermes."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ID голоса, созданного в вашей учётной записи OpenAI. Он начинается с voice_. Ваш план ChatGPT может его не предлагать: тогда используйте ключ API. Нужен последний плагин Conduit на сервере Hermes."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "OpenAI hesabınızda oluşturduğunuz sesin kimliği; voice_ ile başlar. ChatGPT planınız bunu sunmayabilir: o zaman API anahtarını kullanın. Hermes sunucunuzda en son Conduit eklentisi gerekir."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "你在 OpenAI 账户中创建的语音的 ID，以 voice_ 开头。你的 ChatGPT 套餐可能不提供该语音，此时请使用 API 密钥。需要 Hermes 服务器上装有最新的 Conduit 插件。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "你在 OpenAI 帳號中建立的語音的 ID，以 voice_ 開頭。你的 ChatGPT 方案可能不提供該語音，此時請使用 API 金鑰。Hermes 伺服器需裝有最新的 Conduit 外掛程式。"
+          }
+        }
+      }
     }
   },
   "version" : "1.0"

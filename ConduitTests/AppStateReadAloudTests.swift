@@ -135,7 +135,8 @@ final class AppStateReadAloudTests: XCTestCase {
             profileParameter: app.notifierPlugin.dashboardProfileParameter
         )
         harness.readAloudController.setGateway(gateway)
-        gateway.hermesSpeechFailed = true
+        let round = gateway.hermesSpeechRound
+        gateway.noteHermesSpeechFailed(in: round)
         app.refreshReadAloudGateway()
         XCTAssertTrue(gateway.hermesSpeechFailed, "Nothing dropped")
 
@@ -148,6 +149,9 @@ final class AppStateReadAloudTests: XCTestCase {
         app.isVoiceEnabled = true
         app.refreshReadAloudGateway()
         XCTAssertTrue(harness.readAloudController.gateway === gateway)
+        XCTAssertFalse(gateway.hermesSpeechFailed)
+        // A reading begun before the drop fails only now.
+        gateway.noteHermesSpeechFailed(in: round)
         XCTAssertFalse(gateway.hermesSpeechFailed)
     }
 

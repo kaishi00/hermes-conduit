@@ -558,6 +558,8 @@ struct PageViewerSheet: View {
         .fullScreenCover(item: $presentation) { deck in
             PresentedLivePage(deck: deck)
         }
+        // A wide page can fill the phone turned sideways (issue 5184).
+        .turnsWithPhone()
         .task { await model.load(reloading: model.html != nil) }
         .alert(Text("Couldn't open the share sheet. Try again."), isPresented: $shareFailed) {
             Button("OK", role: .cancel) {}
@@ -655,6 +657,8 @@ private struct PresentedLivePage: View {
                 ToolbarItem(placement: .cancellationAction) { Button("Done") { dismiss() } }
             }
         }
+        // Slides are wide (issue 5184).
+        .turnsWithPhone()
     }
 }
 

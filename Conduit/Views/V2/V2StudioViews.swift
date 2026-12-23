@@ -2014,7 +2014,7 @@ private struct StudioShelfPreview: View {
             tried = true
         }
         .onDisappear { player?.pause() }
-        // A video turns with the phone (issue 4641); a picture keeps the app's portrait.
-        .turnsWithPhone(item.kind == "video")
+        // A video or a picture turns with the phone (issues 4641, 5184); a sound keeps the app's portrait.
+        .turnsWithPhone(item.kind != "audio")
     }
 }

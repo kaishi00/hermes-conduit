@@ -180,6 +180,13 @@ struct ConduitPluginSettingsDetail: View {
                 Text(verbatim: noticeChannelDetail)
                     .scaledFont(.footnote)
                     .foregroundStyle(.secondary)
+                if !status.isManaged {
+                    // Hermes' own daily plugin update installs the newest
+                    // version whichever choice is made here (issue 5289).
+                    Text(AppLocalization.string("This choice is only about Conduit's notices. Hermes may also update its plugins by itself, to the newest version. To turn that off, run hermes plugins auto-update off on the dashboard's host.", table: .notifications))
+                        .scaledFont(.footnote)
+                        .foregroundStyle(.secondary)
+                }
             }
 
             if case .reported = status.state {
@@ -259,7 +266,7 @@ struct ConduitPluginSettingsDetail: View {
             return AppLocalization.string("This dashboard's host keeps the plugin up to date, so Conduit doesn't ask to update it here. This choice is for your other dashboards.", table: .notifications)
         }
         guard appState.notifierPluginNoticeChannel.asksToUpdate else {
-            return AppLocalization.string("Conduit doesn't ask you to update. New versions, security fixes included, wait here until you update. An update you start still asks for its restart.", table: .notifications)
+            return AppLocalization.string("Conduit doesn't ask you to update, even for security fixes. An update you start still asks for its restart.", table: .notifications)
         }
         return appState.notifierPluginNoticeChannel.followsMain
             ? AppLocalization.string("Conduit asks you to update whenever a new plugin version is out.", table: .notifications)

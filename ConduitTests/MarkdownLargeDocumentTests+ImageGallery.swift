@@ -373,6 +373,23 @@ extension MarkdownLargeDocumentTests {
         XCTAssertFalse(FileManager.default.fileExists(atPath: late.directory.path), "and a copy that lands after the close")
     }
 
+    /// Issue 5184: the viewer lets an iPhone turn while it's up, however
+    /// often it appears, and hands it back once when it closes.
+    @MainActor
+    func testThePictureViewerHoldsTheTurningUntilItCloses() {
+        let before = InterfaceOrientationGate.landscapeHolders
+        let viewer = ImageGalleryViewController(
+            items: [ImageGalleryItem(id: "a", title: "a.png") { .unavailable }], startingAt: 0, placeholder: nil)
+        viewer.beginTurning()
+        viewer.beginTurning()
+        XCTAssertEqual(InterfaceOrientationGate.landscapeHolders, before + 1)
+        viewer.finish()
+        viewer.finish()
+        XCTAssertEqual(InterfaceOrientationGate.landscapeHolders, before)
+        viewer.beginTurning()
+        XCTAssertEqual(InterfaceOrientationGate.landscapeHolders, before, "a closed viewer holds nothing")
+    }
+
     func testAFailedPictureIsFetchedAgainUnlessTooLarge() {
         XCTAssertTrue(ImageGallery.fetchesAgain(afterFailure: false), "a dropped connection tries again")
         XCTAssertFalse(ImageGallery.fetchesAgain(afterFailure: true), "too large stays too large")

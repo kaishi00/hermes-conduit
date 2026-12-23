@@ -1903,7 +1903,7 @@ extension AppState {
         guard rebuild || !readAloudGatewayIsCurrent else {
             // Hermes gets another try after a reconnect, as a new gateway
             // gives it: what failed may have been the connection.
-            if reconnected { (messageReadAloudController.gateway as? HermesVoiceGateway)?.hermesSpeechFailed = false }
+            if reconnected { (messageReadAloudController.gateway as? HermesVoiceGateway)?.letHermesSpeakAgain() }
             return
         }
         assignReadAloudGateway()
