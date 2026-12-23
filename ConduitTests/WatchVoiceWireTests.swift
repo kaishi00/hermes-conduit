@@ -1168,6 +1168,20 @@ extension HermesVoiceGatewayTimeoutTests {
         XCTAssertFalse(starts.finish(check, .answered(["ok": true, "status": "started", "job_id": "watch-1"])))
         XCTAssertFalse(starts.unconfirmed)
 
+        // Asked again while the build check is still going, and unrelated
+        // work answers first: that answer isn't the build's.
+        var going = WatchJobStarts()
+        let pending = going.begin(grant: "one", spoken: "Check the build", arguments: [:])
+        XCTAssertEqual(going.asked("Check the build."), pending.rid)
+        XCTAssertEqual(going.asked("try again"), pending.rid)
+        let other = going.begin(grant: "one", spoken: "Book the ferry", arguments: [:])
+        XCTAssertEqual(going.asked("Check the build"), pending.rid)
+        XCTAssertFalse(going.finish(other, .answered(["ok": true, "status": "started", "job_id": "watch-2"])))
+        XCTAssertEqual(going.warned(about: pending.rid, answered: other), .stands)
+        XCTAssertFalse(going.finish(pending, .answered(["ok": true, "status": "not_started"])))
+        XCTAssertEqual(going.warned(about: pending.rid, answered: pending), .answered)
+        XCTAssertEqual(going.warned(about: nil, answered: pending), .settled)
+
         // The same words twice name neither, and a number keeps its point.
         var twice = WatchJobStarts()
         for _ in 0..<2 {

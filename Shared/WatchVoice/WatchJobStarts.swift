@@ -102,6 +102,25 @@ struct WatchJobStarts {
         return target
     }
 
+    /// The start the user asks about again, for a warning said while it's
+    /// still going: the only one with these words, else the latest.
+    func asked(_ words: String?) -> String? {
+        let words = Self.normalized(words ?? "")
+        let named = unresolvedWords.filter { $0.value == words }
+        if let rid = named.keys.first { return named.count == 1 ? rid : nil }
+        return latest?.rid
+    }
+
+    enum Warned { case stands, answered, settled }
+
+    /// What `request`'s answer leaves of a warning about the start `rid`.
+    /// Another start's answer never stands in for its own (issue 5163).
+    func warned(about rid: String?, answered request: Request) -> Warned {
+        if unconfirmed { return .stands }
+        if rid == request.rid { return .answered }
+        return pending.isEmpty ? .settled : .stands
+    }
+
     // `accepted` confirms host custody, not a running gateway turn. A
     // failed receipt check says nothing about the original dispatch.
     @discardableResult
@@ -125,6 +144,7 @@ struct WatchJobStarts {
     }
 
     static let warning = "The job's start is unconfirmed. It may already be running. Check the chat before starting another copy."
+    static let settled = "Every request before this one has its answer now. No second copy was sent."
     static let unknown = ["status": "unknown", "message": "Tell the user: " + warning + " Do not start another copy."]
 }
 

@@ -1364,7 +1364,7 @@ final class WatchBridgeCallModel: ObservableObject {
                let check = starts.retry(grant: relay.grantID, spoken: userWords) {
                 startJob(for: id, request: check, relay: relay)
             } else {
-                warnUnconfirmed(id)
+                warnUnconfirmed(id, about: starts.asked(userWords))
             }
             return
         }
@@ -1532,6 +1532,8 @@ final class WatchBridgeCallModel: ObservableObject {
     // speech actually drained. Never repeat the start. Coalesce warnings;
     // the status under the timer is independent of model speech.
     private static let warningKey = "local:unconfirmed"
+    /// The start the warning is about, when it's known.
+    private var warnedStart: String?
 
     /// Returns the delegations whose warning hadn't gone out yet: with the
     /// warning gone, each still needs a reply.
@@ -1542,11 +1544,13 @@ final class WatchBridgeCallModel: ObservableObject {
         pendingSends.removeAll { $0.newsJobID == key }
         unsaidNews[key] = nil
         matchedNews.remove(key)
+        warnedStart = nil
         return unanswered
     }
 
-    private func warnUnconfirmed(_ delegationID: String) {
+    private func warnUnconfirmed(_ delegationID: String, about start: String?) {
         clearWarning()
+        warnedStart = start
         let text = WatchBridgeDelegation.relay(WatchJobStarts.warning)
         unsaidNews[Self.warningKey] = UnsaidNews(title: "", status: "unknown", text: text)
         delegationsAnswered += 1
@@ -1565,13 +1569,21 @@ final class WatchBridgeCallModel: ObservableObject {
             if self.starts.finish(request, outcome) {
                 fields["status"] = "unconfirmed"
                 self.followJobs()
-                self.warnUnconfirmed(delegationID)
+                self.warnUnconfirmed(delegationID, about: request.rid)
             } else {
                 // Asked again while this was still going, and the answer came
                 // before the warning was said: that delegation hears the
                 // answer instead (issue 5163). Aloud only when this one's
                 // own reply isn't.
-                let waiting = self.starts.unconfirmed ? [] : self.clearWarning().filter { $0 != delegationID }
+                var waiting: [String] = []
+                switch self.starts.warned(about: self.warnedStart, answered: request) {
+                case .stands: break
+                case .answered: waiting = self.clearWarning().filter { $0 != delegationID }
+                case .settled:
+                    for id in self.clearWarning() where id != delegationID {
+                        self.answer(id, WatchBridgeDelegation.relay(WatchJobStarts.settled), channel: .commentary)
+                    }
+                }
                 switch outcome {
                 case .answered(let body):
                     let result = WatchJobAnswer.result(body: body)
