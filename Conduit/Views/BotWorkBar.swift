@@ -132,7 +132,8 @@ struct BotWorkBar: View {
                 let open = place.openSession.flatMap { work.workstream(forSession: [$0], of: place.profile)?.item }
                 let items = BotWorkBarList.items(snapshot.items, open: open)
                 if all != nil || !items.isEmpty {
-                    bar(items, waiting: BotWorkBarList.waitingElsewhere(needsYouCount: snapshot.needsYouCount, shown: items))
+                    bar(items, names: BotWorkBarList.names(items, among: snapshot.items),
+                        waiting: BotWorkBarList.waitingElsewhere(needsYouCount: snapshot.needsYouCount, shown: items))
                         .transition(.conduitSlide(edge: .bottom, reduceMotion: reduceMotion))
                 }
             }
@@ -143,10 +144,10 @@ struct BotWorkBar: View {
         )
     }
 
-    private func bar(_ items: [BotWorkItem], waiting: Int) -> some View {
+    private func bar(_ items: [BotWorkItem], names: [String: String], waiting: Int) -> some View {
         HStack(spacing: 0) {
             mainButton
-            if items.isEmpty { Spacer(minLength: 0) } else { row(items) }
+            if items.isEmpty { Spacer(minLength: 0) } else { row(items, names: names) }
             if let all { allButton(all, alone: items.isEmpty, waiting: waiting) }
         }
         .padding(.horizontal, 5)
@@ -194,8 +195,7 @@ struct BotWorkBar: View {
 
     // MARK: - The workstreams
 
-    private func row(_ items: [BotWorkItem]) -> some View {
-        let names = BotWorkBarList.names(items)
+    private func row(_ items: [BotWorkItem], names: [String: String]) -> some View {
         let start = BotWorkBarList.start(
             widths: items.map { widths[$0.ref] ?? 0 },
             open: items.firstIndex { $0.sessionID == place.openSession },

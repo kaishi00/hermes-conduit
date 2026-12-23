@@ -81,6 +81,17 @@ extension AppState {
         return allProfilesIncluded.map { ($0, nil) } + farContentSearches.map { ($0.profile, $0.dashboardID) }
     }
 
+    /// What `followSearchedWork` goes by: the bots a Chats search looks
+    /// through, and which of them answer now. A face picked on Chats' strip
+    /// changes it with the same words searched.
+    var searchedWorkKey: String {
+        searchedWork.map { "\(workKey($0))\u{1F}\(workDashboardIsConnected(for: $0.far))" }.joined(separator: "\u{1E}")
+    }
+
+    private func workKey(_ place: (profile: String, far: UUID?)) -> String {
+        "\(place.far?.uuidString ?? "")\u{1F}\(place.profile)"
+    }
+
     /// The Chats search changed, or whose chats it looks through. Nothing
     /// else reads those bots' work while Chats shows, so each one's is read
     /// as it's first searched: a found workstream would otherwise say where
@@ -90,7 +101,7 @@ extension AppState {
         searchedWorkFollowed = []
         guard searching else { return }
         for place in searchedWork where workDashboardIsConnected(for: place.far) {
-            let key = "\(place.far?.uuidString ?? "")\u{1F}\(place.profile)"
+            let key = workKey(place)
             searchedWorkFollowed.insert(key)
             guard !were.contains(key), workStore(for: place.far).snapshot(place.profile)?.isOn != false else { continue }
             Task { await runOnWorkDashboard(place.far) { await self.refreshBotWork(profile: place.profile) } }

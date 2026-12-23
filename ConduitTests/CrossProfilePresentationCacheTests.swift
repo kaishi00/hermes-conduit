@@ -2773,6 +2773,61 @@ extension CrossProfilePresentationCacheTests {
         XCTAssertEqual(appState.combinedDashboardChats[mac.id]?.sessions.map(\.id), ["mac-new"])
     }
 
+    /// Another combined dashboard's workstreams stay out of the merged list
+    /// too, as the screen's own do: Hermes hides an open one and lists a
+    /// finished one put away.
+    func testAnotherDashboardsWorkstreamsStayOutOfTheMergedList() async throws {
+        let (appState, mac, vps, _, _) = try await combinedDashboards(operations: switchLifecycleOperations(workCatalog: []) { _ in [] })
+        await appState.switchDashboard(to: vps.id)
+        let kept = try XCTUnwrap(appState.keptDashboardRuntimes[mac.id])
+        final class Counts { var workReads = 0 }
+        let counts = Counts()
+        func work(_ chats: [String]) -> [String: Any] {
+            ["ok": true, "policy": "strict", "bot": "Atlas", "bot_chat": "botchat",
+             "counts": ["working": 0, "needs_you": 0, "ready": 0, "waiting": 0],
+             "workstream_sessions": chats, "work": [[String: Any]]()]
+        }
+        appState.keptDashboardJSONReader = { _, path in
+            if path == "/api/profiles" { return ["profiles": ["atlas"]] }
+            if path == NotifierPluginStatus.path { return ["ok": true, "capabilities": [BotWorkstreamsClient.capability]] }
+            if path.contains(BotWorkstreamsClient.path) {
+                counts.workReads += 1
+                return work(["mac-w1"])
+            }
+            guard path.contains("/api/profiles/sessions"), !path.contains("source=cron") else { return ["sessions": []] }
+            return ["sessions": [
+                ["id": "mac-w1", "title": "Login bug · 6e69f0b9322f", "message_count": 3, "profile": "atlas", "last_active": 3_000],
+                ["id": "mac-w2", "title": "Old job · 91065264efe7", "message_count": 3, "profile": "atlas", "last_active": 2_000],
+                ["id": "mac-new", "title": "Made there", "message_count": 1, "profile": "atlas", "last_active": 1_000],
+            ]]
+        }
+        appState.keptDashboardBotRosterReader = { _ in
+            BotRosterSnapshot(bots: [
+                BotProfile(name: "Atlas", botTitle: nil, displayName: "Atlas", profileDescription: "", model: nil,
+                           provider: nil, hasAvatar: false, isPinned: false, isHiddenByMeta: false,
+                           appearanceColor: nil, canonicalSession: nil, lastActive: nil),
+            ], supportsBotProtocol: true)
+        }
+        appState.combinedDashboardPluginCapabilities[mac.id] = nil
+        appState.combinedDashboardBotWork[mac.id] = nil
+        await appState.readOtherCombinedDashboardsChats(force: true)
+        XCTAssertEqual(appState.otherCombinedDashboardsChats(excluding: []).map(\.id), ["mac-w1", "mac-w2", "mac-new"],
+                       "its bot's work isn't read yet")
+
+        // Its bots' work is read as their roster lands, Bots Home shown or
+        // not, and once.
+        await appState.readOtherCombinedDashboardsBots(force: true)
+        try await waitUntilOrFail("its bot's work") { appState.combinedDashboardBotWork[mac.id]?["atlas"] != nil }
+        XCTAssertEqual(appState.otherCombinedDashboardsChats(excluding: []).map(\.id), ["mac-w2", "mac-new"])
+        XCTAssertEqual(appState.combinedDashboardChats[mac.id]?.sessions.count, 3, "kept, so a link to it still opens it")
+        await appState.readOtherCombinedDashboardsBots(force: true)
+        XCTAssertEqual(counts.workReads, 1)
+
+        // What a search or an open chat read on its own runtime counts too.
+        kept.runtime.botWork.set(try XCTUnwrap(BotWorkSnapshot(response: work(["mac-w1", "mac-w2"]), profile: "atlas")))
+        XCTAssertEqual(appState.otherCombinedDashboardsChats(excluding: []).map(\.id), ["mac-new"])
+    }
+
     func testKeptDashboardPrivacyLoadOnlyYieldsToANewerSuccess() async throws {
         for newerSucceeds in [true, false] {
             let (state, mac, vps, _, _) = try await combinedDashboards(operations: switchLifecycleOperations(workCatalog: []) { _ in [] })
@@ -3888,6 +3943,13 @@ extension CrossProfilePresentationCacheTests {
         XCTAssertEqual(appState.shownBotChat(byOpenChatToo: true).workstream, "far-w1")
         XCTAssertTrue(appState.isOnScreen(workstream: "far-w1", profile: "atlas", in: mac.id))
         XCTAssertFalse(appState.isOnScreen(workstream: "far-w1", profile: "atlas", in: nil), "not one of that id here")
+        // One put away there, known only by its chat, goes by the profile
+        // that chat is open on, not the screen's.
+        appState.activeSessionId = "far-old"
+        appState.farChat = FarChatOwner(dashboardID: mac.id, profile: "atlas")
+        XCTAssertTrue(appState.isOnScreen(workstream: "far-old", profile: "atlas", in: mac.id))
+        XCTAssertFalse(appState.isOnScreen(workstream: "far-old", profile: "default", in: mac.id))
+        appState.activeSessionId = "far-w1"
         appState.farChat = nil
         XCTAssertNil(appState.activeWorkstream, "the one on screen's chat of that id isn't it")
         appState.activeSessionId = nil
@@ -4403,6 +4465,11 @@ extension CrossProfilePresentationCacheTests {
         XCTAssertTrue(appState.isAllProfilesChatsOn, "All carries the far rows")
         let focus = try XCTUnwrap(appState.chatsFarProfileInEffect)
         XCTAssertEqual(focus, ChatsFarProfileFocus(dashboardID: mac.id, profile: "atlas"))
+        // A search under way keeps up with that profile's workstreams from
+        // then on, the same words still in the field.
+        let narrowed = appState.searchedWorkKey
+        appState.followSearchedWork(true)
+        XCTAssertEqual(appState.searchedWorkFollowed, ["\(mac.id.uuidString)\u{1F}atlas"])
 
         func row(_ id: String, _ profile: String, on dashboard: UUID?) -> SessionSummary {
             var row = SessionSummary(id: id, alternateIds: [], title: id, model: "Hermes", updatedLabel: "now",
@@ -4425,6 +4492,8 @@ extension CrossProfilePresentationCacheTests {
         XCTAssertNil(appState.chatsFarProfile)
         appState.setAllProfilesChatsOn(true)
         XCTAssertNil(appState.chatsFarProfileInEffect)
+        XCTAssertNotEqual(appState.searchedWorkKey, narrowed, "the list has the search follow All's again")
+        appState.followSearchedWork(false)
 
         // A profile its Hermes no longer lists narrows nothing.
         XCTAssertTrue(appState.focusChatsOnFarProfile("atlas", in: mac.id))

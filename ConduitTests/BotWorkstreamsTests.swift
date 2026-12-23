@@ -286,6 +286,12 @@ extension BotModeTests {
             "W6": "Login bug"
         ])
         XCTAssertEqual(BotWorkBarList.names([alike[0]])["W1"], "Release notes")
+        // One of the bot's that isn't in the bar could be taken for it too,
+        // so it has the same name without the other beside it.
+        XCTAssertEqual(BotWorkBarList.names([alike[0]], among: alike), ["W1": "W1 · Release notes"])
+        let away = [barRow("W2", "done", ["title": "Release notes: the computer app this week", "closed": true])]
+            .compactMap(BotWorkItem.init(row:))
+        XCTAssertEqual(BotWorkBarList.names([alike[0]], among: [alike[0]] + away), ["W1": "Release notes"], "that one was put away")
         // An untitled hand-off reads by its goal, as in the Work panel.
         let untitled = [barRow("W3", "running", ["title": "", "goal": "Tidy the notes"])].compactMap(BotWorkItem.init(row:))
         XCTAssertEqual(BotWorkBarList.names(untitled)["W3"], "Tidy the notes")

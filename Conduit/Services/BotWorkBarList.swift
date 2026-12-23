@@ -19,7 +19,7 @@ enum BotWorkBarList {
     /// runs, then what the user pinned and the last finished. The one open
     /// is always there, at the end when nothing else puts it there.
     static func items(_ all: [BotWorkItem], open: BotWorkItem? = nil) -> [BotWorkItem] {
-        let chats = inOrder(all.filter { $0.kind == .workstream && $0.fromCall.isEmpty && !$0.isClosed && !$0.sessionID.isEmpty })
+        let chats = inOrder(all.filter(isListed))
         let going = chats.filter(isGoing)
         var shown = going.filter(\.needsYou) + going.filter { !$0.needsYou }
         let rest = chats.filter { !isGoing($0) }
@@ -27,6 +27,12 @@ enum BotWorkBarList {
         shown += rest.filter { !$0.isPinned }.prefix(max(0, least - shown.count))
         if let open, !shown.contains(where: { $0.ref == open.ref }) { shown.append(open) }
         return shown
+    }
+
+    /// A workstream still on its bot's list, with a chat to open: not one a
+    /// call started, which is its call's.
+    private static func isListed(_ item: BotWorkItem) -> Bool {
+        item.kind == .workstream && item.fromCall.isEmpty && !item.isClosed && !item.sessionID.isEmpty
     }
 
     /// What's going, newest started first, which holds a name still while
@@ -62,13 +68,17 @@ enum BotWorkBarList {
     /// Each workstream's name in the bar, by its ref: a long title's first
     /// part ("Contributor fixes: session titles, dictation" reads
     /// "Contributor fixes"). Two that start the same would look the same,
-    /// cut to a name's width, so their numbers go first ("W12 · Release notes").
-    static func names(_ items: [BotWorkItem]) -> [String: String] {
-        let short = items.map { ($0.ref, shortName($0.shownTitle)) }
-        func start(_ name: String) -> String { String(name.prefix(longName)).lowercased() }
-        let counts = Dictionary(short.map { (start($0.1), 1) }, uniquingKeysWith: +)
-        return Dictionary(short.map { ref, name in
-            (ref, counts[start(name), default: 0] > 1 ? "\(ref) · \(name)" : name)
+    /// cut to a name's width, so their numbers go first ("W12 · Release
+    /// notes"): with one of the bot's (`all`) that isn't in the bar too,
+    /// which it could be taken for, and so a name stays put as the other
+    /// comes and goes.
+    static func names(_ items: [BotWorkItem], among all: [BotWorkItem] = []) -> [String: String] {
+        func start(_ item: BotWorkItem) -> String { String(shortName(item.shownTitle).prefix(longName)).lowercased() }
+        let starts = Dictionary((all.filter(isListed) + items).map { ($0.ref, start($0)) }, uniquingKeysWith: { first, _ in first })
+        let counts = Dictionary(starts.values.map { ($0, 1) }, uniquingKeysWith: +)
+        return Dictionary(items.map { item in
+            let name = shortName(item.shownTitle)
+            return (item.ref, counts[start(item), default: 0] > 1 ? "\(item.ref) · \(name)" : name)
         }, uniquingKeysWith: { first, _ in first })
     }
 

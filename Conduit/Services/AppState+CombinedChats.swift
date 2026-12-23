@@ -243,8 +243,12 @@ extension AppState {
             let home = feed?.homeChatID.map { ($0, feed?.profile) }
                 ?? pulseRememberedHomes[key].map { ($0, pulseRememberedProfiles[key]) }
             let hidden = guestPrivateSessions[dashboard.id] ?? []
+            // Its bots' workstreams stay with their bot, as this one's do
+            // (isWorkstreamRow): Hermes lists a resolved one.
+            let workstreams = knownWorkstreams(on: dashboard.id)
             let fresh = chats.sessions.filter { row in
-                guard !taken.contains(row.id), !GuestsClient.isPrivate(row, in: hidden) else { return false }
+                guard !taken.contains(row.id), !GuestsClient.isPrivate(row, in: hidden),
+                      !BotWorkStore.isWorkstream(row, among: workstreams) else { return false }
                 guard let home, profilesMatch(row.profile ?? "", home.1 ?? row.profile ?? "") else { return true }
                 return !row.nestingIDs.contains(home.0)
             }

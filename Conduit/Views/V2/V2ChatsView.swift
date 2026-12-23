@@ -397,8 +397,9 @@ struct V2ChatsView: View {
     /// Hermes' full-text search behind the field, for chats whose messages
     /// match ("In messages").
     @StateObject private var contentSearch = SessionContentSearchModel()
-    /// The search's workstreams past the first few, until the query changes.
-    @State private var showsEveryWorkMatch = false
+    /// The face whose search shows its workstreams past the first few,
+    /// until the query changes.
+    @State private var everyWorkMatchOf: String?
     /// The Live Pages the search finds by title, read once a search starts.
     @StateObject private var pageSearch = PagesListModel()
     /// A found page, open full screen over the list.
@@ -901,7 +902,7 @@ struct V2ChatsView: View {
         }
         // Searching is looking at the list: it catches up at once.
         .onChange(of: searchText) { _, _ in
-            showsEveryWorkMatch = false
+            everyWorkMatchOf = nil
             if isShown { appState.noteChatListInteraction() }
         }
         // Back in the app over the list: it reads the catalog again if its
@@ -1715,18 +1716,33 @@ struct V2ChatsView: View {
         !searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
-    /// What the content search follows: the query, and where it goes.
+    /// Whose chats the list shows: All's, the profile in use's, or those of
+    /// another combined dashboard's profile picked on the strip.
+    private var searchedFace: String {
+        appState.chatsFarProfileInEffect?.chipID ?? (appState.isAllProfilesChatsOn ? "" : appState.activeProfile)
+    }
+
+    /// Whether the search keeps up with its bots' work: while the list shows
+    /// what it finds. Under a chat opened from it, each step of that chat's
+    /// work would redraw the whole app; a filter lists no workstreams.
+    private func followsWork(_ query: String) -> Bool {
+        !query.isEmpty && selection.isEmpty && isShown
+    }
+
+    /// What the content search follows: the query, where it goes, and whose
+    /// work it keeps up with.
     private func contentSearchKey(_ query: String) -> String {
         let bridge = appState.dashboardTicketBridge.map { String(describing: ObjectIdentifier($0)) } ?? "-"
         let others = appState.isAllProfilesChatsOn ? appState.allProfilesIncluded.joined(separator: ",") : ""
         // The other combined dashboards searched with All, by connection.
         let far = appState.isAllProfilesChatsOn ? appState.farContentSearches.map(\.key).joined(separator: ",") : ""
-        return [query, appState.activeProfile, others, String(appState.isConnected), bridge, far]
+        let work = followsWork(query) ? appState.searchedWorkKey : ""
+        return [query, appState.activeProfile, others, String(appState.isConnected), bridge, far, work]
             .joined(separator: "\u{1F}")
     }
 
     private func updateContentSearch(_ query: String) {
-        appState.followSearchedWork(!query.isEmpty)
+        appState.followSearchedWork(followsWork(query))
         contentSearch.update(
             query: query,
             context: appState.sessionContentSearchContext(acrossAllProfiles: appState.isAllProfilesChatsOn)
@@ -1851,7 +1867,7 @@ struct V2ChatsView: View {
         let workMatches = search.exact || !selection.isEmpty ? [] : appState.workstreams(named: lookup)
         // One still behind Show more isn't drawn by name yet, so a message
         // found in it shows below.
-        let namedWork = showsEveryWorkMatch ? workMatches : Array(workMatches.prefix(BotWorkSearch.shownFirst))
+        let namedWork = everyWorkMatchOf == searchedFace ? workMatches : Array(workMatches.prefix(BotWorkSearch.shownFirst))
         let contentRows = lookup.isEmpty ? [] : contentSearchRows(displayed, named: namedWork).filter {
             !search.exact || $0.hit.identities.contains(lookup.trimmingCharacters(in: .whitespacesAndNewlines))
         }
@@ -2775,7 +2791,7 @@ struct V2ChatsView: View {
     private func workstreamsShowMoreRow(hiddenCount: Int) -> some View {
         Button {
             Haptics.selection()
-            withSectionToggleAnimation(rows: hiddenCount) { showsEveryWorkMatch = true }
+            withSectionToggleAnimation(rows: hiddenCount) { everyWorkMatchOf = searchedFace }
         } label: {
             Label(AppLocalization.string("Show \(hiddenCount) more"), systemImage: "chevron.down")
                 .scaledFont(.subheadline.weight(.medium))

@@ -930,12 +930,12 @@ extension AppState {
 
     /// Whether a workstream's chat is the one on screen: its bot's, on its
     /// dashboard, since two can hold a chat of the same id. A resolved one
-    /// known only by its chat goes by that and the profile in use.
+    /// known only by its chat goes by that and the profile it's open on.
     func isOnScreen(workstream session: String, profile: String, in farDashboardID: UUID?) -> Bool {
         guard farDashboardID == farChatDashboardID, activeRoomSurface == nil else { return false }
         let open = activeWorkstream
         return (open?.item.sessionID ?? activeSessionId) == session
-            && Self.profilesMatch(open?.profile ?? activeProfile, profile)
+            && Self.profilesMatch(open?.profile ?? farChat?.profile ?? activeProfile, profile)
     }
 
     /// The open workstream when the composer's Stop stops it: its turn runs
@@ -1047,6 +1047,23 @@ extension AppState {
         for bot in botRoster where botWork.snapshot(bot.name) == nil {
             Task { await refreshBotWork(profile: bot.name) }
         }
+    }
+
+    /// The same for another combined dashboard's bots as its roster lands,
+    /// one after another: Bots Home reads only the ones it draws.
+    func readUnreadBotsWork(on dashboardID: UUID, bots: [BotProfile]) {
+        let unread = bots.filter { combinedDashboardBotWork[dashboardID]?[$0.name.lowercased()] == nil }
+        guard !unread.isEmpty else { return }
+        Task {
+            for bot in unread { await refreshCombinedDashboardBotWork(dashboardID, profile: bot.name) }
+        }
+    }
+
+    /// Another combined dashboard's workstreams' chats, as far as its bots'
+    /// work was read, for Bots Home or for a chat or a search there.
+    func knownWorkstreams(on dashboardID: UUID) -> Set<String> {
+        (combinedDashboardBotWork[dashboardID] ?? [:]).values
+            .reduce(into: workStore(for: dashboardID).workstreamSessionIDs) { $0.formUnion($1.sessionIDs) }
     }
 
     func isWorkstreamSession(_ id: String) -> Bool {
