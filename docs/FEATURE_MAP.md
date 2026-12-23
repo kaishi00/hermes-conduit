@@ -12876,6 +12876,7 @@ Classic and GPT-Live through Hermes) · saved call transcripts · group rooms ·
 Hermes Desktop (the plugin's Desktop half draws the board) and messaging apps
 (the Markdown) · the Watch and CarPlay · the Pulse screen (a card's look
 can be a drawn body, with the `pulse-looks` feature) ·
+Pages (a reply's card kept as a Live Page draws through these views) ·
 Predictions' boxed reply chip (the follow-ups use it, PredictiveReplyChip; the composer's strip has its own plain one since #4758) · what models read:
 conduit_show's description and answers, the drawing rule, the rules for
 cards in a reply, their pictures and their values from tools (`UI_RULE`,
