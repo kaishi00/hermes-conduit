@@ -376,12 +376,11 @@ final class GPTLiveAutomaticMemoryIntegrationTests: XCTestCase {
             XCTAssertTrue(app.applyGPTLiveHostContext(memory: memory, personality: nil, binding: binding))
             XCTAssertTrue(app.gptLiveBriefing().contains("PRIVATE_QUEUED_FACT"))
             held.bridge.webKitCookiesForTesting = { [weak app, weak held] _ in
-                held?.bridge.webKitCookiesForTesting = nil
+                held?.bridge.webKitCookiesForTesting = { _ in [] }
                 app?.setGPTLiveMemoryEnabled(false)
                 app?.setGPTLiveMemoryEnabled(true)
                 return []
             }
-            defer { held.bridge.webKitCookiesForTesting = nil }
             let peer = FakeGPTLivePeer()
             let session = GPTLiveSession(client: app.gptLiveClient, currentBriefing: { app.currentGPTLiveBriefing },
                                          makePeer: { peer })
@@ -418,13 +417,12 @@ final class GPTLiveAutomaticMemoryIntegrationTests: XCTestCase {
             try await withSettingsCall { app, _, held in
                 var waited = false
                 held.bridge.webKitCookiesForTesting = { [weak app, weak held] _ in
-                    held?.bridge.webKitCookiesForTesting = nil
+                    held?.bridge.webKitCookiesForTesting = { _ in [] }
                     app?.isConnected = false
                     if signsOut { app?.dashboardTicketBridge = nil }
                     waited = true
                     return []
                 }
-                defer { held.bridge.webKitCookiesForTesting = nil }
                 let peer = FakeGPTLivePeer()
                 let session = GPTLiveSession(client: app.gptLiveClient, currentBriefing: { app.currentGPTLiveBriefing },
                                              makePeer: { peer })
@@ -584,10 +582,6 @@ final class GPTLiveAutomaticMemoryIntegrationTests: XCTestCase {
 
     func testEnablingMemoryThroughSettingsMidTurnExcludesEarlierWords() async throws {
         try await withSettingsCall { app, h, held in
-            // This test measures consent, not WebKit scheduling. The held bridge
-            // already supplies its session cookie; keep real beforeSend checks.
-            held.bridge.webKitCookiesForTesting = { _ in [] }
-            defer { held.bridge.webKitCookiesForTesting = nil }
             await h.controller.start()
             defer { h.controller.stop() }
             h.session.becomeReady()

@@ -1263,8 +1263,7 @@ extension AppStateVoiceCapabilityTests {
 
     func testNoProfilesExchangeStartsAfterThePushWakesDeadline() async throws {
         let (appState, held) = try presentedScheduleApp(profiles: ["default", "a", "b", "c", "d", "e"])
-        // Past the cookie lookups' worst case (2 s each, the first alone,
-        // then four at once), so all five start before it.
+        // Long enough that all five start before it, on a loaded runner too.
         let deadline = Date().addingTimeInterval(8)
         let sweep = Task { await appState.syncPresentedScreens(everyProfile: true, deadline: deadline) }
         try await held.waitForRequests(1)

@@ -17,7 +17,6 @@ final class WatchMemoryConsentTests: XCTestCase {
 
     private func fixture(_ mode: LiveVoiceModeName) -> (AppState, HeldDashboardRequests) {
         let held = HeldDashboardRequests(baseURL: "https://example.com")
-        held.bridge.webKitCookiesForTesting = { _ in [] }
         let app = AppState(defaults: makeScratchDefaults("WatchMemory-\(UUID())"), loadSavedConnection: false)
         app.connection = HermesConnection(baseUrl: "https://example.com", ticket: "test-ticket")
         app.isConnected = true
