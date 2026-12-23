@@ -19,7 +19,7 @@ extension AppState {
     /// or its dashboard isn't connected here.
     func richCardActionContext(keptChat chat: BackgroundChat) -> RichCardActionContext? {
         guard isKeptChat(chat), keptChatRuntime(for: chat) != nil else { return nil }
-        let sessionIDs = Self.keptChatCardSessionIDs(chat)
+        let sessionIDs = keptChatCardSessions(chat)
         guard !sessionIDs.isEmpty,
               let chatKey = RichCardActionContext.chat(dashboard: "\(chat.dashboardID)", profile: chat.profile,
                                                        sessionID: chat.durableSessionID ?? sessionIDs.first) else { return nil }
@@ -33,8 +33,10 @@ extension AppState {
         if reportsTaps {
             tap = { [weak self] body, message in
                 guard let self, let bridge = self.keptChatCardBridge(chat) else { throw DashboardTicketBridgeError.notReady }
+                let ids = self.keptChatCardSessions(chat)
+                guard !ids.isEmpty else { throw DashboardTicketBridgeError.notReady }
                 var body = body
-                body["sessions"] = Array(sessionIDs.prefix(4))
+                body["sessions"] = Array(ids.prefix(4))
                 let answer: [String: Any] = try await bridge.requestJSON(
                     path: RichCardActionContext.tapPath(profile: profile), method: "POST", body: body)
                 // The message goes into that chat while its own composer is
@@ -59,9 +61,11 @@ extension AppState {
             composer: composer,
             send: { [weak self] text in
                 Task { @MainActor in
-                    guard let self, !(await self.sendInKeptChat(chat, text: text, returnsWordsIfItsPaneWent: false)) else { return }
-                    // Nothing went: its composer says so, as for its own
-                    // send, and the card's button stays to tap again.
+                    guard let self else { return }
+                    // As its own send, a send clears the last notice; one
+                    // that doesn't go says so, and the button stays to tap again.
+                    chat.state.composerNotice = nil
+                    guard !(await self.sendInKeptChat(chat, text: text, returnsWordsIfItsPaneWent: false)) else { return }
                     chat.state.composerNotice = AppLocalization.string(
                         "Couldn't send here. Try again, or open the chat to send from there.", table: .chat)
                 }
@@ -69,20 +73,26 @@ extension AppState {
             tap: tap)
         context.storeProfile = profile
         if reportsState {
-            let readPath = RichCardStateAccess.readPath(profile: profile, sessionIDs: sessionIDs)
             let savePath = RichCardStateAccess.savePath(profile: profile)
+            // A running card keeps this access, so each read and save asks
+            // again which ids are still this chat's (#5265's review).
             context.cardState = RichCardStateAccess(
                 read: { [weak self] in
-                    guard let bridge = self?.keptChatCardBridge(chat) else { return nil }
+                    guard let self, let bridge = self.keptChatCardBridge(chat) else { return nil }
+                    let ids = self.keptChatCardSessions(chat)
+                    guard !ids.isEmpty else { return nil }
+                    let readPath = RichCardStateAccess.readPath(profile: profile, sessionIDs: ids)
                     let answer: [String: Any]? = try? await bridge.requestJSON(path: readPath, timeoutMilliseconds: 5000)
                     return answer?["states"] as? [String: Any]
                 },
                 save: { [weak self] body in
                     // A pane closing ends its cards, and their last save goes
                     // after the keep is gone: it still goes to its dashboard.
-                    guard let bridge = self?.keptChatCardSaveBridge(chat) else { return false }
+                    guard let self, let bridge = self.keptChatCardSaveBridge(chat) else { return false }
+                    let ids = self.keptChatCardSessions(chat)
+                    guard !ids.isEmpty else { return false }
                     var body = body
-                    body["sessions"] = Array(sessionIDs.prefix(4))
+                    body["sessions"] = Array(ids.prefix(4))
                     let answer: [String: Any]? = try? await bridge.requestJSON(path: savePath, method: "POST", body: body)
                     return answer != nil
                 })
@@ -94,7 +104,7 @@ extension AppState {
     /// as `richChecklistContext` is the open chat's.
     func richChecklistContext(keptChat chat: BackgroundChat) -> RichChecklistContext? {
         guard keptChatCardReports(chat).contains(RichChecklistContext.capability) else { return nil }
-        let sessionIDs = Self.keptChatCardSessionIDs(chat)
+        let sessionIDs = keptChatCardSessions(chat)
         guard !sessionIDs.isEmpty else { return nil }
         let profile = keptChatConversationProfile(chat)
         let scope = RichChecklistContext.scope(
@@ -131,6 +141,19 @@ extension AppState {
     /// by, its stored one included.
     nonisolated static func keptChatCardSessionIDs(_ chat: BackgroundChat) -> [String] {
         Array(Set(chat.sessionIDs + [chat.durableSessionID].compactMap { $0 }).filter { !$0.isEmpty }).sorted()
+    }
+
+    /// Those ids less any Hermes has since bound to another chat, as its
+    /// sends leave them out (`keptChatSendTarget`), so a card never names
+    /// another chat's turn or store.
+    func keptChatCardSessions(_ chat: BackgroundChat) -> [String] {
+        readingKeptChatRuntime(chat) {
+            let index = conversationIdentityIndex
+            return Self.keptChatCardSessionIDs(chat).filter { id in
+                guard let durable = index.durableID(forRuntime: id, profile: chat.profile) else { return true }
+                return chat.sessionIDs.contains(durable) || chat.durableSessionID == durable
+            }
+        }
     }
 
     /// The kept chat's own dashboard's plugin bridge: the screen's for a
