@@ -1086,49 +1086,35 @@ extension AppStateVoiceCapabilityTests {
         guard case .nothing? = ReplyCardAccess.read(["cards": [NSNull()]], markup: "<Card>") else { return XCTFail("nothing draws") }
         XCTAssertNil(ReplyCardAccess.read(nil, markup: "<Card>"), "no answer")
         XCTAssertNil(ReplyCardAccess.read(["cards": [Any]()], markup: "<Card>"))
-        XCTAssertFalse(read.isFilling)
-        let filling: [String: Any] = ["card": card, "markdown": "a", "filled": ["temp"], "waiting": true]
-        guard case .card(let filled)? = ReplyCardAccess.read(["cards": [filling]], markup: "<Card>") else { return XCTFail("not read") }
+        let entry: [String: Any] = ["card": card, "markdown": "a", "filled": ["temp"]]
+        guard case .card(let filled)? = ReplyCardAccess.read(["cards": [entry]], markup: "<Card>") else { return XCTFail("not read") }
         XCTAssertEqual(filled.filled, ["temp"])
-        XCTAssertTrue(filled.isFilling)
+        XCTAssertEqual(read.filled, [])
+    }
+
+    /// As the plugin writes them (its test_card_data.py checks the same
+    /// expression takes them out).
+    func testABlockWithItsAnswersInIsTheSameCard() {
+        let bare = "<Card>\n<Data name=\"t\" args={{city: \"Boston\"}} start={72} /><DATA name=\"u\" start=\"-\" />\n</Card>"
+        let filled = "<Card>\n<Data got={41} name=\"t\" args={{city: \"Boston\"}} start={72} />"
+            + "<DATA got={{error: \"it said \\u007bno\\u007d\"}} name=\"u\" start=\"-\" />\n</Card>"
+        XCTAssertEqual(ReplyCards.unfilled(filled), bare)
+        XCTAssertEqual(ReplyCards.unfilled(bare), bare)
+        XCTAssertEqual(ReplyCards.unfilled("<Data got={[\"a, b\", \"\\u003cc\"]} name=\"t\" />"), "<Data name=\"t\" />")
     }
 
     @MainActor
-    func testACardStillBeingFilledIsAskedForAgainAndKeptOnceItIs() async {
-        let whole = "<Card><Data /></Card>"
-        var asks = 0
-        var isIn = false
-        let access = ReplyCardAccess { markup, _ in
-            asks += 1
-            return .card(ReplyCard(markup: markup, card: nil, markdown: isIn ? "41" : "72", filled: ["temp"], isFilling: !isIn))
-        }
+    func testASettledCardWithItsAnswersInStartsFromTheOneThatStreamed() async {
+        let bare = "<Card><Data name=\"t\" start={72} /></Card>"
+        let filled = "<Card><Data got={41} name=\"t\" start={72} /></Card>"
         let kept = ReplyCards()
-        let model = ReplyCardModel(kept: kept, fillAgain: Array(repeating: .milliseconds(10), count: 1000))
-        model.write(whole, isFinal: true, access: access)
-        await waitUntil("it shows its start") { model.shown?.markdown == "72" && asks > 1 }
-        XCTAssertTrue(kept.whole(whole) == nil, "one still being filled isn't kept as the whole card")
-        XCTAssertEqual(kept.earlier(whole)?.markdown, "72", "a row drawn again starts from it")
-        isIn = true
-        await waitUntil("it's filled") { model.shown?.markdown == "41" }
-        XCTAssertEqual(kept.whole(whole).flatMap { $0 }?.markdown, "41")
-        let made = asks
-        try? await Task.sleep(for: .milliseconds(60))
-        XCTAssertEqual(asks, made)
-    }
-
-    @MainActor
-    func testACardWhoseAnswerNeverComesIsntAskedForForever() async {
-        var asks = 0
-        let access = ReplyCardAccess { markup, _ in
-            asks += 1
-            return .card(ReplyCard(markup: markup, card: nil, markdown: "72", isFilling: true))
-        }
-        let model = ReplyCardModel(kept: ReplyCards(), fillAgain: [.milliseconds(5), .milliseconds(5)])
-        model.write("<Card><Data /></Card>", isFinal: true, access: access)
-        await waitUntil("it's asked for again") { asks == 3 }
-        try? await Task.sleep(for: .milliseconds(60))
-        XCTAssertEqual(asks, 3)
-        XCTAssertEqual(model.shown?.markdown, "72")
+        kept.keep(ReplyCard(markup: bare, card: nil, markdown: "72", filled: ["t"]), markup: bare, isFinal: true)
+        let model = ReplyCardModel(kept: kept)
+        let access = ReplyCardAccess { markup, _ in .card(ReplyCard(markup: markup, card: nil, markdown: "41", filled: ["t"])) }
+        model.write(filled, isFinal: true, access: access)
+        XCTAssertEqual(model.shown?.markdown, "72", "no gap while it's asked for")
+        await waitUntil("its answer shows") { model.shown?.markdown == "41" }
+        XCTAssertNil(kept.earlier(bare), "a whole block starts from none but its own")
     }
 
     /// The host kept a number of people for this card (KeepingHost), and a

@@ -703,8 +703,8 @@ final class PresentedScreensSync: ObservableObject {
     /// card a reply writes as a `ui` block is drawn there (ReplyCards), so
     /// Hermes hears it may write one. "card-pictures": a card's picture the
     /// host is still finding is waited for (CardPictureWait). "card-data": a
-    /// card's value the host is filling from a tool's answer is asked for again
-    /// (ReplyCardModel).
+    /// value a tool's answer gives a card is never set back to one saved
+    /// before (CardProgram.start's `filled`).
     static let features = ["maps-navigate", "show-cards", "chat-cards", "info-cards", "media-cards", "live-cards",
                            "text-drafts", "email-texts", "board-cards", "room-boards", "diff-cards", "composed-cards", "review-cards", "room-asks", "link-asks",
                            "room-work", "pulse-looks", "pulse-more-shapes", "placed-boards", "reply-html", "pc-asks", "pulse-added", "local-card-media", "live-card-frames",
