@@ -77,11 +77,12 @@ final class MissingSessionRecoveryTests: XCTestCase {
         open: @escaping @MainActor (String) throws -> SessionResumeResult,
         persistedTranscript: (@MainActor (String, String, String) async -> PersistedTranscriptFetchOutcome)? = nil,
         catalogHasOlderPages: Bool = false,
-        requests: Requests
+        requests: Requests,
+        behavior: ChatResumeBehavior = .continueWhereLeftOff
     ) -> Fixture {
         let defaults = makeScratchDefaults("MissingSessionRecoveryTests")
         let store = ChatResumeStore(defaults: defaults)
-        store.setBehavior(.continueWhereLeftOff)
+        store.setBehavior(behavior)
         let scheduler = Scheduler()
         var operations = ChatResumeLifecycleOperations(
             loadCatalog: { _, _ in catalog },
@@ -136,6 +137,48 @@ final class MissingSessionRecoveryTests: XCTestCase {
     /// The automatic resume of a cold launch.
     private func coldLaunchSync(_ f: Fixture) async {
         await f.appState.syncSession(purpose: .automaticReturn, using: nil, automaticWorkToken: nil)
+    }
+
+    // MARK: - New chat (issue 5004)
+
+    func testALaunchOnNewChatOpensANewChatAndThenKeepsToIt() async {
+        let requests = Requests()
+        requests.create = { "fresh" }
+        let f = makeFixture(
+            saved: "last",
+            catalog: [session("last"), session("other")],
+            open: { self.resumed($0) },
+            requests: requests,
+            behavior: .newChat
+        )
+        XCTAssertNil(f.appState.offlineChatPresentation?.displayedTranscript, "the last chat's copy isn't shown first")
+
+        await coldLaunchSync(f)
+        XCTAssertEqual(requests.ids, [])
+        XCTAssertEqual(requests.createCalls, 1)
+        XCTAssertEqual(f.appState.activeSessionId, "fresh")
+
+        // A sign-in again, say, isn't a return to Conduit: it stays there.
+        await coldLaunchSync(f)
+        XCTAssertEqual(requests.createCalls, 1)
+        XCTAssertEqual(requests.ids, ["fresh"])
+        XCTAssertEqual(f.appState.activeSessionId, "fresh")
+    }
+
+    /// Picked in Settings with a chat open, New chat waits for the next launch.
+    func testPickingNewChatLeavesTheOpenChatAlone() {
+        let store = ChatResumeStore(defaults: makeScratchDefaults("MissingSessionRecoveryTests"))
+        let coordinator = ChatResumeCoordinator(store: store)
+        coordinator.setBehavior(.newChat)
+        XCTAssertEqual(coordinator.behavior, .newChat)
+        XCTAssertEqual(coordinator.pick, .continueWhereLeftOff)
+
+        let next = ChatResumeCoordinator(store: store)
+        XCTAssertEqual(next.pick, .newChat)
+        next.rememberSession(nil, for: "default")
+        XCTAssertEqual(next.pick, .newChat, "no chat is open yet")
+        next.noteChatOpen()
+        XCTAssertEqual(next.pick, .continueWhereLeftOff)
     }
 
     // MARK: - Catalog lists the saved session but the gateway cannot resume it

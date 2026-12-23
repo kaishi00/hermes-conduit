@@ -2309,9 +2309,9 @@ private struct ChatReturnBehaviorSettings: View {
         ) {
             Group {
                 if usesV2 {
-                    Text("Stored only on this device, not in your Hermes profile. If iOS closes Conduit while you're away, it reopens a chat when you come back. If you swipe Conduit away, it opens on Chats. Choose whether that chat is the one you left, at your exact reading position, or the newest conversation.")
+                    Text("Stored only on this device, not in your Hermes profile. If iOS closes Conduit while you're away, it reopens a chat when you come back. If you swipe Conduit away, it opens on Chats. Choose whether that chat is the one you left, at your exact reading position, the newest conversation, or a new chat.")
                 } else {
-                    Text("Stored only on this device, not in your Hermes profile. Choose which surface Conduit opens to and whether it preserves your exact reading position or follows the newest conversation.")
+                    Text("Stored only on this device, not in your Hermes profile. Choose which surface Conduit opens to and whether it preserves your exact reading position, follows the newest conversation, or starts a new chat.")
                 }
             }
             .scaledFont(.footnote)
@@ -2344,9 +2344,10 @@ private struct ChatReturnBehaviorSettings: View {
                 Picker("Conversation", selection: Binding(get: { behavior }, set: chooseBehavior)) {
                     Text("Continue").tag(ChatResumeBehavior.continueWhereLeftOff)
                     Text("Latest").tag(ChatResumeBehavior.latestActivity)
+                    Text("New chat").tag(ChatResumeBehavior.newChat)
                 }
                 .pickerStyle(.segmented)
-                .accessibilityHint("Choose whether Conduit preserves your exact reading position or follows the newest conversation.")
+                .accessibilityHint("Choose whether Conduit preserves your exact reading position, follows the newest conversation, or starts a new chat.")
             }
         }
     }

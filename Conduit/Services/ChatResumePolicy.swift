@@ -3,6 +3,9 @@ import Foundation
 enum ChatResumeBehavior: String, Codable, CaseIterable {
     case continueWhereLeftOff
     case latestActivity
+    /// A launch opens a chat of its own (issue 5004). Only a launch: once a
+    /// chat is open this reads as Continue (`ChatResumeCoordinator.pick`).
+    case newChat
 }
 
 extension ChatResumeBehavior {
@@ -12,6 +15,8 @@ extension ChatResumeBehavior {
             AppLocalization.string("Continue where I left off", table: .chat)
         case .latestActivity:
             AppLocalization.string("Jump to latest activity", table: .chat)
+        case .newChat:
+            AppLocalization.string("New chat")
         }
     }
 }
@@ -96,6 +101,9 @@ enum ChatResumeSessionResolver {
                     .caseInsensitiveCompare(profile.trimmingCharacters(in: .whitespacesAndNewlines)) == .orderedSame
             }
         } ?? catalog
+
+        // Nothing listed is picked, so the caller creates a chat.
+        if purpose == .automaticReturn, behavior == .newChat { return nil }
 
         // An UNTYPED stored selection whose bot evidence is unreadable is not
         // authority to adopt a catalog row: the row may be a bot chat this

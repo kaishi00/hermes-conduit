@@ -1252,6 +1252,7 @@ extension AppState {
         // Another combined dashboard's chat opened in place isn't this
         // dashboard's selection: a launch or a switch here never resumes it.
         guard actingOnRuntimeOnScreen else {
+            if id != nil { chatResumeCoordinator.noteChatOpen() }
             if let title { activeSessionTitle = title }
             return
         }

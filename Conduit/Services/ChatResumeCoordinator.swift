@@ -56,8 +56,23 @@ final class ChatResumeCoordinator {
         store.behavior
     }
 
+    /// New chat is chosen and this launch has opened no chat yet: whatever
+    /// it opens by itself is a new one (issue 5004). Read as Conduit starts,
+    /// so picking New chat in Settings changes the next launch, not the
+    /// chat on screen.
+    private(set) var opensNewChat: Bool
+
+    /// What an automatic return goes by now. After a launch's own chat, New
+    /// chat keeps to the chat the user is in, as Continue does: a sign-in
+    /// again, a profile or a dashboard switch isn't a return to Conduit.
+    var pick: ChatResumeBehavior {
+        guard store.behavior == .newChat else { return store.behavior }
+        return opensNewChat ? .newChat : .continueWhereLeftOff
+    }
+
     init(store: ChatResumeStore) {
         self.store = store
+        opensNewChat = store.behavior == .newChat
     }
 
     /// The newest question, approval or input card still waiting on the user.
@@ -114,7 +129,12 @@ final class ChatResumeCoordinator {
 
     func rememberSession(_ reference: SessionReference?, for profile: String) {
         store.setLastSession(reference, for: profile)
+        if reference != nil { noteChatOpen() }
     }
+
+    /// This launch has its chat, whichever it is: nothing opens a new one
+    /// by itself from here.
+    func noteChatOpen() { opensNewChat = false }
 
     /// Reclassifies a stored reference in place (a legacy id-only selection
     /// that positive bot evidence now attributes to a Bot Chat). Returns the
@@ -140,7 +160,7 @@ final class ChatResumeCoordinator {
     ) -> String? {
         ChatResumeSessionResolver.missingSavedSessionID(
             in: catalog,
-            behavior: store.behavior,
+            behavior: pick,
             purpose: purpose,
             savedSessionID: store.lastSessionID(for: profile),
             activeProfile: profile,
@@ -162,7 +182,7 @@ final class ChatResumeCoordinator {
         let savedSessionID = store.lastSessionID(for: profile)
         let selected = ChatResumeSessionResolver.target(
             in: catalog,
-            behavior: store.behavior,
+            behavior: pick,
             purpose: purpose,
             savedSessionID: savedSessionID,
             currentSessionID: currentSessionID,
@@ -180,7 +200,7 @@ final class ChatResumeCoordinator {
                 session.id == savedSessionID || session.alternateIds.contains(savedSessionID)
             }
         } ?? false
-        pendingFallbackSelection = store.behavior == .continueWhereLeftOff && savedSessionIsMissing
+        pendingFallbackSelection = pick == .continueWhereLeftOff && savedSessionIsMissing
         pendingSessionKey = selected.map {
             ChatScrollSessionKey(profile: profile, sessionID: $0.id)
         }.flatMap { $0.isValid ? $0 : nil }
