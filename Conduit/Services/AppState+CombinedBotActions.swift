@@ -39,7 +39,7 @@ extension AppState {
         for id in otherCombinedDashboardsBots.map(\.dashboardID) {
             guard let kept = keptDashboardRuntimes[id], kept.runtime.notifierPlugin.state == .unknown else { continue }
             do {
-                let response = try await readKeptDashboardJSON(kept.bridge, path: NotifierPluginStatus.path)
+                let response = try await readKeptPluginReport(kept.bridge, of: id)
                 guard keptDashboardRuntimes[id]?.bridge === kept.bridge else { continue }
                 keepPluginReport(response, of: kept, for: id)
             } catch {

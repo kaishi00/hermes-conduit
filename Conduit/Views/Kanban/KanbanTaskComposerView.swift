@@ -96,7 +96,10 @@ struct KanbanTaskComposerView: View {
                 seedWorkspaceFromBoard()
             }
             .sheet(isPresented: $showModelSheet) {
-                KanbanModelOverrideSheet(value: modelOverrideBinding)
+                KanbanModelOverrideSheet(
+                    value: modelOverrideBinding,
+                    profile: draft.assignee.requestValue(resolvedDefaultAssignee: resolvedDefaultAssignee)
+                )
                     .environment(store)
                     .environmentObject(appState)
                     .foldAwareDetents([.medium, .large])
@@ -469,6 +472,8 @@ struct KanbanModelOverrideSheet: View {
     @Environment(KanbanStore.self) private var store
     @Environment(\.dismiss) private var dismiss
     @Binding var value: TaskModelOverride
+    /// The profile that runs the task; nil while it has none.
+    let profile: String?
 
     @State private var providers: [KanbanModelProviderOption] = []
     /// The roster shown is the one kept from last time (#1533): its models
@@ -482,6 +487,11 @@ struct KanbanModelOverrideSheet: View {
     @State private var loadFailed = false
     @State private var customProvider = ""
     @State private var customModel = ""
+    /// The models of the profile that runs the task: the plugin's roster
+    /// names models alone, not the reasoning levels each one takes. With
+    /// the profile they were read for, so a task reassigned meanwhile
+    /// offers every level until the new one's are in.
+    @State private var profileProviders: (profile: String, rows: [ProviderInfo])?
 
     private var inheritCopy: String { AppLocalization.string("Inherit from profile", table: .tasks) }
 
@@ -525,6 +535,12 @@ struct KanbanModelOverrideSheet: View {
                 }
             }
             .task { await loadOptions() }
+            .task(id: profile) {
+                guard let profile else { return }
+                let rows = await store.modelProviders(of: profile)
+                guard !Task.isCancelled else { return }
+                profileProviders = (profile, rows)
+            }
             .onAppear {
                 seedCustomFields()
                 showKept()
@@ -536,12 +552,14 @@ struct KanbanModelOverrideSheet: View {
     /// roster, nothing comes or goes when the plugin answers, and its
     /// models wait for that answer.
     private var chooserCatalog: ModelChooserCatalog {
-        ModelChooserCatalog(
+        let assignees = profileProviders.flatMap { $0.profile == profile ? $0.rows : nil } ?? []
+        return ModelChooserCatalog(
             providers: providers.map { option in
                 ProviderInfo(
                     name: option.slug,
                     models: option.models.map { ModelInfo(id: $0, label: nil, reasoningCapable: false) },
-                    displayName: option.label
+                    displayName: option.label,
+                    reasoningCapabilities: assignees.row(named: option.slug)?.reasoningCapabilities ?? [:]
                 )
             },
             loaded: showsKept || optionsAnswered,

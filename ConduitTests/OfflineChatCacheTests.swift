@@ -5400,6 +5400,61 @@ final class OfflineChatCacheTests: XCTestCase {
         }
     }
 
+    /// A window's chat that runs in another profile than the one it was
+    /// opened on (a voice job's) reopens there.
+    func testAChatWindowReopensInTheProfileItsChatRunsIn() async {
+        await keepingSavedChatWindows {
+            final class Asked { var profiles: [String?] = []; var answers = false }
+            let asked = Asked()
+            let operations = ChatResumeLifecycleOperations(
+                openSessionWithProfile: { _, id, _, profile in
+                    asked.profiles.append(profile)
+                    guard asked.answers else { throw HermesError.connectionClosed }
+                    return SessionResumeResult(
+                        sessionId: id, storedSessionId: id, messages: [],
+                        snapshot: SessionRuntimeSnapshot(object: [:])
+                    )
+                }
+            )
+            let (state, _, dashboard) = makeAppState(lifecycleOperations: operations)
+            state.client = HermesClient(
+                connection: HermesConnection(baseUrl: "https://one.example", ticket: "ticket"),
+                profile: "default"
+            )
+            state.isConnected = true
+            for runsIn in ["atlas", nil] {
+                SavedChatWindows.write([SavedChatWindow(
+                    key: "chat-window-a", dashboardID: dashboard, profile: "default",
+                    sessionIDs: ["a"], durableSessionID: "a", title: "Chat A", runsIn: runsIn
+                )])
+                _ = await state.reopenChatWindow("chat-window-a")
+            }
+            XCTAssertEqual(asked.profiles, ["atlas", nil])
+
+            // On a bot's connection, the default profile has to be named.
+            let onAtlas = HermesClient(
+                connection: HermesConnection(baseUrl: "https://one.example", ticket: "ticket"),
+                profile: "atlas"
+            )
+            _ = try? await state.resumeFollowedChat("a", using: onAtlas, profile: "default")
+            XCTAssertEqual(asked.profiles, ["atlas", nil, "default"])
+
+            // Reopened, its chat keeps that profile, and so does the window
+            // saved for the launch after.
+            asked.answers = true
+            SavedChatWindows.write([SavedChatWindow(
+                key: "chat-window-b", dashboardID: dashboard, profile: "default",
+                sessionIDs: ["b"], durableSessionID: "b", title: "Chat B", runsIn: "atlas"
+            )])
+            let reopened = await state.reopenChatWindow("chat-window-b")
+            XCTAssertTrue(reopened)
+            XCTAssertEqual(state.windowChat("chat-window-b").map { state.keptChatRunsIn($0) }, "atlas")
+            state.shownChatWindowKeys = ["chat-window-b"]
+            state.rememberChatWindows()
+            XCTAssertEqual(SavedChatWindows.read().map(\.runsIn), ["atlas"])
+        }
+    }
+
     /// A left chat's tool result resolves only its own crash-recovery
     /// record: a same-named tool still running in the chat on screen keeps
     /// its record, so a relaunch restores it as running.

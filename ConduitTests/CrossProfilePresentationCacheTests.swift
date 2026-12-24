@@ -1541,6 +1541,37 @@ extension CrossProfilePresentationCacheTests {
         appState.minimisedLiveVoice = nil
     }
 
+    /// Which plugin versions to install, chosen while a combined dashboard
+    /// was out of reach: its plugin is read as it comes back, which tells it
+    /// (issue 5289). With nothing chosen since, nothing more is read.
+    func testACombinedDashboardThatComesBackIsReadForTheChannelChosenMeanwhile() async throws {
+        let operations = switchLifecycleOperations(workCatalog: []) { _ in [] }
+        let appState = makeHarness(lifecycleOperations: operations) { _ in }.appState
+        let mac = SavedDashboard(id: UUID(), label: "Mac", normalizedURL: "https://127.0.0.1:1", combined: true)
+        let vps = SavedDashboard(id: UUID(), label: "VPS", normalizedURL: "https://127.0.0.2:1", combined: true)
+        appState.savedDashboardRegistry = SavedDashboardRegistry(activeDashboardID: vps.id, dashboards: [mac, vps])
+        addTeardownBlock { @MainActor in appState.dropAllKeptDashboardRuntimes() }
+        var reads = 0
+        appState.keptDashboardJSONReader = { _, path in
+            if path == NotifierPluginStatus.path { reads += 1 }
+            return [:]
+        }
+        let client = try await openClient(mac.normalizedURL)
+        let bridge = DashboardTicketBridge(baseURL: mac.normalizedURL, dashboardID: mac.id)
+        let kept = KeptDashboardRuntime(client: client, bridge: bridge, connection: client.connection, keptAt: Date())
+
+        appState.keep(kept, for: mac.id)
+        for _ in 0..<20 { await Task.yield() }
+        XCTAssertEqual(reads, 0)
+
+        appState.keptDashboardRuntimes[mac.id] = nil
+        appState.setNotifierPluginNoticeChannel(.everyVersion)
+        appState.keep(kept, for: mac.id)
+        await waitUntil { reads > 0 }
+        XCTAssertEqual(reads, 1)
+        XCTAssertTrue(appState.dashboardsUntoldPluginChannel.contains(mac.id), "not told until its plugin answers")
+    }
+
     /// CarPlay's Chats read keeps a far dashboard connected (off screen,
     /// and past the cap) without a start's hold: a call or chat on another
     /// profile of it takes the socket in place meanwhile. A dashboard that
@@ -2778,6 +2809,11 @@ extension CrossProfilePresentationCacheTests {
     /// finished one put away.
     func testAnotherDashboardsWorkstreamsStayOutOfTheMergedList() async throws {
         let (appState, mac, vps, _, _) = try await combinedDashboards(operations: switchLifecycleOperations(workCatalog: []) { _ in [] })
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("FarWorkWidgets.\(UUID().uuidString)", isDirectory: true)
+        addTeardownBlock { try? FileManager.default.removeItem(at: root) }
+        let widgets = WidgetSnapshotStore(directory: root)
+        appState.widgetSnapshotStoreOverride = widgets
+        appState.widgetSnapshotReloadOverride = {}
         await appState.switchDashboard(to: vps.id)
         let kept = try XCTUnwrap(appState.keptDashboardRuntimes[mac.id])
         final class Counts { var workReads = 0 }
@@ -2813,6 +2849,11 @@ extension CrossProfilePresentationCacheTests {
         await appState.readOtherCombinedDashboardsChats(force: true)
         XCTAssertEqual(appState.otherCombinedDashboardsChats(excluding: []).map(\.id), ["mac-w1", "mac-w2", "mac-new"],
                        "its bot's work isn't read yet")
+        func offered() -> Set<String>? {
+            widgets.read()?.workspaces.first { $0.id.dashboardID == mac.id && $0.id.profile == "atlas" }
+                .map { Set($0.choices.map(\.reference.sessionID)) }
+        }
+        XCTAssertEqual(offered(), ["mac-w1", "mac-w2", "mac-new"])
 
         // Its bots' work is read as their roster lands, Bots Home shown or
         // not, and once.
@@ -2820,6 +2861,8 @@ extension CrossProfilePresentationCacheTests {
         try await waitUntilOrFail("its bot's work") { appState.combinedDashboardBotWork[mac.id]?["atlas"] != nil }
         XCTAssertEqual(appState.otherCombinedDashboardsChats(excluding: []).map(\.id), ["mac-w2", "mac-new"])
         XCTAssertEqual(appState.combinedDashboardChats[mac.id]?.sessions.count, 3, "kept, so a link to it still opens it")
+        // The widgets were published with the roster, before that read ended.
+        try await waitUntilOrFail("the widgets without it") { offered() == ["mac-w2", "mac-new"] }
         await appState.readOtherCombinedDashboardsBots(force: true)
         XCTAssertEqual(counts.workReads, 1)
 
@@ -4485,6 +4528,19 @@ extension CrossProfilePresentationCacheTests {
         XCTAssertEqual(V2ChatsView.rows(rows, onFarProfile: focus).map(\.id), ["mac-atlas"],
                        "its profile's chats there, under any spelling, and none of this dashboard's")
         XCTAssertEqual(V2ChatsView.rows(rows, onFarProfile: nil).map(\.id), rows.map(\.id))
+        // A message match goes by where it was found: the list leaves a
+        // workstream's chat to its bot, and holds only the chats it loaded.
+        func match(_ profile: String?, on dashboard: UUID?) -> Bool {
+            var hit = SessionContentSearchHit(sessionID: "said-there", lineageRootID: nil, title: "",
+                                              snippet: SessionSearchSnippet(runs: []), lastActive: nil, isArchived: false)
+            hit.profile = profile
+            hit.dashboardID = dashboard
+            return focus.lists(hit)
+        }
+        XCTAssertTrue(match("Atlas", on: mac.id))
+        XCTAssertFalse(match("default", on: mac.id), "another profile there")
+        XCTAssertFalse(match("atlas", on: nil), "that name on this dashboard")
+        XCTAssertFalse(match(nil, on: nil), "the profile in use here")
 
         // All left: the far profile goes with it, and doesn't come back
         // with All.
@@ -7757,6 +7813,60 @@ extension CrossProfilePresentationCacheTests {
         openGate.release()
         await waitUntil { appState.messages.contains { $0.id == "live-1" } }
         XCTAssertEqual(appState.messages.map(\.id), ["live-1"], "the live transcript replaces the saved copy once loaded")
+    }
+
+    /// The pill's Retry over a far chat's saved copy opens it again on its
+    /// own dashboard's Hermes, not the one on screen.
+    func testRetryOverAFarChatsSavedCopyAsksItsOwnHermes() async throws {
+        let dir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("FarRetryOfflineCopy-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        addTeardownBlock { try? FileManager.default.removeItem(at: dir) }
+
+        var askedOf: [HermesClient] = []
+        var operations = switchLifecycleOperations(workCatalog: []) { _ in [] }
+        operations.persistedTranscript = { _, _, _ in .unavailable }
+        operations.openSession = { client, _, _ in
+            askedOf.append(client)
+            throw RpcError(code: 5000, message: "history restore failed")
+        }
+        let store = OfflineChatCacheStore(directory: dir, writesAsynchronously: false)
+        let (appState, mac, vps, _, _) = try await combinedDashboards(operations: operations, offlineChatCache: store)
+        store.record(
+            dashboardID: mac.id,
+            profile: "default",
+            sessionID: "mac-1",
+            identities: ["mac-1"],
+            title: "Saved far chat",
+            messages: [ChatMessage(id: "saved-far-1", role: .assistant, content: "Cached on Mac", timestamp: "ts-s1")],
+            sessions: [session("mac-1", profile: "default")]
+        )
+
+        await appState.switchDashboard(to: vps.id)
+        // The screen's own Hermes, which a Retry must not ask.
+        let home = HermesClient(
+            connection: HermesConnection(baseUrl: vps.normalizedURL, ticket: "ticket"), profile: "default"
+        )
+        appState.client = home
+        appState.isConnected = true
+        let kept = try XCTUnwrap(appState.keptDashboardRuntimes[mac.id])
+        var row = session("mac-1", profile: "default")
+        row.combinedDashboardID = mac.id
+        appState.combinedDashboardChats[mac.id] = CombinedDashboardChats(
+            bridge: ObjectIdentifier(kept.bridge), profiles: ["default"], sessions: [row], at: Date()
+        )
+        appState.openCombinedChat(row, in: mac.id)
+        try await waitUntilOrFail("the far open's pill") {
+            appState.openChatOpenFailureCanBeRetried && appState.explicitSessionOpenTask == nil
+        }
+        XCTAssertTrue(appState.showsOfflineChatCopy)
+        let asked = askedOf.count
+
+        appState.retryOpenChatRead()
+        try await waitUntilOrFail("the Retry's resume") { askedOf.count > asked }
+
+        XCTAssertTrue(askedOf.last === kept.client)
+        XCTAssertEqual(appState.farChatDashboardID, mac.id)
     }
 
     /// A far chat whose dashboard drops after its saved copy's read began

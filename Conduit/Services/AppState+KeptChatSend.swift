@@ -176,6 +176,8 @@ extension AppState {
         }
         return await actAcrossAwaits(onRuntime: targetRuntime) {
             guard let client, let target = keptChatSendTarget(chat) else { return false }
+            // Its files' upload names the profile it runs in too.
+            noteKeptChatProfile(chat, for: target, on: client)
             // Where its words go back if its pane goes, settled now: a sign-out
             // meanwhile clears the drafts, and the words with them.
             let wordsBack = returnsWordsIfItsPaneWent ? KeptChatWordsBack(
@@ -254,9 +256,7 @@ extension AppState {
             LiveTurnActivities.shared?.turnSubmitting(sessionIDs: ids)
             // The client as of the send: a reconnect during the report replaced it.
             let sender = self.client ?? client
-            if !profilesMatch(sender.profile ?? "default", chat.profile) {
-                sender.noteSessionProfile(chat.profile, for: [target])
-            }
+            noteKeptChatProfile(chat, for: target, on: sender)
             let elsewhereReadAtSend = keptTurnElsewhereReads[ObjectIdentifier(chat.state)]
             do {
                 let receipt = HermesClient.PromptReceipt()
@@ -328,9 +328,7 @@ extension AppState {
         _ chat: BackgroundChat, words: String, attachments: [Attachment] = [], target: String, client sender: HermesClient,
         mode: BusyInputMode, back wordsBack: KeptChatWordsBack?
     ) async -> Bool {
-        if !profilesMatch(sender.profile ?? "default", chat.profile) {
-            sender.noteSessionProfile(chat.profile, for: [target])
-        }
+        noteKeptChatProfile(chat, for: target, on: sender)
         let rowID = appendKeptChatRow(chat, words, attachments: attachments, steer: mode == .steer)
         // Hermes gets a named bot's note; the row shows the words alone.
         let outbound = keptChatMentionAnnotated(chat, words)
@@ -400,7 +398,7 @@ extension AppState {
                 if let steer = chatResumeLifecycleOperations.steer {
                     try await steer(sender, target, outbound)
                 } else {
-                    try await sender.steer(target, text: outbound, profile: chat.profile)
+                    try await sender.steer(target, text: outbound, profile: keptChatRunsIn(chat))
                 }
             case .interrupt:
                 func interruptRunningTurn() async throws -> Bool {
@@ -408,7 +406,7 @@ extension AppState {
                         if let interrupt = chatResumeLifecycleOperations.interrupt {
                             try await interrupt(sender, target)
                         } else {
-                            try await sender.cancel(target, profile: chat.profile)
+                            try await sender.cancel(target, profile: keptChatRunsIn(chat))
                         }
                         return true
                     } catch let error as RpcError where isUnsupportedInterrupt(error) {
@@ -420,7 +418,7 @@ extension AppState {
                     if let redirect = chatResumeLifecycleOperations.redirect {
                         outcome = try await redirect(sender, target, outbound)
                     } else {
-                        outcome = try await sender.redirect(target, text: outbound, profile: chat.profile)
+                        outcome = try await sender.redirect(target, text: outbound, profile: keptChatRunsIn(chat))
                     }
                     // Turned down: Hermes rejects in-place redirect both when
                     // the turn already ended and while it is still running in
@@ -584,11 +582,12 @@ extension AppState {
               let targetRuntime = keptChatRuntime(for: chat) else { return false }
         return await actAcrossAwaits(onRuntime: targetRuntime) {
             guard let client, let target = keptChatSendTarget(chat) else { return false }
+            noteKeptChatProfile(chat, for: target, on: client)
             do {
                 if let interrupt = chatResumeLifecycleOperations.interrupt {
                     try await interrupt(client, target)
                 } else {
-                    try await client.cancel(target, profile: chat.profile)
+                    try await client.cancel(target, profile: keptChatRunsIn(chat))
                 }
                 return true
             } catch {

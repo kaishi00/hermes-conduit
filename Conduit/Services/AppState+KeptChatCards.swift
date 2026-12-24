@@ -79,9 +79,12 @@ extension AppState {
             context.replyCards = .through(profile: profile) { [weak self] in self?.keptChatCardBridge(chat) }
         }
         if reports.contains(PagesClient.cardsCapability) {
-            context.keeping = CardKeeping(client: .through(profile: profile) { [weak self] in
+            context.keeping = CardKeeping(client: .through(profile: profile, exports: reports.contains(CardExportAccess.capability)) { [weak self] in
                 self?.keptChatCardBridge(chat)
             }, sessionIDs: sessionIDs)
+        }
+        if reports.contains(CardExportAccess.capability) {
+            context.exports = .through(PagesClient.through(profile: profile) { [weak self] in self?.keptChatCardBridge(chat) })
         }
         if reportsState {
             let savePath = RichCardStateAccess.savePath(profile: profile)
@@ -145,7 +148,7 @@ extension AppState {
     }
 
     /// What the kept chat's dashboard's plugin takes for its cards, of
-    /// taps, dropped taps, card state, checklists and kept cards; none once it isn't
+    /// taps, dropped taps, card state, checklists, kept cards and exports; none once it isn't
     /// kept or connected.
     func keptChatCardReports(_ chat: BackgroundChat) -> [String] {
         guard isKeptChat(chat), let runtime = keptChatRuntime(for: chat),
@@ -153,8 +156,16 @@ extension AppState {
               chat.dashboardID != dashboardIDOnScreen || runtimeOnScreen.isConnected else { return [] }
         let all = [RichCardActionContext.capability, RichCardActionContext.dropCapability,
                    RichCardStateAccess.capability, ReplyCardAccess.capability, RichChecklistContext.capability,
-                   PagesClient.cardsCapability]
+                   PagesClient.cardsCapability, CardExportAccess.capability]
         return act(onRuntime: runtime) { all.filter { notifierPlugin.reports($0) } }
+    }
+
+    /// Which rows of a kept workstream's chat the bot wrote, as its host
+    /// proved them; empty for any other chat.
+    func keptChatCoordinatorRows(_ chat: BackgroundChat) -> [Int: WorkstreamBrief.Receipt] {
+        readingKeptChatRuntime(chat) {
+            botWork.workstream(forSession: Set(Self.keptChatCardSessionIDs(chat)), of: chat.profile)?.item.coordinatorRows ?? [:]
+        }
     }
 
     /// The ids a kept chat's cards name to the host: every id it was known

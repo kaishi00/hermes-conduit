@@ -48,6 +48,11 @@ struct TranscriptCellEnvironment: Equatable {
         // cards; no transcript row reads them.
         "settingsLanding",
         "settingsScroll",
+        // A card a reply made sets drawnCard over itself; the other two are
+        // set only on the copy its picture is drawn from.
+        "drawnCard",
+        "cardPicture",
+        "pictureLoads",
     ]
 
     // Conduit's

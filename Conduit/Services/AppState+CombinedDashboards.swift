@@ -393,6 +393,9 @@ extension AppState {
             if isLiveCallUp { keepCallSessionsOnTheirProfile(voiceCallProfile, for: kept.client) }
             if kept.runtime.notifierPlugin.state == .unknown { readKeptPluginReport(kept, for: id) }
         }
+        // Which plugin versions to install, chosen while it was out of
+        // reach: its report's read tells it (keepPluginReport).
+        else if dashboardsUntoldPluginChannel.contains(id) { readKeptPluginReport(kept, for: id) }
         kept.client.onDisconnected = { [weak self, weak client = kept.client] in
             Task { @MainActor in
                 guard let self, let client,
@@ -435,7 +438,7 @@ extension AppState {
     /// that finds the connection let go or replaced, keeps nothing.
     func readKeptPluginReport(_ kept: KeptDashboardRuntime, for id: UUID) {
         Task { @MainActor [weak self] in
-            guard let self, let response = try? await self.readKeptDashboardJSON(kept.bridge, path: NotifierPluginStatus.path),
+            guard let self, let response = try? await self.readKeptPluginReport(kept.bridge, of: id),
                   self.keptDashboardRuntimes[id]?.bridge === kept.bridge else { return }
             self.keepPluginReport(response, of: kept, for: id)
         }
@@ -463,9 +466,16 @@ extension AppState {
         // Audios chips), so an answer that changes what it serves publishes
         // wherever it's set, not only for the chat on screen.
         if farChatDashboardID == id || kept.runtime.notifierPlugin != before { objectWillChange.send() }
+        Task { await turnOnManagedWork(on: kept.runtime.notifierPlugin, bridge: kept.bridge, dashboard: id) }
         // Its plugin may now report call-ended: send a hold released while
         // this kept dashboard was away (#5060's leftovers).
         flushPendingVoiceCallLefts(for: id)
+        // Which versions to install, chosen here while it was away.
+        let told = pluginChannelTells[id]
+        Task {
+            guard pluginChannelTells[id] == told else { return }
+            await syncOtherDashboardPluginChannel(id, report: response)
+        }
     }
 
     /// Ensures a kept runtime knows what its plugin serves (from the report

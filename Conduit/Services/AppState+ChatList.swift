@@ -697,7 +697,10 @@ extension AppState {
     /// its way, unless Hermes couldn't be reached: the reconnect brings it.
     func openChatPickedFromSavedList(_ sessionID: String) {
         requestOpenSession(sessionID) { [weak self] _ in
-            guard let self, let copy = self.offlineChatPresentation,
+            // A restore that failed for now keeps the copy: its rows are
+            // what the pill and its Retry sit over.
+            guard let self, !self.openChatOpenFailureCanBeRetried,
+                  let copy = self.offlineChatPresentation,
                   copy.isPickedChat, !copy.waitsForHermes else { return }
             self.dismissOfflineChatPresentation()
         }
@@ -749,6 +752,7 @@ extension AppState {
         // The ring's quota read for it goes too, with when it was asked: the
         // next sign-in may be another account, so its first ring reads anew.
         planLimits = planLimits.filter { dashboardID != nil && $0.key.dashboardID != dashboardID }
+        narrowedReasoning = narrowedReasoning.filter { dashboardID != nil && $0.key.dashboardID != dashboardID }
         // Chat pictures kept on the phone go with the chats. Their files are
         // named by a hash, so they cannot be told apart by server.
         TranscriptImageCache.purge()

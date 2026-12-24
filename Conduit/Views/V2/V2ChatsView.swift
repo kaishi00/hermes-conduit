@@ -1726,7 +1726,7 @@ struct V2ChatsView: View {
     /// what it finds. Under a chat opened from it, each step of that chat's
     /// work would redraw the whole app; a filter lists no workstreams.
     private func followsWork(_ query: String) -> Bool {
-        !query.isEmpty && selection.isEmpty && isShown
+        !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && selection.isEmpty && isShown
     }
 
     /// What the content search follows: the query, where it goes, and whose
@@ -1781,12 +1781,13 @@ struct V2ChatsView: View {
         let known = appState.activeProfileSessions + appState.activeProfileCronSessions
             + (appState.isAllProfilesChatsOn
                 ? listed.sessions.filter { appState.isOtherProfileRow($0) || $0.combinedDashboardID != nil } : [])
+        // Narrowed to a far profile, only what was said there.
+        let focus = appState.chatsFarProfileInEffect
         let rows = SessionContentSearch.rows(
-            hits: appState.withoutGuestPrivateHits(contentSearch.hits),
+            hits: appState.withoutGuestPrivateHits(contentSearch.hits).filter { focus?.lists($0) ?? true },
             listed: displayed,
             known: known,
-            // Narrowed to a far profile, only its chats, as the list above.
-            allowed: selection.isEmpty && appState.chatsFarProfileInEffect == nil ? nil : filterRows(selection, searching: true),
+            allowed: selection.isEmpty ? nil : filterRows(selection, searching: true),
             activeProfile: appState.isAllProfilesChatsOn ? appState.activeProfile : "",
             owner: { session in
                 guard appState.isAllProfilesChatsOn else { return "" }

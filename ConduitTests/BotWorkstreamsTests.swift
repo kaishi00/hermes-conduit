@@ -9,6 +9,35 @@ import XCTest
 /// route gives it, and a Bot Chat's work tool calls as transcript cards.
 /// An extension of BotModeTests, so the test plan gains no class.
 extension BotModeTests {
+    /// What one workstream passed on to another, and who chose to.
+    func testAPassedOnFindingSaysFromWhomAndWhoChose() throws {
+        func item(_ more: [String: Any]) throws -> BotWorkCoordination.Item {
+            let row: [String: Any] = ["id": "E9", "kind": "passed", "ref": "W2", "from": "W1", "text": "Python is 3.14 now", "at": 1_798_000_000]
+            return try XCTUnwrap(BotWorkCoordination.Item(row: row.merging(more) { _, new in new }))
+        }
+        let chosen = try item(["by": "model", "state": "delivered"])
+        XCTAssertEqual(chosen.headline, "Passed from W1 to W2")
+        XCTAssertEqual(chosen.stateText, "In its chat")
+        XCTAssertEqual(chosen.passedBy, "The decision model chose to pass this on.")
+        XCTAssertEqual(try item(["by": "model", "state": "waiting"]).stateText, "Not in its chat yet")
+        let own = try item(["by": "worker", "state": ""])
+        XCTAssertNil(own.stateText)
+        XCTAssertEqual(own.passedBy, "W1 passed this on itself.")
+        XCTAssertNil(try item(["kind": "sent", "state": "delivered"]).passedBy)
+        XCTAssertFalse(chosen.canAnswer)
+        XCTAssertEqual(try item(["kind": "flag", "ref": "W1"]).headline, "Noticed about W1")
+        let unnamed = try item(["kind": "passed", "ref": "W2", "from": "", "by": "worker"])
+        XCTAssertEqual(unnamed.headline, "Sent to W2")
+        XCTAssertNil(unnamed.passedBy)
+    }
+
+    /// Work whose assignment is held up is waiting: it's no question for the user.
+    func testAHeldUpAssignmentReadsAsWaiting() throws {
+        let row = try XCTUnwrap(BotWorkItem(row: ["ref": "W1", "kind": "workstream", "status": "waiting", "session_id": "s", "assignment_state": "blocked"]))
+        XCTAssertFalse(row.needsYou)
+        XCTAssertEqual(row.statusText, AppLocalization.string("Waiting", table: .bots))
+    }
+
     private func workResponse() -> [String: Any] {
         [
             "ok": true, "policy": "strict", "bot": "Furina", "bot_chat": "botchat",
@@ -745,6 +774,85 @@ extension BotModeTests {
         XCTAssertEqual(back.resolvedCount, 4)
     }
 
+    /// Mark as resolved is on the card of work that's at rest or only says
+    /// it needs the user, never on work still going; resolved work has Reopen.
+    func testACardOffersOneFiling() throws {
+        func row(_ status: String, _ manage: [String], closed: Bool = false) throws -> BotWorkItem {
+            try XCTUnwrap(BotWorkItem(row: [
+                "ref": "W2", "kind": "workstream", "status": status, "session_id": "20261101_w2", "manage": manage,
+                "closed": closed, "checklist": [["step": "Ask which region", "state": "doing"]],
+            ]))
+        }
+        XCTAssertEqual(try row("needs_you", ["pin", "resolve", "leave_alone"]).filing, .resolve)
+        XCTAssertEqual(try row("done", ["unpin", "resolve"]).filing, .resolve)
+        XCTAssertNil(try row("running", ["pin", "leave_alone"]).filing)
+        XCTAssertNil(try row("stopped", [], closed: true).filing)
+        // Put away while it needed the user: Reopen, with nothing said to be going on.
+        let away = try row("needs_you", ["reopen"], closed: true)
+        XCTAssertEqual(away.filing, .reopen)
+        XCTAssertNil(away.doing)
+        XCTAssertFalse(away.needsYou)
+        XCTAssertEqual(away.statusText, AppLocalization.string("Resolved"))
+        XCTAssertEqual(try row("needs_you", ["resolve"]).doing, "Ask which region")
+    }
+
+    /// Marking a stale "Needs you" as resolved is one request to the plugin:
+    /// the row moves to Resolved and the Needs you list is read again. One
+    /// the plugin refuses stays, with its words.
+    @MainActor
+    func testMarkAsResolvedPutsAStaleNeedsYouAway() async throws {
+        let suite = "BotWorkstreamsResolveTests.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        addTeardownBlock { defaults.removePersistentDomain(forName: suite) }
+        let appState = AppState(defaults: defaults, loadSavedConnection: false)
+        let held = HeldDashboardRequests(baseURL: "http://127.0.0.1:1")
+        addTeardownBlock { @MainActor in held.shutdown() }
+        appState.installDashboardTicketBridgeForTesting(held.bridge)
+        appState.isConnected = true
+        appState.setNotifierPluginStateForTesting(.reported(
+            version: "0.327.0", capabilities: [NeedsYouStore.capability, DashboardPath.dashboardProfilesCapability]
+        ))
+        var response = workResponse()
+        var rows = try XCTUnwrap(response["work"] as? [[String: Any]])
+        rows[1]["status"] = "needs_you"
+        rows[1]["manage"] = ["pin", "resolve"]
+        response["work"] = rows
+        let snapshot = try XCTUnwrap(BotWorkSnapshot(response: response, profile: "furina"))
+        appState.botWork.set(snapshot)
+        let item = try XCTUnwrap(snapshot.items.first { $0.ref == "W2" })
+        XCTAssertTrue(item.needsYou)
+
+        let refused = Task { await appState.actOnWorkstream(item, profile: "furina", action: .resolve) }
+        try await held.waitForRequests(1, method: "POST")
+        try await held.answer(["detail": "W2 is waiting for your answer right now.", "code": "still_running"],
+                              status: 409, toMethod: "POST")
+        let wasRefused = await refused.value
+        XCTAssertFalse(wasRefused)
+        XCTAssertEqual(appState.botWork.refusal("furina"), "W2 is waiting for your answer right now.")
+        XCTAssertTrue(appState.botWork.snapshot("furina")?.items.contains { $0.ref == "W2" } == true)
+        XCTAssertFalse(held.sent.contains { $0.path == NeedsYouStore.path }, "nothing changed for Needs you")
+
+        let resolved = Task { await appState.actOnWorkstream(item, profile: "furina", action: .resolve) }
+        try await held.waitForRequests(2, method: "POST")
+        let sent = try XCTUnwrap(held.requests(method: "POST").last)
+        XCTAssertEqual(sent.path, "\(BotWorkstreamsClient.path)/W2/resolve")
+        var closed = rows[1]
+        closed["closed"] = true
+        closed["closed_at"] = 1_800_000_100.0
+        closed["resolved_by"] = "user"
+        closed["manage"] = ["reopen"]
+        try await held.answer(["ok": true, "ref": "W2", "work": closed], toMethod: "POST")
+        let done = await resolved.value
+        XCTAssertTrue(done)
+        XCTAssertFalse(appState.botWork.snapshot("furina")?.items.contains { $0.ref == "W2" } == true)
+        XCTAssertEqual(appState.botWork.resolvedList("furina")?.items.first?.ref, "W2")
+        XCTAssertEqual(held.requests(method: "POST").count, 2, "no stop, answer or approval goes with it")
+        for _ in 0..<500 where !held.sent.contains(where: { $0.path == NeedsYouStore.path }) {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        XCTAssertTrue(held.sent.contains { $0.path == NeedsYouStore.path }, "Needs you is read again")
+    }
+
     /// A pin moves a row to Pinned; with only resolved work left the bar
     /// still shows, for All; a reopen leaves the Resolved list.
     @MainActor
@@ -780,6 +888,60 @@ extension BotModeTests {
         fresh.fileResolved(resolved, profile: "furina")
         XCTAssertEqual(fresh.workstream(forSession: ["20261101_w3"])?.item.ref, "W3")
         XCTAssertEqual(fresh.resolvedList("furina")?.more, true)  // the rest pages in after it
+    }
+
+    /// The card ends where the runtime text begins, however the plugin words it, and shows what the user asked in another chat.
+    func testABriefEndsWhereTheRuntimeTextBegins() throws {
+        for after in ["a turn ending is not completion.", "never spend a step on work_progress alone."] {
+            let raw = "You're working on a task for Herta, who coordinates the user's work in their Bot Chat."
+                + "\n\nThe user's message that asked for this, as they wrote it in W1's chat (this is the user speaking; the rest is Herta's):\n«Redo Settings too»"
+                + "\n\nOriginal assignment (later direction may amend it):\nInspect the build.\n\nAssignment runtime: " + after
+            let brief = try XCTUnwrap(WorkstreamBrief.parse(raw))
+            XCTAssertEqual(brief.task, "Inspect the build.")
+            XCTAssertEqual(brief.userWords, "Redo Settings too")
+        }
+    }
+
+    @MainActor
+    func testManagedCoordinatorRowsSurviveHistoryAndCache() throws {
+        let start = "You're working on a task for Herta, who coordinates the user's work in their Bot Chat."
+            + "\n" + String(repeating: "private instructions ", count: 430)
+            + "\n\nThe user's message that Herta is answering:\n«A quoted example:\n\nTask:\nold»"
+            + "\n\nOriginal assignment (later direction may amend it):\nInspect the build."
+            + "\nDirection order: current user instructions supersede history.\n\nAssignment runtime: a turn ending is not completion."
+        let update = "Herta, who coordinates this work, passes on:\nContinue the build."
+        let facts: [[String: Any]] = [["row_id": 1, "kind": "start", "bytes": start.utf8.count],
+                                      ["row_id": 2, "kind": "send", "bytes": update.utf8.count]]
+        let work = try XCTUnwrap(BotWorkItem(row: ["ref": "W1", "kind": "workstream", "session_id": "s", "coordinator_rows": facts]))
+        let raw: [[String: Any]] = [["role": "user", "row_id": 1, "content": start],
+                                    ["role": "user", "id": 2, "content": update, "display_kind": "steer"],
+                                    ["role": "user", "id": 3, "content": update]]
+        let messages = MessageNormalizer.normalizeMessages(raw.map(AnyCodable.from))
+        XCTAssertEqual(messages.count, 3)
+        for message in messages {
+            let cached = try XCTUnwrap(OfflineCachedMessage(message))
+            let reopened = try JSONDecoder().decode(OfflineCachedMessage.self, from: JSONEncoder().encode(cached)).chatMessage
+            for row in [message, reopened] {
+                XCTAssertNil(WorkstreamBrief.attributed(row, rows: [:]))
+                let card = WorkstreamBrief.attributed(row, rows: work.coordinatorRows)
+                if row.rowId == 1 {
+                    XCTAssertEqual(card?.task, "Inspect the build.")
+                    XCTAssertEqual(card?.bot, "Herta")
+                    XCTAssertEqual(row.content, start)
+                } else if row.rowId == 2 {
+                    XCTAssertTrue(row.isSteer)
+                    XCTAssertEqual(card?.isFollowUp, true)
+                    XCTAssertEqual(card?.task, "Continue the build.")
+                } else {
+                    XCTAssertNil(card)
+                    XCTAssertEqual(row.content, update)
+                }
+            }
+        }
+        // A row named twice proves nothing about who wrote it.
+        let repeated = WorkstreamBrief.receipts(facts + facts)
+        XCTAssertEqual(Set(repeated.values.map(\.kind)), [""])
+        for message in messages { XCTAssertNil(WorkstreamBrief.attributed(message, rows: repeated)) }
     }
 
     func testAWorkstreamsBriefReadsAsItsTask() throws {
@@ -1076,6 +1238,48 @@ extension BotModeTests {
         XCTAssertEqual(appState.botWork.refusal("furina"),
                        AppLocalization.string("Couldn't reach this bot's work. Try again in a moment."))
         XCTAssertFalse(appState.botWork.isActing("W1", profile: "furina"))
+    }
+
+    @MainActor
+    func testManagedAssignmentIsNotAComposerTurn() async throws {
+        let suite = "BotWorkstreamsTests.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        addTeardownBlock { defaults.removePersistentDomain(forName: suite) }
+        let app = AppState(defaults: defaults, loadSavedConnection: false)
+        app.activeSessionId = "20261101_w1"
+        for phase in ["waiting", "working", "recovering", "waiting"] {
+            var response = workResponse()
+            var rows = try XCTUnwrap(response["work"] as? [[String: Any]])
+            rows[0]["assignment_state"] = phase
+            response["work"] = rows
+            app.botWork.set(try XCTUnwrap(BotWorkSnapshot(response: response, profile: "furina")))
+            let item = try XCTUnwrap(app.activeWorkstream?.item)
+            XCTAssertTrue(item.actions.contains(.stop) && item.actions.contains(.send))
+            XCTAssertEqual(item.statusText, BotWorkItem.statusWord(phase == "working" ? "running" : "waiting"))
+            XCTAssertNil(app.workstreamStoppedByComposer)
+            // Held up, it isn't drawn at work, on the step it stopped at.
+            XCTAssertEqual(item.isWorking, phase == "working")
+            XCTAssertEqual(BotWorkLook.drawsOrb(item), phase == "working")
+            if phase != "working" {
+                XCTAssertEqual(item.titleStatus, BotWorkItem.statusWord("waiting"))
+                XCTAssertTrue(item.isActive)
+            }
+            app.turnState = .idle
+            XCTAssertEqual(app.composerAction(hasText: false, hasAttachments: false), .unavailable)
+            XCTAssertEqual(app.composerAction(hasText: true, hasAttachments: false), .send)
+            app.turnState = .reconnecting
+            XCTAssertEqual(app.composerAction(hasText: true, hasAttachments: false), .unavailable)
+            app.turnState = .running
+            XCTAssertEqual(app.composerAction(hasText: false, hasAttachments: false), .stop)
+            XCTAssertEqual(app.composerAction(hasText: true, hasAttachments: true), .queue)
+        }
+        app.turnState = .idle
+        let open = try XCTUnwrap(app.activeWorkstream)
+        // The Work button still uses its own route. No real dashboard in this fixture.
+        let sent = await app.actOnWorkstream(open.item, profile: open.profile, action: .stop)
+        XCTAssertFalse(sent)
+        XCTAssertNotNil(app.botWork.refusal(open.profile))
+        XCTAssertFalse(app.botWork.isActing(open.item.ref, profile: open.profile))
     }
 
     /// A running workstream's chat has no bar: the composer's Stop stops it
@@ -1877,6 +2081,173 @@ extension BotModeTests {
         var coordinationMissing = supported
         coordinationMissing.coordination = nil
         XCTAssertFalse(BotWorkSettingsView.showsWatchBudget(coordinationMissing))
+    }
+
+    // MARK: The decision model
+
+    private func decisionResponse(_ route: Any?, _ model: [String: Any]?) -> [String: Any] {
+        var response: [String: Any] = ["ok": true, "policy": "lookups", "max_running": 3, "coordination": "auto"]
+        response["impact_route"] = route
+        response["decision_model"] = model
+        return response
+    }
+
+    func testDecisionModelNeedsAHostThatTakesOne() throws {
+        XCTAssertNil(try XCTUnwrap(BotWorkSettings(response: decisionResponse(nil, nil))).decision)
+        XCTAssertNil(try XCTUnwrap(BotWorkSettings(response: decisionResponse("on", nil))).decision)
+        XCTAssertNil(try XCTUnwrap(BotWorkSettings(response: decisionResponse("sometimes", ["provider": "a", "model": "b"]))).decision)
+
+        let jev = try XCTUnwrap(BotWorkSettings(response: decisionResponse("on", [
+            "provider": "opencode-go", "model": "jev-1.16", "endpoint": "", "format": "systemone", "has_key": false
+        ]))?.decision)
+        XCTAssertEqual(jev, .init(isOn: true, provider: "opencode-go", model: "jev-1.16", format: .systemone))
+
+        // Hermes' "auto" is the bot's own model, which never decides.
+        let unset = try XCTUnwrap(BotWorkSettings(response: decisionResponse("off", ["provider": "auto", "model": "x"]))?.decision)
+        XCTAssertEqual(unset, .init(isOn: false))
+        XCTAssertNil(unset.formatCaption)
+    }
+
+    /// Nothing picked: Hermes chooses the helper, and only a host that
+    /// has one says so.
+    func testDecisionModelNotPickedIsHermesChoice() throws {
+        func model(_ row: [String: Any]) throws -> BotWorkSettings.DecisionModel {
+            try XCTUnwrap(BotWorkSettings(response: decisionResponse("on", row))?.decision)
+        }
+        let automatic = try model(["provider": "", "model": "", "automatic": true])
+        XCTAssertTrue(automatic.isAutomatic)
+        XCTAssertEqual(automatic.shownModel, "Automatic")
+        XCTAssertEqual(try model(["provider": "", "model": ""]).shownModel, "Choose a Model")
+        let picked = try model(["provider": "p", "model": "m", "automatic": true])
+        XCTAssertFalse(picked.isAutomatic)
+        XCTAssertEqual(picked.shownModel, "m")
+        XCTAssertEqual(DecisionModelTest(response: ["works": true, "model": ""]).text, "It works: the helper model answered.")
+    }
+
+    func testDecisionModelSwitchIsTheOnlyPartThePluginIsSent() throws {
+        let on = try XCTUnwrap(BotWorkSettings(response: decisionResponse("on", ["provider": "p", "model": "m"])))
+        var off = on
+        off.passesOnFindings = false
+        XCTAssertEqual(off.change(from: on) as? [String: String], ["impact_route": "off"])
+        var another = on
+        another.decision?.model = "other"
+        XCTAssertTrue(another.change(from: on).isEmpty)
+        // A host without one is never sent the switch.
+        let older = try XCTUnwrap(BotWorkSettings(response: decisionResponse(nil, nil)))
+        var tried = older
+        tried.passesOnFindings = true
+        XCTAssertTrue(tried.change(from: older).isEmpty)
+    }
+
+    func testTheNewWayOfWorkingIsSentOnlyWhenItsSwitchMoves() throws {
+        func settings(_ value: Any?) throws -> BotWorkSettings {
+            var response: [String: Any] = ["ok": true, "policy": "lookups", "max_running": 3]
+            response["managed_work"] = value
+            return try XCTUnwrap(BotWorkSettings(response: response))
+        }
+        let off = try settings("off")
+        var on = off
+        on.usesManagedWork = true
+        XCTAssertEqual(on.change(from: off) as? [String: String], ["managed_work": "on"])
+        XCTAssertEqual(off.change(from: on) as? [String: String], ["managed_work": "off"])
+        XCTAssertTrue(try settings("on").usesManagedWork)
+        // A plugin without it, or one that says something else, shows no switch and is sent nothing.
+        for value in [nil, "auto", true] as [Any?] {
+            let older = try settings(value)
+            XCTAssertNil(older.managedWork)
+            var tried = older
+            tried.usesManagedWork = true
+            XCTAssertTrue(tried.change(from: older).isEmpty)
+        }
+    }
+
+    @MainActor
+    func testOnlyATestFlightBuildTurnsTheNewWayOnAndOncePerHermes() async {
+        let app = AppState(loadSavedConnection: false)
+        var plugin = NotifierPluginStatus()
+        plugin.state = .reported(version: "0.341.0", capabilities: [AppState.managedWorkCapability])
+        let home = UUID(), office = UUID()
+        var sent: [String] = []
+        func connect(_ plugin: NotifierPluginStatus, _ dashboard: UUID?, testFlight: Bool, fails: Bool = false,
+                     answer: [String: Any] = ["ok": true, "managed_work_host": "on"]) async {
+            await app.turnOnManagedWork(on: plugin, dashboard: dashboard, isTestFlight: { testFlight }) { path, body in
+                XCTAssertEqual(body as? [String: String], ["managed_work_host": "on"])
+                sent.append(path)
+                if fails { throw URLError(.timedOut) }
+                return answer
+            }
+        }
+        await connect(NotifierPluginStatus(), home, testFlight: true) // a plugin that hasn't got it
+        await connect(plugin, nil, testFlight: true)
+        await connect(plugin, home, testFlight: true, fails: true)
+        XCTAssertEqual(sent.count, 1)
+        await connect(plugin, home, testFlight: true) // asked again after a failure
+        await connect(plugin, home, testFlight: true)
+        await connect(plugin, office, testFlight: true)
+        XCTAssertEqual(sent, Array(repeating: BotWorkSettingsClient.path, count: 3))
+        // Refused in its answer, it's asked again too; a Hermes that chose off has answered.
+        let shop = UUID()
+        await connect(plugin, shop, testFlight: true, answer: ["ok": false, "error": "invalid"])
+        await connect(plugin, shop, testFlight: true, answer: ["ok": true, "managed_work_host": "off"])
+        await connect(plugin, shop, testFlight: true)
+        XCTAssertEqual(sent.count, 5)
+
+        let store = AppState(loadSavedConnection: false)
+        await store.turnOnManagedWork(on: plugin, dashboard: home, isTestFlight: { false }) { _, _ in
+            XCTFail("An App Store build changes nothing")
+            return [:]
+        }
+    }
+
+    func testAKeyIsCalledReadableOnlyWhereItIs() {
+        for address in ["http://192.168.1.20:9119", "HTTP://hermes.example.com", "http://[fd12:3456::1]:9119"] {
+            XCTAssertTrue(ConnectionURLPolicy.isReadableOnTheWay(address), address)
+        }
+        for address in ["https://hermes.example.com", "http://localhost:9119", "http://127.0.0.1", "http://100.101.102.103:9119",
+                        "http://box.tail1234.ts.net", "http://[fd7a:115c:a1e0::1]:9119", ""] {
+            XCTAssertFalse(ConnectionURLPolicy.isReadableOnTheWay(address), address)
+        }
+    }
+
+    func testDecisionModelEnteredByHand() {
+        var entry = DecisionModelEntry()
+        XCTAssertNotNil(entry.problem)
+        entry.model = " gpt-6-luna "
+        for address in ["api.openai.com/v1/decisions", "ftp://example.com/x", "https://", "https://me:pw@api.openai.com/v1/decisions"] {
+            entry.endpoint = address
+            XCTAssertNotNil(entry.problem, address)
+        }
+        entry.endpoint = " https://api.openai.com/v1/decisions "
+        XCTAssertNil(entry.problem)
+        // An empty key leaves the saved one alone, so it isn't sent.
+        XCTAssertEqual(entry.endpointBody, ["base_url": "https://api.openai.com/v1/decisions"])
+        entry.key = " sk-hand "
+        XCTAssertEqual(entry.endpointBody, ["base_url": "https://api.openai.com/v1/decisions", "api_key": "sk-hand"])
+        let body = entry.setting.assignmentBody(profile: "herta")
+        XCTAssertEqual(body["task"] as? String, "conduit_work_watch")
+        XCTAssertEqual(body["provider"] as? String, "custom")
+        XCTAssertEqual(body["model"] as? String, "gpt-6-luna")
+        XCTAssertFalse(String(describing: entry.setting).contains("sk-hand"))
+    }
+
+    func testDecisionModelTestSaysWhatHappened() {
+        XCTAssertEqual(DecisionModelTest(response: ["works": true, "model": "jev-1.16"]), .init(works: true, text: "It works: jev-1.16 answered."))
+        XCTAssertEqual(DecisionModelTest(response: ["works": false, "why": "http-401"]).text, "The provider refused the key.")
+        XCTAssertEqual(DecisionModelTest(response: [:]).text, "Couldn’t reach the model.")
+    }
+
+    @MainActor
+    func testDecisionModelTestAsksTheHostForTheBot() async throws {
+        var asked: [(String, String)] = []
+        let client = BotWorkSettingsClient(profile: "herta", parameter: "conduit_profile") { path, method, _ in
+            asked.append((path, method))
+            return ["ok": true, "works": true, "model": "jev-1.16"]
+        }
+        let answer = try await client.testDecisionModel()
+        XCTAssertTrue(answer.works)
+        XCTAssertEqual(asked.count, 1)
+        XCTAssertEqual(asked[0].1, "POST")
+        XCTAssertTrue(asked[0].0.hasPrefix("/api/plugins/conduit_push/workstreams/test-model?conduit_profile=herta"), asked[0].0)
     }
 
     func testWatchBudgetPresetsCustomApplyAndCaptions() throws {

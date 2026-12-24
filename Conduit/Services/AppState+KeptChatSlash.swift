@@ -23,15 +23,32 @@ extension AppState {
     /// (issue 4808).
     func keptChatSlashCommands(_ chat: BackgroundChat) -> [SlashCommand] {
         guard let runtime = keptChatRuntime(for: chat) else { return [] }
+        return Self.slashCommands(for: keptChatRunsIn(chat), shownOwner: runtime.slashCatalogOwner,
+                                  shown: runtime.slashCommands, byOwner: runtime.slashCommandsByOwner)
+    }
+
+    /// The profile a kept chat's turns run in, whatever profile was in use
+    /// as it was left: a Bot Chat's bot's, or the one its session was opened
+    /// for (a voice job's); else the chat's.
+    func keptChatRunsIn(_ chat: BackgroundChat) -> String {
         // A kept Bot Chat's own bot, as it was left (its ids can carry an
         // alias of a chat it replaced, issue 4819); else the bot the catalog
         // read names for this chat when it is open (`slashCatalogScope`),
-        // read on the chat's own dashboard.
-        let owner = chat.botChatCopyOwner?.bot ?? readingKeptChatRuntime(chat) {
-            chat.sessionIDs.sorted().lazy.compactMap { self.botChatStoreProfile(forSessionID: $0) }.first
+        // read on the chat's own dashboard. What was known as it was left
+        // goes first: its ids can be another chat's by now, and its client
+        // forgets a profile that is its own.
+        chat.botChatCopyOwner?.bot ?? chat.runsIn ?? readingKeptChatRuntime(chat) { () -> String? in
+            let ids = chat.sessionIDs.sorted()
+            return ids.lazy.compactMap { self.botChatStoreProfile(forSessionID: $0) }.first
+                ?? ids.lazy.compactMap { self.client?.sessionProfile(for: $0) }.first
         } ?? chat.profile
-        return Self.slashCommands(for: owner, shownOwner: runtime.slashCatalogOwner,
-                                  shown: runtime.slashCommands, byOwner: runtime.slashCommandsByOwner)
+    }
+
+    /// Requests about `target`, a kept chat's id, name the profile the chat
+    /// runs in, whatever `client` had for it: one that took its dashboard's
+    /// socket meanwhile may not know that id, or have another profile for it.
+    func noteKeptChatProfile(_ chat: BackgroundChat, for target: String, on client: HermesClient) {
+        client.noteSessionProfile(keptChatRunsIn(chat), for: [target])
     }
 
     /// `owner`'s commands on a runtime that shows `shownOwner`'s: those on
@@ -96,6 +113,7 @@ extension AppState {
         guard let targetRuntime = keptChatRuntime(for: chat) else { return false }
         return await actAcrossAwaits(onRuntime: targetRuntime) {
             guard let client, let target = keptChatSendTarget(chat) else { return false }
+            noteKeptChatProfile(chat, for: target, on: client)
             do {
                 let result = try await executeGatewaySlash(client: client, sessionID: target, command: command.cleaned)
                 try await applyKeptChatSlashResult(result, chat: chat, aliasArgument: command.argument, client: client, depth: 0)
@@ -157,6 +175,7 @@ extension AppState {
             // Read again after the await: a rebound id is never a target.
             // None left: the box keeps the command, as for a cancellation.
             guard let target = keptChatSendTarget(chat) else { throw CancellationError() }
+            noteKeptChatProfile(chat, for: target, on: client)
             do {
                 let nested = try await executeGatewaySlash(client: client, sessionID: target, command: nestedCommand)
                 // Each hop keeps the typed argument, as on screen.
@@ -207,6 +226,7 @@ extension AppState {
         guard let targetRuntime = keptChatRuntime(for: chat) else { return }
         let more: [String] = await actAcrossAwaits(onRuntime: targetRuntime) {
             guard let client, let target = keptChatSendTarget(chat) else { return [] }
+            noteKeptChatProfile(chat, for: target, on: client)
             do {
                 let stoppedCount: Int
                 if let stopProcesses = chatResumeLifecycleOperations.stopProcesses {

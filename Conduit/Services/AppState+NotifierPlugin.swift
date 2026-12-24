@@ -82,6 +82,7 @@ extension AppState {
         var managedBy: String?
         var hermesName: String?
         var hermesID: String?
+        var hostChannel: NotifierPluginHostChannel?
         do {
             let response = try await bridge.requestJSON(path: NotifierPluginStatus.path)
             state = NotifierPluginStatus.state(from: response)
@@ -89,6 +90,7 @@ extension AppState {
             managedBy = NotifierPluginStatus.managedBy(from: response)
             hermesName = NotifierPluginStatus.hermesName(from: response)
             hermesID = NotifierPluginStatus.hermesID(from: response)
+            hostChannel = NotifierPluginHostChannel(from: response)
         } catch {
             state = NotifierPluginStatus.state(from: error)
         }
@@ -119,6 +121,7 @@ extension AppState {
             : nil
         next.state = state
         next.runtime = runtime
+        if generation > notifierPluginChannelToldGeneration { next.hostChannel = hostChannel }
         if let runtime {
             NotifierPluginStatus.Remembered.remember(
                 signInEndsOnRestart: runtime.signInEndsOnRestart,
@@ -139,7 +142,11 @@ extension AppState {
         // Its Hermes' own name, for a dashboard whose address names nothing.
         if case .reported = state { noteDashboardHermesName(activeDashboardID, hermesName, hermesID: hermesID) }
         linkedRoomInvitesReported(before: couldInviteLinkedPeople, approvals: couldAnswerRoomApprovals)
-        Task { await refreshLatestNotifierPluginVersion() }
+        Task {
+            await refreshLatestNotifierPluginVersion()
+            // The stable version it read may be newer than the host's.
+            await syncNotifierPluginChannel()
+        }
         clearSettledNotifierPluginUpdateOutcome()
         // Calls declined or missed while this host was out of reach.
         deliverHermesCallOutcomes()
@@ -149,6 +156,10 @@ extension AppState {
         Task { await refreshWatchCallVoices() }
         // Settings Hermes may change: share them, take its requests.
         Task { await syncAgentSettings() }
+        // A TestFlight build turns the new way of working on for this host.
+        // Named now: by the time it runs another dashboard may be open.
+        let reported = notifierPlugin, reportedBy = activeDashboardID
+        Task { await turnOnManagedWork(on: reported, bridge: bridge, dashboard: reportedBy) }
         // Preferences shared with this profile's other devices.
         Task { await syncPreferences() }
         // The person's dictation words and corrections, one list per Hermes.
@@ -187,6 +198,7 @@ extension AppState {
         next.hostCopy = nil
         next.state = state
         next.runtime = NotifierPluginStatus.runtime(from: json)
+        next.hostChannel = NotifierPluginHostChannel(from: json)
         if let runtime = next.runtime {
             NotifierPluginStatus.Remembered.remember(
                 signInEndsOnRestart: runtime.signInEndsOnRestart,
@@ -253,11 +265,82 @@ extension AppState {
         notifierPlugin.stableVersion = version
     }
 
-    /// Settings > Conduit plugin > Update notices.
+    /// Settings > Conduit plugin > Update notices. Every saved dashboard is
+    /// told, this one and those Conduit reaches now, the others as they
+    /// next connect.
     func setNotifierPluginNoticeChannel(_ channel: NotifierPluginNoticeChannel) {
         notifierPluginNoticeChannel = channel
         defaults.set(channel.rawValue, forKey: NotifierPluginNoticeChannel.key)
         applyNotifierPluginNoticeChannel()
+        dashboardsUntoldPluginChannel = Set(savedDashboardRegistry.dashboards.map(\.id)).union([activeDashboardID].compactMap { $0 })
+        Task { await syncNotifierPluginChannel() }
+        for id in otherCombinedDashboards.map(\.id) { Task { await syncOtherDashboardPluginChannel(id) } }
+    }
+
+    /// The saved dashboards the last choice hasn't reached yet.
+    private(set) var dashboardsUntoldPluginChannel: Set<UUID> {
+        get { Set((defaults.stringArray(forKey: NotifierPluginNoticeChannel.untoldKey) ?? []).compactMap(UUID.init(uuidString:))) }
+        set { defaults.set(newValue.map(\.uuidString).sorted(), forKey: NotifierPluginNoticeChannel.untoldKey) }
+    }
+
+    /// Tells this dashboard's plugin which versions to install, when it
+    /// should do something else than it does (`NotifierPluginHostChannel.change`).
+    func syncNotifierPluginChannel() async {
+        guard let bridge = dashboardTicketBridge, let dashboardID = activeDashboardID else { return }
+        let answer = await tellNotifierPluginChannel(notifierPlugin, dashboardID: dashboardID) { body in
+            try await bridge.requestJSON(path: NotifierPluginHostChannel.path, method: "POST", body: body)
+        }
+        guard let answer, bridge === dashboardTicketBridge else { return }
+        notifierPluginChannelToldGeneration = notifierPluginStatusGeneration
+        guard notifierPlugin.hostChannel != answer else { return }
+        notifierPlugin.hostChannel = answer
+        clearSettledNotifierPluginUpdateOutcome()
+    }
+
+    /// A dashboard's capabilities answer, read again when its plugin was told
+    /// which versions to install meanwhile: the older answer names the
+    /// channel it had before, and acting on that would tell it back.
+    func pluginReport(of dashboardID: UUID, read: () async throws -> [String: Any]) async throws -> [String: Any] {
+        while true {
+            let told = pluginChannelTells[dashboardID]
+            let response = try await read()
+            if pluginChannelTells[dashboardID] == told { return response }
+        }
+    }
+
+    func readKeptPluginReport(_ bridge: DashboardTicketBridge, of dashboardID: UUID) async throws -> [String: Any] {
+        try await pluginReport(of: dashboardID) {
+            try await readKeptDashboardJSON(bridge, path: NotifierPluginStatus.path)
+        }
+    }
+
+    /// What the plugin on `dashboardID` keeps after it was told, or nil when
+    /// there was nothing to tell it or it couldn't be: the next read asks
+    /// again. One change at a time: a choice made while one is on its way is
+    /// told after it, from what the host kept.
+    func tellNotifierPluginChannel(_ status: NotifierPluginStatus, dashboardID: UUID,
+                                   post: ([String: Any]) async throws -> [String: Any]) async -> NotifierPluginHostChannel? {
+        guard var host = status.hostChannel, !status.isManaged,
+              dashboardsBeingToldPluginChannel.insert(dashboardID).inserted else { return nil }
+        defer { dashboardsBeingToldPluginChannel.remove(dashboardID) }
+        var kept: NotifierPluginHostChannel?
+        while true {
+            let choice = notifierPluginNoticeChannel
+            guard let change = host.change(to: choice, untold: dashboardsUntoldPluginChannel.contains(dashboardID),
+                                           stable: status.stableVersionToHold), let body = change.body else {
+                // A build that names no stable version can't tell it Stable yet.
+                if choice.followsMain || status.stableVersionToHold != nil { dashboardsUntoldPluginChannel.remove(dashboardID) }
+                return kept
+            }
+            guard let response = try? await post(body), let answer = NotifierPluginHostChannel(from: response) else { return kept }
+            pluginChannelTells[dashboardID, default: 0] += 1
+            kept = answer
+            host = answer
+            guard notifierPluginNoticeChannel != choice else {
+                dashboardsUntoldPluginChannel.remove(dashboardID)
+                return kept
+            }
+        }
     }
 
     private func applyNotifierPluginNoticeChannel() {

@@ -46,6 +46,7 @@ jobs:
     # triage access or more adds the run-review label after reading it, and
     # then on every push while the label stays and the PR is open, so only
     # label PRs from contributors you trust. Removing the label stops it.
+    # The same label lets CI use a Mac runner for the PR (mac-build below).
     # This file runs from main, so a PR can't add its own author to the list.
     if: >-
       github.event_name != 'pull_request_target' ||
@@ -220,6 +221,74 @@ jobs:
               pick "$docs" "Docs and config only: reviewing with $DOCS_REVIEWER."
             fi
           fi
+
+  # CI gives a fork's PR no Mac runner until it has run-review, unless its
+  # author is a trusted contributor (ci.yml, Eric, 2026-12-23). CI reads the
+  # label when it runs, so a push after the label needs nothing; the head that
+  # was there when it was added gets its CI run again here. It checks nothing
+  # out. A failure here doesn't fail the run, which would make the plan job
+  # count the review as not done.
+  mac-build:
+    name: start the Mac build
+    if: >-
+      github.event_name == 'pull_request_target' && github.event.action == 'labeled' &&
+      github.event.label.name == 'run-review' && github.event.pull_request.state == 'open' &&
+      github.event.pull_request.head.repo.full_name != github.repository
+    continue-on-error: true
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      actions: write
+      pull-requests: read
+    steps:
+      - name: Run CI again with its Mac build
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -Eeuo pipefail
+          # GitHub refuses a run over 30 days old, for one.
+          trap 'echo "::warning::The Mac build did not start. Re-run CI by hand, or push to the PR while it has the label."' ERR
+          run=$(gh api -X GET "repos/$REPO/actions/workflows/ci.yml/runs" \
+            -f event=pull_request -f head_sha="$HEAD_SHA" -F per_page=1 \
+            --jq '.workflow_runs[] | "\(.id) \(.status) \(.conclusion)"')
+          read -r id status conclusion <<<"$run"
+          if [ -z "$id" ]; then
+            echo "::notice::No CI run for $HEAD_SHA, so there is no Mac build to start."
+            exit 0
+          fi
+          if [ "$conclusion" = action_required ]; then
+            echo "::notice::CI run $id waits for a maintainer to approve it on the PR; it builds on a Mac once it's approved."
+            exit 0
+          fi
+          # A Mac job that was cancelled, or skipped for want of the label, didn't build.
+          built=$(gh api "repos/$REPO/actions/runs/$id/jobs?per_page=100" \
+            --jq '[.jobs[] | select((.labels | any(test("^(macos|xcode)-"))) and .conclusion != "skipped" and .conclusion != "cancelled")] | length')
+          if [ "$built" -ne 0 ]; then
+            echo "::notice::CI run $id already has its Mac build."
+            exit 0
+          fi
+          # GitHub reruns only a finished run.
+          if [ "$status" != completed ]; then
+            # Refused when it just finished, which the loop sees.
+            gh api -X POST "repos/$REPO/actions/runs/$id/cancel" >/dev/null || true
+            for _ in $(seq 40); do
+              sleep 10
+              status=$(gh api "repos/$REPO/actions/runs/$id" --jq .status)
+              [ "$status" != completed ] || break
+            done
+          fi
+          # A push since then has a run of its own, which this rerun would cancel
+          # (a fork PR's runs share one concurrency group).
+          now=$(gh api "repos/$REPO/pulls/$PR" --jq '"\(.state) \(.head.sha)"')
+          if [ "$now" != "open $HEAD_SHA" ]; then
+            echo "::notice::The PR was pushed to or closed since the label was added; not running $id again."
+            exit 0
+          fi
+          gh api -X POST "repos/$REPO/actions/runs/$id/rerun" >/dev/null
+          echo "::notice::Running CI run $id again, with its Mac build."
 
   # The gate reviewer. Its verdict decides whether second-review runs.
   review:

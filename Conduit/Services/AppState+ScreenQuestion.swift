@@ -567,7 +567,10 @@ extension AppState {
             guard isConnected else { return false }
         }
 
-        let hasOpenChat = activeSessionId != nil && activeRoomSurface == nil && offlineChatPresentation == nil
+        // A chat Hermes couldn't restore for now counts too, its saved copy
+        // over it or not: it is the one on screen, under its Retry.
+        let hasOpenChat = activeSessionId != nil && activeRoomSurface == nil
+            && (offlineChatPresentation == nil || openChatOpenFailureCanBeRetried && savedCopyIsTheOpenChats)
         let continuesOpenChat: Bool
         if switchedProfile {
             continuesOpenChat = false
@@ -589,7 +592,7 @@ extension AppState {
             )
         }
         // An empty new chat is as good as a fresh one.
-        let openChatIsEmpty = hasOpenChat && messages.isEmpty && turnState == .idle
+        let openChatIsEmpty = hasOpenChat && chatRowsOnScreen.isEmpty && turnState == .idle
         let sessionID: String
         if let open = activeSessionId, continuesOpenChat || openChatIsEmpty {
             sessionID = open

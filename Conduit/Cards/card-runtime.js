@@ -23,6 +23,8 @@
   "use strict";
 
   var LIMITS = { text: 500, value: 2000, change: 40, label: 80, target: 1000 };
+  // A button under the card says less than one in a section.
+  var MAX_ACTION_LABEL = 40;
   var TONES = ["neutral", "accent", "good", "warning", "bad"];
   var NAME = /^[A-Za-z_$][A-Za-z0-9_$]*$/;
   // The words card_schema.py's _JS_RESERVED refuses: a name here can't be a
@@ -59,6 +61,12 @@
   var MAX_TEXTS = 100;
   var MAX_TEXTS_ITEM = 200;
   var MAX_NUMBERS = 200;
+  // A chart's and a table's sizes, as card-schema.json has them.
+  var MAX_POINTS = 60;
+  var MAX_LABEL = 24;
+  var MAX_ROWS = 50;
+  var MAX_CELL = 80;
+  var MAX_VALUE = 1e12;
 
   function copy(value) {
     return value === undefined ? undefined : JSON.parse(JSON.stringify(value));
@@ -122,6 +130,65 @@
     if (typeof value === "boolean") return value ? "on" : "off";
     if (typeof value === "string") return value;
     return undefined;
+  }
+
+  // The first `limit` characters as the host counts them: an emoji is one, never half of one.
+  function cut(text, limit) {
+    return Array.from(text).slice(0, limit).join("");
+  }
+
+  function dataText(value, limit) {
+    var text = asText(value);
+    return text === undefined ? undefined : cut(clean(text).trim(), limit).trim();
+  }
+
+  // A bound chart's labels and values together, since each has to fit the
+  // other, or why they can't be drawn. One list of numbers is its first
+  // series'; a list of lists is one per series, in the card's order.
+  function chartWith(chart, labels, values) {
+    var out = copy(chart);
+    if (labels !== undefined) {
+      if (!Array.isArray(labels)) return "labels must be a list";
+      out.labels = Array.from(labels.slice(0, MAX_POINTS)).map(function (label) { return dataText(label, MAX_LABEL) || "\u2026"; });
+    }
+    if (values !== undefined) {
+      if (!Array.isArray(values)) return "values must be a list of numbers";
+      var lists = values.length && values.every(function (line) { return line && typeof line === "object"; })
+        ? values.map(function (line) { return Array.isArray(line) ? line : line.values; }) : [values];
+      // One flat list may leave the other series (a target line) as they are.
+      var flat = lists.length === 1 && lists[0] === values;
+      if (!flat && lists.length !== out.series.length) return "values needs one list for each of the chart's " + out.series.length + " series";
+      for (var l = 0; l < lists.length; l++) {
+        if (!Array.isArray(lists[l]) || !Array.from(lists[l]).every(function (value) { return typeof value === "number" && isFinite(value); })) {
+          return "values must be numbers";
+        }
+        out.series[l].values = lists[l].slice(0, MAX_POINTS).map(function (value) {
+          return Math.min(MAX_VALUE, Math.max(-MAX_VALUE, value));
+        });
+      }
+    }
+    if (!out.labels.length) return "a chart needs a label";
+    if (out.series.some(function (line) { return line.values.length !== out.labels.length; })) {
+      return "a chart needs one value for each label";
+    }
+    if (["pie", "donut", "histogram"].indexOf(out.kind) >= 0 && out.series[0].values.some(function (value) { return value < 0; })) {
+      return "a " + out.kind + "'s values are never negative";
+    }
+    return out;
+  }
+
+  // A bound table's rows as text cells, or why they can't be drawn. None is
+  // a table with only its columns: a filter can match nothing.
+  function rowsFor(table, rows) {
+    if (!Array.isArray(rows)) return "rows must be a list of rows";
+    var width = table.columns.length;
+    var out = [];
+    for (var r = 0; r < rows.length && r < MAX_ROWS; r++) {
+      if (!Array.isArray(rows[r]) || rows[r].length !== width) return "each row needs " + width + " cells";
+      // From a copy, so an empty slot is a cell too.
+      out.push(Array.from(rows[r]).map(function (cell) { return dataText(cell, MAX_CELL) || "\u2013"; }));
+    }
+    return out;
   }
 
   function each(card, visit) {
@@ -258,6 +325,9 @@
     function resolve(element, where, values) {
       var out = copy(element);
       if (Object.prototype.hasOwnProperty.call(typed, where)) out.value = typed[where];
+      var data = {};
+      // One of a chart's binds threw: the other's would name the wrong values.
+      var halfDone = false;
       (element.bind || []).forEach(function (bind, b) {
         var at = where + ".bind." + b;
         var value;
@@ -265,9 +335,12 @@
           value = evaluate(bind.expr, values);
         } catch (error) {
           fail(at, error);
+          if (bind.to === "labels" || bind.to === "values") halfDone = true;
           return;
         }
-        if (bind.to === "progress") {
+        if (bind.to === "labels" || bind.to === "values" || bind.to === "rows") {
+          data[bind.to] = value === undefined ? null : value;
+        } else if (bind.to === "progress") {
           if (typeof value === "number" && isFinite(value)) out.progress = Math.min(1, Math.max(0, value));
           else fail(at, "progress must be a number");
         } else if (bind.to === "tone") {
@@ -281,7 +354,8 @@
             // As the host will read it, so its check never drops an element
             // the runtime drew and the paths stay the same.
             var typing = bind.to === "value" && element.kind === "field" && element.input === "text";
-            text = typing ? cleanTyped(text).slice(0, LIMITS.value) : clean(text).slice(0, LIMITS[bind.to]).trim();
+            var limit = bind.to === "label" && where.indexOf("actions.") === 0 ? MAX_ACTION_LABEL : LIMITS[bind.to];
+            text = typing ? cut(cleanTyped(text), limit) : cut(clean(text), limit).trim();
             if (typing || (!text && bind.to === "value" && element.kind === "field")) {
               // A field with nothing in it draws empty, not back at its
               // start: both Conduits take an empty bound value as empty,
@@ -299,6 +373,16 @@
           }
         }
       });
+      if (element.kind === "chart" && element.chart && !halfDone && (data.labels !== undefined || data.values !== undefined)) {
+        var chart = chartWith(element.chart, data.labels, data.values);
+        if (typeof chart === "string") fail(where, chart);
+        else out.chart = chart;
+      }
+      if (element.kind === "table" && element.table && data.rows !== undefined) {
+        var rows = rowsFor(element.table, data.rows);
+        if (typeof rows === "string") fail(where, rows);
+        else out.table.rows = rows;
+      }
       return out;
     }
 

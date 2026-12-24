@@ -6,17 +6,19 @@ name: CI
 #   PR / push (this file)   the cheap Linux validation beside ONE macOS job that
 #                           compiles the full app and its test targets once,
 #                           incrementally from the PR's own last build or main's.
-#                           Guest PRs also run GuestAccessTests. Otherwise
-#                           it boots no simulator and runs no test (Eric,
-#                           2026-12-05: the boot and the tests were 7-8 of a
-#                           PR's 30 minutes).
+#                           It boots no simulator and runs no test, whatever
+#                           it changes (Eric, 2026-12-05 and 2026-12-24: the
+#                           boot and the tests were 7-8 of a PR's 30 minutes,
+#                           and a guest-tests exception added on 12-20 tripled
+#                           most PRs' Smoke). Only Eric adds an exception.
 #   Scheduled (this file)   every 3 hours on main, when main moved since the
 #                           last scheduled or dispatched run that tested it (and on demand): the
 #                           same build, then the pinned unit smoke tests
-#                           (scripts/smoke-suite.json) plus the unit classes the
-#                           merges since touched, and the pinned UI smoke tests,
-#                           on a booted simulator. It gates nothing; whoever
-#                           merged a break fixes main forward.
+#                           (scripts/smoke-suite.json) plus GuestAccessTests and
+#                           the unit classes the merges since touched, and the
+#                           pinned UI smoke tests, on a booted simulator. It
+#                           gates nothing; whoever merged a break fixes main
+#                           forward.
 #   Nightly (nightly.yml)   EVERY unit class in balanced shards, the
 #                           timing/performance/dormancy families with repeats,
 #                           and the complete UI suite. Also how a release is
@@ -26,17 +28,18 @@ name: CI
 #   plan       (ubuntu)  only what smoke needs to start: the smoke selection
 #                        (scripts/smoke-suite.json, validated against the
 #                        discovered inventory) and whether the change needs
-#                        the macOS build at all.
+#                        the macOS build at all, or is a fork's PR held from
+#                        it until a maintainer adds run-review.
 #   self-test  (ubuntu)  beside the build: test inventory validation,
 #                        localization coverage, plugin version, the feature
 #                        map, the nightly partition (scripts/hosted-suite.json)
 #                        and the CI-tooling suites, bash wrapper tests included.
 #   smoke      (macos)   builds its test products; on a scheduled or dispatched
-#                        run, while its simulator boots in the background, and
-#                        then runs the unit smoke tests (one invocation, no test
-#                        retried) and the UI smoke tests (one invocation, one
-#                        targeted retry). A unit failure does not skip the UI
-#                        step; the job fails if either did.
+#                        run it then boots its simulator and runs the unit
+#                        smoke tests (one invocation, no test retried) and the
+#                        UI smoke tests (one invocation, one targeted retry).
+#                        A unit failure does not skip the UI step; the job
+#                        fails if either did.
 #   ci-gate    (ubuntu)  the single stable branch-protection check.
 #
 # One macOS job per run: GitHub allows 5 concurrent macOS jobs per account,
@@ -130,8 +133,10 @@ jobs:
       unit-csv: "${{ steps.smoke.outputs.unit-csv }}"
       ui-csv: "${{ steps.smoke.outputs.ui-csv }}"
       smoke: "${{ steps.needs-build.outputs.smoke }}"
-      # Full smoke stays scheduled/dispatched. Guest PRs run only their class.
-      guest: "${{ steps.guest.outputs.required }}"
+      # 'true' on a scheduled or dispatched run, the only runs that boot a
+      # simulator and run tests. Never on a PR or a push: Eric ruled that twice
+      # (2026-12-05, 2026-12-24), and an exception is his to make
+      # (test_no_pr_or_push_boots_a_simulator).
       tests: "${{ steps.tests.outputs.tests }}"
     steps:
       - name: Cancel this PR's older runs
@@ -236,16 +241,6 @@ jobs:
           echo "since=$since" >> "$GITHUB_OUTPUT"
           echo "fresh=$fresh" >> "$GITHUB_OUTPUT"
 
-      - name: Require guest tests on guest PRs
-        id: guest
-        if: github.event_name == 'pull_request'
-        run: |
-          set -euo pipefail
-          required=$(python3 scripts/guest-ci.py)
-          case "$required" in true|false) ;; *) exit 1 ;; esac
-          echo "required=$required" >> "$GITHUB_OUTPUT"
-          echo "- GuestAccessTests required: $required" >> "$GITHUB_STEP_SUMMARY"
-
       - name: Select the hosted smoke suite
         id: smoke
         env:
@@ -256,6 +251,7 @@ jobs:
           # changed is selected (up to changed_max_classes), whatever its
           # time; a push builds every test anyway.
           CHANGED_BUDGET: ${{ steps.tests.outputs.tests == 'true' && '480' || '100000' }}
+          TESTS: ${{ steps.tests.outputs.tests }}
         run: |
           set -euo pipefail
           mkdir -p ci-artifacts
@@ -267,9 +263,15 @@ jobs:
           # files a PR compiles (smoke-test-sources.py), so a PR's new or
           # edited tests must compile before merge. A scheduled run reads
           # every merge since its last passing run.
+          # A run that tests runs every guest test too, whatever changed:
+          # guest access breaks from files shared with the rest of the app, and
+          # no PR runs its tests.
+          always=''
+          [ "${TESTS:-}" != "true" ] || always=GuestAccessTests
           python3 scripts/plan-tests.py smoke --repo-root . \
             --suite scripts/smoke-suite.json --out ci-artifacts/smoke.json \
-            --changed-from "$SINCE" ${CHANGED_BUDGET:+--changed-budget-s "$CHANGED_BUDGET"}
+            --changed-from "$SINCE" ${CHANGED_BUDGET:+--changed-budget-s "$CHANGED_BUDGET"} \
+            ${always:+--always "$always"}
           echo "unit-csv=$(jq -r '.unit_csv' ci-artifacts/smoke.json)" >> "$GITHUB_OUTPUT"
           echo "ui-csv=$(jq -r '.ui_csv' ci-artifacts/smoke.json)" >> "$GITHUB_OUTPUT"
 
@@ -294,6 +296,13 @@ jobs:
         # push of several commits or a new branch, anything but this PR's
         # merge commit, an unreadable or empty diff, or a lookup that fails
         # builds.
+        #
+        # A fork's PR that needs the build is `held` instead, unless its
+        # author is a trusted contributor or it has the run-review label: one
+        # contributor's 20 PRs in the desktop repo held the account's five
+        # macOS runners for hours (Eric, 2026-12-23). CI Gate fails a held PR
+        # and says so, and adding the label runs CI again
+        # (opencode-review.yml's mac-build).
         id: needs-build
         env:
           EVENT: ${{ github.event_name }}
@@ -303,7 +312,9 @@ jobs:
           BASE_REF: ${{ github.base_ref }}
           GH_TOKEN: ${{ github.token }}
           FRESH: ${{ steps.tests.outputs.fresh }}
-          GUEST: ${{ steps.guest.outputs.required }}
+          # Not a PR, this repository's own branch, or a trusted contributor's
+          # fork: the list is opencode-review.yml's, and the two must match.
+          TRUSTED: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository || contains(fromJSON('["malaiwah", "Slaymish", "mkslzk", "XRGC-Digital"]'), github.event.pull_request.user.login) }}
         run: |
           set -euo pipefail
           smoke=true
@@ -340,11 +351,7 @@ jobs:
           fi
           # The change id counts Markdown by its words, so Markdown under an
           # app or test folder (which may ship in the app) always builds.
-          if [ "${GUEST:-}" = true ]; then
-            # Never inherit a compile-only pass from an earlier PR commit.
-            smoke=true
-            why="GuestAccessTests required"
-          elif [ "$smoke" = true ] && [ "$EVENT" = "pull_request" ] && [ -n "$PR_NUMBER" ] \
+          if [ "$smoke" = true ] && [ "$EVENT" = "pull_request" ] && [ -n "$PR_NUMBER" ] \
             && [ "$(git rev-parse -q --verify 'HEAD^2' || true)" = "$PR_HEAD" ] \
             && changed=$(git -c core.quotePath=false diff --no-renames --name-only HEAD^1 HEAD) && [ -n "$changed" ] \
             && ! printf '%s\n' "$changed" | grep -E '^"?(Conduit[^/]*|Shared)/.*\.md"?$' >/dev/null; then
@@ -379,12 +386,20 @@ jobs:
             smoke=false
             why="nothing merged since the last scheduled or dispatched run that tested it (passed, failed or hit its timeout)"
           fi
+          if [ "$smoke" = true ] && [ "${TRUSTED:-}" = false ]; then
+            # Read now, not from the event: a rerun keeps the event it began with.
+            labels=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER" --jq '.labels[].name')
+            if ! grep -qx run-review <<<"$labels"; then
+              smoke=held
+              why="a fork's PR builds on a Mac once a maintainer adds the run-review label"
+            fi
+          fi
           echo "smoke=$smoke" >> "$GITHUB_OUTPUT"
           echo "- smoke job: \`$smoke\`${why:+ ($why)}" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Smoke selection summary
         # A skipped Smoke (nothing to build or test) gets no selection to read.
-        if: steps.needs-build.outputs.smoke != 'false'
+        if: steps.needs-build.outputs.smoke != 'false' && steps.needs-build.outputs.smoke != 'held'
         run: |
           set -euo pipefail
           python3 scripts/smoke-summary.py \
@@ -541,7 +556,7 @@ jobs:
     # dispatched run, one booted simulator with the unit and UI smoke tests.
     name: Smoke
     needs: plan
-    if: needs.plan.outputs.smoke != 'false'
+    if: needs.plan.outputs.smoke != 'false' && needs.plan.outputs.smoke != 'held'
     runs-on: xcode-27
     # 75: the UI smoke job alone needed 45 (a stalled first attempt plus the
     # one targeted retry ran past 30 minutes, which GitHub reports as
@@ -626,14 +641,8 @@ jobs:
         env:
           EVENT: ${{ github.event_name }}
           UNIT_CLASSES: ${{ needs.plan.outputs.unit-csv }}
-          GUEST: ${{ needs.plan.outputs.guest }}
         run: |
           set -euo pipefail
-          # Add the class outside the planner's cap; keep every selected file.
-          # smoke-test-sources.py deduplicates classes before resolving files.
-          if [ "${GUEST:-}" = true ]; then
-            UNIT_CLASSES="${UNIT_CLASSES:+$UNIT_CLASSES,}GuestAccessTests"
-          fi
           spec=project.yml
           if [ "$EVENT" = "pull_request" ] && [ -n "$UNIT_CLASSES" ]; then
             rc=0
@@ -647,15 +656,16 @@ jobs:
           fi
           xcodegen generate --spec "$spec"
 
-      - name: Build and boot the simulator in parallel
+      - name: Build, then boot a simulator if this run tests
         id: build
         # ci-prepare-smoke.sh (bounded device lookup, boot and bootstatus) runs
-        # in the background first, and the build starts once it ends (#629).
+        # once the build is done: a booted simulator, even an idle one, halves
+        # the speed of a build beside it on these runners (docs/CI.md).
         # Exports XCRUN_FILE, DESTINATION and SIMULATOR_UDID for the steps
-        # below. Except for guest PRs, PRs and pushes skip the boot
-        # (SMOKE_BOOT=0): the boot wait was 120-360 s of every build.
+        # below. A PR or push run tests nothing and boots nothing
+        # (SMOKE_BOOT=0): the boot alone took 120-360 s of every run.
         env:
-          SMOKE_BOOT: ${{ (needs.plan.outputs.tests == 'true' || needs.plan.outputs.guest == 'true') && '1' || '0' }}
+          SMOKE_BOOT: ${{ needs.plan.outputs.tests == 'true' && '1' || '0' }}
           # 1500: main's own cached builds took 1050-1100 s on 2026-11-19,
           # and a PR that edits AppState.swift (a near-full rebuild) outran
           # 1200 s three times in a row (#2830).
@@ -717,11 +727,11 @@ jobs:
         # -collect-test-diagnostics never, because Xcode's on-failure default
         # gathers a simulator payload under its own 600s timeout (docs/CI.md).
         id: unit
-        # Same runner, destination, timeout and failure handling as scheduled smoke.
-        if: needs.plan.outputs.tests == 'true' || needs.plan.outputs.guest == 'true'
+        # Scheduled and dispatched runs only (Eric, 2026-12-05 and 2026-12-24):
+        # a PR or push builds without testing.
+        if: needs.plan.outputs.tests == 'true'
         env:
-          UNIT_CLASSES: "${{ needs.plan.outputs.guest == 'true' && 'GuestAccessTests' || needs.plan.outputs.unit-csv }}"
-          GUEST_REQUIRED: ${{ needs.plan.outputs.guest }}
+          UNIT_CLASSES: "${{ needs.plan.outputs.unit-csv }}"
           UNIT_SMOKE_LOG: ci-lane/unit-smoke.log
           UNIT_TEST_ALLOWANCE_S: "180"
         run: |
@@ -778,13 +788,6 @@ jobs:
             echo "::notice title=unit smoke took ${total}s::$tests tests ran for ${wall}s of it"
           else
             echo "::notice title=unit smoke took ${total}s::its output has no test totals"
-          fi
-          # Xcode can succeed with a stale filter and zero tests. Require
-          # evidence of an actual pass from this class, not just a suite banner.
-          if [ "$rc" -eq 0 ] && [ "${GUEST_REQUIRED:-}" = true ] &&
-             ! grep -Eq "^Test Case '-\[ConduitTests\.GuestAccessTests test[^]]+\]' passed" "$UNIT_SMOKE_LOG"; then
-            echo "::error::No passing GuestAccessTests case recorded"
-            exit 1
           fi
           if [ "$rc" -ne 0 ]; then
             echo "::error::unit smoke failed: $UNIT_CLASSES"

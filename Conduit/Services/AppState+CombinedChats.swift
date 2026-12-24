@@ -362,6 +362,12 @@ struct ChatsFarProfileFocus: Equatable {
         session.combinedDashboardID == dashboardID
             && AppState.profilesMatch(session.profile ?? "", profile)
     }
+
+    /// The same for a message match, by where it was found: its chat may be
+    /// one the list hasn't loaded, or a workstream's, left to its bot.
+    func lists(_ hit: SessionContentSearchHit) -> Bool {
+        hit.dashboardID == dashboardID && AppState.profilesMatch(hit.profile ?? "", profile)
+    }
 }
 
 extension AppState {

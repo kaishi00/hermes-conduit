@@ -57,7 +57,10 @@ struct RichStat: Equatable, Hashable {
 
 struct RichChart: Equatable, Hashable {
     enum Kind: String {
-        case line, bar, area, pie
+        case line, bar, area, pie, stacked, donut, scatter, range, waterfall, histogram, combo, heatmap
+
+        /// Draws one series: the plugin's _ONE_SERIES.
+        var isSingle: Bool { [.pie, .donut, .waterfall, .histogram].contains(self) }
     }
 
     struct Series: Equatable, Hashable {
@@ -82,8 +85,17 @@ struct RichChart: Equatable, Hashable {
         guard !series.isEmpty else { return nil }
         self.kind = kind
         self.labels = labels
-        self.series = kind == .pie ? Array(series.prefix(1)) : series
+        self.series = kind.isSingle ? Array(series.prefix(1)) : series
         unit = json["unit"] as? String
+    }
+
+    /// A waterfall's changes, each from where the ones before it left off.
+    var runningTotals: [(from: Double, to: Double)] {
+        var total = 0.0
+        return (series.first?.values ?? []).map { change in
+            defer { total += change }
+            return (total, total + change)
+        }
     }
 }
 

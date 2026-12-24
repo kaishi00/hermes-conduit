@@ -33,6 +33,7 @@ struct RichCardImage<Content: View>: View {
 
     @Environment(\.gatewayMediaFiles) private var gatewayMediaFiles
     @Environment(\.richCardActions) private var cardActions
+    @Environment(\.pictureLoads) private var pictureLoads
     @State private var phase: AsyncImagePhase = .empty
     @State private var loadedIdentity: String?
 
@@ -112,6 +113,8 @@ struct RichCardImage<Content: View>: View {
     var body: some View {
         content(displayedPhase)
             .task(id: loadIdentity) {
+                pictureLoads?.begin()
+                defer { pictureLoads?.end() }
                 await load()
             }
     }

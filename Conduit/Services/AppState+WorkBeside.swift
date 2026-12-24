@@ -177,6 +177,7 @@ extension AppState {
             title: title,
             dashboardID: chatDashboard,
             profile: chatProfile,
+            runsIn: profile,
             isBotChat: false,
             state: state
         )
@@ -238,7 +239,7 @@ extension AppState {
     /// (`isPassingReopenFailure`), rather than either showing the chat as
     /// empty.
     func resumeFollowedChat(_ target: String, using client: HermesClient, profile: String) async throws -> SessionResumeResult {
-        let scope = profile == "default" ? nil : profile
+        let scope = Self.followedChatScope(profile, on: client)
         do {
             return try await openChatResumeSession(target, using: client, compact: false, profile: scope)
         } catch let refusal as RpcError where HermesClient.isResumeTooLongError(refusal) {
@@ -262,6 +263,13 @@ extension AppState {
         }
     }
 
+    /// The profile a followed chat's own requests name. "default" goes
+    /// unnamed only on a client that is on it: any other would send the
+    /// request to its own profile instead.
+    static func followedChatScope(_ profile: String, on client: HermesClient) -> String? {
+        profile == "default" && (client.profile ?? "default") == "default" ? nil : profile
+    }
+
     /// A copy seeded running from its resume reads its turn again once it's
     /// followed: an end (`messageComplete`, `sessionBusy(false)`) that came
     /// while it resumed, or while the compact fallback read its history,
@@ -275,9 +283,9 @@ extension AppState {
         profile: String
     ) async {
         guard state.turnState.isRunning else { return }
-        let scope = profile == "default" ? nil : profile
         let running: Bool? = try? await actAcrossAwaits(onRuntime: runtime) { () async throws -> Bool? in
             guard let client else { return nil }
+            let scope = Self.followedChatScope(profile, on: client)
             return try await client.sessionRunning(resumed.sessionId, profile: scope)
         }
         guard running == false, state.turnState.isRunning else { return }

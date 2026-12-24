@@ -46,7 +46,7 @@ extension AppState {
 
     /// The dashboard and profile in scope: the one on screen, or a far
     /// chat's own inside its runtime's scope.
-    private var planLimitsOwnerInScope: PlanLimitsOwner {
+    var planLimitsOwnerInScope: PlanLimitsOwner {
         PlanLimitsOwner(dashboardID: activeDashboardID, profile: activeProfile)
     }
 
@@ -100,10 +100,14 @@ extension AppState {
             // memory yet), for a chat opened in place from another combined
             // dashboard too: its own dashboard's kept answer, never counted
             // as asked, so the read still goes.
+            // So do the reasoning levels its models take.
             let owner = planLimitsOwnerOnScreen
-            if planLimits[owner] == nil, let dashboardID = owner.dashboardID,
+            if planLimits[owner] == nil || narrowedReasoning[owner] == nil, let dashboardID = owner.dashboardID,
                let kept = offlineChatCache.keptAnswer(KeptRoute.providerQuotas, dashboardID: dashboardID, profile: owner.profile) {
-                planLimits[owner] = PlanLimitsRead(quotas: ProviderQuota.list(from: kept), askedAt: .distantPast)
+                if planLimits[owner] == nil {
+                    planLimits[owner] = PlanLimitsRead(quotas: ProviderQuota.list(from: kept), askedAt: .distantPast)
+                }
+                if narrowedReasoning[owner] == nil { noteReasoningLevels(in: kept, for: owner) }
             }
             await waitForChatOnScreenToSettle()
             guard !Task.isCancelled else { return }

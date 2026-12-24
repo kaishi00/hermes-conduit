@@ -319,6 +319,9 @@ struct NotifierPluginUpdater {
     /// The user accepted Hermes' install scan's caution verdict
     /// (`.scanHeld`): the host's job pulls with force.
     var acceptScan = false
+    /// The version to go up to, on a host that stays on the stable one
+    /// (`NotifierPluginStatus.heldVersion`).
+    var heldVersion: String?
     /// The run's first step: a restart-only run downloads nothing.
     private var firstStep: NotifierPluginUpdateStep { restartOnly ? .restartingGateway(nil) : .downloading }
     var profile: String?
@@ -545,7 +548,8 @@ struct NotifierPluginUpdater {
     private func runOnHost(request: Request, progress: (NotifierPluginUpdateState) -> Void,
                            restartedForHermes: Bool = false) async -> NotifierPluginUpdateState? {
         progress(.updating(firstStep))
-        let path = Self.selfUpdateRequestPath(profile: profile, acceptScan: acceptScan, parameter: profileParameter)
+        let path = Self.selfUpdateRequestPath(profile: profile, acceptScan: acceptScan, parameter: profileParameter,
+                                              version: heldVersion)
         var job: [String: Any]
         do {
             let started = try await request(path, "POST", nil)
@@ -740,11 +744,15 @@ struct NotifierPluginUpdater {
 
     /// The host's update route, for `profile`, named by `parameter`;
     /// `acceptScan` adds `force`, which only Hermes' pull reads (a dangerous
-    /// verdict it refuses even so).
-    static func selfUpdateRequestPath(profile: String?, acceptScan: Bool, parameter: String = "profile") -> String {
+    /// verdict it refuses even so). `version` is the one to go up to, on a
+    /// host that stays on the stable version; without it the update brings
+    /// the newest.
+    static func selfUpdateRequestPath(profile: String?, acceptScan: Bool, parameter: String = "profile",
+                                      version: String? = nil) -> String {
         let path = profile.map { DashboardPath.withProfile(selfUpdatePath, profile: $0, parameter: parameter) } ?? selfUpdatePath
-        guard acceptScan else { return path }
-        return path + (path.contains("?") ? "&" : "?") + "force=true"
+        let extras = [acceptScan ? "force=true" : nil, version.map { "version=\($0)" }].compactMap { $0 }
+        guard !extras.isEmpty else { return path }
+        return path + (path.contains("?") ? "&" : "?") + extras.joined(separator: "&")
     }
 
     /// How an ended job went; nil while it runs.

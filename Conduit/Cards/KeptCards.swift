@@ -51,12 +51,12 @@ extension PagesClient {
     static let cardStateKey = "card-state"
 
     /// Through a chat's own dashboard, its bridge taken as each request goes.
-    static func through(profile: String, bridge: @escaping @MainActor () -> DashboardTicketBridge?) -> PagesClient {
-        PagesClient(profile: profile) { path, method, body in
+    static func through(profile: String, exports: Bool = false, bridge: @escaping @MainActor () -> DashboardTicketBridge?) -> PagesClient {
+        PagesClient(profile: profile, request: { path, method, body in
             guard let bridge = bridge() else { throw DashboardTicketBridgeError.notReady }
             return try await bridge.requestJSON(path: path, method: method, body: body,
                                                 timeoutMilliseconds: method == "GET" ? 30_000 : 20_000)
-        }
+        }, exports: exports)
     }
 
     /// Where a card page keeps what the user sets in it. One shown
@@ -93,12 +93,13 @@ struct KeepCardButton: View {
     @State private var kept: PageSummary?
     @State private var isKeeping = false
     @State private var failed = false
-    @State private var isOpen = false
+    /// The page open full screen, whatever the card is written as meanwhile.
+    @State private var opened: PageSummary?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             Button {
-                if kept != nil { isOpen = true } else { keep() }
+                if let kept { opened = kept } else { keep() }
             } label: {
                 Text(kept == nil ? AppLocalization.string("Keep as Live Page", table: .chat)
                      : AppLocalization.string("Open Live Page", table: .chat))
@@ -117,10 +118,11 @@ struct KeepCardButton: View {
             }
         }
         // Written again (a settled reply's filled values), it may be a newer version.
-        .onChange(of: markup) { _, _ in kept = nil }
-        .sheet(isPresented: $isOpen) {
-            if let kept { PageViewerSheet(summary: kept, client: keeping.client) }
+        .onChange(of: markup) { _, _ in
+            kept = nil
+            failed = false
         }
+        .sheet(item: $opened) { PageViewerSheet(summary: $0, client: keeping.client) }
     }
 
     private func keep() {
@@ -144,6 +146,7 @@ struct KeepCardButton: View {
 struct KeptCardView: View {
     @ObservedObject var model: PageViewerModel
 
+    @State private var drawn = DrawnCard()
     @ObservedObject private var appLanguage = AppLanguageStore.shared
     @Environment(\.gatewayMediaFiles) private var gatewayMediaFiles
 
@@ -171,6 +174,8 @@ struct KeptCardView: View {
                     RichComposedCard(card: card, growing: written, whole: written, filled: kept.shown.filled)
                         .environment(\.richCardActions, context(card))
                         .environment(\.richCardHostDashboard, gatewayMediaFiles?.dashboardID)
+                        .environment(\.drawnCard, drawn)
+                    ExportCardMenu(title: card.title, drawn: drawn, access: model.client.exports ? .through(model.client) : nil)
                 } else {
                     RichBoardMarkdown(markdown: kept.shown.markdown)
                 }

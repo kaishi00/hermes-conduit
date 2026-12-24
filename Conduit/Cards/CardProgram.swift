@@ -102,7 +102,11 @@ enum CardCode {
         if original["kind"] as? String == "field" { bound.insert("value") }
         for key in bound {
             let value = answer[key]
-            if key == "progress" {
+            if key == "labels" || key == "values" {
+                out["chart"] = checkedChart(original["chart"], drawn: answer["chart"], bound: bound)
+            } else if key == "rows" {
+                out["table"] = checkedTable(original["table"], drawn: answer["table"])
+            } else if key == "progress" {
                 if let number = number(value) { out["progress"] = Swift.min(1, Swift.max(0, number)) }
             } else if key == "tone" {
                 if let tone = value as? String, tones.contains(tone) { out["tone"] = tone }
@@ -123,6 +127,45 @@ enum CardCode {
             }
         }
         return out
+    }
+
+    /// The sizes card-schema.json gives a chart and a table.
+    private static let maxPoints = 60, maxLabel = 24, maxChartValue = 1e12, maxRows = 50, maxCell = 80
+
+    private static func words(_ value: Any, _ limit: Int) -> String? {
+        (value as? String).map { prefix(RichCardSchema.cleanText($0), limit).trimmingCharacters(in: .whitespacesAndNewlines) }
+    }
+
+    /// A chart's bound labels or values as the runtime worked them out, the
+    /// rest as it came: one value for each label, or the whole chart as it came.
+    static func checkedChart(_ original: Any?, drawn: Any?, bound: Set<String>) -> Any? {
+        guard var chart = original as? [String: Any], let answer = drawn as? [String: Any],
+              let given = (bound.contains("labels") ? answer : chart)["labels"] as? [Any], !given.isEmpty, given.count <= maxPoints else { return original }
+        let labels = given.compactMap { words($0, maxLabel) }
+        var series = dictionaries(chart["series"])
+        let lines = bound.contains("values") ? dictionaries(answer["series"]) : series
+        guard labels.count == given.count, lines.count == series.count else { return original }
+        for (place, line) in lines.enumerated() {
+            let raw = line["values"] as? [Any] ?? []
+            let values = raw.compactMap(number).filter { abs($0) <= maxChartValue }
+            guard raw.count == labels.count, values.count == raw.count else { return original }
+            series[place]["values"] = values
+        }
+        chart["labels"] = labels
+        chart["series"] = series
+        return chart
+    }
+
+    /// A bound table's rows as the runtime worked them out, each as wide as
+    /// the table, or the table as it came.
+    static func checkedTable(_ original: Any?, drawn: Any?) -> Any? {
+        guard var table = original as? [String: Any], let given = (drawn as? [String: Any])?["rows"] as? [Any],
+              given.count <= maxRows else { return original }
+        let width = (table["columns"] as? [Any])?.count ?? 0
+        let rows = given.map { ($0 as? [Any] ?? []).compactMap { words($0, maxCell) } }
+        guard rows.allSatisfy({ $0.count == width }), zip(rows, given).allSatisfy({ $0.count == ($1 as? [Any])?.count }) else { return original }
+        table["rows"] = rows
+        return table
     }
 
     /// The card as its code drew it: the card as it came, with each

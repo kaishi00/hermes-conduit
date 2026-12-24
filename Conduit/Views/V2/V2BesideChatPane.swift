@@ -57,6 +57,8 @@ struct V2BesideChatPane: View {
 /// What the pane or a chat window shows from AppState, read once per
 /// publish.
 struct V2BesideChatPaneInputs: Equatable {
+    /// The rows a workstream's bot wrote, as its host proved them.
+    let workRows: [Int: WorkstreamBrief.Receipt]
     /// Ignored by the chat's own equality, so read here.
     var title: String
     /// The backdrop's glow, the chat's profile's color. Drawn here rather
@@ -76,6 +78,7 @@ struct V2BesideChatPaneInputs: Equatable {
     @MainActor
     init(appState: AppState, chat: BackgroundChat) {
         title = chat.title
+        workRows = appState.keptChatCoordinatorRows(chat)
         glowTint = appState.readingKeptChatRuntime(chat) { appState.profileGlowTint(chat.profile) }
         if chat.dashboardID != appState.dashboardIDOnScreen,
            let badge = appState.combinedDashboardBadge(chat.dashboardID) {
@@ -114,7 +117,7 @@ private struct V2BesideChatPaneContent: View, Equatable {
                     canMoveToWindow: inputs.canMoveToWindow,
                     appState: appState
                 )
-                V2BesideChatRows(live: inputs.live, chat: chat, gatewayResolver: inputs.gatewayResolver)
+                V2BesideChatRows(live: inputs.live, chat: chat, gatewayResolver: inputs.gatewayResolver, workRows: inputs.workRows)
                 // Its draft is this chat's: Swap empties the box, including
                 // when another dashboard or profile owns the same session ids.
                 // Its own queue on the Webapp's listener, acted on here.
@@ -397,6 +400,8 @@ private struct V2BesideChatRows: View {
     @ObservedObject var live: BesideChatLive.Chat
     let chat: BackgroundChat
     let gatewayResolver: GatewayMediaDataURLResolver
+    /// The rows a workstream's bot wrote, whose cards open here.
+    let workRows: [Int: WorkstreamBrief.Receipt]
     @Environment(\.v2Shell) private var shell
 
     /// The newest rows it draws: Swap shows the whole chat.
@@ -439,7 +444,7 @@ private struct V2BesideChatRows: View {
                         // cards (MessageBubble reads chatRowsKeptChat).
                         MessageBubble(message: row, gatewayResolver: gatewayResolver)
                             .equatable()
-                            .allowsHitTesting(BesideChatCards.holdsCards(row, boards: boards))
+                            .allowsHitTesting(BesideChatCards.holdsCards(row, boards: boards, workRows: workRows))
                     }
                 }
                 if let thinking = chat.liveThinkingRow {
@@ -474,9 +479,13 @@ private struct V2BesideChatRows: View {
 /// (Eric, 2026-12-23).
 enum BesideChatCards {
     /// Whether `row` draws cards in the pane: Hermes' conduit_show with its
-    /// board, or a reply that writes a card or whose lines place boards the
-    /// pane holds.
-    static func holdsCards(_ row: ChatMessage, boards: LineBoards.Placement) -> Bool {
+    /// board, a reply that writes a card or whose lines place boards the
+    /// pane holds, or a workstream's card, which opens for the rest of its
+    /// words: its result, or what its bot told it (`workRows`).
+    static func holdsCards(_ row: ChatMessage, boards: LineBoards.Placement,
+                           workRows: [Int: WorkstreamBrief.Receipt] = [:]) -> Bool {
+        if row.role == .user { return WorkstreamBrief.shown(row, rows: workRows) != nil }
+        if row.role == .system, row.displayKind == "internal_notification" { return WorkResultNote.parse(row.content) != nil }
         if row.role == .tool, let tool = row.tool {
             return ClarifyActivity.historyRecord(for: tool, rowID: row.id) == nil && RichBoard.board(for: tool) != nil
         }

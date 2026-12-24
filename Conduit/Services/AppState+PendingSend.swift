@@ -204,6 +204,17 @@ extension AppState {
         case .newChat, .none: break
         }
         schedulePendingComposerSendCheck()
+        // Under the restore pill nothing is opening the chat: one read of
+        // it brings it live, and the message goes then.
+        if openChatOpenFailureCanBeRetried, chatIsConnected {
+            if isChatRefreshing {
+                // The read that failed is still finishing with the chat
+                // list, and lets no other start: it starts this one.
+                shownChat.waitingSendOwedRead = true
+            } else {
+                readFailedChatForWaitingSend()
+            }
+        }
         return true
     }
 
@@ -658,6 +669,48 @@ extension AppState {
     var openChatOpenFailed: Bool {
         activeSessionId != nil && reconciliation == nil
             && shownChat.chatErrorShown?.isRestoreFailure == true
+    }
+
+    /// The failed open can pass on another try: Hermes still has the chat
+    /// and nothing refused it (a slow or dropped read, a timeout). Not a
+    /// chat that is gone, another workspace's, a different one resumed, or
+    /// a Kanban worker's, which the same open would hear again.
+    var openChatOpenFailureCanBeRetried: Bool {
+        openChatOpenFailed
+            // The reconcile's own verdict, never the error line's state: a
+            // line left by something else says nothing about this restore.
+            && shownChat.chatErrorShown?.isQuiet == true
+            && !shownChat.reconciliationSessionWasNotFound
+            && !shownChat.reconciliationWasIdentityRejected
+            && !shownChat.reconciliationWasKanbanWorker
+    }
+
+    /// The chat's "Couldn't restore this conversation" pill: with rows on
+    /// screen, no turn running, and no read still finishing, which a Retry
+    /// couldn't join. Not over another chat's saved copy, up while that
+    /// chat opens.
+    var showsChatRestorePill: Bool {
+        guard openChatOpenFailureCanBeRetried, !isChatRefreshing, turnState != .running,
+              !chatScreenAwaitsAnotherChat,
+              !chatRowsOnScreen.isEmpty else { return false }
+        return savedCopyIsTheOpenChats
+    }
+
+    /// Whether the saved copy on screen, if one is, is the open chat's own:
+    /// a tapped push shows its chat's copy while the chat before it is still
+    /// the open one.
+    var savedCopyIsTheOpenChats: Bool {
+        guard showsOfflineChatCopy, let picked = offlineChatPresentation?.picked else { return true }
+        return activeSessionId.map { picked.sessionIDs.contains($0) } ?? false
+    }
+
+    /// One read of a chat whose restore failed for now, for a message
+    /// waiting in it.
+    func readFailedChatForWaitingSend() {
+        Task { @MainActor [weak self] in
+            guard let self, self.openChatOpenFailureCanBeRetried else { return }
+            await self.refreshActiveSession()
+        }
     }
 
     /// Every id the live chat on screen answers to.

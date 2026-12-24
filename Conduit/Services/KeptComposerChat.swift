@@ -207,6 +207,16 @@ final class KeptComposerChat: ComposerChat {
     var planAlertOnScreen: PlanAlertShown? {
         appState?.planAlert(dashboardID: chat.dashboardID, profile: chat.profile, provider: state.followedRuntime.provider)
     }
+    /// Its model's levels, as its own dashboard's catalog was last read.
+    var reasoningLevelsOnScreen: [ReasoningEffortLevel] {
+        guard let appState, appState.narrowsReasoning else { return ReasoningEffortLevel.allCases }
+        return appState.reasoningLevels(
+            dashboardID: chat.dashboardID,
+            profile: appState.keptChatRunsIn(chat),
+            provider: state.followedRuntime.provider,
+            model: state.followedRuntime.model
+        )
+    }
     func refreshContextUsage() async -> ContextBreakdown? { nil }
     /// Typing clears the box's notice, as on screen.
     func noteComposerUserEdit() {

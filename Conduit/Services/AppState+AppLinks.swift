@@ -214,7 +214,9 @@ extension AppState {
             // Like a chat link, a bot's chat comes forward over V2's Chats
             // list. True means this open finished and holds the viewport (a
             // superseded one returns false), as for the roster's own taps.
-            if await self.openBotChatOrShowItsCopy(bot) == .opened {
+            // So does one whose restore failed for now, under its Retry.
+            let outcome = await self.openBotChatOrShowItsCopy(bot)
+            if outcome == .opened || outcome == .restoreFailed {
                 self.dismissSidebarDrawer()
             }
         }
@@ -307,6 +309,8 @@ extension AppState {
                 // Its saved copy is up while Hermes can't be reached, under
                 // the banner that says so.
                 guard let self, sessionWasNotFound || self.isConnected || !self.copyWaitsForHermes else { return }
+                // So is a chat whose restore failed for now, under its Retry.
+                guard !self.openChatOpenFailureCanBeRetried else { return }
                 self.showChatOpenFailure(Self.linkedSessionFailureMessage(
                     current: self.errorMessage,
                     sessionWasNotFound: sessionWasNotFound,
@@ -319,7 +323,8 @@ extension AppState {
             // succeeded, so a dead link leaves the list up with its error).
             // Not while a newer open is still under way; one that already
             // finished has brought its own chat forward anyway.
-            if opened || self.copyWaitsForHermes, self.explicitSessionOpenRequestID == nil { self.dismissSidebarDrawer() }
+            if opened || self.copyWaitsForHermes || self.openChatOpenFailureCanBeRetried,
+               self.explicitSessionOpenRequestID == nil { self.dismissSidebarDrawer() }
         }
     }
 

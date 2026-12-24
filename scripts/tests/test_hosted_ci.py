@@ -1,6 +1,7 @@
 """Hosted-only preparation, retry selection, and discovery regressions."""
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -301,8 +302,74 @@ class ConfirmBootTests(unittest.TestCase):
         ops, _, _ = self._run(False, [], udid=None)
         self.assertEqual(ops, [])
 
-    def test_the_hosted_build_confirms_the_boot_after_building(self):
-        with open(os.path.join(SCRIPTS_DIR, "ci-hosted-build.sh")) as fh:
-            build = fh.read()
-        self.assertLess(build.index('wait "$prepare_pid"'), build.index("ci-confirm-boot.sh"))
-        self.assertLess(build.index("ci-confirm-boot.sh"), build.index("XCRUN_FILE="))
+
+class HostedBuildTests(unittest.TestCase):
+    """scripts/ci-hosted-build.sh builds, and only then boots the simulator:
+    beside a booted one the same build took twice as long, and PRs that ran
+    GuestAccessTests outran their budget (2026-12-20 to 12-23)."""
+
+    def _run(self, build_rc=0, prepare_rc=0, smoke_boot=None):
+        with tempfile.TemporaryDirectory() as tmp:
+            scripts = os.path.join(tmp, "scripts")
+            work = os.path.join(tmp, "work")
+            os.mkdir(scripts)
+            os.mkdir(work)
+            shutil.copy(os.path.join(SCRIPTS_DIR, "ci-hosted-build.sh"), scripts)
+            # Each stub writes a line as it starts and as it ends, so one
+            # running beside another would show.
+            for name, rc, body in (
+                    ("ci-build-for-testing", build_rc,
+                     'mkdir -p "$DERIVED_DATA_PATH/Build/Products"\n'
+                     'touch "$DERIVED_DATA_PATH/Build/Products/Conduit.xctestrun"\n'),
+                    ("ci-prepare-smoke", prepare_rc, 'echo "DESTINATION=pinned" >> "$GITHUB_ENV"\n'),
+                    ("ci-confirm-boot", 0, "")):
+                with open(os.path.join(scripts, name + ".sh"), "w") as fh:
+                    fh.write(f'#!/bin/bash\necho "{name} starts" >> "$CALLS"\nsleep 0.1\n{body}'
+                             f'echo "{name} ends" >> "$CALLS"\nexit {rc}\n')
+            calls = os.path.join(tmp, "calls")
+            exported = os.path.join(tmp, "github_env")
+            env = dict(os.environ, CALLS=calls, GITHUB_ENV=exported,
+                       DERIVED_DATA_PATH=os.path.join(work, "dd"))
+            env.pop("SMOKE_BOOT", None)
+            if smoke_boot is not None:
+                env["SMOKE_BOOT"] = smoke_boot
+            proc = subprocess.run(["bash", os.path.join(scripts, "ci-hosted-build.sh")],
+                                  cwd=work, env=env, capture_output=True, text=True, timeout=20)
+            with open(calls) as fh:
+                order = fh.read().splitlines()
+            env_file = ""
+            if os.path.exists(exported):
+                with open(exported) as fh:
+                    env_file = fh.read()
+            return proc, order, env_file
+
+    def test_the_simulator_boots_only_after_the_build(self):
+        proc, order, exported = self._run()
+        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+        self.assertEqual(order, ["ci-build-for-testing starts", "ci-build-for-testing ends",
+                                 "ci-prepare-smoke starts", "ci-prepare-smoke ends",
+                                 "ci-confirm-boot starts", "ci-confirm-boot ends"])
+        self.assertIn("DESTINATION=pinned\n", exported)
+        self.assertRegex(exported, r"XCRUN_FILE=.*Conduit\.xctestrun\n")
+        self.assertRegex(proc.stdout, r"title=Build done after \d+s - simulator ready \d+s later::")
+
+    def test_a_run_without_tests_boots_nothing(self):
+        proc, order, _ = self._run(smoke_boot="0")
+        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+        self.assertEqual(order, ["ci-build-for-testing starts", "ci-build-for-testing ends"])
+        self.assertIn("no simulator booted", proc.stdout)
+
+    def test_a_failed_build_fails_the_step_and_boots_nothing(self):
+        for smoke_boot in (None, "0"):
+            with self.subTest(smoke_boot=smoke_boot):
+                proc, order, exported = self._run(build_rc=65, smoke_boot=smoke_boot)
+                self.assertEqual(proc.returncode, 65)
+                self.assertEqual(order, ["ci-build-for-testing starts", "ci-build-for-testing ends"])
+                self.assertIn("::error::build-for-testing failed (exit 65)", proc.stdout)
+                self.assertNotIn("XCRUN_FILE", exported)
+
+    def test_a_failed_preparation_fails_the_step(self):
+        proc, _, exported = self._run(prepare_rc=3)
+        self.assertEqual(proc.returncode, 3)
+        self.assertIn("::error::simulator preparation failed (exit 3)", proc.stdout)
+        self.assertNotIn("XCRUN_FILE", exported)

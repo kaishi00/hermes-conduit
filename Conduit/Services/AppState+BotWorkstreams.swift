@@ -598,6 +598,13 @@ extension AppState {
         return saved
     }
 
+    /// Asks the host to try a bot's saved decision model; nil when the host
+    /// couldn't be asked.
+    func testDecisionModel(profile: String) async -> DecisionModelTest? {
+        guard servesBotWorkSettings, isConnected else { return nil }
+        return try? await botWorkSettingsClient(profile: profile).testDecisionModel()
+    }
+
     /// A bot's work as read. The open chat's title reads it too (a
     /// workstream's chat takes its task's title), and the chat screen
     /// watches only AppState, so it's told when that changes.
@@ -621,13 +628,19 @@ extension AppState {
 
     /// Runs a change to the bots' work and tells the chat screen when the
     /// open chat's task title changed with it.
-    private func whileKeepingTitle(_ change: () -> Void) {
+    func whileKeepingTitle(_ change: () -> Void) {
+        // A workstream kept beside the chat, or in a window of its own, draws
+        // its bot's words as cards once the host has proved them.
+        let kept = backgroundChats.filter { isKeptChat($0) }
+        let proved = kept.map { keptChatCoordinatorRows($0) }
+        defer { if proved != kept.map({ keptChatCoordinatorRows($0) }) { objectWillChange.send() } }
         guard botWorkIsTheChatOnScreens else { return change() }
+        let receipts = activeWorkstream?.item.coordinatorRows
         let before = activeWorkstream?.item.shownTitle
         let stoppable = workstreamStoppedByComposer != nil
         change()
         // Its title and the composer's Stop both read the open workstream.
-        if activeWorkstream?.item.shownTitle != before || (workstreamStoppedByComposer != nil) != stoppable {
+        if receipts != activeWorkstream?.item.coordinatorRows || activeWorkstream?.item.shownTitle != before || (workstreamStoppedByComposer != nil) != stoppable {
             objectWillChange.send()
         }
     }
@@ -748,6 +761,11 @@ extension AppState {
             Haptics.success()
             // The buttons free up now; the list is read again behind them.
             Task { await refreshBotWork(profile: profile, afterAction: true) }
+            if action == .resolve || action == .reopen {
+                // One that needed the user leaves the Needs you list too, or
+                // is back on it (on the screen's runtime).
+                Task { await self.actAcrossAwaits(onRuntime: self.runtimeOnScreen) { await self.refreshNeedsYou() } }
+            }
             return .done
         } catch {
             outcome = Self.workstreamActMayHaveLanded(error) ? .unknown : .refused
@@ -758,6 +776,10 @@ extension AppState {
         Haptics.warning()
         // The refusal shows now; the row is read again behind it.
         Task { await refreshBotWork(profile: profile, afterAction: true) }
+        if outcome == .unknown, action == .resolve || action == .reopen {
+            // It may have landed with only its answer lost.
+            Task { await self.actAcrossAwaits(onRuntime: self.runtimeOnScreen) { await self.refreshNeedsYou() } }
+        }
         return outcome
     }
 
@@ -941,7 +963,10 @@ extension AppState {
     /// The open workstream when the composer's Stop stops it: its turn runs
     /// in the plugin, not on this chat's socket, so the plugin stops it.
     var workstreamStoppedByComposer: (profile: String, item: BotWorkItem)? {
-        guard let open = activeWorkstream, !open.item.isClosed, open.item.actions.contains(.stop) else { return nil }
+        // A managed assignment remains stoppable in Work between gateway turns.
+        // Even a late "working" snapshot must not manufacture a running chat.
+        guard let open = activeWorkstream, open.item.assignmentState.isEmpty,
+              !open.item.isClosed, open.item.actions.contains(.stop) else { return nil }
         return open
     }
 
@@ -976,7 +1001,8 @@ extension AppState {
         errorMessage = nil
         let task = act(onRuntime: runtime) {
             requestOpenSession(sessionID, onFailure: { [weak self] sessionWasNotFound in
-                guard let self else { return }
+                // A restore that failed for now says so in the chat, with a Retry.
+                guard let self, !self.openChatOpenFailureCanBeRetried else { return }
                 self.showChatOpenFailure(Self.linkedSessionFailureMessage(
                     current: self.errorMessage,
                     sessionWasNotFound: sessionWasNotFound,
@@ -987,7 +1013,7 @@ extension AppState {
         Task { @MainActor [weak self] in
             guard let self else { return }
             let opened = await task.value
-            if opened, self.explicitSessionOpenRequestID == nil {
+            if opened || self.openChatOpenFailureCanBeRetried, self.explicitSessionOpenRequestID == nil {
                 self.dismissSidebarDrawer()
             }
         }
@@ -1050,12 +1076,14 @@ extension AppState {
     }
 
     /// The same for another combined dashboard's bots as its roster lands,
-    /// one after another: Bots Home reads only the ones it draws.
+    /// one after another, the hidden ones too: their chats are listed. The
+    /// widgets, published with the roster, then leave out what this found.
     func readUnreadBotsWork(on dashboardID: UUID, bots: [BotProfile]) {
         let unread = bots.filter { combinedDashboardBotWork[dashboardID]?[$0.name.lowercased()] == nil }
         guard !unread.isEmpty else { return }
         Task {
             for bot in unread { await refreshCombinedDashboardBotWork(dashboardID, profile: bot.name) }
+            publishCombinedWidgetWorkspaces()
         }
     }
 

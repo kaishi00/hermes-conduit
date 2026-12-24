@@ -29,8 +29,8 @@
 //    its type's own; a route only on a map whose places all survived,
 //    naming places in the list, from one to another; a place card keeps
 //    its first place; a place's or person's photo needs an https url; a
-//    chart keeps the series that fit its labels (one,
-//    never negative, for a pie); a forecast needs a source and something
+//    chart keeps the series that fit its labels, as many as its kind draws
+//    (one, never negative, for a pie); a forecast needs a source and something
 //    to show, and drops a day whose low is above its high; a comparison
 //    recommends one option at most; media needs a source and https links,
 //    and an image has no duration or artwork; a contact keeps only a phone and an email
@@ -198,7 +198,22 @@ struct RichCardSchema {
         if kind == "media" {
             return preparedMedia(object)
         }
-        guard kind == "table", var table = object["table"] as? [String: Any] else { return raw }
+        if kind == "composed", let sections = object["sections"] as? [Any] {
+            // A table among its elements, as a table card's.
+            object["sections"] = sections.map { section -> Any in
+                guard var section = section as? [String: Any], let items = section["items"] as? [Any] else { return section }
+                section["items"] = items.map { item -> Any in (item as? [String: Any]).map(withCells) ?? item }
+                return section
+            }
+            return object
+        }
+        return kind == "table" ? withCells(object) : raw
+    }
+
+    /// A table's cells as texts, numbers as they'd be written.
+    private static func withCells(_ raw: [String: Any]) -> [String: Any] {
+        guard var table = raw["table"] as? [String: Any] else { return raw }
+        var object = raw
         if let columns = table["columns"] as? [Any] {
             table["columns"] = columns.map(cell)
         }
@@ -612,11 +627,7 @@ struct RichCardSchema {
                 return person
             }
         case "table":
-            var table = card["table"] as? [String: Any] ?? [:]
-            let width = (table["columns"] as? [Any])?.count ?? 0
-            let rows = (table["rows"] as? [[Any]] ?? []).filter { $0.count == width }
-            guard !rows.isEmpty else { return nil }
-            table["rows"] = rows
+            guard let table = tableRules(card["table"] as? [String: Any] ?? [:]) else { return nil }
             card["table"] = table
         case "checklist":
             var seen: Set<String> = []
@@ -657,6 +668,7 @@ struct RichCardSchema {
         "progress": ["progress", "label", "tone", "bind"], "divider": [],
         "field": ["id", "input", "label", "value", "lines", "options", "min", "max", "step", "placeholder", "on", "bind"],
         "button": ["label", "action", "id", "target", "symbol", "style", "confirm", "on", "bind"],
+        "chart": ["chart", "label", "bind"], "table": ["table", "label", "bind"],
     ]
     /// What each element kind's bind may set (the plugin's _BIND_TARGETS).
     /// An image's url and an open button's target never follow state.
@@ -664,6 +676,7 @@ struct RichCardSchema {
         "text": ["text", "tone"], "metric": ["value", "label", "change", "tone"], "badge": ["text", "tone"],
         "icon": ["tone"], "image": ["label"], "progress": ["progress", "label", "tone"],
         "field": ["value"], "button": ["label", "target"],
+        "chart": ["labels", "values", "label"], "table": ["rows", "label"],
     ]
     static let maxSectionDepth = 3
     private static let jsNamePattern = try! NSRegularExpression(pattern: #"^[A-Za-z_$][A-Za-z0-9_$]*$"#)
@@ -681,6 +694,7 @@ struct RichCardSchema {
     private static let elementNeeds: [String: [String]] = [
         "text": ["text"], "metric": ["value"], "badge": ["text"], "icon": ["symbol"], "image": ["url"],
         "progress": ["progress"], "divider": [], "field": ["id", "input"], "button": ["label", "action"],
+        "chart": ["chart"], "table": ["table"],
     ]
     /// Which field fits which input.
     private static let fieldExtras: [String: Set<String>] = [
@@ -898,15 +912,18 @@ struct RichCardSchema {
             }
         }
         if let sections = card["sections"] as? [[String: Any]] {
-            card["sections"] = sections.map { section in
+            card["sections"] = pruned(sections.map { section in
                 var section = section
-                section["items"] = (section["items"] as? [[String: Any]] ?? []).map { element in
+                section["items"] = (section["items"] as? [[String: Any]] ?? []).compactMap { element -> [String: Any]? in
+                    // A table with no rows stood only for the ones its bind would bring.
+                    if element["kind"] as? String == "table",
+                       ((element["table"] as? [String: Any])?["rows"] as? [Any])?.isEmpty != false { return nil }
                     var element = element
                     element["bind"] = nil
                     return element
                 }
                 return section
-            }
+            })
         }
         return card
     }
@@ -933,6 +950,13 @@ struct RichCardSchema {
             return bindRules(field, targets: bindTargets["field"] ?? [], controls: &controls)
         case "button":
             return buttonRules(element, controls: &controls)
+        case "chart", "table":
+            guard let given = element[kind] as? [String: Any],
+                  let data = kind == "chart" ? chartRules(given) : tableRules(given, allowsNone: bindsRows(element)) else { return nil }
+            var element = element
+            element[kind] = data
+            guard element["bind"] != nil else { return element }
+            return bindRules(element, targets: bindTargets[kind] ?? [], controls: &controls)
         default:
             guard element["bind"] != nil else { return element }
             return bindRules(element, targets: bindTargets[kind] ?? [], controls: &controls)
@@ -1172,13 +1196,45 @@ struct RichCardSchema {
         card["route"] = route
     }
 
-    /// The series that fit the labels: one, never negative, for a pie.
+    /// A filter can match nothing: a table whose rows follow the state keeps
+    /// its place with none.
+    private static func bindsRows(_ element: [String: Any]) -> Bool {
+        (element["bind"] as? [[String: Any]] ?? []).contains { $0["to"] as? String == "rows" }
+    }
+
+    /// The rows with one cell per column; nil with none, unless `allowsNone`.
+    private static func tableRules(_ table: [String: Any], allowsNone: Bool = false) -> [String: Any]? {
+        let width = (table["columns"] as? [Any])?.count ?? 0
+        let rows = (table["rows"] as? [[Any]] ?? []).filter { $0.count == width }
+        guard allowsNone || !rows.isEmpty else { return nil }
+        var table = table
+        table["rows"] = rows
+        return table
+    }
+
+    /// Four series at most, but a heatmap's twelve rows (the plugin's
+    /// MAX_CHART_SERIES).
+    static let maxChartSeries = 4
+
+    /// The series that fit the labels, as many as the kind draws: one for a
+    /// pie, a donut, a waterfall and a histogram, never negative but for a
+    /// waterfall's changes; two at least for scatter and range.
     private static func chartRules(_ chart: [String: Any]) -> [String: Any]? {
         let count = (chart["labels"] as? [Any])?.count ?? 0
         var series = (chart["series"] as? [[String: Any]] ?? []).filter { ($0["values"] as? [Any])?.count == count }
-        if chart["kind"] as? String == "pie" {
+        let kind = (chart["kind"] as? String).flatMap(RichChart.Kind.init(rawValue:))
+        switch kind {
+        case .range:
+            series = series.count < 2 ? [] : Array(series.prefix(2))
+        case .scatter:
+            series = series.count < 2 ? [] : Array(series.prefix(maxChartSeries))
+        case .heatmap:
+            break
+        case let kind where kind?.isSingle != true:
+            series = Array(series.prefix(maxChartSeries))
+        default:
             series = Array(series.prefix(1))
-            if let values = series.first?["values"] as? [Any], values.contains(where: { (($0 as? NSNumber)?.doubleValue ?? 0) < 0 }) {
+            if kind != .waterfall, let values = series.first?["values"] as? [Any], values.contains(where: { (($0 as? NSNumber)?.doubleValue ?? 0) < 0 }) {
                 series = []
             }
         }
@@ -1224,9 +1280,13 @@ struct RichCardSchema {
            var element = Self.openAndCopyOnly(items["items"]) as? [String: Any],
            var elementProperties = element["properties"] as? [String: Any],
            var kind = elementProperties["kind"] as? [String: Any], let kinds = kind["enum"] as? [String] {
-            kind["enum"] = kinds.filter { $0 != "field" }
+            // Charts and tables have their own cards there.
+            kind["enum"] = kinds.filter { !["field", "chart", "table"].contains($0) }
             elementProperties["kind"] = kind
-            for key in ["input", "lines", "options", "min", "max", "step", "placeholder", "id", "on", "bind"] {
+            // Its words name only the kinds left.
+            element["description"] = "One element. text: text with a role and tone. metric: a big value with a label. badge: a short tag. "
+                + "icon: an SF Symbol. image: a picture. progress: a bar from 0 to 1. divider: a line. button: an action."
+            for key in ["chart", "table", "input", "lines", "options", "min", "max", "step", "placeholder", "id", "on", "bind"] {
                 elementProperties[key] = nil
             }
             element["properties"] = elementProperties

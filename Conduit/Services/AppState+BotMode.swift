@@ -475,7 +475,7 @@ extension AppState {
             return hasText && !hasAttachments ? .send : .unavailable
         }
         guard offlineChatPresentation == nil, !showsPendingNewChat else { return .unavailable }
-        // A workstream's turn runs in the plugin: Stop stops it from here.
+        // Legacy plugin-only workstreams can still use the composer Stop.
         if !hasText, !hasAttachments, !turnState.isRunning, composerIsEnabled, isConnected,
            workstreamStoppedByComposer != nil {
             return .stop

@@ -553,7 +553,7 @@ final class VoiceMessageRecorder: ObservableObject {
     }
 
     /// A kept message whose send started: it may have landed.
-    static var mayAlreadyBeInTheChatNote: String {
+    nonisolated static var mayAlreadyBeInTheChatNote: String {
         AppLocalization.string("This voice message may already be in the chat: Conduit couldn't confirm it went. Check before you send it again.", table: .voice)
     }
 
@@ -822,6 +822,12 @@ enum VoiceMessage {
             return "[Voice message, \(length). Partial transcript, the rest is in the attached audio file:]\n\(words)"
         }
         return "[Voice message, \(length). Transcript:]\n\(words)"
+    }
+
+    /// What a voice message's bubble says until Hermes has written its
+    /// words (VoiceMessageArrival).
+    static func unwrittenText(duration: TimeInterval) -> String {
+        "[Voice message, \(durationLabel(duration))]"
     }
 
     /// A sent voice message's parts, or nil for any other message.

@@ -1456,6 +1456,9 @@ final class AppState: ObservableObject {
     /// The dashboards whose Bot Chat copies on the phone were read into
     /// `keptBotChatCopies` this run (`readKeptBotChatCopies`).
     var botChatCopiesReadFromDisk: Set<UUID> = []
+    /// The dashboards a TestFlight build already turned the new way of
+    /// working on for since Conduit opened (AppState+ManagedWork).
+    var managedWorkTold: Set<UUID> = []
 
     /// The last chats left after Load earlier brought in older rows, newest
     /// last (`keepLeftBackfilledTranscript`).
@@ -1960,6 +1963,16 @@ final class AppState: ObservableObject {
         get { shownRuntime.notifierPluginStatusAcceptedGeneration }
         set { shownRuntime.notifierPluginStatusAcceptedGeneration = newValue }
     }
+    var notifierPluginChannelToldGeneration: Int {
+        get { shownRuntime.notifierPluginChannelToldGeneration }
+        set { shownRuntime.notifierPluginChannelToldGeneration = newValue }
+    }
+    /// The dashboards being told which plugin versions to install, one
+    /// change at a time (tellNotifierPluginChannel).
+    var dashboardsBeingToldPluginChannel: Set<UUID> = []
+    /// How often each was told, so a report from before the last time isn't
+    /// taken for what it says now (pluginReport).
+    var pluginChannelTells: [UUID: Int] = [:]
     /// The list open's shared status read (refreshNotifierPluginStatusOnce),
     /// and the bridge it reads through.
     var notifierPluginStatusSharedRefresh: (bridge: ObjectIdentifier, task: Task<Void, Never>)?
@@ -2044,6 +2057,9 @@ final class AppState: ObservableObject {
     /// The bot whose last open Hermes answered and refused, whatever the
     /// connection did since: no saved copy stands in for that answer.
     var botChatOpenRefused: String?
+    /// The transition of the last Bot Chat open whose restore failed for
+    /// now (`BotChatOpenOutcome.restoreFailed`).
+    var botChatRestoreFailedTransition: UInt64?
     @Published var showModelPicker = false
     /// A model selected on the empty New Conversation composer. It is sent in
     /// session.create rather than switched after creation, which avoids the
@@ -2117,6 +2133,13 @@ final class AppState: ObservableObject {
     /// for, so a read for one never takes another's place
     /// (AppState+PlanLimits.swift).
     @Published var planLimits: [PlanLimitsOwner: PlanLimitsRead] = [:]
+    /// The providers with a model that takes fewer reasoning levels than
+    /// Hermes' full ladder, as each dashboard and profile's catalog last
+    /// said, for the composer's reasoning menu (AppState+ReasoningLevels.swift).
+    @Published var narrowedReasoning: [PlanLimitsOwner: [ProviderInfo]] = [:]
+    /// When the read each came from was asked, so an older one landing late
+    /// never takes a newer one's place.
+    var reasoningLevelsTurns: [PlanLimitsOwner: Int] = [:]
     /// The listed chat whose Usage Details sheet is open (issue 2699),
     /// from any chat list's long-press menu.
     @Published var sessionUsageTarget: SessionSummary?
@@ -2649,6 +2672,8 @@ final class AppState: ObservableObject {
     var phoneChangesWaitingAtLastWords: Set<String>?
     /// Seam for tests: takes the plugin's turn-surface reports.
     var turnSurfaceSender: (([String: Any]) async throws -> Void)?
+    /// Test seam: the plugin's voice message routes (VoiceMessageArrival).
+    var voiceMessageRequester: ((_ path: String, _ method: String, _ body: [String: Any]?) async throws -> [String: Any])?
     /// Seam for tests: takes the discards of failed sends' reports.
     var turnSurfaceDiscarder: (([String: Any]) async throws -> Void)?
     /// Tests: the pauses before a failed discard is tried again.
