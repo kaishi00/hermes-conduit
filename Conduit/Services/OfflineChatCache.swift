@@ -470,6 +470,11 @@ struct OfflineChatPresentation: Equatable {
     /// until the reconnect resumes it in place, or Hermes refuses it.
     var waitsForHermes = false
 
+    /// Hermes answered, but couldn't restore the picked chat for now: this
+    /// copy stays under the Couldn't-restore pill, whose Retry opens the
+    /// chat again. A later refusal takes it down.
+    var keptForRetry = false
+
     var isPickedChat: Bool { picked != nil }
 
     /// The chat the composer types into while this is on screen: the saved

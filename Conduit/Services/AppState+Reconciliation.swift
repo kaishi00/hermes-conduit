@@ -2230,7 +2230,7 @@ extension AppState {
                 // the rejected claim.)
                 shownChat.durablePersistedRowIDs = savedDurablePersistedRowIDs
                 shownChat.reconciliationWasIdentityRejected = true
-                dropCopyWaitingForHermes()
+                settleSavedCopyAfterFailedRestore(canBeRetried: false)
                 if let conversationProfile { botChatOpenRefused = conversationProfile }
                 // Unstick the synchronizing wait without clobbering a live
                 // running turn; the transcript and identity above are left
@@ -2782,12 +2782,9 @@ extension AppState {
             shownChat.reconciliationNotFoundMayPass = resumeRPCFailedSessionNotFound && HermesClient.isAuthorityNotFound(error)
             shownChat.reconciliationCouldNotReachHermes = !resumeRPCFailedSessionNotFound
                 && Self.couldNotReachHermes(error)
-            // Hermes answered, and this chat isn't coming: a copy that waited
-            // for it doesn't stay up read-only with nothing on its way. That
-            // holds for a failure a Retry could pass too, so it runs before
-            // the quiet verdict below (Eric's ruling, 2026-12-23, #5257).
             if !shownChat.reconciliationCouldNotReachHermes {
-                dropCopyWaitingForHermes()
+                // Another chat's waiting copy isn't this one's rows.
+                if !savedCopyIsTheOpenChats { dropCopyWaitingForHermes() }
                 if let conversationProfile { botChatOpenRefused = conversationProfile }
             }
             // A restore that failed for now, over rows already on screen:
@@ -2845,6 +2842,7 @@ extension AppState {
             shownChat.chatErrorShown = (quietRestoreFailure ?? chatSyncErrorMessage).map {
                 ChatErrorShown(message: $0, isRestoreFailure: true, isQuiet: quietRestoreFailure != nil)
             }
+            settleSavedCopyAfterFailedRestore(canBeRetried: quietRestoreFailure != nil)
             // A reconnect's resume that lost its connection too leaves the
             // copy's banner to say so.
             hideRestoreErrorUnderCopyWaitingForHermes()

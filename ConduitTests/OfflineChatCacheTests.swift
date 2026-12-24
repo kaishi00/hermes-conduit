@@ -3360,9 +3360,9 @@ final class OfflineChatCacheTests: XCTestCase {
         XCTAssertEqual(transcript.rows.map(\.id), [TranscriptRow.savedCopyStatusID])
     }
 
-    /// A copy waiting for Hermes comes down once Hermes answers and won't
-    /// open the chat: a read-only chat never stays up with nothing coming.
-    func testACopyWaitingForHermesGoesWhenHermesRefusesItsChat() async throws {
+    /// The chat `stored-a`, opened offline from its saved copy, with the
+    /// connection back and Hermes about to answer its resume with `refusal`.
+    private func reconnectOverWaitingCopy(refusal: RpcError) async -> (appState: AppState, link: HermesLink) {
         useInMemoryKeychain()
         let link = HermesLink()
         let live = [session("stored-a"), session("stored-b")]
@@ -3383,10 +3383,60 @@ final class OfflineChatCacheTests: XCTestCase {
         XCTAssertTrue(appState.copyWaitsForHermes)
 
         link.isDown = false
-        link.refusal = RpcError(code: 5000, message: "the database is locked")
+        link.refusal = refusal
         await appState.reconnectForRetry(purpose: .preserveCurrent)
+        return (appState, link)
+    }
+
+    /// A copy waiting for Hermes comes down once Hermes answers and won't
+    /// open the chat: a read-only chat never stays up with nothing coming.
+    func testACopyWaitingForHermesGoesWhenHermesRefusesItsChat() async throws {
+        let (appState, _) = await reconnectOverWaitingCopy(
+            refusal: RpcError(code: 4130, message: "too long to resume")
+        )
         await waitUntil { appState.offlineChatPresentation == nil }
         XCTAssertNotNil(appState.errorMessage, "What Hermes answered shows instead")
+        XCTAssertFalse(appState.showsChatRestorePill)
+    }
+
+    /// Hermes answering the reconnect with an error that can pass keeps the
+    /// copy up under the pill, and its Retry opens the chat (Eric,
+    /// 2026-12-24).
+    func testACopyWaitingForHermesStaysUnderARetryWhenItsChatCantBeRestoredForNow() async throws {
+        let (appState, link) = await reconnectOverWaitingCopy(
+            refusal: RpcError(code: 5000, message: "the database is locked")
+        )
+        await waitUntil { appState.showsChatRestorePill }
+        XCTAssertEqual(appState.activeSessionId, "stored-a")
+        XCTAssertEqual(appState.chatRowsOnScreen.map(\.id), ["u1", "a1"], "Its copy stays up")
+        XCTAssertFalse(appState.copyWaitsForHermes, "The pill speaks, not the offline banner")
+        XCTAssertNil(appState.errorMessage)
+
+        link.refusal = nil
+        appState.retryOpenChatRead()
+        await waitUntil { appState.messages.map(\.id) == ["live-stored-a"] && appState.offlineChatPresentation == nil }
+        XCTAssertFalse(appState.showsChatRestorePill)
+    }
+
+    /// Kept under a Retry, the copy waits again when the connection goes,
+    /// and comes down once Hermes refuses its chat.
+    func testACopyKeptUnderARetryFollowsTheNextReconnect() async throws {
+        let (appState, link) = await reconnectOverWaitingCopy(
+            refusal: RpcError(code: 5000, message: "the database is locked")
+        )
+        await waitUntil { appState.showsChatRestorePill }
+
+        link.isDown = true
+        await appState.reconnectForRetry(purpose: .preserveCurrent)
+        await waitUntil { appState.copyWaitsForHermes }
+        XCTAssertFalse(appState.showsChatRestorePill)
+        XCTAssertEqual(appState.chatRowsOnScreen.map(\.id), ["u1", "a1"])
+
+        link.isDown = false
+        link.refusal = RpcError(code: 4130, message: "too long to resume")
+        await appState.reconnectForRetry(purpose: .preserveCurrent)
+        await waitUntil { appState.offlineChatPresentation == nil }
+        XCTAssertNotNil(appState.errorMessage)
     }
 
     /// A Bot Chat opens from its saved copy while Hermes can't be reached,
