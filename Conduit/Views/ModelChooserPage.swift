@@ -236,9 +236,10 @@ struct ModelChooserPage: View {
 
     /// The setting's reasoning levels that the pick takes on its route. All
     /// of them on the setting's default choice: which model that runs on
-    /// isn't the page's to know.
+    /// isn't the page's to know. The provider the pick names comes first:
+    /// the row that lists its model can be another one it's an alias of.
     private func offeredLevels(of reasoning: ModelChooserReasoning) -> [ReasoningEffortLevel] {
-        guard let pick, let provider = pickedProvider else { return reasoning.levels }
+        guard let pick, let provider = catalog.providers.row(named: pick.provider) ?? pickedProvider else { return reasoning.levels }
         return provider.reasoningLevels(for: pickedRow?.model.id ?? pick.model, of: reasoning.levels)
     }
 

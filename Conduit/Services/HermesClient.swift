@@ -6542,7 +6542,8 @@ struct ProviderInfo: Equatable {
     /// The levels of `levels` that `model` takes on this route, in their
     /// order: the ones it declares, less Off where the route refuses it.
     /// All of them where Hermes says nothing narrower, and where it leaves
-    /// none a setting offers.
+    /// none a setting offers (a model that declares only words Conduit
+    /// doesn't list, too): a picker is never empty.
     func reasoningLevels(
         for model: String,
         of levels: [ReasoningEffortLevel] = ReasoningEffortLevel.allCases

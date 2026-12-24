@@ -174,6 +174,33 @@ final class PlanLimitsStateTests: XCTestCase {
         XCTAssertEqual(appState.reasoningLevelsOnScreen, [.off, .low])
         appState.activeSessionId = "another"
         XCTAssertEqual(appState.reasoningLevelsOnScreen, [.off, .high])
+
+        // Nor is a voice job's chat always the profile in use's.
+        let client = HermesClient(connection: HermesConnection(baseUrl: "https://one.example", ticket: "ticket"), profile: appState.activeProfile)
+        client.noteSessionProfile("atlas", for: ["job"])
+        appState.client = client
+        appState.activeSessionId = "job"
+        XCTAssertEqual(appState.reasoningLevelsOnScreen, [.off, .low])
+    }
+
+    /// So does a Bot Chat kept in the pane or a window, left with another
+    /// profile in use.
+    func testAKeptBotChatsReasoningMenuFollowsItsBotsProfile() {
+        let appState = makeAppState()
+        let dashboardID = UUID()
+        let state = ChatState()
+        state.followedRuntime.provider = "gufo"
+        state.followedRuntime.model = "qwen"
+        let kept = BackgroundChat(
+            sessionIDs: ["bot-runtime"], durableSessionID: nil, title: "Atlas",
+            dashboardID: dashboardID, profile: "default", isBotChat: true,
+            botChatCopyOwner: BackgroundChat.BotChatCopyOwner(bot: "atlas", openAs: "bot-runtime"), state: state
+        )
+        let composer = KeptComposerChat(kept, appState: appState)
+        appState.noteReasoningLevels(in: reasoningAnswer(["none", "high"]), for: PlanLimitsOwner(dashboardID: dashboardID, profile: "default"))
+        XCTAssertEqual(composer.reasoningLevelsOnScreen, ReasoningEffortLevel.allCases)
+        appState.noteReasoningLevels(in: reasoningAnswer(["none", "low"]), for: PlanLimitsOwner(dashboardID: dashboardID, profile: "atlas"))
+        XCTAssertEqual(composer.reasoningLevelsOnScreen, [.off, .low])
     }
 
     /// A new chat's menu follows the model picked for it, as its chip does,

@@ -108,9 +108,9 @@ final class ModelQuickPicksTests: XCTestCase {
         let levels: [ReasoningEffortLevel] = [.off, .low, .high]
         XCTAssertEqual(ReasoningEffortSteps.level(stepping: .medium, by: 1, levels: levels), .high)
         XCTAssertEqual(ReasoningEffortSteps.level(stepping: .medium, by: -1, levels: levels), .low)
-        XCTAssertEqual(ReasoningEffortSteps.level(stepping: .max, by: 1, levels: levels), .high)
         XCTAssertEqual(ReasoningEffortSteps.level(stepping: .max, by: -1, levels: levels), .high)
-        XCTAssertEqual(ReasoningEffortSteps.level(stepping: .off, by: -1, levels: [.low, .high]), .low)
+        XCTAssertNil(ReasoningEffortSteps.level(stepping: .max, by: 1, levels: levels), "a step up never lowers it")
+        XCTAssertNil(ReasoningEffortSteps.level(stepping: .off, by: -1, levels: [.low, .high]))
     }
 
     /// A setting whose reasoning has fewer levels (a helper's slot, no

@@ -4434,6 +4434,35 @@ extension AppStateMultiDashboardTests {
         XCTAssertEqual(appState.reasoningLevelsOnScreen, [.off, .low])
     }
 
+    /// The ring reads the profile in use's catalog, so a Bot Chat's own is
+    /// read once beside it; a chat in the profile in use sends nothing.
+    func testABotChatsLevelsAreReadOnceFromItsBotsProfile() async throws {
+        let (appState, held, _) = heldSwitchFixture()
+        appState.isConnected = true
+        appState.updateChatRuntimeState {
+            $0.provider = "gufo"
+            $0.model = "qwen"
+        }
+        func reads() -> [String?] { held.sent.filter { $0.path == "/api/model/options" }.map(\.query) }
+        await appState.readReasoningLevelsWhereChatRuns()
+        XCTAssertEqual(reads(), [])
+
+        appState.activeSessionId = "bot-runtime"
+        appState.noteBotChatSessionForTesting("bot-runtime", profile: "atlas")
+        let read = Task { await appState.readReasoningLevelsWhereChatRuns() }
+        try await held.waitForRequests(1)
+        try await held.answer(["providers": [[
+            "slug": "gufo", "name": "Gufo", "models": ["qwen"],
+            "capabilities": ["qwen": ["reasoning": true, "reasoning_efforts": ["none", "low"]] as [String: Any]],
+        ] as [String: Any]]])
+        await read.value
+        XCTAssertEqual(reads(), ["explicit_only=true&profile=atlas"])
+        XCTAssertEqual(appState.reasoningLevelsOnScreen, [.off, .low])
+
+        await appState.readReasoningLevelsWhereChatRuns()
+        XCTAssertEqual(reads().count, 1)
+    }
+
     /// Issue 2713: leaving the Model page cancels its read, and the
     /// cancelled read put "Could not load model defaults: That was
     /// interrupted" on the chat's composer.

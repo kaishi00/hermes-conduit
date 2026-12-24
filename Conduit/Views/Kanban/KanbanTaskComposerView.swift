@@ -534,7 +534,12 @@ struct KanbanModelOverrideSheet: View {
             }
             .task { await loadOptions() }
             .task(id: profile) {
-                if let profile { profileProviders = await store.modelProviders(of: profile) } else { profileProviders = [] }
+                // Reassigned meanwhile: every level until the new one's is in.
+                profileProviders = []
+                guard let profile else { return }
+                let read = await store.modelProviders(of: profile)
+                guard !Task.isCancelled else { return }
+                profileProviders = read
             }
             .onAppear {
                 seedCustomFields()

@@ -420,7 +420,7 @@ extension AppState {
     /// profile in use's until its own were read.
     func keptChatModelProviders() -> [ProviderInfo] {
         onChatRuntimeValue(unreachable: []) {
-            let profile = activeChatStoreProfile
+            let profile = chatOnScreenRunsIn
             let kept = keptAnswer(KeptRoute.providerQuotas, profile: profile) ?? keptAnswer(KeptRoute.modelOptions, profile: profile)
             return kept.map(Self.modelProviders(in:)) ?? keptModelProviders()
         }

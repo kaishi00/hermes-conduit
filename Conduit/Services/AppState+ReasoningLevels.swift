@@ -33,11 +33,14 @@ extension AppState {
         return rows.row(named: provider)?.reasoningLevels(for: model) ?? ReasoningEffortLevel.allCases
     }
 
+    /// Whether any model read takes fewer: until one does, whose chat it is
+    /// needn't be looked up.
+    var narrowsReasoning: Bool { narrowedReasoning.values.contains { !$0.isEmpty } }
+
     /// The chat on screen's, a far chat's from its own dashboard.
     /// ComposerInputs reads it, so an answer landing redraws the menu.
     var reasoningLevelsOnScreen: [ReasoningEffortLevel] {
-        // Whose chat it is matters only once some model takes fewer.
-        guard narrowedReasoning.values.contains(where: { !$0.isEmpty }) else { return ReasoningEffortLevel.allCases }
+        guard narrowsReasoning else { return ReasoningEffortLevel.allCases }
         let owner = reasoningLevelsOwnerOnScreen
         let route = modelRouteOnScreen
         return reasoningLevels(dashboardID: owner.dashboardID, profile: owner.profile, provider: route.provider, model: route.model)
@@ -50,17 +53,24 @@ extension AppState {
         return (chatRuntimeState.provider, chatRuntimeState.model)
     }
 
-    /// Where the chat on screen's turns run: its bot's profile for a Bot
-    /// Chat, whatever profile is in use.
-    private var reasoningLevelsOwnerOnScreen: PlanLimitsOwner {
-        PlanLimitsOwner(dashboardID: planLimitsOwnerOnScreen.dashboardID, profile: activeChatStoreProfile)
+    /// The profile the chat on screen's turns run in, whatever profile is in
+    /// use: the one its session was opened for (a voice job's), or its bot's
+    /// for a Bot Chat.
+    var chatOnScreenRunsIn: String {
+        let opened: String? = onChatRuntimeValue(unreachable: nil) { activeSessionId.flatMap { client?.sessionProfile(for: $0) } }
+        return opened ?? activeChatStoreProfile
     }
 
-    /// Reads the levels a Bot Chat's own models take, which the ring's read
+    private var reasoningLevelsOwnerOnScreen: PlanLimitsOwner {
+        PlanLimitsOwner(dashboardID: planLimitsOwnerOnScreen.dashboardID, profile: chatOnScreenRunsIn)
+    }
+
+    /// Reads the levels its models take for a chat that runs in another
+    /// profile than the one in use (a Bot Chat), which the ring's read
     /// (the profile in use's) doesn't say: once, over the dashboard's route,
     /// so the chat's socket isn't held. The Model sheet's read, the chat's
     /// own, brings them up to date.
-    func readReasoningLevelsOfBotChatOnScreen() async {
+    func readReasoningLevelsWhereChatRuns() async {
         let owner = reasoningLevelsOwnerOnScreen
         guard !profilesMatch(owner.profile, planLimitsOwnerOnScreen.profile), narrowedReasoning[owner] == nil else { return }
         switch chatRuntimeRoute {
