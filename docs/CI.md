@@ -293,8 +293,8 @@ run skips it, and the job fails if either step failed.
 
 #### Tests every 3 hours
 
-A PR's and a push's Smoke build and test nothing, whatever they change: no
-simulator boots and no test runs (Eric, 2026-12-05 and again 2026-12-24).
+A PR's and a push's Smoke build the app and run no tests, whatever they
+change: no simulator boots (Eric, 2026-12-05 and again 2026-12-24).
 `test_no_pr_or_push_boots_a_simulator` holds it, and an exception is Eric's to
 make. #5096 made one from 2026-12-20 to 12-24: a PR that touched any file
 mentioning guests (`AppState.swift`, `RootView.swift`, the main string
