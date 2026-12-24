@@ -203,6 +203,26 @@ final class PlanLimitsStateTests: XCTestCase {
         XCTAssertEqual(composer.reasoningLevelsOnScreen, [.off, .low])
     }
 
+    /// And a voice job's chat, by the profile its session was opened for.
+    func testAKeptVoiceJobChatsReasoningMenuFollowsItsOwnProfile() {
+        let appState = makeAppState()
+        let client = HermesClient(connection: HermesConnection(baseUrl: "https://one.example", ticket: "ticket"), profile: "default")
+        client.noteSessionProfile("atlas", for: ["job"])
+        appState.client = client
+        let dashboardID = UUID()
+        let state = ChatState()
+        state.followedRuntime.provider = "gufo"
+        state.followedRuntime.model = "qwen"
+        let kept = BackgroundChat(
+            sessionIDs: ["job", "stored-job"], durableSessionID: "stored-job", title: "Job",
+            dashboardID: dashboardID, profile: "default", isBotChat: false, state: state
+        )
+        XCTAssertEqual(appState.keptChatRunsIn(kept), "atlas")
+        appState.noteReasoningLevels(in: reasoningAnswer(["none", "high"]), for: PlanLimitsOwner(dashboardID: dashboardID, profile: "default"))
+        appState.noteReasoningLevels(in: reasoningAnswer(["none", "low"]), for: PlanLimitsOwner(dashboardID: dashboardID, profile: "atlas"))
+        XCTAssertEqual(KeptComposerChat(kept, appState: appState).reasoningLevelsOnScreen, [.off, .low])
+    }
+
     /// A new chat's menu follows the model picked for it, as its chip does,
     /// not the one the last chat ran.
     func testANewChatsReasoningMenuFollowsTheModelPickedForIt() {

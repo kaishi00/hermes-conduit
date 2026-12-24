@@ -27,15 +27,19 @@ extension AppState {
                                   shown: runtime.slashCommands, byOwner: runtime.slashCommandsByOwner)
     }
 
-    /// The profile a kept chat's turns run in: a Bot Chat's bot's, whatever
-    /// profile was in use as it was left, else the chat's.
+    /// The profile a kept chat's turns run in, whatever profile was in use
+    /// as it was left: a Bot Chat's bot's, or the one its session was opened
+    /// for (a voice job's), as on screen (`chatOnScreenRunsIn`); else the
+    /// chat's.
     func keptChatRunsIn(_ chat: BackgroundChat) -> String {
         // A kept Bot Chat's own bot, as it was left (its ids can carry an
         // alias of a chat it replaced, issue 4819); else the bot the catalog
         // read names for this chat when it is open (`slashCatalogScope`),
         // read on the chat's own dashboard.
-        chat.botChatCopyOwner?.bot ?? readingKeptChatRuntime(chat) {
-            chat.sessionIDs.sorted().lazy.compactMap { self.botChatStoreProfile(forSessionID: $0) }.first
+        chat.botChatCopyOwner?.bot ?? readingKeptChatRuntime(chat) { () -> String? in
+            let ids = chat.sessionIDs.sorted()
+            return ids.lazy.compactMap { self.botChatStoreProfile(forSessionID: $0) }.first
+                ?? ids.lazy.compactMap { self.client?.sessionProfile(for: $0) }.first
         } ?? chat.profile
     }
 
