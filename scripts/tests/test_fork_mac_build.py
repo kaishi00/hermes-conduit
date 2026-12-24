@@ -51,7 +51,7 @@ class ForkMacBuildTests(unittest.TestCase):
             env=dict(os.environ, PATH=self.tmp + os.pathsep + os.environ["PATH"], STUB=self.tmp,
                      GH_TOKEN="stub", **env))
 
-    def _smoke(self, changed="Conduit/App.swift", trusted="false", labels=(), guest="false", event="pull_request"):
+    def _smoke(self, changed="Conduit/App.swift", trusted="false", labels=(), event="pull_request"):
         out, summary = os.path.join(self.tmp, "out"), os.path.join(self.tmp, "summary")
         for path in (out, summary):
             open(path, "w").close()
@@ -67,18 +67,16 @@ class ForkMacBuildTests(unittest.TestCase):
                   '[ "$2" = repos/k/conduit/pulls/42 ] || exit 1\n'
                   'jq -r "$4" "$STUB/labels"\n',
         }, EVENT=event, PR_HEAD="current", PR_NUMBER="42", BASE_REF="main", FRESH="true", PUSH_BEFORE="",
-            GUEST=guest, TRUSTED=trusted, CHANGED=changed, GITHUB_REPOSITORY="k/conduit",
+            TRUSTED=trusted, CHANGED=changed, GITHUB_REPOSITORY="k/conduit",
             GITHUB_OUTPUT=out, GITHUB_STEP_SUMMARY=summary)
         self.assertEqual(result.returncode, 0, result.stderr)
         return read(out).strip(), read(summary)
 
     def test_a_forks_pr_is_held_until_it_has_the_label(self):
-        for guest in ("false", "true"):
-            with self.subTest(guest=guest):
-                smoke, why = self._smoke(guest=guest, labels=["bug", "run-review-later"])
-                self.assertEqual(smoke, "smoke=held")
-                self.assertIn("run-review", why)
-                self.assertEqual(self._smoke(guest=guest, labels=["bug", "run-review"])[0], "smoke=true")
+        smoke, why = self._smoke(labels=["bug", "run-review-later"])
+        self.assertEqual(smoke, "smoke=held")
+        self.assertIn("run-review", why)
+        self.assertEqual(self._smoke(labels=["bug", "run-review"])[0], "smoke=true")
 
     def test_a_trusted_pr_builds_without_the_label(self):
         self.assertEqual(self._smoke(trusted="true")[0], "smoke=true")

@@ -177,6 +177,8 @@ enum ConnectionURLPolicy {
 
     /// Whether what's sent to `address` can be read on the way: plain HTTP,
     /// except to this device or over Tailscale, which encrypts by itself.
+    /// A Tailscale name without its .ts.net ending can't be told from any other,
+    /// so it counts as readable.
     static func isReadableOnTheWay(_ address: String) -> Bool {
         guard let parts = URLComponents(string: address), parts.scheme?.lowercased() == "http", let name = parts.host else { return false }
         let host = name.lowercased().trimmingCharacters(in: CharacterSet(charactersIn: "[]"))

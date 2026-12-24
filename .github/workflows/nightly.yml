@@ -193,11 +193,11 @@ jobs:
         # The app without its Watch app and extensions (project-tests.yml).
         run: xcodegen generate --spec project-tests.yml
 
-      - name: Build and boot the simulator in parallel
+      - name: Build, then boot a simulator if this run tests
         id: build
         # ci-prepare-smoke.sh (bounded device lookup, boot and bootstatus) runs
-        # in the background while this runner compiles, so the ~2.5 min boot
-        # hides behind the build. Exports XCRUN_FILE, DESTINATION and
+        # once the build is done: a booted simulator halves the speed of a
+        # build beside it (docs/CI.md). Exports XCRUN_FILE, DESTINATION and
         # SIMULATOR_UDID for the steps below.
         env:
           # 1800 from a restored cache: it is the last Nightly's, so the day's
@@ -462,7 +462,7 @@ jobs:
         # The app without its Watch app and extensions (project-tests.yml).
         run: xcodegen generate --spec project-tests.yml
 
-      - name: Build and boot the simulator in parallel
+      - name: Build, then boot a simulator if this run tests
         env:
           # As in the unit shards: 1800 from a restored slim cache (often a
           # day of main behind; on Xcode 27 a cached build took 1213 s and
@@ -558,7 +558,7 @@ jobs:
       - name: Generate Xcode project
         run: xcodegen generate
 
-      - name: Build and boot the simulator in parallel
+      - name: Build, then boot a simulator if this run tests
         env:
           # 1800 either way: a cached build is usually a no-op, and a clean
           # one (no smoke build from this Xcode yet) gets the clean-build
