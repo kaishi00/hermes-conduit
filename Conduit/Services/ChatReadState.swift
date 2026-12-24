@@ -157,6 +157,10 @@ struct ChatReadState: Equatable {
     private(set) var lastShownAt: [String: [String: TimeInterval]] = [:]
     /// profile → durable ids the host's last answer named as still running.
     private(set) var hostRunning: [String: Set<String>] = [:]
+    /// profile → durable id → the activity of a chat last listed unread with
+    /// no turn open in it (never read once listed without one), so a reply
+    /// nobody has read stays unread as the next turn starts. Runtime only.
+    private(set) var unreadBeforeTurn: [String: [String: TimeInterval]] = [:]
 
     init(ledger: ChatReadLedger = ChatReadLedger()) {
         self.ledger = ledger
@@ -187,14 +191,22 @@ struct ChatReadState: Equatable {
     }
 
     /// A mark, or a row the host has shown for the chat that nothing has
-    /// seen: here, on another device (Hermes' watermark) or on Desktop.
+    /// seen: here, on another device (Hermes' watermark) or on Desktop. Until
+    /// the host has answered for this turn, the chat also stays as unread as
+    /// it was before it.
     private func isUnreadWhileRunning(_ session: SessionSummary, profile: String, now: Date) -> Bool {
         if isExplicitlyUnread(session, profile: profile, now: now) { return true }
         let id = Self.durableID(for: session)
         let seenAt = max(ledger.seenTimes[profile]?[id] ?? 0, session.readWatermark ?? 0,
                          desktopSeenTime(for: session, profile: profile) ?? 0)
-        guard let shownAt = lastShownAt[profile]?[id], seenAt > 0 else { return false }
-        return shownAt > seenAt + Self.activityClockSlack
+        let shownAt = lastShownAt[profile]?[id]
+        if seenAt > 0, let shownAt, shownAt > seenAt + Self.activityClockSlack { return true }
+        guard let before = unreadBeforeTurn[profile]?[id], before > seenAt + Self.activityClockSlack else { return false }
+        guard isRunningAtHost(session, profile: profile) else { return true }
+        // The host left this turn out of its answer. Where nothing says when
+        // the chat was last seen, the reply is the row it still shows, not a
+        // note of this turn that was listed before the turn was known.
+        return seenAt == 0 && (shownAt ?? 0) >= before - Self.activityClockSlack
     }
 
     func isRunningAtHost(_ session: SessionSummary, profile: String) -> Bool {
@@ -288,7 +300,8 @@ struct ChatReadState: Equatable {
     /// hasn't been asked about at this count: the ones `lastVisible` can
     /// keep read. Only those whose seen time is known. Also a chat the host
     /// last said was running, until it says otherwise, and a `working` chat
-    /// Hermes flags, to learn whether an earlier reply in it is unseen.
+    /// Hermes flags or that was unread before its turn, to learn whether an
+    /// earlier reply in it is unseen.
     func needsLastVisible(_ sessions: [SessionSummary], profile: String,
                           working: Set<String> = []) -> [SessionSummary] {
         let due = sessions.filter { session in
@@ -296,7 +309,7 @@ struct ChatReadState: Equatable {
             guard let count = session.messageCount, session.lastActivityAt != nil,
                   ledger.markedUnread[profile]?.contains(id) != true else { return false }
             if hostRunning[profile]?.contains(id) == true { return true }
-            if working.contains(id), session.isUnread == true { return true }
+            if working.contains(id), session.isUnread == true || unreadBeforeTurn[profile]?[id] != nil { return true }
             guard let seen = ledger.seenCounts[profile]?[id], count > seen,
                   ledger.seenTimes[profile]?[id] != nil else { return false }
             return lastVisible[profile]?[id]?.answers(session) != true
@@ -335,6 +348,13 @@ struct ChatReadState: Equatable {
         if lastVisible[profile] != current { lastVisible[profile] = current }
     }
 
+    /// The host didn't say whether these chats (durable ids) still run: the
+    /// read failed or left them out. Only the live registry holds them now.
+    mutating func forgetHostRunning(_ ids: Set<String>, profile: String) {
+        guard let live = hostRunning[profile], !live.isDisjoint(with: ids) else { return }
+        hostRunning[profile] = live.subtracting(ids)
+    }
+
     /// The latest time Desktop had this conversation, under any of its ids.
     func desktopSeenTime(for session: SessionSummary, profile: String) -> TimeInterval? {
         guard let views = desktopSeenThrough[profile], !views.isEmpty else { return nil }
@@ -359,9 +379,12 @@ struct ChatReadState: Equatable {
     /// a listing that under-reported and recovers is told from a new reply
     /// by that answer alone, so without it the seen count stays put. Off
     /// unless the caller says so, so a new caller can't light false dots.
+    ///
+    /// `turnsOpen`: the durable ids with a turn running or waiting on the
+    /// user, where a running turn's dot is held; nil where it isn't.
     @discardableResult
     mutating func observe(_ sessions: [SessionSummary], profile: String, followsRewinds: Bool = false,
-                          now: Date = Date()) -> Set<String> {
+                          turnsOpen: Set<String>? = nil, now: Date = Date()) -> Set<String> {
         var seenThrough = Set<String>()
         var counts = ledger.seenCounts[profile] ?? [:]
         var listed = Set<String>()
@@ -449,7 +472,24 @@ struct ChatReadState: Equatable {
             let kept = times.filter { counts[$0.key] != nil }
             if kept != times { ledger.seenTimes[profile] = kept }
         }
+        if let turnsOpen { noteUnreadBeforeTurns(sessions, profile: profile, turnsOpen: turnsOpen, now: now) }
         return seenThrough
+    }
+
+    /// Remembers which chats are unread while no turn is open in them.
+    private mutating func noteUnreadBeforeTurns(_ sessions: [SessionSummary], profile: String,
+                                                turnsOpen: Set<String>, now: Date) {
+        var before = unreadBeforeTurn[profile] ?? [:]
+        for session in sessions {
+            let id = Self.durableID(for: session)
+            guard !turnsOpen.contains(id) else { continue }
+            before[id] = isUnread(session, profile: profile, now: now) ? session.lastActivityAt ?? .infinity : nil
+        }
+        if before.count > ChatReadLedger.maxSeenCountsPerProfile {
+            let listed = Set(sessions.map(Self.durableID(for:)))
+            before = before.filter { listed.contains($0.key) }
+        }
+        if unreadBeforeTurn[profile] ?? [:] != before { unreadBeforeTurn[profile] = before }
     }
 
     /// The user is looking at this conversation: everything in it is seen,
@@ -475,6 +515,7 @@ struct ChatReadState: Equatable {
         } else {
             seenPendingRefresh[key] = date
         }
+        unreadBeforeTurn[profile]?[id] = nil
         clearMark(session, profile: profile)
     }
 
@@ -618,6 +659,7 @@ struct ChatReadState: Equatable {
         lastVisible[profile]?[id] = nil
         lastShownAt[profile]?[id] = nil
         hostRunning[profile]?.remove(id)
+        unreadBeforeTurn[profile]?[id] = nil
         clearMark(session, profile: profile)
         pendingServerValues[key] = nil
         seenPendingRefresh[key] = nil

@@ -1102,6 +1102,10 @@ final class AppState: ObservableObject {
         get { shownRuntime.lastVisibleFailureLogged }
         set { shownRuntime.lastVisibleFailureLogged = newValue }
     }
+    var lastVisibleRecheck: Task<Void, Never>? {
+        get { shownRuntime.lastVisibleRecheck }
+        set { shownRuntime.lastVisibleRecheck = newValue }
+    }
     var chatLatestPreviews: ChatLatestPreviews {
         get { shownRuntime.chatLatestPreviews }
         set { shownRuntime.chatLatestPreviews = newValue }

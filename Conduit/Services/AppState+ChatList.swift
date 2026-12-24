@@ -1189,6 +1189,7 @@ extension AppState {
             byStoredID[session.storedSessionId ?? session.id] = LastVisibleAsk(
                 durableID: ChatReadState.durableID(for: session), count: count, activity: session.lastActivityAt)
         }
+        let asked = Set(byStoredID.values.map(\.durableID))
         let path = DashboardPath.withProfile(
             "/api/plugins/conduit_push/sessions/last-visible", profile: profile,
             parameter: notifierPlugin.dashboardProfileParameter)
@@ -1202,15 +1203,42 @@ extension AppState {
                 lastVisibleFailureLogged = true
                 sessionCatalogLog.debug("Last visible read failed: \(LogRedaction.describing(error), privacy: .public)")
             }
+            // Nor does an older answer keep holding a chat whose turn may be over.
+            guard bridge === dashboardTicketBridge else { return }
+            updateChatReadState { $0.forgetHostRunning(asked, profile: profile) }
             return
         }
         lastVisibleFailureLogged = false
-        guard isSceneActive, bridge === dashboardTicketBridge, profile == activeProfile,
-              let values = Self.lastVisibleValues(from: response, asked: byStoredID), !values.isEmpty
-        else { return }
+        guard isSceneActive, bridge === dashboardTicketBridge, profile == activeProfile else { return }
+        let values = Self.lastVisibleValues(from: response, asked: byStoredID) ?? [:]
         let running = Self.lastVisibleRunning(from: response, asked: byStoredID)
-        updateChatReadState { $0.recordLastVisible(values, profile: profile, running: running) }
-        observeChatReadState()
+        updateChatReadState {
+            if !values.isEmpty { $0.recordLastVisible(values, profile: profile, running: running) }
+            $0.forgetHostRunning(asked.subtracting(values.keys), profile: profile)
+        }
+        if !values.isEmpty { observeChatReadState() }
+        scheduleHostRunningRecheck()
+    }
+
+    /// A chat the host said is running is asked about again on its own: the
+    /// list's poll slows down and stops off screen, and that answer is what
+    /// lights the dot of a turn that ended, and counts it on the app icon.
+    private func scheduleHostRunningRecheck() {
+        lastVisibleRecheck?.cancel()
+        lastVisibleRecheck = nil
+        let profile = activeProfile
+        guard pluginHoldsRunningTurns,
+              readStateSessions.contains(where: { chatReadState.isRunningAtHost($0, profile: profile) }) else { return }
+        let wait = PollCadence.stretched(Self.desktopViewsInterval, by: deviceConditions())
+        let runtime = shownRuntime
+        lastVisibleRecheck = Task { [weak self, weak runtime] in
+            try? await Task.sleep(for: .seconds(wait))
+            guard let self, !Task.isCancelled, self.shownRuntime === runtime else { return }
+            self.lastVisibleRecheck = nil
+            await self.refreshLastVisibleIfNeeded()
+            // Not asked (the list's poll just did, or Conduit is off screen): try again.
+            if self.lastVisibleRecheck == nil { self.scheduleHostRunningRecheck() }
+        }
     }
 
     /// The most chats one last-visible read asks about (the plugin's cap).
@@ -1443,9 +1471,13 @@ extension AppState {
         let listed = readStateSessions
         var seenThrough = Set<String>()
         let followsRewinds = pluginAnswersLastVisible
+        let turnsOpen = pluginHoldsRunningTurns
+            ? Set(listed.filter { sessionLiveStatus($0) != nil || chatReadState.isRunningAtHost($0, profile: profile) }
+                .map(ChatReadState.durableID(for:)))
+            : nil
         let now = chatReadStateNow()
         updateChatReadState {
-            seenThrough = $0.observe(listed, profile: profile, followsRewinds: followsRewinds, now: now)
+            seenThrough = $0.observe(listed, profile: profile, followsRewinds: followsRewinds, turnsOpen: turnsOpen, now: now)
         }
         clearHermesFlagsSeenHere(listed.filter { seenThrough.contains(ChatReadState.durableID(for: $0)) }, profile: profile)
         noteActiveChatSeen(respectingMarks: true)
