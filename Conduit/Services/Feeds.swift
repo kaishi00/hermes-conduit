@@ -152,6 +152,17 @@ struct FeedReport: Identifiable, Hashable {
         return drawsNothingFetched(MarkdownParser.parse(drawn)) ? drawn : nil
     }
 
+    /// The start of a report's body as its row draws it: one plain line, as
+    /// a scheduled job's preview is. Heading, quote and list markers come
+    /// off each line first, while the lines are still there to tell.
+    static func rowPreview(_ body: String) -> String {
+        let line = String(body.trimmingCharacters(in: .whitespacesAndNewlines).prefix(1000))
+            .replacingOccurrences(of: "(?m)^ {0,3}(?:#{1,6} +|> ?|[-*+] +|[0-9]+[.)] +)", with: "", options: .regularExpression)
+            .split(whereSeparator: \.isWhitespace)
+            .joined(separator: " ")
+        return HermesInboxItem.plainPreview(line)
+    }
+
     private static func drawsNothingFetched(_ blocks: [MarkdownBlock]) -> Bool {
         blocks.allSatisfy { block in
             switch block {

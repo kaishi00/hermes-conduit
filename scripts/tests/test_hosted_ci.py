@@ -1,6 +1,7 @@
 """Hosted-only preparation, retry selection, and discovery regressions."""
 import json
 import os
+import plistlib
 import shutil
 import subprocess
 import sys
@@ -157,13 +158,26 @@ class HostedPreparationTests(unittest.TestCase):
     def test_existing_pin_does_not_trigger_reporting_lookup_or_reuse_stale_metadata(self):
         self._assert_preparation(existing_pin=True)
 
+    def test_a_simulator_whose_services_cannot_be_turned_off_is_still_prepared(self):
+        self._assert_preparation(services_file="unreadable")
+
+    def test_a_service_already_turned_off_stays_off(self):
+        self._assert_preparation(services_file="another service")
+
     def _assert_preparation(self, clipboard_exit=0, forbid_post_boot=False,
-                            cache_failure=False, summary_failure=False, delayed_inventory=False, existing_pin=False):
+                            cache_failure=False, summary_failure=False, delayed_inventory=False, existing_pin=False,
+                            services_file=None):
         self.assertTrue(os.path.isfile(os.path.join(SCRIPTS_DIR, "ci-prepare-smoke.sh")))
         with tempfile.TemporaryDirectory() as tmp:
             bindir = os.path.join(tmp, "bin")
             os.mkdir(bindir)
             calls = os.path.join(tmp, "calls")
+            services = os.path.join(tmp, "com.apple.CoreSimulator.SimDevice.PINNED", "disabled.plist")
+            if services_file:
+                os.mkdir(os.path.dirname(services))
+                with open(services, "wb") as fh:
+                    fh.write(plistlib.dumps({"com.example.other": True})
+                             if services_file == "another service" else b"not a plist")
             inventory = {"devices": {
                 "com.apple.CoreSimulator.SimRuntime.iOS-26-5": [
                     {"name": "iPhone 17 Pro", "udid": "PINNED", "isAvailable": True}],
@@ -172,7 +186,7 @@ class HostedPreparationTests(unittest.TestCase):
             for name, body in {
                 "defaults": 'echo "clipboard|$*" >> "$CALLS"\nexit ' + str(clipboard_exit),
                 "xcrun": 'echo "xcrun|$*" >> "$CALLS"\n'
-                         'if [ "$*" = "simctl boot PINNED" ]; then touch "$BOOTED"; fi\n'
+                         'if [ "$*" = "simctl boot PINNED" ]; then touch "$BOOTED"; cp "$SERVICES" "$AT_BOOT"; fi\n'
                          'if [ "$*" = "simctl list devices available -j" ]; then\n'
                          'if [ "$FORBID_POST_BOOT" = 1 ] && [ -f "$BOOTED" ]; then exit 42; fi\n'
                          'if [ "$DELAYED_INVENTORY" = 1 ] && [ ! -f "$FIRST_LOOKUP" ]; then\n'
@@ -192,6 +206,7 @@ class HostedPreparationTests(unittest.TestCase):
                        GITHUB_ENV=os.path.join(tmp, "env"),
                        GITHUB_STEP_SUMMARY=os.path.join(tmp, "summary"),
                        LOG_DIR=os.path.join(tmp, "logs"), BOOTED=os.path.join(tmp, "booted"),
+                       SIMULATOR_LAUNCHD_ROOT=tmp, SERVICES=services, AT_BOOT=os.path.join(tmp, "at_boot"),
                        FIRST_LOOKUP=os.path.join(tmp, "first_lookup"),
                        FORBID_POST_BOOT=str(int(forbid_post_boot)),
                        CACHE_FAILURE=str(int(cache_failure)), DELAYED_INVENTORY=str(int(delayed_inventory)))
@@ -219,6 +234,16 @@ class HostedPreparationTests(unittest.TestCase):
             self.assertIn("xcrun|simctl bootstatus PINNED -b", operations)
             self.assertFalse(any("OTHER" in op or "erase" in op for op in operations))
             boot_index = operations.index("xcrun|simctl boot PINNED")
+            # The simulator's launchd reads the file as it starts, and a
+            # `simctl spawn` during the boot hangs for minutes instead.
+            self.assertFalse(any("simctl spawn" in op for op in operations))
+            warned = "::warning::could not turn off the simulator's unused services" in proc.stdout
+            self.assertEqual(warned, services_file == "unreadable", proc.stdout + proc.stderr)
+            if not warned:
+                with open(env["AT_BOOT"], "rb") as fh:
+                    off = plistlib.load(fh)
+                self.assertEqual("com.example.other" in off, services_file == "another service")
+                self.assertEqual({off.get(name) for name in ("com.apple.apsd", "com.apple.chronod")}, {True})
             self.assertFalse(any("simctl list devices" in op for op in operations[boot_index:]),
                              "diagnostic reporting must not add a post-boot inventory probe")
             if delayed_inventory:

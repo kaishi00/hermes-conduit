@@ -647,7 +647,8 @@ class SmokeJobRunnerTests(unittest.TestCase):
             fh.write("bash scripts/ci-prepare-smoke.sh\n")
         gh_env = os.path.join(self.tmp, "github_env")
         env = self._env(SIMULATOR_NAME="iPhone 17 Pro",
-                        DESTINATION_SETTLE_TIMEOUT_S="5")
+                        DESTINATION_SETTLE_TIMEOUT_S="5",
+                        SIMULATOR_LAUNCHD_ROOT=self.tmp)
         env.pop("DESTINATION", None)
         env.pop("LOG_DIR", None)
         env["GITHUB_ENV"] = gh_env
