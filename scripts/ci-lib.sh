@@ -18,6 +18,7 @@
 #                                not the job. Output lands in BOUNDED_OUTPUT.
 #   simulator_udid             - resolve the destination device UDID.
 #   reset_and_boot_simulator   - bounded shutdown/erase/boot recovery.
+#   quiet_simulator            - stops push and widgets in a simulator.
 #   now_iso                    - UTC timestamp for lane result documents.
 #   decimal_seconds            - a seconds override read as base 10, with a
 #                                fallback and a one-day ceiling.
@@ -437,6 +438,29 @@ reset_and_boot_simulator() {
     echo "::warning::simulator bootstatus did not confirm - letting xcodebuild boot the destination itself"
   fi
   return 0
+}
+
+# Stops the services of a booting or booted simulator ($1) that no test uses
+# and that take the runner from the tests: push (apsd), which on a runner
+# finds no certificate, tries again without end and logs every try, and the
+# widget host (chronod), which starts the built-in apps' widgets after a boot.
+# With both running, a hosted run was at 0% idle to its end, push and its
+# logging the biggest user, and tests met 10 s stalls (issue 5334). Disabled
+# as well as stopped, so a reboot of the device keeps them off; an erased or
+# new device needs this again. Best effort: the tests also run beside them.
+quiet_simulator() {
+  local udid="$1" service off="" started
+  started=$(date +%s)
+  for service in com.apple.apsd com.apple.chronod; do
+    if bounded_run 60 xcrun simctl spawn "$udid" launchctl disable "user/foreground/$service" \
+      && bounded_run 60 xcrun simctl spawn "$udid" launchctl bootout "user/foreground/$service"; then
+      off="$off $service"
+    else
+      echo "::warning::could not stop $service in the simulator - the tests run beside it"
+      printf '%s\n' "$BOUNDED_OUTPUT" | tail -n 3
+    fi
+  done
+  echo "stopped in the simulator:${off:- nothing} ($(( $(date +%s) - started ))s)"
 }
 
 now_iso() {

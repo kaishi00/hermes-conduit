@@ -99,6 +99,8 @@ class LostRuntimeRecoveryTests(unittest.TestCase):
         self.assertIn("simctl create iPhone 18 Pro iPhone 18 Pro com.apple.CoreSimulator.SimRuntime.iOS-27-0", calls,
                       "the newest available runtime that takes the type, not the lost 27.2")
         self.assertIn("simctl boot %s" % NEW, calls)
+        self.assertIn("simctl spawn %s launchctl disable user/foreground/com.apple.apsd" % NEW, calls,
+                      "a new device starts with its push service on")
         taken = subprocess.run(
             ["bash", "-c", '. "$1"; printf "%s\\n%s" "$DESTINATION" "$SIMULATOR_UDID"', "_", self.destination_file],
             capture_output=True, text=True,

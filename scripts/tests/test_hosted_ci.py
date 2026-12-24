@@ -157,8 +157,12 @@ class HostedPreparationTests(unittest.TestCase):
     def test_existing_pin_does_not_trigger_reporting_lookup_or_reuse_stale_metadata(self):
         self._assert_preparation(existing_pin=True)
 
+    def test_a_simulator_that_keeps_its_push_service_is_still_prepared(self):
+        self._assert_preparation(spawn_exit=1)
+
     def _assert_preparation(self, clipboard_exit=0, forbid_post_boot=False,
-                            cache_failure=False, summary_failure=False, delayed_inventory=False, existing_pin=False):
+                            cache_failure=False, summary_failure=False, delayed_inventory=False, existing_pin=False,
+                            spawn_exit=0):
         self.assertTrue(os.path.isfile(os.path.join(SCRIPTS_DIR, "ci-prepare-smoke.sh")))
         with tempfile.TemporaryDirectory() as tmp:
             bindir = os.path.join(tmp, "bin")
@@ -173,6 +177,7 @@ class HostedPreparationTests(unittest.TestCase):
                 "defaults": 'echo "clipboard|$*" >> "$CALLS"\nexit ' + str(clipboard_exit),
                 "xcrun": 'echo "xcrun|$*" >> "$CALLS"\n'
                          'if [ "$*" = "simctl boot PINNED" ]; then touch "$BOOTED"; fi\n'
+                         'if [ "$2" = spawn ]; then exit ' + str(spawn_exit) + '; fi\n'
                          'if [ "$*" = "simctl list devices available -j" ]; then\n'
                          'if [ "$FORBID_POST_BOOT" = 1 ] && [ -f "$BOOTED" ]; then exit 42; fi\n'
                          'if [ "$DELAYED_INVENTORY" = 1 ] && [ ! -f "$FIRST_LOOKUP" ]; then\n'
@@ -219,6 +224,16 @@ class HostedPreparationTests(unittest.TestCase):
             self.assertIn("xcrun|simctl bootstatus PINNED -b", operations)
             self.assertFalse(any("OTHER" in op or "erase" in op for op in operations))
             boot_index = operations.index("xcrun|simctl boot PINNED")
+            # Push and widgets stop as the boot starts, before it's waited
+            # for, or they take the runner from the tests (issue 5334).
+            spawn = "xcrun|simctl spawn PINNED launchctl %s user/foreground/%s"
+            services = ["com.apple.apsd", "com.apple.chronod"]
+            verbs = ["disable"] if spawn_exit else ["disable", "bootout"]
+            self.assertEqual(
+                operations[boot_index + 1:operations.index("xcrun|simctl bootstatus PINNED -b")],
+                [spawn % (verb, service) for service in services for verb in verbs])
+            for service in services:
+                self.assertEqual("::warning::could not stop %s" % service in proc.stdout, bool(spawn_exit))
             self.assertFalse(any("simctl list devices" in op for op in operations[boot_index:]),
                              "diagnostic reporting must not add a post-boot inventory probe")
             if delayed_inventory:
