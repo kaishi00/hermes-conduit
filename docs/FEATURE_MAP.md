@@ -14596,7 +14596,7 @@ conversation" with a Retry, with no red line under the composer. "For now"
 means Hermes answered and nothing about the answer says the next try would
 hear it again: not a chat that is gone (4007, or the session authority's
 `not_found`), too long to resume (4130), on a profile this Hermes doesn't
-serve, a different or foreign chat,
+serve, one whose history it refuses to send (401, 403), a different or foreign chat,
 another workspace's, or a Kanban worker's, which keep their own lines. An
 open that couldn't reach Hermes is not this either: the saved copy and the
 offline banner speak (see A chat while it opens). A history read answered
@@ -14613,7 +14613,7 @@ the chat again, on the chat's own dashboard. A message sent under the pill
 waits in the chat and starts one such read, then goes once the chat is live.
 The pill sits in the bar with the composer, so the last message scrolls clear
 of it, and VoiceOver hears it once as it comes up. It stays out while another
-chat is on its way in. A slash command's note over the saved copy is kept with
+chat is on its way in, and while the connection is gone. A slash command's note over the saved copy is kept with
 the chat and shows once Retry brings its rows back. A copy that was up because
 Hermes couldn't be reached stays the same way when the reconnect's restore fails
 for now: the pill takes over from the offline banner. If the connection goes

@@ -2814,7 +2814,7 @@ extension AppState {
                 // this gateway doesn't serve keeps its own line: trying
                 // again would hear the same.
                 let refusal = error as? RpcError
-                let asksNoRetry = refusal.map {
+                var asksNoRetry = refusal.map {
                     HermesClient.isSessionNotFoundError($0) || HermesClient.isResumeTooLongError($0) || $0.isProfileMismatch
                 } ?? false
                 // A server error on the history read, with the socket up,
@@ -2823,6 +2823,10 @@ extension AppState {
                 var serverError = false
                 if case DashboardTicketBridgeError.http(let status, _) = error {
                     serverError = (500...599).contains(status)
+                    // The history read's own refusal (another profile's
+                    // chat, a sign-in that doesn't allow it): its line says
+                    // what to do, and trying again would hear the same.
+                    if status == 401 || status == 403 { asksNoRetry = true }
                 }
                 if !chatRowsOnScreen.isEmpty, !resumeRPCFailedSessionNotFound, !asksNoRetry,
                    !shownChat.reconciliationCouldNotReachHermes || (serverError && isConnected),
