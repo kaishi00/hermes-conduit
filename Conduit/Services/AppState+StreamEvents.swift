@@ -870,7 +870,16 @@ extension AppState {
         let streamSessionId = sessionID(for: event)
         guard eventBelongsToActiveSession(streamSessionId) else { return }
         defer { schedulePresentationCacheFlush(for: streamSessionId) }
-        noteOpenChatStreamEvent()
+        // A speed-only tick says nothing about the chat receiving its
+        // reply: before the speed was carried, the parser dropped such
+        // ticks, so they never refreshed the stream's activity.
+        let speedOnlyTick: Bool
+        if case .usageTick(_, let context, let promptCache, let averageTps) = event {
+            speedOnlyTick = context == nil && promptCache == .unchanged && averageTps != nil
+        } else {
+            speedOnlyTick = false
+        }
+        if !speedOnlyTick { noteOpenChatStreamEvent() }
         LiveTurnActivities.shared?.observe(event, sessionID: streamSessionId)
         if let signal = ResponseHapticPolicy.signal(for: event) {
             applyResponseHapticSignal(signal)
