@@ -346,6 +346,7 @@ final class SentBubbleFlight {
             x: holds + (out.midX - holds) * grown - window.frame.minX,
             y: out.maxY - out.height * grown / 2 + up
         )
+        thread.contentsScale = view.traitCollection.displayScale
         thread.position = CGPoint(x: -window.frame.minX, y: up)
         thread.fillColor = UIColor.conduitUserBubbleShade.resolvedColor(with: view.traitCollection).cgColor
         thread.path = SentBubbleThread.path(
