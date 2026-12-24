@@ -9573,6 +9573,88 @@
         }
       }
     },
+    "An approval nobody has answered calls five minutes before it times out, instead of soon after it's raised. With a timeout of six minutes or less, nothing changes." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Eine unbeantwortete Freigabe löst den Anruf fünf Minuten vor ihrem Ablauf aus statt kurz nach der Anfrage. Bei einer Frist von sechs Minuten oder weniger ändert sich nichts."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Una aprobación sin responder llama cinco minutos antes de caducar, en lugar de poco después de pedirse. Con un plazo de seis minutos o menos, no cambia nada."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Une approbation restée sans réponse déclenche l'appel cinq minutes avant son expiration, au lieu de peu après la demande. Avec un délai de six minutes ou moins, rien ne change."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Persetujuan yang belum dijawab menelepon lima menit sebelum kedaluwarsa, bukan tak lama setelah diminta. Dengan batas waktu enam menit atau kurang, tidak ada yang berubah."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Un'approvazione senza risposta chiama cinque minuti prima della scadenza, invece che poco dopo la richiesta. Con una scadenza di sei minuti o meno non cambia nulla."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "未回答の承認は、依頼の直後ではなく期限切れの5分前に電話します。期限が6分以下の場合は変わりません。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "답하지 않은 승인은 요청 직후가 아니라 만료 5분 전에 전화합니다. 제한 시간이 6분 이하이면 달라지지 않습니다."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zgoda bez odpowiedzi dzwoni pięć minut przed wygaśnięciem, a nie krótko po prośbie. Przy limicie sześciu minut lub krótszym nic się nie zmienia."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Uma aprovação sem resposta liga cinco minutos antes de expirar, em vez de logo depois do pedido. Com um prazo de seis minutos ou menos, nada muda."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Если на запрос одобрения не ответили, звонок будет за пять минут до его истечения, а не вскоре после запроса. При сроке в шесть минут или меньше ничего не меняется."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Yanıtlanmayan bir onay, istendikten hemen sonra değil, süresi dolmadan beş dakika önce arar. Süre sınırı altı dakika veya daha kısaysa hiçbir şey değişmez."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "未回应的批准请求会在过期前五分钟来电，而不是提出后不久。超时时间为六分钟或更短时没有变化。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "未回應的核准會在逾期前五分鐘來電，而不是提出後不久。逾時時間為六分鐘或更短時沒有變化。"
+          }
+        }
+      }
+    },
     "API key" : {
       "localizations" : {
         "de" : {
@@ -64987,6 +65069,170 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "樂於助人"
+          }
+        }
+      }
+    },
+    "Hermes calls when a question has waited a minute, shortly before an approval times out, or when a request fails. In a live call you can answer out loud." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hermes ruft an, wenn er eine Minute auf die Antwort auf eine Frage gewartet hat, kurz bevor eine Freigabe abläuft oder wenn eine Anfrage fehlschlägt. In einem Live-Anruf kannst du laut antworten."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hermes llama cuando una pregunta lleva un minuto esperando, poco antes de que caduque una aprobación o cuando falla una solicitud. En una llamada en vivo puedes responder en voz alta."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hermes appelle quand une question attend depuis une minute, peu avant l'expiration d'une approbation, ou quand une demande échoue. Pendant un appel en direct, vous pouvez répondre à voix haute."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hermes menelepon saat pertanyaan sudah menunggu satu menit, sesaat sebelum persetujuan kedaluwarsa, atau saat permintaan gagal. Dalam panggilan langsung, Anda bisa menjawab dengan suara."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hermes chiama quando una domanda aspetta da un minuto, poco prima che un'approvazione scada o quando una richiesta non va a buon fine. In una chiamata live puoi rispondere a voce."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "質問が1分待っても返事がないとき、承認の期限が切れる少し前、またはリクエストが失敗したときにHermesが電話します。ライブ通話では声で答えられます。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "질문이 1분 동안 답을 기다렸거나, 승인이 만료되기 직전이거나, 요청이 실패하면 Hermes가 전화해요. 라이브 통화에서는 말로 답할 수 있어요."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hermes dzwoni, gdy pytanie przez minutę czeka na odpowiedź, na krótko przed wygaśnięciem zgody albo gdy prośba się nie powiedzie. W połączeniu Live możesz odpowiedzieć na głos."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O Hermes liga quando uma pergunta já esperou um minuto, pouco antes de uma aprovação expirar, ou quando um pedido falha. Em uma chamada ao vivo, você pode responder em voz alta."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hermes звонит, если вопрос минуту ждёт ответа, незадолго до истечения срока одобрения или если запрос не удался. В Live-звонке можно ответить вслух."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hermes, bir soru bir dakika beklediğinde, bir onayın süresi dolmadan kısa süre önce veya bir istek başarısız olduğunda arar. Canlı aramada sesli yanıt verebilirsiniz."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "提问等待满一分钟、批准即将过期前，或请求失败时，Hermes 会给你打电话。在实时通话中可以直接开口回答。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "提問等待滿一分鐘、核准即將逾期前，或請求失敗時，Hermes 會打電話給你。在即時通話中可以直接開口回答。"
+          }
+        }
+      }
+    },
+    "Hermes calls when a question has waited for you, shortly before an approval times out, or when a request fails. In a live call you can answer out loud." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hermes ruft an, wenn er auf die Antwort auf eine Frage gewartet hat, kurz bevor eine Freigabe abläuft oder wenn eine Anfrage fehlschlägt. In einem Live-Anruf kannst du laut antworten."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hermes llama cuando una pregunta lleva un rato esperando, poco antes de que caduque una aprobación o cuando falla una solicitud. En una llamada en vivo puedes responder en voz alta."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hermes appelle quand une question attend votre réponse, peu avant l'expiration d'une approbation, ou quand une demande échoue. Pendant un appel en direct, vous pouvez répondre à voix haute."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hermes menelepon saat pertanyaan sudah menunggu Anda, sesaat sebelum persetujuan kedaluwarsa, atau saat permintaan gagal. Dalam panggilan langsung, Anda bisa menjawab dengan suara."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hermes chiama quando una domanda aspetta una tua risposta, poco prima che un'approvazione scada o quando una richiesta non va a buon fine. In una chiamata live puoi rispondere a voce."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "質問が返事を待っているとき、承認の期限が切れる少し前、またはリクエストが失敗したときにHermesが電話します。ライブ通話では声で答えられます。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "질문이 답을 기다렸거나, 승인이 만료되기 직전이거나, 요청이 실패하면 Hermes가 전화해요. 라이브 통화에서는 말로 답할 수 있어요."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hermes dzwoni, gdy pytanie czeka na odpowiedź, na krótko przed wygaśnięciem zgody albo gdy prośba się nie powiedzie. W połączeniu Live możesz odpowiedzieć na głos."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O Hermes liga quando uma pergunta espera pela sua resposta, pouco antes de uma aprovação expirar, ou quando um pedido falha. Em uma chamada ao vivo, você pode responder em voz alta."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hermes звонит, если вопрос ждёт ответа, незадолго до истечения срока одобрения или если запрос не удался. В Live-звонке можно ответить вслух."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hermes, bir soru yanıtınızı beklediğinde, bir onayın süresi dolmadan kısa süre önce veya bir istek başarısız olduğunda arar. Canlı aramada sesli yanıt verebilirsiniz."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "提问等待你回答时、批准即将过期前，或请求失败时，Hermes 会给你打电话。在实时通话中可以直接开口回答。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "提問等待你回答時、核准即將逾期前，或請求失敗時，Hermes 會打電話給你。在即時通話中可以直接開口回答。"
           }
         }
       }
@@ -126837,6 +127083,88 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "檢閱"
+          }
+        }
+      }
+    },
+    "Ring about approvals just before they expire" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bei Freigaben erst kurz vor Ablauf anrufen"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Llamar por aprobaciones justo antes de que caduquen"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Appeler pour une approbation juste avant son expiration"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Telepon soal persetujuan sesaat sebelum kedaluwarsa"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chiama per le approvazioni poco prima che scadano"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "承認の電話は期限切れの直前にする"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "승인 전화는 만료 직전에 걸기"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dzwoń w sprawie zgód tuż przed ich wygaśnięciem"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ligar sobre aprovações pouco antes de expirarem"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Звонить об одобрениях незадолго до их истечения"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Onaylar için süresi dolmadan hemen önce ara"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "批准请求即将过期时再来电"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "核准即將逾期時再來電"
           }
         }
       }

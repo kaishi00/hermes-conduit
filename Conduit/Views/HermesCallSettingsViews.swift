@@ -489,7 +489,13 @@ struct HermesCallSettingsSection: View {
                         Toggle("Call about approvals and questions", isOn: optionalBinding(\.alerts))
                         Group {
                             // The wait is the next row's to tell while it's on.
-                            if draft.alerts == true, draft.quietAtScreen == true {
+                            if draft.alerts == true, draft.ringNearExpiry == true {
+                                if draft.quietAtScreen == true {
+                                    Text("Hermes calls when a question has waited for you, shortly before an approval times out, or when a request fails. In a live call you can answer out loud.")
+                                } else {
+                                    Text("Hermes calls when a question has waited a minute, shortly before an approval times out, or when a request fails. In a live call you can answer out loud.")
+                                }
+                            } else if draft.alerts == true, draft.quietAtScreen == true {
                                 Text("Hermes calls when it has waited for your OK or an answer, or when a request fails. In a live call you can answer out loud.")
                             } else {
                                 Text("Hermes calls when it has waited a minute for your OK or an answer, or when a request fails. In a live call you can answer out loud.")
@@ -497,6 +503,12 @@ struct HermesCallSettingsSection: View {
                         }
                         .scaledFont(.caption)
                         .foregroundStyle(.secondary)
+                    }
+                    if draft.alerts == true, draft.ringNearExpiry != nil {
+                        Toggle("Ring about approvals just before they expire", isOn: optionalBinding(\.ringNearExpiry))
+                        Text("An approval nobody has answered calls five minutes before it times out, instead of soon after it's raised. With a timeout of six minutes or less, nothing changes.")
+                            .scaledFont(.caption)
+                            .foregroundStyle(.secondary)
                     }
                     if draft.alerts == true, draft.quietAtScreen != nil {
                         Toggle("Wait while I'm at a screen", isOn: optionalBinding(\.quietAtScreen))

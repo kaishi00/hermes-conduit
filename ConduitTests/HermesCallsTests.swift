@@ -1009,6 +1009,11 @@ extension VoiceConversationControllerTests {
         XCTAssertEqual(quiet?.payload["quiet_at_screen"] as? Bool, true)
         quiet?.quietAtScreen = false
         XCTAssertEqual(quiet?.payload["quiet_at_screen"] as? Bool, false, "turning it off is sent too")
+        XCTAssertNil(quiet?.payload["ring_near_expiry"], "a host without the setting refuses it")
+        var near = HermesCallSettings(json: ["enabled": true, "when_asked": true, "alerts": true, "ring_near_expiry": false, "min_gap_s": 120, "per_hour": 6, "per_day": 20])
+        XCTAssertEqual(near?.payload["ring_near_expiry"] as? Bool, false)
+        near?.ringNearExpiry = true
+        XCTAssertEqual(near?.payload["ring_near_expiry"] as? Bool, true)
     }
 
     func testARingingCallRingsOnlyWhenItCanBeAnswered() {
