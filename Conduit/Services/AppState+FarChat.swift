@@ -717,7 +717,7 @@ extension AppState {
     /// left mid-reply) were never noted on its kept client when they were
     /// on its own profile: a client on another profile taking its socket
     /// names their profile for them. One already noted for another profile (a
-    /// voice job's) keeps it.
+    /// voice job's) keeps it, under every id of its chat.
     func noteFollowedChatProfiles(of dashboardID: UUID, on next: HermesClient) {
         if let farChat, farChat.dashboardID == dashboardID {
             let ids = Array(offlineChatIdentities() ?? []) + [activeSessionId].compactMap { $0 }
@@ -726,11 +726,14 @@ extension AppState {
             if let bot = farBotChatProfile(in: dashboardID) {
                 next.noteSessionProfile(bot, for: ids)
             } else {
-                next.noteSessionProfile(farChat.profile, for: ids.filter { next.sessionProfile(for: $0) == nil })
+                let own = activeSessionId.flatMap { next.sessionProfile(for: $0) }
+                next.noteSessionProfile(own ?? farChat.profile, for: ids.filter { next.sessionProfile(for: $0) == nil })
             }
         }
         for chat in backgroundChats where chat.dashboardID == dashboardID {
-            next.noteSessionProfile(chat.profile, for: chat.sessionIDs.filter { next.sessionProfile(for: $0) == nil }.map(Optional.some))
+            let ids = chat.sessionIDs.sorted()
+            let own = ids.lazy.compactMap { next.sessionProfile(for: $0) }.first
+            next.noteSessionProfile(own ?? chat.profile, for: ids.filter { next.sessionProfile(for: $0) == nil })
         }
     }
 

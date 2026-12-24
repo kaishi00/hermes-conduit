@@ -233,7 +233,16 @@ final class PlanLimitsStateTests: XCTestCase {
         next.inheritSessionProfiles(from: client)
         appState.noteFollowedChatProfiles(of: dashboardID, on: next)
         XCTAssertEqual(next.sessionProfile(for: "job"), "atlas")
+        XCTAssertEqual(next.sessionProfile(for: "stored-job"), "atlas", "its other id too, noted or not")
         XCTAssertEqual(next.sessionProfile(for: "plain"), "default")
+
+        // What its box sends there names the job's profile, not the one in
+        // use when it was left.
+        let sender = HermesClient(connection: HermesConnection(baseUrl: "https://one.example", ticket: "ticket"), profile: "work")
+        appState.noteKeptChatProfile(kept, for: "job", on: sender)
+        appState.noteKeptChatProfile(plain, for: "plain", on: sender)
+        XCTAssertEqual(sender.sessionProfile(for: "job"), "atlas")
+        XCTAssertEqual(sender.sessionProfile(for: "plain"), "default")
 
         // The same for the one open in place there.
         appState.backgroundChats = []

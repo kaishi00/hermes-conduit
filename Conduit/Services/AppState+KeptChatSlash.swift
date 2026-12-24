@@ -42,6 +42,15 @@ extension AppState {
         } ?? chat.profile
     }
 
+    /// Requests about `target`, a kept chat's id, name the profile the chat
+    /// runs in when `client` is on another: a client that took its
+    /// dashboard's socket meanwhile may know the chat by its other ids only.
+    func noteKeptChatProfile(_ chat: BackgroundChat, for target: String, on client: HermesClient) {
+        let runsIn = keptChatRunsIn(chat)
+        guard !profilesMatch(client.profile ?? "default", runsIn) else { return }
+        client.noteSessionProfile(runsIn, for: [target])
+    }
+
     /// `owner`'s commands on a runtime that shows `shownOwner`'s: those on
     /// screen when they are its, else its last read, else the built-in ones.
     static func slashCommands(
@@ -104,6 +113,7 @@ extension AppState {
         guard let targetRuntime = keptChatRuntime(for: chat) else { return false }
         return await actAcrossAwaits(onRuntime: targetRuntime) {
             guard let client, let target = keptChatSendTarget(chat) else { return false }
+            noteKeptChatProfile(chat, for: target, on: client)
             do {
                 let result = try await executeGatewaySlash(client: client, sessionID: target, command: command.cleaned)
                 try await applyKeptChatSlashResult(result, chat: chat, aliasArgument: command.argument, client: client, depth: 0)

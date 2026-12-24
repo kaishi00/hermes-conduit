@@ -982,6 +982,29 @@ final class AuthorityQueueAppStateTests: XCTestCase {
         XCTAssertNil(kept.state.queuedSendRows["adm-2"])
     }
 
+    /// A kept chat of another profile than the one in use (a Bot Chat, a
+    /// voice job's) has its queue read there, and its next requests still
+    /// name that profile.
+    func testAKeptChatsQueueIsReadInTheProfileItRunsIn() async throws {
+        let appState = makeQueueAppState().appState
+        let socket = ClarifyFakeSocket()
+        let client = try await installAuthorityClient(appState, socket: socket, transport: ClarifyFakeTransport())
+        defer { client.disconnect() }
+        let kept = try makeKeptChat(appState, client: client)
+        client.noteSessionProfile("atlas", for: ["a"])
+        let sent = ClarifyGate()
+        socket.onSend = { sent.signal() }
+        let read = Task { @MainActor in await appState.readKeptChatQueue(kept, client: client, target: "a") }
+        try await sent.wait("the queue's read")
+        socket.onSend = nil
+        let request = try requestFrame(socket, at: socket.sentTexts.count - 1)
+        XCTAssertEqual(request["method"] as? String, "session.resume")
+        XCTAssertEqual((request["params"] as? [String: Any])?["profile"] as? String, "atlas")
+        try deliverResult(on: socket, to: request, result: ["session_id": "a", "running": true, "pending": [[String: Any]]()])
+        await read.value
+        XCTAssertEqual(client.sessionProfile(for: "a"), "atlas")
+    }
+
     private func requestFrame(_ socket: ClarifyFakeSocket, at index: Int) throws -> [String: Any] {
         let text = try XCTUnwrap(socket.sentTexts.indices.contains(index) ? socket.sentTexts[index] : nil)
         return try XCTUnwrap(JSONSerialization.jsonObject(with: Data(text.utf8)) as? [String: Any])
