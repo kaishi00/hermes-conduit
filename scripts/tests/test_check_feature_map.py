@@ -4,6 +4,7 @@ import contextlib
 import io
 import os
 import tempfile
+import time
 import unittest
 from unittest import mock
 
@@ -244,6 +245,27 @@ class CheckFeatureMapTests(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertIn("::warning::Couldn't check hermes-conduit-notifier", out.getvalue())
         self.assertIn("::warning::Couldn't check hermes-conduit-desktop", out.getvalue())
+
+    def test_lookups_on_github_name_only_the_missing_files(self):
+        paths = [f"src/File{n}.tsx" for n in range(100)]
+        gone = {"src/File0.tsx", "src/File57.tsx", "src/File99.tsx"}
+        with mock.patch.object(check, "on_main", side_effect=lambda repo, path: path not in gone):
+            self.assertEqual(check.missing_on_main("hermes-conduit-desktop", paths), gone)
+
+    def test_a_lookup_github_cant_answer_stops_the_rest(self):
+        asked = []
+
+        def on_main(repo, path):
+            asked.append(path)
+            if path == "0":
+                raise check.Unreachable("offline")
+            time.sleep(0.01)
+            return True
+
+        with mock.patch.object(check, "on_main", side_effect=on_main):
+            with self.assertRaises(check.Unreachable):
+                check.missing_on_main("hermes-conduit-desktop", [str(n) for n in range(2000)])
+        self.assertLess(len(asked), 1000)
 
     def test_a_missing_desktop_file_fails(self):
         code, out = self.run_check(ENTRY, desktop_files=())
