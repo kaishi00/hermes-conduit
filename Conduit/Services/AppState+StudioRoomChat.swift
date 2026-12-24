@@ -213,6 +213,8 @@ extension AppState {
             studioRoom = shown
             studioRoomOpening = nil
             besideChatLive.moved(keeping: backgroundChats)
+            // Saved as it opens, as one Hermes sends (a reply still running saves as it ends).
+            saveStudioRoomCopy()
             return nil
         }
         studioRoom = opening

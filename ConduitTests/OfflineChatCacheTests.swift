@@ -7639,7 +7639,7 @@ final class OfflineChatCacheTests: XCTestCase {
     /// The Room's open says why it can't show a chat, and shows a copy
     /// already followed as it is (DeepSeek on #5022).
     func testTheRoomsOpenSaysWhyAndAdoptsACopyAlreadyFollowed() async throws {
-        let (state, _, dashboard) = makeAppState()
+        let (state, store, dashboard) = makeAppState()
         let profile = state.runtimeOnScreen.activeProfile
         let gone = AppLocalization.string("That chat is no longer available.")
         let offline = AppLocalization.string(
@@ -7660,11 +7660,15 @@ final class OfflineChatCacheTests: XCTestCase {
         XCTAssertEqual(state.runtimeOnScreen.activeProfile, profile)
 
         state.isConnected = true
+        let rows = ChatState()
+        rows.messages = [ChatMessage(id: "a1", role: .assistant, content: "Done", timestamp: "1")]
         let copy = BackgroundChat(sessionIDs: ["f1", "rt-f1"], durableSessionID: "f1", title: "Duel",
-                                  dashboardID: dashboard, profile: profile, isBotChat: false, state: ChatState())
+                                  dashboardID: dashboard, profile: profile, isBotChat: false, state: rows)
         state.backgroundChats = [copy]
         let adopted = await state.openStudioRoomChat(session: "f1", profile: profile, title: "Duel", dashboardID: dashboard)
         XCTAssertNil(adopted)
+        XCTAssertEqual(store.loadTranscript("f1", dashboardID: dashboard, profile: profile)?.messages.map(\.id), ["a1"],
+                       "Saved as it opens")
         XCTAssertEqual(state.studioRoom?.ids, ["f1", "rt-f1"])
         XCTAssertEqual(state.studioRoom?.isOpening, false)
         XCTAssertNotNil(state.studioRoomChat)
