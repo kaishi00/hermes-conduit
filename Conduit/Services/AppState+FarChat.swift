@@ -726,14 +726,13 @@ extension AppState {
             if let bot = farBotChatProfile(in: dashboardID) {
                 next.noteSessionProfile(bot, for: ids)
             } else {
-                let own = activeSessionId.flatMap { next.sessionProfile(for: $0) }
+                // The id it's open as first, then its others.
+                let own = ([activeSessionId].compactMap { $0 } + ids.sorted()).lazy.compactMap { next.sessionProfile(for: $0) }.first
                 next.noteSessionProfile(own ?? farChat.profile, for: ids.filter { next.sessionProfile(for: $0) == nil })
             }
         }
         for chat in backgroundChats where chat.dashboardID == dashboardID {
-            let ids = chat.sessionIDs.sorted()
-            let own = ids.lazy.compactMap { next.sessionProfile(for: $0) }.first
-            next.noteSessionProfile(own ?? chat.profile, for: ids.filter { next.sessionProfile(for: $0) == nil })
+            next.noteSessionProfile(keptChatRunsIn(chat), for: chat.sessionIDs.filter { next.sessionProfile(for: $0) == nil }.map(Optional.some))
         }
     }
 

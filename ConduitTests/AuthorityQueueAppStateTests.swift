@@ -990,8 +990,9 @@ final class AuthorityQueueAppStateTests: XCTestCase {
         let socket = ClarifyFakeSocket()
         let client = try await installAuthorityClient(appState, socket: socket, transport: ClarifyFakeTransport())
         defer { client.disconnect() }
-        let kept = try makeKeptChat(appState, client: client)
         client.noteSessionProfile("atlas", for: ["a"])
+        let kept = try makeKeptChat(appState, client: client)
+        XCTAssertEqual(kept.runsIn, "atlas")
         let sent = ClarifyGate()
         socket.onSend = { sent.signal() }
         let read = Task { @MainActor in await appState.readKeptChatQueue(kept, client: client, target: "a") }

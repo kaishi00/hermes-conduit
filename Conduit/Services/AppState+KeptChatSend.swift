@@ -176,6 +176,8 @@ extension AppState {
         }
         return await actAcrossAwaits(onRuntime: targetRuntime) {
             guard let client, let target = keptChatSendTarget(chat) else { return false }
+            // Its files' upload names the profile it runs in too.
+            noteKeptChatProfile(chat, for: target, on: client)
             // Where its words go back if its pane goes, settled now: a sign-out
             // meanwhile clears the drafts, and the words with them.
             let wordsBack = returnsWordsIfItsPaneWent ? KeptChatWordsBack(
@@ -580,6 +582,7 @@ extension AppState {
               let targetRuntime = keptChatRuntime(for: chat) else { return false }
         return await actAcrossAwaits(onRuntime: targetRuntime) {
             guard let client, let target = keptChatSendTarget(chat) else { return false }
+            noteKeptChatProfile(chat, for: target, on: client)
             do {
                 if let interrupt = chatResumeLifecycleOperations.interrupt {
                     try await interrupt(client, target)

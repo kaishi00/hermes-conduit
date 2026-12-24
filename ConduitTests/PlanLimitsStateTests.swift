@@ -244,6 +244,20 @@ final class PlanLimitsStateTests: XCTestCase {
         XCTAssertEqual(sender.sessionProfile(for: "job"), "atlas")
         XCTAssertEqual(sender.sessionProfile(for: "plain"), "default")
 
+        // Known as it was left, it stays the job's once its client is on
+        // that profile, which forgets its own, or had another for the id.
+        let left = BackgroundChat(
+            sessionIDs: ["left"], durableSessionID: "left", title: "Left job",
+            dashboardID: dashboardID, profile: "default", runsIn: "atlas", isBotChat: false, state: ChatState()
+        )
+        let jobs = HermesClient(connection: HermesConnection(baseUrl: "https://one.example", ticket: "ticket"), profile: "atlas")
+        jobs.noteSessionProfile("default", for: ["left"])
+        appState.noteKeptChatProfile(left, for: "left", on: jobs)
+        XCTAssertNil(jobs.sessionProfile(for: "left"), "its requests name none: the client's own")
+        appState.client = jobs
+        XCTAssertEqual(appState.keptChatRunsIn(left), "atlas")
+        appState.client = client
+
         // The same for the one open in place there.
         appState.backgroundChats = []
         appState.activeSessionId = "job"

@@ -177,6 +177,7 @@ extension AppState {
             title: title,
             dashboardID: chatDashboard,
             profile: chatProfile,
+            runsIn: profile,
             isBotChat: false,
             state: state
         )

@@ -5400,6 +5400,35 @@ final class OfflineChatCacheTests: XCTestCase {
         }
     }
 
+    /// A window's chat that runs in another profile than the one it was
+    /// opened on (a voice job's) reopens there.
+    func testAChatWindowReopensInTheProfileItsChatRunsIn() async {
+        await keepingSavedChatWindows {
+            final class Asked { var profiles: [String?] = [] }
+            let asked = Asked()
+            let operations = ChatResumeLifecycleOperations(
+                openSessionWithProfile: { _, _, _, profile in
+                    asked.profiles.append(profile)
+                    throw HermesError.connectionClosed
+                }
+            )
+            let (state, _, dashboard) = makeAppState(lifecycleOperations: operations)
+            state.client = HermesClient(
+                connection: HermesConnection(baseUrl: "https://one.example", ticket: "ticket"),
+                profile: "default"
+            )
+            state.isConnected = true
+            for runsIn in ["atlas", nil] {
+                SavedChatWindows.write([SavedChatWindow(
+                    key: "chat-window-a", dashboardID: dashboard, profile: "default",
+                    sessionIDs: ["a"], durableSessionID: "a", title: "Chat A", runsIn: runsIn
+                )])
+                _ = await state.reopenChatWindow("chat-window-a")
+            }
+            XCTAssertEqual(asked.profiles, ["atlas", nil])
+        }
+    }
+
     /// A left chat's tool result resolves only its own crash-recovery
     /// record: a same-named tool still running in the chat on screen keeps
     /// its record, so a relaunch restores it as running.
