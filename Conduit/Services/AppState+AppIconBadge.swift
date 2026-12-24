@@ -218,7 +218,7 @@ extension AppState {
         case .route:
             // A held dot isn't a read: its reply's notification stays.
             if AppIconBadge.isRead(chat, rows: appIconBadgeRows.map {
-                (Self.ids($0), isSessionUnread($0, holdingRunning: false))
+                (Self.ids($0), hasUnseenActivity($0))
             }) {
                 return true
             }

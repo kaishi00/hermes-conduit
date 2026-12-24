@@ -971,14 +971,22 @@ extension AppState {
 
     // MARK: - Read state (#454)
 
-    /// `holdingRunning` false asks whether there is anything unseen at all,
-    /// for a caller that would act on the chat being read.
-    func isSessionUnread(_ session: SessionSummary, holdingRunning: Bool = true) -> Bool {
+    func isSessionUnread(_ session: SessionSummary) -> Bool {
+        isSessionUnread(session, holding: isTurnStillWriting(session))
+    }
+
+    /// Whether there is anything unseen at all, a running turn's held dot
+    /// included: for a caller that would act on the chat being read.
+    func hasUnseenActivity(_ session: SessionSummary) -> Bool {
+        isSessionUnread(session, holding: false)
+    }
+
+    private func isSessionUnread(_ session: SessionSummary, holding: Bool) -> Bool {
         // Another combined dashboard's row: Hermes' flag there. This
         // dashboard's read state is its own chats', whatever id they share.
         if let far = farMarksDashboard(session) { return isFarSessionUnread(session, in: far) }
         return chatReadState.isUnread(session, profile: rowProfile(session),
-                                      turnRunning: holdingRunning && isTurnStillWriting(session))
+                                      turnRunning: holding)
     }
 
     /// Whether the row's unread state waits for its turn to end, by the live
