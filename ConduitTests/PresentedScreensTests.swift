@@ -788,12 +788,35 @@ extension AppStateVoiceCapabilityTests {
             ]] : []]
         }
         await sync.sync(dashboard: "host", profile: "default", installationID: "i", request: exchange)
+        // The call is told a yes allows this one action.
+        XCTAssertEqual(PresentVoiceTool.describe(try XCTUnwrap(sync.prompts.first))["action"] as? String, "Allow Once")
         sync.answer(try XCTUnwrap(sync.prompts.first), outcome: .confirmed, via: .voice)
         await sync.sync(dashboard: "host", profile: "default", installationID: "i", request: exchange)
         let sent = try XCTUnwrap((bodies.last?["results"] as? [[String: Any]])?.first)
         XCTAssertEqual(sent["outcome"] as? String, "confirmed")
         XCTAssertEqual(sent["scope"] as? String, "once")
         XCTAssertEqual(sent["via"] as? String, "voice")
+    }
+
+    func testATapOnRunOnThisComputersPrimaryAllowsTheChat() async throws {
+        let suite = "present-tests-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let sync = PresentedScreensSync(defaults: defaults)
+        var bodies: [[String: Any]] = []
+        let exchange: PresentedScreensSync.Request = { _, body in
+            bodies.append(body)
+            return ["ok": true, "prompts": bodies.count == 1 ? [[
+                "id": "run-3", "title": "Allow Atlas to work on Asuka?", "action_label": "Allow",
+                "pc": ["computer": "asuka-1", "name": "Asuka", "bot": "Atlas", "kind": "run"],
+            ]] : []]
+        }
+        await sync.sync(dashboard: "host", profile: "default", installationID: "i", request: exchange)
+        sync.answer(try XCTUnwrap(sync.prompts.first), outcome: .confirmed, via: .tap)
+        await sync.sync(dashboard: "host", profile: "default", installationID: "i", request: exchange)
+        let sent = try XCTUnwrap((bodies.last?["results"] as? [[String: Any]])?.first)
+        XCTAssertEqual(sent["outcome"] as? String, "confirmed")
+        XCTAssertNil(sent["scope"])
     }
 
     func testTheOpenChatsComputerIsFoundByAnyIdItGoesBy() {
