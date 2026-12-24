@@ -475,6 +475,18 @@ struct OfflineChatPresentation: Equatable {
     /// chat again. A later refusal takes it down.
     var keptForRetry = false
 
+    /// Back under the offline banner until the reconnect.
+    mutating func waitForHermes() {
+        waitsForHermes = true
+        keptForRetry = false
+    }
+
+    /// Under the pill, no longer waiting for the reconnect.
+    mutating func keepForRetry() {
+        waitsForHermes = false
+        keptForRetry = true
+    }
+
     var isPickedChat: Bool { picked != nil }
 
     /// The chat the composer types into while this is on screen: the saved
