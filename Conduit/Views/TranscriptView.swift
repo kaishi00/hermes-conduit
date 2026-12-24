@@ -318,32 +318,24 @@ final class TranscriptViewController: UIViewController, UICollectionViewDelegate
 
     // MARK: - A sent message's drip (SentBubbleDrip)
 
-    /// When a message waiting for its chat to open was last among the rows.
-    private var waitingRowDrawn: CFTimeInterval = -.infinity
-    private static let waitingRowGrace: CFTimeInterval = 1
-
     /// The message sent from here leaves the composer: now, if its row is
     /// drawn, or with the pass that draws it.
     func drip(row: String) {
         guard attached, let index = appliedRows.firstIndex(where: { $0.id == row }) else { return }
         // Not a chat sliding in or under its cover, nor a row under a finger.
-        // A message that waited for its chat to open was drawn already,
-        // waiting: the row that takes its place stays put.
-        guard !rowsAreAway, !collectionView.isTracking, view.window != nil,
-              CACurrentMediaTime() - waitingRowDrawn > Self.waitingRowGrace else {
+        guard !rowsAreAway, !collectionView.isTracking, view.window != nil else {
             sentDrip?.played(row: row)
             return
         }
         guard let cell = collectionView.cellForItem(at: IndexPath(item: index, section: 0)) as? TranscriptCell,
               cell.hostedRowID == row else { return }
-        sentDrip?.played(row: row)
-        dripPlayer.play(
-            cell: cell,
-            origin: sentDrip?.origin,
-            in: view,
-            floor: collectionView.frame.maxY - collectionView.adjustedContentInset.bottom,
-            reduceMotion: UIAccessibility.isReduceMotionEnabled
-        )
+        // Not laid out yet: the next pass asks again, for as long as the
+        // send is news.
+        if dripPlayer.play(
+            cell: cell, origin: sentDrip?.origin, in: view, reduceMotion: UIAccessibility.isReduceMotionEnabled
+        ) {
+            sentDrip?.played(row: row)
+        }
     }
 
     // MARK: - Swap slide (TranscriptSwapMotion)
@@ -412,6 +404,7 @@ final class TranscriptViewController: UIViewController, UICollectionViewDelegate
 
     func slideOut(_ swap: BotChatSwap, atOnce: Bool) {
         guard isViewLoaded else { return }
+        dripPlayer.stop()
         let layer = collectionView.layer
         let distance = swapDistance(TranscriptSwapSlide.leavingShift(swap))
         if let picture = leaving ?? collectionView.snapshotView(afterScreenUpdates: false) {
@@ -495,7 +488,6 @@ final class TranscriptViewController: UIViewController, UICollectionViewDelegate
             appliedRows = rows
             return
         }
-        if appliedRows.contains(where: { $0.id == TranscriptRow.pendingSendID }) { waitingRowDrawn = CACurrentMediaTime() }
         let redrawn = redrawingAll ? rows.map(\.id).filter { rowsByID[$0] != nil } : changes.changed
         appliedRows = rows
         hasAppliedRows = true

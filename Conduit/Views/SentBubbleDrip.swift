@@ -39,7 +39,7 @@ final class SentBubbleDrip {
         guard let waiting, now() - waiting.at < Self.patience else { return nil }
         return waiting.row
     }
-    static let patience: TimeInterval = 0.6
+    nonisolated static let patience: TimeInterval = 0.6
 
     @ObservationIgnored private var waiting: (row: String, at: TimeInterval)?
     @ObservationIgnored private var lastSent: String?
@@ -69,6 +69,24 @@ final class SentBubbleDrip {
     }
 }
 
+/// A message the person just sent from a composer, by the row it's drawn as.
+/// The send itself says so: every other row that lands at the end (a queued
+/// message whose turn starts, another app's, one that waited for its chat,
+/// a call's words) looks the same by then.
+struct SentBubbleDeparture {
+    let row: String
+    var at: TimeInterval = ProcessInfo.processInfo.systemUptime
+
+    /// Around a composer's own send, and what that send goes through.
+    @TaskLocal static var isUnderWay = false
+
+    /// The row, while it's news: a room opened again with a message still
+    /// waiting to be retried isn't a send.
+    func freshRow(now: TimeInterval = ProcessInfo.processInfo.systemUptime) -> String? {
+        now - at < SentBubbleDrip.patience ? row : nil
+    }
+}
+
 @MainActor
 protocol SentBubbleDripStage: AnyObject {
     func drip(row: String)
@@ -91,12 +109,12 @@ struct SentBubbleOrigin: UIViewRepresentable {
 }
 
 /// Behind a sent bubble, its size: what the thread hangs from. Drawn only
-/// while the message is this phone's own row (`isSentHere`, a room's message
-/// on its way), so no other message carries a view for it.
+/// while the message is this phone's own row (`isLocal`, a room's message on
+/// its way), so no other message carries a view for it.
 struct SentBubbleMark: UIViewRepresentable {
     final class Mark: UIView {}
 
-    static func isSentHere(_ id: String) -> Bool { id.hasPrefix("local-") }
+    static func isLocal(_ id: String) -> Bool { id.hasPrefix("local-") }
 
     func makeUIView(context: Context) -> Mark {
         let view = Mark()
@@ -127,15 +145,18 @@ enum SentBubbleThread {
     static let snap: CGFloat = 44
     /// How long the snapped ends take to melt back.
     static let melt: CFTimeInterval = 0.17
-    /// A composer further than this under the transcript's edge has a bar
-    /// between them, which the thread would cross: there is none then.
-    static let reach: CGFloat = 28
     /// The composer's corners, which the thread stays clear of.
     static let corner: CGFloat = 30
 
     /// How far down its slide a row still is, from 1 to 0.
     static func left(after elapsed: CFTimeInterval) -> CGFloat {
         1 - CGFloat(curve.value(at: min(1, max(0, elapsed / duration))))
+    }
+
+    /// Whether it lets go: far enough, or where it stays, however near the
+    /// composer that is.
+    static func snaps(gap: CGFloat, elapsed: CFTimeInterval) -> Bool {
+        gap >= snap || elapsed >= duration
     }
 
     /// Where the thread stands between a bubble and the composer, both in one
@@ -234,20 +255,25 @@ final class SentBubbleDripPlayer: NSObject {
     /// The thread is under way.
     var isPlaying: Bool { link != nil }
 
-    /// Slides `cell` up from the composer's edge, in `view`. `floor` is
-    /// where the transcript's bars begin: with one of them between it and
-    /// the composer, the row slides without a thread.
-    func play(cell: UIView, origin: UIView?, in view: UIView, floor: CGFloat, reduceMotion: Bool) {
-        stop()
+    /// Slides `cell` up from the composer's edge, in `view`. Both the row and
+    /// its thread are drawn in the transcript, so a bar between it and the
+    /// composer covers them as they pass. False when the bubble or the
+    /// composer isn't laid out yet.
+    @discardableResult
+    func play(cell: UIView, origin: UIView?, in view: UIView, reduceMotion: Bool) -> Bool {
         if reduceMotion {
             let fade = CABasicAnimation(keyPath: "opacity")
             fade.fromValue = 0
             fade.toValue = 1
             fade.duration = 0.14
             cell.layer.add(fade, forKey: Self.slideKey)
-            return
+            return true
         }
-        guard let origin, origin.window != nil, let mark = SentBubbleMark.find(in: cell) else { return }
+        // The row's SwiftUI makes the mark as it draws.
+        cell.layoutIfNeeded()
+        guard let origin, origin.window != nil, !origin.bounds.isEmpty,
+              let mark = SentBubbleMark.find(in: cell), !mark.bounds.isEmpty else { return false }
+        stop()
         let composer = shown(origin, in: view)
         let bubble = mark.convert(mark.bounds, to: view)
         // It starts tucked behind the composer's edge. A row already under
@@ -265,18 +291,17 @@ final class SentBubbleDripPlayer: NSObject {
             slide.fillMode = .backwards
             cell.layer.add(slide, forKey: Self.slideKey)
         }
-        guard composer.minY - floor <= SentBubbleThread.reach else { return }
         self.view = view
         self.cell = cell
         self.mark = mark
         bubbleInCell = mark.convert(mark.bounds, to: cell)
         self.origin = origin
-        thread.fillColor = UIColor.conduitUserBubbleShade.resolvedColor(with: view.traitCollection).cgColor
         thread.path = nil
         view.layer.addSublayer(thread)
         let link = CADisplayLink(target: self, selector: #selector(draw(_:)))
         link.add(to: .main, forMode: .common)
         self.link = link
+        return true
     }
 
     /// Takes the thread away at once. The row finishes its slide.
@@ -300,20 +325,28 @@ final class SentBubbleDripPlayer: NSObject {
         // of its slide then.
         let now = link.targetTimestamp
         var bubble = cell.convert(bubbleInCell, to: view)
-        bubble.origin.y += rise * SentBubbleThread.left(after: now - began)
+        bubble.origin.y += rise * SentBubbleThread.left(after: now - began) + scrollStillToShow(of: cell)
         let composer = shown(origin, in: view)
-        if snapped == nil, composer.minY - bubble.maxY >= SentBubbleThread.snap { snapped = now }
+        if snapped == nil, SentBubbleThread.snaps(gap: composer.minY - bubble.maxY, elapsed: now - began) { snapped = now }
         let melted = snapped.map { CGFloat((now - $0) / SentBubbleThread.melt) }
         if let melted, melted >= 1 { return stop() }
-        // Nothing to hang from any more, or a message that never left.
-        if snapped == nil, now - began > SentBubbleThread.duration * 3 { return stop() }
         CATransaction.begin()
         CATransaction.setDisableActions(true)
+        thread.fillColor = UIColor.conduitUserBubbleShade.resolvedColor(with: view.traitCollection).cgColor
         thread.path = SentBubbleThread.path(
             bubble: bubble, composer: composer, melted: melted,
             rightToLeft: view.effectiveUserInterfaceLayoutDirection == .rightToLeft
         )
         CATransaction.commit()
+    }
+
+    /// How far the transcript still shows from its offset, while a bar's or
+    /// the keyboard's animation moves it (`applyInsets`): Core Animation runs
+    /// that one. Its own scrolling sets the offset frame by frame.
+    private func scrollStillToShow(of cell: UIView) -> CGFloat {
+        guard let layer = cell.superview?.layer, let shown = layer.presentation(),
+              layer.animationKeys()?.contains(where: { $0.hasPrefix("bounds") }) == true else { return 0 }
+        return layer.bounds.minY - shown.bounds.minY
     }
 
     /// Where `origin` shows now: the composer is on its way down as the

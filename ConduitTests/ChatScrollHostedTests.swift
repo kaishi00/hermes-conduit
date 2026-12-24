@@ -914,7 +914,8 @@ final class ChatScrollHostedTests: XCTestCase {
 
     /// A message sent from here comes out of the composer (SentBubbleDrip):
     /// its row's layer slides, and the chat's own move is the one a message
-    /// that doesn't slide gets (#3962). Another device's message just moves.
+    /// that doesn't slide gets (#3962). A queued message whose turn starts
+    /// moves the chat too, and doesn't come out of the composer.
     func testASentMessageLeavesTheComposerAndTheChatMovesTheSame() throws {
         UserDefaults.standard.set(true, forKey: ChatReplyStartPreference.key)
         let mounted = try mount(Self.uneven(0..<60))
@@ -926,7 +927,7 @@ final class ChatScrollHostedTests: XCTestCase {
         /// offset ever went back up by.
         func land(_ id: String, sentHere: Bool) -> (slid: Bool, back: CGFloat) {
             appState.messages.append(ChatMessage(id: id, role: .user, content: "Do the thing.", timestamp: "2026-01-01T00:00:00Z"))
-            if sentHere { appState.requestChatScrollToLatest() }
+            appState.requestChatScrollToLatest(leavingComposer: sentHere ? id : nil)
             var slid = false
             var back: CGFloat = 0
             var furthest = mounted.scrollView.contentOffset.y
@@ -941,9 +942,9 @@ final class ChatScrollHostedTests: XCTestCase {
             return (slid, back)
         }
 
-        let other = land("turn-other", sentHere: false)
-        XCTAssertFalse(other.slid, "a message from another device doesn't come out of this composer")
-        XCTAssertEqual(try XCTUnwrap(screenY(of: "turn-other", in: mounted)), gap, accuracy: 2)
+        let other = land("local-queued-1", sentHere: false)
+        XCTAssertFalse(other.slid, "a queued message doesn't come out of the composer as its turn starts")
+        XCTAssertEqual(try XCTUnwrap(screenY(of: "local-queued-1", in: mounted)), gap, accuracy: 2)
         appState.messages.append(ChatMessage(id: "reply", role: .assistant, content: "Done.", timestamp: "2026-01-01T00:00:00Z"))
         settle(mounted.host.view)
 

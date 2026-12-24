@@ -309,7 +309,8 @@ struct GroupChatView: View {
             guard let eventID else { return }
             ChatViewportWatch.shared.command("room latest (send)")
             scroller.explicitLatestRequested(animated: false)
-            sentDrip.sent(row: GroupRoomOutbox.serverEventID(forClientEventID: eventID))
+            let row = GroupRoomOutbox.serverEventID(forClientEventID: eventID)
+            if appState.composerDeparture?.freshRow() == row { sentDrip.sent(row: row) }
         }
         // A "Replying to" card's tap (issue 1420): the message it quoted, at
         // the top, the room browsing there.

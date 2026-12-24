@@ -1262,11 +1262,7 @@ struct ChatView: View {
             .onChange(of: appState.chatScrollRequest) { _, _ in
                 ChatViewportWatch.shared.command("explicitLatest (send pulse)")
                 requestLatest(animated: false, armsReplyHold: true)
-                // The message this send just put in the chat. A send shown
-                // waiting first (the chat was still opening) is there already.
-                if let sent = appState.chatRowsOnScreen.last(where: { $0.role == .user }), SentBubbleMark.isSentHere(sent.id) {
-                    sentDrip.sent(row: sent.id)
-                }
+                if let row = appState.composerDeparture?.freshRow() { sentDrip.sent(row: row) }
             }
             .onChange(of: appState.chatReplyStartLandingRequest) { _, _ in
                 takeReplyStartLanding()
@@ -2574,7 +2570,7 @@ struct UserMessageContent: View, Equatable {
                 )
                 .shadow(color: Color.conduitAccent.opacity(0.16), radius: 14, y: 6)
         }
-        .background { if SentBubbleMark.isSentHere(message.id) { SentBubbleMark() } }
+        .background { if SentBubbleMark.isLocal(message.id) { SentBubbleMark() } }
         .overlay {
             RoundedRectangle(cornerRadius: 21, style: .continuous)
                 .strokeBorder(Color.white.opacity(0.20), lineWidth: 1)

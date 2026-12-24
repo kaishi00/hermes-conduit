@@ -2341,16 +2341,18 @@ struct ComposerBar: View {
         Task {
             defer { collapsedSubmission.finish(collapseID) }
             let didSubmit = await SendTrace.$sending.withValue(tap) {
-                let didSubmit = await chat.submitComposer(
-                    text: outboundText,
-                    attachments: submittedAttachments,
-                    context: submissionContext,
-                    onBusy: nil,
-                    busyMode: choice?.busyInputMode,
-                    runsSlashCommands: true,
-                    voiceTurn: false,
-                    turnSurface: nil
-                )
+                let didSubmit = await SentBubbleDeparture.$isUnderWay.withValue(true) {
+                    await chat.submitComposer(
+                        text: outboundText,
+                        attachments: submittedAttachments,
+                        context: submissionContext,
+                        onBusy: nil,
+                        busyMode: choice?.busyInputMode,
+                        runsSlashCommands: true,
+                        voiceTurn: false,
+                        turnSurface: nil
+                    )
+                }
                 SendTrace.shared.note(didSubmit ? "Left the composer" : "Didn't leave the composer (Hermes may still have it, see above)")
                 return didSubmit
             }

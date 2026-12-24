@@ -224,7 +224,10 @@ extension AppState {
         if errorMessage != nil { errorMessage = nil }
         sendFailureShown = nil
         messages.append(userMessage)
-        requestChatScrollToLatest()
+        // Not sent again after a lost runtime (its first try left already),
+        // nor one on its way to the queue's dock.
+        let leavesComposer = SentBubbleDeparture.isUnderWay && !afterReplacingLostChat && !(queued && turnState.isRunning)
+        requestChatScrollToLatest(leavingComposer: leavesComposer ? userMessage.id : nil)
         cacheMessagePresentation(for: [sessionId])
         if !joinsRunningTurn { clearStreamingText() }
         // This send begins a turn of its own (none running, so never a

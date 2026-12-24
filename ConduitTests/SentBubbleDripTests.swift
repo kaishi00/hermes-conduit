@@ -96,8 +96,24 @@ final class SentBubbleDripTests: XCTestCase {
         XCTAssertNil(drip.sentRow)
     }
 
+    /// With Long replies off a message can come to rest closer to the
+    /// composer than the thread's length: it lets go there all the same.
+    func testTheThreadLetsGoWhereverTheMessageStops() {
+        XCTAssertFalse(SentBubbleThread.snaps(gap: 20, elapsed: 0.2))
+        XCTAssertTrue(SentBubbleThread.snaps(gap: SentBubbleThread.snap, elapsed: 0.2))
+        XCTAssertTrue(SentBubbleThread.snaps(gap: 20, elapsed: SentBubbleThread.duration))
+    }
+
+    /// A room opened again with a message still waiting for a retry shows
+    /// it where it is.
+    func testADepartureIsNewsOnlyForAMoment() {
+        let left = SentBubbleDeparture(row: "user:1", at: 100)
+        XCTAssertEqual(left.freshRow(now: 100.1), "user:1")
+        XCTAssertNil(left.freshRow(now: 100 + SentBubbleDrip.patience))
+    }
+
     func testOnlyThisPhonesOwnRowsCarryAMark() {
-        XCTAssertTrue(SentBubbleMark.isSentHere("local-1766600000.1"))
-        XCTAssertFalse(SentBubbleMark.isSentHere("8841"))
+        XCTAssertTrue(SentBubbleMark.isLocal("local-1766600000.1"))
+        XCTAssertFalse(SentBubbleMark.isLocal("8841"))
     }
 }
