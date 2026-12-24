@@ -1122,7 +1122,7 @@ enum VoiceConfigurationParser {
         }
         if id == "stepfun" {
             shared += [
-                .init(key: "\(root).endpoint_preset", label: AppLocalization.string("Endpoint", table: .voice), help: AppLocalization.string("Open Platform, Step Plan, International, or a custom endpoint.", table: .voice), kind: .choice(["open_platform", "step_plan", "international", "custom"]), defaultValue: "open_platform"),
+                .init(key: "\(root).endpoint_preset", label: AppLocalization.string("Endpoint"), help: AppLocalization.string("Open Platform, Step Plan, International, or a custom endpoint.", table: .voice), kind: .choice(["open_platform", "step_plan", "international", "custom"]), defaultValue: "open_platform"),
                 .init(key: "\(root).endpoint", label: AppLocalization.string("Custom endpoint"), help: AppLocalization.string("Used only when Endpoint is Custom.", table: .voice), kind: .text, defaultValue: "")
             ]
             if kind == .tts {

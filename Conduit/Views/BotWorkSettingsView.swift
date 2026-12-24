@@ -13,6 +13,10 @@ struct BotWorkSettingsView: View {
     @State private var settings: BotWorkSettings?
     @State private var loadFailed = false
     @State private var isSaving = false
+    /// How many changes were sent, so a read begun before one is known to be older.
+    @State private var saves = 0
+    /// The settings read asked last.
+    @State private var reads = 0
     @State private var saveFailed = false
     /// The Workstream Model page's pick: it sets the provider, then the
     /// model, and the model's write saves the two together.
@@ -61,6 +65,8 @@ struct BotWorkSettingsView: View {
         // Back from its page, or set on Models & providers meanwhile.
         .onReceive(NotificationCenter.default.publisher(for: HelperModelSlot.saved)) { _ in
             Task { await readWatchSlot() }
+            // The host names the model it now asks, and which request it takes.
+            if settings?.decision != nil { Task { await load() } }
         }
         .onChange(of: settings?.watchBudget, initial: true) { _, budget in
             if let budget { budgetDraft.committed(budget) }
@@ -128,6 +134,14 @@ struct BotWorkSettingsView: View {
                 caption(AppLocalization.string("When this many are running, \(botName) waits for one to finish or sends new work to one that’s already on it.", table: .bots))
             }
         }
+        if settings.isOn, settings.managedWork != nil {
+            ConduitSettingsSection(title: AppLocalization.string("New Way of Working (Beta)", table: .bots), symbol: "sparkles", tint: .orange) {
+                Toggle(AppLocalization.string("Use It for This Bot", table: .bots), isOn: binding(\.usesManagedWork))
+                    .tint(.conduitAccent)
+                    .accessibilityIdentifier("bot.work.managed")
+                caption(AppLocalization.string("You talk to each workstream directly, and workstreams tell each other what matters, so \(botName) has less to pass on. TestFlight builds turn this on. Work that’s already running carries on either way.", table: .bots))
+            }
+        }
         if settings.isOn, let coordination = settings.coordination {
             ConduitSettingsSection(title: AppLocalization.string("Coordination", table: .bots), symbol: "point.3.connected.trianglepath.dotted", tint: .blue) {
                 ConduitMenuPicker(
@@ -144,7 +158,11 @@ struct BotWorkSettingsView: View {
                 caption(Self.coordinationCaption(coordination, botName: botName))
                 if coordination != .off {
                     caption(AppLocalization.string("This doesn’t change what workstreams may do: their approvals stay as set under Safety.", table: .bots))
-                    if let watchSlot {
+                    // Only Automatic passes anything on by itself. Under Ask
+                    // Me First the same model reads along, as before.
+                    if coordination == .auto, let decision = settings.decision {
+                        decisionControls(decision)
+                    } else if let watchSlot {
                         // The same slot as Models & providers > Helper
                         // models, in this bot's profile.
                         NavigationLink {
@@ -216,6 +234,18 @@ struct BotWorkSettingsView: View {
                 caption(Self.approvalsCaption(settings, botName: botName))
             }
         }
+    }
+
+    /// The model that passes findings on, over this bot's own slot.
+    private func decisionControls(_ decision: BotWorkSettings.DecisionModel) -> some View {
+        DecisionModelControls(
+            decision: decision,
+            isOn: binding(\.passesOnFindings),
+            picker: watchSlot.map { HelperModelPage(slot: $0, settings: watchModelSettings) },
+            save: { await appState.setDecisionModel($0, confirmed: $1, profile: profile) },
+            test: { await appState.testDecisionModel(profile: profile) },
+            sendsKeyInTheOpen: appState.connection.map { ConnectionURLPolicy.isReadableOnTheWay($0.baseUrl) } ?? false
+        )
     }
 
     /// The watch budget's controls, only where the host sent a valid pair
@@ -503,8 +533,14 @@ struct BotWorkSettingsView: View {
                 try? await Task.sleep(for: .seconds(attempt))
                 if Task.isCancelled { return }
             }
+            let before = saves
+            reads += 1
+            let asked = reads
             if let loaded = await appState.loadBotWorkSettings(profile: profile) {
-                settings = loaded
+                // A change made meanwhile is newer than what this read saw,
+                // and its save answers with the whole settings.
+                // Of two reads, the one asked last knows more.
+                if settings == nil || (saves == before && asked == reads) { settings = loaded }
                 return
             }
             if Task.isCancelled { return }
@@ -517,6 +553,7 @@ struct BotWorkSettingsView: View {
     @discardableResult
     private func save(_ new: BotWorkSettings, from old: BotWorkSettings) async -> Bool {
         isSaving = true
+        saves += 1
         defer { isSaving = false }
         if let saved = await appState.saveBotWorkSettings(new, from: old, profile: profile) {
             saveFailed = false

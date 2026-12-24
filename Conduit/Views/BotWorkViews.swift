@@ -117,6 +117,7 @@ enum BotWorkLook {
         case "ready", "done": return "checkmark"
         case "stopped": return "stop.fill"
         case "waiting": return "hourglass"
+        case "running" where item.isHeldUp: return "hourglass"
         case "starting", "running": return workingSymbol
         default: return "circle"
         }
@@ -306,7 +307,7 @@ struct BotWorkPanel: View {
             switch action {
             case .pin: return (AppLocalization.string("Pin"), "pin", .orange)
             case .unpin: return (AppLocalization.string("Unpin"), "pin.slash", .gray)
-            case .resolve: return (AppLocalization.string("Resolve", table: .bots), "checkmark.circle", .green)
+            case .resolve: return (AppLocalization.string("Mark as resolved", table: .bots), "checkmark.circle", .green)
             case .leaveAlone: return (AppLocalization.string("Keep \(botName) out of this", table: .bots), "hand.raised", .gray)
             case .coordinate: return (AppLocalization.string("Let \(botName) coordinate this", table: .bots), "point.3.connected.trianglepath.dotted", .blue)
             default: return (AppLocalization.string("Reopen", table: .bots), "arrow.uturn.backward.circle", .conduitAccent)
@@ -1036,6 +1037,7 @@ struct BotWorkWhySheet: View {
         case .flag: return "eye"
         case .sent: return "paperplane"
         case .proposal: return "questionmark.bubble"
+        case .passed: return "arrow.turn.up.right"
         }
     }
 
@@ -1062,6 +1064,12 @@ struct BotWorkWhySheet: View {
                                 .scaledFont(.caption)
                         }
                         .foregroundStyle(.secondary)
+                        if let passedBy = item.passedBy {
+                            Text(passedBy)
+                                .scaledFont(.footnote)
+                                .foregroundStyle(.secondary)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
                         if !item.answer.isEmpty {
                             Text(item.answer)
                                 .scaledFont(.footnote)
@@ -1304,6 +1312,9 @@ private struct BotWorkRow: View {
                     checklist
                 }
                 actions
+            }
+            if let filing = item.filing {
+                fileButton(filing)
             }
         }
         .padding(14)
@@ -1650,6 +1661,27 @@ private struct BotWorkRow: View {
         }
     }
 
+    /// Puts it away, or takes it back: on the card itself, in one tap, as
+    /// the swipe and the long press do. No turn runs and no work stops.
+    private func fileButton(_ filing: BotWorkItem.Action) -> some View {
+        Button {
+            Haptics.light()
+            Task {
+                await appState.runOnWorkDashboard(farDashboardID) {
+                    await appState.actOnWorkstream(item, profile: profile, action: filing)
+                }
+            }
+        } label: {
+            Label(filing == .resolve ? AppLocalization.string("Mark as resolved", table: .bots)
+                      : AppLocalization.string("Reopen", table: .bots),
+                  systemImage: filing == .resolve ? "checkmark.circle" : "arrow.uturn.backward.circle")
+        }
+        .buttonStyle(.settings)
+        .frame(maxWidth: .infinity, alignment: .trailing)
+        .disabled(isActing || !targetIsConnected)
+        .accessibilityIdentifier("botWork.file.\(item.ref)")
+    }
+
     private func handOverCaption(_ handOver: BotWorkItem.Action) -> String {
         handOver == .leaveAlone ? AppLocalization.string("\(botName) won’t message or stop it. You still can.", table: .bots)
             : AppLocalization.string("\(botName) can message or stop it again.", table: .bots)
@@ -1932,7 +1964,9 @@ struct WorkstreamBriefCard: View {
         } label: {
             VStack(alignment: .leading, spacing: 6) {
                 HStack(spacing: 8) {
-                    Text(brief.isFollowUp
+                    Text(brief.isAnswer
+                         ? AppLocalization.string("\(brief.bot) answered", table: .bots)
+                         : brief.isFollowUp
                          ? AppLocalization.string("\(brief.bot) passes on", table: .bots)
                          : AppLocalization.string("Brief from \(brief.bot)", table: .bots))
                         .scaledFont(.caption.weight(.bold))

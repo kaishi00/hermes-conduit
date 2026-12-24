@@ -1099,7 +1099,7 @@ struct VoiceReplyModelSettingsSection: View {
         if picks.confirmable != nil {
             // Hermes' price check asked first: the user can
             // choose the model anyway.
-            Button(AppLocalization.string("Use It Anyway", table: .voice)) { confirm() }
+            Button(AppLocalization.string("Use It Anyway")) { confirm() }
                 .scaledFont(.subheadline.weight(.semibold))
                 .tint(.conduitAccent)
                 .disabled(picks.writing)

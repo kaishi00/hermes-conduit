@@ -321,8 +321,20 @@ extension AppState {
         )
     }
 
+    /// Saves a decision model entered by hand (Edit Bot > Work) to the work
+    /// watch's slot, with its endpoint and key in one write. An empty key
+    /// leaves the saved one as it is.
+    func setDecisionModel(_ entry: DecisionModelEntry, confirmed: Bool, profile: String) async -> HelperModelSaveResult {
+        await setHelperModel(
+            entry.setting, confirmed: confirmed, profile: profile, endpoint: entry.endpointBody,
+            offline: AppLocalization.string("Connect to Hermes to change this profile's models."),
+            failure: { AppLocalization.string("Could not save the helper model: \($0)") }
+        )
+    }
+
     private func setHelperModel(
-        _ setting: VoiceReplyModelSetting, confirmed: Bool, profile: String? = nil, offline: String, failure: (String) -> String
+        _ setting: VoiceReplyModelSetting, confirmed: Bool, profile: String? = nil, endpoint: [String: String] = [:],
+        offline: String, failure: (String) -> String
     ) async -> HelperModelSaveResult {
         let profile = profile ?? activeProfile
         guard let owner = currentDashboardRuntimeOwner() else { return .refused(offline) }
@@ -334,7 +346,7 @@ extension AppState {
                 try await dashboardTicketBridge.requestJSON(
                     path: dashboardPath("/api/model/set", profile: profile),
                     method: "POST",
-                    body: setting.assignmentBody(profile: profile, confirmed: confirmed)
+                    body: setting.assignmentBody(profile: profile, confirmed: confirmed).merging(endpoint) { _, new in new }
                 )
             }
             if result["confirm_required"] as? Bool == true {
@@ -345,14 +357,14 @@ extension AppState {
             // The kept slots take the save at once, so the pages open on
             // it even if the read after it never lands, and an answer to a
             // read asked before it isn't kept over it (#1533).
-            keepHelperModelWrite(setting, profile: profile, owner: owner)
+            keepHelperModelWrite(setting, endpoint: endpoint["base_url"], profile: profile, owner: owner)
             // A save drops the read of the profile it saved, even one that
             // isn't open now (a switch leaves a read under way); another
             // profile's save (Edit Bot > Work's work watch) leaves it alone.
             if let read = helperModelsRead, profilesMatch(read.profile, profile) { helperModelsRead = nil }
             // An open list's read asked before the save is dropped for one
             // asked after it.
-            NotificationCenter.default.post(name: HelperModelSlot.saved, object: nil)
+            NotificationCenter.default.post(name: HelperModelSlot.saved, object: setting.task)
             guard ownsDashboardRuntime(owner), profile == activeProfile else { return .saved }
             // The shared read, so the open lists' reads after the save
             // join it.
@@ -367,7 +379,7 @@ extension AppState {
 
     /// The kept `/api/model/auxiliary` answer with `setting`'s slot as
     /// Hermes took it; with nothing kept, the write is still counted.
-    private func keepHelperModelWrite(_ setting: VoiceReplyModelSetting, profile: String, owner: DashboardRuntimeOwner) {
+    private func keepHelperModelWrite(_ setting: VoiceReplyModelSetting, endpoint: String?, profile: String, owner: DashboardRuntimeOwner) {
         guard var answer = keptAnswer(KeptRoute.modelAuxiliary, profile: profile, on: owner),
               var tasks = answer["tasks"] as? [[String: Any]],
               let index = tasks.firstIndex(where: { $0["task"] as? String == setting.task }) else {
@@ -378,9 +390,10 @@ extension AppState {
         row["provider"] = setting.provider.isEmpty ? "auto" : setting.provider
         row["model"] = setting.model
         row["reasoning_effort"] = setting.reasoningEffort ?? ""
-        // Hermes kept the endpoint (a save never sends one); the kept row
-        // keeps the one it had, as Hermes answered.
-        if setting.baseURL == nil { row["base_url"] = "" }
+        // Hermes kept the endpoint unless the save sent one (a decision model
+        // entered by hand); the kept row keeps the one it had, as Hermes
+        // answered.
+        if let endpoint { row["base_url"] = endpoint } else if setting.baseURL == nil { row["base_url"] = "" }
         tasks[index] = row
         answer["tasks"] = tasks
         keepWrittenAnswer(answer, for: KeptRoute.modelAuxiliary, profile: profile, owner: owner, removals: offlineChatCache.removals)

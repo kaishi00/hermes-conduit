@@ -1456,6 +1456,9 @@ final class AppState: ObservableObject {
     /// The dashboards whose Bot Chat copies on the phone were read into
     /// `keptBotChatCopies` this run (`readKeptBotChatCopies`).
     var botChatCopiesReadFromDisk: Set<UUID> = []
+    /// The dashboards a TestFlight build already turned the new way of
+    /// working on for since Conduit opened (AppState+ManagedWork).
+    var managedWorkTold: Set<UUID> = []
 
     /// The last chats left after Load earlier brought in older rows, newest
     /// last (`keepLeftBackfilledTranscript`).

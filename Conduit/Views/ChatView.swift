@@ -1656,6 +1656,42 @@ struct MessageBubble: View, Equatable {
         }
     }
 
+    /// A link to the bot's work, as a card that opens its chat.
+    private func workLinkCard(_ written: BotWorkLinks.Link) -> some View {
+        BotWorkLinkCard(work: appState.chatBotWork, link: written,
+                        profile: written.profile ?? appState.composerOwnerProfile) {
+            let profile = written.profile ?? appState.composerOwnerProfile
+            let work = appState.chatBotWork
+            let items = (work.snapshot(profile)?.items ?? []) + (work.resolvedList(profile)?.items ?? [])
+            // The list is the chat's dashboard's: the far chat's, or the one in use.
+            let listDashboard = (appState.farChatDashboardID ?? appState.activeDashboardID)?.uuidString
+            let link = BotWorkLinks.target(written, items: items, listDashboard: listDashboard)
+            if let farID = appState.farChatDashboardID {
+                _ = appState.openFarWorkstreamInPlace(
+                    link.sessionID,
+                    profile: link.profile ?? appState.composerOwnerProfile,
+                    in: farID
+                )
+            } else {
+                openURL(link.url)
+            }
+        }
+    }
+
+    /// A finished workstream's result: the card, and its chat a tap away.
+    private func workResult(_ note: WorkResultNote) -> some View {
+        let split = BotWorkLinks.split(note.body, kept: keptWorkLinkURL)
+        return VStack(alignment: .leading, spacing: 8) {
+            WorkResultCard(ref: note.ref, text: split?.text ?? note.body, timestamp: message.timestamp,
+                           gatewayResolver: gatewayResolver, disclosureID: message.id)
+            ForEach(split?.links ?? [], id: \.ref) { written in
+                workLinkCard(written)
+                    .frame(maxWidth: 560, alignment: .leading)
+                    .allowsHitTesting(keptChat == nil)
+            }
+        }
+    }
+
     /// A reply as it draws, the boards its lines place inside it.
     @ViewBuilder
     private var assistantRow: some View {
@@ -1698,24 +1734,7 @@ struct MessageBubble: View, Equatable {
                         })
                 }
                 ForEach(split.links, id: \.ref) { written in
-                    BotWorkLinkCard(work: appState.chatBotWork, link: written,
-                                    profile: written.profile ?? appState.composerOwnerProfile) {
-                        let profile = written.profile ?? appState.composerOwnerProfile
-                        let work = appState.chatBotWork
-                        let items = (work.snapshot(profile)?.items ?? []) + (work.resolvedList(profile)?.items ?? [])
-                        // The list is the chat's dashboard's: the far chat's, or the one in use.
-                        let listDashboard = (appState.farChatDashboardID ?? appState.activeDashboardID)?.uuidString
-                        let link = BotWorkLinks.target(written, items: items, listDashboard: listDashboard)
-                        if let farID = appState.farChatDashboardID {
-                            _ = appState.openFarWorkstreamInPlace(
-                                link.sessionID,
-                                profile: link.profile ?? appState.composerOwnerProfile,
-                                in: farID
-                            )
-                        } else {
-                            openURL(link.url)
-                        }
-                    }
+                    workLinkCard(written)
                     .frame(maxWidth: 560, alignment: .leading)
                     .allowsHitTesting(keptChat == nil)
                 }
@@ -1735,12 +1754,9 @@ struct MessageBubble: View, Equatable {
         let _ = TranscriptPerf.note(.settledBubbleBody)
         switch message.role {
         case .user:
-            if message.isSteer {
-                SteerBubble(message: message)
-            } else if message.isContentRefused {
+            if message.isContentRefused {
                 ContentRefusedBubble(message: message, gatewayResolver: gatewayResolver)
-            } else if let brief = WorkstreamBrief.parse(message.content)
-                        ?? WorkstreamBrief.parseFollowUp(message.content) {
+            } else if let brief = WorkstreamBrief.shown(message, rows: rowState.coordinatorRows) {
                 // A workstream's brief from the bot coordinating it, or what
                 // the bot passed on after it: a card, not something the user
                 // typed (Bot workstreams).
@@ -1755,6 +1771,8 @@ struct MessageBubble: View, Equatable {
                         )
                     }
                 }
+            } else if message.isSteer {
+                SteerBubble(message: message)
             } else if let inbound = BotTeammateMessages.inbound(message.content) {
                 // A teammate bot's delivery is an event in the chat, not
                 // something the user said (Desktop's agent message note).
@@ -1862,6 +1880,11 @@ struct MessageBubble: View, Equatable {
                 // A cron job's report the bot wasn't asked to act on: the
                 // report itself, not a system line (cron_bot_chat).
                 CronReportCard(report: report, timestamp: message.timestamp, gatewayResolver: gatewayResolver, disclosureID: message.id)
+            } else if message.displayKind == "internal_notification",
+                      let result = WorkResultNote.parse(message.content) {
+                // A finished workstream's result, posted here by its host
+                // (notifier work_runtime.py).
+                workResult(result)
             } else if let handoff = ConduitHandoffNote.parse(message.content) {
                 // A one-way handoff another bot's chat passed here, or this
                 // chat's receipt for one (notifier work_handoff.py, W13).
