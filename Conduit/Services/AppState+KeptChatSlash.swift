@@ -29,8 +29,7 @@ extension AppState {
 
     /// The profile a kept chat's turns run in, whatever profile was in use
     /// as it was left: a Bot Chat's bot's, or the one its session was opened
-    /// for (a voice job's), as on screen (`chatOnScreenRunsIn`); else the
-    /// chat's.
+    /// for (a voice job's); else the chat's.
     func keptChatRunsIn(_ chat: BackgroundChat) -> String {
         // A kept Bot Chat's own bot, as it was left (its ids can carry an
         // alias of a chat it replaced, issue 4819); else the bot the catalog

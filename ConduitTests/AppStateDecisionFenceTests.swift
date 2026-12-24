@@ -1948,6 +1948,43 @@ final class AppStateDecisionFenceTests: XCTestCase {
         XCTAssertTrue(appState.slashCommands.contains { $0.name == "specialist-action" })
     }
 
+    /// The Model sheet's read names the profile its chat's session was
+    /// opened for, and its models' reasoning levels are that profile's.
+    func testTheModelSheetsReadIsItsChatsOwnProfiles() async throws {
+        let appState = makeAppState()
+        appState.setActiveProfileForTesting("default")
+        appState.activeSessionId = "job"
+        appState.updateChatRuntimeState {
+            $0.provider = "gufo"
+            $0.model = "qwen"
+        }
+        let socket = ClarifyFakeSocket()
+        _ = try await installConnectedClient(appState, socket: socket, transport: ClarifyFakeTransport())
+        appState.client?.noteSessionProfile("atlas", for: ["job"])
+
+        let sent = ClarifyGate()
+        socket.onSend = { sent.signal() }
+        let read = Task { await appState.loadModelProviders(sessionId: "job") }
+        try await sent.wait("model.options to be sent")
+        let request = try XCTUnwrap(
+            JSONSerialization.jsonObject(with: Data(try XCTUnwrap(socket.sentTexts.last).utf8)) as? [String: Any]
+        )
+        XCTAssertEqual(request["method"] as? String, "model.options")
+        XCTAssertEqual((request["params"] as? [String: Any])?["profile"] as? String, "atlas")
+        deliverResult(socket, rpcID: try XCTUnwrap(request["id"] as? Int), result: ["providers": [[
+            "slug": "gufo", "name": "Gufo", "models": ["qwen"],
+            "capabilities": ["qwen": ["reasoning": true, "reasoning_efforts": ["none", "low"]] as [String: Any]],
+        ] as [String: Any]]])
+        let providers = await read.value
+
+        XCTAssertEqual(providers?.first?.reasoningLevels(for: "qwen"), [.off, .low])
+        XCTAssertEqual(appState.reasoningLevelsOnScreen, [.off, .low])
+        XCTAssertEqual(
+            appState.reasoningLevels(dashboardID: appState.activeDashboardID, profile: "default", provider: "gufo", model: "qwen"),
+            ReasoningEffortLevel.allCases, "never the profile in use's"
+        )
+    }
+
     /// A Bot Chat's catalog that fails leaves the built-in commands, never
     /// the profile in use's list.
     func testAFailedSlashCatalogForABotChatLeavesTheBuiltInCommands() async throws {
