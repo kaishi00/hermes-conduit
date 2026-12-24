@@ -79,6 +79,7 @@ extension AppState {
     func rememberChatWindows() {
         let open: [SavedChatWindow] = shownChatWindowKeys.sorted().compactMap { key in
             guard let chat = windowChat(key) else { return nil }
+            let runsIn = keptChatRunsIn(chat)
             return SavedChatWindow(
                 key: key,
                 dashboardID: chat.dashboardID,
@@ -86,7 +87,7 @@ extension AppState {
                 sessionIDs: chat.sessionIDs.sorted(),
                 durableSessionID: chat.durableSessionID,
                 title: chat.title,
-                runsIn: chat.runsIn.flatMap { profilesMatch($0, chat.profile) ? nil : $0 }
+                runsIn: profilesMatch(runsIn, chat.profile) ? nil : runsIn
             )
         }
         let waiting = SavedChatWindows.read().filter { saved in !open.contains { $0.key == saved.key } }
