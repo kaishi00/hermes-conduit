@@ -6541,25 +6541,28 @@ struct ProviderInfo: Equatable {
 
     /// The levels of `levels` that `model` takes on this route, in their
     /// order: the ones it declares, less Off where the route refuses it.
-    /// All of them where Hermes says nothing narrower, and where it leaves
-    /// none a setting offers (a model that declares only words Conduit
-    /// doesn't list, too): a picker is never empty.
+    /// Where it declares none, or none that a setting offers (only words
+    /// Conduit doesn't list, too), the rest of them: a picker is never
+    /// empty, and never offers an Off the route refuses.
     func reasoningLevels(
         for model: String,
         of levels: [ReasoningEffortLevel] = ReasoningEffortLevel.allCases
     ) -> [ReasoningEffortLevel] {
         guard let caps = Self.entry(for: model, in: reasoningCapabilities) else { return levels }
-        let offered = levels.filter { level in
-            if level == .off, !caps.canDisable { return false }
-            return caps.efforts.isEmpty || caps.efforts.contains(level.rawValue)
-        }
-        return offered.isEmpty ? levels : offered
+        let allowed = caps.canDisable ? levels : levels.filter { $0 != .off }
+        let declared = allowed.filter { caps.efforts.contains($0.rawValue) }
+        return declared.isEmpty ? allowed : declared
     }
 
     private static func entry<Capability>(for model: String, in capabilities: [String: Capability]) -> Capability? {
         if let exact = capabilities[model] { return exact }
         let wanted = normalized(model)
         return capabilities.first { normalized($0.key) == wanted }?.value
+    }
+
+    /// True when `provider` is this row's own slug, in any case.
+    func isNamed(_ provider: String) -> Bool {
+        Self.normalized(name) == Self.normalized(provider)
     }
 
     /// True when `provider` names this row by slug, display name or alias,

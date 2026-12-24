@@ -175,6 +175,7 @@ final class ModelQuickPicksTests: XCTestCase {
         let aliased = ProviderInfo(name: "custom", models: [model("qwen3")], displayName: "Custom", aliases: ["custom:key"])
         let exact = ProviderInfo(name: "custom:key", models: [model("qwen3")], displayName: "Key")
         XCTAssertEqual([aliased, exact].row(named: "custom:key")?.name, "custom:key", "the row named exactly wins over an alias")
+        XCTAssertEqual([aliased, exact].row(named: " Custom:Key ")?.name, "custom:key", "in any case, as aliases match")
         let keyOnly = ModelChooserLinkRow.lines(pick: ModelChooserPick(provider: "custom:key", model: ""), providers: [aliased, exact], defaultTitle: "x")
         XCTAssertEqual(keyOnly.value, VoiceJobModelSettingsSection.providerDefaultTitle("Key"))
         let keyModel = ModelChooserLinkRow.lines(pick: ModelChooserPick(provider: "custom:key", model: "qwen3"), providers: [aliased, exact], defaultTitle: "x")
