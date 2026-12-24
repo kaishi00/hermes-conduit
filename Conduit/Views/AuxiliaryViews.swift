@@ -2278,6 +2278,7 @@ private struct DeviceHapticsSettings: View {
     @ObservedObject var appLanguage = AppLanguageStore.shared
     @AppStorage(Haptics.preferenceKey) private var enabled = true
     @AppStorage(Haptics.toolStepsPreferenceKey) private var toolSteps = true
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         ConduitSettingsSection(
@@ -2288,7 +2289,7 @@ private struct DeviceHapticsSettings: View {
             Text("Conduit-generated vibration feedback for actions and response progress. iOS system controls can still provide their own feedback.")
                 .scaledFont(.footnote)
                 .foregroundStyle(.secondary)
-            Toggle("Haptic feedback", isOn: $enabled)
+            Toggle("Haptic feedback", isOn: $enabled.animation(ConduitMotion.ease(reduceMotion: reduceMotion)))
                 .labelsHidden()
                 .tint(.conduitAccent)
                 .onChange(of: enabled) { _, enabled in
