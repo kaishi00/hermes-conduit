@@ -47,7 +47,8 @@ struct ConduitOrb: View {
     /// running or writing code, or reaching another bot or person.
     static func state(forTool name: String?) -> OrbState {
         let tool = (name ?? "").lowercased()
-        if tool.isEmpty { return .working }
+        // The task list, not a listing: as under its older name, `todo`.
+        if tool.isEmpty || tool == "todo_list" { return .working }
         func has(_ words: [String]) -> Bool { words.contains { tool.contains($0) } }
         if has(["search", "read", "extract", "browser", "fetch", "recall", "lookup", "find", "grep", "list", "vision"]) { return .searching }
         if has(["terminal", "exec", "code", "patch", "write", "edit", "shell", "process", "run"]) { return .solving }

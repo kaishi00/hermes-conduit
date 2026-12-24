@@ -278,6 +278,17 @@ extension ChatTypographyTests {
         ])
     }
 
+    /// Newer Hermes renamed three tools: their rows keep Conduit's words and
+    /// icons, not the tool's own name.
+    func testARenamedToolKeepsConduitsOwnWords() {
+        for (new, old, category) in [("todo_list", "todo", HermesToolCategory.planning),
+                                     ("cronjob_manage", "cronjob", .schedule), ("process_manage", "process", .terminal)] {
+            XCTAssertEqual(ChatStepLabel(toolName: new, catalog: stepCatalog).kind, .category(category), new)
+            XCTAssertEqual(ChatStepLabel(toolName: new).doneTitle, ChatStepLabel(toolName: old).doneTitle)
+            XCTAssertEqual(ChatStepStyle(toolName: new).symbol, ChatStepStyle(toolName: old).symbol)
+        }
+    }
+
     func testKnownKindsKeepConduitsOwnWords() {
         XCTAssertEqual(ChatStepLabel(toolName: "web_search", catalog: stepCatalog).kind, .category(.web))
         XCTAssertEqual(ChatStepLabel(toolName: "conduit_calendar", catalog: stepCatalog).kind, .category(.phone))

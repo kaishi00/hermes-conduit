@@ -102,8 +102,21 @@ extension WidgetLaunchLinkTests {
         XCTAssertEqual(HermesToolCategory(toolName: "conduit_calendar"), .phone)
         XCTAssertEqual(HermesToolCategory(toolName: "delegate_task"), .agents)
         XCTAssertEqual(HermesToolCategory(toolName: "something_private"), .tool)
+        XCTAssertEqual(HermesToolCategory(toolName: "todo_lists"), .tool)
         XCTAssertEqual(HermesTurnCopy.statusKey(State(phase: .tool, tool: .web)), "Searching the web")
         XCTAssertEqual(HermesTurnCopy.statusKey(State(phase: .done)), "Finished")
+    }
+
+    /// Newer Hermes renamed three tools: the card says the same under both
+    /// names, as the plugin's list does.
+    func testLiveTurnARenamedToolKeepsItsCategory() throws {
+        for (new, old, category) in [("todo_list", "todo", HermesToolCategory.planning),
+                                     ("cronjob_manage", "cronjob", .schedule), ("process_manage", "process", .terminal)] {
+            for name in [new, old] {
+                let state = try XCTUnwrap(LiveTurnProgress.applying(.toolStart(sessionId: "s", toolName: name, toolInput: nil), to: State(phase: .thinking)))
+                XCTAssertEqual(state.toolCategory, category, name)
+            }
+        }
     }
 
     /// The card formats its tool count, context share and timer by the
