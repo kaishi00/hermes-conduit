@@ -77,6 +77,7 @@ final class ChatRestorePillTests: XCTestCase {
                     return .accepted
                 }
         )
+        operations.createSession = { _, _ in (sessionId: "new-chat", storedSessionId: nil, profile: "default") }
         if let status = host.historyStatus {
             operations.persistedTranscript = { _, _, _ in
                 .failed(DashboardTicketBridgeError.http(status: status, detail: "history"))
@@ -386,7 +387,7 @@ final class ChatRestorePillTests: XCTestCase {
     }
 
     /// While another chat's saved copy is up, the failed chat under it isn't
-    /// the one on screen: the screenshot never goes there.
+    /// the one on screen: the screenshot starts a chat of its own.
     func testAScreenshotStaysOffTheChatUnderAnotherChatsSavedCopy() async throws {
         let host = Host()
         let app = makeApp(host)
@@ -398,8 +399,13 @@ final class ChatRestorePillTests: XCTestCase {
         app.lastLeftForegroundAt = Date().addingTimeInterval(-60)
         let shot = try makeScreenshot()
 
-        _ = await app.openScreenQuestion(screenQuestion(about: shot))
+        host.failure = nil
 
+        let taken = await app.openScreenQuestion(screenQuestion(about: shot))
+
+        XCTAssertTrue(taken)
+        XCTAssertEqual(app.activeSessionId, "new-chat")
+        XCTAssertEqual(app.pendingScreenshot(forSession: "new-chat"), shot)
         XCTAssertNil(app.pendingScreenshot(forSession: "chat-a"))
     }
 
