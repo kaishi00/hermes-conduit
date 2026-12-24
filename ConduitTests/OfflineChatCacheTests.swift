@@ -7691,11 +7691,26 @@ final class OfflineChatCacheTests: XCTestCase {
                                   dashboardID: dashboard, profile: profile, isBotChat: false, state: followed)
         state.backgroundChats = [copy]
         state.studioRoom = StudioRoomChat(ids: copy.sessionIDs, session: "f1", profile: profile, title: "Duel",
-                                          dashboardID: dashboard, isOpening: false)
+                                          dashboardID: dashboard, isOpening: false, savedRows: 0)
+        // Another film page leaving (Studio over Studio's tab) leaves it.
+        state.studioRoomOwner = UUID()
+        state.closeStudioRoomChat(ownedBy: UUID())
+        XCTAssertNotNil(state.studioRoomChat)
         state.closeStudioRoomChat()
         XCTAssertTrue(state.backgroundChats.isEmpty, "An idle copy is let go")
         XCTAssertEqual(store.loadTranscript("f1", dashboardID: dashboard, profile: profile)?.messages.map(\.id), ["u1", "a1"],
                        "Saved as it was left")
+
+        // A shorter copy (a long chat's compact resume) leaves the saved one be.
+        let shorter = ChatState()
+        shorter.messages = [ChatMessage(id: "a1", role: .assistant, content: "Done", timestamp: "2")]
+        state.backgroundChats = [BackgroundChat(sessionIDs: ["f1"], durableSessionID: "f1", title: "Duel",
+                                                dashboardID: dashboard, profile: profile, isBotChat: false, state: shorter)]
+        state.studioRoom = StudioRoomChat(ids: ["f1"], session: "f1", profile: profile, title: "Duel",
+                                          dashboardID: dashboard, isOpening: false, savedRows: 2)
+        state.closeStudioRoomChat()
+        XCTAssertEqual(store.loadTranscript("f1", dashboardID: dashboard, profile: profile)?.messages.count, 2)
+        state.backgroundChats = []
 
         let request = UUID()
         state.studioRoomRequest = request
@@ -7705,6 +7720,7 @@ final class OfflineChatCacheTests: XCTestCase {
         state.showSavedStudioRoomCopy(session: "f1", profile: profile, title: "Duel", dashboardID: dashboard, request: request)
         let saved = try XCTUnwrap(state.studioRoomOpening(for: "f1")?.saved)
         XCTAssertEqual(saved.rows.map(\.id), ["u1", "a1"])
+        XCTAssertEqual(state.studioRoomOpening?.savedRows, 2, "The floor a later save keeps to")
         XCTAssertNil(state.studioRoomOpening(for: "f2"), "Another agent's chat isn't this open's")
         XCTAssertFalse(state.backgroundChats.contains { $0.answers(to: "f1") }, "Drawn only, not followed")
         state.closeStudioRoomChat()

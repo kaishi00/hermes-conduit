@@ -31,8 +31,8 @@ struct V2BesideChatPane: View {
     /// Open Chat in place of the pane's buttons.
     var inStudioRoom = false
     /// The Room's chat drawn from its saved copy while Hermes sends it: its
-    /// rows show and scroll, and nothing in it acts until the copy it
-    /// follows takes over.
+    /// rows show and scroll, and nothing in it acts (no composer, no card
+    /// taps) until the copy it follows takes over.
     var waitsForHermes = false
 
     var body: some View {
@@ -135,11 +135,23 @@ private struct V2BesideChatPaneContent: View, Equatable {
                     // paused draft's ask. The strip itself is in the composer.
                     KeptChatPredictiveWatcher(chat: chat, appState: appState)
                 }
-                // The chat's own composer, writing to this chat (stage 3);
-                // in place, and dimmed, while a saved copy stands in for it.
-                ComposerBar(appState: appState, chat: KeptComposerChat(chat, appState: appState))
-                    .id(KeptChatComposerIdentity(dashboardID: chat.dashboardID, profile: chat.profile, sessionIDs: chat.sessionIDs))
-                    .disabled(waitsForHermes)
+                if waitsForHermes {
+                    // No composer for a saved copy: one would load and move
+                    // the chat's draft. It comes with the copy it follows.
+                    HStack(spacing: 8) {
+                        ProgressView()
+                            .controlSize(.small)
+                        Text(verbatim: AppLocalization.string("Opening…"))
+                            .scaledFont(.footnote)
+                            .foregroundStyle(.secondary)
+                    }
+                    .frame(maxWidth: .infinity, minHeight: 52)
+                    .accessibilityElement(children: .combine)
+                } else {
+                    // The chat's own composer, writing to this chat (stage 3).
+                    ComposerBar(appState: appState, chat: KeptComposerChat(chat, appState: appState))
+                        .id(KeptChatComposerIdentity(dashboardID: chat.dashboardID, profile: chat.profile, sessionIDs: chat.sessionIDs))
+                }
             }
             // Its mic's lock and Pause, above its composer.
             .voiceMessageLockAccessoryHost(recorder: VoiceMessageRecorder.shared)
