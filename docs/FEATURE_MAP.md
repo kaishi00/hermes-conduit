@@ -7032,7 +7032,7 @@ applicable: the phone doesn't run commands)
 - On Linux, screenshots Hermes takes through `cua-driver` on this path can show the control bar (Control from Hermes keeps it out of its own captures; this path's captures run inside the command).
 - The phone's mark is untested on a device: the live test (12-13, Asuka against Eric's Hermes once updated to 1.0.3: the ask, commands, a file read, the screen with the bar, Stop) ran on the desktop.
 
-**Checked:** 2026-12-24, #5338 (the phone answers Conduit for desktop’s ask, notifier#1958, desktop#2499); 2026-12-19, #4984 (the phone's notice while an ask waits, notifier#1760); 2026-12-14, #4585 (Stop's scope and a closed socket's commands, desktop#1821); 2026-12-13, #4492 (stage 3: the phone's step row says where a step ran); 2026-12-13, #4485 (stage 2 with desktop#1739)
+**Checked:** 2026-12-24, #5341 (the call hears a yes is Allow Once); 2026-12-24, #5338 (the phone answers Conduit for desktop’s ask, notifier#1958, desktop#2499); 2026-12-19, #4984 (the phone's notice while an ask waits, notifier#1760); 2026-12-14, #4585 (Stop's scope and a closed socket's commands, desktop#1821); 2026-12-13, #4492 (stage 3: the phone's step row says where a step ran); 2026-12-13, #4485 (stage 2 with desktop#1739)
 
 ## Composer Return key
 
