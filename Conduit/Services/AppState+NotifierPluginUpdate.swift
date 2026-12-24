@@ -71,7 +71,12 @@ extension AppState {
             }
             // Hermes pulls or clones the plugin before it answers.
             let timeout = path.hasPrefix("/api/dashboard/agent-plugins") ? 180_000 : 12_000
-            return try await bridge.requestJSON(path: path, method: method, body: body, timeoutMilliseconds: timeout)
+            guard path == NotifierPluginStatus.path, let dashboardID else {
+                return try await bridge.requestJSON(path: path, method: method, body: body, timeoutMilliseconds: timeout)
+            }
+            return try await self.pluginReport(of: dashboardID) {
+                try await bridge.requestJSON(path: path, method: method, body: body, timeoutMilliseconds: timeout)
+            }
         }, install: install, renewSignIn: { [weak self] in
             guard let self, let dashboardID, self.activeDashboardID == dashboardID else { return false }
             return await self.renewDashboardSignIn(dashboardID: dashboardID)
