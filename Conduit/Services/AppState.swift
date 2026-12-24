@@ -1283,9 +1283,10 @@ final class AppState: ObservableObject {
     /// That open as a task of its own, which the Room leaving for another
     /// place doesn't cancel and the Room coming back waits on.
     var studioRoomOpenTask: StudioRoomOpenTask?
-    /// The film page whose Room opened the chat: only its leaving closes it
-    /// (Studio over the app can stand over Studio's own tab).
-    var studioRoomOwner: UUID?
+    /// The film pages whose Room shows the chat (Studio over the app can
+    /// stand over Studio's own tab, on the same film): it closes once the
+    /// last of them goes.
+    var studioRoomOwners: Set<UUID> = []
     /// Counts the times Studio's Room sent its film chat to Conduit's chats:
     /// Studio over the app closes for it.
     @Published var studioOpensChatGeneration: UInt64 = 0
