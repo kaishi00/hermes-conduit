@@ -26,7 +26,7 @@ extension BotModeTests {
         XCTAssertNil(try item(["kind": "sent", "state": "delivered"]).passedBy)
         XCTAssertFalse(chosen.canAnswer)
         XCTAssertEqual(try item(["kind": "flag", "ref": "W1"]).headline, "Noticed about W1")
-        let unnamed = try item(["kind": "passed", "ref": "W2", "by": "worker"])
+        let unnamed = try item(["kind": "passed", "ref": "W2", "from": "", "by": "worker"])
         XCTAssertEqual(unnamed.headline, "Sent to W2")
         XCTAssertNil(unnamed.passedBy)
     }
@@ -938,7 +938,10 @@ extension BotModeTests {
                 }
             }
         }
-        XCTAssertTrue(WorkstreamBrief.receipts(facts + facts).isEmpty)
+        // A row named twice proves nothing about who wrote it.
+        let repeated = WorkstreamBrief.receipts(facts + facts)
+        XCTAssertEqual(Set(repeated.values.map(\.kind)), [""])
+        for message in messages { XCTAssertNil(WorkstreamBrief.attributed(message, rows: repeated)) }
     }
 
     func testAWorkstreamsBriefReadsAsItsTask() throws {
@@ -2134,6 +2137,57 @@ extension BotModeTests {
         var tried = older
         tried.passesOnFindings = true
         XCTAssertTrue(tried.change(from: older).isEmpty)
+    }
+
+    func testTheNewWayOfWorkingIsSentOnlyWhenItsSwitchMoves() throws {
+        func settings(_ value: Any?) throws -> BotWorkSettings {
+            var response: [String: Any] = ["ok": true, "policy": "lookups", "max_running": 3]
+            response["managed_work"] = value
+            return try XCTUnwrap(BotWorkSettings(response: response))
+        }
+        let off = try settings("off")
+        var on = off
+        on.usesManagedWork = true
+        XCTAssertEqual(on.change(from: off) as? [String: String], ["managed_work": "on"])
+        XCTAssertEqual(off.change(from: on) as? [String: String], ["managed_work": "off"])
+        XCTAssertTrue(try settings("on").usesManagedWork)
+        // A plugin without it, or one that says something else, shows no switch and is sent nothing.
+        for value in [nil, "auto", true] as [Any?] {
+            let older = try settings(value)
+            XCTAssertNil(older.managedWork)
+            var tried = older
+            tried.usesManagedWork = true
+            XCTAssertTrue(tried.change(from: older).isEmpty)
+        }
+    }
+
+    @MainActor
+    func testOnlyATestFlightBuildTurnsTheNewWayOnAndOncePerHermes() async {
+        let app = AppState(loadSavedConnection: false)
+        var plugin = NotifierPluginStatus()
+        plugin.state = .reported(version: "0.341.0", capabilities: [AppState.managedWorkCapability])
+        let home = UUID(), office = UUID()
+        var sent: [String] = []
+        func connect(_ plugin: NotifierPluginStatus, _ dashboard: UUID?, testFlight: Bool, fails: Bool = false) async {
+            await app.turnOnManagedWork(on: plugin, dashboard: dashboard, isTestFlight: { testFlight }) { path, body in
+                XCTAssertEqual(body as? [String: String], ["managed_work_host": "on"])
+                sent.append(path)
+                if fails { throw URLError(.timedOut) }
+            }
+        }
+        await connect(NotifierPluginStatus(), home, testFlight: true) // a plugin that hasn't got it
+        await connect(plugin, nil, testFlight: true)
+        await connect(plugin, home, testFlight: true, fails: true)
+        XCTAssertEqual(sent.count, 1)
+        await connect(plugin, home, testFlight: true) // asked again after a failure
+        await connect(plugin, home, testFlight: true)
+        await connect(plugin, office, testFlight: true)
+        XCTAssertEqual(sent, Array(repeating: BotWorkSettingsClient.path, count: 3))
+
+        let store = AppState(loadSavedConnection: false)
+        await store.turnOnManagedWork(on: plugin, dashboard: home, isTestFlight: { false }) { _, _ in
+            XCTFail("An App Store build changes nothing")
+        }
     }
 
     func testDecisionModelEnteredByHand() {

@@ -990,6 +990,14 @@ struct BotWorkSettings: Equatable {
     /// The model that decides which workstreams should hear about a finding;
     /// nil on a plugin that takes none, which keeps the Watch Model row.
     var decision: DecisionModel?
+    /// Whether the bot runs the new way of working; nil on a plugin without
+    /// the choice, which shows no switch.
+    var managedWork: Bool?
+
+    var usesManagedWork: Bool {
+        get { managedWork ?? false }
+        set { if managedWork != nil { managedWork = newValue } }
+    }
 
     /// Whether that model passes findings on, for the switch.
     var passesOnFindings: Bool {
@@ -1160,7 +1168,7 @@ struct BotWorkSettings: Equatable {
          chatApprovals: String = "manual", workstreamModel: Model? = nil, coordination: Coordination? = nil,
          quickSteps: Int? = nil, quickStepsChoices: [Int] = [], unavailable: String? = nil,
          watchBudget: WatchBudget? = nil,
-         decision: DecisionModel? = nil) {
+         decision: DecisionModel? = nil, managedWork: Bool? = nil) {
         self.policy = policy
         self.policies = policies
         self.maxRunning = maxRunning
@@ -1175,6 +1183,7 @@ struct BotWorkSettings: Equatable {
         self.unavailable = unavailable
         self.watchBudget = watchBudget
         self.decision = decision
+        self.managedWork = managedWork
     }
 
     init?(response: [String: Any]) {
@@ -1182,6 +1191,11 @@ struct BotWorkSettings: Equatable {
               let policy = (response["policy"] as? String).flatMap(Policy.init(rawValue:)),
               let maxRunning = response["max_running"] as? Int else { return nil }
         let limit = max(response["max_running_limit"] as? Int ?? maxRunning, 1)
+        let managedWork: Bool? = switch response["managed_work"] as? String {
+        case "on": true
+        case "off": false
+        default: nil
+        }
         let listed = (response["policies"] as? [String])?.compactMap(Policy.init(rawValue:))
         self.init(
             policy: policy,
@@ -1197,7 +1211,8 @@ struct BotWorkSettings: Equatable {
             quickStepsChoices: (response["quick_steps_choices"] as? [Int]) ?? [],
             unavailable: (response["unavailable"] as? String).flatMap { $0.isEmpty ? nil : $0 },
             watchBudget: WatchBudget(response["watch_budget"]),
-            decision: DecisionModel(response: response)
+            decision: DecisionModel(response: response),
+            managedWork: managedWork
         )
     }
 
@@ -1219,6 +1234,9 @@ struct BotWorkSettings: Equatable {
         // helper slot.
         if let decision, let oldDecision = old.decision, decision.isOn != oldDecision.isOn {
             body["impact_route"] = decision.isOn ? "on" : "off"
+        }
+        if let managedWork, let was = old.managedWork, managedWork != was {
+            body["managed_work"] = managedWork ? "on" : "off"
         }
         if workstreamModel != old.workstreamModel {
             // null: back to the bot's own.

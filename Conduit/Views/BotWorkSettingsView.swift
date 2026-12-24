@@ -130,6 +130,14 @@ struct BotWorkSettingsView: View {
                 caption(AppLocalization.string("When this many are running, \(botName) waits for one to finish or sends new work to one that’s already on it.", table: .bots))
             }
         }
+        if settings.isOn, settings.managedWork != nil {
+            ConduitSettingsSection(title: AppLocalization.string("New Way of Working (Beta)", table: .bots), symbol: "sparkles", tint: .orange) {
+                Toggle(AppLocalization.string("Use It for This Bot", table: .bots), isOn: binding(\.usesManagedWork))
+                    .tint(.conduitAccent)
+                    .accessibilityIdentifier("bot.work.managed")
+                caption(AppLocalization.string("You talk to each workstream directly, and workstreams tell each other what matters, so \(botName) has less to pass on. TestFlight builds turn this on. Work that’s already running carries on either way.", table: .bots))
+            }
+        }
         if settings.isOn, let coordination = settings.coordination {
             ConduitSettingsSection(title: AppLocalization.string("Coordination", table: .bots), symbol: "point.3.connected.trianglepath.dotted", tint: .blue) {
                 ConduitMenuPicker(
