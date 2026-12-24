@@ -76,7 +76,9 @@ extension AppState {
         messages.removeAll { $0.id == optimisticRowID }
         guard let recovered = await recoverComposerSubmission(using: context),
               isCurrentComposerSubmission(recovered),
-              chatSyncErrorMessage == nil else {
+              chatSyncErrorMessage == nil,
+              // A restore that failed under the pill puts no line up.
+              !openChatOpenFailed else {
             // The resume didn't take: the refusal shows, as any failed send
             // does, unless the person has left the chat meanwhile. It takes
             // the place of the resume's own "Failed to restore" line on

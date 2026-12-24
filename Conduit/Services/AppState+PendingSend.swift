@@ -204,6 +204,14 @@ extension AppState {
         case .newChat, .none: break
         }
         schedulePendingComposerSendCheck()
+        // Under the restore pill nothing is opening the chat: one read of
+        // it brings it live, and the message goes then.
+        if openChatOpenFailureCanBeRetried, chatIsConnected {
+            Task { @MainActor [weak self] in
+                guard let self, self.openChatOpenFailureCanBeRetried else { return }
+                await self.refreshActiveSession()
+            }
+        }
         return true
     }
 
@@ -658,6 +666,26 @@ extension AppState {
     var openChatOpenFailed: Bool {
         activeSessionId != nil && reconciliation == nil
             && shownChat.chatErrorShown?.isRestoreFailure == true
+    }
+
+    /// The failed open can pass on another try: Hermes still has the chat
+    /// and nothing refused it (a slow or dropped read, a timeout). Not a
+    /// chat that is gone, another workspace's, a different one resumed, or
+    /// a Kanban worker's, which the same open would hear again.
+    var openChatOpenFailureCanBeRetried: Bool {
+        openChatOpenFailed
+            // The reconcile's own verdict, never the error line's state: a
+            // line left by something else says nothing about this restore.
+            && shownChat.chatErrorShown?.isQuiet == true
+            && !shownChat.reconciliationSessionWasNotFound
+            && !shownChat.reconciliationWasIdentityRejected
+            && !shownChat.reconciliationWasKanbanWorker
+    }
+
+    /// The chat's "Couldn't restore this conversation" pill: over rows on
+    /// screen, and not while a turn draws its own working row there.
+    var showsChatRestorePill: Bool {
+        openChatOpenFailureCanBeRetried && !chatRowsOnScreen.isEmpty && turnState != .running
     }
 
     /// Every id the live chat on screen answers to.

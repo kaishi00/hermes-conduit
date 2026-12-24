@@ -590,8 +590,13 @@ extension AppState {
         }
         // An empty new chat is as good as a fresh one.
         let openChatIsEmpty = hasOpenChat && messages.isEmpty && turnState == .idle
+        // A chat whose restore failed is still the one on screen, a saved
+        // copy over it or not: a new chat would pull the person out of it.
+        // A shortcut that asked for another chat still gets one.
+        let keepsFailedChat = openChatOpenFailed && !switchedProfile
+            && (!request.startsNewChat || isVoiceInUse)
         let sessionID: String
-        if let open = activeSessionId, continuesOpenChat || openChatIsEmpty {
+        if let open = activeSessionId, continuesOpenChat || openChatIsEmpty || keepsFailedChat {
             sessionID = open
         } else {
             // Only the chat this creation opened, while it is still open.

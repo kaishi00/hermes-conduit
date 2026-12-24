@@ -7,6 +7,9 @@ struct ChatErrorShown: Equatable {
     let message: String
     /// A failed restore's, which the chat resuming takes down.
     let isRestoreFailure: Bool
+    /// One that can pass on another try, over rows that stay on screen: the
+    /// reconcile put no line up for it, and the chat's pill says so instead.
+    var isQuiet = false
 }
 
 /// One chat's own state: its transcript, and the reply streaming into it.
