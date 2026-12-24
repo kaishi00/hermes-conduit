@@ -77,6 +77,7 @@ final class ChatRestorePillTests: XCTestCase {
                     return .accepted
                 }
         )
+        operations.createSession = { _, _ in (sessionId: "new-chat", storedSessionId: nil, profile: "default") }
         if let status = host.historyStatus {
             operations.persistedTranscript = { _, _, _ in
                 .failed(DashboardTicketBridgeError.http(status: status, detail: "history"))
@@ -376,25 +377,56 @@ final class ChatRestorePillTests: XCTestCase {
         _ = await app.openSessionOutcome("chat-a")
         XCTAssertNotNil(app.offlineChatPresentation)
         app.lastLeftForegroundAt = Date().addingTimeInterval(-60)
+        let shot = try makeScreenshot()
+
+        let taken = await app.openScreenQuestion(screenQuestion(about: shot))
+
+        XCTAssertTrue(taken)
+        XCTAssertEqual(app.activeSessionId, "chat-a")
+        XCTAssertEqual(app.pendingScreenshot(forSession: "chat-a"), shot)
+    }
+
+    /// While another chat's saved copy is up, the failed chat under it isn't
+    /// the one on screen: the screenshot starts a chat of its own.
+    func testAScreenshotStaysOffTheChatUnderAnotherChatsSavedCopy() async throws {
+        let host = Host()
+        let app = makeApp(host)
+        host.failure = transient
+        try seedCopy(app)
+        _ = await app.openSessionOutcome("chat-a")
+        app.offlineChatPresentation?.picked?.sessionIDs = ["chat-b"]
+        XCTAssertTrue(app.openChatOpenFailureCanBeRetried)
+        app.lastLeftForegroundAt = Date().addingTimeInterval(-60)
+        let shot = try makeScreenshot()
+
+        host.failure = nil
+
+        let taken = await app.openScreenQuestion(screenQuestion(about: shot))
+
+        XCTAssertTrue(taken)
+        XCTAssertEqual(app.activeSessionId, "new-chat")
+        XCTAssertEqual(app.pendingScreenshot(forSession: "new-chat"), shot)
+        XCTAssertNil(app.pendingScreenshot(forSession: "chat-a"))
+    }
+
+    private func makeScreenshot() throws -> Attachment {
         let url = try AttachmentStaging.destination(for: "Screenshot.png")
         try Data([0x89, 0x50, 0x4E, 0x47]).write(to: url)
         addTeardownBlock { try? FileManager.default.removeItem(at: url) }
-        let shot = Attachment(
+        return Attachment(
             id: UUID().uuidString, name: "Screenshot.png", uri: url.absoluteString,
             mimeType: "image/png", kind: .image
         )
+    }
 
-        let taken = await app.openScreenQuestion(PendingVoiceLaunchPolicy.makeScreenQuestionPendingIntent(
+    private func screenQuestion(about shot: Attachment) -> PendingVoiceIntent {
+        PendingVoiceLaunchPolicy.makeScreenQuestionPendingIntent(
             ScreenQuestionRequest(
                 attachment: shot, question: nil, startWith: .keyboard,
                 enqueuedAt: Date(), startsNewChat: false
             ),
             profile: nil
-        ))
-
-        XCTAssertTrue(taken)
-        XCTAssertEqual(app.activeSessionId, "chat-a")
-        XCTAssertEqual(app.pendingScreenshot(forSession: "chat-a"), shot)
+        )
     }
 
     func testANotificationRouteTriesAFailedRestoreAgain() async {
