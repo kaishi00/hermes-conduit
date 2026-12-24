@@ -73,5 +73,6 @@ final class WorkspaceDraftUITests: XCTestCase {
         edit.tap()
         XCTAssertTrue(editor.waitForExistence(timeout: 10), app.debugDescription)
         editor.tap()
+        editor.waitForKeyboardFocus()
     }
 }

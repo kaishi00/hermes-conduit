@@ -42,6 +42,8 @@ struct WorkspaceDraftFixtureView: View {
         private var text = "original"
         private var mtime = 100
         private var waiting: CheckedContinuation<Void, Never>?
+        /// Finish Save tapped before the save reached the host.
+        private var finishesNext = false
 
         init() {
             let suite = "WorkspaceDraftFixture"
@@ -79,8 +81,12 @@ struct WorkspaceDraftFixtureView: View {
         }
 
         func finishSave() {
-            waiting?.resume()
-            waiting = nil
+            guard let waiting else {
+                finishesNext = true
+                return
+            }
+            self.waiting = nil
+            waiting.resume()
         }
 
         private var entry: [String: Any] {
@@ -97,7 +103,11 @@ struct WorkspaceDraftFixtureView: View {
                   let sent = try? JSONSerialization.jsonObject(with: body) as? [String: Any],
                   let content = sent["content"] as? String else { return ["ok": true, "entries": [Any]()] }
             saves.append(content)
-            await withCheckedContinuation { waiting = $0 }
+            if finishesNext {
+                finishesNext = false
+            } else {
+                await withCheckedContinuation { waiting = $0 }
+            }
             text = content
             mtime += 1
             return ["ok": true, "entry": entry]

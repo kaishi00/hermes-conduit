@@ -1852,6 +1852,13 @@ struct WorkspaceFileSheet: View {
             took = true
         }
         if let error {
+            // A file read again while the save ran left the words put back
+            // to the original alone; with the save over they are unchanged,
+            // so the draft takes the host's text as it would have then.
+            defer {
+                runningSave = nil
+                followHost()
+            }
             guard !(error is CancellationError), drafts[file.path]?.id == startedDraftID else { return }
             if case DashboardTicketBridgeError.http(status: 409, _) = error {
                 guard explorer.scope == startedScope, explorer.far == startedFar else { return }
