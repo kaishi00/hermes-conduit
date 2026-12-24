@@ -2,8 +2,9 @@
 //  AgentPlan.swift
 //  Conduit
 //
-//  The agent's task list, read from Hermes' `todo` tool (tools/todo_tool.py)
-//  for the plan card (docs/PLAN_CARD.md). Every `todo` call
+//  The agent's task list, read from Hermes' `todo` tool (tools/todo_tool.py,
+//  `todo_list` in newer Hermes) for the plan card
+//  (docs/PLAN_CARD.md). Every `todo` call
 //  returns the whole list, so the newest result is the plan; a call still
 //  without its result is read from its arguments, a merge applied over the
 //  last whole list before it. `session.resume` carries the same snapshot as
@@ -222,7 +223,13 @@ extension AgentPlan {
 // MARK: - From the transcript
 
 enum AgentPlanTranscript {
-    static let toolName = "todo"
+    /// The todo tool by every name Hermes has given it: `todo_list` in newer
+    /// Hermes' live events (issue 5312), `todo` in older Hermes and older rows.
+    static let toolNames: Set<String> = ["todo_list", "todo"]
+
+    static func isPlanTool(_ name: String) -> Bool {
+        toolNames.contains(name.trimmingCharacters(in: .whitespacesAndNewlines).lowercased())
+    }
 
     /// The newest plan the transcript shows, and the row it ends at; nil
     /// when the chat never wrote one.
@@ -230,8 +237,7 @@ enum AgentPlanTranscript {
         var merges: [[Any]] = []
         var newest: ChatMessage?
         for message in messages.reversed() {
-            guard message.role == .tool, let tool = message.tool,
-                  tool.name.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == toolName else { continue }
+            guard message.role == .tool, let tool = message.tool, isPlanTool(tool.name) else { continue }
             let step = read(tool)
             switch step {
             case .skip:
