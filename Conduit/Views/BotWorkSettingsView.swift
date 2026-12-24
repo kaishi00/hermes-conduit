@@ -13,6 +13,8 @@ struct BotWorkSettingsView: View {
     @State private var settings: BotWorkSettings?
     @State private var loadFailed = false
     @State private var isSaving = false
+    /// How many changes were sent, so a read begun before one is known to be older.
+    @State private var saves = 0
     @State private var saveFailed = false
     /// The Workstream Model page's pick: it sets the provider, then the
     /// model, and the model's write saves the two together.
@@ -528,8 +530,11 @@ struct BotWorkSettingsView: View {
                 try? await Task.sleep(for: .seconds(attempt))
                 if Task.isCancelled { return }
             }
+            let before = saves
             if let loaded = await appState.loadBotWorkSettings(profile: profile) {
-                settings = loaded
+                // A change made meanwhile is newer than what this read saw,
+                // and its save answers with the whole settings.
+                if saves == before { settings = loaded }
                 return
             }
             if Task.isCancelled { return }
@@ -542,6 +547,7 @@ struct BotWorkSettingsView: View {
     @discardableResult
     private func save(_ new: BotWorkSettings, from old: BotWorkSettings) async -> Bool {
         isSaving = true
+        saves += 1
         defer { isSaving = false }
         if let saved = await appState.saveBotWorkSettings(new, from: old, profile: profile) {
             saveFailed = false

@@ -776,6 +776,10 @@ extension AppState {
         Haptics.warning()
         // The refusal shows now; the row is read again behind it.
         Task { await refreshBotWork(profile: profile, afterAction: true) }
+        if outcome == .unknown, action == .resolve || action == .reopen {
+            // It may have landed with only its answer lost.
+            Task { await self.actAcrossAwaits(onRuntime: self.runtimeOnScreen) { await self.refreshNeedsYou() } }
+        }
         return outcome
     }
 
