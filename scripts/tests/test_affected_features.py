@@ -69,6 +69,7 @@ class AffectedFeaturesTests(unittest.TestCase):
         self.assertIn("No entry of hermes-conduit's `docs/FEATURE_MAP.md` names the changed files", out)
         self.assertIn("No entry names `Conduit/Views/New.swift`.", out)
         self.assertNotIn("NewTests", out)
+        self.assertIn("No entry names `scripts/new-helper.sh`.", self.run_main("scripts/new-helper.sh\n"))
 
     def test_a_sibling_repo_passes_its_prefix(self):
         self.assertIn("**Studio**", self.run_main("src/main/studio/production.ts\n", "--prefix", "desktop/"))
