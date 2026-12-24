@@ -5426,6 +5426,14 @@ final class OfflineChatCacheTests: XCTestCase {
                 _ = await state.reopenChatWindow("chat-window-a")
             }
             XCTAssertEqual(asked.profiles, ["atlas", nil])
+
+            // On a bot's connection, the default profile has to be named.
+            let onAtlas = HermesClient(
+                connection: HermesConnection(baseUrl: "https://one.example", ticket: "ticket"),
+                profile: "atlas"
+            )
+            _ = try? await state.resumeFollowedChat("a", using: onAtlas, profile: "default")
+            XCTAssertEqual(asked.profiles, ["atlas", nil, "default"])
         }
     }
 
