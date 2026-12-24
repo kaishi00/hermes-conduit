@@ -14624,7 +14624,7 @@ stays out) · an empty chat's opening row and error line (no rows to keep, so
 no pill) · a running turn's working row (it speaks at the same spot, so the
 pill stays out while a turn runs) · the Bots list, Bots Home and another
 combined dashboard's bots, a link and a workstream (a restore that fails for
-now stays on that chat, brought forward over the list) · Ask Hermes About Screen (that chat takes the screenshot when it was used in the last five minutes, as any open chat does) · a
+now stays on that chat, brought forward over the list) · Ask Hermes About Screen (that chat takes the screenshot when it was used in the last five minutes, as any open chat does, but not while another chat's saved copy is up) · a
 send whose chat Hermes had let go of (not sent again into a chat that wasn't
 restored) · Undo, Retry and Edit and resend (the reopen that failed says to
 open the chat again) · Talk on a chat, a voice chat's reopen, CarPlay and
@@ -14637,6 +14637,7 @@ every shipped language, and the shared Retry; no Settings caption describes it
 
 **Code**
 - The verdict: `Conduit/Services/AppState+Reconciliation.swift` (the reconcile's failure branch marks it quiet), `Conduit/Services/ChatState.swift` (ChatErrorShown.isQuiet), `Conduit/Services/AppState+PendingSend.swift` (openChatOpenFailureCanBeRetried, showsChatRestorePill; the read a waiting message starts)
+- The screenshot: `Conduit/Services/AppState+ScreenQuestion.swift` (hasOpenChat), with savedCopyIsTheOpenChats in `Conduit/Services/AppState+PendingSend.swift`
 - The open: `Conduit/Services/AppState+OpenChat.swift` (restoreFailed for a chat and a Bot Chat, the copy kept for Retry), `Conduit/Services/AppState+Session.swift` (retryOpenChatRead), `Conduit/Services/AppState+SendMessage.swift` (no resend into a failed restore)
 - The pill: `Conduit/Views/Components/ChatRestorePill.swift`, placed in `Conduit/Views/ChatView.swift` (bottomBar)
 - Tests: `ConduitTests/ChatRestorePillTests.swift`, `ConduitTests/AppStateForegroundLifecycleTests.swift` (no resend after a lost runtime), `ConduitTests/CrossProfilePresentationCacheTests.swift` (a far chat's Retry)
@@ -14650,7 +14651,7 @@ every shipped language, and the shared Retry; no Settings caption describes it
 - A resume that times out while the socket still counts as up is "couldn't reach Hermes", so it gets the red line, not the pill.
 - Tapping the failed chat again in a list opens it from the start, as any failed chat.
 
-**Checked:** 2026-12-24, #5325 (carries the Retry part of #5316, issue 5221).
+**Checked:** 2026-12-24, #5332 (#5325's reviews: a test and this entry's line for a screenshot over another chat's saved copy); 2026-12-24, #5325 (carries the Retry part of #5316, issue 5221).
 
 ## Chats list changes made elsewhere
 
