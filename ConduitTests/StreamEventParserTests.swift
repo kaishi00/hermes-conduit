@@ -102,6 +102,26 @@ final class StreamEventParserTests: XCTestCase {
                        "Let me check.\nNO|tool:web")
     }
 
+    func testAMarkerAReplyOpensWithIsLeftOffAndItsWordsKept() {
+        for (text, kept) in [
+            ("[SILENT] — waiting for the tests.", "waiting for the tests."),
+            ("[SILENT] The build is running.", "The build is running."),
+            ("[silent]\n\nNo change", "No change"),
+            ("[SILENT] - 5 left", "5 left")
+        ] {
+            XCTAssertEqual(SilenceMarkers.shown(text), kept)
+            // Letter by letter, as a model may stream it, and all at once.
+            let letters = text.map { StreamEvent.messageDelta(sessionId: "s", text: String($0)) }
+            XCTAssertEqual(shown(letters + [.messageComplete(sessionId: "s", messageId: nil, content: text, reasoning: nil)]),
+                           "\(kept)|complete:\(kept)")
+            XCTAssertEqual(shown(deltas(text)), kept)
+        }
+        for prose in ["[SILENT](https://a.example) Read it", "It said [SILENT] Then more."] {
+            XCTAssertEqual(SilenceMarkers.shown(prose), prose)
+            XCTAssertEqual(shown(deltas(prose)), prose)
+        }
+    }
+
     func testCommentaryThatIsAMarkerLeavesNoRow() {
         XCTAssertEqual(shown(deltas("[SILENT]") + [
             .messageInterim(sessionId: "s", text: "[SILENT]", alreadyStreamed: true),
