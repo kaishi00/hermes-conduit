@@ -11018,7 +11018,7 @@ caption or doc describes it
 
 ## Plan card
 
-The agent's plan ("Tasks", from Hermes's `todo` tool, or in a workstream's
+The agent's plan ("Tasks", from Hermes's `todo` / `todo_list` tool, or in a workstream's
 chat its `work_progress` checklist) docked above the composer: a slim line that opens upward into a card, and a sheet with the
 whole plan. [docs/PLAN_CARD.md](PLAN_CARD.md) is the design.
 
@@ -11039,7 +11039,7 @@ keeps to itself there)
 - Views: `Conduit/Views/Components/ChatCards.swift` (ChatPlanDock, PlanStrip, PlanCard, PlanSheet, PlanText)
 - Feeding it: `Conduit/Services/AppState+ChatCards.swift` (refreshWorkPlan), `Conduit/Views/ChatView.swift` (planDock), `Conduit/Services/HermesClient.swift` (`todo_state` on resume), `Conduit/Services/BotWorkstreams.swift` (checklistPlan), `Conduit/Services/AppState+BotWorkstreams.swift` (setBotWork)
 - Transcript row: `Conduit/Views/ToolResultViews.swift` (the todos case)
-- Tests: `ConduitTests/GatewayRestartTests+ChatCards.swift`
+- Tests: `ConduitTests/GatewayRestartTests+ChatCards.swift`, `ConduitTests/GatewayRestartTests+PlanToolNames.swift` (both names of the tool, through live events and saved rows)
 
 **Rulings**
 - Docked at the bottom above the composer, a line that announces a new plan without opening over the chat; the artifact card was dropped (2026-10-23, #1135, Eric).
@@ -11053,7 +11053,7 @@ keeps to itself there)
 - Two announcements within 450 ms race on the pulse (#1135 review).
 - With a hardware keyboard the line opens even if the on-screen keyboard is summoned; the check is for a connected keyboard, not a visible one (#1511 review).
 
-**Checked:** 2026-11-25, #3267 (the keyboard ruling names an iPhone with a hardware keyboard beside the iPad, issue 3191; the plan line's own check was already for a connected keyboard on any device, no code change); 2026-11-05, #1793 (the plan sheet built from Settings' cards, see Sheets in Settings' look); 2026-11-04, #1762 (a workstream's checklist as the plan in its chat, the Work panel drawn with the plan's row); 2026-10-31, #1556 (an iPhone with a keyboard no longer keeps focus after a send; the check is unchanged); 2026-10-30, #1527 (the ruling's premise: a send keeps focus on a Mac and with a hardware keyboard; the check is unchanged); 2026-10-29, #1511.
+**Checked:** 2026-12-24, #5335 (newer Hermes names the tool `todo_list`: AgentPlanTranscript reads both names, so the bar follows live updates again, issue 5312; the desktop already read both, `isPlanTool`); 2026-11-25, #3267 (the keyboard ruling names an iPhone with a hardware keyboard beside the iPad, issue 3191; the plan line's own check was already for a connected keyboard on any device, no code change); 2026-11-05, #1793 (the plan sheet built from Settings' cards, see Sheets in Settings' look); 2026-11-04, #1762 (a workstream's checklist as the plan in its chat, the Work panel drawn with the plan's row); 2026-10-31, #1556 (an iPhone with a keyboard no longer keeps focus after a send; the check is unchanged); 2026-10-30, #1527 (the ruling's premise: a send keeps focus on a Mac and with a hardware keyboard; the check is unchanged); 2026-10-29, #1511.
 
 ## Accent color
 
