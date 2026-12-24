@@ -5404,12 +5404,16 @@ final class OfflineChatCacheTests: XCTestCase {
     /// opened on (a voice job's) reopens there.
     func testAChatWindowReopensInTheProfileItsChatRunsIn() async {
         await keepingSavedChatWindows {
-            final class Asked { var profiles: [String?] = [] }
+            final class Asked { var profiles: [String?] = []; var answers = false }
             let asked = Asked()
             let operations = ChatResumeLifecycleOperations(
-                openSessionWithProfile: { _, _, _, profile in
+                openSessionWithProfile: { _, id, _, profile in
                     asked.profiles.append(profile)
-                    throw HermesError.connectionClosed
+                    guard asked.answers else { throw HermesError.connectionClosed }
+                    return SessionResumeResult(
+                        sessionId: id, storedSessionId: id, messages: [],
+                        snapshot: SessionRuntimeSnapshot(object: [:])
+                    )
                 }
             )
             let (state, _, dashboard) = makeAppState(lifecycleOperations: operations)
@@ -5434,6 +5438,20 @@ final class OfflineChatCacheTests: XCTestCase {
             )
             _ = try? await state.resumeFollowedChat("a", using: onAtlas, profile: "default")
             XCTAssertEqual(asked.profiles, ["atlas", nil, "default"])
+
+            // Reopened, its chat keeps that profile, and so does the window
+            // saved for the launch after.
+            asked.answers = true
+            SavedChatWindows.write([SavedChatWindow(
+                key: "chat-window-b", dashboardID: dashboard, profile: "default",
+                sessionIDs: ["b"], durableSessionID: "b", title: "Chat B", runsIn: "atlas"
+            )])
+            let reopened = await state.reopenChatWindow("chat-window-b")
+            XCTAssertTrue(reopened)
+            XCTAssertEqual(state.windowChat("chat-window-b").map { state.keptChatRunsIn($0) }, "atlas")
+            state.shownChatWindowKeys = ["chat-window-b"]
+            state.rememberChatWindows()
+            XCTAssertEqual(SavedChatWindows.read().map(\.runsIn), ["atlas"])
         }
     }
 
