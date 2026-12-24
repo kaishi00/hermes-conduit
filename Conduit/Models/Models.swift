@@ -251,6 +251,11 @@ struct Attachment: Codable, Identifiable, Equatable {
     /// Hermes kept the picture's reference instead (#887). Shown on a long
     /// press and read by VoiceOver.
     var imageDescription: String? = nil
+    /// Set on a voice message whose words Hermes writes when it arrives
+    /// (VoiceMessageArrival): how long the recording is.
+    var voiceSeconds: TimeInterval? = nil
+    /// The words heard as it was recorded, when they don't cover all of it.
+    var voiceHeard: String? = nil
 
     enum Kind: String, Codable {
         case image

@@ -1963,6 +1963,16 @@ final class AppState: ObservableObject {
         get { shownRuntime.notifierPluginStatusAcceptedGeneration }
         set { shownRuntime.notifierPluginStatusAcceptedGeneration = newValue }
     }
+    var notifierPluginChannelToldGeneration: Int {
+        get { shownRuntime.notifierPluginChannelToldGeneration }
+        set { shownRuntime.notifierPluginChannelToldGeneration = newValue }
+    }
+    /// The dashboards being told which plugin versions to install, one
+    /// change at a time (tellNotifierPluginChannel).
+    var dashboardsBeingToldPluginChannel: Set<UUID> = []
+    /// How often each was told, so a report from before the last time isn't
+    /// taken for what it says now (pluginReport).
+    var pluginChannelTells: [UUID: Int] = [:]
     /// The list open's shared status read (refreshNotifierPluginStatusOnce),
     /// and the bridge it reads through.
     var notifierPluginStatusSharedRefresh: (bridge: ObjectIdentifier, task: Task<Void, Never>)?
@@ -2659,6 +2669,8 @@ final class AppState: ObservableObject {
     var phoneChangesWaitingAtLastWords: Set<String>?
     /// Seam for tests: takes the plugin's turn-surface reports.
     var turnSurfaceSender: (([String: Any]) async throws -> Void)?
+    /// Test seam: the plugin's voice message routes (VoiceMessageArrival).
+    var voiceMessageRequester: ((_ path: String, _ method: String, _ body: [String: Any]?) async throws -> [String: Any])?
     /// Seam for tests: takes the discards of failed sends' reports.
     var turnSurfaceDiscarder: (([String: Any]) async throws -> Void)?
     /// Tests: the pauses before a failed discard is tried again.

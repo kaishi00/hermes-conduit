@@ -20,6 +20,7 @@ struct OtherDashboardPlugin: Equatable {
     var state: NotifierPluginStatus.State = .unknown
     var runtime: NotifierPluginStatus.Runtime?
     var managedBy: String?
+    var hostChannel: NotifierPluginHostChannel?
     /// A status read under way.
     var checking = false
     var update = NotifierPluginUpdateSlot()
@@ -60,6 +61,7 @@ extension AppState {
         status.state = read?.state ?? .unknown
         status.runtime = read?.runtime
         status.managedBy = read?.managedBy
+        status.hostChannel = read?.hostChannel
         status.hostCopy = nil
         return status
     }
@@ -70,7 +72,7 @@ extension AppState {
         guard let bridge = otherDashboardBridge(id) else { return }
         otherDashboardPlugins[id, default: OtherDashboardPlugin()].checking = true
         do {
-            let response = try await readKeptDashboardJSON(bridge, path: NotifierPluginStatus.path)
+            let response = try await readKeptPluginReport(bridge, of: id)
             // Signed out of meanwhile: its row is gone, and stays gone.
             if otherDashboardBridge(id) === bridge { takeOtherDashboardPluginReport(response, for: id) }
         } catch {
@@ -78,6 +80,7 @@ extension AppState {
             if state != .unknown, isCombinedDashboard(id), otherDashboardBridge(id) === bridge {
                 otherDashboardPlugins[id, default: OtherDashboardPlugin()].state = state
                 otherDashboardPlugins[id]?.runtime = nil
+                otherDashboardPlugins[id]?.hostChannel = nil
             }
         }
         otherDashboardPlugins[id]?.checking = false
@@ -93,13 +96,37 @@ extension AppState {
         entry.state = state
         entry.runtime = NotifierPluginStatus.runtime(from: response)
         entry.managedBy = NotifierPluginStatus.managedBy(from: response)
+        entry.hostChannel = NotifierPluginHostChannel(from: response)
         if otherDashboardPlugins[id] != entry { otherDashboardPlugins[id] = entry }
         clearSettledOtherDashboardPluginOutcome(id)
         if id != dashboardIDOnScreen, let kept = keptDashboardRuntimes[id] {
+            // Tells it which versions to install too.
             keepPluginReport(response, of: kept, for: id)
             // Its feeds may reach the Inbox widget now (DeepSeek on #4844).
             act(onRuntime: runtimeOnScreen) { syncInboxWidgetSources() }
+        } else {
+            Task { await syncOtherDashboardPluginChannel(id) }
         }
+    }
+
+    /// Tells another combined dashboard's plugin which versions to install,
+    /// as `syncNotifierPluginChannel` does the one on screen. `report`: its
+    /// capabilities answer just read, for one with no row yet.
+    func syncOtherDashboardPluginChannel(_ id: UUID, report: [String: Any]? = nil) async {
+        guard id != dashboardIDOnScreen, let bridge = otherDashboardBridge(id) else { return }
+        var status = otherDashboardPluginStatus(id)
+        if let report {
+            status.state = NotifierPluginStatus.state(from: report)
+            status.managedBy = NotifierPluginStatus.managedBy(from: report)
+            status.hostChannel = NotifierPluginHostChannel(from: report)
+        }
+        let answer = await tellNotifierPluginChannel(status, dashboardID: id) { body in
+            try await bridge.requestJSON(path: NotifierPluginHostChannel.path, method: "POST", body: body)
+        }
+        guard let answer, otherDashboardBridge(id) === bridge, isCombinedDashboard(id) else { return }
+        guard otherDashboardPlugins[id]?.hostChannel != answer else { return }
+        otherDashboardPlugins[id]?.hostChannel = answer
+        clearSettledOtherDashboardPluginOutcome(id)
     }
 
     /// A finished outcome on another dashboard's row that its report shows
@@ -255,7 +282,12 @@ extension AppState {
             // group signs it in again: each request takes the one it has now.
             guard let self, let bridge = self.otherDashboardBridge(id) else { throw DashboardTicketBridgeError.notReady }
             let timeout = path.hasPrefix("/api/dashboard/agent-plugins") ? 180_000 : 12_000
-            return try await bridge.requestJSON(path: path, method: method, body: body, timeoutMilliseconds: timeout)
+            guard path == NotifierPluginStatus.path else {
+                return try await bridge.requestJSON(path: path, method: method, body: body, timeoutMilliseconds: timeout)
+            }
+            return try await self.pluginReport(of: id) {
+                try await bridge.requestJSON(path: path, method: method, body: body, timeoutMilliseconds: timeout)
+            }
         }, install: false, renewSignIn: { [weak self] in
             // A restart that ends the sign-in drops its socket too: the
             // group's quiet sign-in brings a new connection.
@@ -263,6 +295,7 @@ extension AppState {
         }, onHost: status.reports(NotifierPluginUpdater.selfUpdateCapability),
            restartOnly: restartOnly,
            acceptScan: acceptScan,
+           heldVersion: status.heldVersion,
            profile: profile, profileParameter: updateParameter, report: { [weak self] json in
             self?.takeOtherDashboardPluginReport(json, for: id)
         }, followedJob: { jobID in
@@ -356,7 +389,7 @@ extension AppState {
         var json: [String: Any]?
         while json == nil, Date().timeIntervalSince(started) < Self.notifierPluginGatewayWaitLimit {
             if let bridge = otherDashboardBridge(id) {
-                json = try? await readKeptDashboardJSON(bridge, path: NotifierPluginStatus.path)
+                json = try? await readKeptPluginReport(bridge, of: id)
             }
             if json == nil {
                 try? await Task.sleep(for: .seconds(2))
