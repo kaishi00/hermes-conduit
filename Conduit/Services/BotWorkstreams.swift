@@ -1780,8 +1780,13 @@ struct WorkstreamBrief: Equatable {
     /// read only ahead of the first ordinary mark: one in the task is the
     /// task's own text.
     static func taskMarkRange(in text: String) -> Range<String.Index>? {
-        // Whichever comes first: the other one is then the task's own words.
-        let marks = [managedMark, taskMark]
+        // A brief in the new way of working closes with its runtime rules, so
+        // a "Task:" in the notes above it isn't its mark. Otherwise whichever
+        // comes first: the other one is then the task's own words.
+        let isManaged = text.range(of: managedMark).map {
+            text.range(of: "\n\nAssignment runtime: ", range: $0.upperBound..<text.endIndex) != nil
+        } ?? false
+        let marks = isManaged ? [managedMark] : [managedMark, taskMark]
         guard let first = marks.compactMap({ text.range(of: $0) }).min(by: { $0.lowerBound < $1.lowerBound }) else { return nil }
         if let quoted = text.range(of: wordsMark), quoted.lowerBound < first.lowerBound,
            let mark = marks.compactMap({ text.range(of: "»" + $0, range: quoted.upperBound..<text.endIndex) })

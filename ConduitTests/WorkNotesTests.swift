@@ -76,6 +76,15 @@ final class WorkNotesTests: XCTestCase {
         XCTAssertEqual(WorkstreamBrief.shown(message, rows: [8: .init(kind: "answer", bytes: 12)])?.isFollowUp, true)
     }
 
+    func testANewBriefStartsAtItsOwnMarkWhateverTheNotesSay() throws {
+        let raw = "You're working on a task for Herta, who coordinates it.\n\nNotes:\n\nTask:\nan old one"
+            + "\n\nThe user's message that asked for this:\n«Fix it»\n\nOriginal assignment (later direction may amend it):\nInspect the build."
+            + "\n\nAssignment runtime: a turn ending is not completion."
+        let brief = try XCTUnwrap(WorkstreamBrief.parse(raw))
+        XCTAssertEqual(brief.task, "Inspect the build.")
+        XCTAssertEqual(brief.userWords, "Fix it")
+    }
+
     func testATaskThatQuotesTheOtherMarkKeepsItsStart() throws {
         let task = "Explain this line:" + WorkstreamBrief.managedMark + "and why it's there."
         let brief = try XCTUnwrap(WorkstreamBrief.parse(WorkstreamBrief.opening + "Herta, who coordinates it." + WorkstreamBrief.taskMark + task))
