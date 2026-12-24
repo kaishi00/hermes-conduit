@@ -26,6 +26,19 @@ final class HermesInboxTests: XCTestCase {
         XCTAssertEqual(HermesInboxItem.plainPreview(">= 3 hosts down"), ">= 3 hosts down")
     }
 
+    /// What's in a code block or span is the report's own text: taking marks
+    /// out of it changed it ("2**3" read as "23").
+    func testPreviewKeepsCodeAsWritten() {
+        XCTAssertEqual(HermesInboxItem.plainPreview("``` x = 2**3 + 4**5 ```"), "x = 2**3 + 4**5")
+        XCTAssertEqual(HermesInboxItem.plainPreview("Changed: ```python class A: def __init__(self): pass ``` **Done**"), "Changed: class A: def __init__(self): pass Done")
+        XCTAssertEqual(HermesInboxItem.plainPreview("```bash ## restart systemctl restart x ```"), "## restart systemctl restart x")
+        XCTAssertEqual(HermesInboxItem.plainPreview("Copied ``` cp src/**/*.ts test/**/*.ts"), "Copied cp src/**/*.ts test/**/*.ts")
+        XCTAssertEqual(HermesInboxItem.plainPreview("Use `handlers[name](event)` and `## Notes`"), "Use handlers[name](event) and ## Notes")
+        XCTAssertEqual(HermesInboxItem.plainPreview("**Run `make **all**` now**"), "Run make **all** now")
+        XCTAssertEqual(HermesInboxItem.plainPreview("| A | B | |:-:|--| | 1 | **2** |"), "A · B · 1 · 2")
+        XCTAssertEqual(HermesInboxItem.plainPreview("| A | |---| | - | - |"), "A · - · -")
+    }
+
     func testDecodesInboxListResponse() {
         let payload = AnyCodable.from([
             "items": [

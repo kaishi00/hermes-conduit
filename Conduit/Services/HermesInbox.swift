@@ -49,21 +49,26 @@ struct HermesInboxItem: Identifiable, Equatable, Sendable {
     /// Hermes sends the start of the report's Markdown with every run of
     /// whitespace, line breaks too, turned into one space (cron/inbox.py), so
     /// block markers sit in the middle of the line. Those come off here; bold
-    /// and code marks go through the same stripper as a task's rows.
+    /// and code marks go through the same stripper as a task's rows. What's
+    /// in code stays as written (`2**3`). A feed report's row uses this too
+    /// (FeedReport.rowPreview), and the desktop has the same rules and test
+    /// cases (inboxPreview.ts).
     static func plainPreview(_ raw: String) -> String {
         func strip(_ text: String, _ pattern: String, _ template: String = "") -> String {
             text.replacingOccurrences(of: pattern, with: template, options: .regularExpression)
         }
+        // Matched first and put back by the template, so a rule never reaches into code.
+        let code = "(`[^`]*`)|"
         var text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-        // Code fences, with their language. First: a line that begins with one
-        // would otherwise read as an open code block.
-        text = strip(text, "(?<![^ ])(?:`{3,}|~{3,})[^ `]*(?![^ ])")
+        // A fenced block, its language dropped, becomes a code span; one the
+        // preview cut short runs to the end.
+        text = strip(text, "(?<![^ ])(`{3,}|~{3,})[^ `]*(?![^ ]) *(.*?) *(?:(?<![^ ])\\1(?![^ ])|$)", "`$2`")
         // Headings: any at the start, "##" and deeper further in ("# 4" stays).
         text = strip(text, "^ *(?:#{1,6} |> |[-*+] )+")
-        text = strip(text, "(?<![^ ])#{2,6} ")
-        text = strip(text, "!?\\[([^\\]]*)\\]\\([^()\\s]*\\)", "$1")
+        text = strip(text, code + "(?<![^ ])#{2,6} ", "$1")
+        text = strip(text, code + "!?\\[([^\\]]*)\\]\\([^()\\s]*\\)", "$1$2")
         // A table, known by its dashed row: its pipes become separators.
-        let dashes = "\\|(?: ?:?-{3,}:? ?\\|)+"
+        let dashes = "\\|(?: ?(?::-+:?|-+:|-{2,}) ?\\|)+"
         if text.range(of: dashes, options: .regularExpression) != nil {
             text = strip(text, dashes)
             text = strip(text, " *\\|(?: *\\|)* *", " · ")
