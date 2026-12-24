@@ -1796,6 +1796,19 @@ extension AppState {
             }
             return
         }
+        // Over a saved copy whose restore failed for now, a row of the live
+        // chat's own would take the copy's place: the note is saved with the
+        // chat and shows once a Retry brings its rows back.
+        if showsOfflineChatCopy, openChatOpenFailureCanBeRetried, let activeSessionId {
+            persistLocalNote(LocalChatNoteRecord(
+                id: id,
+                profile: activeProfile,
+                sessionId: reviewRecordSessionID(eventSessionId: activeSessionId),
+                timestamp: timestamp,
+                content: text
+            ))
+            return
+        }
         // Mid-turn ordering rule: slash output must not land below the live
         // reasoning card's eventual commit.
         settleReasoningSegmentIntoTranscript()

@@ -691,6 +691,7 @@ extension AppState {
     /// chat opens.
     var showsChatRestorePill: Bool {
         guard openChatOpenFailureCanBeRetried, !isChatRefreshing, turnState != .running,
+              !chatScreenAwaitsAnotherChat,
               !chatRowsOnScreen.isEmpty else { return false }
         guard showsOfflineChatCopy, let picked = offlineChatPresentation?.picked else { return true }
         return activeSessionId.map { picked.sessionIDs.contains($0) } ?? false

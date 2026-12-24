@@ -1180,7 +1180,8 @@ extension AppState {
             // opens on its Hermes, never the screen's. A Bot Chat opens in
             // its bot's profile, as the bot's own tap does.
             onChatRuntimeNow {
-                _ = requestOpenSession(sessionId, conversationProfile: botConversationProfile(for: sessionId))
+                let botProfile = botScopeProfile(forSessionIDs: [sessionId], workspaceProfile: activeProfile)
+                _ = requestOpenSession(sessionId, conversationProfile: botProfile)
             }
         } else {
             Task { await self.refreshActiveSession() }

@@ -226,6 +226,22 @@ final class ChatRestorePillTests: XCTestCase {
         XCTAssertTrue(app.openChatOpenFailureCanBeRetried)
     }
 
+    /// A note (the message taken back, say) is no row of Hermes': drawn
+    /// over the saved copy it would take the copy's place.
+    func testANoteOverTheSavedCopyWaitsForTheChatsRows() async throws {
+        let host = Host()
+        let app = makeApp(host)
+        host.failure = transient
+        try seedCopy(app)
+        _ = await app.openSessionOutcome("chat-a")
+
+        app.appendSlashOutput("Took the message back.")
+
+        XCTAssertEqual(app.chatRowsOnScreen.map(\.id), ["m1"])
+        XCTAssertTrue(app.showsChatRestorePill)
+        XCTAssertEqual(app.cachedLocalNoteRowsForTesting("chat-a").map(\.content), ["Took the message back."])
+    }
+
     func testABotChatTapWhoseRestoreFailsStaysOnTheBot() async {
         let host = Host()
         host.botChats = true
