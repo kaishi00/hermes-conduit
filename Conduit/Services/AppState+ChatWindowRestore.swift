@@ -24,6 +24,8 @@ struct SavedChatWindow: Codable, Equatable {
     let sessionIDs: [String]
     let durableSessionID: String?
     let title: String
+    /// The profile its turns run in, when it's another than `profile`.
+    var runsIn: String?
 }
 
 /// Where the kept windows and Settings' switch live.
@@ -83,7 +85,8 @@ extension AppState {
                 profile: chat.profile,
                 sessionIDs: chat.sessionIDs.sorted(),
                 durableSessionID: chat.durableSessionID,
-                title: chat.title
+                title: chat.title,
+                runsIn: chat.runsIn.flatMap { profilesMatch($0, chat.profile) ? nil : $0 }
             )
         }
         let waiting = SavedChatWindows.read().filter { saved in !open.contains { $0.key == saved.key } }
@@ -159,7 +162,7 @@ extension AppState {
         do {
             resumed = try await actAcrossAwaits(onRuntime: runtime) { () async throws -> SessionResumeResult in
                 guard let client else { throw CancellationError() }
-                return try await resumeFollowedChat(target, using: client, profile: saved.profile)
+                return try await resumeFollowedChat(target, using: client, profile: saved.runsIn ?? saved.profile)
             }
         } catch {
             // Its window was closed during the resume: nothing to say.
@@ -196,6 +199,7 @@ extension AppState {
             title: saved.title,
             dashboardID: saved.dashboardID,
             profile: saved.profile,
+            runsIn: saved.runsIn ?? saved.profile,
             isBotChat: false,
             state: state
         )
@@ -204,7 +208,7 @@ extension AppState {
         backgroundChats = BackgroundChat.adding(chat, to: currentBackgroundChats(), keeping: keptChatIDs)
         besideChatLive.moved(keeping: backgroundChats)
         let reopened = windowChat(key) != nil
-        if reopened { await rereadFollowedTurn(resumed, seeded: state, on: runtime, profile: saved.profile) }
+        if reopened { await rereadFollowedTurn(resumed, seeded: state, on: runtime, profile: saved.runsIn ?? saved.profile) }
         return reopened
     }
 

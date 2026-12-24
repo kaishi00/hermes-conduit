@@ -573,12 +573,17 @@ extension AppState {
             .flatMap { durable in ownIDs.map { $0.contains(durable) ? durable : nil } ?? durable }
         // What the caller passed, less any id another listed row owns or
         // carries too, so a borrowed or shared id never reaches this copy.
+        let sessionIDs = ids.union(ownIDs ?? []).union([indexed].compactMap { $0 }).subtracting(others)
+        // The profile it was opened in, as the chat on screen's
+        // (`chatOnScreenRunsIn`), read while its ids are its own.
+        let opened = ([oldID] + sessionIDs.sorted()).lazy.compactMap { self.client?.sessionProfile(for: $0) }.first
         let chat = BackgroundChat(
-            sessionIDs: ids.union(ownIDs ?? []).union([indexed].compactMap { $0 }).subtracting(others),
+            sessionIDs: sessionIDs,
             durableSessionID: isBotChat ? nil : listed.map { $0.storedSessionId ?? $0.id },
             title: activeSessionTitle,
             dashboardID: dashboardID,
             profile: activeProfile,
+            runsIn: opened ?? botChatStoreProfile(forSessionID: oldID) ?? (isBotChat ? nil : activeProfile),
             isBotChat: isBotChat,
             botChatCopyOwner: isBotChat
                 ? ChatResumeStore.rpcProfileName(botChatCopyOwner(openAs: oldID))
