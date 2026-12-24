@@ -35,10 +35,10 @@ boot_s=0
 readiness_s=0
 boot_confirmed=false
 if [ -n "${SIMULATOR_UDID:-}" ]; then
+  quiet_simulator "$SIMULATOR_UDID"
   started=$(date +%s)
   bounded_run 60 xcrun simctl boot "$SIMULATOR_UDID" || true
   boot_s=$(( $(date +%s) - started ))
-  quiet_simulator "$SIMULATOR_UDID"
   started=$(date +%s)
   if bounded_run 200 xcrun simctl bootstatus "$SIMULATOR_UDID" -b; then
     boot_confirmed=true
@@ -46,6 +46,11 @@ if [ -n "${SIMULATOR_UDID:-}" ]; then
     echo "::warning::simulator bootstatus did not confirm - letting xcodebuild boot the destination itself"
   fi
   readiness_s=$(( $(date +%s) - started ))
+  # quiet_simulator writes a file Apple doesn't document, so say when it stops
+  # working.
+  if pgrep -f 'RuntimeRoot/.*/ApplePushService.framework/apsd' >/dev/null 2>&1; then
+    echo "::warning::the simulator runs services quiet_simulator turned off - the tests run beside them"
+  fi
   # What the boot waited on: bootstatus names each stage as it waits.
   echo "bootstatus (last lines):"
   printf '%s\n' "$BOUNDED_OUTPUT" | tail -n 25

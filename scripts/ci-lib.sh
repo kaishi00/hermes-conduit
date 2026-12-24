@@ -18,7 +18,8 @@
 #                                not the job. Output lands in BOUNDED_OUTPUT.
 #   simulator_udid             - resolve the destination device UDID.
 #   reset_and_boot_simulator   - bounded shutdown/erase/boot recovery.
-#   quiet_simulator            - stops push and widgets in a simulator.
+#   quiet_simulator            - turns off a simulator's unused services
+#                                before it boots.
 #   now_iso                    - UTC timestamp for lane result documents.
 #   decimal_seconds            - a seconds override read as base 10, with a
 #                                fallback and a one-day ceiling.
@@ -440,27 +441,76 @@ reset_and_boot_simulator() {
   return 0
 }
 
-# Stops the services of a booting or booted simulator ($1) that no test uses
-# and that take the runner from the tests: push (apsd), which on a runner
-# finds no certificate, tries again without end and logs every try, and the
-# widget host (chronod), which starts the built-in apps' widgets after a boot.
-# With both running, a hosted run was at 0% idle to its end, push and its
-# logging the biggest user, and tests met 10 s stalls (issue 5334). Disabled
-# as well as stopped, so a reboot of the device keeps them off; an erased or
-# new device needs this again. Best effort: the tests also run beside them.
+# Simulator services no test uses, turned off before it boots
+# (quiet_simulator): each was seen running beside a hosted run's tests
+# (docs/CI.md has what they cost). Never one Conduit's code calls into: photos,
+# contacts, health, calendar, speech, App Intents, calls, the App Store
+# region, Apple's on-device model, Vision.
+UNUSED_SIMULATOR_SERVICES="
+com.apple.apsd
+com.apple.chronod
+com.apple.amsengagementd
+com.apple.amsondevicestoraged
+com.apple.appstored
+com.apple.itunescloudd
+com.apple.financed
+com.apple.ap.adprivacyd
+com.apple.ap.promotedcontentd
+com.apple.siriinferenced
+com.apple.intelligenceplatformd
+com.apple.intelligencecontextd
+com.apple.intelligenceflowd
+com.apple.textunderstandingd
+com.apple.suggestd
+com.apple.parsecd
+com.apple.cloudd
+com.apple.bird
+com.apple.icloudmailagent
+com.apple.email.maild
+com.apple.dataaccess.dataaccessd
+com.apple.weatherd
+com.apple.familycircled
+com.apple.ScreenTimeAgent
+com.apple.UsageTrackingAgent
+com.apple.photoanalysisd
+com.apple.healthappd
+com.apple.activityawardsd
+com.apple.activitysharingd
+com.apple.fitnesscoachingd
+com.apple.homed
+com.apple.homeeventsd
+com.apple.geoanalyticsd
+com.apple.diagnosticextensionsd
+"
+
+# Turns those services off in a shut-down simulator ($1), before it boots:
+# launchd reads the file as the simulator starts, and keeps it across reboots
+# and erases. `simctl spawn ... launchctl disable` writes the same file, but
+# hangs for minutes while a hosted simulator boots. Best effort: the tests
+# also run beside them, slower.
 quiet_simulator() {
-  local udid="$1" service off="" started
-  started=$(date +%s)
-  for service in com.apple.apsd com.apple.chronod; do
-    if bounded_run 60 xcrun simctl spawn "$udid" launchctl disable "user/foreground/$service" \
-      && bounded_run 60 xcrun simctl spawn "$udid" launchctl bootout "user/foreground/$service"; then
-      off="$off $service"
-    else
-      echo "::warning::could not stop $service in the simulator - the tests run beside it"
-      printf '%s\n' "$BOUNDED_OUTPUT" | tail -n 3
-    fi
-  done
-  echo "stopped in the simulator:${off:- nothing} ($(( $(date +%s) - started ))s)"
+  local store="${SIMULATOR_LAUNCHD_ROOT:-/private/var/tmp}/com.apple.CoreSimulator.SimDevice.$1/disabled.plist"
+  # shellcheck disable=SC2086
+  if python3 - "$store" $UNUSED_SIMULATOR_SERVICES <<'PY'
+import os
+import plistlib
+import sys
+store, services = sys.argv[1], sys.argv[2:]
+off = {}
+if os.path.exists(store):
+    with open(store, "rb") as fh:
+        off = plistlib.load(fh)
+off.update(dict.fromkeys(services, True))
+os.makedirs(os.path.dirname(store), mode=0o700, exist_ok=True)
+with open(store + ".new", "wb") as fh:
+    plistlib.dump(off, fh)
+os.replace(store + ".new", store)
+PY
+  then
+    echo "simulator services turned off before its boot: $(printf '%s' "$UNUSED_SIMULATOR_SERVICES" | grep -c .)"
+  else
+    echo "::warning::could not turn off the simulator's unused services - the tests run beside them"
+  fi
 }
 
 now_iso() {
