@@ -7005,7 +7005,7 @@ description (say `computer_use` with `device="user"` reaches the same computer,
 notifier #1532; the tools, prompt and routing are otherwise Hermes' own) · the Watch and CarPlay (not
 applicable: the phone doesn't run commands)
 
-**Desktop app:** has it: `desktop/src/main/thisComputer.ts` (the authority, the declaration, the ask; askHereAndOnPhone and pluginPhoneAsks keep, follow and settle the phone's copy, desktop PR pending), another computer's copy in `desktop/src/renderer/src/state/presented.ts` and `desktop/src/renderer/src/components/ConfirmPanel.tsx`, `desktop/src/main/thisComputerExec.ts` (the computer's facts, the shell, the runner, ported from Hermes Desktop), `desktop/src/renderer/src/components/ThisComputerSetting.tsx`; the screen through Control from Hermes' driver and bar (`desktop/src/main/pcControl.ts`, `desktop/src/main/pcDriver.ts`, desktop#1739).
+**Desktop app:** has it: `desktop/src/main/thisComputer.ts` (the authority, the declaration, the ask; askHereAndOnPhone and pluginPhoneAsks keep, follow and settle the phone’s copy, desktop#2499), another computer's copy in `desktop/src/renderer/src/state/presented.ts` and `desktop/src/renderer/src/components/ConfirmPanel.tsx`, `desktop/src/main/thisComputerExec.ts` (the computer's facts, the shell, the runner, ported from Hermes Desktop), `desktop/src/renderer/src/components/ThisComputerSetting.tsx`; the screen through Control from Hermes' driver and bar (`desktop/src/main/pcControl.ts`, `desktop/src/main/pcDriver.ts`, desktop#1739).
 
 **Code**
 - Desktop: `desktop/src/main/thisComputer.ts`, `desktop/src/main/thisComputerExec.ts`, `desktop/src/main/connection.ts` (DeviceGatewayClient, userDevice, deviceRequest, deviceCancel), `desktop/src/main/keptHosts.ts` (redeclareDevice), `desktop/src/renderer/src/components/ThisComputerSetting.tsx`, `desktop/src/renderer/src/state/transcript.ts` (onUserComputer, refusedOnUser, a step's onUser and notRun), `desktop/src/main/pcControl.ts` (showScreenBar, deviceFactsChanged on download), `desktop/src/main/pcDriver.ts` (driverPath), `desktop/src/vendor/hermes-shared/user-device.ts` (Hermes' wire types, synced from v1.0.3), `desktop/test/thisComputer.test.ts`
@@ -7031,7 +7031,7 @@ applicable: the phone doesn't run commands)
 - On Linux, screenshots Hermes takes through `cua-driver` on this path can show the control bar (Control from Hermes keeps it out of its own captures; this path's captures run inside the command).
 - The phone's mark is untested on a device: the live test (12-13, Asuka against Eric's Hermes once updated to 1.0.3: the ask, commands, a file read, the screen with the bar, Stop) ran on the desktop.
 
-**Checked:** 2026-12-24, map PR pending (the phone answers Conduit for desktop's ask, notifier PR pending, desktop PR pending); 2026-12-19, #4984 (the phone's notice while an ask waits, notifier#1760); 2026-12-14, #4585 (Stop's scope and a closed socket's commands, desktop#1821); 2026-12-13, #4492 (stage 3: the phone's step row says where a step ran); 2026-12-13, #4485 (stage 2 with desktop#1739)
+**Checked:** 2026-12-24, #5338 (the phone answers Conduit for desktop’s ask, notifier#1958, desktop#2499); 2026-12-19, #4984 (the phone's notice while an ask waits, notifier#1760); 2026-12-14, #4585 (Stop's scope and a closed socket's commands, desktop#1821); 2026-12-13, #4492 (stage 3: the phone's step row says where a step ran); 2026-12-13, #4485 (stage 2 with desktop#1739)
 
 ## Composer Return key
 
