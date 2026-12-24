@@ -592,7 +592,7 @@ struct V2StudioScreen: View {
                         appState.openStudioFilmChatInChats(session: session, profile: profile, dashboardID: dashboardID)
                     } leave: { page in
                         // the Room's chat is kept while its film's page is open, so coming back to the Room shows it
-                        // at once; a page's leaving closes only the chat its own Room opened
+                        // at once; a page's leaving closes it only once no other page's Room shows it
                         appState.closeStudioRoomChat(ownedBy: page)
                     }
                 }
