@@ -15582,7 +15582,7 @@ save, both texts as JSON, still fits one act with room to add, and an edit grown
 list and the film page show only their newest read; an act that went in when the read after it didn't answer is said
 as sent, not as a failure, and a withdraw whose read didn't answer says it was taken back and leaves once the host answers again (#4762); a switch to another dashboard or a sign-out behind Studio closes it (#4646) · not needed: the Watch and CarPlay
 
-**Desktop app:** has it: it is a desktop feature (desktop#1579). Go there on a versioned review note seeks to its frame in the exact rendered Cut, including a held Working Cut, the Approved Cut or a saved pass with the same key. If no playable copy with that key remains, playback stays put (`desktop/src/renderer/src/studio/reviewCut.ts`).
+**Desktop app:** has it: it is a desktop feature (desktop#1579). The Room's film chat is docked as Conduit's chat page and kept while the film is open, behind Your changes and a folded side panel, and its page hears when the Room isn't on screen (`.side-room.away` and `Side`'s `away` in `desktop/src/renderer/src/studio/Side.tsx`, desktop#2512). Go there on a versioned review note seeks to its frame in the exact rendered Cut, including a held Working Cut, the Approved Cut or a saved pass with the same key. If no playable copy with that key remains, playback stays put (`desktop/src/renderer/src/studio/reviewCut.ts`).
 
 **Code**
 - A production: `desktop/src/main/studio/production.ts` (scene versions, render queue, Working and Approved Cut, passes, changes and batches, notes, pins, shelf, agents; all kept in the production folder's `.conduit-studio`), shared types in `desktop/src/shared/studio.ts`
