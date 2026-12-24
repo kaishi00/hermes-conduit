@@ -140,6 +140,8 @@ extension EnvironmentValues {
     /// Set over a card being drawn for its picture, as the one on screen
     /// looks: a table is shown whole, and nothing is there to tap.
     @Entry var cardPicture: CardLook?
+    /// Set in the exported picture: its images report here while they load.
+    @Entry var pictureLoads: PictureLoads?
 }
 
 /// Export under a card: its picture, its words, and each of its tables and
@@ -230,6 +232,26 @@ struct ExportCardMenu: View {
     }
 }
 
+/// The images a card's picture still waits for.
+@MainActor
+final class PictureLoads {
+    private(set) var waiting = 0
+
+    func begin() { waiting += 1 }
+    func end() { waiting -= 1 }
+
+    /// False when they're still loading at the limit.
+    func finish(within limit: Duration) async -> Bool {
+        let clock = ContinuousClock()
+        let deadline = clock.now + limit
+        while waiting > 0 {
+            guard clock.now < deadline, !Task.isCancelled else { return false }
+            try? await Task.sleep(for: .milliseconds(50))
+        }
+        return true
+    }
+}
+
 /// A card drawn again whole, however much of it is on screen, in a window
 /// nobody sees.
 @MainActor
@@ -242,8 +264,10 @@ enum CardPicture {
     /// Past this many square points there's no picture: the window it's drawn
     /// in is held at the screen's own scale, whatever the picture's is.
     private static let maxArea: CGFloat = 12_800_000
-    /// For the card's pictures, which come from the cache they were shown from.
     private static let settles: Duration = .milliseconds(600)
+    /// The card's images mostly come from the cache they were shown from; one
+    /// that left it loads again, and past this there's no picture.
+    private static let imagesLimit: Duration = .seconds(15)
 
     /// How large a card of this size is drawn; nil for one too large to draw.
     static func fittingScale(_ size: CGSize) -> CGFloat? {
@@ -256,6 +280,7 @@ enum CardPicture {
         guard let card = RichCard(normalized: CardExport.still(json), id: 0),
               let scene = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene })
                 .first(where: { $0.activationState == .foregroundActive }) else { return nil }
+        let loads = PictureLoads()
         let host = UIHostingController(rootView: AnyView(
             RichComposedCard(card: card)
                 .padding(16)
@@ -263,6 +288,7 @@ enum CardPicture {
                 .environment(\.richCardActions, nil)
                 .environment(\.drawnCard, nil)
                 .environment(\.cardPicture, look)
+                .environment(\.pictureLoads, loads)
                 // Outermost, so what's set above stands.
                 .environment(\.self, environment)))
         host.safeAreaRegions = []
@@ -282,6 +308,7 @@ enum CardPicture {
             window.rootViewController = nil
         }
         try? await Task.sleep(for: settles)
+        guard await loads.finish(within: imagesLimit) else { return nil }
         let tall = host.sizeThatFits(in: CGSize(width: wide, height: .greatestFiniteMagnitude)).height.rounded(.up)
         let size = CGSize(width: wide, height: tall)
         guard let fits = fittingScale(size) else { return nil }

@@ -1315,6 +1315,20 @@ extension AppStateVoiceCapabilityTests {
         XCTAssertGreaterThan(Set(shades).count, 8)
     }
 
+    @MainActor
+    func testACardsPictureWaitsForItsImages() async {
+        let loads = PictureLoads()
+        loads.begin()
+        let late = await loads.finish(within: .milliseconds(120))
+        XCTAssertFalse(late)
+        Task {
+            try? await Task.sleep(for: .milliseconds(120))
+            loads.end()
+        }
+        let done = await loads.finish(within: .seconds(10))
+        XCTAssertTrue(done)
+    }
+
     /// The tab picked on screen, and a very tall card whole rather than cut.
     @MainActor
     func testACardsPictureIsAsTheCardLooks() async throws {
