@@ -151,12 +151,17 @@ final class ChatRestorePillTests: XCTestCase {
         XCTAssertTrue(app.showsChatRestorePill)
         app.turnState = .running
         XCTAssertFalse(app.showsChatRestorePill, "a running turn draws its own row there")
+        app.turnState = .reconnecting
+        XCTAssertTrue(app.showsChatRestorePill)
+        app.isConnected = false
+        XCTAssertFalse(app.showsChatRestorePill, "with no connection the reconnect reads the chat")
     }
 
     /// The socket is up and the history read answered with an error: that is
-    /// Hermes answering. No answer at all is the offline copy's to say.
+    /// Hermes answering. No answer at all is the offline copy's to say, and
+    /// a refusal keeps its own line.
     func testAHistoryServerErrorOffersTheRetryAndNoAnswerDoesNot() async {
-        for (status, offered) in [(500, true), (0, false)] {
+        for (status, offered) in [(500, true), (0, false), (403, false)] {
             let host = Host()
             host.historyStatus = status
             let app = openChat(host, failingWith: nil)

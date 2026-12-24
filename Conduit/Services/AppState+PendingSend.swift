@@ -688,9 +688,10 @@ extension AppState {
     /// The chat's "Couldn't restore this conversation" pill: with rows on
     /// screen, no turn running, and no read still finishing, which a Retry
     /// couldn't join. Not over another chat's saved copy, up while that
-    /// chat opens.
+    /// chat opens, nor with the connection gone: a Retry has nothing to ask,
+    /// and the reconnect reads the chat itself.
     var showsChatRestorePill: Bool {
-        guard openChatOpenFailureCanBeRetried, !isChatRefreshing, turnState != .running,
+        guard openChatOpenFailureCanBeRetried, chatIsConnected, !isChatRefreshing, turnState != .running,
               !chatScreenAwaitsAnotherChat,
               !chatRowsOnScreen.isEmpty else { return false }
         return savedCopyIsTheOpenChats

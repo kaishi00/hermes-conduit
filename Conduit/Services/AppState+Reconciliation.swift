@@ -2230,7 +2230,7 @@ extension AppState {
                 // the rejected claim.)
                 shownChat.durablePersistedRowIDs = savedDurablePersistedRowIDs
                 shownChat.reconciliationWasIdentityRejected = true
-                dropCopyWaitingForHermes()
+                settleSavedCopyAfterFailedRestore(canBeRetried: false)
                 if let conversationProfile { botChatOpenRefused = conversationProfile }
                 // Unstick the synchronizing wait without clobbering a live
                 // running turn; the transcript and identity above are left
@@ -2782,12 +2782,9 @@ extension AppState {
             shownChat.reconciliationNotFoundMayPass = resumeRPCFailedSessionNotFound && HermesClient.isAuthorityNotFound(error)
             shownChat.reconciliationCouldNotReachHermes = !resumeRPCFailedSessionNotFound
                 && Self.couldNotReachHermes(error)
-            // Hermes answered, and this chat isn't coming: a copy that waited
-            // for it doesn't stay up read-only with nothing on its way. That
-            // holds for a failure a Retry could pass too, so it runs before
-            // the quiet verdict below (Eric's ruling, 2026-12-23, #5257).
             if !shownChat.reconciliationCouldNotReachHermes {
-                dropCopyWaitingForHermes()
+                // Another chat's waiting copy isn't this one's rows.
+                if !savedCopyIsTheOpenChats { dropCopyWaitingForHermes() }
                 if let conversationProfile { botChatOpenRefused = conversationProfile }
             }
             // A restore that failed for now, over rows already on screen:
@@ -2817,7 +2814,7 @@ extension AppState {
                 // this gateway doesn't serve keeps its own line: trying
                 // again would hear the same.
                 let refusal = error as? RpcError
-                let asksNoRetry = refusal.map {
+                var asksNoRetry = refusal.map {
                     HermesClient.isSessionNotFoundError($0) || HermesClient.isResumeTooLongError($0) || $0.isProfileMismatch
                 } ?? false
                 // A server error on the history read, with the socket up,
@@ -2826,6 +2823,10 @@ extension AppState {
                 var serverError = false
                 if case DashboardTicketBridgeError.http(let status, _) = error {
                     serverError = (500...599).contains(status)
+                    // The history read's own refusal (another profile's
+                    // chat, a sign-in that doesn't allow it): its line says
+                    // what to do, and trying again would hear the same.
+                    if status == 401 || status == 403 { asksNoRetry = true }
                 }
                 if !chatRowsOnScreen.isEmpty, !resumeRPCFailedSessionNotFound, !asksNoRetry,
                    !shownChat.reconciliationCouldNotReachHermes || (serverError && isConnected),
@@ -2845,6 +2846,7 @@ extension AppState {
             shownChat.chatErrorShown = (quietRestoreFailure ?? chatSyncErrorMessage).map {
                 ChatErrorShown(message: $0, isRestoreFailure: true, isQuiet: quietRestoreFailure != nil)
             }
+            settleSavedCopyAfterFailedRestore(canBeRetried: quietRestoreFailure != nil)
             // A reconnect's resume that lost its connection too leaves the
             // copy's banner to say so.
             hideRestoreErrorUnderCopyWaitingForHermes()
