@@ -111,6 +111,8 @@ final class ModelQuickPicksTests: XCTestCase {
         XCTAssertEqual(ReasoningEffortSteps.level(stepping: .max, by: -1, levels: levels), .high)
         XCTAssertNil(ReasoningEffortSteps.level(stepping: .max, by: 1, levels: levels), "a step up never lowers it")
         XCTAssertNil(ReasoningEffortSteps.level(stepping: .off, by: -1, levels: [.low, .high]))
+        XCTAssertNil(ReasoningEffortSteps.level(stepping: nil, by: 1, levels: [.off, .low]), "nor from one Conduit doesn't list")
+        XCTAssertEqual(ReasoningEffortSteps.level(stepping: nil, by: -1, levels: [.off, .low]), .low)
     }
 
     /// A setting whose reasoning has fewer levels (a helper's slot, no

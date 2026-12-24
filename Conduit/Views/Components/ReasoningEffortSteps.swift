@@ -43,9 +43,10 @@ struct ReasoningEffortSteps: View {
         return levels[min(max(index, 0), levels.count - 1)]
     }
 
-    /// The level VoiceOver's swipe up or down lands on. A level Conduit
-    /// doesn't list steps from Medium, and one the model doesn't take steps
-    /// to the nearest offered on that side, or nowhere (nil) with none there.
+    /// The level VoiceOver's swipe up or down lands on. One not set, or that
+    /// Conduit doesn't list, steps from Medium. From a level the model doesn't
+    /// take it's the nearest offered on that side, or nowhere (nil) with none
+    /// there.
     static func level(stepping current: ReasoningEffortLevel?, by step: Int, levels: [ReasoningEffortLevel] = ReasoningEffortLevel.allCases) -> ReasoningEffortLevel? {
         let from = current ?? .medium
         let index: Int
@@ -55,7 +56,7 @@ struct ReasoningEffortSteps: View {
             // It sits between the offered ones under it and over it.
             let lower = ReasoningEffortLevel.allCases.prefix { $0 != from }
             index = levels.filter(lower.contains).count + (step > 0 ? 0 : -1)
-            guard current == nil || levels.indices.contains(index) else { return nil }
+            guard levels.indices.contains(index) else { return nil }
         }
         return levels[min(max(index, 0), levels.count - 1)]
     }
