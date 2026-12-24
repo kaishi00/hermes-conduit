@@ -776,7 +776,7 @@ extension AppState {
 
     /// A Bot Chat opens on the workspace profile on screen, so its draft is
     /// kept under that one; opening one of the bot's workstreams moves the
-    /// workspace to the bot's profile, and Back reopens the Bot Chat there,
+    /// workspace to the bot's profile, and Main reopens the Bot Chat there,
     /// asking for the same chat's draft under the bot's profile (issue 4127).
     /// The two keys are one chat's only for the Bot Chat on screen: `bot` is
     /// its key under its bot's profile, and `workspace` a key under a profile
@@ -784,7 +784,7 @@ extension AppState {
     /// for the same id or another of the chat's, with no row naming a
     /// different chat for either id. Two bots sharing an id never match, as
     /// an ordinary chat's key never does. The caller only asks for two keys on
-    /// different profiles. The workspace on screen doesn't matter: Back
+    /// different profiles. The workspace on screen doesn't matter: that
     /// moves the draft to the bot's key, and the Bot Chat opened again from
     /// the workspace it came from asks for the key under that profile, so
     /// both directions match while the open chat is that bot's Bot Chat.

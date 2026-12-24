@@ -450,7 +450,8 @@ private struct DelegateAgentCard: View {
                 // chat's new runtime while the sheet stays open.
                 isRunning: { appState.delegateAgents.first(where: { $0.id == agent.id })?.status.isActive ?? false },
                 activity: { appState.delegateAgents.first(where: { $0.id == agent.id })?.stream ?? agent.stream },
-                load: { await appState.tailDelegateAgent(agent) }
+                load: { await appState.tailDelegateAgent(agent) },
+                loadResults: { await appState.delegateAgentToolResults(for: $0) }
             )
         }
     }
@@ -607,13 +608,15 @@ struct BackgroundProcessCard: View {
 /// The end of one delegate agent's live transcript, read again every two
 /// seconds while the agent runs (#820).
 /// One tool call in an agent's Live output (issue 4544): the chat's icon and
-/// words for the tool, what it was about beside them, and, when Hermes kept
-/// a preview, a chevron that opens it under the row with the tool's own name.
+/// words for the tool, what it was about beside them, and a chevron that
+/// opens the tool's own name, what it was given and what it returned under
+/// the row, when Hermes has either.
 struct SubagentToolRow: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     let name: String
     let preview: String?
     let arguments: String?
+    var result: String? = nil
     let opened: Bool
     let toggle: () -> Void
 
@@ -630,14 +633,16 @@ struct SubagentToolRow: View {
         return label.subjectLine ?? ChatStepSubject.argument(from: arguments)
     }
 
-    /// Whether a tap opens the row's preview under it: a row Hermes kept no
-    /// preview for has nothing to open, so it stays inert.
-    static func opens(preview: String?) -> Bool { preview != nil }
+    /// Whether a tap opens the row: one with neither a preview nor a result
+    /// has nothing to show under it, so it stays inert.
+    static func opens(preview: String?, result: String? = nil) -> Bool { preview != nil || result != nil }
+
+    private var opens: Bool { Self.opens(preview: preview, result: result) }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             Button {
-                if Self.opens(preview: preview) { toggle() }
+                if opens { toggle() }
             } label: {
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
                     ChatStepIcon(symbol: style.symbol, tint: style.tint, size: 22)
@@ -649,7 +654,7 @@ struct SubagentToolRow: View {
                         aboutText
                     }
                     Spacer(minLength: 4)
-                    if preview != nil {
+                    if opens {
                         Image(systemName: "chevron.right")
                             .scaledFont(.caption2.weight(.semibold))
                             .foregroundStyle(.tertiary)
@@ -660,25 +665,30 @@ struct SubagentToolRow: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .disabled(!Self.opens(preview: preview))
+            .disabled(!opens)
             .accessibilityElement(children: .combine)
-            .accessibilityValue(preview == nil ? "" : (opened ? AppLocalization.string("Expanded") : AppLocalization.string("Collapsed")))
-            if opened, let preview {
+            .accessibilityValue(!opens ? "" : (opened ? AppLocalization.string("Expanded") : AppLocalization.string("Collapsed")))
+            if opened, opens {
                 VStack(alignment: .leading, spacing: 4) {
                     Text(verbatim: name)
                         .scaledFont(.caption2.monospaced())
                         .foregroundStyle(.tertiary)
-                    Text(verbatim: preview)
-                        .scaledFont(.caption.monospaced())
-                        .foregroundStyle(.secondary)
-                        .textSelection(.enabled)
-                        .fixedSize(horizontal: false, vertical: true)
+                    if let preview { detail(preview, style: result == nil ? .secondary : .tertiary) }
+                    if let result { detail(result, style: .secondary) }
                 }
                 .padding(.leading, 30)
                 .transition(.opacity)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func detail(_ text: String, style: HierarchicalShapeStyle) -> some View {
+        Text(verbatim: text)
+            .scaledFont(.caption.monospaced())
+            .foregroundStyle(style)
+            .textSelection(.enabled)
+            .fixedSize(horizontal: false, vertical: true)
     }
 
     private var title: some View {
@@ -725,6 +735,29 @@ enum DelegateAgentTailContent: Equatable {
     }
 }
 
+/// When the Live output sheet asks what its tool rows returned: once for each
+/// call, and no more after three reads that failed, so a dashboard that can't
+/// answer isn't asked at every poll. What was read stays through a poll that
+/// has the live log instead of rows.
+struct SubagentResultReads {
+    private var asked: Set<String> = []
+    private var known: [String: String] = [:]
+    private var failures = 0
+
+    func wants(_ tail: SubagentTail) -> Bool {
+        tail.childSessionID != nil && failures < 3 && !tail.unansweredCalls.isSubset(of: asked)
+    }
+
+    /// `returned`: nil when the read failed.
+    mutating func note(_ tail: SubagentTail, returned: [String: String]?) {
+        guard let returned else { failures += 1; return }
+        asked.formUnion(tail.unansweredCalls)
+        known.merge(returned) { $1 }
+    }
+
+    func filling(_ tail: SubagentTail) -> SubagentTail { known.isEmpty ? tail : tail.withResults(known) }
+}
+
 private struct DelegateAgentTailSheet: View {
     @ObservedObject var appLanguage = AppLanguageStore.shared
     @Environment(\.dismiss) private var dismiss
@@ -734,6 +767,9 @@ private struct DelegateAgentTailSheet: View {
     /// sheet never reads emptier than the card under it (issue 4360).
     let activity: () -> [DelegateAgentActivity.StreamLine]
     let load: () async -> SubagentTail?
+    /// What the rows' tools returned, read once the rows are up; nil when
+    /// that read failed, and the rows stand as they are.
+    let loadResults: (SubagentTail) async -> [String: String]?
     @State private var tail: SubagentTail?
     @State private var lines: [DelegateAgentActivity.StreamLine] = []
     @State private var loaded = false
@@ -776,8 +812,8 @@ private struct DelegateAgentTailSheet: View {
                                             .textSelection(.enabled)
                                             .fixedSize(horizontal: false, vertical: true)
                                             .frame(maxWidth: .infinity, alignment: .leading)
-                                    case .tool(let id, let name, let preview, let arguments):
-                                        SubagentToolRow(name: name, preview: preview, arguments: arguments,
+                                    case .tool(let id, let name, let preview, let arguments, let result):
+                                        SubagentToolRow(name: name, preview: preview, arguments: arguments, result: result,
                                                         opened: openedTools.contains(id)) {
                                             withAnimation(.snappy) {
                                                 if openedTools.contains(id) {
@@ -859,8 +895,13 @@ private struct DelegateAgentTailSheet: View {
         }
         .task {
             lines = activity()
+            var results = SubagentResultReads()
             while !Task.isCancelled {
-                let next = await load()
+                // Before the reads: an agent that ends during them gets one
+                // more poll, for its last rows.
+                let running = isRunning()
+                let read = await load()
+                let next = read.map { results.filling($0) }
                 failed = next == nil
                 if let next {
                     openedTools = SubagentTail.keptOpen(openedTools, was: tail?.entries ?? [], now: next.entries)
@@ -868,7 +909,15 @@ private struct DelegateAgentTailSheet: View {
                 }
                 lines = activity()
                 loaded = true
-                guard isRunning() else { break }
+                var retry = false
+                if let next, results.wants(next) {
+                    let returned = await loadResults(next)
+                    guard !Task.isCancelled else { break }
+                    results.note(next, returned: returned)
+                    tail = results.filling(next)
+                    retry = results.wants(next)
+                }
+                guard running || retry else { break }
                 try? await Task.sleep(for: .seconds(2))
             }
         }

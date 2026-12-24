@@ -673,6 +673,10 @@ struct HermesCallSettings: Equatable {
     /// terminal, or the chat open in Conduit (plugin 0.122+, notifier #474);
     /// nil when the host doesn't have the setting.
     var quietAtScreen: Bool?
+    /// An approval's call rings five minutes before Hermes gives it up
+    /// (`approvals.timeout`) instead of a minute after it's raised (notifier
+    /// #1883); nil when the host doesn't have the setting.
+    var ringNearExpiry: Bool?
     var minGapSeconds = 120
     var perHour = 6
     var perDay = 20
@@ -701,6 +705,7 @@ struct HermesCallSettings: Equatable {
         self.decides = json["decides"] as? Bool
         self.alerts = json["alerts"] as? Bool
         self.quietAtScreen = json["quiet_at_screen"] as? Bool
+        self.ringNearExpiry = json["ring_near_expiry"] as? Bool
         self.minGapSeconds = minGap
         self.perHour = perHour
         self.perDay = perDay
@@ -715,6 +720,7 @@ struct HermesCallSettings: Equatable {
         if let decides { payload["decides"] = decides }
         if let alerts { payload["alerts"] = alerts }
         if let quietAtScreen { payload["quiet_at_screen"] = quietAtScreen }
+        if let ringNearExpiry { payload["ring_near_expiry"] = ringNearExpiry }
         if let rules { payload["rules"] = rules }
         if let avoidPlaces { payload["avoid_places"] = Array(avoidPlaces.prefix(Self.maxAvoidPlaces)) }
         if let avoidUnknownPlace { payload["avoid_unknown_place"] = avoidUnknownPlace }
