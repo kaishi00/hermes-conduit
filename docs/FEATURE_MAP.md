@@ -8390,7 +8390,7 @@ saved chat history (the shared message normalizer)
 - A projected note is not a completed answer. It cannot consume the text of an inflight answer, settle a prompt from another device or a Shortcut, trigger suggestions or an automatic spoken report, take a line board, enter picture paging or fold as a teammate reply. Read-last and call context still see the text. This distinction applies only to projected history, not live interim events. Regression coverage: `ConduitTests/MessageNormalizerTests.swift`, `ConduitTests/AppStateChatResumeTests.swift`.
 - Saved notes remember their source separately from a reaction address, including through resume and the offline copy (`Conduit/Models/Models.swift`, `Conduit/Services/AppState+Reconciliation.swift`, `Conduit/Services/OfflineChatCache.swift`). See Message row actions for reactions.
 - Commentary between tool calls is the agent writing, wherever its text is: it releases a compaction claim, shows as writing and moves a call's job along (#912 follow-up, #1191). Classic says it aloud, as Hermes' acknowledgement; nothing else speaks it (Eric 2026-10-27, #1390).
-- A chat the sessions list covers plays no start or tool haptic; the end of its reply and a failure still play. A call's own screen covering the chat changes nothing (#5359).
+- A chat the sessions list covers plays no start or tool haptic; the end of its reply and a failure still play. A call's own screen covering the chat changes nothing, nor does a page in a split layout's list column while the chat shows beside it (`chatShownBesideList`, set by `Conduit/Views/V2/V2Shell.swift`) (#5359).
 
 **Open gaps**
 - `Haptics.signal` still plays the writing haptic only for `message.delta`.

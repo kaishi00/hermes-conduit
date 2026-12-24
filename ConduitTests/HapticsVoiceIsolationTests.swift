@@ -104,6 +104,12 @@ final class HapticsVoiceIsolationTests: XCTestCase {
         XCTAssertEqual(played, [.responseConcluded, .error])
 
         played = []
+        appState.chatShownBesideList = true
+        appState.performResponseHapticEffects([.toolStarted])
+        XCTAssertEqual(played, [.toolStarted], "Split, the chat is still beside the list")
+
+        played = []
+        appState.chatShownBesideList = false
         appState.showSidebar = false
         appState.performResponseHapticEffects([.toolStarted])
         XCTAssertEqual(played, [.toolStarted])

@@ -94,6 +94,14 @@ extension AppState {
         responseHaptics.invalidateConclusion()
     }
 
+    /// The sessions list covers the open chat, so its reply's progress isn't
+    /// felt there (#5359). Split, a page in the list column sets `showSidebar`
+    /// with the chat still beside it, and a call's own screen covers it too:
+    /// both keep the haptics.
+    var responseProgressIsCovered: Bool {
+        showSidebar && !chatShownBesideList && !isVoiceCallScreenPresented
+    }
+
     /// While a voice session may hold the audio session — Voice Conversation
     /// (listening, thinking, speaking, muted, transcribing, including a
     /// paused mic and the arming window) or a provider test — the custom
@@ -108,10 +116,6 @@ extension AppState {
     /// Internal for testing: the response-haptic forwarding seam is the
     /// exact line that must degrade Core Haptics while a voice session is
     /// live, so tests drive it end to end.
-    /// The sessions list covers the open chat, so its reply's progress isn't
-    /// felt there (#5359). A call's own screen also covers it and keeps them.
-    var responseProgressIsCovered: Bool { showSidebar && !isVoiceCallScreenPresented }
-
     func performResponseHapticEffects(
         _ effects: [ResponseHapticState.Effect]
     ) {
