@@ -41,8 +41,41 @@ struct HermesInboxItem: Identifiable, Equatable, Sendable {
         return fallback.isEmpty ? sessionID : fallback
     }
 
+    /// The preview as the rows draw it: plain text.
     var trimmedPreview: String {
-        preview.trimmingCharacters(in: .whitespacesAndNewlines)
+        Self.plainPreview(preview)
+    }
+
+    /// Hermes sends the start of the report's Markdown with every run of
+    /// whitespace, line breaks too, turned into one space (cron/inbox.py), so
+    /// block markers sit in the middle of the line. Those come off here; bold
+    /// and code marks go through the same stripper as a task's rows. What's
+    /// in code stays as written (`2**3`). A feed report's row uses this too
+    /// (FeedReport.rowPreview), and the desktop has the same rules and test
+    /// cases (inboxPreview.ts).
+    static func plainPreview(_ raw: String) -> String {
+        func strip(_ text: String, _ pattern: String, _ template: String = "") -> String {
+            text.replacingOccurrences(of: pattern, with: template, options: .regularExpression)
+        }
+        // Matched first and put back by the template, so a rule never reaches into code.
+        let code = "(`[^`]*`)|"
+        var text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        // A fenced block, its language dropped, becomes a code span; one the
+        // preview cut short runs to the end.
+        text = strip(text, "(?<![^ ])(`{3,}|~{3,})[^ `]*(?![^ ]) *(.*?) *(?:(?<![^ ])\\1(?![^ ])|$)", "`$2`")
+        // Headings: any at the start, "##" and deeper further in ("# 4" stays).
+        text = strip(text, "^ *(?:#{1,6} |> |[-*+] )+")
+        text = strip(text, code + "(?<![^ ])#{2,6} ", "$1")
+        text = strip(text, code + "!?\\[([^\\]]*)\\]\\([^()\\s]*\\)", "$1$2")
+        // A table, known by its dashed row: its pipes become separators.
+        let dashes = "\\|(?: ?(?::-+:?|-+:|-{2,}) ?\\|)+"
+        if text.range(of: dashes, options: .regularExpression) != nil {
+            text = strip(text, dashes)
+            text = strip(text, " *\\|(?: *\\|)* *", " · ")
+            text = text.trimmingCharacters(in: CharacterSet(charactersIn: " ·"))
+        }
+        text = strip(text, " {2,}", " ")
+        return KanbanFullTextFormatter.plainPreview(text).trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
     static func decode(from dict: [String: Any]) -> HermesInboxItem? {

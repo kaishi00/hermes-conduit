@@ -78,7 +78,7 @@ struct PresentedComputer: Equatable {
     let name: String
     /// The bot asking, as the Bots list names it; empty for the main one.
     let bot: String
-    /// Run on this computer's ask (plugin `run-asks`, notifier#1748): may
+    /// Run on this computer's ask (plugin `run-asks`, notifier#1958): may
     /// the bot work on that computer (its commands and files)? Answered with
     /// Allow Once, Allow in This Chat or Don't Allow, as on the computer.
     let run: Bool
@@ -699,7 +699,7 @@ final class PresentedScreensSync: ObservableObject {
     /// ReplyHTML). "pc-asks": a computer's ask (Control from Hermes),
     /// answered Allow or Don't Allow (plugin 0.205+). "run-asks": Run on
     /// this computer's ask, kept by Conduit for desktop, answered Allow Once,
-    /// Allow in This Chat or Don't Allow (notifier#1748). "pulse-added": the
+    /// Allow in This Chat or Don't Allow (notifier#1958). "pulse-added": the
     /// line ending a reply whose turn added to Pulse, ::conduit-pulse, is
     /// drawn in the user's language (plugin 0.245+, issue 4193). "local-card-media":
     /// media and composed cards draw gateway-local MEDIA: images through
@@ -1050,6 +1050,8 @@ enum PresentVoiceTool {
         var entry: [String: Any] = ["id": prompt.id, "title": prompt.title, "preview": String(prompt.preview.prefix(600)),
                                     "action": prompt.actionLabel]
         if !prompt.spokenYes.isEmpty { entry["confirming_phrases"] = prompt.spokenYes }
+        // A yes on the call allows only this one action on the computer, not the chat.
+        if prompt.computer?.run == true { entry["action"] = "Allow Once" }
         // Your agent asks before it shares this in a room with other people's agents.
         if let room = prompt.room {
             // Run work: it asks before it starts work for that room, or sends its

@@ -22,7 +22,7 @@ per account, waiting for a runner had become the main cost.
 | `.github/workflows/ci-red-issues.yml` | each scheduled or dispatched CI or Nightly run on `main` that completes | `scripts/ci-red-issue.py`: a failed scheduled smoke run (its Smoke job ran and failed or hit its timeout, which GitHub reports as cancelled) or nightly run (not one lost only to unacquired jobs before its third attempt) opens a `smoke-red` or `nightly-red` issue naming the run, its failed jobs and the merges since the last pass, or comments on the open one; a passing run closes it | no |
 | `.github/workflows/nightly-rerun.yml` | a nightly Nightly run that failed: the cron's or the timer's "Nightly (overnight)" (never another dispatched one, so a release candidate's run keeps its result) | reruns the run's failed jobs when every one of them was cancelled without ever getting a runner (macOS capacity), at most twice; a run with a job that ran and failed is left alone | no |
 | `.github/workflows/ci-rerun.yml` | a CI run that failed, on a PR or a branch | reruns the run's failed jobs when the only ones lost were cancelled without ever getting a runner (macOS capacity; `CI Gate`, which fails with them, doesn't count), up to 12 attempts, about 3 hours; a run with another job that ran and failed, one a newer run replaced and a closed PR's are left alone. hermes-conduit-desktop carries the same file | no |
-| `.github/workflows/pr-desktop.yml` | a PR opened, pushed to, reopened, marked ready, or its description edited | fails when the description's Desktop section doesn't say what Conduit for desktop needs: Done with the desktop PR, Not needed with a reason, or Follow-up with more than a placeholder; it can't tell whether a reason holds or a follow-up is really tracked, which reviewers check (`scripts/check-pr-desktop.py`; the notifier runs the same check) | no: not a required check in branch protection (only `CI Gate` is), so a red run blocks a merge only by the merge rules (hosted CI green), until the owner adds `Desktop section` to the required checks |
+| `.github/workflows/pr-desktop.yml` | a PR opened, pushed to, reopened, marked ready, or its description edited | fails when the description's Desktop section doesn't say what Conduit for desktop needs: Done with the desktop PR, Not needed with a reason, or Follow-up with more than a placeholder; it can't tell whether a reason holds or a follow-up is really tracked, which reviewers check (`scripts/check-pr-desktop.py`; the notifier runs the same check). Its summary also lists the feature map entries the changed paths point at (`scripts/affected-features.py`), a hint that never fails it | no: not a required check in branch protection (only `CI Gate` is), so a red run blocks a merge only by the merge rules (hosted CI green), until the owner adds `Desktop section` to the required checks |
 | `.github/workflows/contributor-label.yml` | a push or PR comment by the author of a PR labeled `waiting on contributor`, and that label being added | swaps the label for `waiting on Eric` (and back); it only edits labels and checks nothing out | no |
 
 **Releases** have no workflow of their own: a release candidate is validated
@@ -545,6 +545,22 @@ boot of its own device when that misses too, before any test launches the app
 first test to "Timed out while launching application via Xcode" on an
 unconfirmed boot). A confirmed boot skips it; a device that still won't
 confirm is left to xcodebuild, as before.
+
+Before the simulator boots, its services that no test uses are turned off
+(`quiet_simulator` and its `UNUSED_SIMULATOR_SERVICES` in `scripts/ci-lib.sh`):
+push, the widget host, and store, mail, iCloud, Home and Siri daemons. With
+them on, one 25-minute run (2026-12-24, issue 5334) sat at 0% idle from the
+boot to its end (load average 240-777 on 3 cores, 91 GB read from disk as the
+7 GB of memory paged), and tests met main-thread stalls of 10-20 s. Push
+(`apsd`) was the worst: it finds no certificate on a runner, tries again
+without end and logs every try, about 750 CPU-seconds with the logging. With
+them off the simulator took half the CPU (750 s against 1572) and the same 482
+unit tests ran beside a load average of 65-140 instead of 420-690, their step in
+243 s instead of 328. They are turned off in the file launchd reads as the
+simulator starts, since `simctl spawn ... launchctl disable` timed out while a
+simulator booted. Apple doesn't document that file, so the job warns when push
+runs all the same. A test that needs one of them has to take it off the list.
+
 The shared library has an optional
 `SIMULATOR_INVENTORY_CACHE` diagnostic sink, enabled only by hosted preparation:
 successful live device lookups retain their inventory without affecting which
