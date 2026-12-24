@@ -940,6 +940,7 @@ final class ChatScrollHostedTests: XCTestCase {
     /// one any other message gets (#3962). A queued message whose turn starts
     /// moves the chat too, and doesn't come out of the composer.
     func testASentMessageLeavesTheComposerAndTheChatMovesTheSame() throws {
+        try XCTSkipIf(UIAccessibility.isReduceMotionEnabled, "the row only fades in")
         UserDefaults.standard.set(true, forKey: ChatReplyStartPreference.key)
         let mounted = try mount(Self.uneven(0..<60), inScene: true)
         let appState = mounted.appState
@@ -987,6 +988,7 @@ final class ChatScrollHostedTests: XCTestCase {
     /// the composer as the keyboard goes, and its row isn't seen meanwhile
     /// (it flashed in place first: Eric on Gridania, 2026-12-24).
     func testTheComposersSendCarriesItsBubble() throws {
+        try XCTSkipIf(UIAccessibility.isReduceMotionEnabled, "the row only fades in")
         UserDefaults.standard.set(true, forKey: ChatReplyStartPreference.key)
         let mounted = try mount(Self.uneven(0..<24), composerRests: true, inScene: true, sends: true)
         let controller = try XCTUnwrap(mounted.scrollView.delegate as? TranscriptViewController)

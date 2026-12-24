@@ -276,6 +276,7 @@ final class SentBubbleFlight {
     private let window = UIView()
     private let thread = CAShapeLayer()
     private let bubble = UIView()
+    private let began = CACurrentMediaTime()
     private var elapsed: CFTimeInterval = 0
     private var lastFrame: CFTimeInterval?
     /// When the thread snapped, and how far over the composer.
@@ -314,6 +315,9 @@ final class SentBubbleFlight {
         // from where the last one was, rather than skip the thread.
         elapsed += min(1.0 / 30, max(0, now - (lastFrame ?? now)))
         lastFrame = now
+        // The app hung for longer than the row stays away: it shows, so the
+        // picture goes.
+        if CACurrentMediaTime() - began >= Self.longestAway { return false }
 
         if let mark, mark.isDescendant(of: cell) { bubbleInCell = mark.convert(mark.bounds, to: cell) }
         let composer = Self.shown(origin, in: view)
@@ -323,14 +327,13 @@ final class SentBubbleFlight {
         place.origin.y += Self.scrollStillToShow(of: cell) - composer.minY
 
         let size = bubble.bounds.size
-        var gap = SentBubbleThread.gap(after: elapsed, height: size.height, resting: -place.maxY)
+        let gap = SentBubbleThread.gap(after: elapsed, height: size.height, resting: -place.maxY)
         if letGo == nil, elapsed >= SentBubbleThread.letGo || (letsGoEarly && elapsed >= SentBubbleThread.emerge) {
             letGo = (elapsed, gap)
         }
         var bottom = -gap
         if let letGo {
             bottom = -letGo.gap + (place.maxY + letGo.gap) * SentBubbleThread.travelled(sinceLetGo: elapsed - letGo.at)
-            gap = -bottom
         }
         let box = CGRect(origin: .zero, size: origin.bounds.size)
         let out = CGRect(x: place.minX, y: bottom - size.height, width: size.width, height: size.height)
@@ -370,7 +373,8 @@ final class SentBubbleFlight {
 
     /// The row shows, wherever the bubble was.
     func end() {
-        if !rowIsBack { cell?.layer.removeAnimation(forKey: Self.awayKey) }
+        // Its fade in too, a frame short of done: nothing covers it now.
+        cell?.layer.removeAnimation(forKey: Self.awayKey)
         window.removeFromSuperview()
     }
 
