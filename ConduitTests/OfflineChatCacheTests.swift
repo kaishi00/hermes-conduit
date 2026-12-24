@@ -7752,6 +7752,21 @@ final class OfflineChatCacheTests: XCTestCase {
         XCTAssertNil(kept.savedRows)
         state.closeStudioRoomChat()
 
+        // A read that answers once Hermes sent the chat sets the floor of
+        // the chat shown and saves it (none was left by Delete Saved Chats).
+        let late = UUID()
+        state.studioRoomRequest = late
+        state.backgroundChats = [BackgroundChat(sessionIDs: ["f1"], durableSessionID: "f1", title: "Duel",
+                                                dashboardID: dashboard, profile: profile, isBotChat: false, state: followed)]
+        state.studioRoom = StudioRoomChat(ids: ["f1"], session: "f1", profile: profile, title: "Duel",
+                                          dashboardID: dashboard, isOpening: false)
+        XCTAssertNil(store.loadTranscript("f1", dashboardID: dashboard, profile: profile))
+        state.showSavedStudioRoomCopy(session: "f1", profile: profile, title: "Duel", dashboardID: dashboard, request: late)
+        XCTAssertEqual(state.studioRoom?.savedRows, 0)
+        XCTAssertEqual(store.loadTranscript("f1", dashboardID: dashboard, profile: profile)?.messages.map(\.id), ["u1", "a1"])
+        XCTAssertNil(state.studioRoomOpening, "No stand-in comes back")
+        state.closeStudioRoomChat()
+
         // A Room back while the open's own task runs waits on that task and
         // gets its answer, why it couldn't open included.
         let why = "Couldn't open that chat. Try again."

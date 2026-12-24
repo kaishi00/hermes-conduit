@@ -65,6 +65,8 @@ struct StudioRoomOpenTask {
     /// The profile as the film named it.
     let profile: String?
     let dashboardID: UUID?
+    /// Its own: a page that left before the task began (which ends it) leaves it nothing to open.
+    var token = UUID()
     let task: Task<String?, Never>
 }
 
@@ -101,11 +103,16 @@ extension AppState {
             studioRoomOwner = owner
             return await running.task.value
         }
+        // Its page from now, so a leave before the task begins ends it.
+        studioRoomOwner = owner
+        let token = UUID()
         let task = Task { [weak self] () -> String? in
-            await self?.openStudioRoomChat(session: session, profile: profile, title: title,
-                                           dashboardID: dashboardID, owner: owner)
+            guard let self, self.studioRoomOpenTask?.token == token else { return nil }
+            return await self.openStudioRoomChat(session: session, profile: profile, title: title,
+                                                 dashboardID: dashboardID, owner: owner)
         }
-        studioRoomOpenTask = StudioRoomOpenTask(session: session, profile: profile, dashboardID: dashboardID, task: task)
+        studioRoomOpenTask = StudioRoomOpenTask(session: session, profile: profile, dashboardID: dashboardID,
+                                                token: token, task: task)
         let answer = await task.value
         if studioRoomOpenTask?.task == task { studioRoomOpenTask = nil }
         return answer
@@ -233,12 +240,25 @@ extension AppState {
     }
 
     /// Reads the chat's saved copy for the open `request`, which the Room
-    /// draws until Hermes sends the chat.
+    /// draws until Hermes sends the chat. One that answers after Hermes did
+    /// sets the floor of the chat shown, and saves it.
     func showSavedStudioRoomCopy(session: String, profile: String, title: String, dashboardID: UUID, request: UUID) {
+        let wipes = savedChatWipeCount(of: dashboardID)
         offlineChatCache.readTranscript(session, dashboardID: dashboardID, profile: profile) { [weak self] saved in
+            // A wipe since the read began answers nothing: no copy, and no
+            // floor that would save one back.
             guard let self, self.studioRoomRequest == request,
-                  var opening = self.studioRoomOpening, opening.request == request else { return }
-            opening.savedRows = saved?.messages.count ?? 0
+                  self.savedChatWipeCount(of: dashboardID) == wipes else { return }
+            let rows = saved?.messages.count ?? 0
+            guard var opening = self.studioRoomOpening, opening.request == request else {
+                if let shown = self.studioRoom, shown.session == session, shown.dashboardID == dashboardID,
+                   !shown.isOpening, shown.savedRows == nil {
+                    self.studioRoom?.savedRows = rows
+                    self.saveStudioRoomCopy()
+                }
+                return
+            }
+            opening.savedRows = rows
             guard let saved, !saved.messages.isEmpty else {
                 self.studioRoomOpening = opening
                 return
