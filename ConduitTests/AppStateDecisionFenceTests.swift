@@ -2030,6 +2030,16 @@ final class AppStateDecisionFenceTests: XCTestCase {
             profile: "default", isBotChat: false, state: ChatState()
         )
         XCTAssertEqual(appState.keptChatSlashCommands(workspace).map(\.name), ["default-only"])
+
+        // A voice job's chat suggests the profile's its session was opened for.
+        let client = HermesClient(connection: HermesConnection(baseUrl: "https://one.example", ticket: "ticket"), profile: "default")
+        client.noteSessionProfile("specialist", for: ["job"])
+        appState.client = client
+        let job = BackgroundChat(
+            sessionIDs: ["job"], durableSessionID: "job", title: "Job", dashboardID: dashboardID,
+            profile: "default", isBotChat: false, state: ChatState()
+        )
+        XCTAssertEqual(appState.keptChatSlashCommands(job).map(\.name), ["specialist-action"])
     }
 
     /// A kept chat on another combined dashboard suggests what that

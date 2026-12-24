@@ -221,6 +221,19 @@ final class PlanLimitsStateTests: XCTestCase {
         appState.noteReasoningLevels(in: reasoningAnswer(["none", "high"]), for: PlanLimitsOwner(dashboardID: dashboardID, profile: "default"))
         appState.noteReasoningLevels(in: reasoningAnswer(["none", "low"]), for: PlanLimitsOwner(dashboardID: dashboardID, profile: "atlas"))
         XCTAssertEqual(KeptComposerChat(kept, appState: appState).reasoningLevelsOnScreen, [.off, .low])
+
+        // A client on another profile taking the dashboard's socket names
+        // the profile a left chat was on, never over the job's own.
+        let plain = BackgroundChat(
+            sessionIDs: ["plain"], durableSessionID: "plain", title: "Plain",
+            dashboardID: dashboardID, profile: "default", isBotChat: false, state: ChatState()
+        )
+        appState.backgroundChats = [kept, plain]
+        let next = HermesClient(connection: HermesConnection(baseUrl: "https://one.example", ticket: "ticket"), profile: "work")
+        next.inheritSessionProfiles(from: client)
+        appState.noteFollowedChatProfiles(of: dashboardID, on: next)
+        XCTAssertEqual(next.sessionProfile(for: "job"), "atlas")
+        XCTAssertEqual(next.sessionProfile(for: "plain"), "default")
     }
 
     /// A new chat's menu follows the model picked for it, as its chip does,

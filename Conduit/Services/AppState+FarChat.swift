@@ -716,7 +716,8 @@ extension AppState {
     /// The chats followed on `dashboardID` (the one open in place, ones
     /// left mid-reply) were never noted on its kept client when they were
     /// on its own profile: a client on another profile taking its socket
-    /// names their profile for them.
+    /// names their profile for them. One already noted for another profile (a
+    /// voice job's) keeps it.
     func noteFollowedChatProfiles(of dashboardID: UUID, on next: HermesClient) {
         if let farChat, farChat.dashboardID == dashboardID {
             // A far Bot Chat's requests name its bot's profile, as its open
@@ -725,7 +726,7 @@ extension AppState {
             next.noteSessionProfile(profile, for: (offlineChatIdentities() ?? []).map(Optional.some) + [activeSessionId])
         }
         for chat in backgroundChats where chat.dashboardID == dashboardID {
-            next.noteSessionProfile(chat.profile, for: chat.sessionIDs.map(Optional.some))
+            next.noteSessionProfile(chat.profile, for: chat.sessionIDs.filter { next.sessionProfile(for: $0) == nil }.map(Optional.some))
         }
     }
 
