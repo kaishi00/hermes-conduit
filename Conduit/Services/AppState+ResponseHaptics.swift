@@ -108,10 +108,15 @@ extension AppState {
     /// Internal for testing: the response-haptic forwarding seam is the
     /// exact line that must degrade Core Haptics while a voice session is
     /// live, so tests drive it end to end.
+    /// The sessions list covers the open chat, so its reply's progress isn't
+    /// felt there (#5359). A call's own screen also covers it and keeps them.
+    var responseProgressIsCovered: Bool { showSidebar && !isVoiceCallScreenPresented }
+
     func performResponseHapticEffects(
         _ effects: [ResponseHapticState.Effect]
     ) {
         for effect in effects {
+            if responseProgressIsCovered, effect == .responseStarted || effect == .toolStarted { continue }
             switch effect {
             case .responseStarted:
                 Haptics.responseStarted(coreHapticsAllowed: responseHapticsMayUseCoreHaptics)

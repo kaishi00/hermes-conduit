@@ -81,6 +81,34 @@ final class HapticsVoiceIsolationTests: XCTestCase {
         XCTAssertEqual(session.deactivationCount, 1, "only the explicit owner release may deactivate the session")
     }
 
+    func testACoveredChatPlaysOnlyTheEndOfItsReply() {
+        let suiteName = "HapticsCoveredChat.\(UUID().uuidString)"
+        guard let defaults = UserDefaults(suiteName: suiteName) else {
+            XCTFail("Failed to create test UserDefaults suite")
+            return
+        }
+        addTeardownBlock { defaults.removePersistentDomain(forName: suiteName) }
+        let previousHandler = Haptics.testEmissionHandler
+        let previousSuppressesHardware = Haptics.testSuppressesHardware
+        defer {
+            Haptics.testEmissionHandler = previousHandler
+            Haptics.testSuppressesHardware = previousSuppressesHardware
+        }
+        var played: [Haptics.Event] = []
+        Haptics.testEmissionHandler = { played.append($0) }
+        Haptics.testSuppressesHardware = true
+        let appState = AppState(defaults: defaults, loadSavedConnection: false)
+
+        appState.showSidebar = true
+        appState.performResponseHapticEffects([.responseStarted, .toolStarted, .responseConcluded, .error])
+        XCTAssertEqual(played, [.responseConcluded, .error])
+
+        played = []
+        appState.showSidebar = false
+        appState.performResponseHapticEffects([.toolStarted])
+        XCTAssertEqual(played, [.toolStarted])
+    }
+
     func testAppStateSuppressesCoreHapticsWhileVoiceSessionIsActive() async {
         let suiteName = "HapticsVoiceIsolation.\(UUID().uuidString)"
         guard let defaults = UserDefaults(suiteName: suiteName) else {
