@@ -11,7 +11,8 @@ are; the artifact card was dropped.)
 
 ## What Hermes sends (checked against Hermes 0.21.0, tag v2026.8.31)
 
-Hermes has one planning tool, `todo` (`tools/todo_tool.py`):
+Hermes has one planning tool, `todo` (`tools/todo_tool.py`). Newer Hermes
+(v1.0.8) names it `todo_list` in the live events; Conduit reads both names.
 
 - Arguments: `todos: [{id, content, status, parent?}]` and `merge: bool`.
   `merge: false` (the default) replaces the list; `merge: true` updates
