@@ -81,6 +81,30 @@ final class HapticsVoiceIsolationTests: XCTestCase {
         XCTAssertEqual(session.deactivationCount, 1, "only the explicit owner release may deactivate the session")
     }
 
+    func testToolStepHapticsCanBeTurnedOffOnTheirOwn() {
+        let previousHandler = Haptics.testEmissionHandler
+        let previousSuppressesHardware = Haptics.testSuppressesHardware
+        let previousToolSteps = UserDefaults.standard.object(forKey: Haptics.toolStepsPreferenceKey)
+        defer {
+            Haptics.testEmissionHandler = previousHandler
+            Haptics.testSuppressesHardware = previousSuppressesHardware
+            UserDefaults.standard.set(previousToolSteps, forKey: Haptics.toolStepsPreferenceKey)
+        }
+        var played: [Haptics.Event] = []
+        Haptics.testEmissionHandler = { played.append($0) }
+        Haptics.testSuppressesHardware = true
+
+        UserDefaults.standard.set(false, forKey: Haptics.toolStepsPreferenceKey)
+        Haptics.toolStarted()
+        Haptics.responseConcluded()
+        XCTAssertEqual(played, [.responseConcluded])
+
+        played = []
+        UserDefaults.standard.removeObject(forKey: Haptics.toolStepsPreferenceKey)
+        Haptics.toolStarted()
+        XCTAssertEqual(played, [.toolStarted], "On by default")
+    }
+
     func testAppStateSuppressesCoreHapticsWhileVoiceSessionIsActive() async {
         let suiteName = "HapticsVoiceIsolation.\(UUID().uuidString)"
         guard let defaults = UserDefaults(suiteName: suiteName) else {

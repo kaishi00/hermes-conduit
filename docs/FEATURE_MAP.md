@@ -8383,13 +8383,15 @@ saved chat history (the shared message normalizer)
 - Saved chat history: `Conduit/Services/HermesClient.swift` (MessageNormalizer.normalizeMessages: explicit display_reasoning, even empty, wins over raw reasoning; approved display_commentary strings become ordered assistant rows without changing canonical answers or tool IDs). Regression tests: `ConduitTests/MessageNormalizerTests.swift`. Hermes adds these fields to Codex replies' rows (Hermes' history commentary projection, since 0.21, which Desktop also reads); a server without them keeps the raw reasoning. Read last reply and a call's resume history read the same rows, so they see the notes as they would live. Bots Home previews the same visible text as Read last reply. A Shortcut waiting for its result, job polling and iPhone and Watch call openings need a finished answer instead (#5109). New cached notes also retain their source transcript ID for call resume, separate from the numeric reaction address. Older snapshots fall back to the generated note ID. This does not replay live events or voice notifications.
 - Live Activity: `Conduit/Services/LiveTurnActivities.swift`
 - Calls: `Conduit/Voice/VoiceBackgroundJobs.swift`, `Conduit/Voice/LocalLive/LocalLiveTurnRunner.swift`
-- Haptics: `Conduit/Services/Haptics.swift` (signal)
+- Haptics: `Conduit/Services/Haptics.swift` (signal, toolStepsEnabled)
+- Tool step switch: `Conduit/Views/AuxiliaryViews.swift` (DeviceHapticsSettings), `Conduit/Views/SettingsSearchIndex.swift`, `Conduit/Services/AppState+SyncedPreferences.swift` (app.tool_step_haptics); tested in `ConduitTests/HapticsVoiceIsolationTests.swift`
 - Classic: `Conduit/Voice/VoiceTypes.swift` (VoiceAssistantEvent), `Conduit/Services/AppState.swift` (interim/completion voice notifications), `Conduit/Voice/VoiceConversationController.swift` (speech-segment boundaries)
 
 **Rulings**
 - A projected note is not a completed answer. It cannot consume the text of an inflight answer, settle a prompt from another device or a Shortcut, trigger suggestions or an automatic spoken report, take a line board, enter picture paging or fold as a teammate reply. Read-last and call context still see the text. This distinction applies only to projected history, not live interim events. Regression coverage: `ConduitTests/MessageNormalizerTests.swift`, `ConduitTests/AppStateChatResumeTests.swift`.
 - Saved notes remember their source separately from a reaction address, including through resume and the offline copy (`Conduit/Models/Models.swift`, `Conduit/Services/AppState+Reconciliation.swift`, `Conduit/Services/OfflineChatCache.swift`). See Message row actions for reactions.
 - Commentary between tool calls is the agent writing, wherever its text is: it releases a compaction claim, shows as writing and moves a call's job along (#912 follow-up, #1191). Classic says it aloud, as Hermes' acknowledgement; nothing else speaks it (Eric 2026-10-27, #1390).
+- Settings > Chat > Haptic feedback has a "Tool step haptics" switch, on by default, shown while haptics are on and synced with them. Off, only the tool-step tap stops; the start and end of a reply and a failure are felt as before (#5359).
 
 **Open gaps**
 - `Haptics.signal` still plays the writing haptic only for `message.delta`.
