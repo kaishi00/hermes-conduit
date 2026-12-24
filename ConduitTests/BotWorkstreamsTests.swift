@@ -3672,20 +3672,26 @@ extension BotModeTests {
 
     /// With a bot's work turned off its Bot Chat has no bar, but a
     /// workstream's chat keeps it: beside the list on a wide window, Main
-    /// is the way to the Bot Chat.
+    /// is the way to the Bot Chat. The classic shell, whose bar has no All,
+    /// does the same.
     @MainActor
     func testTheWorkBarStaysOverAWorkstreamWithWorkOff() throws {
         let appState = try appStateWithWork(policy: "off")
         XCTAssertEqual(appState.botWork.snapshot("furina")?.isOn, false)
-        func barHeight(_ session: String?) -> CGFloat {
+        let bars: [(shell: String, all: BotWorkBarGate.All?)] = [
+            ("V2", BotWorkBarGate.All(isOpen: false, opensBeside: false, toggle: {})), ("classic", nil),
+        ]
+        func barHeight(_ session: String?, all: BotWorkBarGate.All?) -> CGFloat {
             UIHostingController(rootView: BotWorkBarGate(
                 appState: appState, work: appState.botWork, swapMotion: nil,
                 place: BotWorkPlace(profile: "furina", openSession: session, farDashboardID: nil, botName: "Furina", picture: nil),
-                shows: true, all: BotWorkBarGate.All(isOpen: false, opensBeside: false, toggle: {})
+                shows: true, all: all
             ).environmentObject(appState)).sizeThatFits(in: CGSize(width: 393, height: 600)).height
         }
-        XCTAssertLessThan(barHeight(nil), 1, "the Bot Chat")
-        XCTAssertGreaterThanOrEqual(barHeight("20261101_w1"), BotWorkBar.height, "its workstream")
+        for (shell, all) in bars {
+            XCTAssertLessThan(barHeight(nil, all: all), 1, "\(shell): the Bot Chat")
+            XCTAssertGreaterThanOrEqual(barHeight("20261101_w1", all: all), BotWorkBar.height, "\(shell): its workstream")
+        }
     }
 
     /// A zoom dismissal let go that left the list's hidden bar over a chat

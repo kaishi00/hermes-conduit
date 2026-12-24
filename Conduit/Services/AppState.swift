@@ -1491,6 +1491,10 @@ final class AppState: ObservableObject {
     /// by itself (a refresh, a resumed chat replaced): a tap's route stands
     /// down on these alone (issue 3587).
     var chatNavigationGeneration: UInt64 = 0
+    /// Counts the times the user left the chat's screen (`noteChatScreenLeft`):
+    /// an open that already put its chat up when they did lands under the
+    /// list, and doesn't bring the screen back over it.
+    var chatScreenLeaves: UInt64 = 0
     /// Keeps the current transcript visible while a notification destination is
     /// being prepared, so the chat never appears to jump to an empty canvas.
     @Published var isOpeningNotificationSession = false
