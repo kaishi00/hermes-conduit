@@ -293,16 +293,16 @@ run skips it, and the job fails if either step failed.
 
 #### Tests every 3 hours
 
-A PR's and a push's Smoke build and test nothing, whatever they change: no
-simulator boots and no test runs (Eric, 2026-12-05 and again 2026-12-24).
+A PR's and a push's Smoke build the app and run no tests, whatever they
+change: no simulator boots (Eric, 2026-12-05 and again 2026-12-24).
 `test_no_pr_or_push_boots_a_simulator` holds it, and an exception is Eric's to
 make. #5096 made one from 2026-12-20 to 12-24: a PR that touched any file
 mentioning guests (`AppState.swift`, `RootView.swift`, the main string
 catalogs) booted a simulator and ran `GuestAccessTests`. That was 66 of the 94
 app merges in those days, and their Smoke jobs took 23-32 minutes against 5-11
-for the rest (daily medians). #5321 took it out, and every scheduled and
-dispatched run now runs that class whole, whatever changed, since guest access
-breaks from files it shares with the rest of the app.
+for the rest (daily medians). #5321 took it out, and every scheduled or
+dispatched run that tests now runs that class whole, whatever changed, since
+guest access breaks from files it shares with the rest of the app.
 
 Over the 68 green Smoke runs of
 2026-12-04 and 12-05 the job's median was about 30 minutes, of which the

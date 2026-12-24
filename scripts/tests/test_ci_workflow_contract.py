@@ -548,8 +548,7 @@ class WorkflowContractTests(unittest.TestCase):
         self.assertIn("--suite scripts/smoke-suite.json", plan)
         self.assertIn("unit-csv: \"${{ steps.smoke.outputs.unit-csv }}\"", plan)
         self.assertIn("ui-csv: \"${{ steps.smoke.outputs.ui-csv }}\"", plan)
-        self.assertIn("unit=$(jq -r '.unit_csv' ci-artifacts/smoke.json)", plan)
-        self.assertIn('echo "unit-csv=$unit" >> "$GITHUB_OUTPUT"', plan)
+        self.assertIn("echo \"unit-csv=$(jq -r '.unit_csv' ci-artifacts/smoke.json)\"", plan)
         self.assertIn("echo \"ui-csv=$(jq -r '.ui_csv' ci-artifacts/smoke.json)\"", plan)
         self.assertIn("smoke-summary.py", plan)
         for check in ("plan-tests.py validate", "plan-tests.py hosted", "check-l10n-coverage.py",
@@ -646,36 +645,25 @@ class WorkflowContractTests(unittest.TestCase):
         always do: a break from a file guest access shares with the rest of
         the app shows within hours, not at night. A PR's or a push's
         selection, which sets what a PR compiles, never gains it."""
-        if not shutil.which("jq"):
-            self.skipTest("jq not installed")
+        for tool in ("git", "jq"):
+            if not shutil.which(tool):
+                self.skipTest(tool + " not installed")
         script = self._step_script("Select the hosted smoke suite")
-        with tempfile.TemporaryDirectory() as tmp:
-            bin_dir = os.path.join(tmp, "bin")
-            os.makedirs(bin_dir)
-            planner = os.path.join(bin_dir, "python3")
-            with open(planner, "w", encoding="utf-8") as fh:
-                fh.write("#!/usr/bin/env bash\n"
-                         'jq -n --arg unit "$PICKED" \'{unit_csv: $unit, ui_csv: "UiTests/testA"}\' '
-                         "> ci-artifacts/smoke.json\n")
-            os.chmod(planner, 0o755)
-            output = os.path.join(tmp, "output")
-            for tests, picked, expected in (
-                    ("true", "ATests/testA,BTests", "ATests/testA,BTests,GuestAccessTests"),
-                    ("true", "GuestAccessTests,BTests", "GuestAccessTests,BTests"),
-                    ("false", "ATests/testA,BTests", "ATests/testA,BTests")):
-                with self.subTest(tests=tests, picked=picked):
-                    if os.path.exists(output):
-                        os.remove(output)
-                    proc = subprocess.run(
-                        ["bash", "-c", script], cwd=tmp, capture_output=True, text=True,
-                        env=dict(os.environ, PATH=bin_dir + os.pathsep + os.environ["PATH"],
-                                 GITHUB_OUTPUT=output, SINCE="HEAD^1", CHANGED_BUDGET="480",
-                                 TESTS=tests, PICKED=picked))
-                    self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
-                    self.assertIn("unit-csv=" + expected + "\n", _read(output))
+        for tests in ("true", "false"):
+            with self.subTest(tests=tests), tempfile.TemporaryDirectory() as tmp:
+                # The real planner on this checkout, its files written elsewhere.
+                run = (script.replace("--repo-root .", '--repo-root "$ROOT"')
+                       .replace("scripts/plan-tests.py", '"$ROOT/scripts/plan-tests.py"'))
+                output = os.path.join(tmp, "output")
+                proc = subprocess.run(
+                    ["bash", "-c", run], cwd=tmp, capture_output=True, text=True,
+                    env=dict(os.environ, ROOT=REPO_ROOT, GITHUB_OUTPUT=output,
+                             SINCE="HEAD", CHANGED_BUDGET="480", TESTS=tests))
+                self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+                unit = re.search("^unit-csv=(.*)$", _read(output), re.M).group(1).split(",")
+                self.assertEqual(unit.count("GuestAccessTests"), 1 if tests == "true" else 0)
         step = _step_text(_job_text(WORKFLOW, "plan"), "Select the hosted smoke suite")
         self.assertIn("TESTS: ${{ steps.tests.outputs.tests }}", step)
-        self.assertTrue(os.path.exists(os.path.join(REPO_ROOT, "ConduitTests", "GuestAccessTests.swift")))
 
     def test_test_since_reads_back_to_the_last_passing_scheduled_run(self):
         """A scheduled run tests every merge since the newest scheduled or
@@ -1793,7 +1781,7 @@ class SmokeSelectionTests(unittest.TestCase):
         self.assertIn("UI (scheduled runs only): ", summary.stdout)
         self.assertIn("A PR or push run builds only", summary.stdout)
 
-    def _changed_selection(self, changed, mutate=None):
+    def _changed_selection(self, changed, mutate=None, extra=()):
         """Run `smoke --changed-files` on the shipped (or mutated) suite and
         return (proc, selection document or None)."""
         with open(SMOKE_SUITE, encoding="utf-8") as fh:
@@ -1813,7 +1801,7 @@ class SmokeSelectionTests(unittest.TestCase):
                  "smoke", "--repo-root", REPO_ROOT, "--suite", path,
                  "--out", out, "--changed-files", listing,
                  "--hosted-suite", os.path.join(SCRIPTS_DIR, "hosted-suite.json"),
-                 "--baseline", os.path.join(SCRIPTS_DIR, "test-timings.json")],
+                 "--baseline", os.path.join(SCRIPTS_DIR, "test-timings.json"), *extra],
                 capture_output=True, text=True)
             doc = None
             if os.path.exists(out):
@@ -1841,7 +1829,9 @@ class SmokeSelectionTests(unittest.TestCase):
         macs = []
         for name in sorted(os.listdir(folder)):
             path = os.path.join(folder, name)
-            triggers = _read(path).split("\non:\n", 1)[1].split("\njobs:\n", 1)[0]
+            text = _read(path)
+            self.assertIn("\non:\n", text, f"{name}: can't read its triggers")
+            triggers = text.split("\non:\n", 1)[1].split("\njobs:\n", 1)[0]
             if not re.search(r"^  (pull_request|pull_request_target|push|merge_group):", triggers, re.M):
                 continue
             for key in _job_keys(path):
@@ -1989,6 +1979,27 @@ class SmokeSelectionTests(unittest.TestCase):
         self.assertEqual(doc["changed_unit"], ["SessionPresentationCacheTests"])
         self.assertEqual(doc["changed_skipped"], ["DashboardTicketBridgeTests"])
         self.assertIn("classes related to this change left to nightly", proc.stdout)
+
+    def test_a_class_a_run_always_runs_is_counted_and_takes_no_budget(self):
+        """The guest tests of a scheduled run: in the summary's counts, never
+        listed as left to nightly, and no changed class loses its place."""
+        def mutate(suite):
+            suite["changed_budget_s"] = 0
+        proc, doc = self._changed_selection(
+            ["ConduitTests/GuestAccessTests.swift",
+             "ConduitTests/SessionPresentationCacheTests.swift"], mutate,
+            ("--always", "GuestAccessTests"))
+        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+        self.assertEqual(doc["always_unit"], ["GuestAccessTests"])
+        self.assertEqual(doc["changed_unit"], ["SessionPresentationCacheTests"])
+        self.assertEqual(doc["changed_skipped"], [])
+        self.assertEqual(doc["unit"].count("GuestAccessTests"), 1)
+        self.assertEqual(doc["unit_csv"].split(","), doc["unit"])
+        self.assertEqual(doc["delegated_unit"] + len({t.split("/")[0] for t in doc["unit"]}),
+                         doc["inventory_unit"])
+        proc, _ = self._changed_selection([], None, ("--always", "NoSuchTests"))
+        self.assertEqual(proc.returncode, 1)
+        self.assertIn("NoSuchTests", proc.stdout)
 
     def test_changed_classes_are_capped_by_count(self):
         def mutate(suite):
