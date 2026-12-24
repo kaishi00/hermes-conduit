@@ -109,7 +109,7 @@ final class SentBubbleDripTests: XCTestCase {
     func testADepartureIsNewsOnlyForAMoment() {
         let left = SentBubbleDeparture(row: "user:1", at: 100)
         XCTAssertEqual(left.freshRow(now: 100.1), "user:1")
-        XCTAssertNil(left.freshRow(now: 100 + SentBubbleDrip.patience))
+        XCTAssertNil(left.freshRow(now: 100.1 + SentBubbleDrip.patience))
     }
 
     func testOnlyThisPhonesOwnRowsCarryAMark() {

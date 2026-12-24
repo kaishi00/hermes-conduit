@@ -262,6 +262,7 @@ final class SentBubbleDripPlayer: NSObject {
     @discardableResult
     func play(cell: UIView, origin: UIView?, in view: UIView, reduceMotion: Bool) -> Bool {
         if reduceMotion {
+            stop()
             let fade = CABasicAnimation(keyPath: "opacity")
             fade.fromValue = 0
             fade.toValue = 1
@@ -297,6 +298,7 @@ final class SentBubbleDripPlayer: NSObject {
         bubbleInCell = mark.convert(mark.bounds, to: cell)
         self.origin = origin
         thread.path = nil
+        thread.contentsScale = view.traitCollection.displayScale
         view.layer.addSublayer(thread)
         let link = CADisplayLink(target: self, selector: #selector(draw(_:)))
         link.add(to: .main, forMode: .common)

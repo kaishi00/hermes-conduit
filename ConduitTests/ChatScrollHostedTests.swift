@@ -74,7 +74,9 @@ final class ChatScrollHostedTests: XCTestCase {
         }
     }
 
-    private func mount(_ messages: [ChatMessage], composerRests: Bool = false) throws -> Mounted {
+    /// `inScene`: in the test host's scene, where Core Animation runs a
+    /// layer's animations (it drops them in a window that has none).
+    private func mount(_ messages: [ChatMessage], composerRests: Bool = false, inScene: Bool = false) throws -> Mounted {
         let suiteName = "chat-scroll-hosted"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
         defaults.removePersistentDomain(forName: suiteName)
@@ -84,7 +86,9 @@ final class ChatScrollHostedTests: XCTestCase {
         let host = UIHostingController(
             rootView: Self.chat(appState, composerRests: composerRests, textSize: DormancyHarnessEnvironment.pinnedChatTextSize)
         )
-        let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 390, height: 844))
+        let scene = inScene ? try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first) : nil
+        let window = scene.map { UIWindow(windowScene: $0) } ?? UIWindow()
+        window.frame = CGRect(x: 0, y: 0, width: 390, height: 844)
         window.rootViewController = host
         window.makeKeyAndVisible()
         self.window = window
@@ -918,7 +922,7 @@ final class ChatScrollHostedTests: XCTestCase {
     /// moves the chat too, and doesn't come out of the composer.
     func testASentMessageLeavesTheComposerAndTheChatMovesTheSame() throws {
         UserDefaults.standard.set(true, forKey: ChatReplyStartPreference.key)
-        let mounted = try mount(Self.uneven(0..<60))
+        let mounted = try mount(Self.uneven(0..<60), inScene: true)
         let appState = mounted.appState
         let controller = try XCTUnwrap(mounted.scrollView.delegate as? TranscriptViewController)
         let gap = mounted.scrollView.adjustedContentInset.top + TranscriptScroller.replyStartTopGap
