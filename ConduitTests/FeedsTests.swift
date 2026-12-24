@@ -65,6 +65,17 @@ final class FeedsTests: XCTestCase {
         XCTAssertEqual(summary.path, "/p/default/feeds/f_0123456789ab")
     }
 
+    /// A report's row draws its body as one plain line, as the desktop's does.
+    func testAReportsRowDrawsItsBodyAsPlainText() {
+        XCTAssertEqual(
+            FeedReport.rowPreview("The **disk is full** (98%).\n\n- /srv/my_photos: 412 GB\n- see [the log](https://x.example)\n# Done `ok`"),
+            "The disk is full (98%). /srv/my_photos: 412 GB see the log Done ok"
+        )
+        XCTAssertEqual(FeedReport.rowPreview("Failed:\n```python\nx = 2**3 + 4**5\n```"), "Failed: x = 2**3 + 4**5")
+        XCTAssertEqual(FeedReport.rowPreview("Disk is fine, 5 * 3 = 15"), "Disk is fine, 5 * 3 = 15")
+        XCTAssertEqual(FeedReport.rowPreview(" \n "), "")
+    }
+
     func testAFeedWithABadIDIsLeftOut() {
         XCTAssertNil(FeedSummary(feed("f_nothex", name: "Bad")))
         XCTAssertNil(FeedSummary(["id": "f_0123456789ab"]))
