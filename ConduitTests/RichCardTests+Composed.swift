@@ -1315,6 +1315,35 @@ extension AppStateVoiceCapabilityTests {
         XCTAssertGreaterThan(Set(shades).count, 8)
     }
 
+    /// Its live picture, or the frame it's scrubbed to.
+    @MainActor
+    func testACardsPictureShowsTheFrameItIsScrubbedTo() async throws {
+        let appState = AppState()
+        let files = GatewayMediaDataURLResolver(appState: appState, profile: "default")
+        // The first frame is wide and low, the live one square: each makes its own height.
+        for (path, mtime, size) in [("/opt/data/a.png", 1, CGSize(width: 400, height: 40)), ("/opt/data/b.png", 2, CGSize(width: 400, height: 400))] {
+            let image = UIGraphicsImageRenderer(size: size).image { drawn in
+                UIColor.systemBlue.setFill()
+                drawn.fill(CGRect(origin: .zero, size: size))
+            }
+            let key = try XCTUnwrap(files.imageCacheKey(forCardMediaPath: path, mtime: Int64(mtime)))
+            TranscriptPictureMemory.remember(image, for: key, savingTo: nil)
+        }
+        defer { TranscriptPictureMemory.forgetAll() }
+        var environment = EnvironmentValues()
+        environment.gatewayMediaFiles = files
+        let card: [String: Any] = ["type": "composed", "title": "Screen", "live": "screen",
+                                   "frames": [["url": "MEDIA:/opt/data/a.png", "mtime": 1], ["url": "MEDIA:/opt/data/b.png", "mtime": 2]],
+                                   "sections": [["items": [["kind": "image", "url": "MEDIA:/opt/data/b.png", "mtime": 2]]]]]
+        func height(_ look: CardLook) async throws -> Int {
+            let data = await CardPicture.png(of: card, as: look, in: environment)
+            return try XCTUnwrap(try XCTUnwrap(data).withUnsafeBytes { UIImage(data: Data($0)) }?.cgImage).height
+        }
+        let live = try await height(CardLook())
+        let scrubbed = try await height(CardLook(frame: .gateway(path: "/opt/data/a.png", mtime: 1)))
+        XCTAssertGreaterThan(live, scrubbed + 100)
+    }
+
     @MainActor
     func testACardsPictureWaitsForItsImages() async {
         let loads = PictureLoads()
