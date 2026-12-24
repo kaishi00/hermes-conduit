@@ -1066,13 +1066,6 @@ struct SubagentTail: Equatable {
         return filled
     }
 
-    /// A new poll's rows with the results already read for them.
-    func keepingResults(of old: SubagentTail?) -> SubagentTail {
-        var known: [String: String] = [:]
-        for case .tool(let id, _, _, _, let result?) in old?.entries ?? [] { known[id] = result }
-        return known.isEmpty ? self : withResults(known)
-    }
-
     /// What each tool returned, by the row's id, from the agent's stored
     /// messages (`/api/sessions/{id}/messages`, oldest first).
     static func results(fromMessageRows rows: [Any], for entries: [Entry]) -> [String: String] {
@@ -1099,10 +1092,22 @@ struct SubagentTail: Equatable {
                 "read_file": ["content"], "patch": ["diff"], "vision_analyze": ["analysis"]]
     }()
 
+    /// A stored result as a JSON object. `cut`: Hermes cuts a long one of
+    /// some tools (`process_manage`) mid-string, so its last string is closed
+    /// where the cut fell, a few characters earlier when that split an escape.
+    private static func resultObject(_ text: String, cut: Bool) -> [String: Any]? {
+        func object(_ text: String) -> [String: Any]? {
+            text.data(using: .utf8).flatMap { try? JSONSerialization.jsonObject(with: $0) } as? [String: Any]
+        }
+        if let whole = object(text) { return whole }
+        guard cut, text.hasPrefix("{") else { return nil }
+        return (0...12).lazy.compactMap { object(String(text.dropLast($0)) + "\"}") }.first
+    }
+
     /// A stored tool result as a row shows it: out of the wrapper Hermes
     /// puts around web content, a bundled tool's output with its error and
-    /// a failing exit code, other JSON indented, and anything else as it
-    /// came. Nil when there's nothing to show.
+    /// a failing exit code, other JSON indented while that fits, and anything
+    /// else as it came. Nil when there's nothing to show.
     static func readable(result stored: String, tool: String) -> String? {
         var text = stored.trimmingCharacters(in: .whitespacesAndNewlines)
         // `agent/tool_dispatch_helpers.py` wraps it: a header, a notice
@@ -1115,14 +1120,15 @@ struct SubagentTail: Equatable {
                 text = text.dropLast(closing.count).trimmingCharacters(in: .whitespacesAndNewlines)
             }
         }
-        if let data = text.data(using: .utf8),
-           let object = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] {
+        // Another tool's error can come with data, so its result stays whole.
+        if let keys = resultBody[tool.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()],
+           let object = resultObject(text, cut: true) {
             func said(_ key: String) -> String? {
                 guard let value = (object[key] as? String)?.trimmingCharacters(in: .newlines),
                       !value.trimmingCharacters(in: .whitespaces).isEmpty else { return nil }
                 return value
             }
-            let body = (resultBody[tool.lowercased()] ?? []).compactMap(said).first
+            let body = keys.compactMap(said).first
             let error = said("error")
             if body != nil || error != nil {
                 var exit: String?
@@ -1130,12 +1136,10 @@ struct SubagentTail: Equatable {
                     exit = "exit_code: \(code.intValue)"
                 }
                 text = [exit, error, body].compactMap { $0 }.joined(separator: "\n")
-            } else if let pretty = ToolResultPresentation.prettyJSON(text) {
-                text = pretty
+                return String(text.prefix(shownCharacters))
             }
-        } else if let pretty = ToolResultPresentation.prettyJSON(text) {
-            text = pretty
         }
+        if let pretty = ToolResultPresentation.prettyJSON(text), pretty.count <= shownCharacters { text = pretty }
         return text.isEmpty ? nil : String(text.prefix(shownCharacters))
     }
 

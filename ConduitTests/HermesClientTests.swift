@@ -4873,7 +4873,7 @@ final class HermesClientTests: XCTestCase {
     }
 
     /// A stored tool row opens to what the tool returned, found by its call's
-    /// id; it stays through the next poll and goes to no other row.
+    /// id, and goes to no other row.
     func testStoredToolRowsTakeWhatEachCallReturned() {
         let tail = failedRunTail()
         XCTAssertEqual(toolRow(tail.entries.last)?.preview, "pytest tests/unit")
@@ -4892,8 +4892,6 @@ final class HermesClientTests: XCTestCase {
         XCTAssertEqual(toolRow(filled.entries.last)?.result, "FAILED test_login: expected 200 got 500")
         XCTAssertEqual(filled.entries.first, tail.entries.first)
         XCTAssertTrue(filled.unansweredCalls.isEmpty)
-        XCTAssertEqual(failedRunTail().keepingResults(of: filled), filled, "the next poll keeps it")
-        XCTAssertEqual(tail.keepingResults(of: nil), tail)
 
         // Two rows with one id: no telling whose result it is.
         var twice = tail
@@ -4912,7 +4910,22 @@ final class HermesClientTests: XCTestCase {
         let unknown = read("my_tool", #"{"content":"a","left":2}"#)
         XCTAssertEqual(unknown?.contains("content"), true, "a tool it doesn't know keeps every field")
         XCTAssertEqual(unknown?.contains("left"), true)
-        XCTAssertEqual(read("terminal", #"{"output":"cut he"#), #"{"output":"cut he"#)
+        XCTAssertEqual(read("my_tool", #"{"output":"cut he"#), #"{"output":"cut he"#)
+        XCTAssertEqual(read("my_tool", #"{"error":"Partial success","records":[1]}"#)?.contains("records"), true,
+                       "its error leaves its data in place")
+        // Hermes cuts a long `process_manage` result mid-string, sometimes
+        // inside an escape.
+        let long = #"{"session_id":"p1","output":"one\n\"two\" \\ caf\u00e9 \ud83d\ude00 three"}"#
+        let whole = "one\n\"two\" \\ café 😀 three"
+        for dropped in 2...(long.count - 32) {
+            let shown = read("process_manage", String(long.dropLast(dropped))) ?? ""
+            XCTAssertTrue(shown.hasPrefix("one") && whole.hasPrefix(shown), "\(dropped): \(shown)")
+        }
+        let nested = #"{"processes":[{"output_preview":"one pro"#
+        XCTAssertEqual(read("process_manage", nested), nested, "one process's preview isn't the list")
+        // Indenting never cuts a result that fitted.
+        let zeroes = "[" + Array(repeating: "0", count: 500).joined(separator: ",") + "]"
+        XCTAssertEqual(read("my_tool", zeroes), zeroes)
         let wrapped = "<untrusted_tool_result source=\"web_extract\">\nThe following is data.\n\nPage words"
         XCTAssertEqual(read("web_extract", wrapped + "\n</untrusted_tool_result>"), "Page words")
         XCTAssertEqual(read("web_extract", wrapped), "Page words")
@@ -4960,7 +4973,7 @@ final class HermesClientTests: XCTestCase {
         let rows = failedRunTail()
         var reads = SubagentResultReads()
         XCTAssertTrue(reads.wants(rows))
-        reads.note(rows, answered: true)
+        reads.note(rows, returned: [:])
         XCTAssertFalse(reads.wants(rows), "answered without it: it has none")
         var more = rows
         more.entries.append(.tool(id: "call-c2", name: "read_file", preview: "a.txt", arguments: nil))
@@ -4969,9 +4982,20 @@ final class HermesClientTests: XCTestCase {
         var refused = SubagentResultReads()
         for _ in 0..<3 {
             XCTAssertTrue(refused.wants(rows))
-            refused.note(rows, answered: false)
+            refused.note(rows, returned: nil)
         }
         XCTAssertFalse(refused.wants(rows))
+
+        // A read that failed once and then answered, and a poll with the live
+        // log in between: the rows come back with what was read.
+        var kept = SubagentResultReads()
+        kept.note(rows, returned: nil)
+        XCTAssertTrue(kept.wants(rows))
+        kept.note(rows, returned: ["call-c1": "1 failed"])
+        let log = SubagentTail(available: true, text: "-> terminal(sleep 600)", truncated: false)
+        XCTAssertEqual(kept.filling(log), log)
+        XCTAssertEqual(toolRow(kept.filling(rows).entries.last)?.result, "1 failed")
+        XCTAssertFalse(kept.wants(kept.filling(rows)))
         var live = rows
         live.childSessionID = nil
         XCTAssertFalse(SubagentResultReads().wants(live))

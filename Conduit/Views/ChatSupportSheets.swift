@@ -737,18 +737,25 @@ enum DelegateAgentTailContent: Equatable {
 
 /// When the Live output sheet asks what its tool rows returned: once for each
 /// call, and no more after three reads that failed, so a dashboard that can't
-/// answer isn't asked at every poll.
+/// answer isn't asked at every poll. What was read stays through a poll that
+/// has the live log instead of rows.
 struct SubagentResultReads {
     private var asked: Set<String> = []
+    private var known: [String: String] = [:]
     private var failures = 0
 
     func wants(_ tail: SubagentTail) -> Bool {
         tail.childSessionID != nil && failures < 3 && !tail.unansweredCalls.isSubset(of: asked)
     }
 
-    mutating func note(_ tail: SubagentTail, answered: Bool) {
-        if answered { asked.formUnion(tail.unansweredCalls) } else { failures += 1 }
+    /// `returned`: nil when the read failed.
+    mutating func note(_ tail: SubagentTail, returned: [String: String]?) {
+        guard let returned else { failures += 1; return }
+        asked.formUnion(tail.unansweredCalls)
+        known.merge(returned) { $1 }
     }
+
+    func filling(_ tail: SubagentTail) -> SubagentTail { known.isEmpty ? tail : tail.withResults(known) }
 }
 
 private struct DelegateAgentTailSheet: View {
@@ -890,7 +897,11 @@ private struct DelegateAgentTailSheet: View {
             lines = activity()
             var results = SubagentResultReads()
             while !Task.isCancelled {
-                let next = (await load())?.keepingResults(of: tail)
+                // Before the reads: an agent that ends during them gets one
+                // more poll, for its last rows.
+                let running = isRunning()
+                let read = await load()
+                let next = read.map { results.filling($0) }
                 failed = next == nil
                 if let next {
                     openedTools = SubagentTail.keptOpen(openedTools, was: tail?.entries ?? [], now: next.entries)
@@ -898,13 +909,15 @@ private struct DelegateAgentTailSheet: View {
                 }
                 lines = activity()
                 loaded = true
+                var retry = false
                 if let next, results.wants(next) {
                     let returned = await loadResults(next)
                     guard !Task.isCancelled else { break }
-                    results.note(next, answered: returned != nil)
-                    if let returned { tail = next.withResults(returned) }
+                    results.note(next, returned: returned)
+                    tail = results.filling(next)
+                    retry = results.wants(next)
                 }
-                guard isRunning() else { break }
+                guard running || retry else { break }
                 try? await Task.sleep(for: .seconds(2))
             }
         }
