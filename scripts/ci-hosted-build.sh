@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# CI v4: build the test products on THIS runner, then boot the pinned
+# CI v5: build the test products on THIS runner, then boot the pinned
 # simulator for the tests. One at a time, and the build first: a hosted runner
 # has 3 cores and 7 GB. A build beside the simulator's boot starves the boot
 # (#629), and beside a booted, idle simulator it compiles at about half speed:

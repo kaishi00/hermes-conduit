@@ -1829,7 +1829,9 @@ class SmokeSelectionTests(unittest.TestCase):
         macs = []
         for name in sorted(os.listdir(folder)):
             path = os.path.join(folder, name)
-            triggers = _read(path).split("\non:\n", 1)[1].split("\njobs:\n", 1)[0]
+            text = _read(path)
+            self.assertIn("\non:\n", text, f"{name}: can't read its triggers")
+            triggers = text.split("\non:\n", 1)[1].split("\njobs:\n", 1)[0]
             if not re.search(r"^  (pull_request|pull_request_target|push|merge_group):", triggers, re.M):
                 continue
             for key in _job_keys(path):
