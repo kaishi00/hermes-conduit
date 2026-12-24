@@ -1166,6 +1166,9 @@ final class KanbanTests: XCTestCase {
         hermes.errorsByPath = [path: MockRequestError.failed("dashboard unreachable")]
         let unread = await store.modelProviders(of: "coder")
         XCTAssertTrue(unread.isEmpty)
+        _ = await store.modelProviders(of: "default")
+        XCTAssertEqual(hermes.calls.last?.path, "/api/model/options?explicit_only=true&profile=default",
+                       "the dashboard can be started in another profile")
     }
 
     /// Once Hermes has listed the boards, answers given again don't put a

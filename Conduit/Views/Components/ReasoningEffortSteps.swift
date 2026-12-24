@@ -43,15 +43,21 @@ struct ReasoningEffortSteps: View {
         return levels[min(max(index, 0), levels.count - 1)]
     }
 
-    /// The level VoiceOver's swipe up or down lands on. A level Conduit
-    /// doesn't list steps from Medium, and one the model doesn't take steps
-    /// to the nearest offered on that side.
-    static func level(stepping current: ReasoningEffortLevel?, by step: Int, levels: [ReasoningEffortLevel] = ReasoningEffortLevel.allCases) -> ReasoningEffortLevel {
+    /// The level VoiceOver's swipe up or down lands on. One not set, or that
+    /// Conduit doesn't list, steps from Medium. From a level the model doesn't
+    /// take it's the nearest offered on that side, or nowhere (nil) with none
+    /// there.
+    static func level(stepping current: ReasoningEffortLevel?, by step: Int, levels: [ReasoningEffortLevel] = ReasoningEffortLevel.allCases) -> ReasoningEffortLevel? {
         let from = current ?? .medium
-        let lower = ReasoningEffortLevel.allCases.prefix { $0 != from }
-        // A level that isn't offered sits between the offered ones under it and over it.
-        let index = levels.firstIndex(of: from).map { $0 + step }
-            ?? levels.filter(lower.contains).count + (step > 0 ? 0 : -1)
+        let index: Int
+        if let offered = levels.firstIndex(of: from) {
+            index = offered + step
+        } else {
+            // It sits between the offered ones under it and over it.
+            let lower = ReasoningEffortLevel.allCases.prefix { $0 != from }
+            index = levels.filter(lower.contains).count + (step > 0 ? 0 : -1)
+            guard levels.indices.contains(index) else { return nil }
+        }
         return levels[min(max(index, 0), levels.count - 1)]
     }
 
@@ -142,15 +148,15 @@ struct ReasoningEffortSteps: View {
         .accessibilityValue(Text(verbatim: spokenTitle))
         .accessibilityAdjustableAction { direction in
             guard !disabled else { return }
+            let step: Int
             switch direction {
-            case .increment:
-                Haptics.selection()
-                onCommit(Self.level(stepping: shownLevel, by: 1, levels: levels))
-            case .decrement:
-                Haptics.selection()
-                onCommit(Self.level(stepping: shownLevel, by: -1, levels: levels))
-            @unknown default: break
+            case .increment: step = 1
+            case .decrement: step = -1
+            @unknown default: return
             }
+            guard let level = Self.level(stepping: shownLevel, by: step, levels: levels) else { return }
+            Haptics.selection()
+            onCommit(level)
         }
         .accessibilityIdentifier("modelPicker.reasoningSteps")
     }

@@ -448,6 +448,13 @@ final class ModelPickerTests: XCTestCase {
         XCTAssertEqual(row.reasoningLevels(for: "qwen", of: delegate), [.low, .medium, .max])
         XCTAssertEqual(row.reasoningLevels(for: "gemma"), [.off])
         XCTAssertEqual(row.reasoningLevels(for: "gemma", of: delegate), delegate)
+        // Only words Conduit doesn't list: the full ladder, never an Off the route refuses.
+        let unknown = ProviderInfo(name: "gufo", models: [], reasoningCapabilities: [
+            "thinks": ModelReasoningCapability(efforts: ["deep"]),
+            "always-thinks": ModelReasoningCapability(efforts: ["deep"], canDisable: false),
+        ])
+        XCTAssertEqual(unknown.reasoningLevels(for: "thinks"), ReasoningEffortLevel.allCases)
+        XCTAssertEqual(unknown.reasoningLevels(for: "always-thinks"), delegate)
 
         // Edit's hidden models and a folded row keep what the row says.
         row = ModelVisibility().visible([row])[0]

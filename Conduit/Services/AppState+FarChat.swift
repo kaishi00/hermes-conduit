@@ -417,12 +417,18 @@ extension AppState {
 
     /// Those models as last read for the chat on screen's dashboard and
     /// profile, kept on the phone: a Bot Chat's are its bot's, or the
-    /// profile in use's until its own were read.
+    /// profile in use's until its own were read, without the reasoning
+    /// levels that profile declares.
     func keptChatModelProviders() -> [ProviderInfo] {
         onChatRuntimeValue(unreachable: []) {
-            let profile = activeChatStoreProfile
+            let profile = chatOnScreenRunsIn
             let kept = keptAnswer(KeptRoute.providerQuotas, profile: profile) ?? keptAnswer(KeptRoute.modelOptions, profile: profile)
-            return kept.map(Self.modelProviders(in:)) ?? keptModelProviders()
+            if let kept { return Self.modelProviders(in: kept) }
+            return keptModelProviders().map { row in
+                var row = row
+                row.reasoningCapabilities = [:]
+                return row
+            }
         }
     }
 
@@ -710,16 +716,21 @@ extension AppState {
     /// The chats followed on `dashboardID` (the one open in place, ones
     /// left mid-reply) were never noted on its kept client when they were
     /// on its own profile: a client on another profile taking its socket
-    /// names their profile for them.
+    /// names their profile for them. One already noted for another profile (a
+    /// voice job's) keeps it.
     func noteFollowedChatProfiles(of dashboardID: UUID, on next: HermesClient) {
         if let farChat, farChat.dashboardID == dashboardID {
+            let ids = Array(offlineChatIdentities() ?? []) + [activeSessionId].compactMap { $0 }
             // A far Bot Chat's requests name its bot's profile, as its open
             // scoped them, not the workspace profile it opened on.
-            let profile = farBotChatProfile(in: dashboardID) ?? farChat.profile
-            next.noteSessionProfile(profile, for: (offlineChatIdentities() ?? []).map(Optional.some) + [activeSessionId])
+            if let bot = farBotChatProfile(in: dashboardID) {
+                next.noteSessionProfile(bot, for: ids)
+            } else {
+                next.noteSessionProfile(farChat.profile, for: ids.filter { next.sessionProfile(for: $0) == nil })
+            }
         }
         for chat in backgroundChats where chat.dashboardID == dashboardID {
-            next.noteSessionProfile(chat.profile, for: chat.sessionIDs.map(Optional.some))
+            next.noteSessionProfile(chat.profile, for: chat.sessionIDs.filter { next.sessionProfile(for: $0) == nil }.map(Optional.some))
         }
     }
 

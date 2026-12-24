@@ -23,15 +23,23 @@ extension AppState {
     /// (issue 4808).
     func keptChatSlashCommands(_ chat: BackgroundChat) -> [SlashCommand] {
         guard let runtime = keptChatRuntime(for: chat) else { return [] }
+        return Self.slashCommands(for: keptChatRunsIn(chat), shownOwner: runtime.slashCatalogOwner,
+                                  shown: runtime.slashCommands, byOwner: runtime.slashCommandsByOwner)
+    }
+
+    /// The profile a kept chat's turns run in, whatever profile was in use
+    /// as it was left: a Bot Chat's bot's, or the one its session was opened
+    /// for (a voice job's); else the chat's.
+    func keptChatRunsIn(_ chat: BackgroundChat) -> String {
         // A kept Bot Chat's own bot, as it was left (its ids can carry an
         // alias of a chat it replaced, issue 4819); else the bot the catalog
         // read names for this chat when it is open (`slashCatalogScope`),
         // read on the chat's own dashboard.
-        let owner = chat.botChatCopyOwner?.bot ?? readingKeptChatRuntime(chat) {
-            chat.sessionIDs.sorted().lazy.compactMap { self.botChatStoreProfile(forSessionID: $0) }.first
+        chat.botChatCopyOwner?.bot ?? readingKeptChatRuntime(chat) { () -> String? in
+            let ids = chat.sessionIDs.sorted()
+            return ids.lazy.compactMap { self.botChatStoreProfile(forSessionID: $0) }.first
+                ?? ids.lazy.compactMap { self.client?.sessionProfile(for: $0) }.first
         } ?? chat.profile
-        return Self.slashCommands(for: owner, shownOwner: runtime.slashCatalogOwner,
-                                  shown: runtime.slashCommands, byOwner: runtime.slashCommandsByOwner)
     }
 
     /// `owner`'s commands on a runtime that shows `shownOwner`'s: those on

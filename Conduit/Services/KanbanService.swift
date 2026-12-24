@@ -222,10 +222,11 @@ final class KanbanService {
     }
 
     /// The models `profile` offers on the board's dashboard, with what
-    /// Hermes says of each: the roster above names them alone.
+    /// Hermes says of each: the roster above names them alone. `default` is
+    /// named too, as a dashboard can be started in another profile.
     func fetchModelProviders(profile: String) async throws -> [ProviderInfo] {
         AppState.modelProviders(in: try await request(
-            path: DashboardPath.withProfile(AppState.KeptRoute.modelOptions, profile: profile),
+            path: DashboardPath.withExplicitProfile(AppState.KeptRoute.modelOptions, profile: profile),
             method: "GET",
             body: nil
         ))

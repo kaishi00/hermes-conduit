@@ -903,7 +903,7 @@ struct ComposerBar: View {
             await appState.refreshPlanLimits(maxAge: AppState.planLimitsRingMaxAge, afterChatOnScreen: true)
             // Cancelled as the chat changed: the next one's asks for itself.
             guard !Task.isCancelled else { return }
-            await appState.readReasoningLevelsOfBotChatOnScreen()
+            await appState.readReasoningLevelsWhereChatRuns()
         }
         .task(id: updates.inputs.draftKeyOnScreen) {
             // A voice message Conduit stopped before it went is offered

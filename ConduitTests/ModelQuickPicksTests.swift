@@ -108,9 +108,11 @@ final class ModelQuickPicksTests: XCTestCase {
         let levels: [ReasoningEffortLevel] = [.off, .low, .high]
         XCTAssertEqual(ReasoningEffortSteps.level(stepping: .medium, by: 1, levels: levels), .high)
         XCTAssertEqual(ReasoningEffortSteps.level(stepping: .medium, by: -1, levels: levels), .low)
-        XCTAssertEqual(ReasoningEffortSteps.level(stepping: .max, by: 1, levels: levels), .high)
         XCTAssertEqual(ReasoningEffortSteps.level(stepping: .max, by: -1, levels: levels), .high)
-        XCTAssertEqual(ReasoningEffortSteps.level(stepping: .off, by: -1, levels: [.low, .high]), .low)
+        XCTAssertNil(ReasoningEffortSteps.level(stepping: .max, by: 1, levels: levels), "a step up never lowers it")
+        XCTAssertNil(ReasoningEffortSteps.level(stepping: .off, by: -1, levels: [.low, .high]))
+        XCTAssertNil(ReasoningEffortSteps.level(stepping: nil, by: 1, levels: [.off, .low]), "nor from one Conduit doesn't list")
+        XCTAssertEqual(ReasoningEffortSteps.level(stepping: nil, by: -1, levels: [.off, .low]), .low)
     }
 
     /// A setting whose reasoning has fewer levels (a helper's slot, no
@@ -175,6 +177,7 @@ final class ModelQuickPicksTests: XCTestCase {
         let aliased = ProviderInfo(name: "custom", models: [model("qwen3")], displayName: "Custom", aliases: ["custom:key"])
         let exact = ProviderInfo(name: "custom:key", models: [model("qwen3")], displayName: "Key")
         XCTAssertEqual([aliased, exact].row(named: "custom:key")?.name, "custom:key", "the row named exactly wins over an alias")
+        XCTAssertEqual([aliased, exact].row(named: " Custom:Key ")?.name, "custom:key", "in any case, as aliases match")
         let keyOnly = ModelChooserLinkRow.lines(pick: ModelChooserPick(provider: "custom:key", model: ""), providers: [aliased, exact], defaultTitle: "x")
         XCTAssertEqual(keyOnly.value, VoiceJobModelSettingsSection.providerDefaultTitle("Key"))
         let keyModel = ModelChooserLinkRow.lines(pick: ModelChooserPick(provider: "custom:key", model: "qwen3"), providers: [aliased, exact], defaultTitle: "x")

@@ -215,9 +215,9 @@ struct ModelChooserPage: View {
         guard let pick else { return false }
         if let isPicked { return isPicked(provider, model) }
         guard model.id == pick.model, provider.matches(pick.provider) else { return false }
-        // The row named exactly holds it over one the name is an alias of.
-        return provider.name == pick.provider
-            || !catalog.providers.contains { $0.name == pick.provider && $0.models.contains { $0.id == pick.model } }
+        // The row with that slug holds it over one the name is an alias of.
+        return provider.isNamed(pick.provider)
+            || !catalog.providers.contains { $0.isNamed(pick.provider) && $0.models.contains { $0.id == pick.model } }
     }
 
     /// The listed row holding the pick, hidden with Edit or not.
@@ -236,9 +236,10 @@ struct ModelChooserPage: View {
 
     /// The setting's reasoning levels that the pick takes on its route. All
     /// of them on the setting's default choice: which model that runs on
-    /// isn't the page's to know.
+    /// isn't the page's to know. The provider the pick names comes first:
+    /// the row that lists its model can be another one it's an alias of.
     private func offeredLevels(of reasoning: ModelChooserReasoning) -> [ReasoningEffortLevel] {
-        guard let pick, let provider = pickedProvider else { return reasoning.levels }
+        guard let pick, let provider = catalog.providers.row(named: pick.provider) ?? pickedProvider else { return reasoning.levels }
         return provider.reasoningLevels(for: pickedRow?.model.id ?? pick.model, of: reasoning.levels)
     }
 
@@ -651,10 +652,10 @@ struct ModelChooserLinkRow: View {
 }
 
 extension Array where Element == ProviderInfo {
-    /// The row a saved provider names: the one named exactly, else the
-    /// first whose display name or alias it is (a `custom:key` pick beside
-    /// both a `custom:key` row and a `custom` row aliased to it).
+    /// The row a saved provider names, in any case: the one with that slug,
+    /// else the first whose display name or alias it is (a `custom:key`
+    /// pick beside both a `custom:key` row and a `custom` row aliased to it).
     func row(named provider: String) -> ProviderInfo? {
-        first { $0.name == provider } ?? first { $0.matches(provider) }
+        first { $0.isNamed(provider) } ?? first { $0.matches(provider) }
     }
 }
