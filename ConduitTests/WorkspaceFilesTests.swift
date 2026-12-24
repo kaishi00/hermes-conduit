@@ -636,6 +636,26 @@ extension HermesVoiceGatewayTimeoutTests {
         XCTAssertEqual(reopened.changed, true)
     }
 
+    /// desktop#2498: words typed back to the original while a save carries
+    /// others are the user's change, so closing the file asks first.
+    func testWordsTypedBackDuringASaveAreUnsavedUntilItEnds() {
+        var draft = WorkspaceFileDraft(text: "original", original: "original", readAt: nil, resolvedPath: "/w/notes.md")
+        XCTAssertFalse(draft.hasUnsavedWords(during: nil), "nothing typed")
+
+        draft.text = "changed"
+        let save = WorkspaceFileSave(draftID: draft.id, text: draft.text)
+        XCTAssertTrue(draft.hasUnsavedWords(during: save), "a save can still fail")
+
+        draft.text = "original"
+        XCTAssertTrue(draft.hasUnsavedWords(during: save), "the host is getting the other words")
+        XCTAssertFalse(draft.hasUnsavedWords(during: nil), "a save that failed left the original there")
+
+        let unchanged = WorkspaceFileSave(draftID: draft.id, text: "original")
+        XCTAssertFalse(draft.hasUnsavedWords(during: unchanged), "the save carries these words")
+        let reopened = WorkspaceFileDraft(text: "original", original: "original", readAt: nil, resolvedPath: "/w/notes.md")
+        XCTAssertFalse(reopened.hasUnsavedWords(during: save), "another draft's save")
+    }
+
     func testAFailedCreateFindsTheProjectHermesMadeAnyway() {
         let old = ProjectSummary(id: "p_1", title: "Atlas", primaryPath: "/home/me/old", isHome: false, sessionCount: 0, previewSessions: [])
         let other = ProjectSummary(id: "p_2", title: "Atlas", primaryPath: "/home/me/elsewhere", isHome: false, sessionCount: 0, previewSessions: [])

@@ -463,6 +463,8 @@ struct ConduitApp: App {
             } else if StudioFilesFixtureView.isEnabled {
                 StudioFilesFixtureView()
                     .environmentObject(appState)
+            } else if WorkspaceDraftFixtureView.isEnabled {
+                WorkspaceDraftFixtureView()
             } else {
                 rootContent
             }
