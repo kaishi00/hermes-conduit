@@ -1177,8 +1177,11 @@ extension AppState {
         guard let sessionId = activeSessionId else { return }
         if showsOfflineChatCopy || messages.isEmpty {
             // On the chat's own runtime: another combined dashboard's chat
-            // opens on its Hermes, never the screen's.
-            onChatRuntimeNow { _ = requestOpenSession(sessionId) }
+            // opens on its Hermes, never the screen's. A Bot Chat opens in
+            // its bot's profile, as the bot's own tap does.
+            onChatRuntimeNow {
+                _ = requestOpenSession(sessionId, conversationProfile: botConversationProfile(for: sessionId))
+            }
         } else {
             Task { await self.refreshActiveSession() }
         }

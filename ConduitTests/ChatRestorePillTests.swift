@@ -301,7 +301,7 @@ final class ChatRestorePillTests: XCTestCase {
     }
 
     /// Ask Hermes About Screen over a saved copy under the pill stays in
-    /// that chat instead of starting another.
+    /// that chat, as in any chat used in the last few minutes.
     func testAScreenshotStaysOnTheChatWhoseRestoreFailed() async throws {
         let host = Host()
         let app = makeApp(host)
@@ -309,6 +309,7 @@ final class ChatRestorePillTests: XCTestCase {
         try seedCopy(app)
         _ = await app.openSessionOutcome("chat-a")
         XCTAssertNotNil(app.offlineChatPresentation)
+        app.lastLeftForegroundAt = Date().addingTimeInterval(-60)
         let url = try AttachmentStaging.destination(for: "Screenshot.png")
         try Data([0x89, 0x50, 0x4E, 0x47]).write(to: url)
         addTeardownBlock { try? FileManager.default.removeItem(at: url) }

@@ -1253,6 +1253,7 @@ extension AppState {
     /// or another one), which the same open would hear again.
     func requestOpenSession(
         _ sessionId: String,
+        conversationProfile: String? = nil,
         onFailure: (@MainActor (_ sessionWasNotFound: Bool) -> Void)? = nil,
         onFailed: (@MainActor (_ refused: Bool) -> Void)? = nil
     ) -> Task<Bool, Never> {
@@ -1286,7 +1287,9 @@ extension AppState {
         explicitSessionOpenRequestID = requestID
         let task = Task { @MainActor [weak self] in
             guard let self else { return false }
-            let open = await self.performSessionOpenNotingRefusal(sessionId, reusing: nil)
+            let open = await self.performSessionOpenNotingRefusal(
+                sessionId, reusing: nil, conversationProfile: conversationProfile
+            )
             let outcome = open.outcome
             if outcome == .failed || outcome == .restoreFailed, !Task.isCancelled {
                 onFailure?(open.sessionWasNotFound)
