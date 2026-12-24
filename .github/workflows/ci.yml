@@ -656,11 +656,6 @@ jobs:
           fi
           xcodegen generate --spec "$spec"
 
-      - name: Sample the load (temporary)
-        run: |
-          mkdir -p ci-lane
-          nohup bash -c 'while :; do echo "== $(date -u +%H:%M:%S) $(sysctl -n vm.loadavg)"; top -l 2 -s 2 -n 14 -o cpu -stats pid,command,cpu,time,mem 2>/dev/null | awk "/^Processes/{n++} n==2" | grep -vE "^(Shared|MemRegions|VM|Networks|Processes|Load|$)"; sleep 12; done' > ci-lane/load.log 2>&1 &
-
       - name: Build, then boot a simulator if this run tests
         id: build
         # ci-prepare-smoke.sh (bounded device lookup, boot and bootstatus) runs
@@ -932,13 +927,6 @@ jobs:
         run: |
           xcrun simctl list runtimes available || true
           xcrun simctl list devices available
-
-      - name: Print the load (temporary)
-        if: always()
-        run: |
-          cat ci-lane/load.log
-          echo "== all processes"
-          ps -axo time,rss,etime,comm | sort -r | head -n 400 | sed -E 's#/Library/Developer/CoreSimulator/[^ ]*RuntimeRoot#SIM#; s#/private/var/run/com.apple.security.cryptexd/[^ ]*RuntimeRoot#SIM#'
 
       - name: Upload hosted smoke diagnostics
         if: always()
