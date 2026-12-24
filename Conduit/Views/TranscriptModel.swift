@@ -235,7 +235,7 @@ struct TranscriptModel {
                 rows.append(TranscriptRow(id: id, kind: .thinking))
             }
             if shape.streams {
-                rows.append(TranscriptRow(id: TranscriptRow.streamingID, kind: .streaming(isActive: isBusy, averageTps: working.averageTps)))
+                rows.append(TranscriptRow(id: TranscriptRow.streamingID, kind: .streaming(isActive: isBusy, averageTps: repliesElsewhere ? nil : working.averageTps)))
             }
             if (isBusy && !shape.streams) || repliesElsewhere {
                 var line = working
