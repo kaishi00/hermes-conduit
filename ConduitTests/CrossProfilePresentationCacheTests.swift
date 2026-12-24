@@ -6320,8 +6320,10 @@ extension CrossProfilePresentationCacheTests {
         let resume = ControlledSuspension()
         var operations = switchLifecycleOperations(workCatalog: []) { _ in [] }
         operations.persistedTranscript = { _, _, _ in .unavailable }
-        operations.openSessionWithProfile = { _, sessionID, _, _ in
-            if sessionID.hasPrefix("far-w") { await resume.suspend() }
+        operations.openSessionWithProfile = { _, sessionID, compact, _ in
+            // With no history to read, the open resumes again in full: only
+            // its first resume waits.
+            if compact, sessionID.hasPrefix("far-w") { await resume.suspend() }
             return SessionResumeResult(
                 sessionId: sessionID,
                 messages: [ChatMessage(id: "msg-\(sessionID)", role: .assistant, content: "Reply", timestamp: "ts-1")],
@@ -6332,22 +6334,26 @@ extension CrossProfilePresentationCacheTests {
         await appState.switchDashboard(to: vps.id)
 
         appState.showSidebar = false
-        let left = try XCTUnwrap(appState.openFarWorkstreamInPlace("far-w1", profile: "atlas", in: mac.id))
+        func landed(_ id: String) async throws {
+            try await waitUntilOrFail("\(id) landed") {
+                appState.explicitSessionOpenRequestID == nil && appState.messages.first?.id == "msg-\(id)"
+            }
+        }
+        XCTAssertNotNil(appState.openFarWorkstreamInPlace("far-w1", profile: "atlas", in: mac.id))
         await resume.waitUntilSuspended()
         XCTAssertEqual(appState.activeSessionId, "far-w1")
         appState.showSidebar = true
         appState.noteChatScreenLeft()
         resume.resume()
-        let leftOpened = await left.value
-        XCTAssertTrue(leftOpened)
+        try await landed("far-w1")
+        // The open's own last step, after its task's value.
         try? await Task.sleep(for: .milliseconds(100))
         XCTAssertTrue(appState.showSidebar, "Back stands")
 
-        let stayed = try XCTUnwrap(appState.openFarWorkstreamInPlace("far-w2", profile: "atlas", in: mac.id))
+        XCTAssertNotNil(appState.openFarWorkstreamInPlace("far-w2", profile: "atlas", in: mac.id))
         await resume.waitUntilSuspended()
         resume.resume()
-        let stayedOpened = await stayed.value
-        XCTAssertTrue(stayedOpened)
+        try await landed("far-w2")
         try await waitUntilOrFail("a later open comes forward over the list") { !appState.showSidebar }
     }
 
