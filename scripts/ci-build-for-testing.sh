@@ -34,7 +34,7 @@ prep_start=$(date +%s)
 if [ -n "${BUILD_DESTINATION:-}" ]; then
   # Hosted jobs (ci-hosted-build.sh) build for a generic simulator: the
   # products and .xctestrun are the same, but neither this script nor
-  # xcodebuild has to reach CoreSimulator while the job's simulator boots.
+  # xcodebuild needs the job's simulator, which boots after the build.
   # With the device as destination, the lookup here took 4-64 s and
   # xcodebuild sat silent until 30-75 s after the boot ended (2026-10-15).
   DESTINATION="$BUILD_DESTINATION"
@@ -165,34 +165,12 @@ run_build() {
   PROVISIONING_PROFILE_SPECIFIER=""
 }
 
-# ci-hosted-build.sh boots the job's simulator alongside this script and names
-# the file its preparation writes when it ends (BUILD_AFTER). The build waits
-# for it (2026-10-15, #629, 3-core 7 GB hosted runners): a build beside the
-# first boot slowed the boot badly (2 of 3 missed their 200 s readiness
-# budget, and the tests then waited 4-7 minutes for the device). No build
-# started after the preparation had ended was held up.
-#
 # No separate package resolution: the timed `-resolvePackageDependencies`
 # call that ran first took 105-219 s after the boot and 312 s beside it, for
 # the one package the restored checkout already held, while the build's own
 # resolution right after took 3 s and then 0.05 s (2026-11-18, #2747, runs
 # 44250218036, 44254955888 and 44273352801). A stall in the build's own
 # resolution shows in the quiet-stretches notice.
-boot_wait_s=""
-if [ -n "${BUILD_AFTER:-}" ]; then
-  boot_wait_budget="${BUILD_AFTER_TIMEOUT_S:-600}"
-  case "$boot_wait_budget" in ''|*[!0-9]*) boot_wait_budget=600 ;; esac
-  wait_start=$(date +%s)
-  while [ ! -e "$BUILD_AFTER" ] && [ $(( $(date +%s) - wait_start )) -lt "$boot_wait_budget" ]; do
-    sleep 2
-  done
-  boot_wait_s=$(( $(date +%s) - wait_start ))
-  if [ -e "$BUILD_AFTER" ]; then
-    echo "build-for-testing: waited ${boot_wait_s}s for the simulator to boot"
-  else
-    echo "::warning::the simulator was still being prepared after ${boot_wait_s}s; building alongside it"
-  fi
-fi
 
 # Where xcodebuild sits quietly (package resolution, build graph, waiting on
 # the simulator service) never shows in the timing summary, which counts only
@@ -388,7 +366,6 @@ if [ -n "$timing" ]; then
   echo "::endgroup::"
   dd_size=$(du -sh "$DERIVED_DATA_PATH" 2>/dev/null | cut -f1 || true)
   prep_note="before the build: destination ${destination_s}s"
-  if [ -n "$boot_wait_s" ]; then prep_note="$prep_note, ${boot_wait_s}s waiting for the simulator"; fi
   echo "::notice title=Build ${duration}s ($build_kind build; DerivedData ${dd_size:-?}) - slowest phases::$(printf 'cache: %s\ncompiled: %s\n%s\n%s\n' "${BUILD_CACHE:-not used}" "${compiled:-none}" "$prep_note" "$timing" | sed 's/%/%25/g' | awk '{printf "%s%s", (NR > 1 ? "%0A" : ""), $0}')"
 else
   echo "::warning::no Build Timing Summary in $LOG_DIR/build.log"
