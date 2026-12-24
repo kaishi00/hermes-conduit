@@ -930,13 +930,14 @@ final class PresentedScreensSync: ObservableObject {
         if outcome == .allowOnce, prompt.computer?.run != true { return }
         // A yes said out loud lets in this one action: the chat-wide Allow is
         // a tap on the button that says so, never a word that doesn't.
-        let outcome = source == .voice && outcome == .confirmed && prompt.computer?.run == true ? .allowOnce : outcome
+        let sent: PresentedConfirmOutcome = source == .voice && outcome == .confirmed && prompt.computer?.run == true
+            ? .allowOnce : outcome
         prompts.removeAll { $0.isSame(as: prompt) }
         let scope = Self.scope(dashboard: dashboard, profile: prompt.profile)
         var list = results(for: scope).filter { ($0["id"] as? String) != prompt.id }
-        var result: [String: Any] = ["id": prompt.id, "outcome": outcome == .allowOnce ? "confirmed" : outcome.rawValue,
+        var result: [String: Any] = ["id": prompt.id, "outcome": sent == .allowOnce ? "confirmed" : sent.rawValue,
                                      "via": source.rawValue]
-        if outcome == .allowOnce { result["scope"] = "once" }
+        if sent == .allowOnce { result["scope"] = "once" }
         if outcome == .edit, let text = editText?.trimmingCharacters(in: .whitespacesAndNewlines), !text.isEmpty {
             result["edit_text"] = String(text.prefix(Self.maxEditText))
         }
