@@ -13097,8 +13097,8 @@ notifier's push text and the README line that describes it · `::preview`
 (the same grammar, see Cards drawn in web pages) · the plugin's own
 `::conduit-board` (see Cards Hermes shows) and `::conduit-pulse` (see
 Pulse) · Hermes GenUI boards (`::blocks{id=…}`), drawn on desktop by GenUI's
-own Desktop plugin (see Hermes Desktop plugins) and on the phone by GenUI's
-board page (gap)
+own Desktop plugin (see Hermes Desktop plugins) and on the phone not at all
+(its board page was never built and isn't planned)
 
 **Desktop app:** has it (desktop#100): a well-formed `::name{key="value"}` directive no turned-on plugin claims becomes a card naming its plugin (other unclaimed shapes stay text) with a details toggle showing the line as written (a claimed one is drawn by its plugin inline and read aloud as a card here, desktop#1557, desktop#1562, see Hermes Desktop plugins), hermes-rich-ui's card shows its title and summary read from the connected Hermes (kept for the run, a failure tried again after 5 minutes), `::conduit-board{…}` is never shown (its board drawn where the line is, desktop#519, see Cards Hermes shows), the plugin's `::conduit-pulse{…}` is drawn as the Added to Pulse line and never as a card when it is well formed (desktop#1474, see Pulse), quoted directives, table cells and links stay text, and Read Aloud says there's a card (`desktop/src/renderer/src/state/desktopCards.ts`, `desktop/src/renderer/src/components/DesktopCard.tsx`). A GenUI board (`::blocks{id=…}`) is drawn by GenUI's own Desktop plugin once it is turned on in Settings, Plugins (it claims `blocks`; a button sends through `host.composer` as a visible message, a checklist tick saves through GenUI's `PUT /api/plugins/hermes-genui/blocks/{id}/state` on its dashboard), checked against GenUI's dev Desktop plugin through Conduit's plugin kit; with the plugin off it is this card.
 
