@@ -6,11 +6,11 @@ name: CI
 #   PR / push (this file)   the cheap Linux validation beside ONE macOS job that
 #                           compiles the full app and its test targets once,
 #                           incrementally from the PR's own last build or main's.
-#                           A PR that changes guest code also runs
-#                           GuestAccessTests (scripts/guest-ci.py). Otherwise
-#                           it boots no simulator and runs no test (Eric,
-#                           2026-12-05: the boot and the tests were 7-8 of a
-#                           PR's 30 minutes).
+#                           It boots no simulator and runs no test, whatever
+#                           it changes (Eric, 2026-12-05 and 2026-12-24: the
+#                           boot and the tests were 7-8 of a PR's 30 minutes,
+#                           and a guest-tests exception added on 12-20 tripled
+#                           most PRs' Smoke). Only Eric adds an exception.
 #   Scheduled (this file)   every 3 hours on main, when main moved since the
 #                           last scheduled or dispatched run that tested it (and on demand): the
 #                           same build, then the pinned unit smoke tests
@@ -133,8 +133,10 @@ jobs:
       unit-csv: "${{ steps.smoke.outputs.unit-csv }}"
       ui-csv: "${{ steps.smoke.outputs.ui-csv }}"
       smoke: "${{ steps.needs-build.outputs.smoke }}"
-      # Full smoke stays scheduled/dispatched. Guest PRs run only their class.
-      guest: "${{ steps.guest.outputs.required }}"
+      # 'true' on a scheduled or dispatched run, the only runs that boot a
+      # simulator and run tests. Never on a PR or a push: Eric ruled that twice
+      # (2026-12-05, 2026-12-24), and an exception is his to make
+      # (test_no_pr_or_push_boots_a_simulator).
       tests: "${{ steps.tests.outputs.tests }}"
     steps:
       - name: Cancel this PR's older runs
@@ -239,16 +241,6 @@ jobs:
           echo "since=$since" >> "$GITHUB_OUTPUT"
           echo "fresh=$fresh" >> "$GITHUB_OUTPUT"
 
-      - name: Require guest tests on guest PRs
-        id: guest
-        if: github.event_name == 'pull_request'
-        run: |
-          set -euo pipefail
-          required=$(python3 scripts/guest-ci.py)
-          case "$required" in true|false) ;; *) exit 1 ;; esac
-          echo "required=$required" >> "$GITHUB_OUTPUT"
-          echo "- GuestAccessTests required: $required" >> "$GITHUB_STEP_SUMMARY"
-
       - name: Select the hosted smoke suite
         id: smoke
         env:
@@ -275,9 +267,9 @@ jobs:
             --suite scripts/smoke-suite.json --out ci-artifacts/smoke.json \
             --changed-from "$SINCE" ${CHANGED_BUDGET:+--changed-budget-s "$CHANGED_BUDGET"}
           unit=$(jq -r '.unit_csv' ci-artifacts/smoke.json)
-          # A run that tests runs every guest test too, whatever changed: a
-          # PR runs them only when its change is at guest code
-          # (scripts/guest-ci.py), so a break from anywhere else shows here.
+          # A run that tests runs every guest test too, whatever changed:
+          # guest access breaks from files shared with the rest of the app, and
+          # no PR runs its tests.
           if [ "${TESTS:-}" = "true" ]; then
             case ",$unit," in
               *,GuestAccessTests,*) ;;
@@ -324,7 +316,6 @@ jobs:
           BASE_REF: ${{ github.base_ref }}
           GH_TOKEN: ${{ github.token }}
           FRESH: ${{ steps.tests.outputs.fresh }}
-          GUEST: ${{ steps.guest.outputs.required }}
           # Not a PR, this repository's own branch, or a trusted contributor's
           # fork: the list is opencode-review.yml's, and the two must match.
           TRUSTED: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository || contains(fromJSON('["malaiwah", "Slaymish", "mkslzk", "XRGC-Digital"]'), github.event.pull_request.user.login) }}
@@ -364,11 +355,7 @@ jobs:
           fi
           # The change id counts Markdown by its words, so Markdown under an
           # app or test folder (which may ship in the app) always builds.
-          if [ "${GUEST:-}" = true ]; then
-            # Never inherit a compile-only pass from an earlier PR commit.
-            smoke=true
-            why="GuestAccessTests required"
-          elif [ "$smoke" = true ] && [ "$EVENT" = "pull_request" ] && [ -n "$PR_NUMBER" ] \
+          if [ "$smoke" = true ] && [ "$EVENT" = "pull_request" ] && [ -n "$PR_NUMBER" ] \
             && [ "$(git rev-parse -q --verify 'HEAD^2' || true)" = "$PR_HEAD" ] \
             && changed=$(git -c core.quotePath=false diff --no-renames --name-only HEAD^1 HEAD) && [ -n "$changed" ] \
             && ! printf '%s\n' "$changed" | grep -E '^"?(Conduit[^/]*|Shared)/.*\.md"?$' >/dev/null; then
@@ -658,14 +645,8 @@ jobs:
         env:
           EVENT: ${{ github.event_name }}
           UNIT_CLASSES: ${{ needs.plan.outputs.unit-csv }}
-          GUEST: ${{ needs.plan.outputs.guest }}
         run: |
           set -euo pipefail
-          # Add the class outside the planner's cap; keep every selected file.
-          # smoke-test-sources.py deduplicates classes before resolving files.
-          if [ "${GUEST:-}" = true ]; then
-            UNIT_CLASSES="${UNIT_CLASSES:+$UNIT_CLASSES,}GuestAccessTests"
-          fi
           spec=project.yml
           if [ "$EVENT" = "pull_request" ] && [ -n "$UNIT_CLASSES" ]; then
             rc=0
@@ -679,16 +660,16 @@ jobs:
           fi
           xcodegen generate --spec "$spec"
 
-      - name: Build, then boot the simulator for tests
+      - name: Build, then boot a simulator if this run tests
         id: build
         # ci-prepare-smoke.sh (bounded device lookup, boot and bootstatus) runs
         # once the build is done: a booted simulator, even an idle one, halves
         # the speed of a build beside it on these runners (docs/CI.md).
         # Exports XCRUN_FILE, DESTINATION and SIMULATOR_UDID for the steps
-        # below. Except for guest PRs, PRs and pushes skip the boot
-        # (SMOKE_BOOT=0): it took 120-360 s of every run.
+        # below. A PR or push run tests nothing and boots nothing
+        # (SMOKE_BOOT=0): the boot alone took 120-360 s of every run.
         env:
-          SMOKE_BOOT: ${{ (needs.plan.outputs.tests == 'true' || needs.plan.outputs.guest == 'true') && '1' || '0' }}
+          SMOKE_BOOT: ${{ needs.plan.outputs.tests == 'true' && '1' || '0' }}
           # 1500: main's own cached builds took 1050-1100 s on 2026-11-19,
           # and a PR that edits AppState.swift (a near-full rebuild) outran
           # 1200 s three times in a row (#2830).
@@ -750,11 +731,11 @@ jobs:
         # -collect-test-diagnostics never, because Xcode's on-failure default
         # gathers a simulator payload under its own 600s timeout (docs/CI.md).
         id: unit
-        # Same runner, destination, timeout and failure handling as scheduled smoke.
-        if: needs.plan.outputs.tests == 'true' || needs.plan.outputs.guest == 'true'
+        # Scheduled and dispatched runs only (Eric, 2026-12-05 and 2026-12-24):
+        # a PR or push builds without testing.
+        if: needs.plan.outputs.tests == 'true'
         env:
-          UNIT_CLASSES: "${{ needs.plan.outputs.guest == 'true' && 'GuestAccessTests' || needs.plan.outputs.unit-csv }}"
-          GUEST_REQUIRED: ${{ needs.plan.outputs.guest }}
+          UNIT_CLASSES: "${{ needs.plan.outputs.unit-csv }}"
           UNIT_SMOKE_LOG: ci-lane/unit-smoke.log
           UNIT_TEST_ALLOWANCE_S: "180"
         run: |
@@ -811,13 +792,6 @@ jobs:
             echo "::notice title=unit smoke took ${total}s::$tests tests ran for ${wall}s of it"
           else
             echo "::notice title=unit smoke took ${total}s::its output has no test totals"
-          fi
-          # Xcode can succeed with a stale filter and zero tests. Require
-          # evidence of an actual pass from this class, not just a suite banner.
-          if [ "$rc" -eq 0 ] && [ "${GUEST_REQUIRED:-}" = true ] &&
-             ! grep -Eq "^Test Case '-\[ConduitTests\.GuestAccessTests test[^]]+\]' passed" "$UNIT_SMOKE_LOG"; then
-            echo "::error::No passing GuestAccessTests case recorded"
-            exit 1
           fi
           if [ "$rc" -ne 0 ]; then
             echo "::error::unit smoke failed: $UNIT_CLASSES"

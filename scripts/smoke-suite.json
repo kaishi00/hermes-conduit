@@ -2,8 +2,8 @@
   "_comment": [
     "The smoke selection (CI v5, docs/CI.md).",
     "",
-    "Every PR and every push runs ONE macOS job (ci.yml's `smoke`) that builds.",
-    "A PR that changes guest code also runs GuestAccessTests. The scheduled run on",
+    "Every PR and every push runs ONE macOS job (ci.yml's `smoke`) that only",
+    "builds. ci.yml's scheduled run on",
     "main (every 3 hours) and a dispatched one build, then run the `unit` tests",
     "below and GuestAccessTests (added in ci.yml) as one xcodebuild invocation",
     "(no retry) and the `ui` tests as one invocation (one targeted retry), on",

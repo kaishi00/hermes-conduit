@@ -27,8 +27,8 @@ def render(selection: dict) -> str:
     lines = [
         "### Hosted CI selection",
         "",
-        "Guest PRs run GuestAccessTests; other PRs and pushes only build. Scheduled",
-        "and dispatched runs execute it and the pinned unit and UI tests below",
+        "A PR or push run builds only; the scheduled run on main (every 3 hours)",
+        "and a dispatched one run GuestAccessTests and the pinned tests below",
         "(`scripts/smoke-suite.json`, capped at "
         f"{_count(selection.get('max_unit_tests'))} unit and "
         f"{_count(selection.get('max_ui_tests'))} UI tests). Every unit class (in balanced shards,",
