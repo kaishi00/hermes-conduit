@@ -10,15 +10,18 @@ import Observation
 import SwiftUI
 import UIKit
 
-/// A message sent from here drips out of the composer: its row slides up
-/// from behind it to where the transcript put it, trailing a thread that
-/// stretches, snaps, and melts back into the bubble and the composer. The
-/// desktop app draws the same (`src/renderer/src/state/sendMotion.ts`).
+/// A message sent from here drips out of the composer: its bubble comes up
+/// from behind it, hangs on a thread that stretches and snaps, then flies to
+/// where the transcript put its row. The desktop app draws the same
+/// (`src/renderer/src/state/sendMotion.ts`).
 ///
-/// Only drawn: the row's layer moves, over whatever the transcript does. The
-/// offset stays TranscriptScroller's alone, so its one move of a sent message
-/// to the top (#1436, #3962) is the same with this or without it. Under Reduce
-/// Motion the row fades in where it belongs.
+/// Until it lands the bubble is a picture on the composer itself, so it rides
+/// down with the keyboard, and passes over the bars between the composer and
+/// the chat (drawn in the transcript, the thread was gone in a few frames as
+/// the composer dropped, and hidden behind a workstream's bar: Eric on
+/// Gridania, 2026-12-24). The offset stays TranscriptScroller's alone, so its
+/// one move of a sent message to the top (#1436, #3962) is the same with this
+/// or without it. Under Reduce Motion the row fades in where it belongs.
 ///
 /// One per chat or room on screen: the composer says where it is
 /// (`SentBubbleOrigin`), the screen that a message was sent, and the
@@ -92,7 +95,8 @@ protocol SentBubbleDripStage: AnyObject {
     func drip(row: String)
 }
 
-/// Behind a composer's box, its size: where a sent bubble comes from.
+/// Behind a composer's box, its size: where a sent bubble comes from, and
+/// what carries it until it lands.
 struct SentBubbleOrigin: UIViewRepresentable {
     @Environment(SentBubbleDrip.self) private var drip: SentBubbleDrip?
 
@@ -137,26 +141,44 @@ struct SentBubbleMark: UIViewRepresentable {
 
 /// The thread's shape and timing, apart from the views that draw it.
 enum SentBubbleThread {
-    /// The row's slide: slow to leave, as if held, then away.
-    static let duration: CFTimeInterval = 0.44
-    static let curve = UnitCurve.bezier(startControlPoint: .init(x: 0.45, y: 0), endControlPoint: .init(x: 0.12, y: 1))
-    static var timing: CAMediaTimingFunction { CAMediaTimingFunction(controlPoints: 0.45, 0, 0.12, 1) }
-    /// How far the bubble is from the composer when the thread snaps.
+    /// The bubble comes up from behind the composer and stops just over it.
+    static let emerge: CFTimeInterval = 0.2
+    /// It hangs there, pulling the thread long, until the thread snaps.
+    static let letGo: CFTimeInterval = 0.38
+    /// From there to its row's place.
+    static let travel: CFTimeInterval = 0.4
+    /// Its row shows under it before the picture goes.
+    static let settle: CFTimeInterval = 0.12
+    /// How far over the composer the bubble stops first.
+    static let hang: CGFloat = 14
+    /// How far it has pulled away when the thread snaps.
     static let snap: CGFloat = 44
     /// How long the snapped ends take to melt back.
-    static let melt: CFTimeInterval = 0.17
+    static let melt: CFTimeInterval = 0.18
+    /// The size it comes out at, a drop still filling.
+    static let smallest: CGFloat = 0.7
     /// The composer's corners, which the thread stays clear of.
     static let corner: CGFloat = 30
 
-    /// How far down its slide a row still is, from 1 to 0.
-    static func left(after elapsed: CFTimeInterval) -> CGFloat {
-        1 - CGFloat(curve.value(at: min(1, max(0, elapsed / duration))))
+    /// How much of itself the bubble has come out with, from 0 to 1.
+    static func emerged(after elapsed: CFTimeInterval) -> CGFloat {
+        1 - pow(1 - CGFloat(min(1, max(0, elapsed / emerge))), 3)
     }
 
-    /// Whether it lets go: far enough, or where it stays, however near the
-    /// composer that is.
-    static func snaps(gap: CGFloat, elapsed: CFTimeInterval) -> Bool {
-        gap >= snap || elapsed >= duration
+    /// The bubble's distance over the composer until it lets go, less than 0
+    /// while it's behind it. `resting` is that distance at its row's place: a
+    /// message that stays close by isn't pulled further than it goes.
+    static func gap(after elapsed: CFTimeInterval, height: CGFloat, resting: CGFloat) -> CGFloat {
+        let hidden = height + 4
+        guard elapsed >= emerge else { return -hidden + (hidden + hang) * emerged(after: elapsed) }
+        let pulled = CGFloat(min(1, (elapsed - emerge) / (letGo - emerge)))
+        return hang + (min(snap, max(hang, resting)) - hang) * pulled * pulled
+    }
+
+    /// How far the bubble is on its way to its row's place, from 0 to 1.
+    static func travelled(sinceLetGo elapsed: CFTimeInterval) -> CGFloat {
+        let left = 1 - CGFloat(min(1, max(0, elapsed / travel)))
+        return 1 - left * left * left * (1 + 3 * (1 - left))
     }
 
     /// Where the thread stands between a bubble and the composer, both in one
@@ -234,31 +256,178 @@ enum SentBubbleThread {
     }
 }
 
-/// Plays one message's drip in a transcript's view: the row's slide, which
-/// Core Animation runs, and the thread, drawn a frame at a time to it.
+/// One message on its way out of the composer: a picture of its bubble and
+/// the thread, on the composer, while its row waits unseen.
+@MainActor
+final class SentBubbleFlight {
+    /// Hides the row for as long as this lasts, and no longer: whatever
+    /// becomes of the flight, the message shows.
+    static let awayKey = "sentBubbleAway"
+    private static let longestAway: CFTimeInterval = 2
+
+    private(set) weak var cell: UIView?
+    private weak var mark: UIView?
+    private weak var origin: UIView?
+    private weak var view: UIView?
+    /// The bubble in its cell, kept for a row Hermes confirms on the way,
+    /// which draws without its mark from then on.
+    private var bubbleInCell: CGRect
+    /// Ends at the composer's edge: what is below it is still inside.
+    private let window = UIView()
+    private let thread = CAShapeLayer()
+    private let bubble = UIView()
+    private var elapsed: CFTimeInterval = 0
+    private var lastFrame: CFTimeInterval?
+    /// When the thread snapped, and how far over the composer.
+    private var letGo: (at: CFTimeInterval, gap: CGFloat)?
+    private var letsGoEarly = false
+    private var rowIsBack = false
+
+    init(cell: UIView, mark: UIView, origin: UIView, view: UIView) {
+        self.cell = cell
+        self.mark = mark
+        self.origin = origin
+        self.view = view
+        bubbleInCell = mark.convert(mark.bounds, to: cell)
+        let away = CABasicAnimation(keyPath: "opacity")
+        away.fromValue = 0
+        away.toValue = 0
+        away.duration = Self.longestAway
+        cell.layer.add(away, forKey: Self.awayKey)
+        window.isUserInteractionEnabled = false
+        window.accessibilityElementsHidden = true
+        window.clipsToBounds = true
+        window.layer.addSublayer(thread)
+        window.addSubview(bubble)
+    }
+
+    /// Another message comes out behind this one: it lets go now.
+    func makeWay() { letsGoEarly = true }
+
+    /// Draws one frame. False once the row is on its own.
+    func step(_ now: CFTimeInterval) -> Bool {
+        guard let cell, let origin, let view, cell.window != nil, origin.window != nil else { return false }
+        // The first frame after the row was drawn, so there is something to
+        // take a picture of.
+        if lastFrame == nil, !takePicture(of: cell, onto: origin) { return false }
+        // Sending keeps the main thread busy: a frame that comes late goes on
+        // from where the last one was, rather than skip the thread.
+        elapsed += min(1.0 / 30, max(0, now - (lastFrame ?? now)))
+        lastFrame = now
+
+        if let mark, mark.isDescendant(of: cell) { bubbleInCell = mark.convert(mark.bounds, to: cell) }
+        let composer = Self.shown(origin, in: view)
+        // The row's place, from the composer's corner.
+        var place = cell.convert(bubbleInCell, to: view)
+        place.origin.x -= composer.minX
+        place.origin.y += Self.scrollStillToShow(of: cell) - composer.minY
+
+        let size = bubble.bounds.size
+        var gap = SentBubbleThread.gap(after: elapsed, height: size.height, resting: -place.maxY)
+        if letGo == nil, elapsed >= SentBubbleThread.letGo || (letsGoEarly && elapsed >= SentBubbleThread.emerge) {
+            letGo = (elapsed, gap)
+        }
+        var bottom = -gap
+        if let letGo {
+            bottom = -letGo.gap + (place.maxY + letGo.gap) * SentBubbleThread.travelled(sinceLetGo: elapsed - letGo.at)
+            gap = -bottom
+        }
+        let box = CGRect(origin: .zero, size: origin.bounds.size)
+        let out = CGRect(x: place.minX, y: bottom - size.height, width: size.width, height: size.height)
+        let rightToLeft = view.effectiveUserInterfaceLayoutDirection == .rightToLeft
+        let grown = SentBubbleThread.smallest + (1 - SentBubbleThread.smallest) * SentBubbleThread.emerged(after: elapsed)
+        let holds = SentBubbleThread.stand(bubble: out, composer: box, rightToLeft: rightToLeft)?.x ?? out.midX
+
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        let up = -window.frame.minY
+        bubble.transform = CGAffineTransform(scaleX: grown, y: grown)
+        bubble.center = CGPoint(
+            x: holds + (out.midX - holds) * grown - window.frame.minX,
+            y: out.maxY - out.height * grown / 2 + up
+        )
+        thread.position = CGPoint(x: -window.frame.minX, y: up)
+        thread.fillColor = UIColor.conduitUserBubbleShade.resolvedColor(with: view.traitCollection).cgColor
+        thread.path = SentBubbleThread.path(
+            bubble: out, composer: box,
+            melted: letGo.map { CGFloat((elapsed - $0.at) / SentBubbleThread.melt) }, rightToLeft: rightToLeft
+        )
+        CATransaction.commit()
+
+        guard let letGo else { return true }
+        let landed = elapsed - letGo.at - SentBubbleThread.travel
+        if landed >= 0, !rowIsBack {
+            rowIsBack = true
+            let back = CABasicAnimation(keyPath: "opacity")
+            back.fromValue = 0
+            back.toValue = 1
+            back.duration = SentBubbleThread.settle
+            cell.layer.add(back, forKey: Self.awayKey)
+        }
+        return landed < SentBubbleThread.settle
+    }
+
+    /// The row shows, wherever the bubble was.
+    func end() {
+        if !rowIsBack { cell?.layer.removeAnimation(forKey: Self.awayKey) }
+        window.removeFromSuperview()
+    }
+
+    private func takePicture(of cell: UIView, onto origin: UIView) -> Bool {
+        let source: UIView = (cell as? TranscriptCell)?.hosting?.view ?? cell
+        let area = cell.convert(bubbleInCell, to: source)
+        guard area.width > 0, area.height > 0 else { return false }
+        let format = UIGraphicsImageRendererFormat(for: cell.traitCollection)
+        format.opaque = false
+        // The layers as they are: drawing the hierarchy after its updates
+        // would commit the transcript's pass halfway (#3872).
+        let picture = UIGraphicsImageRenderer(size: area.size, format: format).image { context in
+            context.cgContext.translateBy(x: -area.minX, y: -area.minY)
+            source.layer.render(in: context.cgContext)
+        }
+        let image = UIImageView(image: picture)
+        image.frame = CGRect(origin: .zero, size: area.size)
+        image.layer.cornerRadius = min(21, area.height / 2)
+        image.layer.cornerCurve = .continuous
+        image.clipsToBounds = true
+        bubble.bounds = image.frame
+        bubble.addSubview(image)
+        let reach: CGFloat = 3000
+        window.frame = CGRect(x: -reach / 2, y: -reach, width: reach, height: reach + 3)
+        origin.addSubview(window)
+        return true
+    }
+
+    /// How far the transcript still shows from its offset, while a bar's or
+    /// the keyboard's animation moves it (`applyInsets`): Core Animation runs
+    /// that one. Its own scrolling sets the offset frame by frame.
+    private static func scrollStillToShow(of cell: UIView) -> CGFloat {
+        guard let layer = cell.superview?.layer, let shown = layer.presentation(),
+              layer.animationKeys()?.contains(where: { $0.hasPrefix("bounds") }) == true else { return 0 }
+        return layer.bounds.minY - shown.bounds.minY
+    }
+
+    /// Where `origin` shows now: the composer is on its way down as the
+    /// keyboard goes, and comes to rest after a send.
+    static func shown(_ origin: UIView, in view: UIView) -> CGRect {
+        guard let layer = origin.layer.presentation(), let into = view.layer.presentation() else {
+            return origin.convert(origin.bounds, to: view)
+        }
+        return layer.convert(layer.bounds, to: into)
+    }
+}
+
+/// Plays the messages sent from a transcript's composer, a frame at a time.
 @MainActor
 final class SentBubbleDripPlayer: NSObject {
-    static let slideKey = "sentBubbleDrip"
-
-    private weak var view: UIView?
-    private weak var cell: UIView?
-    private weak var mark: UIView?
-    /// The bubble in its cell, kept for a row Hermes confirms mid-thread,
-    /// which draws without its mark from then on.
-    private var bubbleInCell: CGRect = .zero
-    private weak var origin: UIView?
-    private let thread = CAShapeLayer()
+    private var flights: [SentBubbleFlight] = []
     private var link: CADisplayLink?
-    private var rise: CGFloat = 0
-    private var began: CFTimeInterval = 0
-    private var snapped: CFTimeInterval?
-    /// The thread is under way.
-    var isPlaying: Bool { link != nil }
+    /// A message is on its way.
+    var isPlaying: Bool { !flights.isEmpty }
 
-    /// Slides `cell` up from the composer's edge, in `view`. Both the row and
-    /// its thread are drawn in the transcript, so a bar between it and the
-    /// composer covers them as they pass. False when the bubble or the
-    /// composer isn't laid out yet.
+    /// Takes the message drawn in `cell`, a row of the transcript in `view`,
+    /// out of the composer at `origin`. False when the bubble or the composer
+    /// isn't laid out yet.
     @discardableResult
     func play(cell: UIView, origin: UIView?, in view: UIView, reduceMotion: Bool) -> Bool {
         if reduceMotion {
@@ -267,97 +436,52 @@ final class SentBubbleDripPlayer: NSObject {
             fade.fromValue = 0
             fade.toValue = 1
             fade.duration = 0.14
-            cell.layer.add(fade, forKey: Self.slideKey)
+            cell.layer.add(fade, forKey: SentBubbleFlight.awayKey)
             return true
         }
         // The row's SwiftUI makes the mark as it draws.
         cell.layoutIfNeeded()
         guard let origin, origin.window != nil, !origin.bounds.isEmpty,
               let mark = SentBubbleMark.find(in: cell), !mark.bounds.isEmpty else { return false }
-        stop()
-        let composer = shown(origin, in: view)
-        let bubble = mark.convert(mark.bounds, to: view)
-        // It starts tucked behind the composer's edge. A row already under
-        // the edge comes up with the transcript's own move.
-        rise = max(0, composer.minY + 4 - bubble.minY)
-        began = CACurrentMediaTime()
-        if rise > 0 {
-            let slide = CABasicAnimation(keyPath: "transform.translation.y")
-            slide.fromValue = rise
-            slide.toValue = 0
-            slide.isAdditive = true
-            slide.duration = SentBubbleThread.duration
-            slide.timingFunction = SentBubbleThread.timing
-            slide.beginTime = cell.layer.convertTime(began, from: nil)
-            slide.fillMode = .backwards
-            cell.layer.add(slide, forKey: Self.slideKey)
+        // Half a screen of words doesn't hang from a thread: it moves up with
+        // the chat, as it is.
+        guard mark.bounds.height <= view.bounds.height / 2 else { return true }
+        flights.forEach { $0.makeWay() }
+        flights.append(SentBubbleFlight(cell: cell, mark: mark, origin: origin, view: view))
+        if link == nil {
+            let link = CADisplayLink(target: self, selector: #selector(draw(_:)))
+            link.add(to: .main, forMode: .common)
+            self.link = link
         }
-        self.view = view
-        self.cell = cell
-        self.mark = mark
-        bubbleInCell = mark.convert(mark.bounds, to: cell)
-        self.origin = origin
-        thread.path = nil
-        thread.contentsScale = view.traitCollection.displayScale
-        // Behind the rows, so the message's time stays readable over it.
-        view.layer.insertSublayer(thread, at: 0)
-        let link = CADisplayLink(target: self, selector: #selector(draw(_:)))
-        link.add(to: .main, forMode: .common)
-        self.link = link
         return true
     }
 
-    /// Takes the thread away at once. The row finishes its slide.
+    /// Every message at its row's place, now.
     func stop() {
-        link?.invalidate()
-        link = nil
-        snapped = nil
-        thread.removeFromSuperlayer()
+        flights.forEach { $0.end() }
+        flights = []
+        rest()
     }
 
-    /// A cell given to another row doesn't slide, or hang, for the last one's.
+    /// A cell given to another row doesn't stay away for the last one's.
     func forget(_ cell: UIView) {
-        cell.layer.removeAnimation(forKey: Self.slideKey)
-        if cell === self.cell { stop() }
+        flights.filter { $0.cell === cell }.forEach { $0.end() }
+        flights.removeAll { $0.cell === cell }
+        cell.layer.removeAnimation(forKey: SentBubbleFlight.awayKey)
+        if flights.isEmpty { rest() }
+    }
+
+    private func rest() {
+        link?.invalidate()
+        link = nil
     }
 
     @objc private func draw(_ link: CADisplayLink) {
-        guard let view, let cell, let origin, origin.window != nil, cell.window != nil else { return stop() }
-        if let mark, mark.isDescendant(of: cell) { bubbleInCell = mark.convert(mark.bounds, to: cell) }
-        // Where the row is as this frame shows: its place, and what is left
-        // of its slide then.
-        let now = link.targetTimestamp
-        var bubble = cell.convert(bubbleInCell, to: view)
-        bubble.origin.y += rise * SentBubbleThread.left(after: now - began) + scrollStillToShow(of: cell)
-        let composer = shown(origin, in: view)
-        if snapped == nil, SentBubbleThread.snaps(gap: composer.minY - bubble.maxY, elapsed: now - began) { snapped = now }
-        let melted = snapped.map { CGFloat((now - $0) / SentBubbleThread.melt) }
-        if let melted, melted >= 1 { return stop() }
-        CATransaction.begin()
-        CATransaction.setDisableActions(true)
-        thread.fillColor = UIColor.conduitUserBubbleShade.resolvedColor(with: view.traitCollection).cgColor
-        thread.path = SentBubbleThread.path(
-            bubble: bubble, composer: composer, melted: melted,
-            rightToLeft: view.effectiveUserInterfaceLayoutDirection == .rightToLeft
-        )
-        CATransaction.commit()
-    }
-
-    /// How far the transcript still shows from its offset, while a bar's or
-    /// the keyboard's animation moves it (`applyInsets`): Core Animation runs
-    /// that one. Its own scrolling sets the offset frame by frame.
-    private func scrollStillToShow(of cell: UIView) -> CGFloat {
-        guard let layer = cell.superview?.layer, let shown = layer.presentation(),
-              layer.animationKeys()?.contains(where: { $0.hasPrefix("bounds") }) == true else { return 0 }
-        return layer.bounds.minY - shown.bounds.minY
-    }
-
-    /// Where `origin` shows now: the composer is on its way down as the
-    /// keyboard goes, and comes to rest after a send.
-    private func shown(_ origin: UIView, in view: UIView) -> CGRect {
-        guard let layer = origin.layer.presentation(), let into = view.layer.presentation() else {
-            return origin.convert(origin.bounds, to: view)
+        flights.removeAll { flight in
+            guard !flight.step(link.targetTimestamp) else { return false }
+            flight.end()
+            return true
         }
-        return layer.convert(layer.bounds, to: into)
+        if flights.isEmpty { rest() }
     }
 }

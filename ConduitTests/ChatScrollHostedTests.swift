@@ -76,11 +76,26 @@ final class ChatScrollHostedTests: XCTestCase {
 
     /// `inScene`: in the test host's scene, where Core Animation runs a
     /// layer's animations (it drops them in a window that has none).
-    private func mount(_ messages: [ChatMessage], composerRests: Bool = false, inScene: Bool = false) throws -> Mounted {
+    /// `sends`: an open chat whose composer sends, to a Hermes that takes
+    /// whatever it's given.
+    private func mount(_ messages: [ChatMessage], composerRests: Bool = false, inScene: Bool = false, sends: Bool = false) throws -> Mounted {
         let suiteName = "chat-scroll-hosted"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
         defaults.removePersistentDomain(forName: suiteName)
-        let appState = AppState(defaults: defaults, loadSavedConnection: false)
+        var operations = ChatResumeLifecycleOperations.live
+        if sends { operations.sendPrompt = { _, _, _ in .accepted } }
+        let appState = AppState(defaults: defaults, loadSavedConnection: false, chatResumeLifecycleOperations: operations)
+        if sends {
+            let connection = HermesConnection(baseUrl: "https://one.example", ticket: "ticket")
+            appState.connection = connection
+            appState.client = HermesClient(connection: connection, profile: "default")
+            appState.sessions = [SessionSummary(
+                id: "sends", alternateIds: [], title: "Sends", model: "Hermes", updatedLabel: "now",
+                profile: "default", source: .chat, isActive: false, isArchived: false, lineageRootId: nil
+            )]
+            appState.activeSessionId = "sends"
+            appState.isConnected = true
+        }
         appState.messages = messages
 
         let host = UIHostingController(
@@ -916,9 +931,13 @@ final class ChatScrollHostedTests: XCTestCase {
         XCTAssertEqual(mounted.scroller.mode, .browsing)
     }
 
+    private func collectionCell(_ id: String, in mounted: Mounted) -> TranscriptCell? {
+        (mounted.scrollView as? UICollectionView)?.visibleCells.compactMap { $0 as? TranscriptCell }.first { $0.hostedRowID == id }
+    }
+
     /// A message sent from here comes out of the composer (SentBubbleDrip):
-    /// its row's layer slides, and the chat's own move is the one a message
-    /// that doesn't slide gets (#3962). A queued message whose turn starts
+    /// its row waits while its bubble comes, and the chat's own move is the
+    /// one any other message gets (#3962). A queued message whose turn starts
     /// moves the chat too, and doesn't come out of the composer.
     func testASentMessageLeavesTheComposerAndTheChatMovesTheSame() throws {
         UserDefaults.standard.set(true, forKey: ChatReplyStartPreference.key)
@@ -927,7 +946,7 @@ final class ChatScrollHostedTests: XCTestCase {
         let controller = try XCTUnwrap(mounted.scrollView.delegate as? TranscriptViewController)
         let gap = mounted.scrollView.adjustedContentInset.top + TranscriptScroller.replyStartTopGap
 
-        /// Whether the row's cell slides before it lands, and the most the
+        /// Whether the row waited for its bubble, and the most the
         /// offset ever went back up by.
         func land(_ id: String, sentHere: Bool) -> (slid: Bool, back: CGFloat) {
             appState.messages.append(ChatMessage(id: id, role: .user, content: "Do the thing.", timestamp: "2026-01-01T00:00:00Z"))
@@ -939,7 +958,7 @@ final class ChatScrollHostedTests: XCTestCase {
                 settle(mounted.host.view, seconds: 0.02)
                 let cell = (mounted.scrollView as? UICollectionView)?.visibleCells
                     .compactMap { $0 as? TranscriptCell }.first { $0.hostedRowID == id }
-                if cell?.layer.animation(forKey: SentBubbleDripPlayer.slideKey) != nil { slid = true }
+                if cell?.layer.animation(forKey: SentBubbleFlight.awayKey) != nil { slid = true }
                 back = max(back, furthest - mounted.scrollView.contentOffset.y)
                 furthest = max(furthest, mounted.scrollView.contentOffset.y)
             }
@@ -954,10 +973,44 @@ final class ChatScrollHostedTests: XCTestCase {
 
         let sent = land("local-1", sentHere: true)
         XCTAssertTrue(sent.slid, "the sent message comes out of the composer")
-        XCTAssertEqual(sent.back, other.back, accuracy: 1, "the chat moves as it does without the slide")
+        XCTAssertEqual(sent.back, other.back, accuracy: 1, "the chat moves as it does without the drip")
         XCTAssertEqual(try XCTUnwrap(screenY(of: "local-1", in: mounted)), gap, accuracy: 2, "and lands where it does without it")
         XCTAssertTrue(mounted.scroller.isFollowingLatest)
+        settle(mounted.host.view, seconds: 0.5)
         XCTAssertFalse(controller.dripPlayer.isPlaying, "nothing is left of the thread")
+        let landed = collectionCell("local-1", in: mounted)
+        XCTAssertNotNil(landed)
+        XCTAssertNil(landed?.layer.animation(forKey: SentBubbleFlight.awayKey), "the message itself shows")
+    }
+
+    /// The composer's own Send, with the keyboard up: the bubble rides on
+    /// the composer as the keyboard goes, and its row isn't seen meanwhile
+    /// (it flashed in place first: Eric on Gridania, 2026-12-24).
+    func testTheComposersSendCarriesItsBubble() throws {
+        UserDefaults.standard.set(true, forKey: ChatReplyStartPreference.key)
+        let mounted = try mount(Self.uneven(0..<24), composerRests: true, inScene: true, sends: true)
+        let controller = try XCTUnwrap(mounted.scrollView.delegate as? TranscriptViewController)
+        let field = try XCTUnwrap(Self.find(ReturnKeyTextView.self, in: mounted.host.view))
+        field.becomeFirstResponder()
+        field.insertText("Yeah, let's do that")
+        settle(mounted.host.view, seconds: 1)
+        field.commandReturnKeyCommandPressed()
+
+        var rode = false
+        var rowID: String?
+        let start = Date()
+        while Date().timeIntervalSince(start) < 3, rowID == nil || controller.dripPlayer.isPlaying || !rode {
+            settle(mounted.host.view, seconds: 0.016)
+            rowID = mounted.appState.messages.last { $0.role == .user && SentBubbleMark.isLocal($0.id) }?.id
+            guard let rowID, controller.dripPlayer.isPlaying else { continue }
+            rode = true
+            if let cell = collectionCell(rowID, in: mounted) {
+                XCTAssertNotNil(cell.layer.animation(forKey: SentBubbleFlight.awayKey), "the row isn't seen twice")
+            }
+        }
+        XCTAssertTrue(rode, "the sent message comes out of the composer")
+        XCTAssertFalse(controller.dripPlayer.isPlaying)
+        XCTAssertNil(collectionCell(try XCTUnwrap(rowID), in: mounted)?.layer.animation(forKey: SentBubbleFlight.awayKey))
     }
 
     /// A short reply ends well above the composer, in the room under the

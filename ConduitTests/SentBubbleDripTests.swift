@@ -56,16 +56,33 @@ final class SentBubbleDripTests: XCTestCase {
         XCTAssertEqual(left.x, 390 - right.x, accuracy: 0.01)
     }
 
-    func testTheSlideRunsFromTheComposerToItsPlaceWithoutOvershooting() {
-        XCTAssertEqual(SentBubbleThread.left(after: -1), 1, accuracy: 0.001)
-        XCTAssertEqual(SentBubbleThread.left(after: SentBubbleThread.duration), 0, accuracy: 0.001)
-        var last: CGFloat = 1
-        for step in 1...44 {
-            let left = SentBubbleThread.left(after: Double(step) / 100)
-            XCTAssertLessThanOrEqual(left, last + 0.0001)
-            XCTAssertGreaterThanOrEqual(left, -0.0001)
-            last = left
+    /// It comes out from behind the composer, then only ever moves away.
+    func testTheBubbleComesOutAndPullsAway() {
+        XCTAssertLessThan(SentBubbleThread.gap(after: 0, height: 43, resting: 400), -43, "all of it starts behind the composer")
+        XCTAssertEqual(SentBubbleThread.gap(after: SentBubbleThread.emerge, height: 43, resting: 400), SentBubbleThread.hang, accuracy: 0.01)
+        XCTAssertEqual(SentBubbleThread.gap(after: SentBubbleThread.letGo, height: 43, resting: 400), SentBubbleThread.snap, accuracy: 0.01)
+        XCTAssertEqual(SentBubbleThread.travelled(sinceLetGo: 0), 0, accuracy: 0.001)
+        XCTAssertEqual(SentBubbleThread.travelled(sinceLetGo: SentBubbleThread.travel), 1, accuracy: 0.001)
+        var gap = -CGFloat.infinity
+        var travelled: CGFloat = 0
+        for step in 0...40 {
+            let nextGap = SentBubbleThread.gap(after: Double(step) / 100, height: 43, resting: 400)
+            XCTAssertGreaterThanOrEqual(nextGap, gap)
+            gap = nextGap
+            let next = SentBubbleThread.travelled(sinceLetGo: Double(step) / 100)
+            XCTAssertGreaterThanOrEqual(next, travelled - 0.0001)
+            XCTAssertLessThanOrEqual(next, 1)
+            travelled = next
         }
+    }
+
+    /// The first try showed it for about four frames, which nobody saw
+    /// (Eric on Gridania, 2026-12-24).
+    func testTheThreadIsThereLongEnoughToSee() {
+        let whole = (0...100).map { Double($0) / 100 }.filter {
+            $0 < SentBubbleThread.letGo && SentBubbleThread.gap(after: $0, height: 43, resting: 400) > 0
+        }
+        XCTAssertGreaterThan(Double(whole.count) / 100, 0.25)
     }
 
     private final class Stage: SentBubbleDripStage {
@@ -97,11 +114,10 @@ final class SentBubbleDripTests: XCTestCase {
     }
 
     /// With Long replies off a message can come to rest closer to the
-    /// composer than the thread's length: it lets go there all the same.
-    func testTheThreadLetsGoWhereverTheMessageStops() {
-        XCTAssertFalse(SentBubbleThread.snaps(gap: 20, elapsed: 0.2))
-        XCTAssertTrue(SentBubbleThread.snaps(gap: SentBubbleThread.snap, elapsed: 0.2))
-        XCTAssertTrue(SentBubbleThread.snaps(gap: 20, elapsed: SentBubbleThread.duration))
+    /// composer than the thread's length: it isn't pulled past its place.
+    func testAMessageThatStaysCloseByIsntPulledPastItsPlace() {
+        XCTAssertEqual(SentBubbleThread.gap(after: SentBubbleThread.letGo, height: 43, resting: 20), 20, accuracy: 0.01)
+        XCTAssertEqual(SentBubbleThread.gap(after: SentBubbleThread.letGo, height: 43, resting: -30), SentBubbleThread.hang, accuracy: 0.01)
     }
 
     /// A room opened again with a message still waiting for a retry shows

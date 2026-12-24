@@ -329,12 +329,16 @@ final class TranscriptViewController: UIViewController, UICollectionViewDelegate
         }
         guard let cell = collectionView.cellForItem(at: IndexPath(item: index, section: 0)) as? TranscriptCell,
               cell.hostedRowID == row else { return }
-        // Not laid out yet: the next pass asks again, for as long as the
-        // send is news.
         if dripPlayer.play(
             cell: cell, origin: sentDrip?.origin, in: view, reduceMotion: UIAccessibility.isReduceMotionEnabled
         ) {
             sentDrip?.played(row: row)
+        } else {
+            // Not laid out yet: asked again a frame later, for as long as
+            // the send is news.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.0 / 60) { [weak self] in
+                if self?.sentDrip?.sentRow == row { self?.drip(row: row) }
+            }
         }
     }
 
