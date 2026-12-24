@@ -1102,6 +1102,10 @@ final class AppState: ObservableObject {
         get { shownRuntime.lastVisibleFailureLogged }
         set { shownRuntime.lastVisibleFailureLogged = newValue }
     }
+    var lastVisibleRecheck: Task<Void, Never>? {
+        get { shownRuntime.lastVisibleRecheck }
+        set { shownRuntime.lastVisibleRecheck = newValue }
+    }
     var chatLatestPreviews: ChatLatestPreviews {
         get { shownRuntime.chatLatestPreviews }
         set { shownRuntime.chatLatestPreviews = newValue }
@@ -1290,9 +1294,6 @@ final class AppState: ObservableObject {
     /// Counts the times Studio's Room sent its film chat to Conduit's chats:
     /// Studio over the app closes for it.
     @Published var studioOpensChatGeneration: UInt64 = 0
-    /// A workstream's Back beside the list asked for its Bot Chat's Work
-    /// list (AppState+WorkBeside.swift); not published, read as it lands.
-    var botChatOpensWithWork: BotChatOpensWithWork?
     /// The chats shown in windows of their own (AppState+ChatWindows.swift),
     /// each by the ids it answers to. Followed like the pane's chat.
     @Published var windowChatIDs: [Set<String>] = []
@@ -1504,6 +1505,10 @@ final class AppState: ObservableObject {
     /// by itself (a refresh, a resumed chat replaced): a tap's route stands
     /// down on these alone (issue 3587).
     var chatNavigationGeneration: UInt64 = 0
+    /// Counts the times the user left the chat's screen (`noteChatScreenLeft`):
+    /// an open that already put its chat up when they did lands under the
+    /// list, and doesn't bring the screen back over it.
+    var chatScreenLeaves: UInt64 = 0
     /// Keeps the current transcript visible while a notification destination is
     /// being prepared, so the chat never appears to jump to an empty canvas.
     @Published var isOpeningNotificationSession = false
@@ -2009,6 +2014,9 @@ final class AppState: ObservableObject {
             defaults.set(themePreference.rawValue, forKey: themePreferenceKey)
         }
     }
+    /// V2 split: the open chat shows beside the list column, whatever page
+    /// that column has (`showSidebar` can be true meanwhile).
+    var chatShownBesideList = false
     @Published var showSidebar = false {
         didSet {
             // Closing the drawer uncovers the open chat (#454), unless it
@@ -4582,6 +4590,8 @@ final class AppState: ObservableObject {
         // its own (issue 828).
         shownChatEdges = chatOnScreen.edgeChanges.sink { [weak self] _ in
             self?.objectWillChange.send()
+            // The open chat's turn ending lets its held dot count.
+            self?.scheduleAppIconBadgeRefresh()
         }
         // The bot on screen's too: the held screens read its projects and
         // scheduled jobs, so they stay behind the hold until it's rebuilt

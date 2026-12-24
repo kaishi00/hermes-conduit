@@ -6,7 +6,10 @@ import Foundation
 /// rule as Hermes' `gateway/response_filters.py` (0.23): case and inner
 /// spaces don't matter, stray punctuation at the edges (`*[SILENT]*`,
 /// `.NO_REPLY`) doesn't either, and a marker on its own last line after a
-/// real reply is dropped from it. A marker inside a sentence is prose.
+/// real reply is dropped from it. A marker inside a sentence is prose. One a
+/// reply opens with is dropped too, and what follows kept: told to answer only
+/// `[SILENT]`, a model still adds a line (`[SILENT] The build is
+/// running.`).
 enum SilenceMarkers {
     static let markers: Set<String> = [
         "[SILENT]", "SILENT", "NO_REPLY", "NO REPLY", "[静默]", "静默", "[沉默]", "沉默"
@@ -29,10 +32,37 @@ enum SilenceMarkers {
     }
 
     /// What a finished reply shows: nothing for a bare marker, else the
-    /// reply without a closing one.
+    /// reply without one it opens or closes with.
     static func shown(_ text: String) -> String {
-        isMarker(text) ? "" : strippingTrailingMarker(text)
+        if isMarker(text) { return "" }
+        let rest = String(text[leadingMarkerEnd(in: text)...])
+        return isMarker(rest) ? "" : strippingTrailingMarker(rest)
     }
+
+    /// Where `text` goes on after a bracketed marker it opens with: after
+    /// punctuation, on a new line or as a sentence of its own, as often as it's
+    /// repeated. Its start when it opens with none. One the sentence goes on from (`[SILENT] is what I
+    /// answer`) is prose, and a Markdown link's label is no marker.
+    static func leadingMarkerEnd(in text: String) -> String.Index {
+        text.range(of: leadingMarker, options: .regularExpression)?.upperBound ?? text.startIndex
+    }
+
+    private static let leadingMarker = #"^(?:\s*\[(?:[Ss][Ii][Ll][Ee][Nn][Tt]|静默|沉默)\](?:\s*\n\s*|[^\S\n]*(?:[–—。]+|\.+(?=\s)|[:：](?!\s*\S*://)|-+(?=\s))\s*|[^\S\n]+(?=[\p{Lu}\p{N}*`"“(]|\[(?:[Ss][Ii][Ll][Ee][Nn][Tt]|静默|沉默)\]|\[[^\]\n]+\]\()))+"#
+
+    /// The same from `start` on, as an index of `text`.
+    static func leadingMarkerEnd(in text: String, from start: String.Index) -> String.Index {
+        let rest = String(text[start...])
+        return text.index(start, offsetBy: rest.distance(from: rest.startIndex, to: leadingMarkerEnd(in: rest)))
+    }
+
+    /// Whether streamed `text` opens with markers and only what comes next
+    /// tells what follows them: a bracket still open or just closed (another
+    /// marker, a link or prose), or a colon and what may be a link's address.
+    static func awaitsMore(_ text: String) -> Bool {
+        text.range(of: undecided, options: .regularExpression) != nil
+    }
+
+    private static let undecided = #"^(?:\s*\[(?:[Ss][Ii][Ll][Ee][Nn][Tt]|静默|沉默)\])+(?:[^\S\n]+\[[^\]\n]{0,300}\]?|[^\S\n]*[:：]\s*(?:[A-Za-z][A-Za-z0-9+.-]{0,30}(?::/?)?)?)$"#
 
     /// Whether streamed `text` could still become a marker (`is_partial_silence_marker`).
     /// `holdingPunctuation` also holds stray punctuation alone, which a
@@ -122,8 +152,9 @@ struct SilenceMarkerStreamFilter {
     /// per delta than a short one.
     private struct Hold {
         var buffer = ""
-        /// UTF-8 bytes of `buffer` already passed on.
+        /// UTF-8 bytes of `buffer` already passed on, or left out at its start.
         var sent = 0
+        var hasReleased = false
         /// Non-blank scalars in `buffer`, and where the first one starts.
         var nonBlank = 0
         var firstNonBlank: Int?
@@ -138,7 +169,12 @@ struct SilenceMarkerStreamFilter {
                 offset += UTF8.width(scalar)
             }
             buffer += delta
+            // Blank space alone waits for what it leads to.
+            if firstNonBlank == nil { return "" }
             if mayBeOneMarker, SilenceMarkers.couldBecomeMarker(buffer, holdingPunctuation: true) { return "" }
+            // However long: a marker's own length says nothing of what follows it.
+            if !hasReleased, SilenceMarkers.awaitsMore(buffer)
+                || SilenceMarkers.couldBecomeMarker(afterLeadingMarker, holdingPunctuation: true) { return "" }
             if let last = lastLine(), last.headIsText,
                SilenceMarkers.couldBecomeMarker(last.tail, holdingPunctuation: true) {
                 return release(upTo: last.headEnd)
@@ -148,10 +184,17 @@ struct SilenceMarkerStreamFilter {
 
         mutating func finish() -> String {
             if mayBeOneMarker, SilenceMarkers.isMarker(buffer) { return "" }
+            if !hasReleased, SilenceMarkers.isMarker(afterLeadingMarker) { return "" }
             if let last = lastLine(), last.headIsText, SilenceMarkers.isMarker(last.tail) {
                 return release(upTo: last.headEnd)
             }
             return release(upTo: buffer.utf8.count)
+        }
+
+        /// What follows a marker the reply opens with, "" when it opens with none.
+        private var afterLeadingMarker: String {
+            let start = SilenceMarkers.leadingMarkerEnd(in: buffer)
+            return start > buffer.startIndex ? String(buffer[start...]) : ""
         }
 
         /// Short enough, blank space aside, to be a marker on its own.
@@ -194,7 +237,14 @@ struct SilenceMarkerStreamFilter {
             return nil
         }
 
+        /// Nothing is released while the reply could still be a bare marker,
+        /// so by the first release what follows one it opens with is known.
         private mutating func release(upTo end: Int) -> String {
+            if !hasReleased {
+                let start = SilenceMarkers.leadingMarkerEnd(in: buffer)
+                sent = buffer.utf8.distance(from: buffer.utf8.startIndex, to: start)
+                hasReleased = end > sent
+            }
             guard end > sent else { return "" }
             let utf8 = buffer.utf8
             let from = utf8.index(utf8.startIndex, offsetBy: sent)

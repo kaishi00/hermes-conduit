@@ -999,6 +999,7 @@ extension AppState {
         ensureKeptPluginReport(for: dashboardID)
         widgetLaunchCoordinator.supersede()
         errorMessage = nil
+        let leaves = chatScreenLeaves
         let task = act(onRuntime: runtime) {
             requestOpenSession(sessionID, onFailure: { [weak self] sessionWasNotFound in
                 // A restore that failed for now says so in the chat, with a Retry.
@@ -1013,7 +1014,9 @@ extension AppState {
         Task { @MainActor [weak self] in
             guard let self else { return }
             let opened = await task.value
-            if opened || self.openChatOpenFailureCanBeRetried, self.explicitSessionOpenRequestID == nil {
+            // Left while it opened, it lands under the list (`openLinkedSession`).
+            if opened || self.openChatOpenFailureCanBeRetried, self.explicitSessionOpenRequestID == nil,
+               self.chatScreenLeaves == leaves {
                 self.dismissSidebarDrawer()
             }
         }

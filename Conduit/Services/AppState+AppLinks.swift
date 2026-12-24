@@ -280,6 +280,7 @@ extension AppState {
     /// the stored session), so it is resolved to the session's current row
     /// first, refreshing the list once when nothing here knows it.
     func openLinkedSession(_ id: String, unavailable: String) {
+        let leaves = chatScreenLeaves
         Task { @MainActor [weak self] in
             guard let self else { return }
             var target = self.linkedSessionTarget(id)
@@ -322,9 +323,11 @@ extension AppState {
             // sidebar is let go, as a notification's open does (once the open
             // succeeded, so a dead link leaves the list up with its error).
             // Not while a newer open is still under way; one that already
-            // finished has brought its own chat forward anyway.
+            // finished has brought its own chat forward anyway. Nor once the
+            // user left the chat's screen while it opened (Back from a
+            // workstream tapped in the bar): it lands under the list.
             if opened || self.copyWaitsForHermes || self.openChatOpenFailureCanBeRetried,
-               self.explicitSessionOpenRequestID == nil { self.dismissSidebarDrawer() }
+               self.explicitSessionOpenRequestID == nil, self.chatScreenLeaves == leaves { self.dismissSidebarDrawer() }
         }
     }
 

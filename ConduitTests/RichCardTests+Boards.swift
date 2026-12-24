@@ -162,6 +162,35 @@ extension AppStateVoiceCapabilityTests {
         XCTAssertFalse(BesideChatCards.holdsCards(typed, boards: boards, workRows: [7: .init(kind: "send", bytes: passed.utf8.count)]), "the user's own words")
     }
 
+    /// A picture or a file in a kept chat (Studio's Room draws a film's chat
+    /// so) opens on a tap; words, a steer and a failed turn's card take none
+    /// (Eric, 2026-12-24).
+    func testRowsWithFilesTakeTapsInAChatKeptBeside() {
+        func reply(_ text: String) -> ChatMessage {
+            ChatMessage(id: "a", role: .assistant, content: text, timestamp: "2026-12-24T09:00:00Z")
+        }
+        let none = LineBoards.Placement()
+        XCTAssertTrue(BesideChatCards.takesTaps(reply("The take:\n\nMEDIA:/work/take.mp4"), boards: none))
+        XCTAssertTrue(BesideChatCards.takesTaps(reply("![still](https://example.com/still.png)"), boards: none))
+        XCTAssertFalse(BesideChatCards.takesTaps(reply("Only words, and https://example.com/docs."), boards: none))
+
+        XCTAssertFalse(BesideChatCards.takesTaps(
+            reply("Asked the chat: Look at https://example.com/still.png. [Open chat](conduit://session/s)"), boards: none),
+            "a call's note opens a chat, not a file")
+
+        let file = Attachment(id: "f", name: "brief.pdf", uri: "/work/brief.pdf", mimeType: nil, kind: .document)
+        var sent = ChatMessage(id: "u", role: .user, content: "Use this.", timestamp: "2026-12-24T09:00:00Z")
+        XCTAssertFalse(BesideChatCards.takesTaps(sent, boards: none), "the user's words")
+        sent.attachments = [file]
+        XCTAssertTrue(BesideChatCards.takesTaps(sent, boards: none), "a file they sent")
+
+        // In the row, only the block a tap opens takes one.
+        XCTAssertTrue(MarkdownBlock.image(url: "MEDIA: /work/take.mp4", alt: "take.mp4").opensFile)
+        XCTAssertTrue(MarkdownBlock.htmlPreview(path: "/work/page.html").opensFile)
+        XCTAssertFalse(MarkdownBlock.paragraph("Only words.").opensFile)
+        XCTAssertFalse(MarkdownBlock.code(language: "swift", source: "let a = 1").opensFile)
+    }
+
     @MainActor
     func testAWorkstreamKeptBesideKnowsWhichRowsItsBotWrote() throws {
         let app = AppState(loadSavedConnection: false)

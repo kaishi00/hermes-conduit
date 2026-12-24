@@ -245,6 +245,9 @@ struct MarkdownDocumentSheet: View {
             MarkdownText(source: text, gatewayMediaDataURL: gatewayMediaDataURL, keepsLineBreaks: false)
                 .environment(\.gatewayMediaFiles, gatewayMediaFiles)
                 .environment(\.imageGallery, imageGallery)
+                // Opened from a chat kept beside, it isn't one of its rows:
+                // its links, text and code take taps.
+                .environment(\.markdownTapsCardsOnly, false)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(16)
         }

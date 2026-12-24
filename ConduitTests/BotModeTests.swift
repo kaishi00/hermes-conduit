@@ -2704,6 +2704,66 @@ final class BotModeTests: XCTestCase {
         XCTAssertNil(harness.appState.errorMessage, "standing down is no failure")
     }
 
+    /// A workstream tapped in the bar is the open chat before Hermes has
+    /// sent it. Back meanwhile leaves the screen for good: the open lands
+    /// under the list rather than push the workstream back over it. With no
+    /// Back, it still comes forward over a list, as a link's does.
+    func testBackWhileAWorkstreamOpensStaysOnTheList() async throws {
+        let resume = ControlledSuspension()
+        let harness = makeBotHarness(lifecycleOperations: ChatResumeLifecycleOperations(
+            openSessionWithProfile: { _, id, _, _ in
+                await resume.suspend()
+                return SessionResumeResult(
+                    sessionId: id, storedSessionId: id,
+                    messages: [ChatMessage(id: "\(id)-reply", role: .assistant, content: "Done", timestamp: "1")],
+                    snapshot: SessionRuntimeSnapshot(object: ["running": .bool(false)])
+                )
+            },
+            refreshContext: { _, _ in }
+        ))
+        let appState = harness.appState
+        appState.client = HermesClient(
+            connection: HermesConnection(baseUrl: "https://one.example", ticket: "ticket"),
+            profile: "default"
+        )
+        appState.botWork.set(try XCTUnwrap(BotWorkSnapshot(response: [
+            "ok": true, "policy": "strict", "bot": "Atlas", "bot_chat": "botchat",
+            "counts": ["working": 2, "needs_you": 0, "ready": 0, "waiting": 0],
+            "work": ["1", "2"].map {
+                ["ref": "W\($0)", "kind": "workstream", "status": "running", "title": "Job \($0)",
+                 "session_id": "work\($0)", "closed": false, "actions": ["send"]] as [String: Any]
+            },
+        ], profile: "default")))
+        func landed(_ id: String) async {
+            let deadline = Date().addingTimeInterval(5)
+            while appState.explicitSessionOpenRequestID != nil || appState.messages.first?.id != "\(id)-reply",
+                  Date() < deadline { try? await Task.sleep(for: .milliseconds(10)) }
+            // The open's own last step, after its task's value.
+            try? await Task.sleep(for: .milliseconds(100))
+            XCTAssertEqual(appState.messages.first?.id, "\(id)-reply", "\(id) landed")
+        }
+
+        appState.showSidebar = false
+        appState.openLinkedSession("work1", unavailable: "gone")
+        await resume.waitUntilSuspended()
+        XCTAssertEqual(appState.activeSessionId, "work1", "on screen before Hermes sent it")
+        // Back: the shell shows the list and says the screen was left.
+        appState.showSidebar = true
+        appState.noteChatScreenLeft()
+        appState.standDownBotChatOnItsWay()
+        appState.standDownChatOpenOnItsWay()
+        resume.resume()
+        await landed("work1")
+        XCTAssertTrue(appState.showSidebar, "Back stands")
+
+        appState.openLinkedSession("work2", unavailable: "gone")
+        await resume.waitUntilSuspended()
+        resume.resume()
+        await landed("work2")
+        XCTAssertFalse(appState.showSidebar, "a later open comes forward over the list")
+        appState.activeSessionId = nil
+    }
+
     /// Issue 4458: another combined dashboard's chat is another chat, even
     /// under the id on screen; an open that already replaced
     /// the chat isn't stood down by Back; and the voice message refusal

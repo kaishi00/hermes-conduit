@@ -1617,7 +1617,7 @@ struct MessageBubble: View, Equatable {
     @Environment(\.openURL) private var openURL
     @Environment(\.chatRowDisclosure) private var rowDisclosure
     /// A chat kept beside: its work links open the open chat's lists, so
-    /// they take no taps there; only its cards do (#5261).
+    /// they take no taps there; only its cards (#5261) and files do.
     @Environment(\.chatRowsKeptChat) private var keptChat
 
     /// A reply's bubble; in a Bot Chat, one naming its work ("W50 found …")
@@ -1943,6 +1943,9 @@ struct UserBubble: View {
     var inboundAuthor: String? = nil
     @Environment(\.sizeCategory) private var sizeCategory
     @Environment(\.chatTextSize) private var chatTextSize
+    /// In a chat kept beside, only the message's files take taps: Quote and
+    /// Edit and resend would act on the chat on screen.
+    @Environment(\.chatRowsKeptChat) private var keptChat
 
     var body: some View {
         HStack {
@@ -1974,6 +1977,9 @@ struct UserBubble: View {
                     UserMessageCopyButton(message: message)
                     UserMessageMoreMenu(message: message)
                 }
+                .allowsHitTesting(keptChat == nil)
+                // Nor from VoiceOver, whose activation hit testing doesn't stop.
+                .accessibilityHidden(keptChat != nil)
             }
         }
     }
@@ -2353,6 +2359,8 @@ struct ContentRefusedMessageContent: View, Equatable {
     let sizeCategory: ContentSizeCategory
     /// Explicit chat text-size input — see UserMessageContent.
     let chatTextSize: ChatTextAppearance
+    /// In a chat kept beside, only the message's files take taps.
+    @Environment(\.chatRowsKeptChat) private var keptChat
 
     static func == (lhs: Self, rhs: Self) -> Bool {
         lhs.message == rhs.message
@@ -2372,6 +2380,7 @@ struct ContentRefusedMessageContent: View, Equatable {
         VStack(alignment: .leading, spacing: 8) {
             if words.contains(where: { !$0.isWhitespace }) {
                 MarkdownText(source: words)
+                    .environment(\.markdownTapsCardsOnly, keptChat != nil)
                     .opacity(0.6)
             }
             // The pictures and files it held, as a sent message shows them.
@@ -2468,6 +2477,9 @@ struct UserMessageContent: View, Equatable {
     /// re-open the gate and re-render, while ordinary streaming publishes —
     /// which leave both explicit inputs equal — keep the isolation.
     let chatTextSize: ChatTextAppearance
+    /// In a chat kept beside, only the message's files take taps: a quote's
+    /// card goes to its reply in the chat on screen.
+    @Environment(\.chatRowsKeptChat) private var keptChat
 
     static func == (lhs: Self, rhs: Self) -> Bool {
         // One comparison expression for every configuration — see
@@ -2507,8 +2519,10 @@ struct UserMessageContent: View, Equatable {
         VStack(alignment: .leading, spacing: 9) {
             if let parts {
                 QuotedPartsCards(parts: parts.parts, quotedIn: message.id)
+                    .allowsHitTesting(keptChat == nil)
             } else if let reply {
                 ReplyReferenceQuoteCard(quote: reply.quote, quotedIn: message.id)
+                    .allowsHitTesting(keptChat == nil)
             }
 
             if let voice {
@@ -2528,6 +2542,7 @@ struct UserMessageContent: View, Equatable {
                 HugsIdealWidth {
                     MarkdownText(source: text, foregroundStyle: .white, usesAccentSurface: true)
                 }
+                .environment(\.markdownTapsCardsOnly, keptChat != nil)
             }
 
             if voice == nil {
@@ -3028,6 +3043,8 @@ struct UserDocumentAttachmentChip: View {
     @State private var tooLarge = false
     @State private var openTask: Task<Void, Never>?
     @State private var paste: SentPaste?
+    /// In a chat kept beside, the file is that chat's, not the open chat's.
+    @Environment(\.chatRowsKeptChat) private var keptChat
 
     private struct SentPaste: Identifiable {
         let id = UUID()
@@ -3126,7 +3143,7 @@ struct UserDocumentAttachmentChip: View {
             return data.map(ChatAudioClipPlayer.LoadResult.loaded) ?? .unavailable
         }
         guard isHostFile, let gatewayResolver else { return .unavailable }
-        for path in await gatewayResolver.hostPaths(ofSentFile: attachment.uri) {
+        for path in await gatewayResolver.hostPaths(ofSentFile: attachment.uri, keptChat: keptChat) {
             switch await gatewayResolver.file(for: path, maxBytes: DashboardFileDownloadLimits.maxInlineAudioBytes) {
             case .downloaded(let download):
                 let data = await Task.detached(priority: .userInitiated) {
@@ -3176,7 +3193,7 @@ struct UserDocumentAttachmentChip: View {
     private func fetchAndPresent() async -> OpenOutcome {
         if let localFileURL { return await presentPaste(fileAt: localFileURL) }
         guard isHostFile, let gatewayResolver else { return .failed }
-        for path in await gatewayResolver.hostPaths(ofSentFile: attachment.uri) {
+        for path in await gatewayResolver.hostPaths(ofSentFile: attachment.uri, keptChat: keptChat) {
             guard !Task.isCancelled else { return .failed }
             // A video or a sound plays as it arrives, never downloaded whole first.
             if await gatewayResolver.openStreamed(path, title: AttachmentTypePolicy.displayName(for: attachment)) {
@@ -3259,7 +3276,7 @@ struct SettledAssistantMessageContent: View, Equatable {
     /// 3215): the reply is cut at those lines and each board drawn between
     /// the parts. The boards themselves come from the row state.
     var placedBoards: [String] = []
-    /// In a chat kept beside, only the reply's cards take taps.
+    /// In a chat kept beside, only the reply's cards and files take taps.
     @Environment(\.chatRowsKeptChat) private var keptChat
 
     static func == (lhs: Self, rhs: Self) -> Bool {
@@ -3335,7 +3352,7 @@ struct SettledAssistantMessageContent: View, Equatable {
     }
 
     /// The reply's words. In a chat kept beside, the cards the reply writes
-    /// take taps and the words around them don't.
+    /// and its files take taps and the words around them don't.
     private func words(_ source: String) -> some View {
         markdown(source).environment(\.markdownTapsCardsOnly, keptChat != nil)
     }

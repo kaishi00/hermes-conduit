@@ -8,7 +8,8 @@
 //  where a near miss scrolled the chat to its top, so that work is written
 //  to in its own chat, a tap away, rather than through the Bot Chat. It
 //  stays between jobs, with the last finished ones: `BotWorkBarList` says
-//  what it lists.
+//  what it lists. Main is the way from a workstream to its Bot Chat; Back
+//  leaves the screen from either (Eric 2026-12-24).
 //
 
 import SwiftUI
@@ -38,6 +39,14 @@ extension AppState {
             botScopeProfile(forSessionIDs: ids, workspaceProfile: activeProfile)
         } ?? (byOpenChatToo ? chatBotChatProfile : nil)
         return BotChatSwap.Shown(botChat: bot, workstreamOf: work?.profile, workstream: work?.item.sessionID)
+    }
+
+    /// What a conversation screen starts from. One pushed for a Bot Chat on
+    /// its way from a list starts from nothing: the chat under its cover is
+    /// often that bot's workstream, left by Back, and the Bot Chat isn't a
+    /// slide away from it there.
+    var botChatShownAsScreenOpens: BotChatSwap.Shown {
+        botChatCoverBot == nil ? shownBotChat(byOpenChatToo: true) : BotChatSwap.Shown()
     }
 
     /// Where the bar stands, nil for a chat that isn't a bot's or on a host
@@ -128,8 +137,10 @@ struct BotWorkBar: View {
         let snapshot = work.snapshot(place.profile)
         // A stack, not a Group, so the read runs while nothing shows.
         VStack(spacing: 0) {
-            if shows, let snapshot, snapshot.isOn, snapshot.stripText != nil {
-                let open = place.openSession.flatMap { work.workstream(forSession: [$0], of: place.profile)?.item }
+            let open = place.openSession.flatMap { work.workstream(forSession: [$0], of: place.profile)?.item }
+            // Over a workstream's chat it stays with the bot's work turned
+            // off too: Main is the way to its Bot Chat.
+            if shows, let snapshot, open != nil || (snapshot.isOn && snapshot.stripText != nil) {
                 let items = BotWorkBarList.items(snapshot.items, open: open)
                 if all != nil || !items.isEmpty {
                     bar(items, names: BotWorkBarList.names(items, among: snapshot.items),
@@ -188,7 +199,7 @@ struct BotWorkBar: View {
     private func openMain() {
         guard place.openSession != nil else { return }
         Haptics.light()
-        // The workstream's rows leave under the finger, as with Back.
+        // The workstream's rows leave under the finger.
         if !shell.isSplit, !reduceMotion { swapMotion?.leave(.back) }
         appState.openCoordinator(profile: place.profile)
     }

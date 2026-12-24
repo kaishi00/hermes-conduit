@@ -86,7 +86,9 @@ extension AppState {
                 profilesByOwner[owner] = matched
             }
             for profile in matched where !unread.contains(profile) {
-                if chatReadState.isUnread(session, profile: profile) { unread.insert(profile) }
+                if chatReadState.isUnread(session, profile: profile, turnRunning: isTurnStillWriting(session)) {
+                    unread.insert(profile)
+                }
             }
         }
         return unread

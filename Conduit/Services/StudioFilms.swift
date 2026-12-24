@@ -113,7 +113,7 @@ struct StudioChange: Identifiable, Equatable {
 struct StudioShelfItem: Identifiable, Equatable {
     let id: String
     let title: String
-    /// `image`, `video`, `audio` or another kind Studio named.
+    /// `image`, `video` or `audio`, else what Studio named (`media(_:file:)`).
     let kind: String
     let note: String
     /// Who made it: an agent's name, or the person's own.
@@ -131,7 +131,7 @@ struct StudioShelfItem: Identifiable, Equatable {
         self.id = id
         self.file = file
         title = StudioFilmsClient.text(raw["title"]) ?? (file as NSString).lastPathComponent
-        kind = raw["kind"] as? String ?? ""
+        kind = Self.media(raw["kind"] as? String ?? "", file: file)
         note = StudioFilmsClient.text(raw["note"]) ?? ""
         by = StudioFilmsClient.text(raw["by"]) ?? ""
         version = (raw["version"] as? NSNumber)?.intValue ?? 1
@@ -143,6 +143,21 @@ struct StudioShelfItem: Identifiable, Equatable {
 
     /// Waiting for the person's answer.
     var isOpen: Bool { !approved && !declined }
+
+    /// What a Shelf file is to the phone. Studio names a file's kind by its
+    /// format (`mp4`, `png`, `wav`: production.ts's publish), so it's read
+    /// from the file's name, as Studio does when it makes the previews
+    /// (mirror.ts's SHELF_KIND); one already named as media stays, and any
+    /// other keeps Studio's word for it.
+    static func media(_ kind: String, file: String) -> String {
+        if ["image", "video", "audio"].contains(kind) { return kind }
+        switch (file as NSString).pathExtension.lowercased() {
+        case "mp4", "mov", "webm", "m4v", "mkv", "avi": return "video"
+        case "png", "jpg", "jpeg", "webp", "gif", "heic", "avif": return "image"
+        case "mp3", "wav", "m4a", "aac", "ogg", "flac": return "audio"
+        default: return kind
+        }
+    }
 }
 
 /// Something the phone sent, as the film's inbox keeps it.
@@ -468,12 +483,24 @@ struct StudioFilmsClient {
     @MainActor
     func preview(_ id: String, file: String) async throws -> URL {
         guard let encoded = DashboardPath.encodedQueryComponent(file) else { throw Failure.malformed }
-        let name = (file as NSString).lastPathComponent
         do {
-            return try await download(route(id, "preview") + "?f=" + encoded, name.isEmpty ? "preview" : name,
-                                      Self.maxPreviewBytes)
+            return try await download(route(id, "preview") + "?f=" + encoded, Self.previewName(file), Self.maxPreviewBytes)
         } catch DashboardTicketBridgeError.http(let status, _) where status == 404 {
             throw Failure.gone
+        }
+    }
+
+    /// The name a preview plays or is kept under. A clip's preview is an
+    /// MP4 and a sound's an M4A whatever the file itself is (media.ts's
+    /// PROXY_EXT), and the player goes by the name of a file on the phone.
+    static func previewName(_ file: String) -> String {
+        let name = (file as NSString).lastPathComponent
+        let stem = (name as NSString).deletingPathExtension
+        guard !stem.isEmpty else { return name.isEmpty ? "preview" : name }
+        switch StudioShelfItem.media("", file: file) {
+        case "video": return stem + ".mp4"
+        case "audio": return stem + ".m4a"
+        default: return name
         }
     }
 
@@ -484,7 +511,8 @@ struct StudioFilmsClient {
     @MainActor
     func stream(_ id: String, file: String, preview: Bool) async throws -> AVURLAsset? {
         guard let encoded = DashboardPath.encodedQueryComponent(file) else { throw Failure.malformed }
-        let name = (file as NSString).lastPathComponent
+        // The preview is an MP4 or an M4A whatever the file is.
+        let name = preview ? Self.previewName(file) : (file as NSString).lastPathComponent
         do {
             return try await stream(route(id, preview ? "preview" : "file") + "?f=" + encoded, name.isEmpty ? "media" : name)
         } catch DashboardTicketBridgeError.http(let status, _) where status == 404 || status == 410 {

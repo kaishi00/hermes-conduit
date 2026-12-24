@@ -5343,6 +5343,91 @@ extension AppStateMultiDashboardTests {
                        "else the chat's folder, then the home folder")
     }
 
+    /// A file sent in a chat kept beside (a film's chat in Studio's Room) is
+    /// that chat's: looked up with its ids, never the open chat's, and never
+    /// in the open chat's folder.
+    func testASentFileInAChatKeptBesideIsLookedUpInThatChat() async throws {
+        let (appState, held, _) = heldSwitchFixture()
+        appState.setNotifierPluginStateForTesting(.reported(
+            version: "0.132.0",
+            capabilities: [WorkspaceFilesClient.capability, WorkspaceFilesClient.resolveCapability]
+        ))
+        appState.sessions = [macSession("chat-1")]
+        appState.activeSessionId = "chat-1"
+        appState.runtime.cwd = "/w/app"
+        appState.besideChatIDs = ["film-1"]
+        let kept = BackgroundChat(sessionIDs: ["film-1"], durableSessionID: "film-1", title: "Film",
+                                  dashboardID: try XCTUnwrap(appState.dashboardIDOnScreen), profile: appState.activeProfile,
+                                  isBotChat: false, state: ChatState())
+        let sent = ".hermes/attachments/brief.pdf"
+        let resolver = appState.gatewayMediaResolver
+
+        let full = await resolver.hostPaths(ofSentFile: "/home/me/brief.pdf", keptChat: kept)
+        XCTAssertEqual(full, ["/home/me/brief.pdf"], "a full path is asked for as it is")
+
+        let found = Task { await resolver.hostPaths(ofSentFile: sent, keptChat: kept) }
+        try await held.answer(["ok": true, "path": "/film/.hermes/attachments/brief.pdf", "via": "chat"],
+                              toPathEnding: "/workspace/resolve")
+        let foundPaths = await found.value
+        XCTAssertEqual(foundPaths, ["/film/.hermes/attachments/brief.pdf"])
+        let query = try XCTUnwrap(held.sent.last { $0.path.hasSuffix("/workspace/resolve") }?.query)
+        XCTAssertTrue(query.contains("session_id=film-1"), query)
+        XCTAssertFalse(query.contains("chat-1"), query)
+
+        let missed = Task { await resolver.hostPaths(ofSentFile: sent, keptChat: kept) }
+        try await held.answer(["ok": true, "path": NSNull()], toPathEnding: "/workspace/resolve")
+        let missedPaths = await missed.value
+        XCTAssertEqual(missedPaths, ["~/.hermes/attachments/brief.pdf"], "never the open chat's folder")
+    }
+
+    /// A kept chat's files are looked up and read as the profile it runs in
+    /// (a voice job's own), on its own dashboard, and nowhere once that
+    /// dashboard's connection is gone.
+    func testAKeptChatsFilesAreReadAsTheProfileItRunsInOnItsOwnDashboard() async throws {
+        let (appState, held, vps) = heldSwitchFixture()
+        appState.setNotifierPluginStateForTesting(.reported(
+            version: "0.132.0",
+            capabilities: [WorkspaceFilesClient.capability, WorkspaceFilesClient.resolveCapability]
+        ))
+        func chat(on dashboard: UUID) -> BackgroundChat {
+            BackgroundChat(sessionIDs: ["job-1"], durableSessionID: "job-1", title: "Job", dashboardID: dashboard,
+                           profile: appState.activeProfile, runsIn: "atlas", isBotChat: false, state: ChatState())
+        }
+        appState.besideChatIDs = ["job-1"]
+        let here = chat(on: try XCTUnwrap(appState.dashboardIDOnScreen))
+        let resolver = appState.keptChatMediaResolver(here)
+        XCTAssertEqual(resolver.profile, "atlas")
+        XCTAssertEqual(resolver.dashboardID, here.dashboardID)
+        XCTAssertTrue(appState.keptChatMediaResolver(here) === resolver, "one instance, so its rows don't redraw")
+        let found = Task { await resolver.hostPaths(ofSentFile: "brief/a.pdf", keptChat: here) }
+        try await held.answer(["ok": true, "path": "/atlas/brief/a.pdf", "via": "chat"], toPathEnding: "/workspace/resolve")
+        let paths = await found.value
+        XCTAssertEqual(paths, ["/atlas/brief/a.pdf"])
+        let query = try XCTUnwrap(held.sent.last { $0.path.hasSuffix("/workspace/resolve") }?.query)
+        XCTAssertTrue(query.contains("profile=atlas"), query)
+
+        let asked = held.sent.count
+        let gone = appState.keptChatMediaResolver(chat(on: vps.id))
+        XCTAssertEqual(gone.dashboardID, vps.id)
+        let read = await gone.dataURL(for: "/vps/a.png")
+        XCTAssertNil(read)
+        XCTAssertEqual(held.sent.count, asked, "nothing is asked of the dashboard on screen")
+
+        let connection = HermesConnection(baseUrl: vps.normalizedURL, ticket: "held")
+        let farHeld = HeldDashboardRequests(baseURL: vps.normalizedURL)
+        addTeardownBlock { @MainActor in farHeld.releaseAll() }
+        appState.keptDashboardRuntimes[vps.id] = KeptDashboardRuntime(
+            client: HermesClient(connection: connection, profile: "default"),
+            bridge: farHeld.bridge, connection: connection, keptAt: Date())
+        let far = appState.keptChatMediaResolver(chat(on: vps.id))
+        XCTAssertEqual(far.dashboardID, vps.id)
+        let farRead = Task { await far.dataURL(for: "/vps/a.txt") }
+        try await farHeld.answer(["dataUrl": "data:text/plain;base64,aGk="], toPathEnding: "/api/fs/read-data-url")
+        let dataURL = await farRead.value
+        XCTAssertEqual(dataURL, "data:text/plain;base64,aGk=")
+        XCTAssertEqual(held.sent.count, asked, "nor here")
+    }
+
     /// #5258's review: another combined dashboard's chat, open in place, has
     /// its files on that dashboard: found and read there, never on the one
     /// on screen.

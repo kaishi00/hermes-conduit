@@ -1432,6 +1432,7 @@ struct V2Shell: View {
             .onDisappear {
                 // Sign-in replaces the shell; nothing covers the chat there.
                 appState.showSidebar = false
+                appState.chatShownBesideList = false
             }
     }
 
@@ -1526,6 +1527,9 @@ struct V2Shell: View {
                         .transition(.identity)
                 }
             }
+        }
+        .onChange(of: split && path(of: selectedTab).contains(.conversation), initial: true) { _, beside in
+            appState.chatShownBesideList = beside
         }
         // The bar floats over the screens instead of insetting them: hiding
         // it for a pushed chat then moves only the bar, not the layout of the
