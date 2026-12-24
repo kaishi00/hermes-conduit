@@ -78,11 +78,16 @@ struct PresentedComputer: Equatable {
     let name: String
     /// The bot asking, as the Bots list names it; empty for the main one.
     let bot: String
+    /// Run on this computer's ask (plugin `run-asks`, notifier#1748): may
+    /// the bot work on that computer (its commands and files)? Answered with
+    /// Allow Once, Allow in This Chat or Don't Allow, as on the computer.
+    let run: Bool
 
-    init(id: String, name: String, bot: String) {
+    init(id: String, name: String, bot: String, run: Bool = false) {
         self.id = id
         self.name = name
         self.bot = bot
+        self.run = run
     }
 
     init?(json: Any?) {
@@ -91,7 +96,7 @@ struct PresentedComputer: Equatable {
         else { return nil }
         let name = (entry["name"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         let bot = (entry["bot"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        self.init(id: id, name: String(name.prefix(80)), bot: String(bot.prefix(80)))
+        self.init(id: id, name: String(name.prefix(80)), bot: String(bot.prefix(80)), run: entry["kind"] as? String == "run")
     }
 }
 
@@ -642,6 +647,9 @@ enum PresentedConfirmOutcome: String {
     case declined
     /// The user wants to change it first; they say or type what.
     case edit
+    /// Run on this computer's Allow Once: a confirm for that one action
+    /// (`scope` "once"), never the chat.
+    case allowOnce = "once"
 }
 
 enum PresentedConfirmAnswerSource: String {
@@ -689,7 +697,9 @@ final class PresentedScreensSync: ObservableObject {
     /// reply writes draws, a page in a card and a few tags as text, so
     /// Hermes hears it may use it where no card fits (plugin 0.199+,
     /// ReplyHTML). "pc-asks": a computer's ask (Control from Hermes),
-    /// answered Allow or Don't Allow (plugin 0.205+). "pulse-added": the
+    /// answered Allow or Don't Allow (plugin 0.205+). "run-asks": Run on
+    /// this computer's ask, kept by Conduit for desktop, answered Allow Once,
+    /// Allow in This Chat or Don't Allow (notifier#1748). "pulse-added": the
     /// line ending a reply whose turn added to Pulse, ::conduit-pulse, is
     /// drawn in the user's language (plugin 0.245+, issue 4193). "local-card-media":
     /// media and composed cards draw gateway-local MEDIA: images through
@@ -710,7 +720,7 @@ final class PresentedScreensSync: ObservableObject {
     /// chart kind (RichChartView).
     static let features = ["maps-navigate", "show-cards", "chat-cards", "info-cards", "media-cards", "live-cards",
                            "text-drafts", "email-texts", "board-cards", "room-boards", "diff-cards", "composed-cards", "review-cards", "room-asks", "link-asks",
-                           "room-work", "pulse-looks", "pulse-more-shapes", "placed-boards", "reply-html", "pc-asks", "pulse-added", "local-card-media", "live-card-frames",
+                           "room-work", "pulse-looks", "pulse-more-shapes", "placed-boards", "reply-html", "pc-asks", "run-asks", "pulse-added", "local-card-media", "live-card-frames",
                            "pulse-prep", "card-code", "ui-cards", "card-pictures", "card-data", "card-pages", "card-charts"]
     /// The longest Say instead the host keeps.
     static let maxEditText = 2_000
@@ -916,10 +926,18 @@ final class PresentedScreensSync: ObservableObject {
               prompts.contains(where: { $0.isSame(as: prompt) }) else { return }
         // Nothing to confirm (a Link's question): never sent as a Share.
         if outcome == .confirmed, !prompt.canConfirm { return }
+        // Allow Once answers only Run on this computer's ask.
+        if outcome == .allowOnce, prompt.computer?.run != true { return }
+        // A yes said out loud lets in this one action: the chat-wide Allow is
+        // a tap on the button that says so, never a word that doesn't.
+        let sent: PresentedConfirmOutcome = source == .voice && outcome == .confirmed && prompt.computer?.run == true
+            ? .allowOnce : outcome
         prompts.removeAll { $0.isSame(as: prompt) }
         let scope = Self.scope(dashboard: dashboard, profile: prompt.profile)
         var list = results(for: scope).filter { ($0["id"] as? String) != prompt.id }
-        var result: [String: Any] = ["id": prompt.id, "outcome": outcome.rawValue, "via": source.rawValue]
+        var result: [String: Any] = ["id": prompt.id, "outcome": sent == .allowOnce ? "confirmed" : sent.rawValue,
+                                     "via": source.rawValue]
+        if sent == .allowOnce { result["scope"] = "once" }
         if outcome == .edit, let text = editText?.trimmingCharacters(in: .whitespacesAndNewlines), !text.isEmpty {
             result["edit_text"] = String(text.prefix(Self.maxEditText))
         }
