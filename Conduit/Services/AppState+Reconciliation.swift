@@ -2783,11 +2783,18 @@ extension AppState {
             shownChat.reconciliationCouldNotReachHermes = !resumeRPCFailedSessionNotFound
                 && Self.couldNotReachHermes(error)
             // Hermes answered, and this chat isn't coming: a copy that waited
-            // for it doesn't stay up read-only with nothing on its way.
+            // for it doesn't stay up read-only with nothing on its way. That
+            // holds for a failure a Retry could pass too, so it runs before
+            // the quiet verdict below (Eric's ruling, 2026-12-23, #5257).
             if !shownChat.reconciliationCouldNotReachHermes {
                 dropCopyWaitingForHermes()
                 if let conversationProfile { botChatOpenRefused = conversationProfile }
             }
+            // A restore that failed for now, over rows already on screen:
+            // the chat stays, and a pill says so with a Retry
+            // (ChatRestorePill), where a red line under the composer left
+            // only reopening the chat by hand.
+            var quietRestoreFailure: String?
             switch error {
             case is LegacyTranscriptOversizedError, DashboardTicketBridgeError.oversizedResponse:
                 // Oversized history responses carry their own user-facing
@@ -2803,10 +2810,41 @@ extension AppState {
                 shownChat.reconciliationSessionWasNotFound = true
                 chatSyncErrorMessage = AppLocalization.string("This chat is a Kanban task's worker, so only the board can run it. Open the task on the Kanban board and check its Worker Log.")
             default:
-                chatSyncErrorMessage = AppLocalization.string("Failed to restore this conversation: \(UserFacingError.message(for: error))")
+                let failure = AppLocalization.string("Failed to restore this conversation: \(UserFacingError.message(for: error))")
+                // Only an answer from Hermes: one that couldn't reach it
+                // is the saved copy's and the offline banner's to say. A
+                // chat that is gone, too long to resume, or on a profile
+                // this gateway doesn't serve keeps its own line: trying
+                // again would hear the same.
+                let refusal = error as? RpcError
+                let asksNoRetry = refusal.map {
+                    HermesClient.isSessionNotFoundError($0) || HermesClient.isResumeTooLongError($0) || $0.isProfileMismatch
+                } ?? false
+                // A server error on the history read, with the socket up,
+                // is an answer too, though the offline copy's rule counts
+                // it as Hermes being away.
+                var serverError = false
+                if case DashboardTicketBridgeError.http(let status, _) = error {
+                    serverError = (500...599).contains(status)
+                }
+                if !chatRowsOnScreen.isEmpty, !resumeRPCFailedSessionNotFound, !asksNoRetry,
+                   !shownChat.reconciliationCouldNotReachHermes || (serverError && isConnected),
+                   !shownChat.reconciliationWasIdentityRejected {
+                    quietRestoreFailure = failure
+                    transcriptFreshnessIsStale = true
+                } else {
+                    chatSyncErrorMessage = failure
+                }
             }
             // A later restore of the chat that works takes it down again.
-            shownChat.chatErrorShown = chatSyncErrorMessage.map { ChatErrorShown(message: $0, isRestoreFailure: true) }
+            // An earlier try's line for this chat would sit beside the pill.
+            if quietRestoreFailure != nil, let earlier = shownChat.chatErrorShown, earlier.isRestoreFailure,
+               chatSyncErrorMessage == earlier.message {
+                chatSyncErrorMessage = nil
+            }
+            shownChat.chatErrorShown = (quietRestoreFailure ?? chatSyncErrorMessage).map {
+                ChatErrorShown(message: $0, isRestoreFailure: true, isQuiet: quietRestoreFailure != nil)
+            }
             // A reconnect's resume that lost its connection too leaves the
             // copy's banner to say so.
             hideRestoreErrorUnderCopyWaitingForHermes()

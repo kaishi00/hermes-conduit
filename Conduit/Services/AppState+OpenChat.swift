@@ -143,6 +143,8 @@ extension AppState {
     /// before this open began.
     enum BotChatOpenOutcome: Equatable {
         case opened, superseded, failed
+        /// `SessionOpenOutcome.restoreFailed`.
+        case restoreFailed
     }
 
     /// How long a list's tap waits for a connection being made.
@@ -227,7 +229,8 @@ extension AppState {
                     return chatViewportTransitionIsCurrent(viewportTransitionGeneration ?? flight.transition)
                         ? .opened : .superseded
                 }
-                return chatViewportTransitionIsCurrent(flight.transition) ? .failed : .superseded
+                guard chatViewportTransitionIsCurrent(flight.transition) else { return .superseded }
+                return botChatRestoreFailedTransition == flight.transition ? .restoreFailed : .failed
             }
         }
         let beganTransition = viewportTransitionGeneration == nil
@@ -275,7 +278,7 @@ extension AppState {
         // A server switch cancelled it: what it says is the outgoing
         // server's, never the next one's (issue 2085).
         guard botOpenFenceIsCurrent(epoch: epoch, client: client) else { return .superseded }
-        return .failed
+        return botChatRestoreFailedTransition == transition ? .restoreFailed : .failed
     }
 
     /// Opens `bot`'s Bot Chat for a list of bots (a Bots Home portrait or
@@ -284,7 +287,9 @@ extension AppState {
     /// mark. The shell pushed the chat's screen as the list closed, over the
     /// chat open before: an open that fails, while still the latest
     /// navigation, goes back to the list rather than leave another chat
-    /// under this bot's tap. True when it opened.
+    /// under this bot's tap. A restore that failed for now is this bot's
+    /// own chat under its Retry, so the screen stays; it still isn't
+    /// `.opened`.
     /// A tap made while Conduit is still connecting (a cold launch, a
     /// reconnect) waits for the connection, up to `connectionWait`, under
     /// the chat's cover, and then opens; it fails, with its notice, only
@@ -293,6 +298,15 @@ extension AppState {
     /// with a saved copy shows that instead of failing (Eric, 2026-12-23).
     @discardableResult
     func openBotChatFromList(_ bot: BotProfile, connectionWait: Duration = AppState.listOpenConnectionWait) async -> Bool {
+        await openBotChatFromListOutcome(bot, connectionWait: connectionWait) == .opened
+    }
+
+    /// `openBotChatFromList` with its outcome, for a tap that keeps the
+    /// screen on a chat whose restore failed for now.
+    func openBotChatFromListOutcome(
+        _ bot: BotProfile,
+        connectionWait: Duration = AppState.listOpenConnectionWait
+    ) async -> BotChatOpenOutcome {
         let writes = errorMessageWrites
         let epoch = botRosterEpoch
         let waited = !(client != nil && isConnected) && isRecoveringConnection
@@ -313,7 +327,7 @@ extension AppState {
         // A server switch retired the list's marks with the rest of Bot
         // Mode's state: this open has no mark left to end, and a tap on the
         // next server's list may have made one under the same name.
-        guard epoch == botRosterEpoch else { return outcome == .opened }
+        guard epoch == botRosterEpoch else { return outcome }
         let pushed = botChatMarks[bot.name]?.pushed ?? false
         // The list shows (it went back, or it never closed): the error
         // shows with a chat's composer, which isn't there, so the list
@@ -330,7 +344,7 @@ extension AppState {
             }
         }
         endOpeningBotChat(bot.name)
-        return outcome == .opened
+        return outcome
     }
 
     /// Opens `bot`'s Bot Chat for a list's tap or a link, and shows its
@@ -415,9 +429,9 @@ extension AppState {
         beginOpeningBotChat(bot.name, label: bot.displayLabel)
         if zooms { botZoom.tap(bot.name) }
         Task { @MainActor in
-            let didOpen = await openBotChatFromList(bot)
-            if !didOpen, zooms { botZoom.openFailed(bot.name) }
-            opened(didOpen)
+            let outcome = await openBotChatFromListOutcome(bot)
+            if outcome != .opened, outcome != .restoreFailed, zooms { botZoom.openFailed(bot.name) }
+            opened(outcome == .opened)
         }
     }
 
@@ -435,6 +449,13 @@ extension AppState {
     ) {
         openBotChatFromHome(bot, zooms: zooms) { [weak self] opened in
             guard let self, opened, self.activeBotChatProfile == bot.name else {
+                // Its chat is up but not restored: the words wait in its
+                // composer, unsent.
+                if let self, self.openChatOpenFailureCanBeRetried, self.activeBotChatProfile == bot.name {
+                    self.prefillComposer(text)
+                    handed(true)
+                    return
+                }
                 handed(false)
                 return
             }
@@ -563,6 +584,7 @@ extension AppState {
                 "Could not open \(bot.displayLabel)'s Bot Chat."
             ), sessionIDs: [resumeID, registryID])
         }
+        if outcome == .restoreFailed { botChatRestoreFailedTransition = viewportTransitionGeneration }
         return outcome == .opened
     }
 
@@ -608,6 +630,7 @@ extension AppState {
             switch result.outcome {
             case .opened: return .opened
             case .superseded: return .superseded
+            case .restoreFailed: return .failed
             case .failed:
                 guard result.refused else { return .failed }
                 errorMessage = shownError
@@ -1230,6 +1253,7 @@ extension AppState {
     /// or another one), which the same open would hear again.
     func requestOpenSession(
         _ sessionId: String,
+        conversationProfile: String? = nil,
         onFailure: (@MainActor (_ sessionWasNotFound: Bool) -> Void)? = nil,
         onFailed: (@MainActor (_ refused: Bool) -> Void)? = nil
     ) -> Task<Bool, Never> {
@@ -1263,9 +1287,11 @@ extension AppState {
         explicitSessionOpenRequestID = requestID
         let task = Task { @MainActor [weak self] in
             guard let self else { return false }
-            let open = await self.performSessionOpenNotingRefusal(sessionId, reusing: nil)
+            let open = await self.performSessionOpenNotingRefusal(
+                sessionId, reusing: nil, conversationProfile: conversationProfile
+            )
             let outcome = open.outcome
-            if outcome == .failed, !Task.isCancelled {
+            if outcome == .failed || outcome == .restoreFailed, !Task.isCancelled {
                 onFailure?(open.sessionWasNotFound)
                 onFailed?(open.refused)
             }
@@ -1278,8 +1304,9 @@ extension AppState {
             self.explicitSessionOpenTask = nil
             // The open the list closed for didn't happen: the chat under it
             // is the one on screen again, read from its next listing on
-            // (issue 4390).
-            if !opened { self.releaseChatListHold() }
+            // (issue 4390). Not after a restore that failed for now: the
+            // tapped chat stays on screen under its Retry.
+            if !opened, outcome != .restoreFailed { self.releaseChatListHold() }
             return opened
         }
         explicitSessionOpenTask = task
@@ -1347,6 +1374,10 @@ extension AppState {
         case opened
         case superseded
         case failed
+        /// The restore failed for now over rows that stay on screen, under
+        /// the chat's Retry pill. A tap leaves the chat up; anything that
+        /// would act on the chat takes it as failed.
+        case restoreFailed
     }
 
     private func performSessionOpen(
@@ -1544,16 +1575,22 @@ extension AppState {
         // The picked chat's saved copy has done its job: its own transcript
         // (or none, for an empty chat) is up, or the open failed. Unless it
         // failed only because Hermes couldn't be reached: then the copy is
-        // the chat until the reconnect resumes it in place.
+        // the chat until the reconnect resumes it in place. Or unless the
+        // restore failed for now over that copy: its rows are what the
+        // Couldn't-restore pill sits over, and the Retry re-opens.
+        let keepsCopyForRetry = !reconciled && !Task.isCancelled
+            && shownChat.reconciliationToken == token
+            && openChatOpenFailureCanBeRetried
         if chatViewportTransitionIsCurrent(generation: transitionGeneration) {
-            if !reconciled, !Task.isCancelled, widgetLease?.isCurrent != false,
+            if !reconciled, !Task.isCancelled, widgetLease?.isCurrent != false, !keepsCopyForRetry,
                openCouldNotReachHermes(token: token, client: openingClient) {
                 keepCopyWaitingForHermes(
                     openedAs: sessionId,
                     listed: listedSession,
                     isBotChat: (conversationProfile ?? botConversationProfile(for: sessionId)) != nil
                 )
-            } else if offlineChatPresentation?.picked?.sessionIDs.contains(sessionId) == true {
+            } else if !keepsCopyForRetry,
+                      offlineChatPresentation?.picked?.sessionIDs.contains(sessionId) == true {
                 dismissOfflineChatPresentation()
             }
         }
@@ -1586,6 +1623,13 @@ extension AppState {
             // longer has it: a refusal that may pass keeps its rows.
             if let leftReply, verdictIsOwn && shownChat.reconciliationListedSessionIsGone {
                 releaseFollowedChat(answering: leftReply.sessionIDs)
+            }
+            // A restore that failed for now over rows on screen leaves the
+            // chat where it is: its pill offers the Retry, and walking the
+            // person back out of the chat took that away. A chat Hermes
+            // refused or no longer has still ends the open.
+            if verdictIsOwn, !Task.isCancelled, openChatOpenFailureCanBeRetried {
+                return (.restoreFailed, false, false)
             }
             return (
                 .failed,

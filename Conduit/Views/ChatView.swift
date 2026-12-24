@@ -383,6 +383,15 @@ struct ChatView: View {
                 MinimisedLiveVoiceBar()
                     .transition(.conduitSlide(edge: .bottom, reduceMotion: composerReduceMotion))
             }
+            // Restoring the chat failed for now over the rows on screen. In
+            // this bar, not over the transcript, so the last message can
+            // still be scrolled clear of it.
+            if appState.showsChatRestorePill, !showsOfflineBanner {
+                ChatRestorePill(retry: { appState.retryOpenChatRead() })
+                    .padding(.horizontal, 18)
+                    .padding(.bottom, 4)
+                    .transition(.opacity)
+            }
             planDock
             // What the chat still runs in the background: its Kanban tasks
             // (desktop issue 553) and background processes, on one line

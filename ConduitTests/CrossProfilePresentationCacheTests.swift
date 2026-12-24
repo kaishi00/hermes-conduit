@@ -7815,6 +7815,60 @@ extension CrossProfilePresentationCacheTests {
         XCTAssertEqual(appState.messages.map(\.id), ["live-1"], "the live transcript replaces the saved copy once loaded")
     }
 
+    /// The pill's Retry over a far chat's saved copy opens it again on its
+    /// own dashboard's Hermes, not the one on screen.
+    func testRetryOverAFarChatsSavedCopyAsksItsOwnHermes() async throws {
+        let dir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("FarRetryOfflineCopy-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        addTeardownBlock { try? FileManager.default.removeItem(at: dir) }
+
+        var askedOf: [HermesClient] = []
+        var operations = switchLifecycleOperations(workCatalog: []) { _ in [] }
+        operations.persistedTranscript = { _, _, _ in .unavailable }
+        operations.openSession = { client, _, _ in
+            askedOf.append(client)
+            throw RpcError(code: 5000, message: "history restore failed")
+        }
+        let store = OfflineChatCacheStore(directory: dir, writesAsynchronously: false)
+        let (appState, mac, vps, _, _) = try await combinedDashboards(operations: operations, offlineChatCache: store)
+        store.record(
+            dashboardID: mac.id,
+            profile: "default",
+            sessionID: "mac-1",
+            identities: ["mac-1"],
+            title: "Saved far chat",
+            messages: [ChatMessage(id: "saved-far-1", role: .assistant, content: "Cached on Mac", timestamp: "ts-s1")],
+            sessions: [session("mac-1", profile: "default")]
+        )
+
+        await appState.switchDashboard(to: vps.id)
+        // The screen's own Hermes, which a Retry must not ask.
+        let home = HermesClient(
+            connection: HermesConnection(baseUrl: vps.normalizedURL, ticket: "ticket"), profile: "default"
+        )
+        appState.client = home
+        appState.isConnected = true
+        let kept = try XCTUnwrap(appState.keptDashboardRuntimes[mac.id])
+        var row = session("mac-1", profile: "default")
+        row.combinedDashboardID = mac.id
+        appState.combinedDashboardChats[mac.id] = CombinedDashboardChats(
+            bridge: ObjectIdentifier(kept.bridge), profiles: ["default"], sessions: [row], at: Date()
+        )
+        appState.openCombinedChat(row, in: mac.id)
+        try await waitUntilOrFail("the far open's pill") {
+            appState.openChatOpenFailureCanBeRetried && appState.explicitSessionOpenTask == nil
+        }
+        XCTAssertTrue(appState.showsOfflineChatCopy)
+        let asked = askedOf.count
+
+        appState.retryOpenChatRead()
+        try await waitUntilOrFail("the Retry's resume") { askedOf.count > asked }
+
+        XCTAssertTrue(askedOf.last === kept.client)
+        XCTAssertEqual(appState.farChatDashboardID, mac.id)
+    }
+
     /// A far chat whose dashboard drops after its saved copy's read began
     /// and before it answered still shows that copy, under its own
     /// dashboard and profile, never the screen's (#3208's review, issue 3211).
