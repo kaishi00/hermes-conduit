@@ -1315,6 +1315,25 @@ extension AppStateVoiceCapabilityTests {
         XCTAssertGreaterThan(Set(shades).count, 8)
     }
 
+    /// A page kept on another dashboard goes by that dashboard's plugin, not the one on screen's.
+    @MainActor
+    func testAKeptPageExportsWhenItsOwnDashboardCan() {
+        let here = SavedDashboard(id: UUID(), label: "Here", normalizedURL: "https://here-\(UUID().uuidString.lowercased()).invalid")
+        let far = SavedDashboard(id: UUID(), label: "Far", normalizedURL: "https://far-\(UUID().uuidString.lowercased()).invalid")
+        let appState = AppState(dashboardRegistry: SavedDashboardRegistry(activeDashboardID: here.id, dashboards: [here, far]))
+        let connection = HermesConnection(baseUrl: far.normalizedURL, ticket: "t")
+        let client = HermesClient(connection: connection, profile: "default", keepaliveInterval: nil, monitorsPath: false)
+        let held = HeldDashboardRequests(baseURL: far.normalizedURL, dashboardID: far.id)
+        addTeardownBlock { @MainActor in held.releaseAll() }
+        let kept = KeptDashboardRuntime(client: client, bridge: held.bridge, connection: connection, keptAt: Date())
+        appState.keptDashboardRuntimes[far.id] = kept
+        let page = PageSource(profile: "default", dashboardID: far.id)
+        XCTAssertFalse(appState.pagesClient(for: page).exports, "not told yet")
+        kept.runtime.notifierPlugin.state = .reported(version: nil, capabilities: [CardExportAccess.capability])
+        XCTAssertTrue(appState.pagesClient(for: page).exports)
+        XCTAssertFalse(appState.pagesClient(for: PageSource(profile: "default")).exports)
+    }
+
     /// Its live picture, or the frame it's scrubbed to.
     @MainActor
     func testACardsPictureShowsTheFrameItIsScrubbedTo() async throws {
@@ -1380,6 +1399,7 @@ extension AppStateVoiceCapabilityTests {
         ]]]]
         let asCame = await CardPicture.png(of: table, in: EnvironmentValues())
         let again = await CardPicture.png(of: table, in: EnvironmentValues())
+        XCTAssertNotNil(asCame)
         XCTAssertEqual(asCame, again)
         let sorted = await CardPicture.png(of: table, as: CardLook(sorts: [[0, 0]: RichTableSort(column: 0, ascending: false)]), in: EnvironmentValues())
         XCTAssertNotNil(sorted)
