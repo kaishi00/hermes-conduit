@@ -450,7 +450,7 @@ extension AppStateVoiceCapabilityTests {
             sent = body
             return ["ok": true, "prompts": []]
         }
-        XCTAssertEqual(sent["features"] as? [String], ["maps-navigate", "show-cards", "chat-cards", "info-cards", "media-cards", "live-cards", "text-drafts", "email-texts", "board-cards", "room-boards", "diff-cards", "composed-cards", "review-cards", "room-asks", "link-asks", "room-work", "pulse-looks", "pulse-more-shapes", "placed-boards", "reply-html", "pc-asks", "pulse-added", "local-card-media", "live-card-frames", "pulse-prep", "card-code", "ui-cards", "card-pictures", "card-data", "card-pages", "card-charts"])
+        XCTAssertEqual(sent["features"] as? [String], ["maps-navigate", "show-cards", "chat-cards", "info-cards", "media-cards", "live-cards", "text-drafts", "email-texts", "board-cards", "room-boards", "diff-cards", "composed-cards", "review-cards", "room-asks", "link-asks", "room-work", "pulse-looks", "pulse-more-shapes", "placed-boards", "reply-html", "pc-asks", "run-asks", "pulse-added", "local-card-media", "live-card-frames", "pulse-prep", "card-code", "ui-cards", "card-pictures", "card-data", "card-pages", "card-charts"])
     }
 
     func testRunWorksAskIsARoomsAskToStartWork() throws {
@@ -733,6 +733,43 @@ extension AppStateVoiceCapabilityTests {
         XCTAssertFalse(prompt.isAsk, "no Say instead")
         XCTAssertNil(PresentedConfirm(json: ["id": "p", "title": "T"])?.computer)
         XCTAssertTrue(PresentedScreensSync.features.contains("pc-asks"))
+    }
+
+    /// notifier#1748: Run on this computer's ask, kept by Conduit for
+    /// desktop, is answered here as on the computer: Allow Once goes as a
+    /// confirm for that one action, and only on that ask.
+    func testRunOnThisComputersAskTakesAllowOnceAndOnlyItDoes() async throws {
+        let suite = "present-tests-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let sync = PresentedScreensSync(defaults: defaults)
+        var bodies: [[String: Any]] = []
+        let listed: [[String: Any]] = [
+            ["id": "run-1", "title": "Allow Atlas to work on Asuka?", "action_label": "Allow",
+             "pc": ["computer": "asuka-1", "name": "Asuka", "bot": "Atlas", "kind": "run"]],
+            ["id": "pc-1", "title": "Allow Atlas to control Asuka?", "action_label": "Allow",
+             "pc": ["computer": "asuka-1", "name": "Asuka", "bot": "Atlas"]],
+        ]
+        let exchange: PresentedScreensSync.Request = { _, body in
+            bodies.append(body)
+            return ["ok": true, "prompts": bodies.count == 1 ? listed : []]
+        }
+        await sync.sync(dashboard: "host", profile: "default", installationID: "i", request: exchange)
+        let run = try XCTUnwrap(sync.prompts.first { $0.id == "run-1" })
+        let control = try XCTUnwrap(sync.prompts.first { $0.id == "pc-1" })
+        XCTAssertEqual(run.computer, PresentedComputer(id: "asuka-1", name: "Asuka", bot: "Atlas", run: true))
+        XCTAssertEqual(control.computer?.run, false)
+        // Control from Hermes has no Allow Once: it stays waiting.
+        sync.answer(control, outcome: .allowOnce, via: .tap)
+        XCTAssertTrue(sync.prompts.contains { $0.id == "pc-1" })
+        sync.answer(run, outcome: .allowOnce, via: .tap)
+        await sync.sync(dashboard: "host", profile: "default", installationID: "i", request: exchange)
+        let results = try XCTUnwrap(bodies.last?["results"] as? [[String: Any]])
+        let sent = try XCTUnwrap(results.first { $0["id"] as? String == "run-1" })
+        XCTAssertEqual(sent["outcome"] as? String, "confirmed")
+        XCTAssertEqual(sent["scope"] as? String, "once")
+        XCTAssertNil(results.first { $0["id"] as? String == "pc-1" })
+        XCTAssertTrue(PresentedScreensSync.features.contains("run-asks"))
     }
 
     func testTheOpenChatsComputerIsFoundByAnyIdItGoesBy() {

@@ -12,7 +12,9 @@
 //  Hermes asks yours) names them the same way, with Share only when there's
 //  an answer to share. Run work's ask (your agent starts work for a room)
 //  offers Change it, Don't start and Start. A computer's ask (Control from
-//  Hermes: may a bot control your computer?) offers Don't Allow and Allow.
+//  Hermes: may a bot control your computer?) offers Don't Allow and Allow;
+//  Run on this computer's (may a bot work there?) Don't Allow, Allow Once
+//  and Allow in This Chat, as the computer's own window does.
 //  Another bot's confirmation names that bot, and over a call it isn't
 //  answered out loud (issue 4547).
 //
@@ -109,7 +111,10 @@ struct PresentedConfirmPanel: View {
 
     /// A room's, a Link's or the computer's ask, said as such.
     private var sourceAsker: String? {
-        if prompt.computer != nil { return AppLocalization.string("Control from Hermes", table: .chat) }
+        if let computer = prompt.computer {
+            return computer.run ? AppLocalization.string("Run on this computer", table: .chat)
+                : AppLocalization.string("Control from Hermes", table: .chat)
+        }
         if let name = prompt.room?.name, !name.isEmpty {
             return AppLocalization.string("Asked in \(name)", table: .chat)
         }
@@ -303,6 +308,25 @@ struct PresentedConfirmPanel: View {
                 .padding(.horizontal, 8)
         }
         .buttonStyle(PressableButtonStyle())
+        // Run on this computer: this one action, not the chat.
+        if prompt.computer?.run == true {
+            Button {
+                Haptics.selection()
+                onAnswer(.allowOnce)
+            } label: {
+                Text(AppLocalization.string("Allow Once", table: .chat))
+                    .scaledFont(.body.weight(.semibold))
+                    .frame(minWidth: 64, minHeight: 44)
+                    .padding(.horizontal, 6)
+            }
+            .buttonStyle(PressableButtonStyle())
+            .conduitGlassControl(cornerRadius: 22)
+        }
+    }
+
+    /// The primary action: Run on this computer's lets the whole chat in.
+    private var primaryLabel: String {
+        prompt.computer?.run == true ? AppLocalization.string("Allow in This Chat", table: .chat) : prompt.actionLabel
     }
 
     @ViewBuilder
@@ -313,7 +337,7 @@ struct PresentedConfirmPanel: View {
                 Haptics.medium()
                 onAnswer(.confirmed)
             } label: {
-                Text(verbatim: prompt.actionLabel)
+                Text(verbatim: primaryLabel)
                     .scaledFont(.body.weight(.semibold))
                     .foregroundStyle(Color.conduitBackgroundColor)
                     .frame(minWidth: 96, minHeight: 44)

@@ -6991,7 +6991,13 @@ same wordings read) · the phone's notice while an ask waits on the computer
 (an Input needed push for the chat, "Waiting for your Allow on Agriass-Air:
 Run a command: ls", and the chat's step waiting on the user until the
 computer answers; the plugin's `device_asks`, which hears every app's ask,
-Hermes Desktop's too) · the notifier's README (its section on these asks) · Control from Hermes (its downloaded cua-driver is what
+Hermes Desktop's too) · the phone's answer to Conduit for desktop's ask (its
+copy, kept with the bot's plugin as a computer's ask with `kind` "run", in the
+confirm panel as Run on this computer: Don't Allow, Allow Once, Allow in This
+Chat; the first answer counts and closes the window on the computer; its own
+notification replaces the Input needed push; notifier `run-asks`) · another
+computer's copy in the desktop's confirm panel, with the same three answers ·
+the notifier's README (its section on these asks) · Control from Hermes (its downloaded cua-driver is what
 Hermes' `computer_use` drives here, over `device.exec`; its bar shows who while
 a bot does, and its Stop ends that and the permission of every bot on the screen lately) · the
 desktop's README · the plugin's `conduit_user_computer` turn line and
@@ -6999,12 +7005,12 @@ description (say `computer_use` with `device="user"` reaches the same computer,
 notifier #1532; the tools, prompt and routing are otherwise Hermes' own) · the Watch and CarPlay (not
 applicable: the phone doesn't run commands)
 
-**Desktop app:** has it: `desktop/src/main/thisComputer.ts` (the authority, the declaration, the ask), `desktop/src/main/thisComputerExec.ts` (the computer's facts, the shell, the runner, ported from Hermes Desktop), `desktop/src/renderer/src/components/ThisComputerSetting.tsx`; the screen through Control from Hermes' driver and bar (`desktop/src/main/pcControl.ts`, `desktop/src/main/pcDriver.ts`, desktop#1739).
+**Desktop app:** has it: `desktop/src/main/thisComputer.ts` (the authority, the declaration, the ask; askHereAndOnPhone and pluginPhoneAsks keep, follow and settle the phone's copy, desktop PR pending), another computer's copy in `desktop/src/renderer/src/state/presented.ts` and `desktop/src/renderer/src/components/ConfirmPanel.tsx`, `desktop/src/main/thisComputerExec.ts` (the computer's facts, the shell, the runner, ported from Hermes Desktop), `desktop/src/renderer/src/components/ThisComputerSetting.tsx`; the screen through Control from Hermes' driver and bar (`desktop/src/main/pcControl.ts`, `desktop/src/main/pcDriver.ts`, desktop#1739).
 
 **Code**
 - Desktop: `desktop/src/main/thisComputer.ts`, `desktop/src/main/thisComputerExec.ts`, `desktop/src/main/connection.ts` (DeviceGatewayClient, userDevice, deviceRequest, deviceCancel), `desktop/src/main/keptHosts.ts` (redeclareDevice), `desktop/src/renderer/src/components/ThisComputerSetting.tsx`, `desktop/src/renderer/src/state/transcript.ts` (onUserComputer, refusedOnUser, a step's onUser and notRun), `desktop/src/main/pcControl.ts` (showScreenBar, deviceFactsChanged on download), `desktop/src/main/pcDriver.ts` (driverPath), `desktop/src/vendor/hermes-shared/user-device.ts` (Hermes' wire types, synced from v1.0.3), `desktop/test/thisComputer.test.ts`
-- iOS: `Conduit/Views/ChatActivityRows.swift` (ChatStepPlace: `device: "user"` in a step's arguments, Hermes' not-run wordings in its error), `Conduit/Views/ChatView.swift` (ChatStepPlaceLine under the tool row's words), `ConduitTests/ChatTypographyTests+StepRows.swift`
-- Notifier: `notifier/device_asks.py` (wraps the gateway's device route; an ask open past NOTICE_AFTER_S pushes), `notifier/tests/test_device_asks.py`, `notifier/upstream/test_device_asks.py`
+- iOS: `Conduit/Views/ChatActivityRows.swift` (ChatStepPlace: `device: "user"` in a step's arguments, Hermes' not-run wordings in its error), `Conduit/Views/ChatView.swift` (ChatStepPlaceLine under the tool row's words), `ConduitTests/ChatTypographyTests+StepRows.swift`, `Conduit/Services/PresentedScreens.swift` (PresentedComputer.run, `run-asks`, allowOnce sent as a confirm with `scope` "once"), `Conduit/Views/PresentedConfirmPanel.swift` (Run on this computer's three answers), `ConduitTests/PresentedScreensTests.swift`
+- Notifier: `notifier/device_asks.py` (wraps the gateway's device route; an ask open past NOTICE_AFTER_S pushes, unless the computer kept a copy the phone answers), `notifier/present_store.py` (ask_run, `pc.kind` "run", `scope` "once", run_ask_for), `notifier/dashboard/api/pc_control.py` (POST /pc/asks, scope on /pc/ask, DELETE /pc/ask), `notifier/tests/test_device_asks.py`, `notifier/tests/test_pc_control.py`, `notifier/upstream/test_device_asks.py`
 - Hermes (upstream, hermes-agent): gateway/user_device_bridge.py, tools/user_device/, terminal_backends/device.py, tools/computer_use/cua_backend_device.py
 
 **Rulings**
@@ -7015,16 +7021,17 @@ applicable: the phone doesn't run commands)
 - Nothing about the computer leaves the app while it's off: a Hermes hears only the install id and Off.
 - The screen has two routes, one driver: a chat this socket is attached to uses Hermes' `computer_use` with `device="user"` (stage 2, desktop#1739); chats it isn't attached to (the phone, scheduled jobs, Bot Chat) keep Control from Hermes (`conduit_user_computer`), which Hermes' device route can't reach. Both show the same bar, and one Stop ends both (for the bots on the screen).
 
-- The phone tells, it doesn't answer: the app on the computer mints the grant each command carries and refuses any other, so only the computer can allow. An ask still open after three seconds pushes Input needed naming the computer and the action, once; one the computer answers at once (a chat it already allowed, Hermes Desktop's agent switched on) pushes nothing. It's the plugin's, on Hermes' route, so Hermes Desktop's asks reach the phone too (notifier issue 1748).
+- The phone and the desktop are one user (Eric 2026-12-24: "the desktop and iOS app should be treated as the same actor"): Conduit for desktop's ask is answered on the phone with the same three answers, and the first answer counts wherever it's given. The computer still mints every grant; the phone's answer only tells it which. Hermes Desktop's ask is the computer's alone, since that app mints its grants and refuses any other: an ask still open after three seconds pushes Input needed naming the computer and the action, once; one the computer answers at once (a chat it already allowed, Hermes Desktop's agent switched on) pushes nothing (notifier issue 1748).
 
 **Open gaps**
-- The phone can't answer the ask. Conduit for desktop could follow a phone answer the way Control from Hermes' ask does; Hermes Desktop's can't, as its app mints the grant (notifier issue 1748).
-- The notice stays in Notification Center after the computer answers.
+- The phone can't answer Hermes Desktop's ask, as its app mints the grant (notifier issue 1748).
+- The notice, and the phone's copy's notification, stay in Notification Center after the computer answers.
+- The phone's answer is untested on a device and against a live Hermes.
 - On Hermes 1.0.0 to 1.0.2, which reads no `off_profiles`, an unticked bot is still offered `device="user"` and refused when it uses it.
 - On Linux, screenshots Hermes takes through `cua-driver` on this path can show the control bar (Control from Hermes keeps it out of its own captures; this path's captures run inside the command).
 - The phone's mark is untested on a device: the live test (12-13, Asuka against Eric's Hermes once updated to 1.0.3: the ask, commands, a file read, the screen with the bar, Stop) ran on the desktop.
 
-**Checked:** 2026-12-19, #4984 (the phone's notice while an ask waits, notifier#1760); 2026-12-14, #4585 (Stop's scope and a closed socket's commands, desktop#1821); 2026-12-13, #4492 (stage 3: the phone's step row says where a step ran); 2026-12-13, #4485 (stage 2 with desktop#1739)
+**Checked:** 2026-12-24, map PR pending (the phone answers Conduit for desktop's ask, notifier PR pending, desktop PR pending); 2026-12-19, #4984 (the phone's notice while an ask waits, notifier#1760); 2026-12-14, #4585 (Stop's scope and a closed socket's commands, desktop#1821); 2026-12-13, #4492 (stage 3: the phone's step row says where a step ran); 2026-12-13, #4485 (stage 2 with desktop#1739)
 
 ## Composer Return key
 
