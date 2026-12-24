@@ -195,6 +195,25 @@ extension AppState {
         return act(onRuntime: runtime) { dashboardTicketBridge }
     }
 
+    /// `hostPaths(ofSentFile:)` for a file sent in the kept chat: looked up
+    /// with its own ids on its own dashboard. Its working folder isn't known
+    /// here, so what the plugin doesn't find is looked for in the home
+    /// folder, never in the folder of the chat on screen.
+    func hostPaths(ofSentFile path: String, keptChat chat: BackgroundChat) async -> [String] {
+        let trimmed = path.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !Self.isAbsoluteWorkspacePath(trimmed) else { return [trimmed] }
+        let ids = keptChatCardSessions(chat)
+        if !ids.isEmpty, let runtime = keptChatRuntime(for: chat),
+           act(onRuntime: runtime, { notifierPlugin.reports(WorkspaceFilesClient.resolveCapability) }),
+           let bridge = keptChatCardBridge(chat) {
+            let files = WorkspaceFilesClient(profile: keptChatConversationProfile(chat), request: { path, method, body in
+                try await bridge.requestJSON(path: path, method: method, body: body, timeoutMilliseconds: 45_000)
+            })
+            if let found = try? await files.resolve(path: trimmed, sessionIDs: ids) { return [found] }
+        }
+        return Self.sentFileCandidates(trimmed, inFolder: trimmed)
+    }
+
     /// Where a kept chat's cards save, kept or not: its dashboard while it's
     /// connected, so the save its cards make as its pane closes still lands.
     func keptChatCardSaveBridge(_ chat: BackgroundChat) -> DashboardTicketBridge? {

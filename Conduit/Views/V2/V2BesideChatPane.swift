@@ -466,11 +466,11 @@ private struct V2BesideChatRows: View {
                         ThinkingCard(message: row, live: true)
                             .allowsHitTesting(false)
                     } else {
-                        // Only a row with cards takes taps, and in it only its
-                        // cards (MessageBubble reads chatRowsKeptChat).
+                        // Only a row with cards or files takes taps, and in it
+                        // only those (MessageBubble reads chatRowsKeptChat).
                         MessageBubble(message: row, gatewayResolver: gatewayResolver)
                             .equatable()
-                            .allowsHitTesting(takesTaps && BesideChatCards.holdsCards(row, boards: boards, workRows: workRows))
+                            .allowsHitTesting(takesTaps && BesideChatCards.takesTaps(row, boards: boards, workRows: workRows))
                     }
                 }
                 if let thinking = chat.liveThinkingRow {
@@ -492,7 +492,8 @@ private struct V2BesideChatRows: View {
             .padding(.horizontal, 16)
             .padding(.vertical, 12)
             // Nothing here acts on its chat but its cards (Eric, 2026-12-23),
-            // which act on it: Swap opens it for the rest.
+            // which act on it: Swap opens it for the rest. Its files open to
+            // look at or play, which acts on no chat (Eric, 2026-12-24).
         }
         .defaultScrollAnchor(.bottom)
         .chatRowsBeside(profile: chat.profile, isBusy: isRunning, boards: boards, chat: chat)
@@ -501,9 +502,29 @@ private struct V2BesideChatRows: View {
     }
 }
 
-/// The kept pane's cards, the only part of its rows that takes taps
-/// (Eric, 2026-12-23).
+/// The kept pane's cards and files, the only parts of its rows that take
+/// taps (Eric, 2026-12-23 and 2026-12-24).
 enum BesideChatCards {
+    /// Whether `row` takes taps in the pane at all.
+    static func takesTaps(_ row: ChatMessage, boards: LineBoards.Placement,
+                          workRows: [Int: WorkstreamBrief.Receipt] = [:]) -> Bool {
+        holdsFiles(row) || holdsCards(row, boards: boards, workRows: workRows)
+    }
+
+    /// Whether `row` may draw a picture or a file to open: one a reply
+    /// attached (`MEDIA:`), or one sent with a message. A cheap look, not a
+    /// parse, as it's asked on every redraw: the row's own views take taps
+    /// only where one is drawn. Not a failed turn's row, which draws its
+    /// error card, whose buttons act on the chat on screen, nor a steer,
+    /// which draws no files.
+    static func holdsFiles(_ row: ChatMessage) -> Bool {
+        switch row.role {
+        case .user: return !row.isSteer && row.attachments?.isEmpty == false
+        case .assistant, .partial: return row.turnFailure == nil && ChatImageGallery.mayHoldPictures(row.content)
+        default: return false
+        }
+    }
+
     /// Whether `row` draws cards in the pane: Hermes' conduit_show with its
     /// board, a reply that writes a card or whose lines place boards the
     /// pane holds, or a workstream's card, which opens for the rest of its

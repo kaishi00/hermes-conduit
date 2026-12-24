@@ -181,9 +181,9 @@ private func filmRecord(online: Bool = false) -> [String: Any] {
         ["id": "c0", "kind": "change", "text": "Sent already", "status": "sent", "created": 5],
     ]
     let shelf: [[String: Any]] = [
-        ["id": "s1", "title": "Poster", "kind": "image", "file": "shelf/poster.png", "by": "Nahida",
+        ["id": "s1", "title": "Poster", "kind": "png", "file": "shelf/poster.png", "by": "Nahida",
          "version": 2, "approved": false, "created": 30, "note": "Dusk"],
-        ["id": "s2", "title": "Old take", "kind": "video", "file": "shelf/old.mp4", "by": "Nahida",
+        ["id": "s2", "title": "Old take", "kind": "mp4", "file": "shelf/old.mp4", "by": "Nahida",
          "version": 1, "approved": false, "declined": true, "created": 40],
     ]
     let cuts: [String: Any] = ["working": working, "approved": approved]
@@ -307,6 +307,39 @@ final class StudioFilmsTests: XCTestCase {
         XCTAssertEqual(film.inbox.last?.why, "The Cut changed")
         XCTAssertEqual(film.previews, ["cuts/working-3f.mp4"])
         XCTAssertEqual(film.updatedStamp, 1_765_000_000.5)
+    }
+
+    /// Studio names a Shelf file's kind by its format (production.ts's
+    /// publish), never as image, video or audio: the phone reads what it is,
+    /// so its thumbnail, picture or player shows (Eric, 2026-12-24).
+    func testAShelfFilesKindIsReadFromItsFormat() throws {
+        let formats = ["video": ["mp4", "mov", "webm", "m4v", "mkv", "avi", "MP4"],
+                       "image": ["png", "jpg", "jpeg", "webp", "gif", "heic", "avif"],
+                       "audio": ["mp3", "wav", "m4a", "aac", "ogg", "flac"]]
+        for (media, kinds) in formats {
+            for kind in kinds {
+                let item = try XCTUnwrap(StudioShelfItem(["id": "a", "kind": kind, "file": "shelf/83db.\(kind)"]))
+                XCTAssertEqual(item.kind, media, kind)
+            }
+            // one already named as media stays, whatever its file is called
+            let named = try XCTUnwrap(StudioShelfItem(["id": "a", "kind": media, "file": "shelf/83db"]))
+            XCTAssertEqual(named.kind, media)
+        }
+        let other = try XCTUnwrap(StudioShelfItem(["id": "a", "kind": "zip", "file": "shelf/83db.zip"]))
+        XCTAssertEqual(other.kind, "zip")
+        let film = try XCTUnwrap(StudioFilm(filmRecord()))
+        XCTAssertEqual(film.shelf.map(\.kind), ["video", "image"])
+    }
+
+    /// A downloaded preview is named for what the host sends (an MP4, an
+    /// M4A), not for the film's own file, since the player goes by its name.
+    func testADownloadedPreviewIsNamedForWhatItIs() {
+        XCTAssertEqual(StudioFilmsClient.previewName("shelf/83db.mov"), "83db.mp4")
+        XCTAssertEqual(StudioFilmsClient.previewName("shelf/83db.webm"), "83db.mp4")
+        XCTAssertEqual(StudioFilmsClient.previewName("shelf/83db.wav"), "83db.m4a")
+        XCTAssertEqual(StudioFilmsClient.previewName("cuts/working-3f.mp4"), "working-3f.mp4")
+        XCTAssertEqual(StudioFilmsClient.previewName("shelf/still.png"), "still.png")
+        XCTAssertEqual(StudioFilmsClient.previewName(""), "preview")
     }
 
     func testAnActGoesToTheFilmsInboxWithTheRecordItWasMadeOn() async throws {

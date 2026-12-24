@@ -460,6 +460,9 @@ struct ConduitApp: App {
             // argument branch must be too.
             if ProcessInfo.processInfo.arguments.contains(SelectionFixtureView.launchArgument) {
                 SelectionFixtureView()
+            } else if StudioFilesFixtureView.isEnabled {
+                StudioFilesFixtureView()
+                    .environmentObject(appState)
             } else {
                 rootContent
             }
