@@ -75,6 +75,8 @@ protocol ComposerChat: AnyObject, Sendable {
     var slashSubcommands: [String: [String]] { get }
     var composerMentionCandidates: [MentionAutocomplete.Candidate] { get }
     var planAlertOnScreen: PlanAlertShown? { get }
+    /// The reasoning levels its model takes.
+    var reasoningLevelsOnScreen: [ReasoningEffortLevel] { get }
     @discardableResult
     func refreshContextUsage() async -> ContextBreakdown?
     func noteComposerUserEdit()

@@ -96,7 +96,10 @@ struct KanbanTaskComposerView: View {
                 seedWorkspaceFromBoard()
             }
             .sheet(isPresented: $showModelSheet) {
-                KanbanModelOverrideSheet(value: modelOverrideBinding)
+                KanbanModelOverrideSheet(
+                    value: modelOverrideBinding,
+                    profile: draft.assignee.requestValue(resolvedDefaultAssignee: resolvedDefaultAssignee)
+                )
                     .environment(store)
                     .environmentObject(appState)
                     .foldAwareDetents([.medium, .large])
@@ -469,6 +472,8 @@ struct KanbanModelOverrideSheet: View {
     @Environment(KanbanStore.self) private var store
     @Environment(\.dismiss) private var dismiss
     @Binding var value: TaskModelOverride
+    /// The profile that runs the task; nil while it has none.
+    let profile: String?
 
     @State private var providers: [KanbanModelProviderOption] = []
     /// The roster shown is the one kept from last time (#1533): its models
@@ -482,6 +487,9 @@ struct KanbanModelOverrideSheet: View {
     @State private var loadFailed = false
     @State private var customProvider = ""
     @State private var customModel = ""
+    /// The models of the profile that runs the task: the plugin's roster
+    /// names models alone, not the reasoning levels each one takes.
+    @State private var profileProviders: [ProviderInfo] = []
 
     private var inheritCopy: String { AppLocalization.string("Inherit from profile", table: .tasks) }
 
@@ -525,6 +533,9 @@ struct KanbanModelOverrideSheet: View {
                 }
             }
             .task { await loadOptions() }
+            .task(id: profile) {
+                if let profile { profileProviders = await store.modelProviders(of: profile) } else { profileProviders = [] }
+            }
             .onAppear {
                 seedCustomFields()
                 showKept()
@@ -541,7 +552,8 @@ struct KanbanModelOverrideSheet: View {
                 ProviderInfo(
                     name: option.slug,
                     models: option.models.map { ModelInfo(id: $0, label: nil, reasoningCapable: false) },
-                    displayName: option.label
+                    displayName: option.label,
+                    reasoningCapabilities: profileProviders.row(named: option.slug)?.reasoningCapabilities ?? [:]
                 )
             },
             loaded: showsKept || optionsAnswered,

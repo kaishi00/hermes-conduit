@@ -901,6 +901,9 @@ struct ComposerBar: View {
             // The ring's dot is the chat on screen's.
             guard writesToChatOnScreen else { return }
             await appState.refreshPlanLimits(maxAge: AppState.planLimitsRingMaxAge, afterChatOnScreen: true)
+            // Cancelled as the chat changed: the next one's asks for itself.
+            guard !Task.isCancelled else { return }
+            await appState.readReasoningLevelsOfBotChatOnScreen()
         }
         .task(id: updates.inputs.draftKeyOnScreen) {
             // A voice message Conduit stopped before it went is offered
@@ -2163,13 +2166,16 @@ struct ComposerBar: View {
     }
 
     /// One tap to change reasoning, the setting changed most, without opening
-    /// the Model sheet. Hermes applies it to the live agent at once.
+    /// the Model sheet. Hermes applies it to the live agent at once. It lists
+    /// the levels the chat's model takes; one it runs on that isn't among
+    /// them stays on the chip, with nothing checked.
     private var reasoningMenu: some View {
         let current = ReasoningEffortLevel(runtimeEffort: chat.chatRuntimeState.reasoningEffort)
+        let levels = updates.inputs.reasoningLevels
         return Menu {
             Picker(
                 selection: Binding<ReasoningEffortLevel?>(
-                    get: { current },
+                    get: { current.flatMap { levels.contains($0) ? $0 : nil } },
                     set: { level in
                         guard let level, level != current, !appState.isWritingReasoningEffort else { return }
                         Haptics.selection()
@@ -2186,7 +2192,7 @@ struct ComposerBar: View {
                     }
                 )
             ) {
-                ForEach(ReasoningEffortLevel.allCases) { level in
+                ForEach(levels) { level in
                     Text(level.title).tag(Optional(level))
                 }
             } label: {

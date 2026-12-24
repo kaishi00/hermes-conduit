@@ -58,6 +58,8 @@ struct ModelChooserReasoning {
     /// What an empty effort is called ("Same as chats"); nil when the
     /// setting has no such choice and empty means Off.
     var inheritTitle: String? = nil
+    /// The levels the setting takes; the page offers the ones among them
+    /// that the pick does.
     var levels: [ReasoningEffortLevel] = ReasoningEffortLevel.allCases
     var disabled = false
     /// The level isn't read yet: the steps show a dash and no step picked.
@@ -232,6 +234,14 @@ struct ModelChooserPage: View {
         pickedRow?.provider ?? pick.flatMap { catalog.providers.row(named: $0.provider) }
     }
 
+    /// The setting's reasoning levels that the pick takes on its route. All
+    /// of them on the setting's default choice: which model that runs on
+    /// isn't the page's to know.
+    private func offeredLevels(of reasoning: ModelChooserReasoning) -> [ReasoningEffortLevel] {
+        guard let pick, let provider = pickedProvider else { return reasoning.levels }
+        return provider.reasoningLevels(for: pickedRow?.model.id ?? pick.model, of: reasoning.levels)
+    }
+
     /// The pick and what it runs on: the top card's two lines.
     private var currentLines: (title: String, detail: String?) {
         guard let pick else {
@@ -291,7 +301,7 @@ struct ModelChooserPage: View {
                 ReasoningEffortSteps(
                     effort: reasoning.effort,
                     disabled: reasoning.disabled,
-                    levels: reasoning.levels,
+                    levels: offeredLevels(of: reasoning),
                     unsetTitle: reasoning.unread ? "—" : reasoning.inheritTitle,
                     onCommit: { reasoning.set($0.rawValue) }
                 )

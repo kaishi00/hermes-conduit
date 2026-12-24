@@ -67,6 +67,8 @@ struct ComposerInputs: Equatable {
     let chatVoiceButtonOverride: String?
     /// The ring's plan-limits dot and its line (issue 3847).
     let planAlert: PlanAlertShown?
+    /// The reasoning menu's levels: the ones the chat's model takes.
+    let reasoningLevels: [ReasoningEffortLevel]
 
     /// `chat` is the chat it writes to (ComposerChat.swift); the rest is
     /// the app's.
@@ -129,6 +131,7 @@ struct ComposerInputs: Equatable {
         isPreparingVoiceResume = appState.isPreparingVoiceResume
         chatVoiceButtonOverride = appState.chatVoiceButtonOverride
         planAlert = chat.planAlertOnScreen
+        reasoningLevels = chat.reasoningLevelsOnScreen
     }
 }
 

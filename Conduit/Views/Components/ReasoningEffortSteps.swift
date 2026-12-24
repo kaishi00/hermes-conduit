@@ -18,7 +18,9 @@ struct ReasoningEffortSteps: View {
     let effort: String
     let disabled: Bool
     /// The levels offered, lowest first: a setting Hermes takes fewer
-    /// levels for (a helper's slot has no Ultra) shows only those.
+    /// levels for (a helper's slot has no Ultra) shows only those, as does
+    /// a model that takes fewer. An `effort` that isn't among them is named
+    /// above the row with no step lit.
     var levels: [ReasoningEffortLevel] = ReasoningEffortLevel.allCases
     /// What an empty `effort` means where it isn't Off: a setting that
     /// follows another one's reasoning ("Same as chats"). No step is lit.
@@ -42,10 +44,15 @@ struct ReasoningEffortSteps: View {
     }
 
     /// The level VoiceOver's swipe up or down lands on. A level Conduit
-    /// doesn't list steps from Medium.
+    /// doesn't list steps from Medium, and one the model doesn't take steps
+    /// to the nearest offered on that side.
     static func level(stepping current: ReasoningEffortLevel?, by step: Int, levels: [ReasoningEffortLevel] = ReasoningEffortLevel.allCases) -> ReasoningEffortLevel {
-        let index = current.flatMap { levels.firstIndex(of: $0) } ?? levels.firstIndex(of: .medium) ?? 0
-        return levels[min(max(index + step, 0), levels.count - 1)]
+        let from = current ?? .medium
+        let lower = ReasoningEffortLevel.allCases.prefix { $0 != from }
+        // A level that isn't offered sits between the offered ones under it and over it.
+        let index = levels.firstIndex(of: from).map { $0 + step }
+            ?? levels.filter(lower.contains).count + (step > 0 ? 0 : -1)
+        return levels[min(max(index, 0), levels.count - 1)]
     }
 
     /// The effort follows another setting's: nothing of its own is lit.
