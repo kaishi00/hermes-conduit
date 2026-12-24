@@ -105,26 +105,24 @@ final class DrawnCard {
     private(set) weak var owner: AnyObject?
     /// Its JSON, with the fields' values as they stand.
     private(set) var json: (@MainActor () -> [String: Any])?
-    /// The earlier frame its picture is scrubbed to, if any.
-    private var frame: (@MainActor () -> RichCardImageSource?)?
-    /// Kept by the card's parts as they're drawn.
+    /// Kept by the card and its parts as they're drawn: the earlier frame its
+    /// picture is scrubbed to, if any, each section's tab and each table's sort.
+    var frame: RichCardImageSource?
     var tabs: [Int: Int] = [:]
     var sorts: [[Int]: RichTableSort] = [:]
 
-    func draw(_ owner: AnyObject, json: @escaping @MainActor () -> [String: Any], frame: @escaping @MainActor () -> RichCardImageSource?) {
+    func draw(_ owner: AnyObject, json: @escaping @MainActor () -> [String: Any]) {
         self.owner = owner
         self.json = json
-        self.frame = frame
     }
 
     /// Another view may have taken over before this one's gone.
     func letGo(_ owner: AnyObject) {
         guard self.owner === owner else { return }
         json = nil
-        frame = nil
     }
 
-    var look: CardLook { CardLook(tabs: tabs, sorts: sorts, frame: frame?()) }
+    var look: CardLook { CardLook(tabs: tabs, sorts: sorts, frame: frame) }
 }
 
 /// What the user picked on a card that its JSON doesn't say.

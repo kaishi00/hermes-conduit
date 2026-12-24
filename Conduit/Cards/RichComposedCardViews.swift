@@ -156,6 +156,8 @@ struct RichComposedCard: View {
             }
         }
         .onAppear { start() }
+        // Its own: a live card's frames change with nothing else on it changing.
+        .onChange(of: scrubbedFrameSource, initial: true) { _, new in drawnCard?.frame = new }
         .onDisappear {
             program.end()
             drawnCard?.letGo(program)
@@ -239,7 +241,7 @@ struct RichComposedCard: View {
     }
 
     private func start() {
-        drawnCard?.draw(program, json: onScreen, frame: { scrubbedFrameSource })
+        drawnCard?.draw(program, json: onScreen)
         let before = grow()
         startValues()
         startCode(from: before)

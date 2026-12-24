@@ -1330,6 +1330,18 @@ extension AppStateVoiceCapabilityTests {
         let first = try await height(CardLook())
         let second = try await height(CardLook(tabs: [0: 1]))
         XCTAssertGreaterThan(second, first + 200)
+
+        // Biggest first, as its user sorted it: another picture of the same size.
+        let table: [String: Any] = ["type": "composed", "title": "Sizes", "sections": [["items": [
+            ["kind": "table", "table": ["columns": ["Size"], "rows": [["1"], ["8"]]]],
+        ]]]]
+        let asCame = await CardPicture.png(of: table, in: EnvironmentValues())
+        let again = await CardPicture.png(of: table, in: EnvironmentValues())
+        XCTAssertEqual(asCame, again)
+        let sorted = await CardPicture.png(of: table, as: CardLook(sorts: [[0, 0]: RichTableSort(column: 0, ascending: false)]), in: EnvironmentValues())
+        XCTAssertNotNil(sorted)
+        XCTAssertNotEqual(asCame, sorted)
+
         let buttons: [String: Any] = ["type": "composed", "title": "Go", "sections": [
             ["items": [["kind": "button", "label": "Site", "action": "open", "target": "https://example.com"]]],
         ]]
