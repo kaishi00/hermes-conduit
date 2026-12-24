@@ -1214,7 +1214,7 @@ extension AppState {
         let running = Self.lastVisibleRunning(from: response, asked: byStoredID)
         updateChatReadState {
             if !values.isEmpty { $0.recordLastVisible(values, profile: profile, running: running) }
-            $0.forgetHostRunning(asked.subtracting(values.keys), profile: profile)
+            $0.forgetHostRunning(asked.subtracting(values.keys).subtracting(running), profile: profile)
         }
         if !values.isEmpty { observeChatReadState() }
         scheduleHostRunningRecheck()

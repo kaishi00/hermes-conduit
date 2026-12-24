@@ -801,6 +801,40 @@ final class ChatReadStateTests: XCTestCase {
         XCTAssertFalse(state.isUnread(noted, profile: profile, turnRunning: true, now: t0))
     }
 
+    func testAHiddenRowAfterAnUnreadReplyDoesNotHideItDuringATurn() {
+        var state = ChatReadState()
+        let replyAt = t0.timeIntervalSince1970 - 200
+        state.observe([row("a", count: 4, lastActivityAt: replyAt - 200)], profile: profile, turnsOpen: [], now: t0)
+        state.observe([row("a", count: 6, lastActivityAt: replyAt)], profile: profile, turnsOpen: [], now: t0)
+        state.observe([row("a", count: 7, lastActivityAt: replyAt + 60)], profile: profile, turnsOpen: [], now: t0)
+        let noted = row("a", count: 9, lastActivityAt: replyAt + 230)
+        state.observe([noted], profile: profile, turnsOpen: ["a"], now: t0)
+        state.recordLastVisible(["a": .init(count: 9, at: replyAt, activity: noted.lastActivityAt)], profile: profile, running: ["a"])
+        XCTAssertTrue(state.isUnread(noted, profile: profile, turnRunning: true, now: t0))
+    }
+
+    /// The listing that first brings the reply already has the next turn open.
+    func testAReplyListedAsTheNextTurnStartsShowsOnceTheHostAnswers() {
+        var state = ChatReadState()
+        let replyAt = t0.timeIntervalSince1970 - 100
+        state.observe([row("a", count: 4, lastActivityAt: replyAt - 200)], profile: profile, turnsOpen: [], now: t0)
+        let moved = row("a", count: 7, lastActivityAt: replyAt + 110)
+        state.observe([moved], profile: profile, turnsOpen: ["a"], now: t0)
+        XCTAssertEqual(state.needsLastVisible([moved], profile: profile, working: ["a"]).map(\.id), ["a"])
+        state.recordLastVisible(["a": .init(count: 7, at: replyAt, activity: moved.lastActivityAt)], profile: profile, running: ["a"])
+        XCTAssertTrue(state.isUnread(moved, profile: profile, turnRunning: true, now: t0))
+    }
+
+    func testAFlaggedChatThatOnlyHasThisTurnsNotesWaitsForItsEnd() {
+        var state = ChatReadState()
+        let start = t0.timeIntervalSince1970
+        let noted = row("a", count: 3, unread: true, lastActivityAt: start + 30)
+        state.observe([noted], profile: profile, turnsOpen: ["a"], now: t0)
+        state.recordLastVisible(["a": .init(count: 3, at: nil, activity: start + 30)], profile: profile, running: ["a"])
+        XCTAssertFalse(state.isUnread(noted, profile: profile, turnRunning: true, now: t0))
+        XCTAssertTrue(state.isUnread(noted, profile: profile, now: t0), "Its turn is over")
+    }
+
     func testAFlaggedReplyStaysUnreadAsATurnStartsUntilReadElsewhere() {
         var state = ChatReadState()
         let replyAt = t0.timeIntervalSince1970 - 100

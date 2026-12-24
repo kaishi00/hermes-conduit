@@ -161,6 +161,10 @@ struct ChatReadState: Equatable {
     /// no turn open in it (never read once listed without one), so a reply
     /// nobody has read stays unread as the next turn starts. Runtime only.
     private(set) var unreadBeforeTurn: [String: [String: TimeInterval]] = [:]
+    /// profile → durable id → a chat's activity when it was first listed here
+    /// and taken as read: where a chat never opened here counts as last seen.
+    /// Runtime only.
+    private(set) var firstListedAt: [String: [String: TimeInterval]] = [:]
 
     init(ledger: ChatReadLedger = ChatReadLedger()) {
         self.ledger = ledger
@@ -197,8 +201,9 @@ struct ChatReadState: Equatable {
     private func isUnreadWhileRunning(_ session: SessionSummary, profile: String, now: Date) -> Bool {
         if isExplicitlyUnread(session, profile: profile, now: now) { return true }
         let id = Self.durableID(for: session)
-        let seenAt = max(ledger.seenTimes[profile]?[id] ?? 0, session.readWatermark ?? 0,
+        var seenAt = max(ledger.seenTimes[profile]?[id] ?? 0, session.readWatermark ?? 0,
                          desktopSeenTime(for: session, profile: profile) ?? 0)
+        if seenAt == 0 { seenAt = firstListedAt[profile]?[id] ?? 0 }
         let shownAt = lastShownAt[profile]?[id]
         if seenAt > 0, let shownAt, shownAt > seenAt + Self.activityClockSlack { return true }
         guard let before = unreadBeforeTurn[profile]?[id], before > seenAt + Self.activityClockSlack else { return false }
@@ -300,8 +305,9 @@ struct ChatReadState: Equatable {
     /// hasn't been asked about at this count: the ones `lastVisible` can
     /// keep read. Only those whose seen time is known. Also a chat the host
     /// last said was running, until it says otherwise, and a `working` chat
-    /// Hermes flags or that was unread before its turn, to learn whether an
-    /// earlier reply in it is unseen.
+    /// Hermes flags, that was unread before its turn or that moved without
+    /// ever being opened here, to learn whether an earlier reply in it is
+    /// unseen.
     func needsLastVisible(_ sessions: [SessionSummary], profile: String,
                           working: Set<String> = []) -> [SessionSummary] {
         let due = sessions.filter { session in
@@ -310,6 +316,8 @@ struct ChatReadState: Equatable {
                   ledger.markedUnread[profile]?.contains(id) != true else { return false }
             if hostRunning[profile]?.contains(id) == true { return true }
             if working.contains(id), session.isUnread == true || unreadBeforeTurn[profile]?[id] != nil { return true }
+            if working.contains(id), ledger.seenTimes[profile]?[id] == nil,
+               let seen = ledger.seenCounts[profile]?[id], count > seen { return true }
             guard let seen = ledger.seenCounts[profile]?[id], count > seen,
                   ledger.seenTimes[profile]?[id] != nil else { return false }
             return lastVisible[profile]?[id]?.answers(session) != true
@@ -395,6 +403,7 @@ struct ChatReadState: Equatable {
             if let count = session.messageCount {
                 if counts[id] == nil {
                     counts[id] = count
+                    firstListedAt[profile, default: [:]][id] = session.lastActivityAt
                 } else if followsRewinds, let seen = counts[id], count < seen,
                           ledger.seenTimes[profile]?[id] != nil, session.lastActivityAt != nil {
                     // Rows left the chat (an undo, retry or edit rewinds it,
@@ -471,6 +480,9 @@ struct ChatReadState: Equatable {
         if let times = ledger.seenTimes[profile], times.count > counts.count {
             let kept = times.filter { counts[$0.key] != nil }
             if kept != times { ledger.seenTimes[profile] = kept }
+        }
+        if let first = firstListedAt[profile], first.count > counts.count {
+            firstListedAt[profile] = first.filter { counts[$0.key] != nil }
         }
         if let turnsOpen { noteUnreadBeforeTurns(sessions, profile: profile, turnsOpen: turnsOpen, now: now) }
         return seenThrough
@@ -660,6 +672,7 @@ struct ChatReadState: Equatable {
         lastShownAt[profile]?[id] = nil
         hostRunning[profile]?.remove(id)
         unreadBeforeTurn[profile]?[id] = nil
+        firstListedAt[profile]?[id] = nil
         clearMark(session, profile: profile)
         pendingServerValues[key] = nil
         seenPendingRefresh[key] = nil
