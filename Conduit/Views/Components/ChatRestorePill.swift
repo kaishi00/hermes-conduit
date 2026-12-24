@@ -2,10 +2,9 @@
 //  ChatRestorePill.swift
 //  Conduit
 //
-//  Over the end of the open chat's transcript when restoring it failed for
-//  now and its rows stayed on screen: the words and a Retry, in place of a
-//  red line under the composer that left only opening the chat again by
-//  hand. It floats over the transcript's bottom edge, so it moves no row.
+//  Over the composer when restoring the open chat failed for now and its
+//  rows stayed on screen: the words and a Retry, in place of a red line
+//  that left only opening the chat again by hand.
 //  When it shows is `AppState.showsChatRestorePill`.
 //
 

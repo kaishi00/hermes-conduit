@@ -489,6 +489,9 @@ final class ChatState {
     let chatCards = ChatCardsModel()
     var activeSessionTitle = AppLocalization.string("New conversation")
     var isChatRefreshing = false
+    /// A message sent into the chat after its restore failed, while that
+    /// read was still finishing: its end starts one read for it.
+    var waitingSendOwedRead = false
     var isBranchingChat = false
     /// An Edit and resend, /undo or /retry reading the chat's turns, taking
     /// them back and reopening the chat. Another rewind is refused and the

@@ -14590,11 +14590,12 @@ language; no Settings caption or doc describes it
 ## A chat Hermes couldn't restore for now
 
 A restore that fails for now over rows already on screen keeps the chat and
-shows a pill over the end of its transcript, "Couldn't restore this
+shows a pill over its composer, "Couldn't restore this
 conversation" with a Retry, with no red line under the composer. "For now"
 means Hermes answered and nothing about the answer says the next try would
 hear it again: not a chat that is gone (4007, or the session authority's
-`not_found`), too long to resume (4130), a different or foreign chat,
+`not_found`), too long to resume (4130), on a profile this Hermes doesn't
+serve, a different or foreign chat,
 another workspace's, or a Kanban worker's, which keep their own lines. An
 open that couldn't reach Hermes is not this either: the saved copy and the
 offline banner speak (see A chat while it opens). A history read answered
@@ -14609,16 +14610,15 @@ Retry over live rows reads the chat again as a refresh does, leaving the
 rows and the older ones Load earlier brought in; over a saved copy it opens
 the chat again, on the chat's own dashboard. A message sent under the pill
 waits in the chat and starts one such read, then goes once the chat is live.
-The pill floats over the transcript's bottom edge, above the jump-to-latest
-button when that shows, so it moves no row, and VoiceOver hears it once as it
-comes up.
+The pill sits in the bar with the composer, so the last message scrolls clear
+of it, and VoiceOver hears it once as it comes up.
 
 **Siblings:** the offline banner (Hermes unreachable: it speaks, the pill
 stays out) · an empty chat's opening row and error line (no rows to keep, so
 no pill) · a running turn's working row (it speaks at the same spot, so the
 pill stays out while a turn runs) · the Bots list, Bots Home and another
-combined dashboard's bots (a restore that fails for now stays on the bot's
-chat) · Ask Hermes About Screen (that chat takes the screenshot when it was used in the last five minutes, as any open chat does) · a
+combined dashboard's bots, a link and a workstream (a restore that fails for
+now stays on that chat, brought forward over the list) · Ask Hermes About Screen (that chat takes the screenshot when it was used in the last five minutes, as any open chat does) · a
 send whose chat Hermes had let go of (not sent again into a chat that wasn't
 restored) · Undo, Retry and Edit and resend (the reopen that failed says to
 open the chat again) · Talk on a chat, a voice chat's reopen, CarPlay and
@@ -14632,7 +14632,7 @@ every shipped language, and the shared Retry; no Settings caption describes it
 **Code**
 - The verdict: `Conduit/Services/AppState+Reconciliation.swift` (the reconcile's failure branch marks it quiet), `Conduit/Services/ChatState.swift` (ChatErrorShown.isQuiet), `Conduit/Services/AppState+PendingSend.swift` (openChatOpenFailureCanBeRetried, showsChatRestorePill; the read a waiting message starts)
 - The open: `Conduit/Services/AppState+OpenChat.swift` (restoreFailed for a chat and a Bot Chat, the copy kept for Retry), `Conduit/Services/AppState+Session.swift` (retryOpenChatRead), `Conduit/Services/AppState+SendMessage.swift` (no resend into a failed restore)
-- The pill: `Conduit/Views/Components/ChatRestorePill.swift`, placed in `Conduit/Views/ChatView.swift` (ChatJumpControls)
+- The pill: `Conduit/Views/Components/ChatRestorePill.swift`, placed in `Conduit/Views/ChatView.swift` (bottomBar)
 - Tests: `ConduitTests/ChatRestorePillTests.swift`, `ConduitTests/AppStateForegroundLifecycleTests.swift` (no resend after a lost runtime), `ConduitTests/CrossProfilePresentationCacheTests.swift` (a far chat's Retry)
 
 **Rulings**
@@ -14640,6 +14640,7 @@ every shipped language, and the shared Retry; no Settings caption describes it
 - Whether a restore can be retried is the reconcile's own verdict, never read from the error line, which something else may have written.
 
 **Open gaps**
+- After Talk on a chat whose restore failed, "Couldn't open that chat for voice." can stay up once a Retry works, until the next message or chat.
 - A resume that times out while the socket still counts as up is "couldn't reach Hermes", so it gets the red line, not the pill.
 - Tapping the failed chat again in a list opens it from the start, as any failed chat.
 

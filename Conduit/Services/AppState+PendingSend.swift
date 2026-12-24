@@ -207,9 +207,12 @@ extension AppState {
         // Under the restore pill nothing is opening the chat: one read of
         // it brings it live, and the message goes then.
         if openChatOpenFailureCanBeRetried, chatIsConnected {
-            Task { @MainActor [weak self] in
-                guard let self, self.openChatOpenFailureCanBeRetried else { return }
-                await self.refreshActiveSession()
+            if isChatRefreshing {
+                // The read that failed is still finishing with the chat
+                // list, and lets no other start: it starts this one.
+                shownChat.waitingSendOwedRead = true
+            } else {
+                readFailedChatForWaitingSend()
             }
         }
         return true
@@ -682,10 +685,24 @@ extension AppState {
             && !shownChat.reconciliationWasKanbanWorker
     }
 
-    /// The chat's "Couldn't restore this conversation" pill: over rows on
-    /// screen, and not while a turn draws its own working row there.
+    /// The chat's "Couldn't restore this conversation" pill: with rows on
+    /// screen, no turn running, and no read still finishing, which a Retry
+    /// couldn't join. Not over another chat's saved copy, up while that
+    /// chat opens.
     var showsChatRestorePill: Bool {
-        openChatOpenFailureCanBeRetried && !chatRowsOnScreen.isEmpty && turnState != .running
+        guard openChatOpenFailureCanBeRetried, !isChatRefreshing, turnState != .running,
+              !chatRowsOnScreen.isEmpty else { return false }
+        guard showsOfflineChatCopy, let picked = offlineChatPresentation?.picked else { return true }
+        return activeSessionId.map { picked.sessionIDs.contains($0) } ?? false
+    }
+
+    /// One read of a chat whose restore failed for now, for a message
+    /// waiting in it.
+    func readFailedChatForWaitingSend() {
+        Task { @MainActor [weak self] in
+            guard let self, self.openChatOpenFailureCanBeRetried else { return }
+            await self.refreshActiveSession()
+        }
     }
 
     /// Every id the live chat on screen answers to.

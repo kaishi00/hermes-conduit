@@ -183,6 +183,36 @@ final class ChatRestorePillTests: XCTestCase {
         XCTAssertTrue(app.openChatOpenFailureCanBeRetried)
     }
 
+    /// A tapped push shows its chat's saved copy while the chat before it
+    /// is still the open one: that one's pill isn't this copy's.
+    func testThePillStaysOffAnotherChatsSavedCopy() async throws {
+        let host = Host()
+        let app = makeApp(host)
+        host.failure = transient
+        try seedCopy(app)
+        _ = await app.openSessionOutcome("chat-a")
+        XCTAssertTrue(app.showsChatRestorePill)
+
+        app.offlineChatPresentation?.picked?.sessionIDs = ["chat-b"]
+
+        XCTAssertFalse(app.showsChatRestorePill)
+    }
+
+    /// Sent while the read that failed still loads the chat list: that read
+    /// starts another as it ends, or the message would wait for good.
+    func testAMessageSentWhileTheFailedReadFinishesGetsItsOwnRead() async {
+        let host = Host()
+        let app = openChat(host, failingWith: transient)
+        await app.refreshActiveSession()
+        app.isChatRefreshing = true
+        XCTAssertFalse(app.showsChatRestorePill, "a Retry couldn't start")
+
+        XCTAssertTrue(app.sendWhenConnected("Use main", replyReference: nil))
+
+        XCTAssertTrue(app.shownChat.waitingSendOwedRead)
+        XCTAssertEqual(host.resumes, 1)
+    }
+
     func testAnOpenOverTheSavedCopyKeepsItWhenTheRestoreFailsForNow() async throws {
         let host = Host()
         let app = makeApp(host)
@@ -228,6 +258,7 @@ final class ChatRestorePillTests: XCTestCase {
             RpcError(code: 4007, message: "session not found"),
             RpcError(code: 4001, message: "session not found"),
             RpcError(code: 4130, message: "session history too long to resume"),
+            RpcError(code: 4000, message: "profile_mismatch"),
             RpcError(code: 4132, message: "Session is a Kanban worker transcript.")
         ] {
             let host = Host()

@@ -1211,8 +1211,13 @@ extension AppState {
         let transitionGeneration = beginExplicitChatViewportTransition(navigates: false)
         markChatViewportReplacement()
         isChatRefreshing = true
+        shownChat.waitingSendOwedRead = false
         defer {
             isChatRefreshing = false
+            if shownChat.waitingSendOwedRead {
+                shownChat.waitingSendOwedRead = false
+                readFailedChatForWaitingSend()
+            }
             // A turn that ended while this read may have been read before
             // its reply was stored.
             runHeldTurnEndRead()

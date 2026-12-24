@@ -383,6 +383,15 @@ struct ChatView: View {
                 MinimisedLiveVoiceBar()
                     .transition(.conduitSlide(edge: .bottom, reduceMotion: composerReduceMotion))
             }
+            // Restoring the chat failed for now over the rows on screen. In
+            // this bar, not over the transcript, so the last message can
+            // still be scrolled clear of it.
+            if appState.showsChatRestorePill, !showsOfflineBanner {
+                ChatRestorePill(retry: { appState.retryOpenChatRead() })
+                    .padding(.horizontal, 18)
+                    .padding(.bottom, 4)
+                    .transition(.opacity)
+            }
             planDock
             // What the chat still runs in the background: its Kanban tasks
             // (desktop issue 553) and background processes, on one line
@@ -800,9 +809,7 @@ struct ChatView: View {
                 jumpToLatest: { requestLatest(animated: true) },
                 followingChanged: {
                     scrollEventRouter.saveChatScrollPosition(for: renderedScrollSessionKey)
-                },
-                showsRestorePill: appState.showsChatRestorePill && !showsOfflineBanner,
-                retryRestore: { appState.retryOpenChatRead() }
+                }
             )
         }
         // A preview in this chat offers its controls in place (#3578); the
@@ -1427,10 +1434,6 @@ private struct ChatJumpControls: View {
     let jumpToQuestion: @MainActor (String) -> Void
     let jumpToLatest: @MainActor () -> Void
     let followingChanged: @MainActor () -> Void
-    /// Restoring the chat failed for now over the rows on screen.
-    let showsRestorePill: Bool
-    let retryRestore: @MainActor () -> Void
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var jumpIcon: String {
         switch pendingKind {
@@ -1461,22 +1464,12 @@ private struct ChatJumpControls: View {
         let hasPendingClarify = pendingClarifyMessageID != nil
             && inputs.visibilityTrackedMessageID == pendingClarifyMessageID
             && inputs.isVisibilityTrackedMessageOffscreen
-        let showsButton = inputs.showsJumpToLatest || hasPendingClarify
-        VStack(spacing: 0) {
-            // Keeps the modifiers below in place while neither shows.
+        ZStack(alignment: .bottom) {
+            // Keeps the onChange below in place while no button shows.
             Color.clear.frame(width: 0, height: 0)
-            if showsRestorePill {
-                ChatRestorePill(retry: retryRestore)
-                    .padding(.horizontal, 18)
-                    // Hard against the composer's edge: the jump button's
-                    // 14 pt lift would put it over a last message that runs
-                    // to the end.
-                    .padding(.bottom, showsButton ? 4 : 2)
-                    .transition(.opacity)
-            }
             // Both actions share this overlay slot; the offscreen pending
             // question takes priority, and latest reappears when it is visible.
-            if showsButton {
+            if inputs.showsJumpToLatest || hasPendingClarify {
                 Button {
                     ChatViewportWatch.shared.command(
                         hasPendingClarify
@@ -1524,7 +1517,6 @@ private struct ChatJumpControls: View {
                 .padding(.bottom, 14)
             }
         }
-        .animation(ConduitMotion.ease(reduceMotion: reduceMotion), value: showsRestorePill)
         .onChange(of: inputs.isFollowingLatest) { _, _ in followingChanged() }
     }
 }
