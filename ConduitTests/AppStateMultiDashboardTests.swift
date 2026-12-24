@@ -4443,21 +4443,34 @@ extension AppStateMultiDashboardTests {
             $0.provider = "gufo"
             $0.model = "qwen"
         }
+        func answer(_ efforts: [String]) -> [String: Any] {
+            ["providers": [[
+                "slug": "gufo", "name": "Gufo", "models": ["qwen"],
+                "capabilities": ["qwen": ["reasoning": true, "reasoning_efforts": efforts] as [String: Any]],
+            ] as [String: Any]]]
+        }
+        func keptLevels() -> [ReasoningEffortLevel]? { appState.keptChatModelProviders().first?.reasoningLevels(for: "qwen") }
+        appState.offlineChatCacheForTesting.recordAnswer(
+            answer(["none", "high"]), route: AppState.KeptRoute.providerQuotas,
+            dashboardID: try XCTUnwrap(appState.activeDashboardID), profile: appState.activeProfile
+        )
+        XCTAssertEqual(keptLevels(), [.off, .high])
         func reads() -> [String?] { held.sent.filter { $0.path == "/api/model/options" }.map(\.query) }
         await appState.readReasoningLevelsWhereChatRuns()
         XCTAssertEqual(reads(), [])
 
         appState.activeSessionId = "bot-runtime"
         appState.noteBotChatSessionForTesting("bot-runtime", profile: "atlas")
+        // Its sheet lists the profile in use's models meanwhile, never the
+        // levels that profile declares for them.
+        XCTAssertEqual(keptLevels(), ReasoningEffortLevel.allCases)
         let read = Task { await appState.readReasoningLevelsWhereChatRuns() }
         try await held.waitForRequests(1)
-        try await held.answer(["providers": [[
-            "slug": "gufo", "name": "Gufo", "models": ["qwen"],
-            "capabilities": ["qwen": ["reasoning": true, "reasoning_efforts": ["none", "low"]] as [String: Any]],
-        ] as [String: Any]]])
+        try await held.answer(answer(["none", "low"]))
         await read.value
         XCTAssertEqual(reads(), ["explicit_only=true&profile=atlas"])
         XCTAssertEqual(appState.reasoningLevelsOnScreen, [.off, .low])
+        XCTAssertEqual(keptLevels(), [.off, .low])
 
         await appState.readReasoningLevelsWhereChatRuns()
         XCTAssertEqual(reads().count, 1)
