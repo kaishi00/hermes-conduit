@@ -291,7 +291,7 @@ struct ChatReadState: Equatable {
     /// Hermes flags, to learn whether an earlier reply in it is unseen.
     func needsLastVisible(_ sessions: [SessionSummary], profile: String,
                           working: Set<String> = []) -> [SessionSummary] {
-        sessions.filter { session in
+        let due = sessions.filter { session in
             let id = Self.durableID(for: session)
             guard let count = session.messageCount, session.lastActivityAt != nil,
                   ledger.markedUnread[profile]?.contains(id) != true else { return false }
@@ -301,6 +301,12 @@ struct ChatReadState: Equatable {
                   ledger.seenTimes[profile]?[id] != nil else { return false }
             return lastVisible[profile]?[id]?.answers(session) != true
         }
+        // Chats asked again only because they run go last, so a batch full of
+        // them can't keep another chat from being asked about.
+        let again = { (session: SessionSummary) in
+            hostRunning[profile]?.contains(Self.durableID(for: session)) == true
+        }
+        return due.filter { !again($0) } + due.filter(again)
     }
 
     /// Folds in the host's answer (durable id → `LastVisible`). An answer for

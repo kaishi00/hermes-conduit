@@ -216,7 +216,10 @@ extension AppState {
         // A dashboard this phone keeps no list of, and a push it can't place, stay counted.
         switch ownership {
         case .route:
-            if AppIconBadge.isRead(chat, rows: appIconBadgeRows.map { (Self.ids($0), isSessionUnread($0)) }) {
+            // A held dot isn't a read: its reply's notification stays.
+            if AppIconBadge.isRead(chat, rows: appIconBadgeRows.map {
+                (Self.ids($0), isSessionUnread($0, holdingRunning: false))
+            }) {
                 return true
             }
             return appIconBadgeBotChatIsDone(

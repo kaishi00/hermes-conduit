@@ -771,6 +771,16 @@ final class ChatReadStateTests: XCTestCase {
         XCTAssertTrue(state.needsLastVisible([chat], profile: profile).isEmpty)
     }
 
+    func testChatsAskedOnlyBecauseTheyRunGoLast() {
+        var state = ChatReadState()
+        let running = row("a", count: 4, lastActivityAt: 100)
+        let flagged = row("b", count: 4, unread: true, lastActivityAt: 100)
+        state.observe([running, flagged], profile: profile, now: t0)
+        state.recordLastVisible(["a": .init(count: 4, at: 50, activity: 100)], profile: profile, running: ["a"])
+
+        XCTAssertEqual(state.needsLastVisible([running, flagged], profile: profile, working: ["b"]).map(\.id), ["b", "a"])
+    }
+
     func testAChatThatShowsNothingYetStaysReadAndAnUnknownSeenTimeKeepsTheCount() {
         var state = ChatReadState()
         let seen = row("bot", count: 2, lastActivityAt: t0.timeIntervalSince1970 - 300)
