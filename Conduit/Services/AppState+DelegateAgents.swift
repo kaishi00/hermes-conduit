@@ -209,21 +209,18 @@ extension AppState {
         activeAgents = delegateAgents.filter { $0.status.isActive }.count
     }
 
-    /// The end of one running delegate agent's live transcript (#820), or
-    /// nil when it couldn't be read.
-    ///
-    /// Read under the session the card has now: a roster read after a
-    /// resume moves a card to the chat's new runtime, and a sheet opened
-    /// before that follows it. Hermes' `subagent.tail` answers only the
-    /// exact session that spawned the agent, so when it has nothing, the
-    /// agent's own stored transcript is read under the open chat, by the
-    /// roster's rule (issue 4360).
+    /// Prefer the stored transcript's expandable tool rows under the open chat.
+    /// Fall back to live text on the current and then the originally opened runtime.
     func tailDelegateAgent(_ agent: DelegateAgentActivity) async -> SubagentTail? {
         // On the chat's own runtime: another combined dashboard's chat
         // opened in place acts there (AppState+FarChat.swift).
         if let routed = await onChatRuntime(unreachable: SubagentTail?.none, { await self.tailDelegateAgent(agent) }) { return routed }
         let card = delegateAgents.first(where: { $0.id == agent.id }) ?? agent
         guard let client, card.hasGatewayID, !card.sessionId.isEmpty else { return nil }
+        let parent = activeSessionId.flatMap { $0.isEmpty ? nil : $0 } ?? card.sessionId
+        let stored = try? await client.subagentTranscriptTail(sessionId: parent, subagentId: card.id)
+        guard self.client === client else { return nil }
+        if let stored, stored.available { return stored }
         var tail = try? await client.tailSubagent(sessionId: card.sessionId, subagentId: card.id)
         guard self.client === client else { return nil }
         if let tail, tail.available, !tail.text.isEmpty { return tail }
@@ -235,10 +232,6 @@ extension AppState {
             if let earlier, earlier.available, !earlier.text.isEmpty { return earlier }
             tail = tail ?? earlier
         }
-        let parent = activeSessionId.flatMap { $0.isEmpty ? nil : $0 } ?? card.sessionId
-        let stored = try? await client.subagentTranscriptTail(sessionId: parent, subagentId: card.id)
-        guard self.client === client else { return nil }
-        if let stored, stored.available { return stored }
         return tail ?? stored
     }
 

@@ -5300,8 +5300,8 @@ final class HermesClient: ObservableObject {
     }
 
     /// The newest rows of one delegate agent's own stored transcript
-    /// (`session.transcript` with `subagent_id`), as plain text, for when
-    /// `subagent.tail` has nothing. Hermes answers the tail only for the
+    /// (`session.transcript` with `subagent_id`), as text and structured rows.
+    /// Hermes answers the live tail only for the
     /// exact session that spawned the agent, while `subagent.list` (and so
     /// the cards) also names agents the chat reached through a resume, a
     /// compression or another device: this read takes the roster's rule

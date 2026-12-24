@@ -4660,10 +4660,8 @@ final class HermesClientTests: XCTestCase {
         XCTAssertEqual(state.activeAgents, 1)
     }
 
-    /// Issue 4360: Hermes answers `subagent.tail` only for the exact session
-    /// that spawned the agent; when it has nothing, the agent's own stored
-    /// transcript is read under the open chat.
-    func testDelegateTailFallsBackToTheAgentsStoredTranscript() async throws {
+    /// Prefer a stored transcript under the open chat even if the card names an older runtime.
+    func testDelegateTailPrefersStoredTranscriptBeforeLiveText() async throws {
         let (state, client, socket) = try await delegateRosterHarness()
         defer { client.disconnect() }
         var card = DelegateAgentActivity(id: "child", goal: "Synthetic child", status: .running, taskCount: 1, taskIndex: 0, stream: [])
@@ -4675,17 +4673,8 @@ final class HermesClientTests: XCTestCase {
         socket.onSend = { sent.signal() }
         let tail = Task { await state.tailDelegateAgent(agent) }
         defer { tail.cancel() }
-        try await sent.wait("subagent.tail")
-        var frame = try sentFrame(socket)
-        XCTAssertEqual(frame["method"] as? String, "subagent.tail")
-        XCTAssertEqual((frame["params"] as? [String: Any])?["session_id"] as? String, "earlier-runtime")
-        let fellBack = Gate()
-        socket.onSend = { fellBack.signal() }
-        try await deliverFrame(["jsonrpc": "2.0", "id": try XCTUnwrap(frame["id"] as? Int), "result": [
-            "subagent_id": "child", "available": false, "text": "", "truncated": false
-        ]], to: socket)
-        try await fellBack.wait("session.transcript for the agent")
-        frame = try sentFrame(socket)
+        try await sent.wait("session.transcript for the agent")
+        let frame = try sentFrame(socket)
         XCTAssertEqual(frame["method"] as? String, "session.transcript")
         let params = try XCTUnwrap(frame["params"] as? [String: Any])
         XCTAssertEqual(params["session_id"] as? String, "parent")
@@ -4705,6 +4694,7 @@ final class HermesClientTests: XCTestCase {
         ]], to: socket)
         let result = await tail.value
         XCTAssertEqual(result?.text, "Reading the files.\n\n› read_file\n\nFound it.")
+        XCTAssertEqual(socket.sentTexts.count, 1)
         XCTAssertEqual(result?.available, true)
         XCTAssertEqual(result?.truncated, false)
         XCTAssertEqual(result?.entries, [
@@ -4730,8 +4720,17 @@ final class HermesClientTests: XCTestCase {
         socket.onSend = { sent.signal() }
         let tail = Task { await state.tailDelegateAgent(agent) }
         defer { tail.cancel() }
-        try await sent.wait("subagent.tail under the card's session")
+        try await sent.wait("session.transcript")
         var frame = try sentFrame(socket)
+        XCTAssertEqual(frame["method"] as? String, "session.transcript")
+        let live = Gate()
+        socket.onSend = { live.signal() }
+        try await deliverFrame(["jsonrpc": "2.0", "id": try XCTUnwrap(frame["id"] as? Int), "result": [
+            "subagent_id": "child", "available": false, "rows": []
+        ]], to: socket)
+        try await live.wait("subagent.tail under the card's session")
+        frame = try sentFrame(socket)
+        XCTAssertEqual(frame["method"] as? String, "subagent.tail")
         XCTAssertEqual((frame["params"] as? [String: Any])?["session_id"] as? String, "parent")
         let second = Gate()
         socket.onSend = { second.signal() }
@@ -4747,7 +4746,7 @@ final class HermesClientTests: XCTestCase {
         ]], to: socket)
         let result = await tail.value
         XCTAssertEqual(result, SubagentTail(available: true, text: "Still working.", truncated: false))
-        XCTAssertEqual(socket.sentTexts.count, 2, "no transcript read once a tail has text")
+        XCTAssertEqual(socket.sentTexts.count, 3, "one transcript read followed by both live sessions")
     }
 
     /// A page that doesn't reach the transcript's start keeps its first user
@@ -4764,15 +4763,8 @@ final class HermesClientTests: XCTestCase {
         socket.onSend = { sent.signal() }
         let tail = Task { await state.tailDelegateAgent(agent) }
         defer { tail.cancel() }
-        try await sent.wait("subagent.tail")
-        var frame = try sentFrame(socket)
-        let fellBack = Gate()
-        socket.onSend = { fellBack.signal() }
-        try await deliverFrame(["jsonrpc": "2.0", "id": try XCTUnwrap(frame["id"] as? Int), "result": [
-            "subagent_id": "child", "available": false, "text": "", "truncated": false
-        ]], to: socket)
-        try await fellBack.wait("session.transcript")
-        frame = try sentFrame(socket)
+        try await sent.wait("session.transcript")
+        let frame = try sentFrame(socket)
         XCTAssertEqual(frame["method"] as? String, "session.transcript")
         let params = try XCTUnwrap(frame["params"] as? [String: Any])
         XCTAssertEqual(params["session_id"] as? String, "parent")
