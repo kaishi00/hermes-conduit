@@ -741,7 +741,34 @@ final class ChatReadStateTests: XCTestCase {
         let asked = ["tip": AppState.LastVisibleAsk(durableID: "root", count: 3, activity: 10)]
         XCTAssertEqual(AppState.lastVisibleRunning(from: ["running": ["tip", "other"]], asked: asked), ["root"])
         XCTAssertEqual(AppState.lastVisibleRunning(from: ["running": [String]()], asked: asked), [])
-        XCTAssertNil(AppState.lastVisibleRunning(from: ["ok": true], asked: asked), "An older plugin")
+        XCTAssertEqual(AppState.lastVisibleRunning(from: ["ok": true], asked: asked), [], "An older plugin")
+    }
+
+    func testARunningChatNeverOpenedHereIsReadByHermesWatermark() {
+        var state = ChatReadState()
+        let readElsewhere = t0.timeIntervalSince1970 - 300
+        let flagged = row("a", count: 8, unread: true, lastActivityAt: readElsewhere + 400, watermark: readElsewhere)
+        state.observe([flagged], profile: profile, now: t0)
+        XCTAssertEqual(state.needsLastVisible([flagged], profile: profile, working: ["a"]).map(\.id), ["a"])
+        XCTAssertTrue(state.needsLastVisible([flagged], profile: profile).isEmpty)
+
+        state.recordLastVisible(["a": .init(count: 8, at: readElsewhere + 100, activity: readElsewhere + 400)],
+                                profile: profile, running: ["a"])
+        XCTAssertTrue(state.isUnread(flagged, profile: profile, turnRunning: true, now: t0))
+    }
+
+    func testAChatTheHostSaysIsRunningIsAskedAgainUntilItIsNot() {
+        var state = ChatReadState()
+        let chat = row("a", count: 4, lastActivityAt: 100)
+        state.observe([chat], profile: profile, now: t0)
+
+        state.recordLastVisible(["a": .init(count: 4, at: 50, activity: 100)], profile: profile, running: ["a"])
+        XCTAssertTrue(state.isRunningAtHost(chat, profile: profile))
+        XCTAssertEqual(state.needsLastVisible([chat], profile: profile).map(\.id), ["a"])
+
+        state.recordLastVisible(["a": .init(count: 4, at: 50, activity: 100)], profile: profile)
+        XCTAssertFalse(state.isRunningAtHost(chat, profile: profile))
+        XCTAssertTrue(state.needsLastVisible([chat], profile: profile).isEmpty)
     }
 
     func testAChatThatShowsNothingYetStaysReadAndAnUnknownSeenTimeKeepsTheCount() {

@@ -979,11 +979,15 @@ extension AppState {
                                       turnRunning: isTurnStillWriting(session))
     }
 
-    /// Whether the row's unread state waits for its turn to end. Only where
-    /// the host can say which rows the chat shows: the profile in use on a
-    /// plugin with `last-visible`. Elsewhere the count and flag stand.
+    /// Whether the row's unread state waits for its turn to end, by the live
+    /// registry or the host's last answer. A chat waiting on the user doesn't
+    /// wait. Only where the host can leave a running turn's rows out: the
+    /// profile in use on a plugin with `last-visible-running`.
     func isTurnStillWriting(_ session: SessionSummary) -> Bool {
-        pluginAnswersLastVisible && !isOtherProfileRow(session) && sessionLiveStatus(session) == .working
+        guard pluginHoldsRunningTurns, !isOtherProfileRow(session) else { return false }
+        let status = sessionLiveStatus(session)
+        guard status != .needsInput else { return false }
+        return status == .working || chatReadState.isRunningAtHost(session, profile: activeProfile)
     }
 
     /// Whether a turn is running in the conversation or it waits on the user.
@@ -1146,6 +1150,12 @@ extension AppState {
         return capabilities.contains("last-visible")
     }
 
+    /// The plugin can leave a running turn's rows out of that answer.
+    var pluginHoldsRunningTurns: Bool {
+        guard case .reported(_, let capabilities) = notifierPlugin.state else { return false }
+        return capabilities.contains("last-visible-running")
+    }
+
     func refreshLastVisibleIfNeeded() async {
         guard isSceneActive, let bridge = dashboardTicketBridge else { return }
         guard pluginAnswersLastVisible else { return }
@@ -1154,7 +1164,11 @@ extension AppState {
         // At most once a desktop-views interval per profile, so a chat the
         // host can't answer for isn't asked about on every poll.
         if let last = lastVisibleAskedAt[profile], now.timeIntervalSince(last) < Self.desktopViewsInterval { return }
-        let asking = Array(chatReadState.needsLastVisible(readStateSessions, profile: profile).prefix(Self.lastVisibleBatch))
+        let working = pluginHoldsRunningTurns
+            ? Set(readStateSessions.filter { sessionLiveStatus($0) == .working }.map(ChatReadState.durableID(for:)))
+            : []
+        let asking = Array(chatReadState.needsLastVisible(readStateSessions, profile: profile, working: working)
+            .prefix(Self.lastVisibleBatch))
         guard !asking.isEmpty else { return }
         lastVisibleAskedAt[profile] = now
         // Hermes stores a chat's rows under its stored id; a compressed
@@ -1170,7 +1184,8 @@ extension AppState {
             parameter: notifierPlugin.dashboardProfileParameter)
         let response: [String: Any]
         do {
-            response = try await bridge.requestJSON(path: path, method: "POST", body: ["ids": Array(byStoredID.keys)])
+            response = try await bridge.requestJSON(
+                path: path, method: "POST", body: ["ids": Array(byStoredID.keys), "hold_running": true])
         } catch {
             // The chats stay unread by their count, as before; the next poll asks again.
             if !lastVisibleFailureLogged {
@@ -1181,17 +1196,10 @@ extension AppState {
         }
         lastVisibleFailureLogged = false
         guard isSceneActive, bridge === dashboardTicketBridge, profile == activeProfile,
-              var values = Self.lastVisibleValues(from: response, asked: byStoredID), !values.isEmpty
+              let values = Self.lastVisibleValues(from: response, asked: byStoredID), !values.isEmpty
         else { return }
-        var running = Self.lastVisibleRunning(from: response, asked: byStoredID)
-        if running == nil {
-            // A plugin that doesn't say: its answer for a chat still working
-            // counts that turn's progress notes, so it's left out.
-            let working = Set(asking.filter { sessionLiveStatus($0) == .working }.map(ChatReadState.durableID(for:)))
-            values = values.filter { !working.contains($0.key) }
-            running = []
-        }
-        updateChatReadState { $0.recordLastVisible(values, profile: profile, running: running ?? []) }
+        let running = Self.lastVisibleRunning(from: response, asked: byStoredID)
+        updateChatReadState { $0.recordLastVisible(values, profile: profile, running: running) }
         observeChatReadState()
     }
 
@@ -1225,12 +1233,12 @@ extension AppState {
     }
 
     /// The chats the plugin's `last-visible` reply says still have a turn
-    /// running, by durable id, or nil when it doesn't say (an older plugin).
+    /// running, by durable id; none from a plugin that doesn't say.
     nonisolated static func lastVisibleRunning(
         from response: [String: Any],
         asked: [String: LastVisibleAsk]
-    ) -> Set<String>? {
-        guard let running = response["running"] as? [String] else { return nil }
+    ) -> Set<String> {
+        guard let running = response["running"] as? [String] else { return [] }
         return Set(running.compactMap { asked[$0]?.durableID })
     }
 

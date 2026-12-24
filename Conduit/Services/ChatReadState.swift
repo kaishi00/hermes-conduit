@@ -155,6 +155,8 @@ struct ChatReadState: Equatable {
     /// shows landed. Unlike `lastVisible` it outlives a moving count, so a
     /// chat with a turn running can still tell an earlier reply is unseen.
     private(set) var lastShownAt: [String: [String: TimeInterval]] = [:]
+    /// profile → durable ids the host's last answer named as still running.
+    private(set) var hostRunning: [String: Set<String>] = [:]
 
     init(ledger: ChatReadLedger = ChatReadLedger()) {
         self.ledger = ledger
@@ -189,9 +191,14 @@ struct ChatReadState: Equatable {
     private func isUnreadWhileRunning(_ session: SessionSummary, profile: String, now: Date) -> Bool {
         if isExplicitlyUnread(session, profile: profile, now: now) { return true }
         let id = Self.durableID(for: session)
-        guard let shownAt = lastShownAt[profile]?[id], let seenHere = ledger.seenTimes[profile]?[id] else { return false }
-        let seenAt = max(seenHere, session.readWatermark ?? 0, desktopSeenTime(for: session, profile: profile) ?? 0)
+        let seenAt = max(ledger.seenTimes[profile]?[id] ?? 0, session.readWatermark ?? 0,
+                         desktopSeenTime(for: session, profile: profile) ?? 0)
+        guard let shownAt = lastShownAt[profile]?[id], seenAt > 0 else { return false }
         return shownAt > seenAt + Self.activityClockSlack
+    }
+
+    func isRunningAtHost(_ session: SessionSummary, profile: String) -> Bool {
+        hostRunning[profile]?.contains(Self.durableID(for: session)) == true
     }
 
     /// Hermes' flag came from activity, not a mark, and Desktop had the chat
@@ -279,13 +286,19 @@ struct ChatReadState: Equatable {
 
     /// Chats whose listed count is past what the user saw and that the host
     /// hasn't been asked about at this count: the ones `lastVisible` can
-    /// keep read. Only those whose seen time is known.
-    func needsLastVisible(_ sessions: [SessionSummary], profile: String) -> [SessionSummary] {
+    /// keep read. Only those whose seen time is known. Also a chat the host
+    /// last said was running, until it says otherwise, and a `working` chat
+    /// Hermes flags, to learn whether an earlier reply in it is unseen.
+    func needsLastVisible(_ sessions: [SessionSummary], profile: String,
+                          working: Set<String> = []) -> [SessionSummary] {
         sessions.filter { session in
             let id = Self.durableID(for: session)
-            guard let count = session.messageCount, let seen = ledger.seenCounts[profile]?[id], count > seen,
-                  ledger.seenTimes[profile]?[id] != nil, session.lastActivityAt != nil,
+            guard let count = session.messageCount, session.lastActivityAt != nil,
                   ledger.markedUnread[profile]?.contains(id) != true else { return false }
+            if hostRunning[profile]?.contains(id) == true { return true }
+            if working.contains(id), session.isUnread == true { return true }
+            guard let seen = ledger.seenCounts[profile]?[id], count > seen,
+                  ledger.seenTimes[profile]?[id] != nil else { return false }
             return lastVisible[profile]?[id]?.answers(session) != true
         }
     }
@@ -297,10 +310,13 @@ struct ChatReadState: Equatable {
                                     running: Set<String> = []) {
         var current = lastVisible[profile] ?? [:]
         var shown = lastShownAt[profile] ?? [:]
+        var live = hostRunning[profile] ?? []
         for (id, value) in values {
             current[id] = running.contains(id) ? nil : value
             shown[id] = value.at
+            if running.contains(id) { live.insert(id) } else { live.remove(id) }
         }
+        if hostRunning[profile] ?? [] != live { hostRunning[profile] = live }
         if shown.count > ChatReadLedger.maxSeenCountsPerProfile {
             let listed = Set(ledger.seenCounts[profile]?.keys.map { $0 } ?? [])
             shown = shown.filter { listed.contains($0.key) }
@@ -595,6 +611,7 @@ struct ChatReadState: Equatable {
         ledger.seenTimes[profile]?[id] = nil
         lastVisible[profile]?[id] = nil
         lastShownAt[profile]?[id] = nil
+        hostRunning[profile]?.remove(id)
         clearMark(session, profile: profile)
         pendingServerValues[key] = nil
         seenPendingRefresh[key] = nil

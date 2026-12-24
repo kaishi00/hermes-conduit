@@ -21,7 +21,11 @@ extension AppState {
                     .map { _ in () }
             }
             .switchToLatest()
+        // A turn starting or ending moves which chats read as unread.
+        let turns = $runtimeOnScreen.map { $0.$liveSessionStatusIndex.removeDuplicates().map { _ in () } }
+            .switchToLatest()
         let waits = Publishers.CombineLatest(needsYou.$items, needsYou.$otherDashboards).map { _ in () }
+            .merge(with: turns)
         // Another combined dashboard's chats, read in place here (issue 3480),
         // and which of them is its Pulse's, which All leaves out.
         let far = $combinedDashboardChats.map { _ in () }.merge(with: $combinedDashboardPulse.map { _ in () },
