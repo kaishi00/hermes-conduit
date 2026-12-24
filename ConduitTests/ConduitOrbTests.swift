@@ -12,6 +12,8 @@ final class ConduitOrbTests: XCTestCase {
         XCTAssertEqual(ConduitOrb.state(forTool: "delegate_task"), .connecting)
         XCTAssertEqual(ConduitOrb.state(forTool: "mcp_github_create_issue"), .connecting)
         XCTAssertEqual(ConduitOrb.state(forTool: "todo"), .working)
+        XCTAssertEqual(ConduitOrb.state(forTool: "todo_list"), .working)
+        XCTAssertEqual(ConduitOrb.state(forTool: "skills_list"), .searching)
         XCTAssertEqual(ConduitOrb.state(forTool: nil), .working)
 
         XCTAssertEqual(ConduitOrb.state(for: BotLiveStep(phase: .thinking, tool: nil, since: 0)), .composing)

@@ -244,11 +244,13 @@ enum HermesToolCategory: String, Codable, CaseIterable {
     case planning, schedule, messages, skills, connector, phone, home
 
     private static let exact: [String: HermesToolCategory] = [
-        "terminal": .terminal, "process": .terminal, "execute_code": .code,
+        "terminal": .terminal, "process": .terminal, "process_manage": .terminal, "execute_code": .code,
         "read_file": .files, "write_file": .files, "patch": .files, "search_files": .files,
         "web_search": .web, "web_extract": .web, "web_crawl": .web,
         "delegate_task": .agents, "memory": .memory, "session_search": .memory,
         "vision_analyze": .images, "image_generate": .images, "text_to_speech": .audio,
+        // The names newer Hermes gives `todo`, `cronjob` and (above) `process`.
+        "todo_list": .planning, "cronjob_manage": .schedule,
         "todo": .planning, "cronjob": .schedule, "send_message": .messages, "message_agent": .messages,
         "skill_view": .skills, "skill_manage": .skills, "skills_list": .skills,
         // The user's computer, not the iPhone (Control from Hermes), as the plugin says.
