@@ -378,14 +378,36 @@ final class BotMentionTests: XCTestCase {
             toolName: "message_agent", input: #"{"target":"@Atlas","message":"flights?"}"#, output: nil
         )
         XCTAssertEqual(agent, .init(target: "atlas", message: "flights?", reply: nil))
-        // A background command's tool, under both names Hermes has given it.
+        let terminal = BotTeammateMessages.delivery(
+            toolName: "terminal",
+            input: #"hermes -p atlas chat -Q -q "Message from 🤖 Scout (@scout): flights?""#,
+            output: #"{"output":"session_id: abc\nTuesday is cheapest.","exit_code":0}"#
+        )
+        XCTAssertEqual(terminal, .init(target: "atlas", message: "flights?", reply: "Tuesday is cheapest."))
+    }
+
+    /// Typed into a background terminal: Hermes' process tool takes the text
+    /// in `data` and answers with a receipt (process_registry's write_stdin),
+    /// which is not the teammate's reply.
+    func testADeliveryTypedIntoABackgroundTerminal() {
+        let receipt = #"{"status": "ok", "bytes_written": 69}"#
         for name in ["process", "process_manage"] {
-            let terminal = BotTeammateMessages.delivery(
-                toolName: name,
-                input: #"hermes -p atlas chat -Q -q "Message from 🤖 Scout (@scout): flights?""#,
-                output: #"{"output":"session_id: abc\nTuesday is cheapest.","exit_code":0}"#
-            )
-            XCTAssertEqual(terminal, .init(target: "atlas", message: "flights?", reply: "Tuesday is cheapest."), name)
+            for action in ["submit", "write"] {
+                let double = #"{"action":"\#(action)","session_id":"proc_1","data":"hermes -p atlas chat -Q -q \"Message from 🤖 Scout (@scout): flights?\"\n"}"#
+                let single = #"{"action":"\#(action)","session_id":"proc_1","data":"hermes -p atlas chat -Q -q 'Message from 🤖 Scout (@scout): flights?'"}"#
+                for input in [double, single] {
+                    XCTAssertEqual(BotTeammateMessages.delivery(toolName: name, input: input, output: receipt),
+                                   .init(target: "atlas", message: "flights?", reply: nil), "\(name) \(input)")
+                }
+            }
+            // A note about a command, and the tool's other actions, send nothing.
+            for input in [
+                #"{"action":"handoff","session_id":"proc_1","data":"hermes -p atlas chat -Q -q 'Message from 🤖 Scout (@scout): flights?'"}"#,
+                #"{"action":"poll","session_id":"proc_1"}"#,
+                #"{"action":"submit","session_id":"proc_1","data":"yes"}"#,
+            ] {
+                XCTAssertNil(BotTeammateMessages.delivery(toolName: name, input: input, output: receipt), "\(name) \(input)")
+            }
         }
     }
 
