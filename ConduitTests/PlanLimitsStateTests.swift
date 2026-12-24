@@ -234,6 +234,15 @@ final class PlanLimitsStateTests: XCTestCase {
         appState.noteFollowedChatProfiles(of: dashboardID, on: next)
         XCTAssertEqual(next.sessionProfile(for: "job"), "atlas")
         XCTAssertEqual(next.sessionProfile(for: "plain"), "default")
+
+        // The same for the one open in place there.
+        appState.backgroundChats = []
+        appState.activeSessionId = "job"
+        appState.farChat = FarChatOwner(dashboardID: dashboardID, profile: "default")
+        let another = HermesClient(connection: HermesConnection(baseUrl: "https://one.example", ticket: "ticket"), profile: "work")
+        another.inheritSessionProfiles(from: client)
+        appState.noteFollowedChatProfiles(of: dashboardID, on: another)
+        XCTAssertEqual(another.sessionProfile(for: "job"), "atlas")
     }
 
     /// A new chat's menu follows the model picked for it, as its chip does,

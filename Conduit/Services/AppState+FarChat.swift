@@ -720,10 +720,14 @@ extension AppState {
     /// voice job's) keeps it.
     func noteFollowedChatProfiles(of dashboardID: UUID, on next: HermesClient) {
         if let farChat, farChat.dashboardID == dashboardID {
+            let ids = Array(offlineChatIdentities() ?? []) + [activeSessionId].compactMap { $0 }
             // A far Bot Chat's requests name its bot's profile, as its open
             // scoped them, not the workspace profile it opened on.
-            let profile = farBotChatProfile(in: dashboardID) ?? farChat.profile
-            next.noteSessionProfile(profile, for: (offlineChatIdentities() ?? []).map(Optional.some) + [activeSessionId])
+            if let bot = farBotChatProfile(in: dashboardID) {
+                next.noteSessionProfile(bot, for: ids)
+            } else {
+                next.noteSessionProfile(farChat.profile, for: ids.filter { next.sessionProfile(for: $0) == nil })
+            }
         }
         for chat in backgroundChats where chat.dashboardID == dashboardID {
             next.noteSessionProfile(chat.profile, for: chat.sessionIDs.filter { next.sessionProfile(for: $0) == nil }.map(Optional.some))
