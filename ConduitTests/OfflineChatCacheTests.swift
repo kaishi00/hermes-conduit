@@ -7714,7 +7714,7 @@ final class OfflineChatCacheTests: XCTestCase {
 
         let request = UUID()
         state.studioRoomRequest = request
-        state.studioRoomOpening = StudioRoomOpening(request: request, session: "f1", dashboardID: dashboard)
+        state.studioRoomOpening = StudioRoomOpening(request: request, session: "f1", profile: profile, dashboardID: dashboard)
         XCTAssertNotNil(state.studioRoomOpening(for: "f1"))
         XCTAssertNil(state.studioRoomOpening(for: "f1")?.saved, "A spinner until the copy is read")
         state.showSavedStudioRoomCopy(session: "f1", profile: profile, title: "Duel", dashboardID: dashboard, request: request)
@@ -7723,16 +7723,46 @@ final class OfflineChatCacheTests: XCTestCase {
         XCTAssertEqual(state.studioRoomOpening?.savedRows, 2, "The floor a later save keeps to")
         XCTAssertNil(state.studioRoomOpening(for: "f2"), "Another agent's chat isn't this open's")
         XCTAssertFalse(state.backgroundChats.contains { $0.answers(to: "f1") }, "Drawn only, not followed")
+        // The Room coming back while it runs (its own open's task already
+        // gone) carries on with this open; another profile's chat is another.
+        let page = UUID()
+        let back = await state.openStudioRoomChat(session: "f1", profile: profile, title: "Duel",
+                                                  dashboardID: dashboard, owner: page)
+        XCTAssertNil(back)
+        XCTAssertEqual(state.studioRoomOpening?.request, request, "The open under way carries on")
+        XCTAssertNotNil(state.studioRoomOpening?.saved)
+        XCTAssertEqual(state.studioRoomOwner, page)
+        // Delete Saved Chats takes the copy drawn, and the floor, with it.
+        state.deleteSavedChats()
+        XCTAssertNotNil(state.studioRoomOpening(for: "f1"), "The open still runs")
+        XCTAssertNil(state.studioRoomOpening?.saved)
+        XCTAssertNil(state.studioRoomOpening?.savedRows)
         state.closeStudioRoomChat()
         XCTAssertNil(state.studioRoomOpening)
 
         // A read that answers once another open took over draws nothing.
         let newer = UUID()
         state.studioRoomRequest = newer
-        state.studioRoomOpening = StudioRoomOpening(request: newer, session: "f1", dashboardID: dashboard)
+        state.studioRoomOpening = StudioRoomOpening(request: newer, session: "f1", profile: profile, dashboardID: dashboard)
         state.showSavedStudioRoomCopy(session: "f1", profile: profile, title: "Duel", dashboardID: dashboard, request: request)
-        XCTAssertNil(state.studioRoomOpening?.saved)
+        let kept = try XCTUnwrap(state.studioRoomOpening, "The newer open stays")
+        XCTAssertEqual(kept.request, newer)
+        XCTAssertEqual(state.studioRoomRequest, newer)
+        XCTAssertNil(kept.saved)
+        XCTAssertNil(kept.savedRows)
         state.closeStudioRoomChat()
+
+        // A Room back while the open's own task runs waits on that task and
+        // gets its answer, why it couldn't open included.
+        let why = "Couldn't open that chat. Try again."
+        state.studioRoomOpenTask = StudioRoomOpenTask(session: "f1", profile: profile, dashboardID: dashboard,
+                                                      task: Task { () -> String? in why })
+        let answer = await state.showStudioRoomChat(session: "f1", profile: profile, title: "Duel",
+                                                    dashboardID: dashboard, owner: page)
+        XCTAssertEqual(answer, why)
+        XCTAssertEqual(state.studioRoomOwner, page)
+        state.closeStudioRoomChat()
+        XCTAssertNil(state.studioRoomOpenTask)
 
         // An open that fails takes its copy down with it.
         state.isConnected = false

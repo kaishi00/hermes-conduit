@@ -1520,7 +1520,7 @@ private struct StudioRoomFilmChat: View {
             // switches and the chat resumes: one pane, so its rows stay put
             // as the followed copy takes over.
             if let chat = live ?? appState.studioRoomOpening(for: session)?.saved {
-                V2BesideChatPane(chat: chat, inStudioRoom: true, waitsForHermes: live == nil)
+                V2BesideChatPane(chat: chat, inStudioRoom: true, standsInWhileOpening: live == nil)
             } else if opening || appState.studioRoomOpening(for: session) != nil {
                 ProgressView()
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -1550,8 +1550,8 @@ private struct StudioRoomFilmChat: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
-        // Kept while the film's page is open (V2StudioFilmPage's leave), so
-        // coming back from another place shows it at once.
+        // Opens it, or, back from another place, finds it still kept (only
+        // the film page's leave lets it go) and shows it at once.
         .task { await open() }
     }
 

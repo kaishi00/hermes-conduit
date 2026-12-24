@@ -33,7 +33,7 @@ struct V2BesideChatPane: View {
     /// The Room's chat drawn from its saved copy while Hermes sends it: its
     /// rows show and scroll, and nothing in it acts (no composer, no card
     /// taps) until the copy it follows takes over.
-    var waitsForHermes = false
+    var standsInWhileOpening = false
 
     var body: some View {
         // Read once per publish; the pane redraws when they change, not with
@@ -44,7 +44,7 @@ struct V2BesideChatPane: View {
             windowKey: windowKey,
             inWorkPanel: inWorkPanel,
             inStudioRoom: inStudioRoom,
-            waitsForHermes: waitsForHermes,
+            standsInWhileOpening: standsInWhileOpening,
             inputs: V2BesideChatPaneInputs(appState: appState, chat: chat),
             appState: appState
         )
@@ -103,7 +103,7 @@ private struct V2BesideChatPaneContent: View, Equatable {
     var windowKey: String?
     var inWorkPanel: Bool
     var inStudioRoom: Bool
-    var waitsForHermes: Bool
+    var standsInWhileOpening: Bool
     var inputs: V2BesideChatPaneInputs
     @IdentityEquatable var appState: AppState
 
@@ -124,8 +124,8 @@ private struct V2BesideChatPaneContent: View, Equatable {
                     appState: appState
                 )
                 V2BesideChatRows(live: inputs.live, chat: chat, gatewayResolver: inputs.gatewayResolver,
-                                 workRows: inputs.workRows, takesTaps: !waitsForHermes)
-                if !waitsForHermes {
+                                 workRows: inputs.workRows, takesTaps: !standsInWhileOpening)
+                if !standsInWhileOpening {
                     // Its draft is this chat's: Swap empties the box, including
                     // when another dashboard or profile owns the same session ids.
                     // Its own queue on the Webapp's listener, acted on here.
@@ -135,7 +135,7 @@ private struct V2BesideChatPaneContent: View, Equatable {
                     // paused draft's ask. The strip itself is in the composer.
                     KeptChatPredictiveWatcher(chat: chat, appState: appState)
                 }
-                if waitsForHermes {
+                if standsInWhileOpening {
                     // No composer for a saved copy: one would load and move
                     // the chat's draft. It comes with the copy it follows.
                     HStack(spacing: 8) {
