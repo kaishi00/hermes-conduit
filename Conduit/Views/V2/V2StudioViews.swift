@@ -1959,10 +1959,13 @@ private struct StudioShelfPreview: View {
                 Color.black.ignoresSafeArea()
                 if let player {
                     VideoPlayer(player: player)
+                        .accessibilityIdentifier("studio.shelf.player")
                 } else if let image {
                     Image(uiImage: image)
                         .resizable()
                         .scaledToFit()
+                        .accessibilityLabel(Text(verbatim: item.title))
+                        .accessibilityIdentifier("studio.shelf.picture")
                 } else if tried, model.failedPreviews.contains(item.file) {
                     VStack(spacing: 10) {
                         Text(verbatim: AppLocalization.string("Couldn’t reach your Hermes. Try again."))

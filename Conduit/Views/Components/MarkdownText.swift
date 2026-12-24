@@ -169,7 +169,6 @@ struct MarkdownText: View {
                                 blocks: Array(rendering.blocks[piece.blocks]),
                                 gatewayMediaDataURL: gatewayMediaDataURL
                             )
-                            .allowsHitTesting(!tapsCardsOnly)
                         } else if piece.isRun {
                             MarkdownProseRunView(
                                 text: rendering.proseRunText(
@@ -637,6 +636,15 @@ enum MarkdownBlock: Equatable {
     case htmlPage(html: String, isComplete: Bool)
     /// A `<details>` fold and the Markdown inside it (ReplyHTML).
     case fold(summary: String, body: String, isOpen: Bool)
+
+    /// A picture, a file card (`MEDIA:`) or an HTML file, which a tap opens
+    /// to look at or play and which acts on no chat.
+    var opensFile: Bool {
+        switch self {
+        case .image, .htmlPreview: return true
+        default: return false
+        }
+    }
 }
 
 struct MarkdownQuoteLine: Equatable {
@@ -971,7 +979,7 @@ struct MarkdownBlockView: View {
     @Environment(\.markdownTapsCardsOnly) private var tapsCardsOnly
 
     var body: some View {
-        content.allowsHitTesting(!tapsCardsOnly || isCard)
+        content.allowsHitTesting(!tapsCardsOnly || isCard || block.opensFile)
     }
 
     /// A card the reply wrote (ReplyCards). Only what Hermes said draws one,
@@ -1263,8 +1271,8 @@ private struct MarkdownTapsCardsOnlyKey: EnvironmentKey {
 }
 
 extension EnvironmentValues {
-    /// Only the cards a reply writes take taps, not the words around them:
-    /// a chat kept beside the open one.
+    /// Only the cards a reply writes and its pictures and files take taps,
+    /// not the words around them: a chat kept beside the open one.
     var markdownTapsCardsOnly: Bool {
         get { self[MarkdownTapsCardsOnlyKey.self] }
         set { self[MarkdownTapsCardsOnlyKey.self] = newValue }
