@@ -4165,7 +4165,7 @@ extension AppState {
             return ""
         }
         if recovered.hasPrefix(persisted) {
-            return String(recovered.dropFirst(persisted.count))
+            return SilenceMarkers.shown(String(recovered.dropFirst(persisted.count)))
                 .trimmingCharacters(in: .whitespacesAndNewlines)
         }
 
@@ -4177,13 +4177,15 @@ extension AppState {
         var cursor = recovered.startIndex
         for step in savedSteps {
             // A step the projection doesn't show (reworded when saved) is
-            // passed over; the steps after it still place the cut.
-            if let end = endOfInflightStep(step, in: recovered, from: cursor) {
+            // passed over; the steps after it still place the cut. One that
+            // opened with a silence marker was saved without it.
+            if let end = endOfInflightStep(step, in: recovered, from: cursor)
+                ?? endOfInflightStep(step, in: recovered, from: SilenceMarkers.leadingMarkerEnd(in: recovered, from: cursor)) {
                 cursor = end
             }
         }
         guard cursor > recovered.startIndex else { return recovered }
-        return String(recovered[cursor...]).trimmingCharacters(in: .whitespacesAndNewlines)
+        return SilenceMarkers.shown(String(recovered[cursor...])).trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
     /// Steps shorter than this ("Done.") are only matched where the

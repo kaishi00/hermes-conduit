@@ -29,6 +29,9 @@ final class MessageNormalizerTests: XCTestCase {
         XCTAssertEqual(AppState.unpersistedInflightAssistantText("[SILENT] Checking now", after: shown + [answer]), "now")
         XCTAssertEqual(AppState.unpersistedInflightAssistantText("[SILENT] Checking now", after: shown), "Checking now")
         XCTAssertEqual(AppState.unpersistedInflightAssistantText("[SILENT]", after: shown), "")
+        let second = ChatMessage(id: "b", role: .assistant, content: "The logs are clean.", timestamp: "3")
+        XCTAssertEqual(AppState.unpersistedInflightAssistantText(
+            "[SILENT] Checking[SILENT] The logs are clean.[SILENT] Now the tests", after: shown + [answer, second]), "Now the tests")
         let pin = PinnedReply(sessionID: "chat", message: answer, chatTitle: "Test")
         XCTAssertTrue(PinnedReplies.resolved([pin], in: shown).isEmpty)
         XCTAssertEqual(PinnedReplies.resolved([pin], in: shown + [answer])[pin.id], answer.id)

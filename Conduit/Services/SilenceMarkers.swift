@@ -49,11 +49,20 @@ enum SilenceMarkers {
 
     private static let leadingMarker = #"^(?:\s*\[(?:[Ss][Ii][Ll][Ee][Nn][Tt]|静默|沉默)\](?:\s*\n\s*|[^\S\n]*(?:[–—。]+|\.+(?=\s)|[:：](?!\s*\S*://)|-+(?=\s))\s*|[^\S\n]+(?=[\p{Lu}\p{N}*`"“(]|\[(?:[Ss][Ii][Ll][Ee][Nn][Tt]|静默|沉默)\]|\[[^\]\n]+\]\()))+"#
 
-    /// Whether streamed `text` is a marker and a bracket still open or just
-    /// closed: another marker or a link, which only what follows tells.
-    static func endsInOpenBracket(_ text: String) -> Bool {
-        text.range(of: #"^\s*\[(?:[Ss][Ii][Ll][Ee][Nn][Tt]|静默|沉默)\][^\S\n]+\[[^\]\n]*\]?$"#, options: .regularExpression) != nil
+    /// The same from `start` on, as an index of `text`.
+    static func leadingMarkerEnd(in text: String, from start: String.Index) -> String.Index {
+        let rest = String(text[start...])
+        return text.index(start, offsetBy: rest.distance(from: rest.startIndex, to: leadingMarkerEnd(in: rest)))
     }
+
+    /// Whether streamed `text` opens with markers and only what comes next
+    /// tells what follows them: a bracket still open or just closed (another
+    /// marker, a link or prose), or a colon and what may be a link's address.
+    static func awaitsMore(_ text: String) -> Bool {
+        text.range(of: undecided, options: .regularExpression) != nil
+    }
+
+    private static let undecided = #"^(?:\s*\[(?:[Ss][Ii][Ll][Ee][Nn][Tt]|静默|沉默)\])+(?:[^\S\n]+\[[^\]\n]{0,300}\]?|[^\S\n]*[:：]\s*(?:[A-Za-z][A-Za-z0-9+.-]{0,30}(?::/?)?)?)$"#
 
     /// Whether streamed `text` could still become a marker (`is_partial_silence_marker`).
     /// `holdingPunctuation` also holds stray punctuation alone, which a
@@ -162,9 +171,10 @@ struct SilenceMarkerStreamFilter {
             buffer += delta
             // Blank space alone waits for what it leads to.
             if firstNonBlank == nil { return "" }
-            if mayBeOneMarker, SilenceMarkers.couldBecomeMarker(buffer, holdingPunctuation: true)
-                || SilenceMarkers.couldBecomeMarker(afterLeadingMarker, holdingPunctuation: true)
-                || SilenceMarkers.endsInOpenBracket(buffer) { return "" }
+            if mayBeOneMarker, SilenceMarkers.couldBecomeMarker(buffer, holdingPunctuation: true) { return "" }
+            // However long: a marker's own length says nothing of what follows it.
+            if !hasReleased, SilenceMarkers.awaitsMore(buffer)
+                || SilenceMarkers.couldBecomeMarker(afterLeadingMarker, holdingPunctuation: true) { return "" }
             if let last = lastLine(), last.headIsText,
                SilenceMarkers.couldBecomeMarker(last.tail, holdingPunctuation: true) {
                 return release(upTo: last.headEnd)
@@ -173,7 +183,8 @@ struct SilenceMarkerStreamFilter {
         }
 
         mutating func finish() -> String {
-            if mayBeOneMarker, SilenceMarkers.isMarker(buffer) || SilenceMarkers.isMarker(afterLeadingMarker) { return "" }
+            if mayBeOneMarker, SilenceMarkers.isMarker(buffer) { return "" }
+            if !hasReleased, SilenceMarkers.isMarker(afterLeadingMarker) { return "" }
             if let last = lastLine(), last.headIsText, SilenceMarkers.isMarker(last.tail) {
                 return release(upTo: last.headEnd)
             }

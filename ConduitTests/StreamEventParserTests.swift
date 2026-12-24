@@ -125,7 +125,26 @@ final class StreamEventParserTests: XCTestCase {
                       "[静默] 表示没有更新。", "[SILENT]: https://a.example\n\nSee [SILENT].",
                       "[SILENT] [System: this is an example]"] {
             XCTAssertEqual(SilenceMarkers.shown(prose), prose)
-            XCTAssertEqual(shown(deltas(prose)), prose)
+            // Whole once the reply ends: one that ends in a bracket waits for what could follow it.
+            let letters = prose.map { StreamEvent.messageDelta(sessionId: "s", text: String($0)) }
+            for streamed in [deltas(prose), letters] {
+                XCTAssertEqual(shown(streamed + [.messageComplete(sessionId: "s", messageId: nil, content: prose, reasoning: nil)]),
+                               "\(prose)|complete:\(prose)")
+            }
+        }
+        // Cut where what follows the marker isn't known yet, however long that is.
+        let label = String(repeating: "a", count: 80)
+        for (parts, streamed) in [
+            (["[SILENT] [", label, "](/log)"], "[\(label)](/log)"),
+            (["[SILENT] [SILENT] [B", "uild](/log)"], "[Build](/log)"),
+            (["[SILENT]: h", "ttps://a.example is up"], "[SILENT]: https://a.example is up"),
+            (["[SILENT]: h", "ere it is"], "here it is"),
+            (Array(repeating: "[SILENT] ", count: 9), "")
+        ] as [([String], String)] {
+            let text = parts.joined()
+            XCTAssertEqual(SilenceMarkers.shown(text), streamed)
+            XCTAssertEqual(shown(parts.flatMap { deltas($0) } + [.messageComplete(sessionId: "s", messageId: nil, content: text, reasoning: nil)]),
+                           "\(streamed)|complete:\(streamed)")
         }
         // Blank space first, and two markers.
         XCTAssertEqual(shown(deltas("", "\n", "[SILENT] The build is running.")), "The build is running.")
