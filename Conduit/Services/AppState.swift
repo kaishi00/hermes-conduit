@@ -2014,6 +2014,9 @@ final class AppState: ObservableObject {
             defaults.set(themePreference.rawValue, forKey: themePreferenceKey)
         }
     }
+    /// V2 split: the open chat shows beside the list column, whatever page
+    /// that column has (`showSidebar` can be true meanwhile).
+    var chatShownBesideList = false
     @Published var showSidebar = false {
         didSet {
             // Closing the drawer uncovers the open chat (#454), unless it

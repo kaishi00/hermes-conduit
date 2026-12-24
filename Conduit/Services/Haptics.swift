@@ -78,9 +78,10 @@ struct ResponseHapticState {
         return [.responseStarted]
     }
 
-    mutating func registerTool(at date: Date) -> [Effect] {
+    /// `audible` false counts the tool without it holding back the next tap.
+    mutating func registerTool(at date: Date, audible: Bool = true) -> [Effect] {
         var effects = registerActivity(playsStart: false)
-        guard foregroundActive,
+        guard foregroundActive, audible,
               lastToolDate.map({ date.timeIntervalSince($0) >= 0.25 }) ?? true else {
             return effects
         }
