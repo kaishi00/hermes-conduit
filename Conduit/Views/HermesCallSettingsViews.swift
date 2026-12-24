@@ -488,7 +488,7 @@ struct HermesCallSettingsSection: View {
                     if draft.alerts != nil {
                         Toggle("Call about approvals and questions", isOn: optionalBinding(\.alerts))
                         Group {
-                            // The wait is the next row's to tell while it's on.
+                            // The wait is "Wait while I'm at a screen"'s to tell while it's on.
                             if draft.alerts == true, draft.ringNearExpiry == true {
                                 if draft.quietAtScreen == true {
                                     Text("Hermes calls when a question has waited for you, shortly before an approval times out, or when a request fails. In a live call you can answer out loud.")
@@ -506,7 +506,7 @@ struct HermesCallSettingsSection: View {
                     }
                     if draft.alerts == true, draft.ringNearExpiry != nil {
                         Toggle("Ring about approvals just before they expire", isOn: optionalBinding(\.ringNearExpiry))
-                        Text("An approval nobody has answered calls five minutes before it times out, instead of soon after it's raised. With a timeout of six minutes or less, nothing changes.")
+                        Text("An approval nobody has answered calls five minutes before it times out, or after 1 hour 50 minutes if that's sooner, instead of soon after it's raised. With a timeout of six minutes or less, nothing changes.")
                             .scaledFont(.caption)
                             .foregroundStyle(.secondary)
                     }

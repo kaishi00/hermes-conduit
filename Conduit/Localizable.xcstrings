@@ -9573,84 +9573,84 @@
         }
       }
     },
-    "An approval nobody has answered calls five minutes before it times out, instead of soon after it's raised. With a timeout of six minutes or less, nothing changes." : {
+    "An approval nobody has answered calls five minutes before it times out, or after 1 hour 50 minutes if that's sooner, instead of soon after it's raised. With a timeout of six minutes or less, nothing changes." : {
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Eine unbeantwortete Freigabe löst den Anruf fünf Minuten vor ihrem Ablauf aus statt kurz nach der Anfrage. Bei einer Frist von sechs Minuten oder weniger ändert sich nichts."
+            "value" : "Eine unbeantwortete Freigabe löst den Anruf fünf Minuten vor ihrem Ablauf aus, oder nach 1 Stunde 50 Minuten, falls das früher ist, statt kurz nach der Anfrage. Bei einer Frist von sechs Minuten oder weniger ändert sich nichts."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Una aprobación sin responder llama cinco minutos antes de caducar, en lugar de poco después de pedirse. Con un plazo de seis minutos o menos, no cambia nada."
+            "value" : "Una aprobación sin responder llama cinco minutos antes de caducar, o al cabo de 1 hora y 50 minutos si eso ocurre antes, en lugar de poco después de pedirse. Con un plazo de seis minutos o menos, no cambia nada."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Une approbation restée sans réponse déclenche l'appel cinq minutes avant son expiration, au lieu de peu après la demande. Avec un délai de six minutes ou moins, rien ne change."
+            "value" : "Une approbation restée sans réponse déclenche l'appel cinq minutes avant son expiration, ou au bout de 1 heure 50 minutes si c'est plus tôt, au lieu de peu après la demande. Avec un délai de six minutes ou moins, rien ne change."
           }
         },
         "id" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Persetujuan yang belum dijawab menelepon lima menit sebelum kedaluwarsa, bukan tak lama setelah diminta. Dengan batas waktu enam menit atau kurang, tidak ada yang berubah."
+            "value" : "Persetujuan yang belum dijawab menelepon lima menit sebelum kedaluwarsa, atau setelah 1 jam 50 menit jika itu lebih dulu, bukan tak lama setelah diminta. Dengan batas waktu enam menit atau kurang, tidak ada yang berubah."
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Un'approvazione senza risposta chiama cinque minuti prima della scadenza, invece che poco dopo la richiesta. Con una scadenza di sei minuti o meno non cambia nulla."
+            "value" : "Un'approvazione senza risposta chiama cinque minuti prima della scadenza, o dopo 1 ora e 50 minuti se arriva prima, invece che poco dopo la richiesta. Con una scadenza di sei minuti o meno non cambia nulla."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "未回答の承認は、依頼の直後ではなく期限切れの5分前に電話します。期限が6分以下の場合は変わりません。"
+            "value" : "未回答の承認は、依頼の直後ではなく期限切れの5分前に電話します。1時間50分後のほうが早い場合は、その時点で電話します。期限が6分以下の場合は変わりません。"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "답하지 않은 승인은 요청 직후가 아니라 만료 5분 전에 전화합니다. 제한 시간이 6분 이하이면 달라지지 않습니다."
+            "value" : "답하지 않은 승인은 요청 직후가 아니라 만료 5분 전에 전화합니다. 1시간 50분이 지난 시점이 더 이르면 그때 전화합니다. 제한 시간이 6분 이하이면 달라지지 않습니다."
           }
         },
         "pl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Zgoda bez odpowiedzi dzwoni pięć minut przed wygaśnięciem, a nie krótko po prośbie. Przy limicie sześciu minut lub krótszym nic się nie zmienia."
+            "value" : "Zgoda bez odpowiedzi dzwoni pięć minut przed wygaśnięciem albo po 1 godzinie i 50 minutach, jeśli to wcześniej, a nie krótko po prośbie. Przy limicie sześciu minut lub krótszym nic się nie zmienia."
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Uma aprovação sem resposta liga cinco minutos antes de expirar, em vez de logo depois do pedido. Com um prazo de seis minutos ou menos, nada muda."
+            "value" : "Uma aprovação sem resposta liga cinco minutos antes de expirar, ou depois de 1 hora e 50 minutos, se isso for antes, em vez de logo depois do pedido. Com um prazo de seis minutos ou menos, nada muda."
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Если на запрос одобрения не ответили, звонок будет за пять минут до его истечения, а не вскоре после запроса. При сроке в шесть минут или меньше ничего не меняется."
+            "value" : "Если на запрос одобрения не ответили, звонок будет за пять минут до его истечения или через 1 час 50 минут, если это раньше, а не вскоре после запроса. При сроке в шесть минут или меньше ничего не меняется."
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Yanıtlanmayan bir onay, istendikten hemen sonra değil, süresi dolmadan beş dakika önce arar. Süre sınırı altı dakika veya daha kısaysa hiçbir şey değişmez."
+            "value" : "Yanıtlanmayan bir onay, istendikten hemen sonra değil, süresi dolmadan beş dakika önce veya daha erkense 1 saat 50 dakika sonra arar. Süre sınırı altı dakika veya daha kısaysa hiçbir şey değişmez."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "未回应的批准请求会在过期前五分钟来电，而不是提出后不久。超时时间为六分钟或更短时没有变化。"
+            "value" : "未回应的批准请求会在过期前五分钟来电，若 1 小时 50 分钟先到则在那时来电，而不是提出后不久。超时时间为六分钟或更短时没有变化。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "未回應的核准會在逾期前五分鐘來電，而不是提出後不久。逾時時間為六分鐘或更短時沒有變化。"
+            "value" : "未回應的核准會在逾期前五分鐘來電，若 1 小時 50 分鐘先到則在那時來電，而不是提出後不久。逾時時間為六分鐘或更短時沒有變化。"
           }
         }
       }
