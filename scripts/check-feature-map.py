@@ -36,6 +36,7 @@ every PR.
 """
 
 import argparse
+import concurrent.futures
 import http.client
 import os
 import re
@@ -55,6 +56,9 @@ SIBLING_REPOS = {
 }
 RAW = "https://raw.githubusercontent.com/kaishi00/{repo}/main/"
 UNREACHABLE = (OSError, http.client.HTTPException)
+# The map names over a thousand sibling files. One lookup at a time took from
+# one minute to over seven, most of the CI job's ten.
+LOOKUPS_AT_ONCE = 16
 
 CODE_SPAN = re.compile(r"`([^`\n]+)`")
 # A file named without a directory: README.md, project.yml.
@@ -246,6 +250,17 @@ def on_main(repo, path, attempts=3):
         time.sleep(2 ** attempt)
 
 
+def missing_on_main(repo, paths):
+    """The paths this sibling repo's main doesn't have. Raises Unreachable, and
+    starts no more lookups, once one can't be answered."""
+    pool = concurrent.futures.ThreadPoolExecutor(LOOKUPS_AT_ONCE)
+    try:
+        there = pool.map(lambda path: on_main(repo, path), paths)
+        return {path for path, found in zip(paths, there) if not found}
+    finally:
+        pool.shutdown(cancel_futures=True)
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--repo-root", default=".")
@@ -310,24 +325,27 @@ def main(argv=None):
 
     roots = {NOTIFIER_PREFIX: args.notifier_root, DESKTOP_PREFIX: args.desktop_root}
     for prefix, repo in SIBLING_REPOS.items():
+        files = {}
         for path, number in sibling[prefix].items():
             if not path or path.endswith("/"):
                 problems.append((number, f"{prefix}{path}: name a file in {repo}, "
                                          "not a directory."))
-                continue
-            if roots[prefix]:
-                there = os.path.isfile(os.path.join(roots[prefix], path))
             else:
-                try:
-                    there = on_main(repo, path)
-                except Unreachable as error:
-                    print(f"::warning::Couldn't check {repo} on GitHub ({error}); "
-                          "its paths in the feature map weren't checked.")
-                    break
-            if not there:
-                problems.append((number, f"{prefix}{path} isn't on {repo} main. "
-                                         "Point the entry at where that code lives now, or merge "
-                                         f"the {prefix.rstrip('/')} change first."))
+                files[path] = number
+        if roots[prefix]:
+            missing = {path for path in files
+                       if not os.path.isfile(os.path.join(roots[prefix], path))}
+        else:
+            try:
+                missing = missing_on_main(repo, list(files))
+            except Unreachable as error:
+                print(f"::warning::Couldn't check {repo} on GitHub ({error}); "
+                      "its paths in the feature map weren't checked.")
+                continue
+        for path in missing:
+            problems.append((files[path], f"{prefix}{path} isn't on {repo} main. "
+                                          "Point the entry at where that code lives now, or merge "
+                                          f"the {prefix.rstrip('/')} change first."))
 
     for number, problem in sorted(problems):
         print(f"::error file={MAP},line={number}::{problem}")

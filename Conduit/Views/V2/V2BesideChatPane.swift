@@ -30,6 +30,10 @@ struct V2BesideChatPane: View {
     /// A bot's film chat in Studio's Room (AppState+StudioRoomChat.swift):
     /// Open Chat in place of the pane's buttons.
     var inStudioRoom = false
+    /// The Room's chat drawn from its saved copy while Hermes sends it: its
+    /// rows show and scroll, and nothing in it acts (no composer, no card
+    /// taps) until the copy it follows takes over.
+    var standsInWhileOpening = false
 
     var body: some View {
         // Read once per publish; the pane redraws when they change, not with
@@ -40,6 +44,7 @@ struct V2BesideChatPane: View {
             windowKey: windowKey,
             inWorkPanel: inWorkPanel,
             inStudioRoom: inStudioRoom,
+            standsInWhileOpening: standsInWhileOpening,
             inputs: V2BesideChatPaneInputs(appState: appState, chat: chat),
             appState: appState
         )
@@ -98,6 +103,7 @@ private struct V2BesideChatPaneContent: View, Equatable {
     var windowKey: String?
     var inWorkPanel: Bool
     var inStudioRoom: Bool
+    var standsInWhileOpening: Bool
     var inputs: V2BesideChatPaneInputs
     @IdentityEquatable var appState: AppState
 
@@ -117,18 +123,35 @@ private struct V2BesideChatPaneContent: View, Equatable {
                     canMoveToWindow: inputs.canMoveToWindow,
                     appState: appState
                 )
-                V2BesideChatRows(live: inputs.live, chat: chat, gatewayResolver: inputs.gatewayResolver, workRows: inputs.workRows)
-                // Its draft is this chat's: Swap empties the box, including
-                // when another dashboard or profile owns the same session ids.
-                // Its own queue on the Webapp's listener, acted on here.
-                AuthorityQueueDock(store: chat.state.authorityQueue, appState: appState, openChatID: nil, keptChat: chat)
-                // Its Predictive asks follow the chat here, out of the composer,
-                // which a new session id rebuilds: a rebuild must not drop a
-                // paused draft's ask. The strip itself is in the composer.
-                KeptChatPredictiveWatcher(chat: chat, appState: appState)
-                // The chat's own composer, writing to this chat (stage 3).
-                ComposerBar(appState: appState, chat: KeptComposerChat(chat, appState: appState))
-                    .id(KeptChatComposerIdentity(dashboardID: chat.dashboardID, profile: chat.profile, sessionIDs: chat.sessionIDs))
+                V2BesideChatRows(live: inputs.live, chat: chat, gatewayResolver: inputs.gatewayResolver,
+                                 workRows: inputs.workRows, takesTaps: !standsInWhileOpening)
+                if !standsInWhileOpening {
+                    // Its draft is this chat's: Swap empties the box, including
+                    // when another dashboard or profile owns the same session ids.
+                    // Its own queue on the Webapp's listener, acted on here.
+                    AuthorityQueueDock(store: chat.state.authorityQueue, appState: appState, openChatID: nil, keptChat: chat)
+                    // Its Predictive asks follow the chat here, out of the composer,
+                    // which a new session id rebuilds: a rebuild must not drop a
+                    // paused draft's ask. The strip itself is in the composer.
+                    KeptChatPredictiveWatcher(chat: chat, appState: appState)
+                }
+                if standsInWhileOpening {
+                    // No composer for a saved copy: one would load and move
+                    // the chat's draft. It comes with the copy it follows.
+                    HStack(spacing: 8) {
+                        ProgressView()
+                            .controlSize(.small)
+                        Text(verbatim: AppLocalization.string("Opening…"))
+                            .scaledFont(.footnote)
+                            .foregroundStyle(.secondary)
+                    }
+                    .frame(maxWidth: .infinity, minHeight: 52)
+                    .accessibilityElement(children: .combine)
+                } else {
+                    // The chat's own composer, writing to this chat (stage 3).
+                    ComposerBar(appState: appState, chat: KeptComposerChat(chat, appState: appState))
+                        .id(KeptChatComposerIdentity(dashboardID: chat.dashboardID, profile: chat.profile, sessionIDs: chat.sessionIDs))
+                }
             }
             // Its mic's lock and Pause, above its composer.
             .voiceMessageLockAccessoryHost(recorder: VoiceMessageRecorder.shared)
@@ -402,6 +425,9 @@ private struct V2BesideChatRows: View {
     let gatewayResolver: GatewayMediaDataURLResolver
     /// The rows a workstream's bot wrote, whose cards open here.
     let workRows: [Int: WorkstreamBrief.Receipt]
+    /// False while a saved copy stands in for the chat: it scrolls, and its
+    /// cards wait for the chat it follows.
+    var takesTaps = true
     @Environment(\.v2Shell) private var shell
 
     /// The newest rows it draws: Swap shows the whole chat.
@@ -444,7 +470,7 @@ private struct V2BesideChatRows: View {
                         // cards (MessageBubble reads chatRowsKeptChat).
                         MessageBubble(message: row, gatewayResolver: gatewayResolver)
                             .equatable()
-                            .allowsHitTesting(BesideChatCards.holdsCards(row, boards: boards, workRows: workRows))
+                            .allowsHitTesting(takesTaps && BesideChatCards.holdsCards(row, boards: boards, workRows: workRows))
                     }
                 }
                 if let thinking = chat.liveThinkingRow {

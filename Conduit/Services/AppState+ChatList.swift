@@ -748,6 +748,8 @@ extension AppState {
         // Another combined dashboard's bots drawn from the copies just
         // removed go with them; ones read this run stay.
         dropKeptCopyCombinedDashboardBots(dashboardID: dashboardID)
+        // So does the copy Studio's Room draws while its chat opens.
+        forgetStudioRoomSavedCopy(dashboardID: dashboardID)
         forgetLeftBackfilledTranscripts(dashboardID: dashboardID)
         // The ring's quota read for it goes too, with when it was asked: the
         // next sign-in may be another account, so its first ring reads anew.
@@ -831,6 +833,8 @@ extension AppState {
         // Other combined dashboards' bots drawn from the rosters just removed
         // go with them; ones read this run stay.
         dropKeptCopyCombinedDashboardBots(dashboardID: nil)
+        // So does the copy Studio's Room draws while its chat opens.
+        forgetStudioRoomSavedCopy(dashboardID: nil)
         // The ring's quota copied from them goes too; when each was asked
         // stays, so a read still on its way and the next one keep their
         // order and pace (a live read puts the quota back).

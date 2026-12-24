@@ -1662,7 +1662,7 @@ extension AppState {
     private func keepCopyWaitingForHermes(openedAs sessionID: String, listed: SessionSummary?, isBotChat: Bool) {
         guard activeSessionId == sessionID, messages.isEmpty, let dashboardID = activeDashboardID else { return }
         if offlineChatPresentation?.picked?.sessionIDs.contains(sessionID) == true {
-            offlineChatPresentation?.waitsForHermes = true
+            offlineChatPresentation?.waitForHermes()
             hideRestoreErrorUnderCopyWaitingForHermes()
             return
         }
@@ -1721,6 +1721,25 @@ extension AppState {
     func dropCopyWaitingForHermes() {
         guard copyWaitsForHermes else { return }
         dismissOfflineChatPresentation()
+    }
+
+    /// What a failed restore leaves of the saved copy that stood in for its
+    /// chat. A failure that can pass keeps the copy, under the pill's Retry
+    /// (Eric, 2026-12-24). One that never reached Hermes has it wait for the
+    /// reconnect. A refusal takes it down: a read-only chat doesn't stay up
+    /// with nothing on its way.
+    func settleSavedCopyAfterFailedRestore(canBeRetried: Bool) {
+        guard let copy = offlineChatPresentation, copy.isPickedChat else { return }
+        if canBeRetried {
+            guard savedCopyIsTheOpenChats else { return }
+            offlineChatPresentation?.keepForRetry()
+        } else if copy.waitsForHermes || copy.keptForRetry {
+            if shownChat.reconciliationCouldNotReachHermes {
+                offlineChatPresentation?.waitForHermes()
+            } else {
+                dismissOfflineChatPresentation()
+            }
+        }
     }
 
     /// The chat on screen is its saved copy because its open couldn't reach
