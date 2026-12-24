@@ -6,17 +6,19 @@ name: CI
 #   PR / push (this file)   the cheap Linux validation beside ONE macOS job that
 #                           compiles the full app and its test targets once,
 #                           incrementally from the PR's own last build or main's.
-#                           Guest PRs also run GuestAccessTests. Otherwise
+#                           A PR that changes guest code also runs
+#                           GuestAccessTests (scripts/guest-ci.py). Otherwise
 #                           it boots no simulator and runs no test (Eric,
 #                           2026-12-05: the boot and the tests were 7-8 of a
 #                           PR's 30 minutes).
 #   Scheduled (this file)   every 3 hours on main, when main moved since the
 #                           last scheduled or dispatched run that tested it (and on demand): the
 #                           same build, then the pinned unit smoke tests
-#                           (scripts/smoke-suite.json) plus the unit classes the
-#                           merges since touched, and the pinned UI smoke tests,
-#                           on a booted simulator. It gates nothing; whoever
-#                           merged a break fixes main forward.
+#                           (scripts/smoke-suite.json) plus GuestAccessTests and
+#                           the unit classes the merges since touched, and the
+#                           pinned UI smoke tests, on a booted simulator. It
+#                           gates nothing; whoever merged a break fixes main
+#                           forward.
 #   Nightly (nightly.yml)   EVERY unit class in balanced shards, the
 #                           timing/performance/dormancy families with repeats,
 #                           and the complete UI suite. Also how a release is
@@ -33,11 +35,11 @@ name: CI
 #                        map, the nightly partition (scripts/hosted-suite.json)
 #                        and the CI-tooling suites, bash wrapper tests included.
 #   smoke      (macos)   builds its test products; on a scheduled or dispatched
-#                        run, while its simulator boots in the background, and
-#                        then runs the unit smoke tests (one invocation, no test
-#                        retried) and the UI smoke tests (one invocation, one
-#                        targeted retry). A unit failure does not skip the UI
-#                        step; the job fails if either did.
+#                        run it then boots its simulator and runs the unit
+#                        smoke tests (one invocation, no test retried) and the
+#                        UI smoke tests (one invocation, one targeted retry).
+#                        A unit failure does not skip the UI step; the job
+#                        fails if either did.
 #   ci-gate    (ubuntu)  the single stable branch-protection check.
 #
 # One macOS job per run: GitHub allows 5 concurrent macOS jobs per account,
@@ -257,6 +259,7 @@ jobs:
           # changed is selected (up to changed_max_classes), whatever its
           # time; a push builds every test anyway.
           CHANGED_BUDGET: ${{ steps.tests.outputs.tests == 'true' && '480' || '100000' }}
+          TESTS: ${{ steps.tests.outputs.tests }}
         run: |
           set -euo pipefail
           mkdir -p ci-artifacts
@@ -271,7 +274,17 @@ jobs:
           python3 scripts/plan-tests.py smoke --repo-root . \
             --suite scripts/smoke-suite.json --out ci-artifacts/smoke.json \
             --changed-from "$SINCE" ${CHANGED_BUDGET:+--changed-budget-s "$CHANGED_BUDGET"}
-          echo "unit-csv=$(jq -r '.unit_csv' ci-artifacts/smoke.json)" >> "$GITHUB_OUTPUT"
+          unit=$(jq -r '.unit_csv' ci-artifacts/smoke.json)
+          # A run that tests runs every guest test too, whatever changed: a
+          # PR runs them only when its change is at guest code
+          # (scripts/guest-ci.py), so a break from anywhere else shows here.
+          if [ "${TESTS:-}" = "true" ]; then
+            case ",$unit," in
+              *,GuestAccessTests,*) ;;
+              *) unit="$unit,GuestAccessTests" ;;
+            esac
+          fi
+          echo "unit-csv=$unit" >> "$GITHUB_OUTPUT"
           echo "ui-csv=$(jq -r '.ui_csv' ci-artifacts/smoke.json)" >> "$GITHUB_OUTPUT"
 
       - name: Does the change need the macOS build
@@ -666,13 +679,14 @@ jobs:
           fi
           xcodegen generate --spec "$spec"
 
-      - name: Build and boot the simulator in parallel
+      - name: Build, then boot the simulator for tests
         id: build
         # ci-prepare-smoke.sh (bounded device lookup, boot and bootstatus) runs
-        # in the background first, and the build starts once it ends (#629).
+        # once the build is done: a booted simulator, even an idle one, halves
+        # the speed of a build beside it on these runners (docs/CI.md).
         # Exports XCRUN_FILE, DESTINATION and SIMULATOR_UDID for the steps
         # below. Except for guest PRs, PRs and pushes skip the boot
-        # (SMOKE_BOOT=0): the boot wait was 120-360 s of every build.
+        # (SMOKE_BOOT=0): it took 120-360 s of every run.
         env:
           SMOKE_BOOT: ${{ (needs.plan.outputs.tests == 'true' || needs.plan.outputs.guest == 'true') && '1' || '0' }}
           # 1500: main's own cached builds took 1050-1100 s on 2026-11-19,

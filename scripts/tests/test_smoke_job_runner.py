@@ -785,7 +785,6 @@ class _BuildScriptRun:
                 # killing build services) on the machine running this suite.
                 "GITHUB_ACTIONS": "",
             })
-            env.pop("BUILD_AFTER", None)
             if project_yml is not None:
                 with open(os.path.join(work, "project.yml"), "w") as fh:
                     fh.write(project_yml)

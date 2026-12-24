@@ -549,7 +549,8 @@ class WorkflowContractTests(unittest.TestCase):
         self.assertIn("--suite scripts/smoke-suite.json", plan)
         self.assertIn("unit-csv: \"${{ steps.smoke.outputs.unit-csv }}\"", plan)
         self.assertIn("ui-csv: \"${{ steps.smoke.outputs.ui-csv }}\"", plan)
-        self.assertIn("echo \"unit-csv=$(jq -r '.unit_csv' ci-artifacts/smoke.json)\"", plan)
+        self.assertIn("unit=$(jq -r '.unit_csv' ci-artifacts/smoke.json)", plan)
+        self.assertIn('echo "unit-csv=$unit" >> "$GITHUB_OUTPUT"', plan)
         self.assertIn("echo \"ui-csv=$(jq -r '.ui_csv' ci-artifacts/smoke.json)\"", plan)
         self.assertIn("smoke-summary.py", plan)
         for check in ("plan-tests.py validate", "plan-tests.py hosted", "check-l10n-coverage.py",
@@ -640,6 +641,42 @@ class WorkflowContractTests(unittest.TestCase):
                 break
             body.append(line)
         return textwrap.dedent("\n".join(body))
+
+    def test_every_run_that_tests_runs_the_guest_tests(self):
+        """A PR runs GuestAccessTests only for a change at guest code
+        (guest-ci.py), so the scheduled and dispatched runs always run it: a
+        break from a shared file shows within hours, not at night. A PR's or a
+        push's selection, which sets what a PR compiles, never gains it."""
+        if not shutil.which("jq"):
+            self.skipTest("jq not installed")
+        script = self._step_script("Select the hosted smoke suite")
+        with tempfile.TemporaryDirectory() as tmp:
+            bin_dir = os.path.join(tmp, "bin")
+            os.makedirs(bin_dir)
+            planner = os.path.join(bin_dir, "python3")
+            with open(planner, "w", encoding="utf-8") as fh:
+                fh.write("#!/usr/bin/env bash\n"
+                         'jq -n --arg unit "$PICKED" \'{unit_csv: $unit, ui_csv: "UiTests/testA"}\' '
+                         "> ci-artifacts/smoke.json\n")
+            os.chmod(planner, 0o755)
+            output = os.path.join(tmp, "output")
+            for tests, picked, expected in (
+                    ("true", "ATests/testA,BTests", "ATests/testA,BTests,GuestAccessTests"),
+                    ("true", "GuestAccessTests,BTests", "GuestAccessTests,BTests"),
+                    ("false", "ATests/testA,BTests", "ATests/testA,BTests")):
+                with self.subTest(tests=tests, picked=picked):
+                    if os.path.exists(output):
+                        os.remove(output)
+                    proc = subprocess.run(
+                        ["bash", "-c", script], cwd=tmp, capture_output=True, text=True,
+                        env=dict(os.environ, PATH=bin_dir + os.pathsep + os.environ["PATH"],
+                                 GITHUB_OUTPUT=output, SINCE="HEAD^1", CHANGED_BUDGET="480",
+                                 TESTS=tests, PICKED=picked))
+                    self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+                    self.assertIn("unit-csv=" + expected + "\n", _read(output))
+        step = _step_text(_job_text(WORKFLOW, "plan"), "Select the hosted smoke suite")
+        self.assertIn("TESTS: ${{ steps.tests.outputs.tests }}", step)
+        self.assertTrue(os.path.exists(os.path.join(REPO_ROOT, "ConduitTests", "GuestAccessTests.swift")))
 
     def test_test_since_reads_back_to_the_last_passing_scheduled_run(self):
         """A scheduled run tests every merge since the newest scheduled or
@@ -965,10 +1002,10 @@ class WorkflowContractTests(unittest.TestCase):
         self.assertIn("::warning::Couldn't ask GitHub whether the PR merges main", step)
         self.assertIn("::warning::Couldn't read docs/FEATURE_MAP.md on main", step)
 
-    def test_smoke_job_builds_while_the_simulator_boots(self):
-        """The smoke job builds its own products with the simulator booting in
-        the background: no shared-artifact hop; the build waits for the
-        preparation and then resolves its own packages."""
+    def test_smoke_job_builds_on_its_own_runner(self):
+        """The smoke job builds its own products: no shared-artifact hop.
+        What the build script does in which order: HostedBuildTests in
+        test_hosted_ci.py."""
         text = self._job_text("smoke")
         self.assertIn("bash scripts/ci-hosted-build.sh", text)
         self.assertIn("needs: plan", text)
@@ -977,27 +1014,21 @@ class WorkflowContractTests(unittest.TestCase):
                          "both test steps run on the one build")
         build = _read(os.path.join(SCRIPTS_DIR, "ci-hosted-build.sh"))
         self.assertIn("ci-prepare-smoke.sh", build)
-        self.assertIn("&\n", build, "preparation must run in the background")
         self.assertIn("ci-build-for-testing.sh", build)
-        self.assertIn('wait "$prepare_pid"', build)
         self.assertIn("XCRUN_FILE=", build)
 
-    def test_the_build_resolves_its_own_packages_after_the_boot(self):
+    def test_the_build_resolves_its_own_packages(self):
         """No separate package resolution before the build: it took 105-312 s
         for the one cached package while the build's own took under 3 s
-        (2026-11-18, #2747). The build still starts after the boot (#629)."""
+        (2026-11-18, #2747)."""
         build = _read(os.path.join(SCRIPTS_DIR, "ci-build-for-testing.sh"))
         code = "\n".join(line for line in build.splitlines()
                           if not line.lstrip().startswith("#"))
         self.assertNotIn("-resolvePackageDependencies", code)
-        # The first build comes after the wait loop has ended, not inside it.
-        wait = build.index('while [ ! -e "$BUILD_AFTER" ]')
-        loop_end = build.index("\n  done\n", wait)
-        self.assertLess(loop_end, build.index("XCODEBUILD_POLL_INTERVAL_S=2 run_build"))
 
     def test_smoke_job_runs_unit_then_ui_on_the_same_build(self):
         text = self._job_text("smoke")
-        build = text.index("- name: Build and boot the simulator in parallel")
+        build = text.index("- name: Build, then boot the simulator for tests")
         unit = text.index("- name: Run the curated unit smoke classes")
         ui = text.index("- name: Run the curated UI smoke suite")
         self.assertLess(build, unit)
@@ -1821,14 +1852,10 @@ class SmokeSelectionTests(unittest.TestCase):
         since = _step_text(_job_text(WORKFLOW, "plan"), "Test since")
         self.assertIn('if [ "$EVENT" = "schedule" ] || [ "$EVENT" = "workflow_dispatch" ]; then', since)
         smoke = _job_text(WORKFLOW, "smoke")
-        build = _step_text(smoke, "Build and boot the simulator in parallel")
+        build = _step_text(smoke, "Build, then boot the simulator for tests")
         self.assertIn("SMOKE_BOOT: ${{ (needs.plan.outputs.tests == 'true' || needs.plan.outputs.guest == 'true') && '1' || '0' }}", build)
         unit = _step_text(smoke, "Run the curated unit smoke classes")
         self.assertIn("if: needs.plan.outputs.tests == 'true' || needs.plan.outputs.guest == 'true'", unit)
-        hosted = _read(os.path.join(SCRIPTS_DIR, "ci-hosted-build.sh"))
-        self.assertLess(hosted.index('if [ "${SMOKE_BOOT:-1}" = "0" ]; then'),
-                        hosted.index("ci-prepare-smoke.sh\" ||"),
-                        "a build-only run never starts the simulator preparation")
 
     def test_source_contracts_always_join_the_unit_invocation(self):
         proc, doc = self._changed_selection([])
