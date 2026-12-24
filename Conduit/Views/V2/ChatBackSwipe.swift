@@ -2,9 +2,9 @@
 //  ChatBackSwipe.swift
 //  Conduit
 //
-//  The chat's own swipe back: a Bot Chat or room grown from its portrait
-//  goes home, and a workstream goes to its Bot Chat, by a swipe from
-//  anywhere on the chat (`V2ConversationScreen.swipesBack`). It runs beside
+//  The chat's own swipe back: a Bot Chat, one of its workstreams or a room
+//  grown from its portrait goes home by a swipe from anywhere on the chat
+//  (`V2ConversationScreen.swipesBack`). It runs beside
 //  the transcript's scroll and the text selection's own drags, so it is
 //  decided from how the drag starts and what it went through, not only
 //  from where it ends, and the chat follows the finger while it can still
