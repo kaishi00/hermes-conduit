@@ -174,6 +174,75 @@ final class PlanLimitsStateTests: XCTestCase {
         XCTAssertEqual(appState.reasoningLevelsOnScreen, [.off, .low])
         appState.activeSessionId = "another"
         XCTAssertEqual(appState.reasoningLevelsOnScreen, [.off, .high])
+
+        // Nor is a voice job's chat always the profile in use's.
+        let client = HermesClient(connection: HermesConnection(baseUrl: "https://one.example", ticket: "ticket"), profile: appState.activeProfile)
+        client.noteSessionProfile("atlas", for: ["job"])
+        appState.client = client
+        appState.activeSessionId = "job"
+        XCTAssertEqual(appState.reasoningLevelsOnScreen, [.off, .low])
+    }
+
+    /// So does a Bot Chat kept in the pane or a window, left with another
+    /// profile in use.
+    func testAKeptBotChatsReasoningMenuFollowsItsBotsProfile() {
+        let appState = makeAppState()
+        let dashboardID = UUID()
+        let state = ChatState()
+        state.followedRuntime.provider = "gufo"
+        state.followedRuntime.model = "qwen"
+        let kept = BackgroundChat(
+            sessionIDs: ["bot-runtime"], durableSessionID: nil, title: "Atlas",
+            dashboardID: dashboardID, profile: "default", isBotChat: true,
+            botChatCopyOwner: BackgroundChat.BotChatCopyOwner(bot: "atlas", openAs: "bot-runtime"), state: state
+        )
+        let composer = KeptComposerChat(kept, appState: appState)
+        appState.noteReasoningLevels(in: reasoningAnswer(["none", "high"]), for: PlanLimitsOwner(dashboardID: dashboardID, profile: "default"))
+        XCTAssertEqual(composer.reasoningLevelsOnScreen, ReasoningEffortLevel.allCases)
+        appState.noteReasoningLevels(in: reasoningAnswer(["none", "low"]), for: PlanLimitsOwner(dashboardID: dashboardID, profile: "atlas"))
+        XCTAssertEqual(composer.reasoningLevelsOnScreen, [.off, .low])
+    }
+
+    /// And a voice job's chat, by the profile its session was opened for.
+    func testAKeptVoiceJobChatsReasoningMenuFollowsItsOwnProfile() {
+        let appState = makeAppState()
+        let client = HermesClient(connection: HermesConnection(baseUrl: "https://one.example", ticket: "ticket"), profile: "default")
+        client.noteSessionProfile("atlas", for: ["job"])
+        appState.client = client
+        let dashboardID = UUID()
+        let state = ChatState()
+        state.followedRuntime.provider = "gufo"
+        state.followedRuntime.model = "qwen"
+        let kept = BackgroundChat(
+            sessionIDs: ["job", "stored-job"], durableSessionID: "stored-job", title: "Job",
+            dashboardID: dashboardID, profile: "default", isBotChat: false, state: state
+        )
+        XCTAssertEqual(appState.keptChatRunsIn(kept), "atlas")
+        appState.noteReasoningLevels(in: reasoningAnswer(["none", "high"]), for: PlanLimitsOwner(dashboardID: dashboardID, profile: "default"))
+        appState.noteReasoningLevels(in: reasoningAnswer(["none", "low"]), for: PlanLimitsOwner(dashboardID: dashboardID, profile: "atlas"))
+        XCTAssertEqual(KeptComposerChat(kept, appState: appState).reasoningLevelsOnScreen, [.off, .low])
+
+        // A client on another profile taking the dashboard's socket names
+        // the profile a left chat was on, never over the job's own.
+        let plain = BackgroundChat(
+            sessionIDs: ["plain"], durableSessionID: "plain", title: "Plain",
+            dashboardID: dashboardID, profile: "default", isBotChat: false, state: ChatState()
+        )
+        appState.backgroundChats = [kept, plain]
+        let next = HermesClient(connection: HermesConnection(baseUrl: "https://one.example", ticket: "ticket"), profile: "work")
+        next.inheritSessionProfiles(from: client)
+        appState.noteFollowedChatProfiles(of: dashboardID, on: next)
+        XCTAssertEqual(next.sessionProfile(for: "job"), "atlas")
+        XCTAssertEqual(next.sessionProfile(for: "plain"), "default")
+
+        // The same for the one open in place there.
+        appState.backgroundChats = []
+        appState.activeSessionId = "job"
+        appState.farChat = FarChatOwner(dashboardID: dashboardID, profile: "default")
+        let another = HermesClient(connection: HermesConnection(baseUrl: "https://one.example", ticket: "ticket"), profile: "work")
+        another.inheritSessionProfiles(from: client)
+        appState.noteFollowedChatProfiles(of: dashboardID, on: another)
+        XCTAssertEqual(another.sessionProfile(for: "job"), "atlas")
     }
 
     /// A new chat's menu follows the model picked for it, as its chip does,

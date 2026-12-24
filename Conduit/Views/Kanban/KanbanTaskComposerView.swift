@@ -488,8 +488,10 @@ struct KanbanModelOverrideSheet: View {
     @State private var customProvider = ""
     @State private var customModel = ""
     /// The models of the profile that runs the task: the plugin's roster
-    /// names models alone, not the reasoning levels each one takes.
-    @State private var profileProviders: [ProviderInfo] = []
+    /// names models alone, not the reasoning levels each one takes. With
+    /// the profile they were read for, so a task reassigned meanwhile
+    /// offers every level until the new one's are in.
+    @State private var profileProviders: (profile: String, rows: [ProviderInfo])?
 
     private var inheritCopy: String { AppLocalization.string("Inherit from profile", table: .tasks) }
 
@@ -534,7 +536,10 @@ struct KanbanModelOverrideSheet: View {
             }
             .task { await loadOptions() }
             .task(id: profile) {
-                if let profile { profileProviders = await store.modelProviders(of: profile) } else { profileProviders = [] }
+                guard let profile else { return }
+                let rows = await store.modelProviders(of: profile)
+                guard !Task.isCancelled else { return }
+                profileProviders = (profile, rows)
             }
             .onAppear {
                 seedCustomFields()
@@ -547,13 +552,14 @@ struct KanbanModelOverrideSheet: View {
     /// roster, nothing comes or goes when the plugin answers, and its
     /// models wait for that answer.
     private var chooserCatalog: ModelChooserCatalog {
-        ModelChooserCatalog(
+        let assignees = profileProviders.flatMap { $0.profile == profile ? $0.rows : nil } ?? []
+        return ModelChooserCatalog(
             providers: providers.map { option in
                 ProviderInfo(
                     name: option.slug,
                     models: option.models.map { ModelInfo(id: $0, label: nil, reasoningCapable: false) },
                     displayName: option.label,
-                    reasoningCapabilities: profileProviders.row(named: option.slug)?.reasoningCapabilities ?? [:]
+                    reasoningCapabilities: assignees.row(named: option.slug)?.reasoningCapabilities ?? [:]
                 )
             },
             loaded: showsKept || optionsAnswered,

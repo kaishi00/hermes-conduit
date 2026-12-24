@@ -209,12 +209,13 @@ final class KeptComposerChat: ComposerChat {
     }
     /// Its model's levels, as its own dashboard's catalog was last read.
     var reasoningLevelsOnScreen: [ReasoningEffortLevel] {
-        appState?.reasoningLevels(
+        guard let appState, appState.narrowsReasoning else { return ReasoningEffortLevel.allCases }
+        return appState.reasoningLevels(
             dashboardID: chat.dashboardID,
-            profile: chat.profile,
+            profile: appState.keptChatRunsIn(chat),
             provider: state.followedRuntime.provider,
             model: state.followedRuntime.model
-        ) ?? ReasoningEffortLevel.allCases
+        )
     }
     func refreshContextUsage() async -> ContextBreakdown? { nil }
     /// Typing clears the box's notice, as on screen.

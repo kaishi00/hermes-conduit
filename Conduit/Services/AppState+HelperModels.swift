@@ -80,13 +80,17 @@ extension AppState {
     /// The models Hermes offers in `profile`, which may not be the one
     /// open: Settings > Pulse's, for the profile Pulse runs in, where its
     /// model is set (issue 1681). Another profile's come from the
-    /// dashboard's route for it, kept as the Model page keeps them. Nil when
-    /// Hermes didn't answer, or the dashboard changed meanwhile.
+    /// dashboard's route for it, kept as the Model page keeps them;
+    /// `default` is named too, as a dashboard can be started in another
+    /// profile. Nil when Hermes didn't answer, or the dashboard changed
+    /// meanwhile.
     func loadModelProviders(inProfile profile: String) async -> [ProviderInfo]? {
         if profilesMatch(profile, activeProfile) { return await loadModelProviders() }
         let turn = nextKeptAnswerTurn()
         guard let owner = currentDashboardRuntimeOwner(),
-              let answer = try? await readKeepingAnswer(KeptRoute.modelOptions, profile: profile, owner: owner),
+              let answer = try? await keepingAnswer(profile: profile, owner: owner, keptAs: { _ in KeptRoute.modelOptions }, {
+                  try await owner.bridge.requestJSON(path: DashboardPath.withExplicitProfile(KeptRoute.modelOptions, profile: profile))
+              }),
               ownsDashboardRuntime(owner) else { return nil }
         noteReasoningLevels(in: answer, for: PlanLimitsOwner(dashboardID: owner.dashboardID, profile: profile), turn: turn)
         return Self.modelProviders(in: answer)
