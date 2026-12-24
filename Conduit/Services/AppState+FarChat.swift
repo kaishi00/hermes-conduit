@@ -416,12 +416,13 @@ extension AppState {
     }
 
     /// Those models as last read for the chat on screen's dashboard and
-    /// profile, kept on the phone.
+    /// profile, kept on the phone: a Bot Chat's are its bot's, or the
+    /// profile in use's until its own were read.
     func keptChatModelProviders() -> [ProviderInfo] {
-        switch chatRuntimeRoute {
-        case .inScope: return keptModelProviders()
-        case .far(let runtime): return act(onRuntime: runtime) { keptModelProviders() }
-        case .unreachable: return []
+        onChatRuntimeValue(unreachable: []) {
+            let profile = activeChatStoreProfile
+            let kept = keptAnswer(KeptRoute.providerQuotas, profile: profile) ?? keptAnswer(KeptRoute.modelOptions, profile: profile)
+            return kept.map(Self.modelProviders(in:)) ?? keptModelProviders()
         }
     }
 

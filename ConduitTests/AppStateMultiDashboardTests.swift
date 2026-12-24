@@ -4412,6 +4412,28 @@ extension AppStateMultiDashboardTests {
         XCTAssertNil(appState.errorMessage, "the Mac's failed read isn't reported over the VPS")
     }
 
+    /// The Model page's catalog says which reasoning levels each model
+    /// takes, so the composer's menu follows it at once too.
+    func testTheModelPagesReadNarrowsTheComposersReasoningMenu() async throws {
+        let (appState, held, _) = heldSwitchFixture()
+        let load = Task { await appState.loadProfileModelDefaults() }
+        try await held.waitForRequests(3)   // options, info and config, read together
+        for _ in 0..<3 {
+            try await held.answer(["providers": [[
+                "slug": "gufo", "name": "Gufo", "models": ["qwen"],
+                "capabilities": ["qwen": ["reasoning": true, "reasoning_efforts": ["none", "low"]] as [String: Any]],
+            ] as [String: Any]]])
+        }
+        let modelDefaults = await load.value
+
+        XCTAssertNotNil(modelDefaults)
+        appState.updateChatRuntimeState {
+            $0.provider = "gufo"
+            $0.model = "qwen"
+        }
+        XCTAssertEqual(appState.reasoningLevelsOnScreen, [.off, .low])
+    }
+
     /// Issue 2713: leaving the Model page cancels its read, and the
     /// cancelled read put "Could not load model defaults: That was
     /// interrupted" on the chat's composer.

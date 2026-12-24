@@ -96,9 +96,11 @@ struct KanbanTaskComposerView: View {
                 seedWorkspaceFromBoard()
             }
             .sheet(isPresented: $showModelSheet) {
-                KanbanModelOverrideSheet(value: modelOverrideBinding)
+                KanbanModelOverrideSheet(
+                    value: modelOverrideBinding,
+                    profile: draft.assignee.requestValue(resolvedDefaultAssignee: resolvedDefaultAssignee)
+                )
                     .environment(store)
-                    .environment(\.readsFarTasks, readsFarTasks)
                     .environmentObject(appState)
                     .foldAwareDetents([.medium, .large])
             }
@@ -467,12 +469,11 @@ struct KanbanTaskComposerView: View {
 /// inventory is unavailable. Entirely detached from any live session model.
 struct KanbanModelOverrideSheet: View {
     @ObservedObject var appLanguage = AppLanguageStore.shared
-    @EnvironmentObject private var appState: AppState
     @Environment(KanbanStore.self) private var store
     @Environment(\.dismiss) private var dismiss
-    /// On Tasks' Board: the board Tasks shows may be another dashboard's.
-    @Environment(\.readsFarTasks) private var readsFarTasks
     @Binding var value: TaskModelOverride
+    /// The profile that runs the task; nil while it has none.
+    let profile: String?
 
     @State private var providers: [KanbanModelProviderOption] = []
     /// The roster shown is the one kept from last time (#1533): its models
@@ -486,10 +487,9 @@ struct KanbanModelOverrideSheet: View {
     @State private var loadFailed = false
     @State private var customProvider = ""
     @State private var customModel = ""
-    /// The board's dashboard's models as last read, kept on the phone: the
-    /// plugin's roster names models alone, not the reasoning levels each
-    /// one takes.
-    @State private var keptProviders: [ProviderInfo] = []
+    /// The models of the profile that runs the task: the plugin's roster
+    /// names models alone, not the reasoning levels each one takes.
+    @State private var profileProviders: [ProviderInfo] = []
 
     private var inheritCopy: String { AppLocalization.string("Inherit from profile", table: .tasks) }
 
@@ -533,10 +533,12 @@ struct KanbanModelOverrideSheet: View {
                 }
             }
             .task { await loadOptions() }
+            .task(id: profile) {
+                if let profile { profileProviders = await store.modelProviders(of: profile) } else { profileProviders = [] }
+            }
             .onAppear {
                 seedCustomFields()
                 showKept()
-                keptProviders = appState.readingTasksRuntime(if: readsFarTasks) { appState.keptModelProviders() }
             }
         }
     }
@@ -551,7 +553,7 @@ struct KanbanModelOverrideSheet: View {
                     name: option.slug,
                     models: option.models.map { ModelInfo(id: $0, label: nil, reasoningCapable: false) },
                     displayName: option.label,
-                    reasoningCapabilities: keptProviders.row(named: option.slug)?.reasoningCapabilities ?? [:]
+                    reasoningCapabilities: profileProviders.row(named: option.slug)?.reasoningCapabilities ?? [:]
                 )
             },
             loaded: showsKept || optionsAnswered,

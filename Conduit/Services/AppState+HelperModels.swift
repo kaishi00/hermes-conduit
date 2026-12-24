@@ -51,18 +51,23 @@ extension AppState {
     /// list first (issue 1807).
     func loadModelProviders(sessionId: String? = nil, refresh: Bool = false) async -> [ProviderInfo]? {
         let profile = activeProfile
-        let asked = planLimitsOwnerInScope
         guard let client else { return nil }
+        // Hermes answers a Bot Chat's session for its bot's profile.
+        let asked = PlanLimitsOwner(
+            dashboardID: activeDashboardID,
+            profile: sessionId.flatMap { client.sessionProfile(for: $0) } ?? profile
+        )
+        let turn = nextKeptAnswerTurn()
         let read = { try await client.modelOptionsAnswer(sessionId: sessionId, refresh: refresh) }
         let answer: [String: Any]?
         if let owner = currentDashboardRuntimeOwner() {
-            answer = try? await keepingAnswer(profile: profile, owner: owner, keptAs: { _ in KeptRoute.providerQuotas }, read)
+            answer = try? await keepingAnswer(profile: asked.profile, owner: owner, keptAs: { _ in KeptRoute.providerQuotas }, read)
         } else {
             answer = try? await read()
         }
         guard let answer, profile == activeProfile else { return nil }
         // The composer's reasoning menu follows what the picker now shows.
-        if asked == planLimitsOwnerInScope { noteReasoningLevels(in: answer, for: asked) }
+        if asked.dashboardID == activeDashboardID { noteReasoningLevels(in: answer, for: asked, turn: turn) }
         return Self.modelProviders(in: answer)
     }
 
@@ -79,9 +84,11 @@ extension AppState {
     /// Hermes didn't answer, or the dashboard changed meanwhile.
     func loadModelProviders(inProfile profile: String) async -> [ProviderInfo]? {
         if profilesMatch(profile, activeProfile) { return await loadModelProviders() }
+        let turn = nextKeptAnswerTurn()
         guard let owner = currentDashboardRuntimeOwner(),
               let answer = try? await readKeepingAnswer(KeptRoute.modelOptions, profile: profile, owner: owner),
               ownsDashboardRuntime(owner) else { return nil }
+        noteReasoningLevels(in: answer, for: PlanLimitsOwner(dashboardID: owner.dashboardID, profile: profile), turn: turn)
         return Self.modelProviders(in: answer)
     }
 

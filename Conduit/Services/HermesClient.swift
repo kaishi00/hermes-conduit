@@ -6687,18 +6687,20 @@ extension ProviderInfo {
         }
     }
 
-    /// The rows of a `model.options` answer with a model that takes fewer
-    /// reasoning levels than the full ladder: who they are and those
-    /// models, none of the rest, so the composer can hold them.
+    /// The rows of a `model.options` answer as the composer holds them:
+    /// who they are and their models that take fewer reasoning levels than
+    /// the full ladder, none of the rest. Every row stays, so a provider is
+    /// never read off another one it's an alias of; none where no model
+    /// takes fewer.
     static func narrowingReasoning(in answer: [String: Any]) -> [ProviderInfo] {
-        (answer["providers"] as? [Any] ?? []).compactMap { value in
+        let rows = (answer["providers"] as? [Any] ?? []).compactMap { value -> ProviderInfo? in
             guard let row = value as? [String: Any] else { return nil }
-            let capabilities = ModelReasoningCapability.byModel(in: row)
             let identity = row.filter { ["slug", "id", "name", "aliases"].contains($0.key) }
-            guard !capabilities.isEmpty, var provider = ProviderInfo(from: AnyCodable.from(identity)) else { return nil }
-            provider.reasoningCapabilities = capabilities
+            guard var provider = ProviderInfo(from: AnyCodable.from(identity)) else { return nil }
+            provider.reasoningCapabilities = ModelReasoningCapability.byModel(in: row)
             return provider
         }
+        return rows.contains { !$0.reasoningCapabilities.isEmpty } ? rows : []
     }
 }
 

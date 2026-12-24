@@ -456,19 +456,34 @@ final class ModelPickerTests: XCTestCase {
         XCTAssertEqual(row.reasoningLevels(for: "qwen"), [.off, .low, .medium, .max])
     }
 
-    /// What the composer keeps: the rows with a model that takes fewer
-    /// levels, under every name a chat can give them, and nothing else.
-    func testTheComposerKeepsOnlyTheRowsThatNarrow() {
+    /// What the composer keeps: who the rows are, under every name a chat
+    /// can give them, and their models that take fewer levels, not the rest.
+    func testTheComposerKeepsTheRowsNamesAndTheModelsThatNarrow() {
         let rows = ProviderInfo.narrowingReasoning(in: ["providers": [
             ["slug": "openai", "models": ["gpt-6"], "capabilities": ["gpt-6": ["fast": true, "reasoning": true]]] as [String: Any],
             Self.localRow,
         ] as [[String: Any]]])
 
-        XCTAssertEqual(rows.map(\.name), ["gufo"])
-        XCTAssertEqual(rows.first?.models, [])
-        XCTAssertEqual(rows.first?.reasoningCapabilities.keys.sorted(), ["Qwen4-35B-A3B", "always-thinks"])
+        XCTAssertEqual(rows.map(\.name), ["openai", "gufo"])
+        XCTAssertEqual(rows.flatMap(\.models), [])
+        XCTAssertEqual(rows.first?.reasoningCapabilities, [:])
+        XCTAssertEqual(rows.last?.reasoningCapabilities.keys.sorted(), ["Qwen4-35B-A3B", "always-thinks"])
         XCTAssertEqual(rows.row(named: "custom:gufo")?.reasoningLevels(for: "Qwen4-35B-A3B"), [.off, .low, .medium, .max])
         XCTAssertEqual(ProviderInfo.narrowingReasoning(in: [:]), [])
+        XCTAssertEqual(ProviderInfo.narrowingReasoning(in: ["providers": [["slug": "openai", "models": ["gpt-6"]] as [String: Any]]]), [],
+                       "nothing kept where no model takes fewer")
+    }
+
+    /// A provider that names no levels keeps the full ladder, though
+    /// another one it's an alias of declares some for the same model.
+    func testAProviderIsNeverNarrowedByOneItsAnAliasOf() {
+        let rows = ProviderInfo.narrowingReasoning(in: ["providers": [
+            Self.localRow,
+            ["slug": "custom:gufo", "models": ["Qwen4-35B-A3B"]] as [String: Any],
+        ] as [[String: Any]]])
+
+        XCTAssertEqual(rows.row(named: "custom:gufo")?.reasoningLevels(for: "Qwen4-35B-A3B"), ReasoningEffortLevel.allCases)
+        XCTAssertEqual(rows.row(named: "gufo")?.reasoningLevels(for: "Qwen4-35B-A3B"), [.off, .low, .medium, .max])
     }
 
     // MARK: - Switched row

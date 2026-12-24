@@ -1147,6 +1147,27 @@ final class KanbanTests: XCTestCase {
         XCTAssertEqual(next.keptModelOptions(), listed)
     }
 
+    /// The roster names models alone, so the levels each takes are read off
+    /// the catalog of the profile that runs the task, on the board's own
+    /// dashboard. One that can't be read offers every level.
+    func testTheModelOverridesReasoningLevelsAreTheAssigneesProfiles() async throws {
+        let path = "/api/model/options?explicit_only=true&profile=coder"
+        let hermes = MockKanbanRequester(responsesByPath: [path: ["providers": [[
+            "slug": "gufo", "name": "Gufo", "models": ["qwen"],
+            "capabilities": ["qwen": ["reasoning": true, "reasoning_efforts": ["none", "low"]] as [String: Any]],
+        ] as [String: Any]]]])
+        let store = KanbanStore(defaults: UserDefaults(suiteName: UUID().uuidString)!)
+        store.configure(requester: hermes, serverIdentity: "https://example.test")
+
+        let providers = await store.modelProviders(of: "coder")
+        XCTAssertEqual(hermes.calls.map(\.path), [path])
+        XCTAssertEqual(providers.row(named: "gufo")?.reasoningLevels(for: "qwen"), [.off, .low])
+
+        hermes.errorsByPath = [path: MockRequestError.failed("dashboard unreachable")]
+        let unread = await store.modelProviders(of: "coder")
+        XCTAssertTrue(unread.isEmpty)
+    }
+
     /// Once Hermes has listed the boards, answers given again don't put a
     /// kept list back over its own, even while the board's read fails.
     func testAnswersGivenAgainAfterHermesListedTheBoardsLeaveItsList() async throws {

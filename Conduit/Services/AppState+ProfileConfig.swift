@@ -213,12 +213,14 @@ extension AppState {
     func loadProfileModelDefaults() async -> ProfileModelDefaults? {
         let profile = activeProfile
         guard let owner = currentDashboardRuntimeOwner() else { return nil }
+        let turn = nextKeptAnswerTurn()
         do {
             async let optionsRequest = readKeepingAnswer(KeptRoute.modelOptions, profile: profile, owner: owner)
             async let infoRequest = readKeepingAnswer(KeptRoute.modelInfo, profile: profile, owner: owner)
             async let configRequest = readKeepingAnswer(KeptRoute.config, profile: profile, owner: owner)
             let (options, info, config) = try await (optionsRequest, infoRequest, configRequest)
             guard ownsDashboardRuntime(owner), profile == activeProfile else { return nil }
+            noteReasoningLevels(in: options, for: PlanLimitsOwner(dashboardID: owner.dashboardID, profile: profile), turn: turn)
             return Self.profileModelDefaults(options: options, info: info, config: config)
         } catch {
             // Same fence as the success path: a failure from the dashboard or

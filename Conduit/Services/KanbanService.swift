@@ -221,6 +221,16 @@ final class KanbanService {
         ))
     }
 
+    /// The models `profile` offers on the board's dashboard, with what
+    /// Hermes says of each: the roster above names them alone.
+    func fetchModelProviders(profile: String) async throws -> [ProviderInfo] {
+        AppState.modelProviders(in: try await request(
+            path: DashboardPath.withProfile(AppState.KeptRoute.modelOptions, profile: profile),
+            method: "GET",
+            body: nil
+        ))
+    }
+
     static func offerable(_ response: KanbanModelOptionsResponse) -> [KanbanModelProviderOption] {
         response.providers.filter { !$0.slug.isEmpty && !$0.models.isEmpty }
     }

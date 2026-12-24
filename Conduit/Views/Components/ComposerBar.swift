@@ -901,6 +901,9 @@ struct ComposerBar: View {
             // The ring's dot is the chat on screen's.
             guard writesToChatOnScreen else { return }
             await appState.refreshPlanLimits(maxAge: AppState.planLimitsRingMaxAge, afterChatOnScreen: true)
+            // Cancelled as the chat changed: the next one's asks for itself.
+            guard !Task.isCancelled else { return }
+            await appState.readReasoningLevelsOfBotChatOnScreen()
         }
         .task(id: updates.inputs.draftKeyOnScreen) {
             // A voice message Conduit stopped before it went is offered

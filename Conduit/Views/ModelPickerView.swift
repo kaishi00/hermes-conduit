@@ -1382,10 +1382,13 @@ struct ModelPickerView: View {
         catalog.providers.first { $0.matches(selectedProvider) }?.offersUltrafast(selectedModel)
     }
 
-    /// The levels the selected model takes on its route, or all of them
-    /// where the catalog names none.
+    /// The levels the model the chat runs takes on its route, or all of
+    /// them where the catalog names none: a level is written to that model,
+    /// which can be another than the row checked (an alias Hermes ran under
+    /// its own name, a change made elsewhere).
     private var offeredReasoningLevels: [ReasoningEffortLevel] {
-        catalog.providers.row(named: selectedProvider)?.reasoningLevels(for: selectedModel) ?? ReasoningEffortLevel.allCases
+        let route = appState.modelRouteOnScreen
+        return catalog.providers.row(named: route.provider)?.reasoningLevels(for: route.model) ?? ReasoningEffortLevel.allCases
     }
 
     private var rowFoundation: Color {
