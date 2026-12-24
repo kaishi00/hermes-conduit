@@ -31,11 +31,31 @@ extension BotModeTests {
         XCTAssertNil(unnamed.passedBy)
     }
 
-    /// Work whose assignment is held up is waiting: it's no question for the user.
-    func testAHeldUpAssignmentReadsAsWaiting() throws {
-        let row = try XCTUnwrap(BotWorkItem(row: ["ref": "W1", "kind": "workstream", "status": "waiting", "session_id": "s", "assignment_state": "blocked"]))
-        XCTAssertFalse(row.needsYou)
-        XCTAssertEqual(row.statusText, AppLocalization.string("Waiting", table: .bots))
+    /// Its turn ended with nothing awaited: its bot reads it next, so it's
+    /// neither Waiting nor a question for the user (Eric, 2026-12-24).
+    func testWorkLeftForItsBotSaysSoAndOnlyThatWork() throws {
+        func item(_ changes: [String: Any] = [:]) throws -> BotWorkItem {
+            let row: [String: Any] = ["ref": "W1", "kind": "workstream", "status": "waiting", "session_id": "s", "assignment_state": "blocked"]
+            return try XCTUnwrap(BotWorkItem(row: row.merging(changes) { $1 }))
+        }
+        let left = try item()
+        XCTAssertEqual(left.statusText, AppLocalization.string("Bot will check", table: .bots))
+        XCTAssertEqual(BotWorkLook.subtitle(left, botName: "Furina"), left.statusText)
+        XCTAssertEqual(BotWorkLook.symbol(left), "eye")
+        XCTAssertFalse(left.needsYou)
+        XCTAssertTrue(left.isActive)
+        let waiting = AppLocalization.string("Waiting", table: .bots)
+        let others: [[String: Any]] = [["assignment_state": ""], ["status": "running", "assignment_state": "waiting"], ["status": "running", "assignment_state": "recovering"]]
+        for other in others {
+            XCTAssertEqual(try item(other).statusText, waiting)
+            XCTAssertEqual(BotWorkLook.symbol(try item(other)), "hourglass")
+        }
+        XCTAssertEqual(try item(["status": "done"]).statusText, BotWorkItem.statusWord("done"))
+        XCTAssertEqual(try item(["status": "interrupted"]).statusText, BotWorkItem.statusWord("interrupted"))
+        XCTAssertEqual(try item(["closed": true]).statusText, AppLocalization.string("Resolved"))
+        let ask = try item(["kind": "ask_out"])
+        XCTAssertFalse(ask.isForItsBot)
+        XCTAssertNotEqual(ask.statusText, left.statusText)
     }
 
     private func workResponse() -> [String: Any] {
