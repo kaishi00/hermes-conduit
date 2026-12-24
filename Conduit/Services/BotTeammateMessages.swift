@@ -73,8 +73,10 @@ enum BotTeammateMessages {
     }
 
     /// The delivery a `message_agent` call or a terminal `hermes -p name
-    /// chat … -q "Message from …"` run made, or nil. `terminal` and
-    /// `process` both run commands, as in the Live Activity's categories.
+    /// chat … -q "Message from …"` run made, or nil. `process`
+    /// (`process_manage` in newer Hermes) types one into a background
+    /// terminal: the text of a `write` or `submit` is in `data`, and the
+    /// result is a receipt, not the teammate's answer.
     static func delivery(toolName: String, input: String?, output: String?) -> Delivery? {
         guard let input, input.utf8.count <= scanLimit else { return nil }
         switch toolName.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() {
@@ -84,25 +86,33 @@ enum BotTeammateMessages {
             guard !key.isEmpty else { return nil }
             let message = (object?["message"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
             return Delivery(target: key, message: message?.isEmpty == false ? message : nil, reply: nil)
-        case "terminal", "process":
-            let command = jsonObject(input)?["command"] as? String ?? input
-            guard command.range(of: "Message from", options: .caseInsensitive) != nil,
-                  let regex = deliveryCommandRegex,
-                  let match = regex.firstMatch(in: command, range: NSRange(command.startIndex..., in: command)),
-                  let range = Range(match.range(at: 2), in: command) else { return nil }
-            var message: String?
-            if let payload = Range(match.range(at: 4), in: command) {
-                let sent = unescaped(String(command[payload]))
-                message = inbound(sent)?.body ?? sent
-            }
-            return Delivery(
-                target: command[range].lowercased(),
-                message: message?.isEmpty == false ? message : nil,
-                reply: output.flatMap { replyText(fromOutput: $0) }
-            )
+        case "terminal":
+            return commandDelivery(jsonObject(input)?["command"] as? String ?? input, output: output)
+        case "process", "process_manage":
+            guard let object = jsonObject(input), ["write", "submit"].contains(object["action"] as? String ?? ""),
+                  let typed = object["data"] as? String else { return nil }
+            return commandDelivery(typed, output: nil)
         default:
             return nil
         }
+    }
+
+    /// The delivery a shell command makes, and the answer in its `output`.
+    private static func commandDelivery(_ command: String, output: String?) -> Delivery? {
+        guard command.range(of: "Message from", options: .caseInsensitive) != nil,
+              let regex = deliveryCommandRegex,
+              let match = regex.firstMatch(in: command, range: NSRange(command.startIndex..., in: command)),
+              let range = Range(match.range(at: 2), in: command) else { return nil }
+        var message: String?
+        if let payload = Range(match.range(at: 4), in: command) {
+            let sent = unescaped(String(command[payload]))
+            message = inbound(sent)?.body ?? sent
+        }
+        return Delivery(
+            target: command[range].lowercased(),
+            message: message?.isEmpty == false ? message : nil,
+            reply: output.flatMap { replyText(fromOutput: $0) }
+        )
     }
 
     /// The teammate's answer in a terminal delivery's output (upstream
