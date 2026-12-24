@@ -993,15 +993,23 @@ final class ChatScrollHostedTests: XCTestCase {
         let mounted = try mount(Self.uneven(0..<24), composerRests: true, inScene: true, sends: true)
         let controller = try XCTUnwrap(mounted.scrollView.delegate as? TranscriptViewController)
         let field = try XCTUnwrap(Self.find(ReturnKeyTextView.self, in: mounted.host.view))
+        // The keyboard and the haptics once before: their first time in a
+        // new process holds the main thread for seconds.
         field.becomeFirstResponder()
-        field.insertText("Yeah, let's do that")
         settle(mounted.host.view, seconds: 1)
-        field.commandReturnKeyCommandPressed()
+        Haptics.medium()
+        self.window?.endEditing(true)
+        settle(mounted.host.view, seconds: 1)
+        let typing = try XCTUnwrap(Self.find(ReturnKeyTextView.self, in: mounted.host.view))
+        typing.becomeFirstResponder()
+        typing.insertText("Yeah, let's do that")
+        settle(mounted.host.view, seconds: 1)
+        typing.commandReturnKeyCommandPressed()
 
         var rode = false
         var rowID: String?
         let start = Date()
-        while Date().timeIntervalSince(start) < 3, rowID == nil || controller.dripPlayer.isPlaying || !rode {
+        while Date().timeIntervalSince(start) < 10, rowID == nil || controller.dripPlayer.isPlaying || !rode {
             settle(mounted.host.view, seconds: 0.016)
             rowID = mounted.appState.messages.last { $0.role == .user && SentBubbleMark.isLocal($0.id) }?.id
             guard let rowID, controller.dripPlayer.isPlaying else { continue }

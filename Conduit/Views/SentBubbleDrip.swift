@@ -260,10 +260,11 @@ enum SentBubbleThread {
 /// the thread, on the composer, while its row waits unseen.
 @MainActor
 final class SentBubbleFlight {
-    /// Hides the row for as long as this lasts, and no longer: whatever
-    /// becomes of the flight, the message shows.
+    /// Hides the row until `end`, which the player always comes to: its
+    /// display link runs until every flight has ended.
     static let awayKey = "sentBubbleAway"
-    private static let longestAway: CFTimeInterval = 2
+    /// The app hung on the way: past this the message is just shown.
+    private static let longest: CFTimeInterval = 2
 
     private(set) weak var cell: UIView?
     private weak var mark: UIView?
@@ -276,7 +277,7 @@ final class SentBubbleFlight {
     private let window = UIView()
     private let thread = CAShapeLayer()
     private let bubble = UIView()
-    private let began = CACurrentMediaTime()
+    private var began: CFTimeInterval?
     private var elapsed: CFTimeInterval = 0
     private var lastFrame: CFTimeInterval?
     /// When the thread snapped, and how far over the composer.
@@ -293,7 +294,10 @@ final class SentBubbleFlight {
         let away = CABasicAnimation(keyPath: "opacity")
         away.fromValue = 0
         away.toValue = 0
-        away.duration = Self.longestAway
+        // Not by a time of its own: one that ran out while the app hung
+        // showed the message twice.
+        away.fillMode = .forwards
+        away.isRemovedOnCompletion = false
         cell.layer.add(away, forKey: Self.awayKey)
         window.isUserInteractionEnabled = false
         window.accessibilityElementsHidden = true
@@ -315,9 +319,9 @@ final class SentBubbleFlight {
         // from where the last one was, rather than skip the thread.
         elapsed += min(1.0 / 30, max(0, now - (lastFrame ?? now)))
         lastFrame = now
-        // The app hung for longer than the row stays away: it shows, so the
-        // picture goes.
-        if CACurrentMediaTime() - began >= Self.longestAway { return false }
+        let began = self.began ?? now
+        self.began = began
+        if now - began >= Self.longest { return false }
 
         if let mark, mark.isDescendant(of: cell) { bubbleInCell = mark.convert(mark.bounds, to: cell) }
         let composer = Self.shown(origin, in: view)
