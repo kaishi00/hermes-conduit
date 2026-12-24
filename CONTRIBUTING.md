@@ -47,6 +47,18 @@ current.
    out of the Checked rule, so a desktop PR catching a feature up can flip it
    from gap to has it without a Checked line.
 
+CI lists the entries a PR likely touches, picked from its changed paths, in the
+summary of the `Desktop section` check. It's a hint: it can name an entry your
+change doesn't touch and miss one whose Code doesn't list the file, and it
+never fails a PR. To see it before you push:
+
+    git diff --name-only origin/main... | python3 scripts/affected-features.py
+
+An entry may have a **Must preserve** list: behavior a change broke, or nearly
+broke, that a test or a review showed working. Check your change against it.
+It's optional, and grows one case at a time: add a line when a review finds
+one, with what shows it, and keep it to a few.
+
 ## Checks
 
 CI runs these on Linux in seconds (docs/CI.md has the rest of CI). To run

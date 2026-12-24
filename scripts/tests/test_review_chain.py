@@ -167,7 +167,7 @@ def provider_hosts():
 
 @unittest.skipUnless(shutil.which("jq") and shutil.which("timeout"), "jq or timeout isn't installed")
 class ReviewChainTests(unittest.TestCase):
-    def run_chain(self, reviewer=None, codes=(), runs=(), unset=(), chain_minutes="70", earlier=None,
+    def run_chain(self, reviewer=None, codes=(), runs=(), unset=(), chain_minutes="70", earlier=None, features=None,
                   config=None, no_restore=False, no_copy=False, no_head=False, no_sudo=False, no_comments=False):
         tmp = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, tmp)
@@ -214,6 +214,10 @@ class ReviewChainTests(unittest.TestCase):
             env["EARLIER_PATH"] = os.path.join(tmp, "earlier-rounds.md")
             with open(env["EARLIER_PATH"], "w", encoding="utf-8") as fh:
                 fh.write(earlier)
+        if features is not None:
+            env["FEATURES_PATH"] = os.path.join(tmp, "affected-features.md")
+            with open(env["FEATURES_PATH"], "w", encoding="utf-8") as fh:
+                fh.write(features)
         for k, v in KEYS.items():
             if k not in unset:
                 env[k] = v
@@ -253,6 +257,12 @@ class ReviewChainTests(unittest.TestCase):
             prompt = fh.read()
         self.assertTrue(prompt.startswith("Start the review with the label: Review by DeepSeek V4.1 Flash."), prompt)
         self.assertTrue(prompt.endswith("more\n\n## Earlier rounds\n\nlast review"), prompt)
+
+        # The likely affected features come first, with or without earlier rounds.
+        for earlier, end in (("## Earlier rounds", "\n\n## Earlier rounds"), (None, "")):
+            self.run_chain(earlier=earlier, features="## Likely affected features\n")
+            with open(os.path.join(self.fake_dir, "prompt"), encoding="utf-8") as fh:
+                self.assertTrue(fh.read().endswith("more\n\n## Likely affected features" + end))
 
         # A first review, or one whose lookup found nothing, gets the prompt alone.
         for earlier in (None, ""):

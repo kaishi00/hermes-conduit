@@ -11,6 +11,7 @@ on:
 
 permissions:
   contents: read
+  pull-requests: read
 
 concurrency:
   group: pr-desktop-${{ github.event.pull_request.number }}
@@ -24,10 +25,31 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
-          sparse-checkout: scripts/check-pr-desktop.py
+          sparse-checkout: |
+            docs/FEATURE_MAP.md
+            scripts/affected-features.py
+            scripts/check-feature-map.py
+            scripts/check-pr-desktop.py
           sparse-checkout-cone-mode: false
           persist-credentials: false
       - name: Check the PR's Desktop section
         env:
           PR_BODY: ${{ github.event.pull_request.body }}
         run: python3 scripts/check-pr-desktop.py
+      # A hint for the author, in this run's summary and as a notice: the map's
+      # entries the changed paths point at. It never fails the job.
+      - name: List the likely affected features
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        timeout-minutes: 2
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          if files=$(gh api --paginate "repos/$GITHUB_REPOSITORY/pulls/$PR/files?per_page=100" \
+            --jq '.[] | .filename, (.previous_filename // empty)'); then
+            python3 scripts/affected-features.py <<<"$files"
+          else
+            echo "Couldn't read the PR's files, so nothing is listed. Nothing depends on it."
+          fi

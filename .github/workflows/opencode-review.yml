@@ -594,6 +594,26 @@ jobs:
           else
             echo "No earlier rounds: the review reads the whole PR." | tee -a "$GITHUB_STEP_SUMMARY"
           fi
+      # The feature map's entries the PR's paths point at, by main's map and
+      # script: their Must preserve lines and the start of their rulings, at
+      # most 5 KB, after the prompt. The excerpt holds the map's text only,
+      # nothing the PR's author wrote. A failure here leaves it out, and the
+      # review runs as before.
+      - name: Pick the likely affected features
+        id: features
+        timeout-minutes: 2
+        continue-on-error: true
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number || github.event.inputs.pr_number }}
+        run: |
+          path="$RUNNER_TEMP/affected-features.md"
+          files=$(gh api --paginate "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER/files?per_page=100" \
+            --jq '.[] | .filename, (.previous_filename // empty)') || files=''
+          env -u GH_TOKEN python3 -I scripts/affected-features.py --review <<<"$files" > "$path" || : > "$path"
+          echo "path=$path" >> "$GITHUB_OUTPUT"
+          echo "The review gets $(wc -c < "$path") bytes on the likely affected features." | tee -a "$GITHUB_STEP_SUMMARY"
       # Walks the reviewer's chain (ALL_REVIEWERS in the plan job). Each pair
       # first gets a one-line test request with its key, so a key at its
       # usage limit (a 429, or any other refusal) or a secret that isn't set
@@ -627,6 +647,7 @@ jobs:
           SINCE: ${{ steps.started.outputs.at }}
           CHAIN: ${{ toJSON(matrix.chain) }}
           EARLIER_PATH: ${{ steps.earlier.outputs.path }}
+          FEATURES_PATH: ${{ steps.features.outputs.path }}
           REVIEW_MINUTES: "20"
           # The only hosts a key goes to: the providers in opencode.json.
           PROVIDER_HOSTS: "opencode.ai api.commandcode.ai api.stepfun.ai api.z.ai"
@@ -735,7 +756,12 @@ jobs:
             seconds() { awk -v m="$1" 'BEGIN { printf "%d", m * 60 + 0.5 }'; }
             review_seconds=$(seconds "$REVIEW_MINUTES")
             deadline=$((SECONDS + $(seconds "$CHAIN_MINUTES")))
-            # The earlier rounds, when there were any, follow the prompt.
+            # The likely affected features, then the earlier rounds, when
+            # there were any, follow the prompt.
+            features=''
+            if [ -n "${FEATURES_PATH:-}" ] && [ -s "$FEATURES_PATH" ]; then
+              features=$'\n\n'$(cat "$FEATURES_PATH")
+            fi
             earlier=''
             if [ -n "${EARLIER_PATH:-}" ] && [ -s "$EARLIER_PATH" ]; then
               earlier=$'\n\n'$(cat "$EARLIER_PATH")
@@ -789,7 +815,7 @@ jobs:
               self=$BASHPID
               [ -z "$box" ] || sudo -n tee "$box/cgroup.procs" <<<"$self" >/dev/null \
                 || echo "Couldn't move this attempt into its memory limit."
-              exec env "$var=$value" MODEL="$model" PROMPT="${PROMPT//'{reviewer}'/$name}$earlier" \
+              exec env "$var=$value" MODEL="$model" PROMPT="${PROMPT//'{reviewer}'/$name}$features$earlier" \
                 GITHUB_EVENT_PATH="${DISPATCH_EVENT_PATH:-$GITHUB_EVENT_PATH}" GITHUB_EVENT_NAME=pull_request \
                 GITHUB_ACTOR="$REPO_OWNER" \
                 timeout -k 30s "${limit}s" opencode github run
