@@ -174,6 +174,10 @@ extension AppStateVoiceCapabilityTests {
         XCTAssertTrue(BesideChatCards.takesTaps(reply("![still](https://example.com/still.png)"), boards: none))
         XCTAssertFalse(BesideChatCards.takesTaps(reply("Only words, and https://example.com/docs."), boards: none))
 
+        XCTAssertFalse(BesideChatCards.takesTaps(
+            reply("Asked the chat: Look at https://example.com/still.png. [Open chat](conduit://session/s)"), boards: none),
+            "a call's note opens a chat, not a file")
+
         let file = Attachment(id: "f", name: "brief.pdf", uri: "/work/brief.pdf", mimeType: nil, kind: .document)
         var sent = ChatMessage(id: "u", role: .user, content: "Use this.", timestamp: "2026-12-24T09:00:00Z")
         XCTAssertFalse(BesideChatCards.takesTaps(sent, boards: none), "the user's words")

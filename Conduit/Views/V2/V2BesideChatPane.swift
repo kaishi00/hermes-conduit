@@ -90,7 +90,7 @@ struct V2BesideChatPaneInputs: Equatable {
             dashboardBadge = V2DashboardBadge(letter: badge.letter, colorIndex: badge.colorIndex, name: badge.name)
         }
         live = appState.besideChatLive.notice(for: chat)
-        gatewayResolver = appState.readingKeptChatRuntime(chat) { appState.gatewayMediaResolver(for: chat.profile) }
+        gatewayResolver = appState.keptChatMediaResolver(chat)
         canMoveToWindow = appState.canMoveBesideChatToWindow
         takesMessages = appState.keptChatTakesMessages(chat)
     }
@@ -435,6 +435,8 @@ private struct V2BesideChatRows: View {
     /// Where the settled rows' boards go, worked out again only when those
     /// rows change, not for each streamed event (issue 3266).
     @State private var placement = LineBoards.PlacementMemo()
+    /// This chat's pictures, which a tapped one pages through.
+    @State private var imageGallery = ImageGallerySource()
 
     var body: some View {
         // Behind another tab the pane stays mounted: it draws no rows
@@ -456,6 +458,9 @@ private struct V2BesideChatRows: View {
         let boards = placement.placement(in: settled)
         let hidden = boards.hiddenRows
         let liveThoughts = BesideChatTurn.runningThoughts(in: settled, isRunning: isRunning)
+        imageGallery.update { [gatewayResolver] in
+            ChatImageGallery.items(in: state.messages, resolver: gatewayResolver)
+        }
         return ScrollView {
             LazyVStack(alignment: .leading, spacing: 16) {
                 ForEach(hidden.isEmpty ? settled : settled.filter { !hidden.contains($0.id) }) { row in
@@ -496,6 +501,7 @@ private struct V2BesideChatRows: View {
             // look at or play, which acts on no chat (Eric, 2026-12-24).
         }
         .defaultScrollAnchor(.bottom)
+        .environment(\.imageGallery, imageGallery)
         .chatRowsBeside(profile: chat.profile, isBusy: isRunning, boards: boards, chat: chat)
         // Its tool cards and running reply read files where its rows do.
         .environment(\.gatewayMediaFiles, gatewayResolver)
@@ -516,11 +522,12 @@ enum BesideChatCards {
     /// parse, as it's asked on every redraw: the row's own views take taps
     /// only where one is drawn. Not a failed turn's row, which draws its
     /// error card, whose buttons act on the chat on screen, nor a steer,
-    /// which draws no files.
+    /// which draws no files, nor a call's note, whose card opens a chat.
     static func holdsFiles(_ row: ChatMessage) -> Bool {
         switch row.role {
         case .user: return !row.isSteer && row.attachments?.isEmpty == false
         case .assistant, .partial: return row.turnFailure == nil && ChatImageGallery.mayHoldPictures(row.content)
+            && VoiceJobLinkNote(text: row.content) == nil
         default: return false
         }
     }

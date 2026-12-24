@@ -59,15 +59,21 @@ struct StudioFilesFixtureView: View {
             download: { _, filename, _ in try write(still(), named: filename) }
         )
         client.stream = { _, filename in
-            let isSound = filename.hasSuffix("wav")
+            let isSound = filename.hasSuffix("m4a")
             return AVURLAsset(url: try write(isSound ? tone() : clip(), named: isSound ? "tone.wav" : "clip.mp4"))
         }
         return client
     }
 
+    /// Emptied once per launch, so runs on one simulator don't pile up.
+    private static let mediaFolder: URL = {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("StudioFilesFixture", isDirectory: true)
+        try? FileManager.default.removeItem(at: folder)
+        return folder
+    }()
+
     private static func write(_ data: Data, named name: String) throws -> URL {
-        let folder = FileManager.default.temporaryDirectory
-            .appendingPathComponent("StudioFilesFixture-\(UUID().uuidString)", isDirectory: true)
+        let folder = mediaFolder.appendingPathComponent(UUID().uuidString, isDirectory: true)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         let file = folder.appendingPathComponent(name)
         try data.write(to: file)

@@ -195,6 +195,18 @@ extension AppState {
         return act(onRuntime: runtime) { dashboardTicketBridge }
     }
 
+    /// Where the kept chat's files are read: its own dashboard, as the
+    /// profile it runs in, which `hostPaths(ofSentFile:keptChat:)` looks
+    /// them up as too. With that dashboard's connection gone, a reader that
+    /// finds no file, never the dashboard on screen's.
+    func keptChatMediaResolver(_ chat: BackgroundChat) -> GatewayMediaDataURLResolver {
+        let profile = keptChatRunsIn(chat)
+        guard chat.dashboardID == dashboardIDOnScreen || keptDashboardRuntimes[chat.dashboardID] != nil else {
+            return keptGatewayMediaResolver(dashboardID: chat.dashboardID, profile: profile)
+        }
+        return readingKeptChatRuntime(chat) { gatewayMediaResolver(for: profile) }
+    }
+
     /// `hostPaths(ofSentFile:)` for a file sent in the kept chat: looked up
     /// with its own ids on its own dashboard. Its working folder isn't known
     /// here, so what the plugin doesn't find is looked for in the home
@@ -206,7 +218,7 @@ extension AppState {
         if !ids.isEmpty, let runtime = keptChatRuntime(for: chat),
            act(onRuntime: runtime, { notifierPlugin.reports(WorkspaceFilesClient.resolveCapability) }),
            let bridge = keptChatCardBridge(chat) {
-            let files = WorkspaceFilesClient(profile: keptChatConversationProfile(chat), request: { path, method, body in
+            let files = WorkspaceFilesClient(profile: keptChatRunsIn(chat), request: { path, method, body in
                 try await bridge.requestJSON(path: path, method: method, body: body, timeoutMilliseconds: 45_000)
             })
             if let found = try? await files.resolve(path: trimmed, sessionIDs: ids) { return [found] }

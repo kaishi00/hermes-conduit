@@ -342,6 +342,22 @@ final class StudioFilmsTests: XCTestCase {
         XCTAssertEqual(StudioFilmsClient.previewName(""), "preview")
     }
 
+    /// So is one that plays as it arrives; the film's own file from Studio's
+    /// engine keeps its name.
+    func testAStreamedPreviewIsNamedForWhatItIs() async throws {
+        var names: [String] = []
+        var client = StudioFilmsClient(request: { _, _, _ in [:] },
+                                       download: { _, filename, _ in URL(fileURLWithPath: "/tmp/\(filename)") })
+        client.stream = { _, filename in
+            names.append(filename)
+            return nil
+        }
+        _ = try await client.stream("a1b2c3d4e5", file: "shelf/83db.wav", preview: true)
+        _ = try await client.stream("a1b2c3d4e5", file: "shelf/83db.webm", preview: true)
+        _ = try await client.stream("a1b2c3d4e5", file: "shelf/83db.wav", preview: false)
+        XCTAssertEqual(names, ["83db.m4a", "83db.mp4", "83db.wav"])
+    }
+
     func testAnActGoesToTheFilmsInboxWithTheRecordItWasMadeOn() async throws {
         let stub = StudioStub()
         let sent: [String: Any] = ["id": "e3", "at": 1, "act": ["op": "submit"], "state": "waiting"]

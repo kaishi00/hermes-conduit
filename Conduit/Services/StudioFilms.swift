@@ -490,7 +490,7 @@ struct StudioFilmsClient {
         }
     }
 
-    /// The name a downloaded preview is kept under. A clip's preview is an
+    /// The name a preview plays or is kept under. A clip's preview is an
     /// MP4 and a sound's an M4A whatever the file itself is (media.ts's
     /// PROXY_EXT), and the player goes by the name of a file on the phone.
     static func previewName(_ file: String) -> String {
@@ -511,7 +511,8 @@ struct StudioFilmsClient {
     @MainActor
     func stream(_ id: String, file: String, preview: Bool) async throws -> AVURLAsset? {
         guard let encoded = DashboardPath.encodedQueryComponent(file) else { throw Failure.malformed }
-        let name = (file as NSString).lastPathComponent
+        // The preview is an MP4 or an M4A whatever the file is.
+        let name = preview ? Self.previewName(file) : (file as NSString).lastPathComponent
         do {
             return try await stream(route(id, preview ? "preview" : "file") + "?f=" + encoded, name.isEmpty ? "media" : name)
         } catch DashboardTicketBridgeError.http(let status, _) where status == 404 || status == 410 {

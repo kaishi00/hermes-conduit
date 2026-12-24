@@ -1978,6 +1978,8 @@ struct UserBubble: View {
                     UserMessageMoreMenu(message: message)
                 }
                 .allowsHitTesting(keptChat == nil)
+                // Nor from VoiceOver, whose activation hit testing doesn't stop.
+                .accessibilityHidden(keptChat != nil)
             }
         }
     }
