@@ -507,7 +507,7 @@ with open(store + ".new", "wb") as fh:
 os.replace(store + ".new", store)
 PY
   then
-    echo "simulator services turned off before its boot: $(printf '%s' "$UNUSED_SIMULATOR_SERVICES" | grep -c .)"
+    echo "simulator services turned off before its boot: $(printf '%s' "$UNUSED_SIMULATOR_SERVICES" | grep -c .) (in $store)"
   else
     echo "::warning::could not turn off the simulator's unused services - the tests run beside them"
   fi
