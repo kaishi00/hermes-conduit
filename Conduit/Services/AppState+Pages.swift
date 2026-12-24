@@ -90,7 +90,7 @@ extension AppState {
     func pagesClient(for source: PageSource) -> PagesClient {
         if let pagesClientOverride { return pagesClientOverride(source) }
         let visit = dashboardSwitchGeneration
-        let plugin = if let id = source.dashboardID { keptDashboardRuntimes[id]?.notifierPlugin } else { Optional(notifierPlugin) }
+        let plugin = if let id = source.dashboardID { runtime(for: id)?.notifierPlugin } else { Optional(notifierPlugin) }
         return PagesClient(profile: source.profile, request: { [weak self] path, method, body in
             // A request a switch outdated would read or write another
             // dashboard's page of the same id.
