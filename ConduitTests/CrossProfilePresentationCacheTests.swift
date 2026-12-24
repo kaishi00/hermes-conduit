@@ -1772,7 +1772,7 @@ extension CrossProfilePresentationCacheTests {
 // MARK: - Every combined dashboard live (multi-instance stage 3b)
 
 extension CrossProfilePresentationCacheTests {
-    /// Waits, five seconds at most, for a quiet sign-in: its ticket
+    /// Waits, thirty seconds at most, for a quiet sign-in: its ticket
     /// bridge reads cookies off the main actor, so turns alone aren't enough.
     private func waitForKept(_ id: UUID, in appState: AppState) async {
         await waitUntil { appState.keptDashboardRuntimes[id] != nil && appState.combinedSignInsUnderWay.isEmpty }
