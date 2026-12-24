@@ -27,10 +27,16 @@ final class HeldDashboardRequests {
         var body: Data? = nil
     }
 
+    /// A request nobody answers ends as timed out after this long, far past
+    /// any wait here: the test fails on its own checks, and the log names
+    /// the request. Without it the test hung until its time limit ended the
+    /// test process (the 2026-12-24 Nightly), and nothing said on what.
+    private static let unansweredLimit: Duration = .seconds(60)
+
     let bridge: DashboardTicketBridge
     /// Every request sent, oldest first, answered or not.
     private(set) var sent: [Sent] = []
-    private var waiting: [(url: URL, method: String, continuation: CheckedContinuation<(Data, URLResponse), Error>)] = []
+    private var waiting: [(url: URL, method: String, number: Int, continuation: CheckedContinuation<(Data, URLResponse), Error>)] = []
     /// Set by `shutdown()`: later requests fail at once rather than wait.
     private var isShutDown = false
 
@@ -57,8 +63,13 @@ final class HeldDashboardRequests {
                 query: request.url?.query,
                 body: request.httpBody
             ))
+            let number = self.sent.count
             return try await withCheckedThrowingContinuation { continuation in
-                self.waiting.append((request.url ?? URL(fileURLWithPath: "/"), method, continuation))
+                self.waiting.append((request.url ?? URL(fileURLWithPath: "/"), method, number, continuation))
+                Task { @MainActor [weak self] in
+                    try? await Task.sleep(for: Self.unansweredLimit)
+                    self?.giveUp(onRequest: number)
+                }
             }
         }
     }
@@ -113,7 +124,7 @@ final class HeldDashboardRequests {
             XCTFail("no request is waiting for an answer there", file: file, line: line)
             throw NoWaitingRequest()
         }
-        let (url, _, continuation) = waiting.remove(at: place)
+        let (url, _, _, continuation) = waiting.remove(at: place)
         let data = try JSONSerialization.data(withJSONObject: json, options: [.fragmentsAllowed])
         let response = HTTPURLResponse(url: url, statusCode: status, httpVersion: "HTTP/1.1", headerFields: nil)!
         continuation.resume(returning: (data, response))
@@ -189,10 +200,17 @@ final class HeldDashboardRequests {
         releaseAll()
     }
 
+    private func giveUp(onRequest number: Int) {
+        guard let place = waiting.firstIndex(where: { $0.number == number }) else { return }
+        let (url, method, _, continuation) = waiting.remove(at: place)
+        print("HeldDashboardRequests: nothing answered \(method) \(url.path)?\(url.query ?? "")")
+        continuation.resume(throwing: URLError(.timedOut))
+    }
+
     func releaseAll() {
         let held = waiting
         waiting.removeAll()
-        for (_, _, continuation) in held {
+        for (_, _, _, continuation) in held {
             continuation.resume(throwing: URLError(.cancelled))
         }
     }

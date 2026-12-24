@@ -545,6 +545,22 @@ boot of its own device when that misses too, before any test launches the app
 first test to "Timed out while launching application via Xcode" on an
 unconfirmed boot). A confirmed boot skips it; a device that still won't
 confirm is left to xcodebuild, as before.
+
+Before the simulator boots, its services that no test uses are turned off
+(`quiet_simulator` and its `UNUSED_SIMULATOR_SERVICES` in `scripts/ci-lib.sh`):
+push, the widget host, and store, mail, iCloud, Home and Siri daemons. With
+them on, one 25-minute run (2026-12-24, issue 5334) sat at 0% idle from the
+boot to its end (load average 240-777 on 3 cores, 91 GB read from disk as the
+7 GB of memory paged), and tests met main-thread stalls of 10-20 s. Push
+(`apsd`) was the worst: it finds no certificate on a runner, tries again
+without end and logs every try, about 750 CPU-seconds with the logging. With
+them off the simulator took half the CPU (750 s against 1572) and the same 482
+unit tests ran beside a load average of 65-140 instead of 420-690, their step in
+243 s instead of 328. They are turned off in the file launchd reads as the
+simulator starts, since `simctl spawn ... launchctl disable` timed out while a
+simulator booted. Apple doesn't document that file, so the job warns when push
+runs all the same. A test that needs one of them has to take it off the list.
+
 The shared library has an optional
 `SIMULATOR_INVENTORY_CACHE` diagnostic sink, enabled only by hosted preparation:
 successful live device lookups retain their inventory without affecting which

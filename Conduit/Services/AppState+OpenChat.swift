@@ -1662,7 +1662,7 @@ extension AppState {
     private func keepCopyWaitingForHermes(openedAs sessionID: String, listed: SessionSummary?, isBotChat: Bool) {
         guard activeSessionId == sessionID, messages.isEmpty, let dashboardID = activeDashboardID else { return }
         if offlineChatPresentation?.picked?.sessionIDs.contains(sessionID) == true {
-            offlineChatPresentation?.waitsForHermes = true
+            offlineChatPresentation?.waitForHermes()
             hideRestoreErrorUnderCopyWaitingForHermes()
             return
         }
@@ -1732,12 +1732,10 @@ extension AppState {
         guard let copy = offlineChatPresentation, copy.isPickedChat else { return }
         if canBeRetried {
             guard savedCopyIsTheOpenChats else { return }
-            offlineChatPresentation?.waitsForHermes = false
-            offlineChatPresentation?.keptForRetry = true
+            offlineChatPresentation?.keepForRetry()
         } else if copy.waitsForHermes || copy.keptForRetry {
             if shownChat.reconciliationCouldNotReachHermes {
-                offlineChatPresentation?.waitsForHermes = true
-                offlineChatPresentation?.keptForRetry = false
+                offlineChatPresentation?.waitForHermes()
             } else {
                 dismissOfflineChatPresentation()
             }

@@ -7639,7 +7639,7 @@ final class OfflineChatCacheTests: XCTestCase {
     /// The Room's open says why it can't show a chat, and shows a copy
     /// already followed as it is (DeepSeek on #5022).
     func testTheRoomsOpenSaysWhyAndAdoptsACopyAlreadyFollowed() async throws {
-        let (state, _, dashboard) = makeAppState()
+        let (state, store, dashboard) = makeAppState()
         let profile = state.runtimeOnScreen.activeProfile
         let gone = AppLocalization.string("That chat is no longer available.")
         let offline = AppLocalization.string(
@@ -7660,11 +7660,15 @@ final class OfflineChatCacheTests: XCTestCase {
         XCTAssertEqual(state.runtimeOnScreen.activeProfile, profile)
 
         state.isConnected = true
+        let rows = ChatState()
+        rows.messages = [ChatMessage(id: "a1", role: .assistant, content: "Done", timestamp: "1")]
         let copy = BackgroundChat(sessionIDs: ["f1", "rt-f1"], durableSessionID: "f1", title: "Duel",
-                                  dashboardID: dashboard, profile: profile, isBotChat: false, state: ChatState())
+                                  dashboardID: dashboard, profile: profile, isBotChat: false, state: rows)
         state.backgroundChats = [copy]
         let adopted = await state.openStudioRoomChat(session: "f1", profile: profile, title: "Duel", dashboardID: dashboard)
         XCTAssertNil(adopted)
+        XCTAssertEqual(store.loadTranscript("f1", dashboardID: dashboard, profile: profile)?.messages.map(\.id), ["a1"],
+                       "Saved as it opens")
         XCTAssertEqual(state.studioRoom?.ids, ["f1", "rt-f1"])
         XCTAssertEqual(state.studioRoom?.isOpening, false)
         XCTAssertNotNil(state.studioRoomChat)
@@ -7672,9 +7676,178 @@ final class OfflineChatCacheTests: XCTestCase {
         let again = await state.openStudioRoomChat(session: "f1", profile: profile, title: "Duel", dashboardID: dashboard)
         XCTAssertNil(again)
         XCTAssertEqual(state.studioRoom, shown, "The one shown stays as it is")
+        // A page that comes to the chat shown holds it with the others, and
+        // the open's task changes no hold.
+        let tab = UUID(), cover = UUID()
+        state.studioRoomOwners = [tab]
+        _ = await state.showStudioRoomChat(session: "f1", profile: profile, title: "Duel",
+                                           dashboardID: dashboard, owner: cover)
+        XCTAssertEqual(state.studioRoomOwners, [tab, cover])
+        state.closeStudioRoomChat(ownedBy: cover)
+        XCTAssertEqual(state.studioRoom, shown, "The tab's Room still shows it")
+        // With another open waiting to replace it, the page holds what comes next alone.
+        state.studioRoomOwners = [tab]
+        state.studioRoomOpenTask = StudioRoomOpenTask(session: "f2", profile: profile, dashboardID: dashboard,
+                                                      task: Task { () -> String? in nil })
+        _ = await state.showStudioRoomChat(session: "f1", profile: profile, title: "Duel",
+                                           dashboardID: dashboard, owner: cover)
+        XCTAssertEqual(state.studioRoomOwners, [cover])
+        XCTAssertNil(state.studioRoomOpenTask)
         state.closeStudioRoomChat()
         XCTAssertNil(state.studioRoom)
         XCTAssertTrue(state.backgroundChats.isEmpty, "Left idle, the copy is let go")
+    }
+
+    /// While its open runs, the Room draws the chat's saved copy, which
+    /// acts on nothing; the copy it follows is saved as it's left, for the
+    /// next open to draw (Eric 2026-12-24: "still pretty laggy").
+    func testTheRoomDrawsTheSavedCopyWhileItOpensAndSavesTheOneItLeaves() async throws {
+        let (state, store, dashboard) = makeAppState()
+        state.isConnected = true
+        let profile = state.runtimeOnScreen.activeProfile
+        let followed = ChatState()
+        followed.messages = [ChatMessage(id: "u1", role: .user, content: "Cut the intro", timestamp: "1"),
+                             ChatMessage(id: "a1", role: .assistant, content: "Done", timestamp: "2")]
+        let copy = BackgroundChat(sessionIDs: ["f1", "rt-f1"], durableSessionID: "f1", title: "Duel",
+                                  dashboardID: dashboard, profile: profile, isBotChat: false, state: followed)
+        state.backgroundChats = [copy]
+        state.studioRoom = StudioRoomChat(ids: copy.sessionIDs, session: "f1", profile: profile, title: "Duel",
+                                          dashboardID: dashboard, isOpening: false, savedRows: 0)
+        // Studio over Studio's tab, both Rooms on the same chat: a page
+        // that never showed it, then one of the two, leaving leaves it;
+        // the last one's leaving closes it.
+        let tab = UUID(), cover = UUID()
+        state.studioRoomOwners = [tab, cover]
+        state.closeStudioRoomChat(ownedBy: UUID())
+        XCTAssertNotNil(state.studioRoomChat)
+        state.closeStudioRoomChat(ownedBy: cover)
+        XCTAssertNotNil(state.studioRoomChat, "The tab's Room still shows it")
+        state.closeStudioRoomChat(ownedBy: tab)
+        XCTAssertNil(state.studioRoom)
+        XCTAssertTrue(state.backgroundChats.isEmpty, "An idle copy is let go")
+        XCTAssertEqual(store.loadTranscript("f1", dashboardID: dashboard, profile: profile)?.messages.map(\.id), ["u1", "a1"],
+                       "Saved as it was left")
+
+        // A shorter copy (a long chat's compact resume) leaves the saved one be.
+        let shorter = ChatState()
+        shorter.messages = [ChatMessage(id: "a1", role: .assistant, content: "Done", timestamp: "2")]
+        state.backgroundChats = [BackgroundChat(sessionIDs: ["f1"], durableSessionID: "f1", title: "Duel",
+                                                dashboardID: dashboard, profile: profile, isBotChat: false, state: shorter)]
+        state.studioRoom = StudioRoomChat(ids: ["f1"], session: "f1", profile: profile, title: "Duel",
+                                          dashboardID: dashboard, isOpening: false, savedRows: 2)
+        state.closeStudioRoomChat()
+        XCTAssertEqual(store.loadTranscript("f1", dashboardID: dashboard, profile: profile)?.messages.count, 2)
+        state.backgroundChats = []
+
+        let request = UUID()
+        state.studioRoomRequest = request
+        state.studioRoomOpening = StudioRoomOpening(request: request, session: "f1", profile: profile, dashboardID: dashboard)
+        XCTAssertNotNil(state.studioRoomOpening(for: "f1"))
+        XCTAssertNil(state.studioRoomOpening(for: "f1")?.saved, "A spinner until the copy is read")
+        state.showSavedStudioRoomCopy(session: "f1", profile: profile, title: "Duel", dashboardID: dashboard, request: request)
+        let saved = try XCTUnwrap(state.studioRoomOpening(for: "f1")?.saved)
+        XCTAssertEqual(saved.rows.map(\.id), ["u1", "a1"])
+        XCTAssertEqual(state.studioRoomOpening?.savedRows, 2, "The floor a later save keeps to")
+        XCTAssertNil(state.studioRoomOpening(for: "f2"), "Another agent's chat isn't this open's")
+        XCTAssertFalse(state.backgroundChats.contains { $0.answers(to: "f1") }, "Drawn only, not followed")
+        // The Room coming back while it runs (its own open's task already
+        // gone) carries on with this open; another profile's chat is another.
+        let page = UUID()
+        let back = await state.openStudioRoomChat(session: "f1", profile: profile, title: "Duel",
+                                                  dashboardID: dashboard, owner: page)
+        XCTAssertNil(back)
+        XCTAssertEqual(state.studioRoomOpening?.request, request, "The open under way carries on")
+        XCTAssertNotNil(state.studioRoomOpening?.saved)
+        XCTAssertTrue(state.studioRoomOwners.contains(page))
+        // Delete Saved Chats takes the copy drawn, and the floor, with it.
+        state.deleteSavedChats()
+        XCTAssertNotNil(state.studioRoomOpening(for: "f1"), "The open still runs")
+        XCTAssertNil(state.studioRoomOpening?.saved)
+        XCTAssertNil(state.studioRoomOpening?.savedRows)
+        state.closeStudioRoomChat()
+        XCTAssertNil(state.studioRoomOpening)
+
+        // A read that answers once another open took over draws nothing.
+        let newer = UUID()
+        state.studioRoomRequest = newer
+        state.studioRoomOpening = StudioRoomOpening(request: newer, session: "f1", profile: profile, dashboardID: dashboard)
+        state.showSavedStudioRoomCopy(session: "f1", profile: profile, title: "Duel", dashboardID: dashboard, request: request)
+        let kept = try XCTUnwrap(state.studioRoomOpening, "The newer open stays")
+        XCTAssertEqual(kept.request, newer)
+        XCTAssertEqual(state.studioRoomRequest, newer)
+        XCTAssertNil(kept.saved)
+        XCTAssertNil(kept.savedRows)
+        state.closeStudioRoomChat()
+
+        // A read that answers once Hermes sent the chat sets the floor of
+        // the chat shown and saves it (none was left by Delete Saved Chats).
+        let late = UUID()
+        state.studioRoomRequest = late
+        state.backgroundChats = [BackgroundChat(sessionIDs: ["f1"], durableSessionID: "f1", title: "Duel",
+                                                dashboardID: dashboard, profile: profile, isBotChat: false, state: followed)]
+        state.studioRoom = StudioRoomChat(ids: ["f1"], session: "f1", profile: profile, title: "Duel",
+                                          dashboardID: dashboard, isOpening: false)
+        XCTAssertNil(store.loadTranscript("f1", dashboardID: dashboard, profile: profile))
+        state.showSavedStudioRoomCopy(session: "f1", profile: profile, title: "Duel", dashboardID: dashboard, request: late)
+        XCTAssertEqual(state.studioRoom?.savedRows, 0)
+        XCTAssertEqual(store.loadTranscript("f1", dashboardID: dashboard, profile: profile)?.messages.map(\.id), ["u1", "a1"])
+        XCTAssertNil(state.studioRoomOpening, "No stand-in comes back")
+        state.closeStudioRoomChat()
+
+        // A Room back while the open's own task runs waits on that task and
+        // gets its answer, why it couldn't open included.
+        let why = "Couldn't open that chat. Try again."
+        state.studioRoomOpenTask = StudioRoomOpenTask(session: "f1", profile: profile, dashboardID: dashboard,
+                                                      task: Task { () -> String? in why })
+        let answer = await state.showStudioRoomChat(session: "f1", profile: profile, title: "Duel",
+                                                    dashboardID: dashboard, owner: page)
+        XCTAssertEqual(answer, why)
+        XCTAssertTrue(state.studioRoomOwners.contains(page))
+        state.closeStudioRoomChat()
+        XCTAssertNil(state.studioRoomOpenTask)
+
+        // An open that fails takes its copy down with it.
+        state.isConnected = false
+        let failed = await state.openStudioRoomChat(session: "f1", profile: profile, title: "Duel", dashboardID: dashboard)
+        XCTAssertNotNil(failed)
+        XCTAssertNil(state.studioRoomOpening)
+    }
+
+    /// A saved copy's read that Delete Saved Chats overtakes sets no floor,
+    /// so the Room's chat saves no copy back (GLM on #5343).
+    func testTheRoomsReadOvertakenByDeleteSavedChatsSetsNoFloor() async throws {
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("OfflineChatCacheTests-\(UUID().uuidString)", isDirectory: true)
+        let reader = OfflineChatCacheStore(directory: directory, writesAsynchronously: true)
+        addTeardownBlock {
+            reader.waitForPendingWrites()
+            try? FileManager.default.removeItem(at: directory)
+        }
+        let (state, _, dashboard) = makeAppState(store: reader)
+        let profile = state.runtimeOnScreen.activeProfile
+        // Written by another store, so the reader reads it off disk.
+        OfflineChatCacheStore(directory: directory, writesAsynchronously: false).record(
+            dashboardID: dashboard, profile: profile, sessionID: "f1", identities: ["f1"], title: "Duel",
+            messages: [ChatMessage(id: "u1", role: .user, content: "Cut the intro", timestamp: "1")], sessions: []
+        )
+        let request = UUID()
+        state.studioRoomRequest = request
+        state.studioRoomOpening = StudioRoomOpening(request: request, session: "f1", profile: profile, dashboardID: dashboard)
+        reader.readAnswersHeldForTesting = []
+        state.showSavedStudioRoomCopy(session: "f1", profile: profile, title: "Duel", dashboardID: dashboard, request: request)
+        let deadline = Date().addingTimeInterval(5)
+        while reader.readAnswersHeldForTesting?.isEmpty != false, Date() < deadline {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        XCTAssertEqual(reader.readAnswersHeldForTesting?.count, 1, "The read is held before it answers")
+        state.deleteSavedChats()
+        let held = reader.readAnswersHeldForTesting ?? []
+        reader.readAnswersHeldForTesting = nil
+        held.forEach { $0() }
+        XCTAssertNotNil(state.studioRoomOpening(for: "f1"), "The open still runs")
+        XCTAssertNil(state.studioRoomOpening?.saved)
+        XCTAssertNil(state.studioRoomOpening?.savedRows, "No floor that would save a copy back")
+        state.closeStudioRoomChat()
     }
 
     /// A chat window (or the pane) whose copy the Work panel adopted closes:
