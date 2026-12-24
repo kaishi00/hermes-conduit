@@ -1717,6 +1717,8 @@ struct WorkstreamBrief: Equatable {
     static let opening = "You're working on a task for "
     static let taskMark = "\n\nTask:\n"
     static let managedMark = "\n\nOriginal assignment (later direction may amend it):\n"
+    /// In the first line of every brief in the new way of working.
+    static let managedOpening = "Use work_ask(bot,text) only for scoped dependencies"
     struct Receipt: Equatable {
         let kind: String
         let bytes: Int
@@ -1780,12 +1782,10 @@ struct WorkstreamBrief: Equatable {
     /// read only ahead of the first ordinary mark: one in the task is the
     /// task's own text.
     static func taskMarkRange(in text: String) -> Range<String.Index>? {
-        // A brief in the new way of working closes with its runtime rules, so
-        // a "Task:" in the notes above it isn't its mark. Otherwise whichever
-        // comes first: the other one is then the task's own words.
-        let isManaged = text.range(of: managedMark).map {
-            text.range(of: "\n\nAssignment runtime: ", range: $0.upperBound..<text.endIndex) != nil
-        } ?? false
+        // A brief in the new way of working says so in its first line, so a
+        // "Task:" in the notes above its task isn't its mark. Otherwise
+        // whichever comes first: the other one is then the task's own words.
+        let isManaged = text.prefix { $0 != "\n" }.contains(managedOpening)
         let marks = isManaged ? [managedMark] : [managedMark, taskMark]
         guard let first = marks.compactMap({ text.range(of: $0) }).min(by: { $0.lowerBound < $1.lowerBound }) else { return nil }
         if let quoted = text.range(of: wordsMark), quoted.lowerBound < first.lowerBound,

@@ -15,6 +15,8 @@ struct BotWorkSettingsView: View {
     @State private var isSaving = false
     /// How many changes were sent, so a read begun before one is known to be older.
     @State private var saves = 0
+    /// The settings read asked last.
+    @State private var reads = 0
     @State private var saveFailed = false
     /// The Workstream Model page's pick: it sets the provider, then the
     /// model, and the model's write saves the two together.
@@ -531,10 +533,13 @@ struct BotWorkSettingsView: View {
                 if Task.isCancelled { return }
             }
             let before = saves
+            reads += 1
+            let asked = reads
             if let loaded = await appState.loadBotWorkSettings(profile: profile) {
                 // A change made meanwhile is newer than what this read saw,
                 // and its save answers with the whole settings.
-                if saves == before { settings = loaded }
+                // Of two reads, the one asked last knows more.
+                if settings == nil || (saves == before && asked == reads) { settings = loaded }
                 return
             }
             if Task.isCancelled { return }

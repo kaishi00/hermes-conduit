@@ -122,11 +122,9 @@ struct DecisionModelControls: View {
             .accessibilityIdentifier("bot.work.decision.on")
             // An answer is about the model it was asked of. Here, not beside
             // the answer, so switching off counts too.
-            .onChange(of: decision) { _, _ in
-                testNumber += 1
-                tested = nil
-                isTesting = false
-            }
+            .onChange(of: decision) { _, _ in forgetTest() }
+            // A new key alone changes nothing shown here.
+            .onReceive(NotificationCenter.default.publisher(for: HelperModelSlot.saved)) { _ in forgetTest() }
         caption(AppLocalization.string("When a workstream finds or changes something, this model decides which others should hear about it. It’s sent the finding and what the others are working on. Off: they only message each other themselves.", table: .bots))
         if decision.isOn {
             if let picker {
@@ -171,6 +169,12 @@ struct DecisionModelControls: View {
                     .accessibilityIdentifier("bot.work.decision.tested")
             }
         }
+    }
+
+    private func forgetTest() {
+        testNumber += 1
+        tested = nil
+        isTesting = false
     }
 
     @MainActor

@@ -77,12 +77,17 @@ final class WorkNotesTests: XCTestCase {
     }
 
     func testANewBriefStartsAtItsOwnMarkWhateverTheNotesSay() throws {
-        let raw = "You're working on a task for Herta, who coordinates it.\n\nNotes:\n\nTask:\nan old one"
+        let raw = "You're working on a task for Herta, who coordinates the user's work in their Bot Chat. This is W1: Lab. Use work_ask(bot,text) only for scoped dependencies; no transcript.\n\nNotes:\n\nTask:\nan old one"
             + "\n\nThe user's message that asked for this:\n«Fix it»\n\nOriginal assignment (later direction may amend it):\nInspect the build."
             + "\n\nAssignment runtime: a turn ending is not completion."
         let brief = try XCTUnwrap(WorkstreamBrief.parse(raw))
         XCTAssertEqual(brief.task, "Inspect the build.")
         XCTAssertEqual(brief.userWords, "Fix it")
+
+        // An older brief whose task quotes a whole new one keeps its own start.
+        let quoting = "Explain this:\n\nOriginal assignment (later direction may amend it):\nInspect.\n\nAssignment runtime: rules."
+        let older = "You're working on a task for Herta, who coordinates the user's work in their Bot Chat. You're W1.\nDo it.\n\nTask:\n" + quoting
+        XCTAssertEqual(try XCTUnwrap(WorkstreamBrief.parse(older)).task.hasPrefix("Explain this:"), true)
     }
 
     func testATaskThatQuotesTheOtherMarkKeepsItsStart() throws {

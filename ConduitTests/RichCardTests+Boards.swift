@@ -8,6 +8,7 @@
 //  test planner needs no new entry.
 //
 
+import Combine
 import XCTest
 @testable import Conduit
 
@@ -177,6 +178,30 @@ extension AppStateVoiceCapabilityTests {
         XCTAssertEqual(ChatRowState.beside(app, profile: "default", isBusy: false, chat: chat).coordinatorRows.count, 1)
         XCTAssertEqual(app.keptChatCoordinatorRows(kept(["other"], nil, "default")), [:])
         XCTAssertEqual(app.keptChatCoordinatorRows(kept(["stored-1"], nil, "raiden")), [:], "another bot's chat")
+    }
+
+    @MainActor
+    func testAWorkstreamsWindowIsRedrawnWhenItsRowsAreProved() throws {
+        let app = AppState(loadSavedConnection: false)
+        let dashboard = app.dashboardIDOnScreen ?? UUID()
+        func snapshot(_ rows: [[String: Any]]) throws -> BotWorkSnapshot {
+            let row: [String: Any] = ["ref": "W1", "kind": "workstream", "status": "running", "title": "Lab", "session_id": "stored-1",
+                                      "coordinator_rows": rows]
+            return try XCTUnwrap(BotWorkSnapshot(response: ["ok": true, "work": [row]], profile: "default"))
+        }
+        app.botWork.set(try snapshot([]))
+        app.backgroundChats = [BackgroundChat(sessionIDs: ["stored-1"], durableSessionID: "stored-1", title: "Lab", dashboardID: dashboard,
+                                              profile: "default", isBotChat: false, state: ChatState())]
+        app.windowChatIDs = [["stored-1"]]
+        XCTAssertTrue(app.isKeptChat(app.backgroundChats[0]))
+        var redrawn = 0
+        let watching = app.objectWillChange.sink { redrawn += 1 }
+        defer { watching.cancel() }
+        let proved = try snapshot([["row_id": 7, "kind": "send", "bytes": 5]])
+        app.whileKeepingTitle { app.botWork.set(proved) }
+        XCTAssertEqual(redrawn, 1)
+        app.whileKeepingTitle { app.botWork.set(proved) }
+        XCTAssertEqual(redrawn, 1, "nothing changed")
     }
 
     @MainActor
