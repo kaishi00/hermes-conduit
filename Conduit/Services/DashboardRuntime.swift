@@ -382,6 +382,8 @@ final class DashboardRuntime: ObservableObject {
     /// ask has been logged since one went through.
     var lastVisibleAskedAt: [String: Date] = [:]
     var lastVisibleFailureLogged: Bool = false
+    /// Asks again about the chats the host said are running.
+    var lastVisibleRecheck: Task<Void, Never>?
     /// Each listed chat's newest shown message for the Chats list's second
     /// line (issue 3717), and for each kind of read (the Chats list's for a
     /// profile, a Bots list row's for a bot): whether one is in flight, when

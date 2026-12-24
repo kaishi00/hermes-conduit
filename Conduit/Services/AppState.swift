@@ -1102,6 +1102,10 @@ final class AppState: ObservableObject {
         get { shownRuntime.lastVisibleFailureLogged }
         set { shownRuntime.lastVisibleFailureLogged = newValue }
     }
+    var lastVisibleRecheck: Task<Void, Never>? {
+        get { shownRuntime.lastVisibleRecheck }
+        set { shownRuntime.lastVisibleRecheck = newValue }
+    }
     var chatLatestPreviews: ChatLatestPreviews {
         get { shownRuntime.chatLatestPreviews }
         set { shownRuntime.chatLatestPreviews = newValue }
@@ -4583,6 +4587,8 @@ final class AppState: ObservableObject {
         // its own (issue 828).
         shownChatEdges = chatOnScreen.edgeChanges.sink { [weak self] _ in
             self?.objectWillChange.send()
+            // The open chat's turn ending lets its held dot count.
+            self?.scheduleAppIconBadgeRefresh()
         }
         // The bot on screen's too: the held screens read its projects and
         // scheduled jobs, so they stay behind the hold until it's rebuilt
