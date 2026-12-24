@@ -2783,7 +2783,9 @@ extension AppState {
             shownChat.reconciliationCouldNotReachHermes = !resumeRPCFailedSessionNotFound
                 && Self.couldNotReachHermes(error)
             // Hermes answered, and this chat isn't coming: a copy that waited
-            // for it doesn't stay up read-only with nothing on its way.
+            // for it doesn't stay up read-only with nothing on its way. That
+            // holds for a failure a Retry could pass too, so it runs before
+            // the quiet verdict below (Eric's ruling, 2026-12-23, #5257).
             if !shownChat.reconciliationCouldNotReachHermes {
                 dropCopyWaitingForHermes()
                 if let conversationProfile { botChatOpenRefused = conversationProfile }

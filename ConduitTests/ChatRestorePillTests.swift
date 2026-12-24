@@ -193,9 +193,28 @@ final class ChatRestorePillTests: XCTestCase {
         _ = await app.openSessionOutcome("chat-a")
         XCTAssertTrue(app.showsChatRestorePill)
 
+        XCTAssertTrue(app.savedCopyIsTheOpenChats)
+
         app.offlineChatPresentation?.picked?.sessionIDs = ["chat-b"]
 
         XCTAssertFalse(app.showsChatRestorePill)
+        XCTAssertFalse(app.savedCopyIsTheOpenChats, "a screenshot isn't staged on the chat under it")
+    }
+
+    /// Another chat on its way in hides this one: a Retry tapped then would
+    /// take its open's place.
+    func testThePillStaysOutWhileAnotherChatOpens() async {
+        let host = Host()
+        let app = openChat(host, failingWith: transient)
+        await app.refreshActiveSession()
+        XCTAssertTrue(app.showsChatRestorePill)
+
+        let generation = app.beginExplicitChatViewportTransition()
+        app.noteChatScreenOpening(.chat(["chat-b"]), generation: generation)
+        XCTAssertFalse(app.showsChatRestorePill)
+
+        app.chatScreenOpening = nil
+        XCTAssertTrue(app.showsChatRestorePill)
     }
 
     /// Sent while the read that failed still loads the chat list: that read

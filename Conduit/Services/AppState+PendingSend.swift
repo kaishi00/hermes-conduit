@@ -693,6 +693,13 @@ extension AppState {
         guard openChatOpenFailureCanBeRetried, !isChatRefreshing, turnState != .running,
               !chatScreenAwaitsAnotherChat,
               !chatRowsOnScreen.isEmpty else { return false }
+        return savedCopyIsTheOpenChats
+    }
+
+    /// Whether the saved copy on screen, if one is, is the open chat's own:
+    /// a tapped push shows its chat's copy while the chat before it is still
+    /// the open one.
+    var savedCopyIsTheOpenChats: Bool {
         guard showsOfflineChatCopy, let picked = offlineChatPresentation?.picked else { return true }
         return activeSessionId.map { picked.sessionIDs.contains($0) } ?? false
     }

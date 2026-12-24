@@ -14611,7 +14611,12 @@ rows and the older ones Load earlier brought in; over a saved copy it opens
 the chat again, on the chat's own dashboard. A message sent under the pill
 waits in the chat and starts one such read, then goes once the chat is live.
 The pill sits in the bar with the composer, so the last message scrolls clear
-of it, and VoiceOver hears it once as it comes up.
+of it, and VoiceOver hears it once as it comes up. It stays out while another
+chat is on its way in. A slash command's note over the saved copy is kept with
+the chat and shows once Retry brings its rows back. A copy that was up because
+Hermes couldn't be reached is the exception: a refusal on the reconnect takes it
+down and says why, with no Retry (Eric's ruling of 2026-12-23, A chat while it
+opens, #5257).
 
 **Siblings:** the offline banner (Hermes unreachable: it speaks, the pill
 stays out) · an empty chat's opening row and error line (no rows to keep, so

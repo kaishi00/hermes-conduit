@@ -570,7 +570,7 @@ extension AppState {
         // A chat Hermes couldn't restore for now counts too, its saved copy
         // over it or not: it is the one on screen, under its Retry.
         let hasOpenChat = activeSessionId != nil && activeRoomSurface == nil
-            && (offlineChatPresentation == nil || openChatOpenFailureCanBeRetried)
+            && (offlineChatPresentation == nil || openChatOpenFailureCanBeRetried && savedCopyIsTheOpenChats)
         let continuesOpenChat: Bool
         if switchedProfile {
             continuesOpenChat = false
