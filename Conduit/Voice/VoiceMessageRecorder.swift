@@ -553,7 +553,7 @@ final class VoiceMessageRecorder: ObservableObject {
     }
 
     /// A kept message whose send started: it may have landed.
-    static var mayAlreadyBeInTheChatNote: String {
+    nonisolated static var mayAlreadyBeInTheChatNote: String {
         AppLocalization.string("This voice message may already be in the chat: Conduit couldn't confirm it went. Check before you send it again.", table: .voice)
     }
 
