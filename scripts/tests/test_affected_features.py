@@ -150,7 +150,9 @@ class WorkflowTests(unittest.TestCase):
         review = read(excerpt)
         return run, summary, review
 
+    # Refuses a call that leaves out a renamed file's old name.
     GOOD = ('[ "$3" = "repos/o/r/pulls/7/files?per_page=100" ] || exit 1\n'
+            '[[ "$5" == *.filename*.previous_filename* ]] || exit 1\n'
             "echo Conduit/Services/HermesInbox.swift\n")
 
     def test_the_authors_hint(self):
@@ -171,7 +173,7 @@ class WorkflowTests(unittest.TestCase):
         # Nothing read isn't "no entry names the changed files".
         run, summary, _ = self.run_step("pr-desktop.yml", "List the likely affected features", "exit 1\n")
         self.assertEqual((run.returncode, summary), (0, ""), run.stderr)
-        self.assertIn("Couldn't read the PR's files", run.stdout)
+        self.assertIn("Couldn't list them", run.stdout)
         with open(os.path.join(WORKFLOWS, "pr-desktop.yml"), encoding="utf-8") as fh:
             workflow = fh.read()
         step = workflow[workflow.index("- name: List the likely affected features"):]

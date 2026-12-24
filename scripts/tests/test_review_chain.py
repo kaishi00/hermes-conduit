@@ -264,6 +264,11 @@ class ReviewChainTests(unittest.TestCase):
             with open(os.path.join(self.fake_dir, "prompt"), encoding="utf-8") as fh:
                 self.assertTrue(fh.read().endswith("more\n\n## Likely affected features" + end))
 
+        # One over its cap is left out rather than stop every attempt.
+        self.run_chain(features="x" * 200_000)
+        with open(os.path.join(self.fake_dir, "prompt"), encoding="utf-8") as fh:
+            self.assertTrue(fh.read().endswith("more"))
+
         # A first review, or one whose lookup found nothing, gets the prompt alone.
         for earlier in (None, ""):
             run, log, out = self.run_chain(earlier=earlier)

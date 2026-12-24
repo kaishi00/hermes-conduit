@@ -3,7 +3,7 @@
 
 Reads the changed paths from standard input, one per line:
 
-    git diff --name-only origin/main... | python3 scripts/affected-features.py
+    git diff --no-renames --name-only origin/main... | python3 scripts/affected-features.py
 
 An entry counts when it names a changed file outside its Checked line, and a
 file counts for less the more entries name it: `AppState.swift` is in dozens,
@@ -45,7 +45,7 @@ MIN_SHARE = 0.2
 REVIEW_CAP = 5000
 REVIEW_RULINGS = 4
 RULING_CHARS = 260
-SOURCE = re.compile(r"\.(swift|py|tsx?|mjs|js|css)$")
+SOURCE = re.compile(r"\.(swift|py|tsx?|mjs|js|css|sh)$")
 TEST = re.compile(r"(^|/)(tests?|Conduit(UI)?Tests)/")
 
 

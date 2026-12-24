@@ -47,9 +47,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           PR: ${{ github.event.pull_request.number }}
         run: |
-          if files=$(gh api --paginate "repos/$GITHUB_REPOSITORY/pulls/$PR/files?per_page=100" \
-            --jq '.[] | .filename, (.previous_filename // empty)'); then
-            python3 scripts/affected-features.py <<<"$files"
-          else
-            echo "Couldn't read the PR's files, so nothing is listed. Nothing depends on it."
-          fi
+          files=$(gh api --paginate "repos/$GITHUB_REPOSITORY/pulls/$PR/files?per_page=100" \
+            --jq '.[] | .filename, (.previous_filename // empty)') \
+            && env -u GH_TOKEN python3 scripts/affected-features.py <<<"$files" \
+            || echo "Couldn't list them. Nothing depends on it."

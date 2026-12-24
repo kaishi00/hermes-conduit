@@ -52,7 +52,7 @@ summary of the `Desktop section` check. It's a hint: it can name an entry your
 change doesn't touch and miss one whose Code doesn't list the file, and it
 never fails a PR. To see it before you push:
 
-    git diff --name-only origin/main... | python3 scripts/affected-features.py
+    git diff --no-renames --name-only origin/main... | python3 scripts/affected-features.py
 
 An entry may have a **Must preserve** list: behavior a change broke, or nearly
 broke, that a test or a review showed working. Check your change against it.
