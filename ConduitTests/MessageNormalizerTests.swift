@@ -25,6 +25,10 @@ final class MessageNormalizerTests: XCTestCase {
         XCTAssertEqual(AppState.unpersistedInflightAssistantText("Checking now", after: shown), "Checking now")
         let answer = ChatMessage(id: "a", role: .assistant, content: "Checking", timestamp: "2")
         XCTAssertEqual(AppState.unpersistedInflightAssistantText("Checking now", after: shown + [answer]), "now")
+        // The saved row leaves off a silence marker the streamed text still opens with.
+        XCTAssertEqual(AppState.unpersistedInflightAssistantText("[SILENT] Checking now", after: shown + [answer]), "now")
+        XCTAssertEqual(AppState.unpersistedInflightAssistantText("[SILENT] Checking now", after: shown), "Checking now")
+        XCTAssertEqual(AppState.unpersistedInflightAssistantText("[SILENT]", after: shown), "")
         let pin = PinnedReply(sessionID: "chat", message: answer, chatTitle: "Test")
         XCTAssertTrue(PinnedReplies.resolved([pin], in: shown).isEmpty)
         XCTAssertEqual(PinnedReplies.resolved([pin], in: shown + [answer])[pin.id], answer.id)

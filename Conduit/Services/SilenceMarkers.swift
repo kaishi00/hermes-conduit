@@ -40,14 +40,20 @@ enum SilenceMarkers {
     }
 
     /// Where `text` goes on after a bracketed marker it opens with: after
-    /// punctuation, on a new line or as a sentence of its own. Its start when it
-    /// opens with none. One the sentence goes on from (`[SILENT] is what I
+    /// punctuation, on a new line or as a sentence of its own, as often as it's
+    /// repeated. Its start when it opens with none. One the sentence goes on from (`[SILENT] is what I
     /// answer`) is prose, and a Markdown link's label is no marker.
     static func leadingMarkerEnd(in text: String) -> String.Index {
         text.range(of: leadingMarker, options: .regularExpression)?.upperBound ?? text.startIndex
     }
 
-    private static let leadingMarker = #"^\s*\[(?:[Ss][Ii][Ll][Ee][Nn][Tt]|静默|沉默)\](?:\s*\n\s*|[^\S\n]*(?:[–—。]+|\.+(?=\s)|[:：](?!\s*\S*://)|-+(?=\s))\s*|[^\S\n]+(?=[\p{Lu}\p{N}*`"“(]))"#
+    private static let leadingMarker = #"^(?:\s*\[(?:[Ss][Ii][Ll][Ee][Nn][Tt]|静默|沉默)\](?:\s*\n\s*|[^\S\n]*(?:[–—。]+|\.+(?=\s)|[:：](?!\s*\S*://)|-+(?=\s))\s*|[^\S\n]+(?=[\p{Lu}\p{N}*`"“(]|\[(?:[Ss][Ii][Ll][Ee][Nn][Tt]|静默|沉默)\]|\[[^\]\n]+\]\()))+"#
+
+    /// Whether streamed `text` is a marker and a bracket still open or just
+    /// closed: another marker or a link, which only what follows tells.
+    static func endsInOpenBracket(_ text: String) -> Bool {
+        text.range(of: #"^\s*\[(?:[Ss][Ii][Ll][Ee][Nn][Tt]|静默|沉默)\][^\S\n]+\[[^\]\n]*\]?$"#, options: .regularExpression) != nil
+    }
 
     /// Whether streamed `text` could still become a marker (`is_partial_silence_marker`).
     /// `holdingPunctuation` also holds stray punctuation alone, which a
@@ -157,7 +163,8 @@ struct SilenceMarkerStreamFilter {
             // Blank space alone waits for what it leads to.
             if firstNonBlank == nil { return "" }
             if mayBeOneMarker, SilenceMarkers.couldBecomeMarker(buffer, holdingPunctuation: true)
-                || SilenceMarkers.couldBecomeMarker(afterLeadingMarker, holdingPunctuation: true) { return "" }
+                || SilenceMarkers.couldBecomeMarker(afterLeadingMarker, holdingPunctuation: true)
+                || SilenceMarkers.endsInOpenBracket(buffer) { return "" }
             if let last = lastLine(), last.headIsText,
                SilenceMarkers.couldBecomeMarker(last.tail, holdingPunctuation: true) {
                 return release(upTo: last.headEnd)

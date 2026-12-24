@@ -109,7 +109,10 @@ final class StreamEventParserTests: XCTestCase {
             ("[silent]\n\nNo change", "No change"),
             ("[SILENT] - 5 left", "5 left"),
             ("[SILENT]\n- Run tests\n- Deploy", "- Run tests\n- Deploy"),
-            ("[静默]：构建正在运行。", "构建正在运行。")
+            ("[静默]：构建正在运行。", "构建正在运行。"),
+            ("[SILENT] [SILENT] The build is running.", "The build is running."),
+            ("[SILENT]\n[SILENT] The build is running.", "The build is running."),
+            ("[SILENT] [Build log](https://a.example) is up", "[Build log](https://a.example) is up")
         ] {
             XCTAssertEqual(SilenceMarkers.shown(text), kept)
             // Letter by letter, as a model may stream it, and all at once.
@@ -119,7 +122,8 @@ final class StreamEventParserTests: XCTestCase {
             XCTAssertEqual(shown(deltas(text)), kept)
         }
         for prose in ["[SILENT](https://a.example) Read it", "It said [SILENT] Then more.", "[SILENT], not [NO_REPLY], is the token.",
-                      "[静默] 表示没有更新。", "[SILENT]: https://a.example\n\nSee [SILENT]."] {
+                      "[静默] 表示没有更新。", "[SILENT]: https://a.example\n\nSee [SILENT].",
+                      "[SILENT] [System: this is an example]"] {
             XCTAssertEqual(SilenceMarkers.shown(prose), prose)
             XCTAssertEqual(shown(deltas(prose)), prose)
         }

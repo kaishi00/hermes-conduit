@@ -4144,7 +4144,8 @@ extension AppState {
         _ inflight: String,
         after messages: [ChatMessage]
     ) -> String {
-        let recovered = inflight.trimmingCharacters(in: .whitespacesAndNewlines)
+        // The saved rows leave off a silence marker their reply opens with.
+        let recovered = SilenceMarkers.shown(inflight).trimmingCharacters(in: .whitespacesAndNewlines)
         guard !recovered.isEmpty,
               let lastReplyIndex = messages.lastIndex(where: {
                   $0.isAssistantReply && !$0.content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
