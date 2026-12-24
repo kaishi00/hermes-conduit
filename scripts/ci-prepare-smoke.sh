@@ -38,6 +38,26 @@ if [ -n "${SIMULATOR_UDID:-}" ]; then
   started=$(date +%s)
   bounded_run 60 xcrun simctl boot "$SIMULATOR_UDID" || true
   boot_s=$(( $(date +%s) - started ))
+  # TEMPORARY experiment: which form stops a service, and how long it takes.
+  spawn() { bounded_run 45 xcrun simctl spawn "$SIMULATOR_UDID" "$@"; local r=$?; printf '%s\n' "$BOUNDED_OUTPUT" | tail -n "${TAIL:-6}"; echo "[$(date -u +%T)] rc=$r: $*"; }
+  sim_root=$(xcrun simctl list runtimes -j | python3 -c 'import json,sys
+print([r.get("runtimeRoot","") for r in json.load(sys.stdin)["runtimes"] if "iOS" in r["identifier"] and r.get("isAvailable")][-1])')
+  echo "runtime root: $sim_root"
+  ls "$sim_root/System/Library/LaunchDaemons" | grep -E "apsd|chronod" || true
+  ls "$sim_root/System/Library/LaunchAgents" 2>/dev/null | grep -E "apsd|chronod" || true
+  TAIL=400 spawn launchctl list | grep -E "apsd|chronod|rc=" || true
+  for service in com.apple.apsd com.apple.chronod; do
+    spawn launchctl disable "system/$service"
+    spawn launchctl bootout "system/$service"
+  done
+  TAIL=400 spawn launchctl list | grep -E "apsd|chronod|rc=" || true
+  for service in com.apple.apsd com.apple.chronod; do
+    if [ -f "$sim_root/System/Library/LaunchDaemons/$service.plist" ] && ps -axo comm | grep -q "/${service##*.}\$"; then
+      spawn launchctl unload -w "$sim_root/System/Library/LaunchDaemons/$service.plist"
+    fi
+  done
+  TAIL=400 spawn launchctl print-disabled system || true
+  ps -axo pid,etime,time,rss,comm | grep -E "/(apsd|chronod|diagnosticd)$" || true
   started=$(date +%s)
   if bounded_run 200 xcrun simctl bootstatus "$SIMULATOR_UDID" -b; then
     boot_confirmed=true

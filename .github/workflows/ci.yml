@@ -935,7 +935,10 @@ jobs:
 
       - name: Print the load (temporary)
         if: always()
-        run: cat ci-lane/load.log
+        run: |
+          cat ci-lane/load.log
+          echo "== all processes"
+          ps -axo time,rss,etime,comm | sort -r | head -n 400 | sed -E 's#/Library/Developer/CoreSimulator/[^ ]*RuntimeRoot#SIM#; s#/private/var/run/com.apple.security.cryptexd/[^ ]*RuntimeRoot#SIM#'
 
       - name: Upload hosted smoke diagnostics
         if: always()
