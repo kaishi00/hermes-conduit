@@ -13,6 +13,13 @@
 //  stays where it is. Open Chat takes it to Conduit's chats, with its cards
 //  and approvals, as the link did before.
 //
+//  While the switch and the resume run, the Room draws the chat's saved
+//  copy, as a chat opened in Conduit's chats shows its copy before Hermes
+//  answers, and the copy it follows is saved as it opens and as it's left.
+//  It's kept while the film's page is open, so coming back to the Room
+//  from another place shows it at once (Eric 2026-12-24: "still pretty
+//  laggy").
+//
 
 import Foundation
 
@@ -34,6 +41,16 @@ struct StudioRoomChat: Equatable {
     let openingID = UUID()
 }
 
+/// The Room's open under way: the film chat it's for, and that chat's saved
+/// copy once it's read, which the Room draws until Hermes sends the chat.
+struct StudioRoomOpening {
+    let request: UUID
+    let session: String
+    let dashboardID: UUID
+    /// Drawn only: not followed, it takes no message and no tap.
+    var saved: BackgroundChat?
+}
+
 extension AppState {
     /// The followed chat the Room draws; nil while it opens, or with none.
     var studioRoomChat: BackgroundChat? {
@@ -50,6 +67,13 @@ extension AppState {
         return dashboardID == studioRoom.dashboardID && profile == studioRoom.profile
     }
 
+    /// The Room's open under way for `session`, when one is.
+    func studioRoomOpening(for session: String) -> StudioRoomOpening? {
+        guard let opening = studioRoomOpening, opening.request == studioRoomRequest,
+              opening.session == session else { return nil }
+        return opening
+    }
+
     /// Shows the film chat `session` of `profile` in the Room: switches to
     /// the bot's profile when another is in use (refused while that would
     /// end a call), then resumes the chat and follows it. Returns what to
@@ -62,15 +86,21 @@ extension AppState {
         var profile = notificationProfileID(named) ?? activeProfile
         if let shown = studioRoom, shown.session == session, shown.profile == profile,
            shown.dashboardID == dashboardID { return nil }
+        // The Room came back while its open still runs: that one carries on,
+        // and the Room draws it from there.
+        if studioRoomOpening(for: session)?.dashboardID == dashboardID { return nil }
         closeStudioRoomChat()
         // This open's own, so one the Room left (or replaced) while the
         // switch or the resume ran shows nothing.
         let request = UUID()
         studioRoomRequest = request
+        studioRoomOpening = StudioRoomOpening(request: request, session: session, dashboardID: dashboardID)
+        showSavedStudioRoomCopy(session: session, profile: profile, title: title, dashboardID: dashboardID, request: request)
         func fail(_ words: String) -> String? {
             guard studioRoomRequest == request else { return nil }
             studioRoomRequest = nil
             studioRoom = nil
+            studioRoomOpening = nil
             return words
         }
         let offline = AppLocalization.string(
@@ -118,6 +148,7 @@ extension AppState {
             shown.ids = followed.sessionIDs
             shown.isOpening = false
             studioRoom = shown
+            studioRoomOpening = nil
             besideChatLive.moved(keeping: backgroundChats)
             return nil
         }
@@ -136,6 +167,7 @@ extension AppState {
                 shown.ids = ids
                 shown.isOpening = false
                 self?.studioRoom = shown
+                self?.studioRoomOpening = nil
             }
         } catch {
             return fail(AppLocalization.string("Couldn't open that chat. Try again."))
@@ -144,14 +176,46 @@ extension AppState {
         guard studioRoomRequest == request, studioRoomChat != nil else {
             return fail(AppLocalization.string("Couldn't open that chat. Try again."))
         }
+        // Hermes' rows become its saved copy, which the next open draws at once.
+        saveStudioRoomCopy()
         return nil
     }
 
-    /// The Room went (another agent, another tab, Studio closed): its chat
-    /// is let go unless a reply still runs in it, as any chat left
-    /// mid-reply, and an open still under way shows nothing.
+    /// Reads the chat's saved copy for the open `request`, which the Room
+    /// draws until Hermes sends the chat.
+    func showSavedStudioRoomCopy(session: String, profile: String, title: String, dashboardID: UUID, request: UUID) {
+        offlineChatCache.readTranscript(session, dashboardID: dashboardID, profile: profile) { [weak self] saved in
+            guard let self, let saved, !saved.messages.isEmpty, self.studioRoomRequest == request,
+                  var opening = self.studioRoomOpening, opening.request == request else { return }
+            let state = ChatState()
+            state.messages = saved.messages.map(\.chatMessage)
+            opening.saved = BackgroundChat(
+                sessionIDs: [session, saved.sessionID],
+                durableSessionID: saved.sessionID,
+                title: title,
+                dashboardID: dashboardID,
+                profile: profile,
+                isBotChat: false,
+                state: state
+            )
+            self.studioRoomOpening = opening
+        }
+    }
+
+    /// The Room's chat with no reply running becomes its saved copy (one
+    /// still running is saved as its turn ends, as any followed chat's).
+    func saveStudioRoomCopy() {
+        guard let chat = studioRoomChat, !chat.isRunning, !predatesNewChatRun(chat) else { return }
+        saveBackgroundChatCopy(chat)
+    }
+
+    /// The film's page went (back to the films, another tab, Studio closed)
+    /// or another agent's chat opens: its chat is let go unless a reply
+    /// still runs in it, as any chat left mid-reply, and an open still under
+    /// way shows nothing.
     func closeStudioRoomChat() {
         studioRoomRequest = nil
+        studioRoomOpening = nil
         letGoOfStudioRoomChat()
     }
 
@@ -162,6 +226,8 @@ extension AppState {
     /// the Room's own switch is one.
     func letGoOfStudioRoomChat() {
         guard let shown = studioRoom else { return }
+        // As it was left, for the next open to draw at once.
+        saveStudioRoomCopy()
         studioRoom = nil
         guard !isKeptChat(dashboardID: shown.dashboardID, profile: shown.profile, answering: shown.ids) else { return }
         letGoOfIdleFollowedChat(answering: shown.ids, dashboardID: shown.dashboardID, profile: shown.profile)

@@ -1277,6 +1277,9 @@ final class AppState: ObservableObject {
     /// The Room's open under way (AppState+StudioRoomChat.swift): a newer
     /// one, or the Room leaving, clears it, and the older open shows nothing.
     var studioRoomRequest: UUID?
+    /// That open, with its chat's saved copy, drawn until Hermes sends the
+    /// chat (AppState+StudioRoomChat.swift).
+    @Published var studioRoomOpening: StudioRoomOpening?
     /// Counts the times Studio's Room sent its film chat to Conduit's chats:
     /// Studio over the app closes for it.
     @Published var studioOpensChatGeneration: UInt64 = 0

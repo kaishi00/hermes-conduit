@@ -590,6 +590,9 @@ struct V2StudioScreen: View {
                     V2StudioFilmPage(client: client, summary: film) { session, profile in
                         // the chat opens in Conduit's chats, on the bot's profile, and Studio gets out of the way (below)
                         appState.openStudioFilmChatInChats(session: session, profile: profile, dashboardID: dashboardID)
+                    } leave: {
+                        // the Room's chat is kept while its film's page is open, so coming back to the Room shows it at once
+                        appState.closeStudioRoomChat()
                     }
                 }
         }
@@ -744,14 +747,18 @@ struct V2StudioFilmPage: View {
     let summary: StudioFilmSummary
     /// Opens a bot's film chat from the Room (V2StudioScreen closes Studio for it).
     let openChat: (_ session: String, _ profile: String?) -> Void
+    /// The page went: the Room's chat, kept across its places, goes with it.
+    let leave: () -> Void
     @StateObject private var model: StudioFilmModel
     @State private var place = StudioPlace.watch
 
     init(client: StudioFilmsClient, summary: StudioFilmSummary,
-         openChat: @escaping (_ session: String, _ profile: String?) -> Void) {
+         openChat: @escaping (_ session: String, _ profile: String?) -> Void,
+         leave: @escaping () -> Void) {
         self.client = client
         self.summary = summary
         self.openChat = openChat
+        self.leave = leave
         _model = StateObject(wrappedValue: StudioFilmModel(id: summary.id))
     }
 
@@ -828,7 +835,10 @@ struct V2StudioFilmPage: View {
             }
         }
         // its previews go with the page, so opening the film again doesn't keep a second copy
-        .onDisappear { model.forgetPreviews() }
+        .onDisappear {
+            model.forgetPreviews()
+            leave()
+        }
     }
 }
 
@@ -1488,10 +1498,14 @@ private struct StudioRoomFilmChat: View {
     @State private var failure: String?
 
     var body: some View {
+        let live = appState.studioRoomChat.flatMap { $0.answers(to: session) ? $0 : nil }
         Group {
-            if let chat = appState.studioRoomChat, chat.answers(to: session) {
-                V2BesideChatPane(chat: chat, inStudioRoom: true)
-            } else if opening {
+            // Until Hermes sends it, as it was last seen, while the profile
+            // switches and the chat resumes: one pane, so its rows stay put
+            // as the followed copy takes over.
+            if let chat = live ?? appState.studioRoomOpening(for: session)?.saved {
+                V2BesideChatPane(chat: chat, inStudioRoom: true, waitsForHermes: live == nil)
+            } else if opening || appState.studioRoomOpening(for: session) != nil {
                 ProgressView()
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
@@ -1520,8 +1534,9 @@ private struct StudioRoomFilmChat: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
+        // Kept while the film's page is open (V2StudioFilmPage's leave), so
+        // coming back from another place shows it at once.
         .task { await open() }
-        .onDisappear { appState.closeStudioRoomChat() }
     }
 
     private func open() async {
