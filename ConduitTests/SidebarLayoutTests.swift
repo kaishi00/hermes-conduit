@@ -1201,7 +1201,7 @@ final class SidebarLayoutTests: XCTestCase {
         let keeper = V2ListNavigationBar.KeeperView()
         keeper.retries = 0
         var stackWired = false
-        keeper.findPage = { view in stackWired ? SystemBackSwipeGate.pushedPage(of: view) : nil }
+        keeper.findPage = { view in stackWired ? SystemBackSwipes.pushedPage(of: view) : nil }
         list.view.addSubview(keeper)
         XCTAssertTrue(bar.isUserInteractionEnabled, "no stack found: the bar isn't managed yet")
         XCTAssertEqual(list.additionalSafeAreaInsets.top, 0)

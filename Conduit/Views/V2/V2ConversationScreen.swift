@@ -59,8 +59,9 @@ struct V2ComposerTypingKey: PreferenceKey {
 /// A Bot Chat and its workstreams show in one pushed screen (the
 /// conversation in the Bots stack), so going between them pushes nothing:
 /// the screen slides the new chat's transcript in instead, a workstream from
-/// the trailing edge and Back to its Bot Chat from the leading one
-/// (`TranscriptSwapMotion`).
+/// the trailing edge and its Bot Chat (Main in the bar over the composer)
+/// from the leading one (`TranscriptSwapMotion`). Back leaves the screen
+/// from either.
 enum BotChatSwap: Equatable {
     case forward
     case back
@@ -435,9 +436,6 @@ struct V2ConversationScreen: View {
                     .onChange(of: appState.botChatComingOverAnother) { _, coming in
                         if coming != nil { workPanelOpen = false }
                     }
-                    // A workstream's Back beside the list: the Bot Chat it
-                    // went to is known as one (issue 3771).
-                    .onChange(of: appState.chatBotChatProfile) { _, _ in reopenWorkPanelIfReturning() }
             }
         }
     }
@@ -459,8 +457,7 @@ struct V2ConversationScreen: View {
             ResponsivenessSignposts.signposter.emitEvent("Conversation appeared")
             sidePanelIDs = appState.activeChatArtifactSessionIDs
             sidePanelFar = appState.farChat
-            shownChat = chatShown(byOpenChatToo: true)
-            reopenWorkPanelIfReturning()
+            shownChat = appState.botChatShownAsScreenOpens
         }
         // With "Chat popped" and "Bots shown", a pop's steps on a trace.
         .onDisappear { ResponsivenessSignposts.signposter.emitEvent("Conversation disappeared") }
@@ -479,10 +476,8 @@ struct V2ConversationScreen: View {
             sidePanelIDs = appState.activeChatArtifactSessionIDs
             sidePanelFar = appState.farChat
             // A workstream opened from the panel shows its own chat, and
-            // the Bot Chat opens again without it, but for its Back beside
-            // the list, which brings the Work list back.
+            // the Bot Chat opens again without it.
             workPanelOpen = false
-            reopenWorkPanelIfReturning()
         }
         .onPreferenceChange(V2ComposerExpandedKey.self) { expanded in
             composerExpanded = expanded
@@ -501,14 +496,6 @@ struct V2ConversationScreen: View {
         followsChat
         .navigationTitle("")
         .navigationBarTitleDisplayMode(.inline)
-        // A workstream's chat goes back to the Bot Chat that started it,
-        // by Back and by the edge swipe, not to the list under both.
-        .navigationBarBackButtonHidden(workstreamGoesBack != nil)
-        // Hiding Back doesn't stop the system's own swipes off the screen:
-        // a Bot Chat's zoom from its portrait (a slow swipe went to Bots
-        // Home, a quick one to the Bot Chat), and iOS 26's swipe from
-        // anywhere. Only `backSwipe` goes back from a workstream.
-        .background { SystemBackSwipeGate(blocked: workstreamGoesBack != nil) }
         // A swipe back let go can leave the list's hidden bar over the
         // chat (a Bot Chat or room grown from its portrait, Eric
         // 2026-11-06): the chat's title, Back and ⋯ come back. So does a
@@ -554,7 +541,7 @@ struct V2ConversationScreen: View {
             if let workProfile {
                 // On a phone, the bot's overview: the same Work list, its
                 // artifacts, and Chat, which is this chat or, over a
-                // workstream's, the Bot Chat it goes back to.
+                // workstream's, its Bot Chat.
                 BotOverviewSheet(
                     work: appState.chatBotWork,
                     needsYou: appState.needsYou,
@@ -740,67 +727,18 @@ struct V2ConversationScreen: View {
         ))
     }
 
-    /// The bot whose Bot Chat a workstream's Back returns to; nil for any
-    /// other chat, a room shown over the workstream (its Back leaves the
-    /// room), or beside the list on a wide window, which has no Back.
-    private var workstreamGoesBack: String? {
-        // Under a Bot Chat on its way, Back is the list's: it stands that
-        // open down, rather than open the hidden workstream's Bot Chat.
-        guard !shell.isSplit, appState.activeRoomSurface == nil,
-              appState.botChatComingOverAnother == nil else { return nil }
-        return appState.activeWorkstream?.profile
-    }
-
-    /// Beside the list on a wide window, a workstream opened in the chat's
-    /// column (Open Chat in the Work panel, a link, a push) still goes
-    /// back to its Bot Chat by its Back button (issue 3771); the list's
-    /// own swipes are left alone.
-    private var splitWorkstreamGoesBack: String? {
-        guard shell.isSplit, appState.activeRoomSurface == nil,
-              appState.botChatComingOverAnother == nil else { return nil }
-        return appState.activeWorkstream?.profile
-    }
-
-    /// The Bot Chat a workstream's Back beside the list went to has landed:
-    /// its Work list opens again.
-    private func reopenWorkPanelIfReturning() {
-        guard let returning = appState.botChatOpensWithWork else { return }
-        // Long enough for a far dashboard's roster to be read again before
-        // its Bot Chat lands.
-        guard Date().timeIntervalSince(returning.at) < 15 else {
-            appState.botChatOpensWithWork = nil
-            return
-        }
-        guard appState.chatBotChatProfile == returning.profile, appState.activeWorkstream == nil else { return }
-        // Kept for its few seconds: the Bot Chat's own landing steps can
-        // close the panel again, and this opens it back.
-        workPanelOpen = true
-    }
-
-    private func backToCoordinator() {
-        guard let profile = workstreamGoesBack ?? splitWorkstreamGoesBack else { return }
-        Haptics.light()
-        // Beside the list, the Bot Chat comes back with its Work list
-        // open, where the workstream was opened from.
-        // The Bot Chat may come as a new screen, so AppState holds it.
-        appState.botChatOpensWithWork = splitWorkstreamGoesBack != nil ? BotChatOpensWithWork(profile: profile) : nil
-        // The workstream's rows leave under the finger; the Bot Chat's
-        // come in once they're drawn.
-        if slidesBetweenChats { swapMotion.leave(.back) }
-        appState.openCoordinator(profile: profile)
-    }
-
-    /// A Bot Chat or a room grown from its portrait goes home by a swipe from
-    /// anywhere, as a session's chat does: the zoom's own swipe starts only
-    /// where the transcript has no text. A workstream's chat goes to its Bot
-    /// Chat by this swipe alone, slow or quick: `SystemBackSwipeGate` holds
-    /// the system's and the zoom's swipes back there.
+    /// A Bot Chat, one of its workstreams or a room grown from its portrait
+    /// goes home by a swipe from anywhere, as a session's chat does: the
+    /// zoom's own swipe starts only where the transcript has no text. It
+    /// leaves the screen, as Back and the system's swipes do; only Main in
+    /// the bar over the composer goes from a workstream to its Bot Chat
+    /// (Eric 2026-12-24).
     /// Not while the composer is in use (a caret or selection dragged
     /// along a line) or a held voice message slides to cancel.
     private var swipesBack: Bool {
         guard !composerExpanded, !composerTyping, !voiceMessages.isActive else { return false }
-        return workstreamGoesBack != nil || (botChatZoomed && !shell.isSplit
-            && (appState.chatBotChatProfile != nil || appState.activeRoomSurface != nil))
+        return botChatZoomed && !shell.isSplit
+            && (appState.chatBotChatProfile != nil || appState.activeWorkstream != nil || appState.activeRoomSurface != nil)
     }
 
     /// Whether something else has the drag the swipe back would take: the
@@ -820,11 +758,7 @@ struct V2ConversationScreen: View {
 
     private func goBackBySwipe() {
         guard swipesBack else { return }
-        if workstreamGoesBack != nil {
-            backToCoordinator()
-        } else {
-            dismiss()
-        }
+        dismiss()
     }
 
     private var watchedChat: BotChatSwap.Watched {
@@ -875,24 +809,10 @@ struct V2ConversationScreen: View {
 
     @ToolbarContentBuilder
     private var toolbarItems: some ToolbarContent {
-        if workstreamGoesBack != nil || splitWorkstreamGoesBack != nil {
-            ToolbarItem(placement: .topBarLeading) {
-                Button(action: backToCoordinator) {
-                    Image(systemName: "chevron.backward")
-                        .font(.system(size: 17, weight: .semibold))
-                        .foregroundStyle(Color.primary)
-                        .frame(width: 40, height: 40)
-                        .modifier(V2PreGlassToolbarControl())
-                }
-                .accessibilityLabel(AppLocalization.string("Back"))
-                .accessibilityIdentifier("workstream.backButton")
-            }
-        }
         // Beside the list on a wide window there is no Back: this
         // closes the chat, as Back does on a phone, and the column goes
         // back to offering a new one.
-        // A workstream's Back stands in for it there.
-        if shell.isSplit, splitWorkstreamGoesBack == nil {
+        if shell.isSplit {
             ToolbarItem(placement: .topBarLeading) {
                 Button {
                     Haptics.light()

@@ -3085,9 +3085,9 @@ extension BotModeTests {
     }
 
     /// A workstream opened from its Bot Chat shows in the same pushed
-    /// screen: it slides in from the trailing edge, and Back to the Bot
-    /// Chat slides that in from the leading one. Any other change of chat
-    /// just shows (Eric 2026-11-03).
+    /// screen: it slides in from the trailing edge, and Main slides the Bot
+    /// Chat in from the leading one. Any other change of chat just shows
+    /// (Eric 2026-11-03).
     func testABotChatAndItsWorkstreamsSlideLikeAPushAndAPop() {
         typealias Shown = BotChatSwap.Shown
         let botChat = Shown(botChat: "furina", workstreamOf: nil)
@@ -3556,88 +3556,136 @@ extension BotModeTests {
         XCTAssertFalse(SidewaysScrollTouchRecognizer.isFirstFinger([second], among: [first, second]))
     }
 
-    /// A workstream's screen holds back the zoom's own dismissals by their
-    /// UIKit names, so a slow swipe can't pop past its Bot Chat to Bots Home.
-    func testTheBackSwipeGateKnowsTheZoomsDismissals() {
+    /// UIKit's names for the zoom's own dismissals, by which the bar
+    /// keeper finds them.
+    func testTheZoomsDismissalsAreKnownByName() {
         for name in ["LeadingEdgePan", "SwipeDown", "Pinch"] {
-            XCTAssertTrue(SystemBackSwipeGate.isZoomDismissal("com.apple.UIKit.ZoomInteractiveDismiss" + name), name)
+            XCTAssertTrue(SystemBackSwipes.isZoomDismissal("com.apple.UIKit.ZoomInteractiveDismiss" + name), name)
         }
-        XCTAssertFalse(SystemBackSwipeGate.isZoomDismissal(nil))
-        XCTAssertFalse(SystemBackSwipeGate.isZoomDismissal("UINavigationController.edgeSwipe"))
+        XCTAssertFalse(SystemBackSwipes.isZoomDismissal(nil))
+        XCTAssertFalse(SystemBackSwipes.isZoomDismissal("UINavigationController.edgeSwipe"))
     }
 
-    /// The gate turns the page's back swipes off while blocked and back on
-    /// as it clears, leaving one that was already off as it was.
+    /// A bot's Bot Chat and its workstream W1, with the plugin serving
+    /// workstreams.
     @MainActor
-    func testTheBackSwipeGateTurnsOnOnlyWhatItTurnedOff() {
-        let root = UIViewController()
-        let page = UIViewController()
-        let navigation = UINavigationController()
-        navigation.setViewControllers([root, page], animated: false)
-        let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 390, height: 844))
-        window.rootViewController = navigation
-        window.isHidden = false
-        defer { window.isHidden = true }
-        window.layoutIfNeeded()
-        XCTAssertNotNil(page.view.window)
-
-        let zoom = UIPanGestureRecognizer()
-        zoom.name = SystemBackSwipeGate.zoomDismissalPrefix + "LeadingEdgePan"
-        let alreadyOff = UIPanGestureRecognizer()
-        alreadyOff.name = SystemBackSwipeGate.zoomDismissalPrefix + "SwipeDown"
-        alreadyOff.isEnabled = false
-        let other = UIPanGestureRecognizer()
-        [zoom, alreadyOff, other].forEach(page.view.addGestureRecognizer)
-
-        let gate = SystemBackSwipeGate.GateView()
-        page.view.addSubview(gate)
-        gate.blocked = true
-        XCTAssertFalse(zoom.isEnabled)
-        XCTAssertFalse(alreadyOff.isEnabled)
-        XCTAssertTrue(other.isEnabled, "only the system's back swipes")
-        XCTAssertEqual(navigation.interactivePopGestureRecognizer?.isEnabled, false)
-
-        gate.blocked = false
-        XCTAssertTrue(zoom.isEnabled)
-        XCTAssertFalse(alreadyOff.isEnabled, "it was off before the gate")
-        XCTAssertEqual(navigation.interactivePopGestureRecognizer?.isEnabled, true)
-
-        gate.blocked = true
-        gate.removeFromSuperview()
-        XCTAssertTrue(zoom.isEnabled, "a gate that leaves the screen lets go")
+    private func appStateWithWork(policy: String = "strict") throws -> AppState {
+        let suite = "BotWorkstreamsTests.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        addTeardownBlock { defaults.removePersistentDomain(forName: suite) }
+        let appState = AppState(defaults: defaults, loadSavedConnection: false)
+        var response = workResponse()
+        response["policy"] = policy
+        appState.botWork.set(try XCTUnwrap(BotWorkSnapshot(response: response, profile: "furina")))
+        appState.botChatSessionProfiles["botchat"] = "furina"
+        appState.notifierPlugin = NotifierPluginStatus(state: .reported(
+            version: NotifierPluginStatus.recommendedVersion, capabilities: [BotWorkstreamsClient.capability]))
+        return appState
     }
 
-    /// A gate that comes on before its page is in the stack (a workstream
-    /// opened with its push) keeps looking, and holds the swipes once it is.
+    /// Back leaves the pushed screen from a workstream as it does from the
+    /// Bot Chat (Eric 2026-12-24): iOS's own Back button and swipes, all
+    /// on, in both, and still on after going from one to the other.
     @MainActor
-    func testTheBackSwipeGateWaitsForItsPageToBePushed() {
-        let navigation = UINavigationController(rootViewController: UIViewController())
-        let page = UIViewController()
-        let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 390, height: 844))
-        window.rootViewController = navigation
-        window.isHidden = false
-        defer { window.isHidden = true }
-        // On screen, but not yet the stack's.
-        window.addSubview(page.view)
-
-        let zoom = UIPanGestureRecognizer()
-        zoom.name = SystemBackSwipeGate.zoomDismissalPrefix + "SwipeDown"
-        page.view.addGestureRecognizer(zoom)
-        let gate = SystemBackSwipeGate.GateView()
-        page.view.addSubview(gate)
-        gate.blocked = true
-        XCTAssertTrue(zoom.isEnabled, "no page in a stack yet")
-
-        let held = expectation(description: "held once it's the stack's")
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) {
-            navigation.addChild(page)
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
-                if !zoom.isEnabled { held.fulfill() }
+    func testAWorkstreamsScreenGoesBackAsItsBotChatsDoes() throws {
+        let appState = try appStateWithWork()
+        appState.activeSessionId = "botchat"
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let window = UIWindow(windowScene: scene)
+        window.frame = CGRect(x: 0, y: 0, width: 393, height: 852)
+        window.rootViewController = UIHostingController(rootView: PushedConversationHost().environmentObject(appState))
+        window.makeKeyAndVisible()
+        defer {
+            window.isHidden = true
+            window.rootViewController = nil
+            appState.activeSessionId = nil
+        }
+        func stack(in controller: UIViewController?) -> UINavigationController? {
+            guard let controller else { return nil }
+            return (controller as? UINavigationController)
+                ?? controller.children.lazy.compactMap { stack(in: $0) }.first
+        }
+        func settle(_ time: TimeInterval = 5, until done: @MainActor () -> Bool) {
+            let end = Date().addingTimeInterval(time)
+            while !done(), Date() < end {
+                window.layoutIfNeeded()
+                RunLoop.main.run(until: Date().addingTimeInterval(0.02))
             }
         }
-        wait(for: [held], timeout: 2)
-        gate.blocked = false
-        XCTAssertTrue(zoom.isEnabled)
+        func page() -> UIViewController? {
+            guard let navigation = stack(in: window.rootViewController), navigation.viewControllers.count == 2,
+                  navigation.transitionCoordinator == nil else { return nil }
+            return navigation.topViewController
+        }
+        settle(until: { page() != nil })
+        var botChatsSwipes: [Bool]?
+        for (chat, name) in [("botchat", "the Bot Chat"), ("20261101_w1", "its workstream"), ("botchat", "the Bot Chat again")] {
+            appState.activeSessionId = chat
+            settle(0.5, until: { false })
+            XCTAssertEqual(appState.activeWorkstream != nil, chat == "20261101_w1", name)
+            let shown = try XCTUnwrap(page(), "\(name): one screen, whichever shows")
+            XCTAssertFalse(shown.navigationItem.hidesBackButton, "\(name): iOS's own Back")
+            let swipes = SystemBackSwipes.swipes(of: shown).map(\.isEnabled)
+            XCTAssertTrue(swipes.contains(true), "\(name): iOS's own swipes")
+            XCTAssertEqual(swipes, botChatsSwipes ?? swipes, "\(name): as on the Bot Chat")
+            botChatsSwipes = botChatsSwipes ?? swipes
+        }
+    }
+
+    /// A workstream counts as its bot's for the portrait's zoom: opened
+    /// from the bot's overview it has landed by its push, so Back, which
+    /// leaves from it, still shrinks it home.
+    @MainActor
+    func testAWorkstreamShrinksHomeIntoItsBotsPortrait() throws {
+        let appState = try appStateWithWork()
+        appState.activeSessionId = "botchat"
+        XCTAssertEqual(appState.botZoomOpenKey, "furina")
+        appState.activeSessionId = "20261101_w1"
+        XCTAssertEqual(appState.botZoomOpenKey, "furina", "its workstream")
+        var arm = BotZoomArm()
+        arm.tap("furina")
+        arm.pushed(open: appState.botZoomOpenKey)
+        XCTAssertTrue(arm.landed)
+        appState.activeSessionId = "20261101_plain"
+        XCTAssertNil(appState.botZoomOpenKey, "an ordinary chat")
+        appState.activeSessionId = nil
+    }
+
+    /// Back from a workstream leaves it the open chat under Bots Home. Its
+    /// bot's portrait then opens the Bot Chat under a cover, with no slide
+    /// from the workstream; Main, in the same screen, still slides.
+    @MainActor
+    func testABotChatOpenedFromTheListOverItsWorkstreamDoesntSlide() throws {
+        let appState = try appStateWithWork()
+        appState.activeSessionId = "20261101_w1"
+        let botChat = BotChatSwap.Shown(botChat: "furina")
+        XCTAssertEqual(appState.botChatShownAsScreenOpens.workstreamOf, "furina", "opened on the workstream")
+        XCTAssertEqual(BotChatSwap.heard(botChat, after: appState.botChatShownAsScreenOpens, opened: true).swap, .back, "Main")
+        appState.beginOpeningBotChat("furina", label: "Furina")
+        XCTAssertEqual(appState.botChatShownAsScreenOpens, BotChatSwap.Shown())
+        let heard = BotChatSwap.heard(botChat, after: appState.botChatShownAsScreenOpens, opened: true)
+        XCTAssertNil(heard.swap)
+        XCTAssertEqual(heard.shown, botChat, "and a workstream opened from it slides in")
+        appState.endOpeningBotChat("furina")
+        appState.activeSessionId = nil
+    }
+
+    /// With a bot's work turned off its Bot Chat has no bar, but a
+    /// workstream's chat keeps it: beside the list on a wide window, Main
+    /// is the way to the Bot Chat.
+    @MainActor
+    func testTheWorkBarStaysOverAWorkstreamWithWorkOff() throws {
+        let appState = try appStateWithWork(policy: "off")
+        XCTAssertEqual(appState.botWork.snapshot("furina")?.isOn, false)
+        func barHeight(_ session: String?) -> CGFloat {
+            UIHostingController(rootView: BotWorkBarGate(
+                appState: appState, work: appState.botWork, swapMotion: nil,
+                place: BotWorkPlace(profile: "furina", openSession: session, farDashboardID: nil, botName: "Furina", picture: nil),
+                shows: true, all: BotWorkBarGate.All(isOpen: false, opensBeside: false, toggle: {})
+            ).environmentObject(appState)).sizeThatFits(in: CGSize(width: 393, height: 600)).height
+        }
+        XCTAssertLessThan(barHeight(nil), 1, "the Bot Chat")
+        XCTAssertGreaterThanOrEqual(barHeight("20261101_w1"), BotWorkBar.height, "its workstream")
     }
 
     /// A zoom dismissal let go that left the list's hidden bar over a chat
@@ -3657,7 +3705,7 @@ extension BotModeTests {
         window.layoutIfNeeded()
 
         let swipeDown = UIPanGestureRecognizer()
-        swipeDown.name = SystemBackSwipeGate.zoomDismissalPrefix + "SwipeDown"
+        swipeDown.name = SystemBackSwipes.zoomDismissalPrefix + "SwipeDown"
         page.view.addGestureRecognizer(swipeDown)
         let keeper = NavigationBarKeeper.KeeperView()
         page.view.addSubview(keeper)
@@ -4735,6 +4783,17 @@ private final class SwapStageRecorder: TranscriptSwapStage {
 /// Whether someone is typing, as the chat screen tells the bar.
 private final class WorkBarTyping: ObservableObject {
     @Published var isTyping = false
+}
+
+/// The conversation screen pushed over a list, as a tab's stack has it.
+private struct PushedConversationHost: View {
+    @State private var path = [0]
+
+    var body: some View {
+        NavigationStack(path: $path) {
+            Color.clear.navigationDestination(for: Int.self) { _ in V2ConversationScreen() }
+        }
+    }
 }
 
 /// The bar over a bot's composer alone, at the foot of a phone's width.

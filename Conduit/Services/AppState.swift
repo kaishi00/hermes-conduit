@@ -1280,9 +1280,6 @@ final class AppState: ObservableObject {
     /// Counts the times Studio's Room sent its film chat to Conduit's chats:
     /// Studio over the app closes for it.
     @Published var studioOpensChatGeneration: UInt64 = 0
-    /// A workstream's Back beside the list asked for its Bot Chat's Work
-    /// list (AppState+WorkBeside.swift); not published, read as it lands.
-    var botChatOpensWithWork: BotChatOpensWithWork?
     /// The chats shown in windows of their own (AppState+ChatWindows.swift),
     /// each by the ids it answers to. Followed like the pane's chat.
     @Published var windowChatIDs: [Set<String>] = []
