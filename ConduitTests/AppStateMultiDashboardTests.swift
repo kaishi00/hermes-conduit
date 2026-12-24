@@ -4465,8 +4465,7 @@ extension AppStateMultiDashboardTests {
         // levels that profile declares for them.
         XCTAssertEqual(keptLevels(), ReasoningEffortLevel.allCases)
         let read = Task { await appState.readReasoningLevelsWhereChatRuns() }
-        try await held.waitForRequests(1)
-        try await held.answer(answer(["none", "low"]))
+        try await held.answer(answer(["none", "low"]), toPathEnding: "/api/model/options")
         await read.value
         XCTAssertEqual(reads(), ["explicit_only=true&profile=atlas"])
         XCTAssertEqual(appState.reasoningLevelsOnScreen, [.off, .low])
