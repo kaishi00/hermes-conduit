@@ -6525,6 +6525,10 @@ struct ProviderInfo: Equatable {
     /// Per-model speed support from the row's `capabilities`, keyed by
     /// model id. Empty on gateways that don't send it.
     var speedCapabilities: [String: ModelSpeedCapability] = [:]
+    /// The models that take fewer reasoning levels than Hermes' full
+    /// ladder, from the row's `capabilities`, keyed by model id. A model
+    /// that isn't here takes them all, as far as Hermes says.
+    var reasoningCapabilities: [String: ModelReasoningCapability] = [:]
     /// The row's subscription windows or rate limit, from Hermes' cache;
     /// nil for a provider that reports none (most API keys).
     var quota: ProviderQuota? = nil
@@ -6532,10 +6536,29 @@ struct ProviderInfo: Equatable {
     /// Whether `model` offers Ultrafast on this route and account. Nil when
     /// the row says nothing about the model.
     func offersUltrafast(_ model: String) -> Bool? {
-        let wanted = Self.normalized(model)
-        let caps = speedCapabilities[model]
-            ?? speedCapabilities.first { Self.normalized($0.key) == wanted }?.value
-        return caps.map(\.ultrafast)
+        Self.entry(for: model, in: speedCapabilities).map(\.ultrafast)
+    }
+
+    /// The levels of `levels` that `model` takes on this route, in their
+    /// order: the ones it declares, less Off where the route refuses it.
+    /// All of them where Hermes says nothing narrower, and where it leaves
+    /// none a setting offers.
+    func reasoningLevels(
+        for model: String,
+        of levels: [ReasoningEffortLevel] = ReasoningEffortLevel.allCases
+    ) -> [ReasoningEffortLevel] {
+        guard let caps = Self.entry(for: model, in: reasoningCapabilities) else { return levels }
+        let offered = levels.filter { level in
+            if level == .off, !caps.canDisable { return false }
+            return caps.efforts.isEmpty || caps.efforts.contains(level.rawValue)
+        }
+        return offered.isEmpty ? levels : offered
+    }
+
+    private static func entry<Capability>(for model: String, in capabilities: [String: Capability]) -> Capability? {
+        if let exact = capabilities[model] { return exact }
+        let wanted = normalized(model)
+        return capabilities.first { normalized($0.key) == wanted }?.value
     }
 
     /// True when `provider` names this row by slug, display name or alias,
@@ -6602,6 +6625,28 @@ struct ModelSpeedCapability: Equatable {
     var ultrafast: Bool
 }
 
+/// What Hermes says of a model that narrows its reasoning levels.
+struct ModelReasoningCapability: Equatable {
+    /// `reasoning_efforts`: the levels the model declares it takes, by
+    /// config.yaml or Hermes' own list of local models, "none" for Off
+    /// among them. Empty when it declares none.
+    var efforts: [String] = []
+    /// `can_disable_reasoning`: false on a route that refuses Off.
+    var canDisable = true
+
+    /// The models of a `model.options` row that take fewer levels than the
+    /// full ladder, by id.
+    static func byModel(in row: [String: Any]) -> [String: ModelReasoningCapability] {
+        (row["capabilities"] as? [String: Any] ?? [:]).compactMapValues { value in
+            guard let caps = value as? [String: Any] else { return nil }
+            let efforts = (caps["reasoning_efforts"] as? [Any] ?? []).compactMap { ($0 as? String)?.lowercased() }
+            let canDisable = caps["can_disable_reasoning"] as? Bool ?? true
+            guard !efforts.isEmpty || !canDisable else { return nil }
+            return ModelReasoningCapability(efforts: efforts, canDisable: canDisable)
+        }
+    }
+}
+
 struct ModelInfo: Equatable {
     let id: String
     let label: String?
@@ -6617,7 +6662,9 @@ extension ProviderInfo {
         self.displayName = object["name"]?.stringValue
         self.aliases = (object["aliases"]?.arrayValue ?? []).compactMap(\.stringValue)
         self.isCurrent = object["is_current"]?.boolValue ?? false
-        self.quota = (codable.anyValue as? [String: Any]).flatMap(ProviderQuota.init(row:))
+        let row = codable.anyValue as? [String: Any]
+        self.quota = row.flatMap(ProviderQuota.init(row:))
+        self.reasoningCapabilities = row.map(ModelReasoningCapability.byModel(in:)) ?? [:]
         self.speedCapabilities = (object["capabilities"]?.objectValue ?? [:]).reduce(into: [:]) { result, entry in
             guard let caps = entry.value.objectValue else { return }
             result[entry.key] = ModelSpeedCapability(
@@ -6640,6 +6687,21 @@ extension ProviderInfo {
         }
     }
 
+    /// The rows of a `model.options` answer as the composer holds them:
+    /// who they are and their models that take fewer reasoning levels than
+    /// the full ladder, none of the rest. Every row stays, so a provider is
+    /// never read off another one it's an alias of; none where no model
+    /// takes fewer.
+    static func narrowingReasoning(in answer: [String: Any]) -> [ProviderInfo] {
+        let rows = (answer["providers"] as? [Any] ?? []).compactMap { value -> ProviderInfo? in
+            guard let row = value as? [String: Any] else { return nil }
+            let identity = row.filter { ["slug", "id", "name", "aliases"].contains($0.key) }
+            guard var provider = ProviderInfo(from: AnyCodable.from(identity)) else { return nil }
+            provider.reasoningCapabilities = ModelReasoningCapability.byModel(in: row)
+            return provider
+        }
+        return rows.contains { !$0.reasoningCapabilities.isEmpty } ? rows : []
+    }
 }
 
 /// What `reload.mcp` answered: it reloaded, or it asks first.

@@ -749,6 +749,7 @@ extension AppState {
         // The ring's quota read for it goes too, with when it was asked: the
         // next sign-in may be another account, so its first ring reads anew.
         planLimits = planLimits.filter { dashboardID != nil && $0.key.dashboardID != dashboardID }
+        narrowedReasoning = narrowedReasoning.filter { dashboardID != nil && $0.key.dashboardID != dashboardID }
         // Chat pictures kept on the phone go with the chats. Their files are
         // named by a hash, so they cannot be told apart by server.
         TranscriptImageCache.purge()

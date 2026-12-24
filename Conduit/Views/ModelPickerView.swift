@@ -51,6 +51,7 @@ func modelProvidersIncludingCurrentSelection(
             aliases: row.aliases,
             isCurrent: row.isCurrent,
             speedCapabilities: row.speedCapabilities,
+            reasoningCapabilities: row.reasoningCapabilities,
             quota: row.quota
         ) : row
     }
@@ -821,6 +822,7 @@ struct ModelPickerView: View {
                 // One write at a time: a model switch may change the
                 // level under it.
                 disabled: switchingRow != nil || (appState.isWritingReasoningEffort && !isApplyingReasoning),
+                levels: offeredReasoningLevels,
                 onCommit: { level in Task { @MainActor in await applyReasoning(level) } }
             )
             .padding(16)
@@ -1378,6 +1380,15 @@ struct ModelPickerView: View {
     /// capabilities. Nil until the catalog says.
     private var ultrafastOffered: Bool? {
         catalog.providers.first { $0.matches(selectedProvider) }?.offersUltrafast(selectedModel)
+    }
+
+    /// The levels the model the chat runs takes on its route, or all of
+    /// them where the catalog names none: a level is written to that model,
+    /// which can be another than the row checked (an alias Hermes ran under
+    /// its own name, a change made elsewhere).
+    private var offeredReasoningLevels: [ReasoningEffortLevel] {
+        let route = appState.modelRouteOnScreen
+        return catalog.providers.row(named: route.provider)?.reasoningLevels(for: route.model) ?? ReasoningEffortLevel.allCases
     }
 
     private var rowFoundation: Color {

@@ -60,6 +60,7 @@ extension AppState {
         guard let client, let owner = currentDashboardRuntimeOwner() else { return nil }
         let dashboardID = activeDashboardID
         let profile = activeProfile
+        let turn = nextKeptAnswerTurn()
         let answer = try? await keepingAnswer(profile: profile, owner: owner, keptAs: { _ in KeptRoute.providerQuotas }) {
             try await client.modelOptionsAnswer()
         }
@@ -69,6 +70,9 @@ extension AppState {
         let quotas = answer.map(ProviderQuota.list(from:))
         // So do the context ring and the Context sheet (issue 3847).
         if let quotas { notePlanLimitsAnswer(quotas, dashboardID: dashboardID, profile: profile) }
+        // And the composer's reasoning menu, for the models it lists.
+        let asked = PlanLimitsOwner(dashboardID: dashboardID, profile: profile)
+        if let answer, asked == planLimitsOwnerInScope { noteReasoningLevels(in: answer, for: asked, turn: turn) }
         return quotas
     }
 

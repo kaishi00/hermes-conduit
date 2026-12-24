@@ -4412,6 +4412,28 @@ extension AppStateMultiDashboardTests {
         XCTAssertNil(appState.errorMessage, "the Mac's failed read isn't reported over the VPS")
     }
 
+    /// The Model page's catalog says which reasoning levels each model
+    /// takes, so the composer's menu follows it at once too.
+    func testTheModelPagesReadNarrowsTheComposersReasoningMenu() async throws {
+        let (appState, held, _) = heldSwitchFixture()
+        let load = Task { await appState.loadProfileModelDefaults() }
+        try await held.waitForRequests(3)   // options, info and config, read together
+        for _ in 0..<3 {
+            try await held.answer(["providers": [[
+                "slug": "gufo", "name": "Gufo", "models": ["qwen"],
+                "capabilities": ["qwen": ["reasoning": true, "reasoning_efforts": ["none", "low"]] as [String: Any]],
+            ] as [String: Any]]])
+        }
+        let modelDefaults = await load.value
+
+        XCTAssertNotNil(modelDefaults)
+        appState.updateChatRuntimeState {
+            $0.provider = "gufo"
+            $0.model = "qwen"
+        }
+        XCTAssertEqual(appState.reasoningLevelsOnScreen, [.off, .low])
+    }
+
     /// Issue 2713: leaving the Model page cancels its read, and the
     /// cancelled read put "Could not load model defaults: That was
     /// interrupted" on the chat's composer.
@@ -5599,12 +5621,16 @@ extension AppStateMultiDashboardTests {
         let mac = PlanLimitsOwner(dashboardID: try XCTUnwrap(appState.activeDashboardID), profile: "default")
         let macWork = PlanLimitsOwner(dashboardID: mac.dashboardID, profile: "work")
         let far = PlanLimitsOwner(dashboardID: vps.id, profile: "default")
-        for owner in [mac, macWork, far] { appState.planLimits[owner] = PlanLimitsRead(quotas: [], askedAt: Date()) }
+        for owner in [mac, macWork, far] {
+            appState.planLimits[owner] = PlanLimitsRead(quotas: [], askedAt: Date())
+            appState.narrowedReasoning[owner] = []
+        }
 
         appState.wipeOfflineChatCache(dashboardID: mac.dashboardID)
         XCTAssertNil(appState.planLimits[mac], "the wiped dashboard's quota goes")
         XCTAssertNil(appState.planLimits[macWork], "every profile's on it")
         XCTAssertNotNil(appState.planLimits[far], "another dashboard's stays")
+        XCTAssertEqual(Array(appState.narrowedReasoning.keys), [far], "with the reasoning levels read there")
 
         appState.wipeOfflineChatCache(dashboardID: nil)
         XCTAssertTrue(appState.planLimits.isEmpty, "a wipe of every dashboard takes them all")
@@ -6108,7 +6134,10 @@ extension AppStateMultiDashboardTests {
     func testAFarChatsKeptDotShowsWhileTheRingsReadWaits() async throws {
         let (appState, _, vps) = heldSwitchFixture()
         appState.offlineChatCacheForTesting.recordAnswer(
-            ["providers": [["slug": "anthropic", "name": "Anthropic", "usage": ["windows": [["label": "5h", "used_percent": 90]]]]]],
+            ["providers": [[
+                "slug": "anthropic", "name": "Anthropic", "usage": ["windows": [["label": "5h", "used_percent": 90]]],
+                "capabilities": ["opus": ["reasoning_efforts": ["none", "high"]]],
+            ] as [String: Any]]],
             route: AppState.KeptRoute.providerQuotas, dashboardID: vps.id, profile: "work"
         )
         appState.farChat = FarChatOwner(dashboardID: vps.id, profile: "work")
@@ -6122,6 +6151,10 @@ extension AppStateMultiDashboardTests {
         }
         XCTAssertEqual((appState.planLimits[far]?.quotas ?? []).map(\.slug), ["anthropic"], "the far chat's kept quota shows while it waits")
         XCTAssertEqual(appState.planLimits[far]?.askedAt, .distantPast, "not counted as asked")
+        XCTAssertEqual(
+            appState.reasoningLevels(dashboardID: vps.id, profile: "work", provider: "anthropic", model: "opus"),
+            [.off, .high], "so do the reasoning levels its models take"
+        )
         XCTAssertNil(appState.planLimits[PlanLimitsOwner(dashboardID: appState.activeDashboardID, profile: appState.activeProfile)], "the dashboard on screen's kept quota isn't put up for it")
 
         appState.turnState = .idle

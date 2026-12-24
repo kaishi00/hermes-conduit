@@ -449,6 +449,13 @@ final class KanbanStore {
         return try await service.fetchModelOptions()
     }
 
+    /// The models of the profile that runs a task, for the reasoning levels
+    /// each takes; none when they can't be read, and the picker then offers
+    /// every level.
+    func modelProviders(of profile: String) async -> [ProviderInfo] {
+        (try? await service?.fetchModelProviders(profile: profile)) ?? []
+    }
+
     /// The roster the override picker listed last time on this dashboard,
     /// or nil (#1533).
     func keptModelOptions() -> [KanbanModelProviderOption]? {

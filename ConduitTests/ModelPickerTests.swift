@@ -414,6 +414,78 @@ final class ModelPickerTests: XCTestCase {
                        ["none", "minimal", "low", "medium", "high", "xhigh", "max", "ultra"])
     }
 
+    /// A `model.options` row as Hermes 1.1 sends a llama.cpp endpoint's: one
+    /// model with declared levels, one that declares none, and one whose
+    /// route refuses Off.
+    private static let localRow: [String: Any] = [
+        "slug": "gufo", "name": "Gufo", "aliases": ["custom:gufo", "gufo"],
+        "models": ["Qwen4-35B-A3B", "deepseek-local", "always-thinks"],
+        "capabilities": [
+            "Qwen4-35B-A3B": ["fast": false, "reasoning": true, "reasoning_efforts": ["none", "low", "medium", "max"]] as [String: Any],
+            "deepseek-local": ["fast": false, "reasoning": true] as [String: Any],
+            "always-thinks": ["fast": false, "reasoning": true, "can_disable_reasoning": false] as [String: Any],
+        ] as [String: Any],
+    ]
+
+    func testAModelOffersOnlyTheReasoningLevelsItDeclares() throws {
+        let row = try XCTUnwrap(ProviderInfo(from: AnyCodable.from(Self.localRow)))
+
+        XCTAssertEqual(row.reasoningLevels(for: "Qwen4-35B-A3B"), [.off, .low, .medium, .max])
+        XCTAssertEqual(row.reasoningLevels(for: " qwen4-35b-a3b "), [.off, .low, .medium, .max])
+        XCTAssertEqual(row.reasoningLevels(for: "deepseek-local"), ReasoningEffortLevel.allCases, "none declared: the full ladder")
+        XCTAssertEqual(row.reasoningLevels(for: "typed-by-hand"), ReasoningEffortLevel.allCases)
+        XCTAssertEqual(row.reasoningLevels(for: "always-thinks"), ReasoningEffortLevel.allCases.filter { $0 != .off })
+    }
+
+    /// A setting with levels of its own offers the ones the model takes too,
+    /// and keeps its own where that would leave none.
+    func testASettingsOwnLevelsAreNarrowedToTheModels() {
+        let delegate = ReasoningEffortLevel.allCases.filter { $0 != .off }
+        var row = ProviderInfo(name: "gufo", models: [], reasoningCapabilities: [
+            "qwen": ModelReasoningCapability(efforts: ["none", "low", "medium", "max"]),
+            "gemma": ModelReasoningCapability(efforts: ["none"]),
+        ])
+        XCTAssertEqual(row.reasoningLevels(for: "qwen", of: delegate), [.low, .medium, .max])
+        XCTAssertEqual(row.reasoningLevels(for: "gemma"), [.off])
+        XCTAssertEqual(row.reasoningLevels(for: "gemma", of: delegate), delegate)
+
+        // Edit's hidden models and a folded row keep what the row says.
+        row = ModelVisibility().visible([row])[0]
+        XCTAssertEqual(row.reasoningLevels(for: "qwen"), [.off, .low, .medium, .max])
+        row = modelProvidersIncludingCurrentSelection([row], model: "qwen", provider: "gufo")[0]
+        XCTAssertEqual(row.reasoningLevels(for: "qwen"), [.off, .low, .medium, .max])
+    }
+
+    /// What the composer keeps: who the rows are, under every name a chat
+    /// can give them, and their models that take fewer levels, not the rest.
+    func testTheComposerKeepsTheRowsNamesAndTheModelsThatNarrow() {
+        let rows = ProviderInfo.narrowingReasoning(in: ["providers": [
+            ["slug": "openai", "models": ["gpt-6"], "capabilities": ["gpt-6": ["fast": true, "reasoning": true]]] as [String: Any],
+            Self.localRow,
+        ] as [[String: Any]]])
+
+        XCTAssertEqual(rows.map(\.name), ["openai", "gufo"])
+        XCTAssertEqual(rows.flatMap(\.models), [])
+        XCTAssertEqual(rows.first?.reasoningCapabilities, [:])
+        XCTAssertEqual(rows.last?.reasoningCapabilities.keys.sorted(), ["Qwen4-35B-A3B", "always-thinks"])
+        XCTAssertEqual(rows.row(named: "custom:gufo")?.reasoningLevels(for: "Qwen4-35B-A3B"), [.off, .low, .medium, .max])
+        XCTAssertEqual(ProviderInfo.narrowingReasoning(in: [:]), [])
+        XCTAssertEqual(ProviderInfo.narrowingReasoning(in: ["providers": [["slug": "openai", "models": ["gpt-6"]] as [String: Any]]]), [],
+                       "nothing kept where no model takes fewer")
+    }
+
+    /// A provider that names no levels keeps the full ladder, though
+    /// another one it's an alias of declares some for the same model.
+    func testAProviderIsNeverNarrowedByOneItsAnAliasOf() {
+        let rows = ProviderInfo.narrowingReasoning(in: ["providers": [
+            Self.localRow,
+            ["slug": "custom:gufo", "models": ["Qwen4-35B-A3B"]] as [String: Any],
+        ] as [[String: Any]]])
+
+        XCTAssertEqual(rows.row(named: "custom:gufo")?.reasoningLevels(for: "Qwen4-35B-A3B"), ReasoningEffortLevel.allCases)
+        XCTAssertEqual(rows.row(named: "gufo")?.reasoningLevels(for: "Qwen4-35B-A3B"), [.off, .low, .medium, .max])
+    }
+
     // MARK: - Switched row
 
     private let sonnetRow = ModelPickerSelection(model: "sonnet", provider: "anthropic")

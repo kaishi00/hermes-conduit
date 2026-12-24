@@ -32,6 +32,7 @@ extension ModelVisibility {
                 aliases: provider.aliases,
                 isCurrent: provider.isCurrent,
                 speedCapabilities: provider.speedCapabilities,
+                reasoningCapabilities: provider.reasoningCapabilities,
                 quota: provider.quota
             )
         }

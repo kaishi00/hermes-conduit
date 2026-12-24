@@ -117,6 +117,99 @@ final class PlanLimitsStateTests: XCTestCase {
         XCTAssertNotNil(appState.planLimits[owner])
     }
 
+    /// The composer's reasoning menu lists the levels the chat's model takes
+    /// on its own dashboard and profile, and the full ladder where nothing
+    /// narrower was read.
+    func testTheReasoningMenuListsTheLevelsTheChatsModelTakes() {
+        let appState = makeAppState()
+        appState.updateChatRuntimeState {
+            $0.provider = "custom:gufo"
+            $0.model = "Qwen4-35B-A3B"
+        }
+        let answer: [String: Any] = ["providers": [[
+            "slug": "gufo", "name": "Gufo", "aliases": ["custom:gufo", "gufo"],
+            "capabilities": ["Qwen4-35B-A3B": ["reasoning": true, "reasoning_efforts": ["none", "low", "high"]] as [String: Any]],
+        ] as [String: Any]]]
+        XCTAssertEqual(appState.reasoningLevelsOnScreen, ReasoningEffortLevel.allCases)
+
+        let onScreen = PlanLimitsOwner(dashboardID: appState.activeDashboardID, profile: appState.activeProfile)
+        appState.noteReasoningLevels(in: answer, for: PlanLimitsOwner(dashboardID: onScreen.dashboardID, profile: onScreen.profile + "-other"))
+        XCTAssertEqual(appState.reasoningLevelsOnScreen, ReasoningEffortLevel.allCases, "another profile's never narrows this one")
+
+        appState.noteReasoningLevels(in: answer, for: onScreen)
+        XCTAssertEqual(appState.reasoningLevelsOnScreen, [.off, .low, .high])
+        XCTAssertEqual(ComposerInputs(appState, chat: appState).reasoningLevels, [.off, .low, .high], "the composer redraws when an answer lands")
+
+        appState.updateChatRuntimeState { $0.model = "deepseek-local" }
+        XCTAssertEqual(appState.reasoningLevelsOnScreen, ReasoningEffortLevel.allCases)
+
+        // The declaration taken out of config.yaml gives the ladder back.
+        appState.updateChatRuntimeState { $0.model = "Qwen4-35B-A3B" }
+        appState.noteReasoningLevels(in: ["providers": [["slug": "gufo"]]], for: onScreen)
+        XCTAssertEqual(appState.reasoningLevelsOnScreen, ReasoningEffortLevel.allCases)
+    }
+
+    private func reasoningAnswer(_ efforts: [String]) -> [String: Any] {
+        ["providers": [[
+            "slug": "gufo", "name": "Gufo",
+            "capabilities": ["qwen": ["reasoning": true, "reasoning_efforts": efforts] as [String: Any]],
+        ] as [String: Any]]]
+    }
+
+    /// A Bot Chat runs in its bot's profile whatever profile is in use, so
+    /// its menu follows what that profile's config declares.
+    func testABotChatsReasoningMenuFollowsItsBotsProfile() {
+        let appState = makeAppState()
+        appState.updateChatRuntimeState {
+            $0.provider = "gufo"
+            $0.model = "qwen"
+        }
+        let dashboardID = appState.activeDashboardID
+        appState.noteReasoningLevels(in: reasoningAnswer(["none", "high"]), for: PlanLimitsOwner(dashboardID: dashboardID, profile: appState.activeProfile))
+        appState.activeSessionId = "bot-runtime"
+        appState.noteBotChatSessionForTesting("bot-runtime", profile: "atlas")
+        XCTAssertEqual(appState.reasoningLevelsOnScreen, ReasoningEffortLevel.allCases, "the profile in use's never narrows its bot's")
+
+        appState.noteReasoningLevels(in: reasoningAnswer(["none", "low"]), for: PlanLimitsOwner(dashboardID: dashboardID, profile: "atlas"))
+        XCTAssertEqual(appState.reasoningLevelsOnScreen, [.off, .low])
+        appState.activeSessionId = "another"
+        XCTAssertEqual(appState.reasoningLevelsOnScreen, [.off, .high])
+    }
+
+    /// A new chat's menu follows the model picked for it, as its chip does,
+    /// not the one the last chat ran.
+    func testANewChatsReasoningMenuFollowsTheModelPickedForIt() {
+        let appState = makeAppState()
+        appState.updateChatRuntimeState {
+            $0.provider = "openai"
+            $0.model = "gpt-6"
+        }
+        appState.noteReasoningLevels(in: reasoningAnswer(["none", "low"]), for: appState.planLimitsOwnerInScope)
+        XCTAssertEqual(appState.reasoningLevelsOnScreen, ReasoningEffortLevel.allCases)
+
+        XCTAssertTrue(appState.stageNewChatModel("qwen", provider: "gufo"))
+        XCTAssertEqual(appState.modelRouteOnScreen.model, "qwen")
+        XCTAssertEqual(appState.reasoningLevelsOnScreen, [.off, .low])
+    }
+
+    /// Two reads can be out at once (the ring's and a picker's): the one
+    /// asked last is the one that counts, whichever lands last.
+    func testAnOlderAnswerLandingLateLeavesTheNewerLevels() {
+        let appState = makeAppState()
+        appState.updateChatRuntimeState {
+            $0.provider = "gufo"
+            $0.model = "qwen"
+        }
+        let owner = appState.planLimitsOwnerInScope
+        let older = appState.nextKeptAnswerTurn()
+        let newer = appState.nextKeptAnswerTurn()
+        appState.noteReasoningLevels(in: reasoningAnswer(["none", "low"]), for: owner, turn: newer)
+        appState.noteReasoningLevels(in: reasoningAnswer(["none", "high"]), for: owner, turn: older)
+        XCTAssertEqual(appState.reasoningLevelsOnScreen, [.off, .low])
+        appState.noteReasoningLevels(in: reasoningAnswer(["none", "max"]), for: owner)
+        XCTAssertEqual(appState.reasoningLevelsOnScreen, [.off, .low], "nor does a kept one")
+    }
+
     func testTheSheetReadsSoonerThanTheRing() {
         XCTAssertLessThan(AppState.planLimitsSheetMaxAge, AppState.planLimitsRingMaxAge)
         XCTAssertEqual(AppState.planLimitsRingMaxAge, 300)
