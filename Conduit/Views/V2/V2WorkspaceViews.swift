@@ -1299,6 +1299,14 @@ struct WorkspaceFileDraft: Equatable {
 
     var changed: Bool { text != original }
 
+    /// Whether discarding this draft drops words: changed, or typed back to
+    /// the original while `save` still carries others to the host.
+    func hasUnsavedWords(during save: WorkspaceFileSave?) -> Bool {
+        if changed { return true }
+        guard let save, save.draftID == id else { return false }
+        return save.text != text
+    }
+
     /// Rebases this draft on the text the host took, keeping its own words
     /// and identity. Nil when `startedID` is another draft (the one the save
     /// started from was discarded and replaced while it waited).
@@ -1306,6 +1314,13 @@ struct WorkspaceFileDraft: Equatable {
         guard id == startedID else { return nil }
         return WorkspaceFileDraft(id: id, text: text, original: savedText, readAt: readAt, resolvedPath: resolvedPath)
     }
+}
+
+/// A save on its way to the host: the draft it started from, and the words
+/// it carries.
+struct WorkspaceFileSave: Equatable {
+    let draftID: UUID
+    let text: String
 }
 
 /// A text file from the Folder tab: Markdown drawn (or its source), any
@@ -1323,7 +1338,7 @@ struct WorkspaceFileSheet: View {
     /// A Markdown file's pictures, which a tapped one pages through.
     @State private var imageGallery = ImageGallerySource()
     @State private var drafts: [String: WorkspaceFileDraft] = [:]
-    @State private var saving = false
+    @State private var runningSave: WorkspaceFileSave?
     @State private var configToReplace: WorkspaceEntry?
     @State private var revealedConfig: ConfigFileIdentity?
     /// The file whose save the host refused as changed since it was read:
@@ -1357,7 +1372,15 @@ struct WorkspaceFileSheet: View {
     }
     private var hidesConfiguration: Bool { isConfiguration && revealedConfig != configIdentity }
     private var editing: Bool { drafts[shown.path] != nil }
-    private var hasChanges: Bool { drafts.values.contains(where: \.changed) }
+    private var saving: Bool { runningSave != nil }
+    /// The open files whose drafts hold words the host won't have.
+    private var unsavedPaths: Set<String> {
+        Set(drafts.filter { $0.value.hasUnsavedWords(during: runningSave) }.keys)
+    }
+    private var hasChanges: Bool { !unsavedPaths.isEmpty }
+    private func isUnsaved(_ path: String) -> Bool {
+        drafts[path]?.hasUnsavedWords(during: runningSave) == true
+    }
 
     private var draft: Binding<String> {
         Binding(get: { drafts[shown.path]?.text ?? "" },
@@ -1365,7 +1388,7 @@ struct WorkspaceFileSheet: View {
                     drafts[shown.path]?.text = $0
                     // Kept in step as typed: a refresh landing before the
                     // view updates never takes a tab with changes.
-                    explorer.keepsOpen = Set(drafts.filter { $0.value.changed }.keys)
+                    explorer.keepsOpen = unsavedPaths
                 })
     }
 
@@ -1386,7 +1409,7 @@ struct WorkspaceFileSheet: View {
                     ConfigurationFileNotice(reveal: { revealedConfig = configIdentity })
                 } else if editing {
                     VStack(spacing: 0) {
-                        if changedOnHost.contains(shown.path), drafts[shown.path]?.changed == true {
+                        if changedOnHost.contains(shown.path), isUnsaved(shown.path) {
                             Label(AppLocalization.string("This file changed on your Hermes host after you started editing. Saving asks before replacing it.", table: .chat),
                                   systemImage: "exclamationmark.arrow.triangle.2.circlepath")
                                 .scaledFont(.footnote)
@@ -1420,7 +1443,7 @@ struct WorkspaceFileSheet: View {
         .turnsWithPhone()
         .presentationDragIndicator(.visible)
         .interactiveDismissDisabled(hasChanges)
-        .onChange(of: Set(drafts.filter { $0.value.changed }.keys), initial: true) { _, changed in
+        .onChange(of: unsavedPaths, initial: true) { _, changed in
             explorer.keepsOpen = changed
         }
         .onDisappear { explorer.keepsOpen = [] }
@@ -1508,7 +1531,7 @@ struct WorkspaceFileSheet: View {
         let moved = preview.resolvedPath != edited.resolvedPath || viewed.modified != edited.readAt
             || (viewed.modified == nil && edited.readAt == nil && preview.text != edited.original)
         guard moved else { return }
-        if edited.changed {
+        if edited.hasUnsavedWords(during: runningSave) {
             changedOnHost.insert(viewed.path)
         } else {
             if !preview.binary, !preview.truncated, let resolvedPath = preview.resolvedPath,
@@ -1544,7 +1567,7 @@ struct WorkspaceFileSheet: View {
 
     private func tab(_ file: WorkspaceEntry) -> some View {
         let selected = file.path == shown.path
-        let changed = drafts[file.path]?.changed == true
+        let changed = isUnsaved(file.path)
         return HStack(spacing: 4) {
             Button {
                 guard !selected else { return }
@@ -1591,7 +1614,7 @@ struct WorkspaceFileSheet: View {
 
     /// Closes `file`'s tab, asking first when it has changes.
     private func ask(toClose file: WorkspaceEntry) {
-        if drafts[file.path]?.changed == true {
+        if isUnsaved(file.path) {
             closingTab = file.path
             discarding = file
         } else {
@@ -1629,7 +1652,7 @@ struct WorkspaceFileSheet: View {
             ToolbarItem(placement: .cancellationAction) {
                 // Asks first, as the swipe does, when the draft has changes.
                 Button(AppLocalization.string("Cancel")) {
-                    if drafts[shown.path]?.changed == true { discarding = shown } else {
+                    if isUnsaved(shown.path) { discarding = shown } else {
                         drafts[shown.path] = nil
                         changedOnHost.remove(shown.path)
                     }
@@ -1803,8 +1826,8 @@ struct WorkspaceFileSheet: View {
         }
         let text = edited.text
         let startedDraftID = edited.id
-        saving = true
-        defer { saving = false }
+        runningSave = WorkspaceFileSave(draftID: startedDraftID, text: text)
+        defer { runningSave = nil }
         var saved: WorkspaceEntry?
         // Whether the host took the save: `change` answers nil too for a
         // failure that came after its folder's host went (a far chat's
@@ -1829,6 +1852,13 @@ struct WorkspaceFileSheet: View {
             took = true
         }
         if let error {
+            // A file read again while the save ran left the words put back
+            // to the original alone; with the save over they are unchanged,
+            // so the draft takes the host's text as it would have then.
+            defer {
+                runningSave = nil
+                followHost()
+            }
             guard !(error is CancellationError), drafts[file.path]?.id == startedDraftID else { return }
             if case DashboardTicketBridgeError.http(status: 409, _) = error {
                 guard explorer.scope == startedScope, explorer.far == startedFar else { return }
