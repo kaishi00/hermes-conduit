@@ -89,8 +89,8 @@ struct V2ListNavigationBar: UIViewRepresentable {
         private var reportedNoStack = false
         /// How many times a lookup tries again, and how it finds the page:
         /// tests change them.
-        var retries = SystemBackSwipeGate.GateView.retries
-        var findPage: (UIView) -> UIViewController? = { SystemBackSwipeGate.pushedPage(of: $0) }
+        var retries = SystemBackSwipes.retries
+        var findPage: (UIView) -> UIViewController? = { SystemBackSwipes.pushedPage(of: $0) }
 
         override init(frame: CGRect) {
             super.init(frame: frame)
@@ -118,7 +118,7 @@ struct V2ListNavigationBar: UIViewRepresentable {
                 // Shown with its stack: the stack may not hold the page yet.
                 if retriesLeft > 0 {
                     retryPending = true
-                    DispatchQueue.main.asyncAfter(deadline: .now() + SystemBackSwipeGate.GateView.retryDelay) { [weak self] in
+                    DispatchQueue.main.asyncAfter(deadline: .now() + SystemBackSwipes.retryDelay) { [weak self] in
                         self?.retryPending = false
                         self?.attach(retriesLeft: retriesLeft - 1)
                     }

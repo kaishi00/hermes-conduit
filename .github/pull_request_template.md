@@ -25,3 +25,14 @@
      The entry's Desktop app line follows it. -->
 
 ## Testing
+<!-- Three short answers, about what a person or an agent would notice, each
+     with the test or the steps that showed it, and what you couldn't run. A
+     change to no behavior (docs, CI, a refactor) says that instead. -->
+
+**What failed before?**
+
+**What works after?**
+
+**What existing behavior did you check still works?**
+<!-- Something next to the change that already worked and could have broken.
+     An entry's Must preserve lines in the feature map are a place to start. -->

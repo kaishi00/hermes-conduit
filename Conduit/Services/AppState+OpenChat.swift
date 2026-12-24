@@ -1881,6 +1881,7 @@ extension AppState {
         }
         guard !NotificationRouteScope.running else { return }
         chatNavigationGeneration &+= 1
+        chatScreenLeaves &+= 1
     }
 
     /// The shell's room screen went with the room: a close of the route's

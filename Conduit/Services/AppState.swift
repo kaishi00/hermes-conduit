@@ -1290,9 +1290,6 @@ final class AppState: ObservableObject {
     /// Counts the times Studio's Room sent its film chat to Conduit's chats:
     /// Studio over the app closes for it.
     @Published var studioOpensChatGeneration: UInt64 = 0
-    /// A workstream's Back beside the list asked for its Bot Chat's Work
-    /// list (AppState+WorkBeside.swift); not published, read as it lands.
-    var botChatOpensWithWork: BotChatOpensWithWork?
     /// The chats shown in windows of their own (AppState+ChatWindows.swift),
     /// each by the ids it answers to. Followed like the pane's chat.
     @Published var windowChatIDs: [Set<String>] = []
@@ -1504,6 +1501,10 @@ final class AppState: ObservableObject {
     /// by itself (a refresh, a resumed chat replaced): a tap's route stands
     /// down on these alone (issue 3587).
     var chatNavigationGeneration: UInt64 = 0
+    /// Counts the times the user left the chat's screen (`noteChatScreenLeft`):
+    /// an open that already put its chat up when they did lands under the
+    /// list, and doesn't bring the screen back over it.
+    var chatScreenLeaves: UInt64 = 0
     /// Keeps the current transcript visible while a notification destination is
     /// being prepared, so the chat never appears to jump to an empty canvas.
     @Published var isOpeningNotificationSession = false
