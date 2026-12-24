@@ -1363,6 +1363,37 @@ extension AppStateVoiceCapabilityTests {
         XCTAssertGreaterThan(live, scrubbed + 100)
     }
 
+    /// An image low in a grid that has left the memory cache is loaded again before the picture's taken.
+    @MainActor
+    func testACardsPictureHoldsAnImageThatLoadsAgain() async throws {
+        let appState = AppState()
+        let files = GatewayMediaDataURLResolver(appState: appState, profile: "default")
+        let path = "/opt/data/\(UUID().uuidString).png"
+        let key = try XCTUnwrap(files.imageCacheKey(forCardMediaPath: path, mtime: 1))
+        let bytes = UIGraphicsImageRenderer(size: CGSize(width: 400, height: 400)).pngData { drawn in
+            UIColor.systemBlue.setFill()
+            drawn.fill(CGRect(x: 0, y: 0, width: 400, height: 400))
+        }
+        let kept = try XCTUnwrap(TranscriptImageCache.store(bytes, fileExtension: "png", for: key))
+        defer {
+            try? FileManager.default.removeItem(at: kept)
+            TranscriptPictureMemory.forgetAll()
+        }
+        XCTAssertNil(TranscriptPictureMemory.image(for: key))
+        var environment = EnvironmentValues()
+        environment.gatewayMediaFiles = files
+        let lines: [[String: Any]] = (1...12).map { ["kind": "text", "text": "Line \($0)"] }
+        let card: [String: Any] = ["type": "composed", "title": "Grid", "sections": [
+            ["items": lines],
+            ["layout": "grid", "items": [["kind": "image", "url": "MEDIA:\(path)", "mtime": 1]]],
+        ]]
+        let loaded = await CardPicture.png(of: card, in: environment)
+        XCTAssertNotNil(TranscriptPictureMemory.image(for: key), "it was loaded")
+        let fromMemory = await CardPicture.png(of: card, in: environment)
+        XCTAssertNotNil(loaded)
+        XCTAssertEqual(loaded, fromMemory)
+    }
+
     @MainActor
     func testACardsPictureWaitsForItsImages() async {
         let loads = PictureLoads()
