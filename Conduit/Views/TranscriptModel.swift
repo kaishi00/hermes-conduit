@@ -37,7 +37,7 @@ struct TranscriptRow: Identifiable, Equatable {
         case thinking
         /// The reply streaming in, its text from the live projection too.
         /// `isActive`: still being written ("Responding", not "Finishing").
-        case streaming(isActive: Bool)
+        case streaming(isActive: Bool, averageTps: Double?)
         /// The running turn's working line.
         case working(TranscriptWorkingLine)
         /// The chat's own turn has ended and this many of its delegate
@@ -235,7 +235,7 @@ struct TranscriptModel {
                 rows.append(TranscriptRow(id: id, kind: .thinking))
             }
             if shape.streams {
-                rows.append(TranscriptRow(id: TranscriptRow.streamingID, kind: .streaming(isActive: isBusy)))
+                rows.append(TranscriptRow(id: TranscriptRow.streamingID, kind: .streaming(isActive: isBusy, averageTps: working.averageTps)))
             }
             if (isBusy && !shape.streams) || repliesElsewhere {
                 var line = working

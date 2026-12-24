@@ -281,11 +281,11 @@ extension ChatScrollStateTests {
             ["seg", TranscriptRow.workingID]
         )
         XCTAssertEqual(
-            kinds(Live(shape: LiveTurnShape(streams: true), isBusy: true)), [.streaming(isActive: true)],
+            kinds(Live(shape: LiveTurnShape(streams: true), isBusy: true)), [.streaming(isActive: true, averageTps: nil)],
             "the reply streaming takes the working line's place"
         )
         XCTAssertEqual(
-            kinds(Live(shape: LiveTurnShape(streams: true))), [.streaming(isActive: false)],
+            kinds(Live(shape: LiveTurnShape(streams: true))), [.streaming(isActive: false, averageTps: nil)],
             "finishing after the turn ended"
         )
         XCTAssertEqual(

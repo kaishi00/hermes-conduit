@@ -546,9 +546,6 @@ struct ChatView: View {
     /// Settings > Chat's Long replies switch, so the scroller hears a
     /// change while the chat is open (its reply room).
     @AppStorage(ChatReplyStartPreference.key) private var stopsAtReplyStart = ChatReplyStartPreference.defaultOn
-    /// Settings > Chat > Show reply speed: the working line's live speed
-    /// shows with the reply rows' speeds, behind the same switch.
-    @AppStorage(ReplySpeeds.preferenceKey) private var replySpeedShown = false
     /// The chat text style (typeface), stored and injected beside the size.
     @AppStorage(ChatTypography.fontStylePreferenceKey) private var chatFontStyleRaw = ChatFontStyle.standard.rawValue
 
@@ -847,8 +844,8 @@ struct ChatView: View {
         // this body, the composer, or an open sheet.
         case .thinking:
             ChatLiveThinkingRow(projection: appState.liveTurn, author: appState.activeProfile)
-        case .streaming(let isActive):
-            ChatLiveStreamingRow(projection: appState.liveTurn, isActive: isActive)
+        case .streaming(let isActive, let averageTps):
+            ChatLiveStreamingRow(projection: appState.liveTurn, isActive: isActive, averageTps: averageTps)
         case .working(let line):
             ChatWorkingLine(
                 currentToolName: line.toolName,
@@ -857,7 +854,6 @@ struct ChatView: View {
                 isThinking: line.isThinking,
                 startedAt: line.startedAt,
                 averageTps: line.averageTps,
-                showsSpeed: replySpeedShown,
                 repliesElsewhere: line.repliesElsewhere
             )
         case .awaitingAgents(let count):
@@ -6361,10 +6357,13 @@ struct ChatLiveStreamingRow: View {
     @ObservedObject var projection: LiveTurnProjection
     /// Still being written ("Responding", not "Finishing").
     let isActive: Bool
+    /// Hermes' rolling speed on the usage ticks, for the streaming
+    /// header beside its name; nil hides it.
+    let averageTps: Double?
 
     var body: some View {
         if !projection.streamingText.isEmpty {
-            StreamingBubble(text: projection.streamingText, active: isActive)
+            StreamingBubble(text: projection.streamingText, active: isActive, averageTps: averageTps)
         }
     }
 }
@@ -6374,7 +6373,13 @@ struct ChatLiveStreamingRow: View {
 struct StreamingBubble: View {
     let text: String
     let active: Bool
+    /// Hermes' rolling speed, for the header beside the name; nil here
+    /// (the beside-chat pane) hides it.
+    var averageTps: Double? = nil
     @Environment(\.chatRowState) private var rowState
+    /// Settings > Chat > Show reply speed, read here so toggling it
+    /// re-renders a mounted streaming row.
+    @AppStorage(ReplySpeeds.preferenceKey) private var speedShown = false
     @Environment(\.gatewayMediaFiles) private var gatewayMediaFiles
     @Environment(\.chatRowActions) private var rowActions
     /// Acted on, not observed: what a row shows comes from `rowState`.
@@ -6399,6 +6404,14 @@ struct StreamingBubble: View {
                 Text(active ? AppLocalization.string("Responding", table: .chat) : AppLocalization.string("Finishing", table: .chat))
                     .scaledFont(.caption2.weight(.medium))
                     .foregroundStyle(.secondary)
+
+                if speedShown, let averageTps, averageTps.isFinite, averageTps > 0 {
+                    Text(verbatim: ReplySpeeds.label(averageTps))
+                        .scaledFont(.caption2.weight(.medium))
+                        .foregroundStyle(.secondary)
+                        .monospacedDigit()
+                        .accessibilityLabel(ReplySpeeds.spokenLabel(averageTps))
+                }
 
                 Spacer(minLength: 8)
 

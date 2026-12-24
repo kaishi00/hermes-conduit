@@ -3315,7 +3315,7 @@ extension BotModeTests {
         // Only a chat's own rows count as the chat having come in.
         XCTAssertFalse(TranscriptRow(id: TranscriptRow.emptyID, kind: .empty).isChatRow)
         XCTAssertFalse(TranscriptRow(id: TranscriptRow.savedCopyStatusID, kind: .savedCopyStatus(isOpening: true)).isChatRow)
-        XCTAssertTrue(TranscriptRow(id: TranscriptRow.streamingID, kind: .streaming(isActive: true)).isChatRow)
+        XCTAssertTrue(TranscriptRow(id: TranscriptRow.streamingID, kind: .streaming(isActive: true, averageTps: nil)).isChatRow)
     }
 
     /// Rows that slid away show nothing where they were, so they take no

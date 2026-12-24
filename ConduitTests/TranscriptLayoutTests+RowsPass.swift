@@ -60,7 +60,7 @@ extension TranscriptLayoutTests {
     func testAnotherChatsRowsWithTheSameIDsAreDrawn() {
         var pass = TranscriptRowsPass()
         _ = pass.update(rows: [TranscriptRow(id: "0", kind: .thinking)], conversation: "old", holds: false)
-        let own = pass.update(rows: [TranscriptRow(id: "0", kind: .streaming(isActive: true))], conversation: "new", holds: false)
+        let own = pass.update(rows: [TranscriptRow(id: "0", kind: .streaming(isActive: true, averageTps: nil))], conversation: "new", holds: false)
         XCTAssertEqual(own.action, .apply(redrawingAll: true))
         XCTAssertTrue(own.conversationChanged)
     }

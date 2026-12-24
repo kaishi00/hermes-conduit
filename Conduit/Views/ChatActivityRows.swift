@@ -455,9 +455,8 @@ struct ChatWorkingLine: View {
     var startedAt: Date?
     /// Hermes' rolling tokens per second while the model writes, at the
     /// right beside the timer; nil hides it. Shown only while Settings >
-    /// Chat > Show reply speed is on, as the reply rows' speeds are.
+    /// Chat > Show reply speed is on, read here (see `speedShown`).
     var averageTps: Double? = nil
-    var showsSpeed = false
     /// Another device is getting the reply (it took the chat's stream).
     var repliesElsewhere = false
     @Environment(\.chatRowState) private var rowState
@@ -465,6 +464,9 @@ struct ChatWorkingLine: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @ObservedObject private var pets = BotPets.shared
     @AppStorage(BotPets.shownKey) private var petsShown = true
+    /// Settings > Chat > Show reply speed, read here so toggling it
+    /// re-renders a mounted working row (as `petsShown` does).
+    @AppStorage(ReplySpeeds.preferenceKey) private var speedShown = false
 
     /// The pet's pose: reviewing while Hermes thinks, else at work.
     private var petPose: PetPose {
@@ -515,7 +517,7 @@ struct ChatWorkingLine: View {
     /// Hidden while another device replies, a tool runs, or none was reported.
     @ViewBuilder
     private var speed: some View {
-        if showsSpeed, !repliesElsewhere, currentToolName == nil, let averageTps, averageTps.isFinite, averageTps > 0 {
+        if speedShown, !repliesElsewhere, currentToolName == nil, let averageTps, averageTps.isFinite, averageTps > 0 {
             Text(verbatim: ReplySpeeds.label(averageTps))
                 .scaledFont(.caption.weight(.medium))
                 .foregroundStyle(.secondary)

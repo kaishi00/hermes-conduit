@@ -1209,6 +1209,12 @@ final class AppState: ObservableObject {
                     if farChat != nil, chatRuntimeState.promptCacheWarmUntil != nil {
                         updateChatRuntimeState { $0.promptCacheWarmUntil = nil }
                     }
+                    // The left chat's speed is its own note; the new one's
+                    // working line must not show it before its first tick.
+                    if runtime.averageTps != nil { runtime.averageTps = nil }
+                    if farChat != nil, chatRuntimeState.averageTps != nil {
+                        updateChatRuntimeState { $0.averageTps = nil }
+                    }
                     // A new chat's baseline was only ever that chat's.
                     if runtime.contextIsBaseline {
                         var next = runtime
