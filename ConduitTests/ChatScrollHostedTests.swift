@@ -912,6 +912,49 @@ final class ChatScrollHostedTests: XCTestCase {
         XCTAssertEqual(mounted.scroller.mode, .browsing)
     }
 
+    /// A message sent from here comes out of the composer (SentBubbleDrip):
+    /// its row's layer slides, and the chat's own move is the one a message
+    /// that doesn't slide gets (#3962). Another device's message just moves.
+    func testASentMessageLeavesTheComposerAndTheChatMovesTheSame() throws {
+        UserDefaults.standard.set(true, forKey: ChatReplyStartPreference.key)
+        let mounted = try mount(Self.uneven(0..<60))
+        let appState = mounted.appState
+        let controller = try XCTUnwrap(mounted.scrollView.delegate as? TranscriptViewController)
+        let gap = mounted.scrollView.adjustedContentInset.top + TranscriptScroller.replyStartTopGap
+
+        /// Whether the row's cell slides before it lands, and the most the
+        /// offset ever went back up by.
+        func land(_ id: String, sentHere: Bool) -> (slid: Bool, back: CGFloat) {
+            appState.messages.append(ChatMessage(id: id, role: .user, content: "Do the thing.", timestamp: "2026-01-01T00:00:00Z"))
+            if sentHere { appState.requestChatScrollToLatest() }
+            var slid = false
+            var back: CGFloat = 0
+            var furthest = mounted.scrollView.contentOffset.y
+            for _ in 0..<50 {
+                settle(mounted.host.view, seconds: 0.02)
+                let cell = (mounted.scrollView as? UICollectionView)?.visibleCells
+                    .compactMap { $0 as? TranscriptCell }.first { $0.hostedRowID == id }
+                if cell?.layer.animation(forKey: SentBubbleDripPlayer.slideKey) != nil { slid = true }
+                back = max(back, furthest - mounted.scrollView.contentOffset.y)
+                furthest = max(furthest, mounted.scrollView.contentOffset.y)
+            }
+            return (slid, back)
+        }
+
+        let other = land("turn-other", sentHere: false)
+        XCTAssertFalse(other.slid, "a message from another device doesn't come out of this composer")
+        XCTAssertEqual(try XCTUnwrap(screenY(of: "turn-other", in: mounted)), gap, accuracy: 2)
+        appState.messages.append(ChatMessage(id: "reply", role: .assistant, content: "Done.", timestamp: "2026-01-01T00:00:00Z"))
+        settle(mounted.host.view)
+
+        let sent = land("local-1", sentHere: true)
+        XCTAssertTrue(sent.slid, "the sent message comes out of the composer")
+        XCTAssertEqual(sent.back, other.back, accuracy: 1, "the chat moves as it does without the slide")
+        XCTAssertEqual(try XCTUnwrap(screenY(of: "local-1", in: mounted)), gap, accuracy: 2, "and lands where it does without it")
+        XCTAssertTrue(mounted.scroller.isFollowingLatest)
+        XCTAssertFalse(controller.dripPlayer.isPlaying, "nothing is left of the thread")
+    }
+
     /// A short reply ends well above the composer, in the room under the
     /// message, and the turn completing doesn't move it either.
     func testAShortReplyStaysInTheRoomUnderTheUsersMessage() throws {

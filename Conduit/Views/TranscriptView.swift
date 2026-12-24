@@ -55,6 +55,9 @@ struct TranscriptView: UIViewControllerRepresentable {
     /// The Bot Chat cover over this transcript, told once a chat's own rows
     /// are laid out.
     var coverFade: BotChatCoverFade? = nil
+    /// Plays a message sent from here out of the composer
+    /// (`SentBubbleDrip`).
+    var sentDrip: SentBubbleDrip? = nil
 
     func makeUIViewController(context: Context) -> TranscriptViewController {
         TranscriptViewController(appState: appState, scroller: scroller)
@@ -66,6 +69,7 @@ struct TranscriptView: UIViewControllerRepresentable {
         controller.pasteTarget = pasteTarget
         controller.swapMotion = swapMotion
         controller.coverFade = coverFade
+        controller.sentDrip = sentDrip
         let transaction = context.transaction
         controller.update(
             rows: rows,
@@ -88,7 +92,7 @@ struct TranscriptView: UIViewControllerRepresentable {
 /// (children of this one, so what a row presents, a sheet or a popover,
 /// has a place to present from) and the scroller's attachment to them.
 @MainActor
-final class TranscriptViewController: UIViewController, UICollectionViewDelegate, UIGestureRecognizerDelegate, TranscriptSwapStage {
+final class TranscriptViewController: UIViewController, UICollectionViewDelegate, UIGestureRecognizerDelegate, TranscriptSwapStage, SentBubbleDripStage {
     let layout = TranscriptLayout()
     private(set) lazy var collectionView = TranscriptCollectionView(frame: .zero, collectionViewLayout: layout)
     private var dataSource: UICollectionViewDiffableDataSource<Int, String>?
@@ -109,6 +113,15 @@ final class TranscriptViewController: UIViewController, UICollectionViewDelegate
             swapMotion?.stage = self
         }
     }
+    /// Tells this transcript of a message sent from here.
+    var sentDrip: SentBubbleDrip? {
+        didSet {
+            guard sentDrip !== oldValue else { return }
+            if oldValue?.stage === self { oldValue?.stage = nil }
+            sentDrip?.stage = self
+        }
+    }
+    let dripPlayer = SentBubbleDripPlayer()
     private(set) var conversationJustChanged = false
     /// The rows slid away and wait for `slideIn` or `comeBack`. Kept here
     /// rather than read off the layer: UIKit drops a layer's animations
@@ -228,6 +241,7 @@ final class TranscriptViewController: UIViewController, UICollectionViewDelegate
 
     func detach() {
         blankWatch.stop()
+        dripPlayer.stop()
         scroller.detach(collectionView)
         TranscriptTouchTrace.unwatch(collectionView)
         attached = false
@@ -280,6 +294,8 @@ final class TranscriptViewController: UIViewController, UICollectionViewDelegate
         if pass.conversationChanged {
             ownRowsReported = nil
             ownRowsToReport = nil
+            dripPlayer.stop()
+            sentDrip?.forget()
         }
         if case .apply(let redrawingAll) = pass.action {
             rowsConversation = conversation
@@ -298,6 +314,36 @@ final class TranscriptViewController: UIViewController, UICollectionViewDelegate
             pendingScope = renderedScope
             collectionView.setNeedsLayout()
         }
+    }
+
+    // MARK: - A sent message's drip (SentBubbleDrip)
+
+    /// When a message waiting for its chat to open was last among the rows.
+    private var waitingRowDrawn: CFTimeInterval = -.infinity
+    private static let waitingRowGrace: CFTimeInterval = 1
+
+    /// The message sent from here leaves the composer: now, if its row is
+    /// drawn, or with the pass that draws it.
+    func drip(row: String) {
+        guard attached, let index = appliedRows.firstIndex(where: { $0.id == row }) else { return }
+        // Not a chat sliding in or under its cover, nor a row under a finger.
+        // A message that waited for its chat to open was drawn already,
+        // waiting: the row that takes its place stays put.
+        guard !rowsAreAway, !collectionView.isTracking, view.window != nil,
+              CACurrentMediaTime() - waitingRowDrawn > Self.waitingRowGrace else {
+            sentDrip?.played(row: row)
+            return
+        }
+        guard let cell = collectionView.cellForItem(at: IndexPath(item: index, section: 0)) as? TranscriptCell,
+              cell.hostedRowID == row else { return }
+        sentDrip?.played(row: row)
+        dripPlayer.play(
+            cell: cell,
+            origin: sentDrip?.origin,
+            in: view,
+            floor: collectionView.frame.maxY - collectionView.adjustedContentInset.bottom,
+            reduceMotion: UIAccessibility.isReduceMotionEnabled
+        )
     }
 
     // MARK: - Swap slide (TranscriptSwapMotion)
@@ -449,6 +495,7 @@ final class TranscriptViewController: UIViewController, UICollectionViewDelegate
             appliedRows = rows
             return
         }
+        if appliedRows.contains(where: { $0.id == TranscriptRow.pendingSendID }) { waitingRowDrawn = CACurrentMediaTime() }
         let redrawn = redrawingAll ? rows.map(\.id).filter { rowsByID[$0] != nil } : changes.changed
         appliedRows = rows
         hasAppliedRows = true
@@ -529,8 +576,9 @@ final class TranscriptViewController: UIViewController, UICollectionViewDelegate
 
     private func configure(_ cell: TranscriptCell, id: String) {
         guard let row = rowsByID[id] else { return }
-        if cell.hostedRowID != id, presentedViewController != nil, let hosting = cell.releaseHosting() {
-            park(hosting)
+        if cell.hostedRowID != id {
+            dripPlayer.forget(cell)
+            if presentedViewController != nil, let hosting = cell.releaseHosting() { park(hosting) }
         }
         let root = TranscriptCellRoot(
             rowID: id,
@@ -592,6 +640,7 @@ final class TranscriptViewController: UIViewController, UICollectionViewDelegate
             seenLayout = current
         }
         dropParkedIfIdle()
+        if let row = sentDrip?.sentRow { drip(row: row) }
         reportSettledScope()
         reportOwnRows()
     }
@@ -696,6 +745,7 @@ final class TranscriptViewController: UIViewController, UICollectionViewDelegate
         switch recognizer.state {
         case .began:
             ChatViewportTrace.shared.log(TranscriptTouchTrace.dragLine(.began, offset: collectionView.contentOffset.y))
+            dripPlayer.stop()
             scroller.userDragBegan()
         case .ended, .cancelled, .failed:
             ChatViewportTrace.shared.log(TranscriptTouchTrace.dragLine(recognizer.state, offset: collectionView.contentOffset.y))

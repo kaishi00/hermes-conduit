@@ -54,6 +54,8 @@ struct GroupChatView: View {
     /// message's start, and keeps a reader browsing history on their row.
     /// The jump button observes `scroller.chrome` on its own.
     @StateObject private var scroller = TranscriptScroller()
+    /// Takes a sent message out of the composer, as in a chat.
+    @State private var sentDrip = SentBubbleDrip()
     /// The transcript's rows (GroupRoomTranscript), built again only when
     /// what they draw changes.
     @State private var roomTranscript = GroupRoomTranscriptBox()
@@ -97,6 +99,7 @@ struct GroupChatView: View {
                 }
             }
         }
+        .environment(sentDrip)
         // On the room's whole area, where the bar is anchored.
         .readsChatFoldDeck($foldDeck, laptop: $foldLaptop)
         .animation(.easeInOut(duration: 0.2), value: appState.minimisedLiveVoice)
@@ -260,7 +263,8 @@ struct GroupChatView: View {
                 insets: proxy.safeAreaInsets,
                 conversation: "room:\(replay.roomID)",
                 composerFloats: isV2,
-                pasteTarget: .room
+                pasteTarget: .room,
+                sentDrip: sentDrip
             )
             .ignoresSafeArea()
         }
@@ -302,9 +306,10 @@ struct GroupChatView: View {
         )
         // Sending returns to the latest, as in a chat.
         .onChange(of: appState.pendingRoomMessage?.eventID) { _, eventID in
-            guard eventID != nil else { return }
+            guard let eventID else { return }
             ChatViewportWatch.shared.command("room latest (send)")
             scroller.explicitLatestRequested(animated: false)
+            sentDrip.sent(row: GroupRoomOutbox.serverEventID(forClientEventID: eventID))
         }
         // A "Replying to" card's tap (issue 1420): the message it quoted, at
         // the top, the room browsing there.
@@ -1115,6 +1120,8 @@ struct GroupUserBubble<Footer: View>: View {
                     ),
                     in: RoundedRectangle(cornerRadius: 21, style: .continuous)
                 )
+                // On its way: what its thread from the composer hangs from.
+                .background { if timestamp == nil { SentBubbleMark() } }
                 .overlay {
                     RoundedRectangle(cornerRadius: 21, style: .continuous)
                         .strokeBorder(Color.white.opacity(0.20), lineWidth: 1)

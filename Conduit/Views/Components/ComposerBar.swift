@@ -1053,6 +1053,7 @@ struct ComposerBar: View {
     private func chromeStage(_ content: AnyView) -> some View {
         content
         .background(composerFoundation, in: RoundedRectangle(cornerRadius: 30, style: .continuous))
+        .background { SentBubbleOrigin() }
         .overlay {
             RoundedRectangle(cornerRadius: 30, style: .continuous)
                 .strokeBorder(composerStroke, lineWidth: 1)
