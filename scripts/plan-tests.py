@@ -606,6 +606,12 @@ def cmd_smoke(args) -> int:
                 f"a unit test class")
         elif any(t.split("/")[0] == name for t in unit):
             problems.append(f"smoke suite lists {name!r} in both unit and source_contracts")
+    always = list(dict.fromkeys(getattr(args, "always", None) or []))
+    for name in always:
+        if name not in unit_inventory:
+            problems.append(f"--always names {name!r}, but it is not a unit test class")
+        elif name in contracts:
+            problems.append(f"--always names {name!r}, which source_contracts already runs")
     # Report failures before the split: the delegated counts are only
     # meaningful once every curated name has been validated.
     for e in problems:
@@ -644,8 +650,9 @@ def cmd_smoke(args) -> int:
         baseline = _baseline_seconds(_resolve_in_repo(args.repo_root, args.baseline))
         direct, related = unit_classes_for_changes(
             args.repo_root, changed, discovery["unit"])
-        direct = [c for c in direct if c not in contracts and c not in nightly_only]
-        related = [c for c in related if c not in contracts and c not in nightly_only]
+        apart = {*contracts, *always, *nightly_only}
+        direct = [c for c in direct if c not in apart]
+        related = [c for c in related if c not in apart]
 
         def cost(name):
             # Same rules as load_estimates: only a finite positive number
@@ -682,9 +689,6 @@ def cmd_smoke(args) -> int:
                       f"change fit")
         changed_unit.sort()
         changed_skipped.sort()
-        # A changed class runs whole, so its pinned tests would only repeat.
-        replaced = [t for t in curated_unit if t.split("/")[0] in changed_unit]
-        unit = [t for t in unit if t not in replaced] + changed_unit
         if changed_unit:
             print(f"changed unit classes added: {', '.join(changed_unit)} "
                   f"(~{spent:.0f}s of {changed_budget:.0f}s)")
@@ -692,6 +696,11 @@ def cmd_smoke(args) -> int:
             print(f"::notice title=classes related to this change left to nightly::"
                   f"{', '.join(changed_skipped)} exceed the smoke budget "
                   f"({changed_budget:.0f}s, {changed_max} classes)")
+
+    # A class that runs whole would only repeat its pinned tests.
+    whole = changed_unit + always
+    replaced = [t for t in curated_unit if t.split("/")[0] in whole]
+    unit = [t for t in unit if t not in replaced] + whole
 
     # Classes Smoke runs nothing of; a class it runs a few tests of still runs
     # whole at night.
@@ -718,6 +727,7 @@ def cmd_smoke(args) -> int:
             "max_ui_tests": max_ui,
             "changed_unit": changed_unit,
             "changed_skipped": changed_skipped,
+            "always_unit": always,
             "ui": ui,
             "unit_csv": ",".join(unit),
             "ui_csv": ",".join(ui),
@@ -913,6 +923,8 @@ def main(argv=None) -> int:
                    help="replaces the suite's changed_budget_s: 480 s on a scheduled or dispatched "
                         "test run, no time cap on a PR (still limited by changed_max_classes), "
                         "which only compiles the selection; a push builds every test")
+    p.add_argument("--always", action="append", default=[], metavar="CLASS",
+                   help="a unit class this run runs whole whatever changed, outside the budget")
     p.add_argument("--hosted-suite", default=os.path.join("scripts", "hosted-suite.json"))
     p.add_argument("--baseline", default=os.path.join("scripts", "test-timings.json"))
 

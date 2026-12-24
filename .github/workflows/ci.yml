@@ -263,20 +263,16 @@ jobs:
           # files a PR compiles (smoke-test-sources.py), so a PR's new or
           # edited tests must compile before merge. A scheduled run reads
           # every merge since its last passing run.
-          python3 scripts/plan-tests.py smoke --repo-root . \
-            --suite scripts/smoke-suite.json --out ci-artifacts/smoke.json \
-            --changed-from "$SINCE" ${CHANGED_BUDGET:+--changed-budget-s "$CHANGED_BUDGET"}
-          unit=$(jq -r '.unit_csv' ci-artifacts/smoke.json)
           # A run that tests runs every guest test too, whatever changed:
           # guest access breaks from files shared with the rest of the app, and
           # no PR runs its tests.
-          if [ "${TESTS:-}" = "true" ]; then
-            case ",$unit," in
-              *,GuestAccessTests,*) ;;
-              *) unit="$unit,GuestAccessTests" ;;
-            esac
-          fi
-          echo "unit-csv=$unit" >> "$GITHUB_OUTPUT"
+          always=''
+          [ "${TESTS:-}" != "true" ] || always=GuestAccessTests
+          python3 scripts/plan-tests.py smoke --repo-root . \
+            --suite scripts/smoke-suite.json --out ci-artifacts/smoke.json \
+            --changed-from "$SINCE" ${CHANGED_BUDGET:+--changed-budget-s "$CHANGED_BUDGET"} \
+            ${always:+--always "$always"}
+          echo "unit-csv=$(jq -r '.unit_csv' ci-artifacts/smoke.json)" >> "$GITHUB_OUTPUT"
           echo "ui-csv=$(jq -r '.ui_csv' ci-artifacts/smoke.json)" >> "$GITHUB_OUTPUT"
 
       - name: Does the change need the macOS build
