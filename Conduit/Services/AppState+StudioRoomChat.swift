@@ -103,9 +103,12 @@ extension AppState {
             studioRoomOwners.insert(owner)
             return await running.task.value
         }
-        // Its page's from now, so a leave before the task begins ends it: one
-        // of the pages showing the same chat, or the only one.
-        if studioRoom.map({ $0.session == session && $0.dashboardID == dashboardID }) == true
+        // Who holds the chat is decided here, before the task begins, and
+        // the task changes none of it: this page with the others when the
+        // chat is the one shown or opening and no other open waits to replace
+        // it, else this page alone. So a leave before the task begins ends it.
+        if studioRoomOpenTask == nil,
+           studioRoom.map({ $0.session == session && $0.dashboardID == dashboardID }) == true
             || studioRoomOpening(for: session)?.dashboardID == dashboardID {
             studioRoomOwners.insert(owner)
         } else {
@@ -115,7 +118,7 @@ extension AppState {
         let task = Task { [weak self] () -> String? in
             guard let self, self.studioRoomOpenTask?.token == token else { return nil }
             return await self.openStudioRoomChat(session: session, profile: profile, title: title,
-                                                 dashboardID: dashboardID, owner: owner)
+                                                 dashboardID: dashboardID)
         }
         studioRoomOpenTask = StudioRoomOpenTask(session: session, profile: profile, dashboardID: dashboardID,
                                                 token: token, task: task)
@@ -127,7 +130,9 @@ extension AppState {
     /// Shows the film chat `session` of `profile` in the Room: switches to
     /// the bot's profile when another is in use (refused while that would
     /// end a call), then resumes the chat and follows it. Returns what to
-    /// say when it can't, nil once it shows (or the Room moved on).
+    /// say when it can't, nil once it shows (or the Room moved on). `owner`,
+    /// when given, is the page that holds it; `showStudioRoomChat` has
+    /// settled that before and gives none.
     @discardableResult
     func openStudioRoomChat(session: String, profile named: String?, title: String, dashboardID: UUID?,
                             owner: UUID? = nil) async -> String? {
@@ -151,7 +156,7 @@ extension AppState {
         // switch or the resume ran shows nothing.
         let request = UUID()
         studioRoomRequest = request
-        studioRoomOwners = owner.map { [$0] } ?? []
+        if let owner { studioRoomOwners = [owner] }
         studioRoomOpening = StudioRoomOpening(request: request, session: session, profile: profile, dashboardID: dashboardID)
         showSavedStudioRoomCopy(session: session, profile: profile, title: title, dashboardID: dashboardID, request: request)
         func fail(_ words: String) -> String? {

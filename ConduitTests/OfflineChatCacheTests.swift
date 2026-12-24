@@ -7676,6 +7676,23 @@ final class OfflineChatCacheTests: XCTestCase {
         let again = await state.openStudioRoomChat(session: "f1", profile: profile, title: "Duel", dashboardID: dashboard)
         XCTAssertNil(again)
         XCTAssertEqual(state.studioRoom, shown, "The one shown stays as it is")
+        // A page that comes to the chat shown holds it with the others, and
+        // the open's task changes no hold.
+        let tab = UUID(), cover = UUID()
+        state.studioRoomOwners = [tab]
+        _ = await state.showStudioRoomChat(session: "f1", profile: profile, title: "Duel",
+                                           dashboardID: dashboard, owner: cover)
+        XCTAssertEqual(state.studioRoomOwners, [tab, cover])
+        state.closeStudioRoomChat(ownedBy: cover)
+        XCTAssertEqual(state.studioRoom, shown, "The tab's Room still shows it")
+        // With another open waiting to replace it, the page holds what comes next alone.
+        state.studioRoomOwners = [tab]
+        state.studioRoomOpenTask = StudioRoomOpenTask(session: "f2", profile: profile, dashboardID: dashboard,
+                                                      task: Task { () -> String? in nil })
+        _ = await state.showStudioRoomChat(session: "f1", profile: profile, title: "Duel",
+                                           dashboardID: dashboard, owner: cover)
+        XCTAssertEqual(state.studioRoomOwners, [cover])
+        XCTAssertNil(state.studioRoomOpenTask)
         state.closeStudioRoomChat()
         XCTAssertNil(state.studioRoom)
         XCTAssertTrue(state.backgroundChats.isEmpty, "Left idle, the copy is let go")
