@@ -772,6 +772,30 @@ extension AppStateVoiceCapabilityTests {
         XCTAssertTrue(PresentedScreensSync.features.contains("run-asks"))
     }
 
+    /// #5338 review: a spoken yes to Run on this computer's ask is Allow
+    /// Once, never the chat-wide Allow the button names.
+    func testASpokenYesToRunOnThisComputerAllowsOnlyThatAction() async throws {
+        let suite = "present-tests-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let sync = PresentedScreensSync(defaults: defaults)
+        var bodies: [[String: Any]] = []
+        let exchange: PresentedScreensSync.Request = { _, body in
+            bodies.append(body)
+            return ["ok": true, "prompts": bodies.count == 1 ? [[
+                "id": "run-2", "title": "Allow Atlas to work on Asuka?", "action_label": "Allow",
+                "pc": ["computer": "asuka-1", "name": "Asuka", "bot": "Atlas", "kind": "run"],
+            ]] : []]
+        }
+        await sync.sync(dashboard: "host", profile: "default", installationID: "i", request: exchange)
+        sync.answer(try XCTUnwrap(sync.prompts.first), outcome: .confirmed, via: .voice)
+        await sync.sync(dashboard: "host", profile: "default", installationID: "i", request: exchange)
+        let sent = try XCTUnwrap((bodies.last?["results"] as? [[String: Any]])?.first)
+        XCTAssertEqual(sent["outcome"] as? String, "confirmed")
+        XCTAssertEqual(sent["scope"] as? String, "once")
+        XCTAssertEqual(sent["via"] as? String, "voice")
+    }
+
     func testTheOpenChatsComputerIsFoundByAnyIdItGoesBy() {
         let list = PcControlling.all(response: ["controlling": [
             ["computer": "asuka-1", "name": "Asuka", "session": "durable-1", "chat": "Tidy", "used": 1],

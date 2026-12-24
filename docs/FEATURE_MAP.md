@@ -6994,7 +6994,8 @@ computer answers; the plugin's `device_asks`, which hears every app's ask,
 Hermes Desktop's too) · the phone's answer to Conduit for desktop's ask (its
 copy, kept with the bot's plugin as a computer's ask with `kind` "run", in the
 confirm panel as Run on this computer: Don't Allow, Allow Once, Allow in This
-Chat; the first answer counts and closes the window on the computer; its own
+Chat; the first answer counts and closes the window on the computer; a yes said
+out loud on a call is Allow Once; its own
 notification replaces the Input needed push; notifier `run-asks`) · another
 computer's copy in the desktop's confirm panel, with the same three answers ·
 the notifier's README (its section on these asks) · Control from Hermes (its downloaded cua-driver is what

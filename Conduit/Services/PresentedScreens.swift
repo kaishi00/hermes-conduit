@@ -928,6 +928,9 @@ final class PresentedScreensSync: ObservableObject {
         if outcome == .confirmed, !prompt.canConfirm { return }
         // Allow Once answers only Run on this computer's ask.
         if outcome == .allowOnce, prompt.computer?.run != true { return }
+        // A yes said out loud lets in this one action: the chat-wide Allow is
+        // a tap on the button that says so, never a word that doesn't.
+        let outcome = source == .voice && outcome == .confirmed && prompt.computer?.run == true ? .allowOnce : outcome
         prompts.removeAll { $0.isSame(as: prompt) }
         let scope = Self.scope(dashboard: dashboard, profile: prompt.profile)
         var list = results(for: scope).filter { ($0["id"] as? String) != prompt.id }
