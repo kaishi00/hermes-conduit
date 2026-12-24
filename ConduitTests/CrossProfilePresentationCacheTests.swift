@@ -1695,9 +1695,12 @@ extension CrossProfilePresentationCacheTests {
 // MARK: - A kept socket that drops
 
 extension CrossProfilePresentationCacheTests {
-    /// Polls `condition` on the main actor, five seconds at most.
+    /// Polls `condition` on the main actor, thirty seconds at most: it
+    /// returns as soon as the condition holds, and a hosted runner can hold
+    /// the main thread for ten (the scheduled Smoke of 2026-12-24, issue
+    /// 5334), past the five this had.
     func waitUntil(_ condition: @escaping @MainActor () -> Bool) async {
-        let deadline = Date().addingTimeInterval(5)
+        let deadline = Date().addingTimeInterval(30)
         while !condition(), Date() < deadline {
             try? await Task.sleep(for: .milliseconds(10))
         }
@@ -1708,7 +1711,7 @@ extension CrossProfilePresentationCacheTests {
     /// assertions that follow it.
     func waitUntilOrFail(
         _ description: String,
-        timeout: TimeInterval = 5,
+        timeout: TimeInterval = 30,
         file: StaticString = #filePath,
         line: UInt = #line,
         _ condition: @MainActor () -> Bool
