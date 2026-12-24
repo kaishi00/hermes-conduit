@@ -1050,12 +1050,14 @@ extension AppState {
     }
 
     /// The same for another combined dashboard's bots as its roster lands,
-    /// one after another: Bots Home reads only the ones it draws.
+    /// one after another, the hidden ones too: their chats are listed. The
+    /// widgets, published with the roster, then leave out what this found.
     func readUnreadBotsWork(on dashboardID: UUID, bots: [BotProfile]) {
         let unread = bots.filter { combinedDashboardBotWork[dashboardID]?[$0.name.lowercased()] == nil }
         guard !unread.isEmpty else { return }
         Task {
             for bot in unread { await refreshCombinedDashboardBotWork(dashboardID, profile: bot.name) }
+            publishCombinedWidgetWorkspaces()
         }
     }
 
