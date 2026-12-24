@@ -378,12 +378,15 @@ final class BotMentionTests: XCTestCase {
             toolName: "message_agent", input: #"{"target":"@Atlas","message":"flights?"}"#, output: nil
         )
         XCTAssertEqual(agent, .init(target: "atlas", message: "flights?", reply: nil))
-        let terminal = BotTeammateMessages.delivery(
-            toolName: "process",
-            input: #"hermes -p atlas chat -Q -q "Message from 🤖 Scout (@scout): flights?""#,
-            output: #"{"output":"session_id: abc\nTuesday is cheapest.","exit_code":0}"#
-        )
-        XCTAssertEqual(terminal, .init(target: "atlas", message: "flights?", reply: "Tuesday is cheapest."))
+        // A background command's tool, under both names Hermes has given it.
+        for name in ["process", "process_manage"] {
+            let terminal = BotTeammateMessages.delivery(
+                toolName: name,
+                input: #"hermes -p atlas chat -Q -q "Message from 🤖 Scout (@scout): flights?""#,
+                output: #"{"output":"session_id: abc\nTuesday is cheapest.","exit_code":0}"#
+            )
+            XCTAssertEqual(terminal, .init(target: "atlas", message: "flights?", reply: "Tuesday is cheapest."), name)
+        }
     }
 
     func testALongDeliveryIsStillADelivery() {

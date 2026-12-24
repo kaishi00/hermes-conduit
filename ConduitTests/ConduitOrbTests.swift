@@ -14,6 +14,8 @@ final class ConduitOrbTests: XCTestCase {
         XCTAssertEqual(ConduitOrb.state(forTool: "todo"), .working)
         XCTAssertEqual(ConduitOrb.state(forTool: "todo_list"), .working)
         XCTAssertEqual(ConduitOrb.state(forTool: "skills_list"), .searching)
+        for name in ["process", "process_manage"] { XCTAssertEqual(ConduitOrb.state(forTool: name), .solving, name) }
+        for name in ["cronjob", "cronjob_manage"] { XCTAssertEqual(ConduitOrb.state(forTool: name), .working, name) }
         XCTAssertEqual(ConduitOrb.state(forTool: nil), .working)
 
         XCTAssertEqual(ConduitOrb.state(for: BotLiveStep(phase: .thinking, tool: nil, since: 0)), .composing)

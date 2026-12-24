@@ -74,7 +74,8 @@ enum BotTeammateMessages {
 
     /// The delivery a `message_agent` call or a terminal `hermes -p name
     /// chat … -q "Message from …"` run made, or nil. `terminal` and
-    /// `process` both run commands, as in the Live Activity's categories.
+    /// `process` (`process_manage` in newer Hermes) both run commands, as in
+    /// the Live Activity's categories.
     static func delivery(toolName: String, input: String?, output: String?) -> Delivery? {
         guard let input, input.utf8.count <= scanLimit else { return nil }
         switch toolName.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() {
@@ -84,7 +85,7 @@ enum BotTeammateMessages {
             guard !key.isEmpty else { return nil }
             let message = (object?["message"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
             return Delivery(target: key, message: message?.isEmpty == false ? message : nil, reply: nil)
-        case "terminal", "process":
+        case "terminal", "process", "process_manage":
             let command = jsonObject(input)?["command"] as? String ?? input
             guard command.range(of: "Message from", options: .caseInsensitive) != nil,
                   let regex = deliveryCommandRegex,
