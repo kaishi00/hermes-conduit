@@ -38,7 +38,7 @@ extension AppState {
 
     private func registerToolHaptic() {
         cancelPendingResponseHapticConclusion()
-        performResponseHapticEffects(responseHaptics.registerTool(at: Date()))
+        performResponseHapticEffects(responseHaptics.registerTool(at: Date(), audible: !responseProgressIsCovered))
     }
 
     #if DEBUG

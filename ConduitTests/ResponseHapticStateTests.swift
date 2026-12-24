@@ -2,6 +2,13 @@ import XCTest
 @testable import Conduit
 
 final class ResponseHapticStateTests: XCTestCase {
+    func testAnUnheardToolDoesNotHoldBackTheNextTap() {
+        var state = ResponseHapticState()
+        let now = Date()
+        XCTAssertEqual(state.registerTool(at: now, audible: false), [])
+        XCTAssertEqual(state.registerTool(at: now.addingTimeInterval(0.1)), [.toolStarted])
+    }
+
     func testVisibleAnswerStartsOncePerTurn() {
         var state = ResponseHapticState()
 

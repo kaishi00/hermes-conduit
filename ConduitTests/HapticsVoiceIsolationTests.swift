@@ -97,6 +97,9 @@ final class HapticsVoiceIsolationTests: XCTestCase {
         var played: [Haptics.Event] = []
         Haptics.testEmissionHandler = { played.append($0) }
         Haptics.testSuppressesHardware = true
+        let previousEnabled = UserDefaults.standard.object(forKey: Haptics.preferenceKey)
+        defer { UserDefaults.standard.set(previousEnabled, forKey: Haptics.preferenceKey) }
+        Haptics.enabled = true
         let appState = AppState(defaults: defaults, loadSavedConnection: false)
 
         appState.showSidebar = true
