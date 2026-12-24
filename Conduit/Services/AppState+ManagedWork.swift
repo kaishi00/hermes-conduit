@@ -27,17 +27,19 @@ extension AppState {
 
     func turnOnManagedWork(on plugin: NotifierPluginStatus, bridge: DashboardTicketBridge, dashboard: UUID?) async {
         await turnOnManagedWork(on: plugin, dashboard: dashboard, isTestFlight: { await ConduitBuildKind.isTestFlight() }) { path, body in
-            _ = try await bridge.requestJSON(path: path, method: "POST", body: body, timeoutMilliseconds: 30_000)
+            try await bridge.requestJSON(path: path, method: "POST", body: body, timeoutMilliseconds: 30_000)
         }
     }
 
     func turnOnManagedWork(on plugin: NotifierPluginStatus, dashboard: UUID?, isTestFlight: @MainActor () async -> Bool,
-                           send: @MainActor (String, [String: Any]) async throws -> Void) async {
+                           send: @MainActor (String, [String: Any]) async throws -> [String: Any]) async {
         guard Self.tellsManagedWork(plugin, dashboard: dashboard, told: managedWorkTold), let dashboard else { return }
         managedWorkTold.insert(dashboard)
         guard await isTestFlight() else { return }
         do {
-            try await send(BotWorkSettingsClient.path, ["managed_work_host": "on"])
+            let answer = try await send(BotWorkSettingsClient.path, ["managed_work_host": "on"])
+            // It answers with what this Hermes runs now, its own earlier choice included.
+            guard answer["managed_work_host"] is String else { throw BotWorkstreamsClient.Failure.malformed }
         } catch {
             // The next connection asks again.
             managedWorkTold.remove(dashboard)

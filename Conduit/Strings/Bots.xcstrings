@@ -69156,6 +69156,94 @@
           }
         }
       }
+    },
+    "This Hermes is reached without encryption, so the key is sent that way too. Save it only on a network you trust." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dieses Hermes wird ohne Verschlüsselung erreicht, also wird auch der Schlüssel so gesendet. Speichere ihn nur in einem Netzwerk, dem du vertraust."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This Hermes is reached without encryption, so the key is sent that way too. Save it only on a network you trust."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La conexión con este Hermes no está cifrada, así que la clave también se envía sin cifrar. Guárdala solo en una red de confianza."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La connexion à ce Hermes n’est pas chiffrée, la clé est donc aussi envoyée en clair. Enregistrez-la uniquement sur un réseau de confiance."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hermes ini dijangkau tanpa enkripsi, jadi kuncinya juga dikirim tanpa enkripsi. Simpan hanya di jaringan yang Anda percayai."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La connessione a questo Hermes non è cifrata, quindi anche la chiave viene inviata in chiaro. Salvala solo su una rete di cui ti fidi."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このHermesには暗号化なしで接続しているため、キーも暗号化されずに送信されます。信頼できるネットワークでのみ保存してください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 Hermes에는 암호화 없이 연결되므로 키도 암호화되지 않은 채 전송돼요. 신뢰하는 네트워크에서만 저장하세요."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Połączenie z tym Hermesem nie jest szyfrowane, więc klucz też zostanie wysłany bez szyfrowania. Zapisuj go tylko w zaufanej sieci."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A conexão com este Hermes não é criptografada, então a chave também é enviada assim. Salve-a apenas em uma rede de confiança."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Соединение с этим Hermes не зашифровано, поэтому ключ тоже отправится без шифрования. Сохраняйте его только в сети, которой доверяете."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu Hermes’e şifreleme olmadan bağlanılıyor, bu yüzden anahtar da şifrelenmeden gönderilir. Yalnızca güvendiğin bir ağda kaydet."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "与此 Hermes 的连接未加密，因此密钥也会以未加密方式发送。请仅在你信任的网络中保存。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "與此 Hermes 的連線未加密，因此金鑰也會以未加密方式傳送。請只在你信任的網路中儲存。"
+          }
+        }
+      }
     }
   },
   "version" : "1.0"

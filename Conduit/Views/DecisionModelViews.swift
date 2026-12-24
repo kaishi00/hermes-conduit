@@ -110,6 +110,8 @@ struct DecisionModelControls: View {
     let save: (DecisionModelEntry, _ confirmed: Bool) async -> HelperModelSaveResult
     /// Nil when the host couldn't be asked.
     let test: () async -> DecisionModelTest?
+    /// Whether the key would reach this Hermes unencrypted.
+    var sendsKeyInTheOpen = false
 
     @State private var tested: DecisionModelTest?
     @State private var isTesting = false
@@ -124,7 +126,9 @@ struct DecisionModelControls: View {
             // the answer, so switching off counts too.
             .onChange(of: decision) { _, _ in forgetTest() }
             // A new key alone changes nothing shown here.
-            .onReceive(NotificationCenter.default.publisher(for: HelperModelSlot.saved)) { _ in forgetTest() }
+            .onReceive(NotificationCenter.default.publisher(for: HelperModelSlot.saved)) { note in
+                if note.object as? String == HelperModelSlot.workWatch { forgetTest() }
+            }
         caption(AppLocalization.string("When a workstream finds or changes something, this model decides which others should hear about it. It’s sent the finding and what the others are working on. Off: they only message each other themselves.", table: .bots))
         if decision.isOn {
             if let picker {
@@ -147,7 +151,7 @@ struct DecisionModelControls: View {
             }
             AdaptiveStack(spacing: 10) {
                 NavigationLink {
-                    DecisionModelEntryPage(decision: decision, save: save)
+                    DecisionModelEntryPage(decision: decision, sendsKeyInTheOpen: sendsKeyInTheOpen, save: save)
                 } label: {
                     Text(decision.endpoint.isEmpty
                         ? AppLocalization.string("Enter One by Hand", table: .bots)
@@ -202,6 +206,7 @@ struct DecisionModelEntryPage: View {
     @Environment(\.dismiss) private var dismiss
     let decision: BotWorkSettings.DecisionModel
     /// Saves the entry; `confirmed` answers Hermes' price check.
+    var sendsKeyInTheOpen = false
     let save: (DecisionModelEntry, _ confirmed: Bool) async -> HelperModelSaveResult
 
     @State private var entry: DecisionModelEntry
@@ -209,8 +214,10 @@ struct DecisionModelEntryPage: View {
     @State private var refusal: String?
     @State private var warning: String?
 
-    init(decision: BotWorkSettings.DecisionModel, save: @escaping (DecisionModelEntry, Bool) async -> HelperModelSaveResult) {
+    init(decision: BotWorkSettings.DecisionModel, sendsKeyInTheOpen: Bool = false,
+         save: @escaping (DecisionModelEntry, Bool) async -> HelperModelSaveResult) {
         self.decision = decision
+        self.sendsKeyInTheOpen = sendsKeyInTheOpen
         self.save = save
         // The key is never read back, so its field starts empty.
         _entry = State(initialValue: decision.endpoint.isEmpty
@@ -240,6 +247,10 @@ struct DecisionModelEntryPage: View {
                     .textContentType(.password)
                 }
                 caption(AppLocalization.string("The key stays on your Hermes computer and isn’t shown again.", table: .bots))
+                if sendsKeyInTheOpen {
+                    caption(AppLocalization.string("This Hermes is reached without encryption, so the key is sent that way too. Save it only on a network you trust.", table: .bots))
+                        .accessibilityIdentifier("bot.work.decision.key.open")
+                }
                 Button {
                     Task { @MainActor in await submit(confirmed: false) }
                 } label: {

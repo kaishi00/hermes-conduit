@@ -243,7 +243,8 @@ struct BotWorkSettingsView: View {
             isOn: binding(\.passesOnFindings),
             picker: watchSlot.map { HelperModelPage(slot: $0, settings: watchModelSettings) },
             save: { await appState.setDecisionModel($0, confirmed: $1, profile: profile) },
-            test: { await appState.testDecisionModel(profile: profile) }
+            test: { await appState.testDecisionModel(profile: profile) },
+            sendsKeyInTheOpen: appState.connection.map { ConnectionURLPolicy.isReadableOnTheWay($0.baseUrl) } ?? false
         )
     }
 

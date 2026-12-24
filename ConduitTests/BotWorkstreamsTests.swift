@@ -2168,11 +2168,13 @@ extension BotModeTests {
         plugin.state = .reported(version: "0.341.0", capabilities: [AppState.managedWorkCapability])
         let home = UUID(), office = UUID()
         var sent: [String] = []
-        func connect(_ plugin: NotifierPluginStatus, _ dashboard: UUID?, testFlight: Bool, fails: Bool = false) async {
+        func connect(_ plugin: NotifierPluginStatus, _ dashboard: UUID?, testFlight: Bool, fails: Bool = false,
+                     answer: [String: Any] = ["ok": true, "managed_work_host": "on"]) async {
             await app.turnOnManagedWork(on: plugin, dashboard: dashboard, isTestFlight: { testFlight }) { path, body in
                 XCTAssertEqual(body as? [String: String], ["managed_work_host": "on"])
                 sent.append(path)
                 if fails { throw URLError(.timedOut) }
+                return answer
             }
         }
         await connect(NotifierPluginStatus(), home, testFlight: true) // a plugin that hasn't got it
@@ -2183,10 +2185,27 @@ extension BotModeTests {
         await connect(plugin, home, testFlight: true)
         await connect(plugin, office, testFlight: true)
         XCTAssertEqual(sent, Array(repeating: BotWorkSettingsClient.path, count: 3))
+        // Refused in its answer, it's asked again too; a Hermes that chose off has answered.
+        let shop = UUID()
+        await connect(plugin, shop, testFlight: true, answer: ["ok": false, "error": "invalid"])
+        await connect(plugin, shop, testFlight: true, answer: ["ok": true, "managed_work_host": "off"])
+        await connect(plugin, shop, testFlight: true)
+        XCTAssertEqual(sent.count, 5)
 
         let store = AppState(loadSavedConnection: false)
         await store.turnOnManagedWork(on: plugin, dashboard: home, isTestFlight: { false }) { _, _ in
             XCTFail("An App Store build changes nothing")
+            return [:]
+        }
+    }
+
+    func testAKeyIsCalledReadableOnlyWhereItIs() {
+        for address in ["http://192.168.1.20:9119", "HTTP://hermes.example.com", "http://[fd12:3456::1]:9119"] {
+            XCTAssertTrue(ConnectionURLPolicy.isReadableOnTheWay(address), address)
+        }
+        for address in ["https://hermes.example.com", "http://localhost:9119", "http://127.0.0.1", "http://100.101.102.103:9119",
+                        "http://box.tail1234.ts.net", "http://[fd7a:115c:a1e0::1]:9119", ""] {
+            XCTAssertFalse(ConnectionURLPolicy.isReadableOnTheWay(address), address)
         }
     }
 

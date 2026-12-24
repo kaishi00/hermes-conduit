@@ -175,6 +175,14 @@ enum ConnectionURLPolicy {
         isLocalPlainHTTPHost(value) || PlainHTTPApprovals.shared.isApproved(host: value, port: port)
     }
 
+    /// Whether what's sent to `address` can be read on the way: plain HTTP,
+    /// except to this device or over Tailscale, which encrypts by itself.
+    static func isReadableOnTheWay(_ address: String) -> Bool {
+        guard let parts = URLComponents(string: address), parts.scheme?.lowercased() == "http", let name = parts.host else { return false }
+        let host = name.lowercased().trimmingCharacters(in: CharacterSet(charactersIn: "[]"))
+        return !isLoopbackHost(host) && !isTailscaleHost(host) && !host.hasPrefix("fd7a:115c:a1e0:")
+    }
+
     /// The hosts plain HTTP always reaches: loopback, private IPv4, Tailscale
     /// and private IPv6. Another address needs the user's approval.
     static func isLocalPlainHTTPHost(_ value: String) -> Bool {

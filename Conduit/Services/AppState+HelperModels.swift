@@ -364,7 +364,7 @@ extension AppState {
             if let read = helperModelsRead, profilesMatch(read.profile, profile) { helperModelsRead = nil }
             // An open list's read asked before the save is dropped for one
             // asked after it.
-            NotificationCenter.default.post(name: HelperModelSlot.saved, object: nil)
+            NotificationCenter.default.post(name: HelperModelSlot.saved, object: setting.task)
             guard ownsDashboardRuntime(owner), profile == activeProfile else { return .saved }
             // The shared read, so the open lists' reads after the save
             // join it.
