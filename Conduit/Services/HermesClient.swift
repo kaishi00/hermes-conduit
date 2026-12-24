@@ -1020,20 +1020,123 @@ struct SubagentTail: Equatable {
     /// said and each tool call as a row of its own (issue 4544); empty for
     /// the live tail, which is text alone.
     var entries: [Entry] = []
+    /// The agent's own stored session, whose messages hold what its tools
+    /// returned; nil for the live tail.
+    var childSessionID: String? = nil
 
     /// One row of an agent's stored transcript.
     enum Entry: Equatable, Identifiable {
         case said(id: String, text: String)
-        /// A tool call: Hermes' name for it, and the display-safe preview
-        /// Hermes keeps with the row (`context`) and its arguments, when it
-        /// has them. `id` is the call's own (`tool_call_id`), or the row's.
-        case tool(id: String, name: String, preview: String?, arguments: String?)
+        /// A tool call: Hermes' name for it, its short preview of what the
+        /// call was given (`context`, 80 characters, never what the tool
+        /// returned) and its arguments, when it has them. `id` is the call's
+        /// own (`tool_call_id`), or the row's. `result` is what the tool
+        /// returned, read apart (`withResults`).
+        case tool(id: String, name: String, preview: String?, arguments: String?, result: String? = nil)
 
         var id: String {
             switch self {
-            case .said(let id, _), .tool(let id, _, _, _): return id
+            case .said(let id, _), .tool(let id, _, _, _, _): return id
             }
         }
+    }
+
+    /// The rows whose results can be read and haven't been: a call Hermes
+    /// kept the id of, on one row alone (a provider can repeat an id).
+    var unansweredCalls: Set<String> {
+        var seen = Set<String>(), repeated = Set<String>(), open = Set<String>()
+        for case .tool(let id, _, _, _, let result) in entries where id.hasPrefix(Self.callPrefix) {
+            if !seen.insert(id).inserted { repeated.insert(id) }
+            if result == nil { open.insert(id) }
+        }
+        return open.subtracting(repeated)
+    }
+
+    private static let callPrefix = "call-"
+
+    /// The rows with what each tool returned, by row id.
+    func withResults(_ results: [String: String]) -> SubagentTail {
+        let open = unansweredCalls
+        var filled = self
+        filled.entries = entries.map { entry in
+            guard case .tool(let id, let name, let preview, let arguments, _) = entry,
+                  open.contains(id), let result = results[id] else { return entry }
+            return .tool(id: id, name: name, preview: preview, arguments: arguments, result: result)
+        }
+        return filled
+    }
+
+    /// A new poll's rows with the results already read for them.
+    func keepingResults(of old: SubagentTail?) -> SubagentTail {
+        var known: [String: String] = [:]
+        for case .tool(let id, _, _, _, let result?) in old?.entries ?? [] { known[id] = result }
+        return known.isEmpty ? self : withResults(known)
+    }
+
+    /// What each tool returned, by the row's id, from the agent's stored
+    /// messages (`/api/sessions/{id}/messages`, oldest first).
+    static func results(fromMessageRows rows: [Any], for entries: [Entry]) -> [String: String] {
+        var names: [String: String] = [:]
+        for case .tool(let id, let name, _, _, _) in entries { names[id] = name }
+        var results: [String: String] = [:]
+        for case let row as [String: Any] in rows where row["role"] as? String == "tool" {
+            guard let call = row["tool_call_id"] as? String, let name = names[callPrefix + call] else { continue }
+            let parts = (row["content"] as? [Any])?.compactMap { ($0 as? [String: Any])?["text"] as? String }
+            let stored = row["content"] as? String ?? parts?.joined() ?? ""
+            results[callPrefix + call] = readable(result: stored, tool: name)
+        }
+        return results
+    }
+
+    /// The most of a tool's preview or result a row opens to.
+    static let shownCharacters = 2_000
+
+    /// The part of a bundled tool's JSON result a person reads, by tool;
+    /// desktop's `RESULT_BODY` is the same list.
+    private static let resultBody: [String: [String]] = {
+        let command = ["output", "output_preview"]
+        return ["terminal": command, "process_manage": command, "process": command, "execute_code": command,
+                "read_file": ["content"], "patch": ["diff"], "vision_analyze": ["analysis"]]
+    }()
+
+    /// A stored tool result as a row shows it: out of the wrapper Hermes
+    /// puts around web content, a bundled tool's output with its error and
+    /// a failing exit code, other JSON indented, and anything else as it
+    /// came. Nil when there's nothing to show.
+    static func readable(result stored: String, tool: String) -> String? {
+        var text = stored.trimmingCharacters(in: .whitespacesAndNewlines)
+        // `agent/tool_dispatch_helpers.py` wraps it: a header, a notice
+        // paragraph, the result, a closing line (gone when Hermes cut a
+        // long result).
+        let closing = "</untrusted_tool_result>"
+        while text.hasPrefix("<untrusted_tool_result source=\""), let notice = text.range(of: "\n\n") {
+            text = text[notice.upperBound...].trimmingCharacters(in: .whitespacesAndNewlines)
+            if text.hasSuffix(closing) {
+                text = text.dropLast(closing.count).trimmingCharacters(in: .whitespacesAndNewlines)
+            }
+        }
+        if let data = text.data(using: .utf8),
+           let object = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] {
+            func said(_ key: String) -> String? {
+                guard let value = (object[key] as? String)?.trimmingCharacters(in: .newlines),
+                      !value.trimmingCharacters(in: .whitespaces).isEmpty else { return nil }
+                return value
+            }
+            let body = (resultBody[tool.lowercased()] ?? []).compactMap(said).first
+            let error = said("error")
+            if body != nil || error != nil {
+                var exit: String?
+                if let code = object["exit_code"] as? NSNumber, CFGetTypeID(code) != CFBooleanGetTypeID(), code.intValue != 0 {
+                    exit = "exit_code: \(code.intValue)"
+                }
+                text = [exit, error, body].compactMap { $0 }.joined(separator: "\n")
+            } else if let pretty = ToolResultPresentation.prettyJSON(text) {
+                text = pretty
+            }
+        } else if let pretty = ToolResultPresentation.prettyJSON(text) {
+            text = pretty
+        }
+        return text.isEmpty ? nil : String(text.prefix(shownCharacters))
     }
 
     /// The tool rows still open after a poll. An id that left the window
@@ -1072,7 +1175,7 @@ struct SubagentTail: Equatable {
                 let callID = (row["tool_call_id"]?.stringValue).flatMap { $0.isEmpty ? nil : "call-\($0)" }
                 let preview = (row["context"]?.stringValue ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
                 entries.append(.tool(id: callID ?? rowID, name: name,
-                                     preview: preview.isEmpty ? nil : String(preview.prefix(2_000)),
+                                     preview: preview.isEmpty ? nil : String(preview.prefix(shownCharacters)),
                                      arguments: arguments(row["args"])))
             default:
                 continue
@@ -5325,7 +5428,8 @@ final class HermesClient: ObservableObject {
         let older = object["next_cursor"]?.stringValue != nil
         let text = SubagentTail.text(fromTranscriptRows: rows, startsAtGoal: !older)
         return SubagentTail(available: (object["available"]?.boolValue ?? false) && !text.isEmpty, text: text, truncated: older,
-                            entries: SubagentTail.entries(fromTranscriptRows: rows, startsAtGoal: !older))
+                            entries: SubagentTail.entries(fromTranscriptRows: rows, startsAtGoal: !older),
+                            childSessionID: object["child_session_id"]?.stringValue)
     }
 
     /// Whether Hermes is holding new delegate agents (`delegation.status`).

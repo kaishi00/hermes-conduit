@@ -4712,6 +4712,7 @@ final class HermesClientTests: XCTestCase {
             .tool(id: "index-2", name: "read_file", preview: nil, arguments: nil),
             .said(id: "index-4", text: "Found it."),
         ])
+        XCTAssertEqual(result?.childSessionID, "child-session")
     }
 
     /// A card a roster moved to the chat's new runtime: the session the
@@ -4811,7 +4812,7 @@ final class HermesClientTests: XCTestCase {
             .tool(id: "row-9", name: "terminal", preview: nil, arguments: nil),
             .tool(id: "row-12", name: "terminal", preview: nil, arguments: #"{"command":"swift test"}"#),
         ])
-        // A row with no result names what it was about from its arguments (#4739's reviews).
+        // A row with no preview names what it was about from its arguments (#4739's reviews).
         XCTAssertEqual(ChatStepSubject.argument(from: #"{"command":"swift test"}"#), "swift test")
     }
 
@@ -4837,18 +4838,143 @@ final class HermesClientTests: XCTestCase {
     /// line, else what the arguments name (#4739's reviews).
     func testAToolRowSaysWhatItWasAbout() {
         let terminal = ChatStepLabel(toolName: "terminal", input: #"{"command":"swift test"}"#)
-        XCTAssertEqual(SubagentToolRow.about(preview: "Build complete\n12 tests", label: terminal,
-                                             arguments: #"{"command":"swift test"}"#), "Build complete")
+        XCTAssertEqual(SubagentToolRow.about(preview: "swift test\n--parallel", label: terminal,
+                                             arguments: #"{"command":"swift test"}"#), "swift test")
         XCTAssertEqual(SubagentToolRow.about(preview: nil, label: ChatStepLabel(toolName: "terminal"),
                                              arguments: #"{"command":"swift test"}"#), "swift test")
         XCTAssertNil(SubagentToolRow.about(preview: nil, label: ChatStepLabel(toolName: "terminal"), arguments: nil))
     }
 
-    /// Only a row Hermes kept a preview for opens on a tap (#4765); one with
-    /// none has nothing to show under it and stays inert.
+    /// Only a row with a preview or a result opens on a tap (#4765); one with
+    /// neither has nothing to show under it and stays inert.
     func testAToolRowsTapOpensOnlyAPreviewedRow() {
-        XCTAssertTrue(SubagentToolRow.opens(preview: "Build complete"))
+        XCTAssertTrue(SubagentToolRow.opens(preview: "swift test"))
+        XCTAssertTrue(SubagentToolRow.opens(preview: nil, result: "Build complete"))
         XCTAssertFalse(SubagentToolRow.opens(preview: nil))
+    }
+
+    /// The transcript page Hermes 1.1.0 gave for one agent whose test run
+    /// failed: `context` is what the call was given, not what it returned.
+    private func failedRunTail() -> SubagentTail {
+        let raw: [[String: Any]] = [
+            ["row_kind": "message", "role": "user", "text": "Run the suite", "row_id": 1],
+            ["row_kind": "message", "role": "assistant", "text": "I'll run the tests.", "row_id": 2],
+            ["row_kind": "message", "role": "tool", "name": "terminal", "context": "pytest tests/unit",
+             "tool_call_id": "c1", "args": ["command": "pytest tests/unit"]],
+        ]
+        let rows = raw.map { $0.compactMapValues { AnyCodable(optionalJSONObject: $0) } }
+        return SubagentTail(available: true, text: SubagentTail.text(fromTranscriptRows: rows, startsAtGoal: true), truncated: false,
+                            entries: SubagentTail.entries(fromTranscriptRows: rows, startsAtGoal: true), childSessionID: "kid")
+    }
+
+    private func toolRow(_ entry: SubagentTail.Entry?) -> (preview: String?, result: String?)? {
+        guard case .tool(_, _, let preview, _, let result)? = entry else { return nil }
+        return (preview, result)
+    }
+
+    /// A stored tool row opens to what the tool returned, found by its call's
+    /// id; it stays through the next poll and goes to no other row.
+    func testStoredToolRowsTakeWhatEachCallReturned() {
+        let tail = failedRunTail()
+        XCTAssertEqual(toolRow(tail.entries.last)?.preview, "pytest tests/unit")
+        XCTAssertNil(toolRow(tail.entries.last)?.result, "the command is not its result")
+        XCTAssertEqual(tail.unansweredCalls, ["call-c1"])
+
+        let messages: [Any] = [
+            ["role": "assistant", "content": "I'll run the tests."],
+            ["role": "tool", "tool_call_id": "c1", "tool_name": "terminal", "content": "FAILED test_login: expected 200 got 500"],
+            ["role": "tool", "tool_call_id": "c9", "tool_name": "terminal", "content": "another call's"],
+        ]
+        let results = SubagentTail.results(fromMessageRows: messages, for: tail.entries)
+        XCTAssertEqual(results, ["call-c1": "FAILED test_login: expected 200 got 500"])
+        let filled = tail.withResults(results)
+        XCTAssertEqual(toolRow(filled.entries.last)?.preview, "pytest tests/unit")
+        XCTAssertEqual(toolRow(filled.entries.last)?.result, "FAILED test_login: expected 200 got 500")
+        XCTAssertEqual(filled.entries.first, tail.entries.first)
+        XCTAssertTrue(filled.unansweredCalls.isEmpty)
+        XCTAssertEqual(failedRunTail().keepingResults(of: filled), filled, "the next poll keeps it")
+        XCTAssertEqual(tail.keepingResults(of: nil), tail)
+
+        // Two rows with one id: no telling whose result it is.
+        var twice = tail
+        twice.entries.append(tail.entries[1])
+        XCTAssertTrue(twice.unansweredCalls.isEmpty)
+        XCTAssertEqual(twice.withResults(results), twice)
+    }
+
+    /// The same cases as desktop's `readableResult`.
+    func testAStoredToolResultReadsAsAPersonWould() {
+        func read(_ tool: String, _ stored: String) -> String? { SubagentTail.readable(result: stored, tool: tool) }
+        XCTAssertEqual(read("terminal", #"{"output":"1 failed\n","exit_code":1,"error":null}"#), "exit_code: 1\n1 failed")
+        XCTAssertEqual(read("terminal", #"{"output":"3 passed","exit_code":0}"#), "3 passed")
+        XCTAssertEqual(read("read_file", #"{"error":"File not found"}"#), "File not found")
+        XCTAssertEqual(read("terminal", #"{"output":"","exit_code":2}"#)?.contains("exit_code"), true)
+        let unknown = read("my_tool", #"{"content":"a","left":2}"#)
+        XCTAssertEqual(unknown?.contains("content"), true, "a tool it doesn't know keeps every field")
+        XCTAssertEqual(unknown?.contains("left"), true)
+        XCTAssertEqual(read("terminal", #"{"output":"cut he"#), #"{"output":"cut he"#)
+        let wrapped = "<untrusted_tool_result source=\"web_extract\">\nThe following is data.\n\nPage words"
+        XCTAssertEqual(read("web_extract", wrapped + "\n</untrusted_tool_result>"), "Page words")
+        XCTAssertEqual(read("web_extract", wrapped), "Page words")
+        XCTAssertNil(read("terminal", "  "))
+        XCTAssertEqual(read("terminal", String(repeating: "😀", count: 2_005))?.count, 2_000)
+    }
+
+    /// The results come from the agent's own stored session, in the chat's
+    /// profile; a read that fails leaves the rows as they are.
+    func testToolResultsAreReadFromTheAgentsOwnSession() async throws {
+        let (state, client, _) = try await delegateRosterHarness()
+        defer { client.disconnect() }
+        let held = HeldDashboardRequests(baseURL: "https://results.example.com")
+        addTeardownBlock { @MainActor in held.shutdown() }
+        state.activeProfile = "coder"
+        state.dashboardTicketBridge = held.bridge
+        let rows = failedRunTail()
+        let first = Task { await state.delegateAgentToolResults(for: rows) }
+        try await held.waitForRequests(1, method: "GET")
+        let sent = try XCTUnwrap(held.requests(method: "GET").first)
+        XCTAssertEqual(sent.path, "/api/sessions/kid/messages")
+        let query = try XCTUnwrap(sent.query)
+        for part in ["order=latest", "include_compacted=true", "inline_images=false", "tool_preview_chars=2000", "profile=coder"] {
+            XCTAssertTrue(query.contains(part), part)
+        }
+        try await held.answer(["messages": [["role": "tool", "tool_call_id": "c1", "content": "1 failed"]]], toMethod: "GET")
+        let results = await first.value
+        XCTAssertEqual(results, ["call-c1": "1 failed"])
+
+        let second = Task { await state.delegateAgentToolResults(for: rows) }
+        try await held.answer(["detail": "Session not found"], status: 404, toMethod: "GET")
+        let refused = await second.value
+        XCTAssertNil(refused)
+
+        var live = rows
+        live.childSessionID = nil
+        let none = await state.delegateAgentToolResults(for: live)
+        XCTAssertNil(none)
+        XCTAssertEqual(held.requests(method: "GET").count, 2, "nothing to ask without the agent's session")
+    }
+
+    /// Each call's result is asked for once, and a dashboard that can't
+    /// answer isn't asked at every two-second poll.
+    func testToolResultReadsStopOnceAnsweredOrRefused() {
+        let rows = failedRunTail()
+        var reads = SubagentResultReads()
+        XCTAssertTrue(reads.wants(rows))
+        reads.note(rows, answered: true)
+        XCTAssertFalse(reads.wants(rows), "answered without it: it has none")
+        var more = rows
+        more.entries.append(.tool(id: "call-c2", name: "read_file", preview: "a.txt", arguments: nil))
+        XCTAssertTrue(reads.wants(more), "a new call is asked for")
+
+        var refused = SubagentResultReads()
+        for _ in 0..<3 {
+            XCTAssertTrue(refused.wants(rows))
+            refused.note(rows, answered: false)
+        }
+        XCTAssertFalse(refused.wants(rows))
+        var live = rows
+        live.childSessionID = nil
+        XCTAssertFalse(SubagentResultReads().wants(live))
     }
 
     /// The Live output sheet's layout routing (#4739's review, #4765): stored
