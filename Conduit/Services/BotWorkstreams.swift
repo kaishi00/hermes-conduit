@@ -207,6 +207,12 @@ struct BotWorkItem: Identifiable, Equatable {
 
     var isWorking: Bool { (status == "starting" || status == "running") && !isHeldUp }
 
+    /// Its turn is over and nothing is awaited: its bot still has to read
+    /// what it left, so it reads neither Waiting nor Needs you.
+    var isForItsBot: Bool {
+        kind == .workstream && !isClosed && status == "waiting" && assignmentState == "blocked"
+    }
+
     /// Waiting on the user: an approval or a question in its chat, or a
     /// restart that left it for them to decide.
     var needsYou: Bool {
@@ -284,6 +290,7 @@ struct BotWorkItem: Identifiable, Equatable {
         case .askIn:
             return status == "done" ? AppLocalization.string("Answered") : AppLocalization.string("\(otherBot) asks")
         case .workstream:
+            if isForItsBot { return AppLocalization.string("Bot will check", table: .bots) }
             return Self.statusWord(isHeldUp ? "waiting" : status)
         }
     }
