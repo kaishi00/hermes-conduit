@@ -44,7 +44,7 @@ extension SettingsSearch {
         Card(page: .chat, title: .key("Reply speed", .settings), within: [], rows: [.key("Show reply speed", .settings), .key("Show provider", .settings)]),
         Card(page: .chat, title: .key("Scheduled job reports", .settings), within: [], rows: [.key("Open reports in full", .settings)]),
         Card(page: .chat, title: .key("Predictive"), within: [], rows: [.key("Predictive")]),
-        Card(page: .chat, title: .key("Haptic feedback"), within: [], rows: [.key("Haptic feedback")]),
+        Card(page: .chat, title: .key("Haptic feedback"), within: [], rows: [.key("Haptic feedback"), .key("Tool step haptics")]),
         Card(page: .chat, title: .key("Suggested replies", .settings), within: [.key("Predictive")], rows: [.key("Suggest replies"), .key("How many")]),
         Card(page: .chat, title: .key("While I pause", .settings), within: [.key("Predictive")], rows: [.key("Suggest while I pause"), .key("Pause before asking")]),
         Card(page: .chat, title: .key("Hermes follows up", .settings), within: [.key("Predictive")], rows: [.key("Let Hermes follow up"), .key("Start asking after")]),

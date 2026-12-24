@@ -233587,6 +233587,170 @@
           }
         }
       }
+    },
+    "Tool step haptics" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Haptik bei Werkzeugschritten"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vibración en cada paso de herramienta"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Retour haptique à chaque étape d’outil"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Haptik langkah alat"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Feedback aptico per i passaggi degli strumenti"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ツール実行ごとの触覚フィードバック"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "도구 단계 햅틱"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Haptyka kroków narzędzi"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vibração a cada etapa de ferramenta"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Отклик на шаги инструментов"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Araç adımı titreşimi"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "工具步骤触感反馈"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "工具步驟觸覺回饋"
+          }
+        }
+      }
+    },
+    "A soft tap for each tool step while a reply is written. The start and end of a reply are felt either way." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ein leichtes Tippen bei jedem Werkzeugschritt, während eine Antwort entsteht. Beginn und Ende einer Antwort spürst du in jedem Fall."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Un toque suave en cada paso de herramienta mientras se escribe una respuesta. El inicio y el final de la respuesta se sienten de todos modos."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Une légère tape à chaque étape d’outil pendant la rédaction d’une réponse. Le début et la fin d’une réponse se ressentent dans tous les cas."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ketukan halus untuk setiap langkah alat saat balasan ditulis. Awal dan akhir balasan tetap terasa."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Un tocco leggero a ogni passaggio di uno strumento mentre viene scritta una risposta. L’inizio e la fine di una risposta si avvertono comunque."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "返信の作成中、ツールの実行ごとに軽くタップします。返信の開始と終了は、どちらの設定でも伝わります。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "답장을 작성하는 동안 도구 단계마다 가볍게 진동합니다. 답장의 시작과 끝은 설정과 관계없이 느껴집니다."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Delikatne stuknięcie przy każdym kroku narzędzia podczas pisania odpowiedzi. Początek i koniec odpowiedzi poczujesz w obu przypadkach."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Um toque suave a cada etapa de ferramenta enquanto uma resposta é escrita. O início e o fim da resposta são sentidos de qualquer forma."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Лёгкий отклик на каждый шаг инструмента, пока пишется ответ. Начало и конец ответа ощущаются в любом случае."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Yanıt yazılırken her araç adımında hafif bir dokunuş. Yanıtın başı ve sonu her durumda hissedilir."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "回复生成期间，每个工具步骤轻触一下。无论开启与否，回复的开始和结束都会有触感。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "回覆產生期間，每個工具步驟輕觸一下。無論是否開啟，回覆的開始和結束都會有觸覺回饋。"
+          }
+        }
+      }
     }
   },
   "version" : "1.0"

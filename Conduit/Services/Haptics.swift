@@ -207,6 +207,7 @@ enum Haptics {
 #endif
 
     static let preferenceKey = "conduit.haptics"
+    static let toolStepsPreferenceKey = "conduit.haptics.toolSteps"
     static let enginePolicy = HapticsEnginePolicy.response
 
 
@@ -231,6 +232,11 @@ enum Haptics {
                 cancelLifecyclePattern()
             }
         }
+    }
+
+    /// Whether a reply's tool steps are felt, on by default.
+    static var toolStepsEnabled: Bool {
+        UserDefaults.standard.object(forKey: toolStepsPreferenceKey) as? Bool ?? true
     }
 
     static func soft() {
@@ -282,7 +288,7 @@ enum Haptics {
     }
 
     static func toolStarted() {
-        guard Date() >= lifecyclePatternEndsAt, emit(.toolStarted) else { return }
+        guard toolStepsEnabled, Date() >= lifecyclePatternEndsAt, emit(.toolStarted) else { return }
         softGenerator.impactOccurred(intensity: 0.65)
         softGenerator.prepare()
     }
