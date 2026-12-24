@@ -372,6 +372,9 @@ struct RichCardActionContext {
     /// Where a card is kept as a Live Page (KeepCardButton): the chat's
     /// host, while its plugin has "card-pages".
     var keeping: CardKeeping? = nil
+    /// Where a card's words and tables are written (ExportCardMenu), while
+    /// that host's plugin has "card-export".
+    var exports: CardExportAccess? = nil
     /// False on a kept card's page, which has no chat for a send to go to:
     /// its send buttons are left out.
     var sends = true

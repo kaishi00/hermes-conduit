@@ -483,6 +483,25 @@ extension AppStateVoiceCapabilityTests {
         XCTAssertEqual(field.startingValue, "0")
     }
 
+    func testACardsCodeChangesOnlyTheHalfOfAChartItBinds() throws {
+        let chart: [String: Any] = ["kind": "bar", "labels": ["A", "B"], "series": [["name": "Sales", "values": [1, 2]]]]
+        let drawn: [String: Any] = ["chart": ["labels": ["C", "D"], "series": [["name": "Other", "values": [8, 9]]]]]
+        func halves(_ keys: String...) throws -> ([String], [Double]) {
+            let element: [String: Any] = ["kind": "chart", "chart": chart, "bind": keys.map { ["to": $0, "expr": "x"] }]
+            let checked = try XCTUnwrap(CardCode.checkedElement(element, drawn: drawn)["chart"] as? [String: Any])
+            let series = try XCTUnwrap(checked["series"] as? [[String: Any]])
+            XCTAssertEqual(series.first?["name"] as? String, "Sales")
+            let values = (series.first?["values"] as? [Any] ?? []).compactMap { ($0 as? NSNumber)?.doubleValue }
+            return (checked["labels"] as? [String] ?? [], values)
+        }
+        let labels = try halves("labels")
+        XCTAssertEqual(labels.0, ["C", "D"])
+        XCTAssertEqual(labels.1, [1, 2])
+        let values = try halves("values")
+        XCTAssertEqual(values.0, ["A", "B"])
+        XCTAssertEqual(values.1, [8, 9])
+    }
+
     func testTheCardRuntimePageRunsOnlyItsOwnScript() throws {
         let runtime = try XCTUnwrap(CardRuntime.runtimeSource, "card-runtime.js ships in the app")
         XCTAssertTrue(runtime.contains("ConduitCardRuntime"))
@@ -1255,6 +1274,180 @@ extension AppStateVoiceCapabilityTests {
         given.filled = ["t"]
         XCTAssertFalse(given.looksLike(card))
         XCTAssertTrue(given.looksLike(given))
+    }
+
+    func testAnExportedCardIsTheOneOnScreen() {
+        let loan: [String: Any] = ["type": "composed", "title": "Loan", "code": "x", "actions": [["label": "Go", "action": "run"]], "sections": [
+            ["items": [["kind": "field", "id": "rate", "value": "3"], ["kind": "chart", "label": "Balance"], ["kind": "button", "label": "Run"]]],
+            ["items": [["kind": "table"]]],
+        ]]
+        XCTAssertEqual(CardExport.data(in: loan), ["Balance", nil])
+        XCTAssertEqual(CardExport.data(in: ["type": "table", "title": "Prices", "table": [String: Any]()]), ["Prices"])
+        let set = CardExport.card(loan, values: ["rate": "4.5"])
+        let items = ((set["sections"] as? [[String: Any]])?.first?["items"] as? [[String: Any]]) ?? []
+        XCTAssertEqual(items.first?["value"] as? String, "4.5")
+        let still = CardExport.still(set)
+        XCTAssertNil(still["code"])
+        XCTAssertNil(still["actions"])
+        XCTAssertEqual(((still["sections"] as? [[String: Any]])?.first?["items"] as? [[String: Any]])?.count, 3, "each part keeps its place")
+        XCTAssertEqual(CardExport.filename("Loan: a/b\n\"c\"", "png"), "Loan a b c.png")
+        XCTAssertEqual(CardExport.filename(" ", "csv"), "Card.csv")
+        XCTAssertEqual(CardExport(["markdown": "m", "tables": [["title": NSNull(), "csv": "a"]]])?.tables, [.init(title: nil, csv: "a")])
+        XCTAssertNil(CardExport(["error": "no"]))
+    }
+
+    /// The whole card, with a table wider than a phone and more rows than
+    /// the card shows at first.
+    @MainActor
+    func testACardsPictureHoldsAllOfIt() async throws {
+        let columns = (1...12).map { "Column \($0)" }
+        let rows = (1...30).map { row in columns.map { _ in String(row * 1_234_567) } }
+        let card: [String: Any] = ["type": "composed", "title": "Years", "sections": [["items": [
+            ["kind": "text", "text": "Every year"], ["kind": "table", "table": ["columns": columns, "rows": rows]],
+        ]]]]
+        let data = await CardPicture.png(of: card, in: EnvironmentValues())
+        let picture = try XCTUnwrap(try XCTUnwrap(data).withUnsafeBytes { UIImage(data: Data($0)) }?.cgImage)
+        XCTAssertGreaterThan(picture.width, 1_200, "every column")
+        XCTAssertGreaterThan(picture.height, 1_500, "every row")
+        // The last rows are drawn: the foot isn't one flat color.
+        let foot = try XCTUnwrap(picture.cropping(to: CGRect(x: 0, y: picture.height - 220, width: picture.width, height: 120)))
+        let shades = try XCTUnwrap(foot.dataProvider?.data as Data?)
+        XCTAssertGreaterThan(Set(shades).count, 8)
+    }
+
+    /// A page kept on another dashboard goes by that dashboard's plugin, not the one on screen's.
+    @MainActor
+    func testAKeptPageExportsWhenItsOwnDashboardCan() {
+        let here = SavedDashboard(id: UUID(), label: "Here", normalizedURL: "https://here-\(UUID().uuidString.lowercased()).invalid")
+        let far = SavedDashboard(id: UUID(), label: "Far", normalizedURL: "https://far-\(UUID().uuidString.lowercased()).invalid")
+        let appState = AppState(dashboardRegistry: SavedDashboardRegistry(activeDashboardID: here.id, dashboards: [here, far]))
+        let connection = HermesConnection(baseUrl: far.normalizedURL, ticket: "t")
+        let client = HermesClient(connection: connection, profile: "default", keepaliveInterval: nil, monitorsPath: false)
+        let held = HeldDashboardRequests(baseURL: far.normalizedURL, dashboardID: far.id)
+        addTeardownBlock { @MainActor in held.releaseAll() }
+        let kept = KeptDashboardRuntime(client: client, bridge: held.bridge, connection: connection, keptAt: Date())
+        appState.keptDashboardRuntimes[far.id] = kept
+        let page = PageSource(profile: "default", dashboardID: far.id)
+        XCTAssertFalse(appState.pagesClient(for: page).exports, "not told yet")
+        kept.runtime.notifierPlugin.state = .reported(version: nil, capabilities: [CardExportAccess.capability])
+        XCTAssertTrue(appState.pagesClient(for: page).exports)
+        XCTAssertFalse(appState.pagesClient(for: PageSource(profile: "default")).exports)
+    }
+
+    /// Its live picture, or the frame it's scrubbed to.
+    @MainActor
+    func testACardsPictureShowsTheFrameItIsScrubbedTo() async throws {
+        let appState = AppState()
+        let files = GatewayMediaDataURLResolver(appState: appState, profile: "default")
+        // The first frame is wide and low, the live one square: each makes its own height.
+        for (path, mtime, size) in [("/opt/data/a.png", 1, CGSize(width: 400, height: 40)), ("/opt/data/b.png", 2, CGSize(width: 400, height: 400))] {
+            let image = UIGraphicsImageRenderer(size: size).image { drawn in
+                UIColor.systemBlue.setFill()
+                drawn.fill(CGRect(origin: .zero, size: size))
+            }
+            let key = try XCTUnwrap(files.imageCacheKey(forCardMediaPath: path, mtime: Int64(mtime)))
+            TranscriptPictureMemory.remember(image, for: key, savingTo: nil)
+        }
+        defer { TranscriptPictureMemory.forgetAll() }
+        var environment = EnvironmentValues()
+        environment.gatewayMediaFiles = files
+        let card: [String: Any] = ["type": "composed", "title": "Screen", "live": "screen",
+                                   "frames": [["url": "MEDIA:/opt/data/a.png", "mtime": 1], ["url": "MEDIA:/opt/data/b.png", "mtime": 2]],
+                                   "sections": [["items": [["kind": "image", "url": "MEDIA:/opt/data/b.png", "mtime": 2]]]]]
+        func height(_ look: CardLook) async throws -> Int {
+            let data = await CardPicture.png(of: card, as: look, in: environment)
+            return try XCTUnwrap(try XCTUnwrap(data).withUnsafeBytes { UIImage(data: Data($0)) }?.cgImage).height
+        }
+        let live = try await height(CardLook())
+        let scrubbed = try await height(CardLook(frame: .gateway(path: "/opt/data/a.png", mtime: 1)))
+        XCTAssertGreaterThan(live, scrubbed + 100)
+    }
+
+    /// An image low in a grid that has left the memory cache is loaded again before the picture's taken.
+    @MainActor
+    func testACardsPictureHoldsAnImageThatLoadsAgain() async throws {
+        let appState = AppState()
+        let files = GatewayMediaDataURLResolver(appState: appState, profile: "default")
+        let path = "/opt/data/\(UUID().uuidString).png"
+        let key = try XCTUnwrap(files.imageCacheKey(forCardMediaPath: path, mtime: 1))
+        let bytes = UIGraphicsImageRenderer(size: CGSize(width: 400, height: 400)).pngData { drawn in
+            UIColor.systemBlue.setFill()
+            drawn.fill(CGRect(x: 0, y: 0, width: 400, height: 400))
+        }
+        let kept = try XCTUnwrap(TranscriptImageCache.store(bytes, fileExtension: "png", for: key))
+        defer {
+            try? FileManager.default.removeItem(at: kept)
+            TranscriptPictureMemory.forgetAll()
+        }
+        XCTAssertNil(TranscriptPictureMemory.image(for: key))
+        var environment = EnvironmentValues()
+        environment.gatewayMediaFiles = files
+        let lines: [[String: Any]] = (1...12).map { ["kind": "text", "text": "Line \($0)"] }
+        let card: [String: Any] = ["type": "composed", "title": "Grid", "sections": [
+            ["items": lines],
+            ["layout": "grid", "items": [["kind": "image", "url": "MEDIA:\(path)", "mtime": 1]]],
+        ]]
+        let loaded = await CardPicture.png(of: card, in: environment)
+        XCTAssertNotNil(TranscriptPictureMemory.image(for: key), "it was loaded")
+        let fromMemory = await CardPicture.png(of: card, in: environment)
+        XCTAssertNotNil(loaded)
+        XCTAssertEqual(loaded, fromMemory)
+    }
+
+    @MainActor
+    func testACardsPictureWaitsForItsImages() async {
+        let loads = PictureLoads()
+        loads.begin()
+        let late = await loads.finish(within: .milliseconds(120))
+        XCTAssertFalse(late)
+        Task {
+            try? await Task.sleep(for: .milliseconds(120))
+            loads.end()
+        }
+        let done = await loads.finish(within: .seconds(10))
+        XCTAssertTrue(done)
+    }
+
+    /// The tab picked on screen, and a very tall card whole rather than cut.
+    @MainActor
+    func testACardsPictureIsAsTheCardLooks() async throws {
+        let card: [String: Any] = ["type": "composed", "title": "Plans", "sections": [
+            ["id": "plans", "layout": "tabs", "items": [[String: Any]]()],
+            ["in": "plans", "label": "Short", "items": [["kind": "text", "text": "One line"]]],
+            ["in": "plans", "label": "Long", "items": (1...12).map { ["kind": "text", "text": "Line \($0)"] }],
+        ]]
+        func height(_ look: CardLook) async throws -> Int {
+            let data = await CardPicture.png(of: card, as: look, in: EnvironmentValues())
+            return try XCTUnwrap(try XCTUnwrap(data).withUnsafeBytes { UIImage(data: Data($0)) }?.cgImage).height
+        }
+        let first = try await height(CardLook())
+        let second = try await height(CardLook(tabs: [0: 1]))
+        XCTAssertGreaterThan(second, first + 200)
+
+        // Biggest first, as its user sorted it: another picture of the same size.
+        let table: [String: Any] = ["type": "composed", "title": "Sizes", "sections": [["items": [
+            ["kind": "table", "table": ["columns": ["Size"], "rows": [["1"], ["8"]]]],
+        ]]]]
+        let asCame = await CardPicture.png(of: table, in: EnvironmentValues())
+        let again = await CardPicture.png(of: table, in: EnvironmentValues())
+        XCTAssertNotNil(asCame)
+        XCTAssertEqual(asCame, again)
+        let sorted = await CardPicture.png(of: table, as: CardLook(sorts: [[0, 0]: RichTableSort(column: 0, ascending: false)]), in: EnvironmentValues())
+        XCTAssertNotNil(sorted)
+        XCTAssertNotEqual(asCame, sorted)
+
+        let buttons: [String: Any] = ["type": "composed", "title": "Go", "sections": [
+            ["items": [["kind": "button", "label": "Site", "action": "open", "target": "https://example.com"]]],
+        ]]
+        let onlyButtons = await CardPicture.png(of: buttons, in: EnvironmentValues())
+        XCTAssertNotNil(onlyButtons, "a card of buttons still has its title")
+
+        XCTAssertEqual(CardPicture.fittingScale(CGSize(width: 480, height: 900)), 2)
+        XCTAssertEqual(CardPicture.fittingScale(CGSize(width: 480, height: 16_000)), 1)
+        XCTAssertEqual(try XCTUnwrap(CardPicture.fittingScale(CGSize(width: 1_600, height: 8_000))), 1.58, accuracy: 0.01)
+        XCTAssertNil(CardPicture.fittingScale(CGSize(width: 4_000, height: 8_000)))
+        XCTAssertNil(CardPicture.fittingScale(CGSize(width: 480, height: 40_000)))
+        XCTAssertNil(CardPicture.fittingScale(CGSize(width: 480, height: 0)))
     }
 
     @MainActor

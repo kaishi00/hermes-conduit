@@ -358,6 +358,8 @@ struct ReplyCardBlock<Code: View>: View {
     @Environment(\.chatRowsKeptChat) private var keptChat
     @StateObject private var model = ReplyCardModel()
     @State private var isLate = false
+    /// The card as it stands on screen, for its Export menu.
+    @State private var drawn = DrawnCard()
 
     /// Whether a fenced block's language makes it a card.
     static func draws(_ language: String) -> Bool { TranscriptDirectives.isCardLanguage(language) }
@@ -380,8 +382,14 @@ struct ReplyCardBlock<Code: View>: View {
                 if let card = shown.card {
                     RichComposedCard(card: card, growing: ReplyCards.unfilled(shown.markup),
                                      whole: isComplete ? ReplyCards.unfilled(markup) : nil, filled: shown.filled)
-                    if isComplete, let keeping = context?.keeping {
-                        KeepCardButton(markup: markup, keeping: keeping)
+                        .environment(\.drawnCard, drawn)
+                    if isComplete {
+                        HStack(alignment: .top, spacing: 20) {
+                            if let keeping = context?.keeping {
+                                KeepCardButton(markup: markup, keeping: keeping)
+                            }
+                            ExportCardMenu(title: card.title, drawn: drawn, access: context?.exports)
+                        }
                     }
                 } else {
                     RichBoardMarkdown(markdown: shown.markdown)

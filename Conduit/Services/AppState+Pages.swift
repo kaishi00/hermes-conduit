@@ -90,7 +90,8 @@ extension AppState {
     func pagesClient(for source: PageSource) -> PagesClient {
         if let pagesClientOverride { return pagesClientOverride(source) }
         let visit = dashboardSwitchGeneration
-        return PagesClient(profile: source.profile) { [weak self] path, method, body in
+        let plugin = if let id = source.dashboardID { runtime(for: id)?.notifierPlugin } else { Optional(notifierPlugin) }
+        return PagesClient(profile: source.profile, request: { [weak self] path, method, body in
             // A request a switch outdated would read or write another
             // dashboard's page of the same id.
             guard let self, visit == self.dashboardSwitchGeneration else { throw DashboardTicketBridgeError.notReady }
@@ -103,6 +104,6 @@ extension AppState {
             guard let bridge else { throw DashboardTicketBridgeError.notReady }
             return try await bridge.requestJSON(path: path, method: method, body: body,
                                                 timeoutMilliseconds: method == "GET" ? 30_000 : 20_000)
-        }
+        }, exports: plugin?.reports(CardExportAccess.capability) == true)
     }
 }
