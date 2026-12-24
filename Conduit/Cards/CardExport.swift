@@ -301,7 +301,8 @@ enum CardPicture {
         window.accessibilityElementsHidden = true
         window.overrideUserInterfaceStyle = environment.colorScheme == .dark ? .dark : .light
         window.rootViewController = host
-        window.frame = CGRect(x: 0, y: 0, width: wide, height: 100)
+        // As tall as the card from the start, so a grid makes its lower images too and they're waited for.
+        window.frame = CGRect(x: 0, y: 0, width: wide, height: min(max(100, ideal.height.rounded(.up)), maxSide, maxArea / wide))
         window.isHidden = false
         defer {
             window.isHidden = true
