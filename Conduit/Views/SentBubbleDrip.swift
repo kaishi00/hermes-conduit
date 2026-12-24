@@ -299,7 +299,8 @@ final class SentBubbleDripPlayer: NSObject {
         self.origin = origin
         thread.path = nil
         thread.contentsScale = view.traitCollection.displayScale
-        view.layer.addSublayer(thread)
+        // Behind the rows, so the message's time stays readable over it.
+        view.layer.insertSublayer(thread, at: 0)
         let link = CADisplayLink(target: self, selector: #selector(draw(_:)))
         link.add(to: .main, forMode: .common)
         self.link = link
