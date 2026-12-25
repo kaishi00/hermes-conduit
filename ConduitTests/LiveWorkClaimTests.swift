@@ -31,6 +31,10 @@ final class LiveWorkClaimTests: XCTestCase {
             "Got it, I'll update it. Anything else?",
             "I've created the note, if you still want it.",
             "I've created the note. I haven't added the chart yet.",
+            "I've added a song to the playlist.",
+            "I've created a song list.",
+            "I've created the note. I haven't heard back from Hermes yet.",
+            "I've added it. I haven't added the chart yet.",
             "Okay, sure, great, right, I'll update the project note with the new height.",
         ]
         for text in claims { XCTAssertTrue(LiveWorkClaim.claimsWork(text), text) }
@@ -76,6 +80,7 @@ final class LiveWorkClaimTests: XCTestCase {
             "Okay, great.",
             "Did you create the note?",
             "So is it done?",
+            "Uh, is it done?",
             "What's on it?",
             "Is it done? I can't see it.",
             " ",
@@ -191,6 +196,9 @@ final class LiveWorkClaimTests: XCTestCase {
     }
 
     func testAReadOfThePhoneIsNotTheWorkWhicheverKind() {
+        for tool in ["phone_add", "phone_alarm", "maps", "present_confirm", "start_job", "read_feeds"] {
+            XCTAssertFalse(LiveWorkClaim.onlyLooksUp(tool: tool), tool)
+        }
         for tool in ["conduit_calendar", "conduit_phone", "conduit_health", "conduit_location"] {
             var claim = asked()
             claim.acted(tool: tool, at: 10.5)

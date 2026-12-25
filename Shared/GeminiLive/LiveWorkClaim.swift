@@ -82,7 +82,7 @@ struct LiveWorkClaim {
 
     /// The voice called a tool or delegated.
     mutating func acted(tool: String? = nil, at: TimeInterval) {
-        if let tool, Self.lookups.contains(tool) || tool.hasPrefix(Self.phoneRead) { return }
+        if let tool, Self.onlyLooksUp(tool: tool) { return }
         wordsDue = !owed && !heardSinceReply
         settled(at: at)
     }
@@ -169,12 +169,17 @@ struct LiveWorkClaim {
     /// counts. So do list_jobs, read_last_reply and read_chat: what they
     /// return can say that earlier work is done.
     private static let lookups: Set<String> = ["web_search", "recall_memory", "find_chat", "open_chat"]
-    /// The phone's own data, whichever kinds the host lists (/voice-tools):
-    /// a call only reads it.
-    private static let phoneRead = "conduit_"
 
-    /// The same, as GPT-Live marks them on a delegation. The phone's reads
-    /// aren't here: their markers come from the host (VoiceHostTool.marked).
+    /// Whether a tool only looks something up. What the host lists
+    /// (/voice-tools) starts with "conduit_", and a call only reads it (the
+    /// plugin's VOICE_ACTIONS). The phone's own tools (phone_add, maps,
+    /// present_confirm) act, and aren't named so.
+    static func onlyLooksUp(tool: String) -> Bool {
+        lookups.contains(tool) || tool.hasPrefix("conduit_")
+    }
+
+    /// The lookups as GPT-Live marks them on a delegation. The host's reads
+    /// aren't here: their markers come from it (VoiceHostTool.marked).
     static func isLookup(delegation text: String) -> Bool {
         matches(text.lowercased(), #"^\s*(?:look\s*-?\s*up\s*:|find\s+(?:a\s+|the\s+|my\s+)?chats?\s*:|open\s+(?:the\s+|my\s+)?(?:chats?|conversations?)\b)"#)
     }
@@ -183,8 +188,9 @@ struct LiveWorkClaim {
     private static let doVerbs = "create|update|add|save|send|edit|delete|remove|rename|schedule|book|record|log|set up|change|move"
     private static let things = "note|file|document|list|reminder|event|message|email|task|change|entry|page"
     private static let the = "(?:a|an|the|that|those|this|your) (?:[a-z]+ ){0,2}"
-    /// Not things to make: idioms, and what the voice can simply say.
-    private static let notThings = #"(?! (?:up|on|my mind|the subject|the channel|(?:a|an|the|another|some) (?:[a-z-]+ ){0,2}(?:joke|poem|story|riddle|song|haiku|limerick|rhyme|idea)s?)\b)"#
+    /// Not things to make: idioms, and what the voice can simply say, unless
+    /// it goes somewhere ("a song to the playlist").
+    private static let notThings = #"(?! (?:up|on|my mind|the subject|the channel|(?:a|an|the|another|some) (?:[a-z-]+ ){0,2}(?:joke|poem|story|riddle|song|haiku|limerick|rhyme|idea)s?(?! (?:to|in|on|list|note|file)\b))\b)"#
     /// "I've created the note", "I just added that", "I've made the change".
     private static let done = #"\b(?:i've|i have|i)(?: (?:just|now|already|also|gone ahead and|went ahead and))* (?:(?:\#(doneVerbs))\b\#(notThings)|(?:made|written|wrote) \#(the)(?:\#(things))s?\b)"#
     /// "The note has been updated", "Your reminder is set up".
@@ -197,11 +203,11 @@ struct LiveWorkClaim {
     /// A promise longer than this is an answer that happens to open like one.
     private static let promiseWords = 12
     /// "Actually, I haven't created it yet."
-    private static let takenBack = #"\b(?:haven't|have not|hasn't|has not|didn't|did not|not yet|isn't done|wasn't done)\b"#
+    private static let takenBack = #"\b(?:haven't|have not|hasn't|has not|didn't|did not)(?: (?:actually|really|yet|been))* (?:\#(doneVerbs)|\#(doVerbs)|done|do|made|make|written|write)\b|\bnot yet\b|\b(?:isn't|wasn't|not) done\b"#
     /// A question that only closes a reply: it doesn't put the work to the user.
     private static let closingQuestion = #"\b(?:anything|something|what) else\b"#
     private static let pleasantry = #"^(?:(?:thanks|thank you|okay|ok|great|cool|nice|perfect|awesome|good|got it|alright|wow|hello|hi|hey|bye|goodbye|so much|very much|a lot)\b[\s,.!]*)+$"#
-    private static let statusQuestion = #"^(?:(?:so|and|but|okay|ok|hey|wait|um|well)[\s,]+)*(?:did|have you|has|is|are|was|were|what|when|where|which|who|why|how)\b"#
+    private static let statusQuestion = #"^(?:(?:so|and|but|okay|ok|hey|wait|um|uh|er|hmm|oh|well)[\s,.…]+)*(?:did|have you|has|is|are|was|were|what|when|where|which|who|why|how)\b"#
     private static let lead = #"(?:(?:and|then|also|please|now|okay|ok|so|instead|just|actually|yes|no|can you|could you|would you|will you|go ahead and|i want you to|i need you to)[\s,]+)*"#
     private static let order = #"^\#(lead)(?:\#(doVerbs)|make|put|write|tell|text|email|call|remind|remember)\b"#
     /// An order for what is already under discussion: it can answer a
@@ -258,7 +264,7 @@ struct LiveWorkClaim {
     }
 
     private static let determiners: Set<String> = ["the", "a", "an", "any", "your", "that", "this"]
-    private static let notNames: Set<String> = ["yet", "now", "with", "for", "to", "on", "in", "of", "and", "or", "but", "so", "because", "is", "was", "has", "have", "isn't", "wasn't", "hasn't", "haven't"]
+    private static let notNames: Set<String> = ["i", "you", "we", "they", "it", "yet", "now", "with", "for", "to", "on", "in", "of", "and", "or", "but", "so", "because", "is", "was", "has", "have", "isn't", "wasn't", "hasn't", "haven't"]
 
     /// What a line names: up to three words after "the", "your" and the like.
     private static func named(_ text: String) -> Set<String> {
@@ -266,18 +272,19 @@ struct LiveWorkClaim {
             .split { !($0.isASCII && ($0.isLetter || $0.isNumber)) && $0 != "'" && $0 != "-" }.map(String.init)
         var found: Set<String> = []
         for (index, word) in words.enumerated() where determiners.contains(word) {
-            found.formUnion(words[(index + 1)...].prefix(3).prefix { !notNames.contains($0) })
+            found.formUnion(words[(index + 1)...].prefix(3).prefix { !notNames.contains($0) && !determiners.contains($0) })
         }
         return found
     }
 
     /// Whether `line` takes `claim` back, and doesn't only say something
-    /// else isn't done ("I haven't added the chart yet.").
+    /// else isn't done ("I haven't added the chart yet."). In doubt it
+    /// doesn't: nothing ran either way, so the note is still true.
     private static func takesBack(_ line: String, claim: String) -> Bool {
         guard matches(line, takenBack) else { return false }
         let denied = named(line)
         let claimed = named(claim)
-        return denied.isEmpty || claimed.isEmpty || !denied.isDisjoint(with: claimed)
+        return denied.isEmpty || !denied.isDisjoint(with: claimed)
     }
 
     /// The reply leaves the user something to answer about the work.

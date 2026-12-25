@@ -2957,12 +2957,35 @@ extension VoiceConversationControllerTests {
 
     /// The tracker's own reading of a lookup's marker matches what routes it.
     func testLookupsKnownToTheClaimCheckAreTheOnesTheBridgeRoutes() {
-        let forms = ["Look up: weather", "lookup: weather", "Look-up: weather", "Find chat: trip", "Find my chats: trip", "Find the chat: trip",
+        let forms = ["Look up: weather", "lookup: weather", "Look-up: weather", "Find chat: trip", "Find my chats: trip", "Find my chat: budget", "Open chats: 2", "Find the chat: trip",
                      "Open chat: 2", "Open chat 2", "Open my chat 2", "Open conversation: 2", "Read chat: 2", "Find the note", "Create a note", "Job 2: blue"]
         for form in forms {
             let routed = GPTLiveDelegationBridge.lookUpMarker(in: form) != nil || VoiceChatToolText.findChatMarker(in: form) != nil
                 || VoiceChatToolText.openChatMarker(in: form) != nil
             XCTAssertEqual(LiveWorkClaim.isLookup(delegation: form), routed, form)
+        }
+    }
+
+    /// "Phone Add:" adds the event itself, at once: "I've added it" is true,
+    /// and a note that nothing ran would have it added twice. A read of the
+    /// calendar adds nothing.
+    func testGPTLivePhoneToolThatActsSettlesTheRequestAndAReadDoesNot() async {
+        for (name, marker, told) in [("phone_add", "Phone Add: {}", 0), ("conduit_calendar", "Calendar: {}", 1)] {
+            var current = Date(timeIntervalSince1970: 1_000)
+            let (controller, session, supervisor, _) = makeGPTController(clock: { current })
+            supervisor.hostTools = [VoiceHostTool(name: name, description: "", parameters: [:], key: "phone")]
+            await controller.start()
+            session.becomeReady()
+            session.onEvent?(.turnDone(role: "user", transcript: "Add a dentist appointment on Tuesday."))
+            session.onEvent?(.delegation(id: "del_1", text: marker))
+            await settle(40)
+            session.onEvent?(.turnDone(role: "assistant", transcript: "I've added the dentist appointment."))
+            for _ in 0..<3 {
+                current += 20
+                controller.flushPendingContextIfIdle()
+            }
+            XCTAssertEqual(session.speakable.filter { $0.text == LiveWorkClaim.delegationNote }.count, told, name)
+            controller.stop()
         }
     }
 

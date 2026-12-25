@@ -685,6 +685,9 @@ final class WatchDirectCallModel: ObservableObject {
         modelTurnActive = false
         lastModelTurnEndedAt = now
         lastPlaybackEndedAt = now
+        // What was said before the tap was heard, and isn't the next reply's.
+        if engine != .localLive { workClaim.said(replyWords, at: now) }
+        replyWords = ""
         openAssistantLine = nil
         awaitingFirstAudio = false
         if phase == .speaking { phase = .listening }

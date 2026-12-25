@@ -1890,8 +1890,12 @@ final class GPTLiveConversationController: ObservableObject {
     /// Runs a delegation: the model's, or Conduit's own when the model said
     /// it was sending but made none (#945).
     private func takeDelegation(id: String, text: String) {
-        // A lookup isn't the work the user asked for.
-        if !LiveWorkClaim.isLookup(delegation: text), VoiceHostTool.marked(in: text, tools: supervisor.hostTools) == nil { workClaim.acted(at: now().timeIntervalSinceReferenceDate) }
+        // A lookup isn't the work the user asked for; the phone's own tools
+        // ("Phone Add:") do it.
+        let marked = VoiceHostTool.marked(in: text, tools: supervisor.hostTools)?.tool.name
+        if !LiveWorkClaim.isLookup(delegation: text), !(marked.map(LiveWorkClaim.onlyLooksUp(tool:)) ?? false) {
+            workClaim.acted(at: now().timeIntervalSinceReferenceDate)
+        }
         if cardSpeechTarget != nil || confirmSpeechTarget != nil {
             // A model delegation may arrive before the final transcript.
             // Wait to tell a clear card choice apart from ordinary work.
