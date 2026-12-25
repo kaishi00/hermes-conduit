@@ -148,7 +148,7 @@ def chain(name):
     return next(r["chain"] for r in reviewers if r["reviewer"] == name)
 
 
-SECOND_REVIEWER = "DeepSeek, then Beam"
+SECOND_REVIEWER = "Hy4.1 Flash, then DeepSeek or Beam"
 # The chain's mechanics (a key at its limit, a slow model, a failed review
 # falling through) are tested on a fixed chain of two keys for one model and
 # a last model, so changing the live second reviewer's models (ALL_REVIEWERS)
