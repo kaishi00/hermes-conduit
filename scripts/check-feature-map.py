@@ -172,8 +172,10 @@ def shape_problems(text):
         if not siblings[len(PARTS[SIBLINGS]):].strip():
             problems.append((order[SIBLINGS], f"{name!r} names no siblings: list them on the "
                                               "Siblings line, after **Siblings:**."))
+        # The optional Discovery line after it (scripts/check-guides.py) isn't its reason.
+        discovery = min([n for n, line in lines if line.startswith("**Discovery:**")] + [order[CODE]])
         desktop = " ".join(line.strip() for n, line in lines
-                           if order[DESKTOP] <= n < order[CODE])[len(PARTS[DESKTOP]):].strip()
+                           if order[DESKTOP] <= n < min(discovery, order[CODE]))[len(PARTS[DESKTOP]):].strip()
         problem = desktop_problem(desktop)
         if problem:
             problems.append((order[DESKTOP], f"{name!r}: {problem}"))
@@ -197,7 +199,8 @@ def unchecked_edits(base_text, text, pr, main_text=None, main_base_text=None):
     from the PR."""
     def body(lines):
         # Blank lines at the end come and go as entries are added after it.
-        # The Desktop app line (up to Code) carries its own reference.
+        # The Desktop app line (up to Code) carries its own reference, and
+        # the Discovery line after it the guides it links.
         kept, desktop = [], False
         for _, line in lines:
             if line.startswith(PARTS[DESKTOP]):
@@ -229,14 +232,19 @@ def unchecked_edits(base_text, text, pr, main_text=None, main_base_text=None):
     return problems
 
 
-def on_main(repo, path, attempts=3):
-    """Whether this sibling repo's main has this file."""
+def read_main(repo, path):
+    """This file on the sibling repo's main (scripts/check-guides.py), or None."""
+    return on_main(repo, path, method="GET") or None
+
+
+def on_main(repo, path, attempts=3, method="HEAD"):
+    """Whether this sibling repo's main has this file; with GET, its bytes."""
     request = urllib.request.Request(RAW.format(repo=repo) + urllib.parse.quote(path),
-                                     method="HEAD")
+                                     method=method)
     for attempt in range(attempts):
         try:
-            with urllib.request.urlopen(request, timeout=15):
-                return True
+            with urllib.request.urlopen(request, timeout=15) as response:
+                return True if method == "HEAD" else response.read()
         except urllib.error.HTTPError as error:
             if error.code == 404:
                 return False

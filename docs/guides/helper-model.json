@@ -1,0 +1,46 @@
+{
+  "title": "Pick a helper for a bot’s workstreams",
+  "level": "guided",
+  "feature": "Bot workstreams",
+  "benefit": "A small, fast model coordinates a bot’s workstreams, so its main chat model doesn’t have to.",
+  "discover": "Once, in a bot’s Work panel, with two or more workstreams open and no helper picked.",
+  "needs": [
+    "Coordination on, with a helper in use",
+    "A connected provider with a decision model or a small chat model"
+  ],
+  "ready": "Hermes says whether a helper is picked. Nothing shows until it has answered, or once one is.",
+  "setup": [
+    "Choose a helper model opens that bot’s own list",
+    "Pick one of the Recommended models, or any other"
+  ],
+  "resume": "Edit Bot > Work keeps the choice and what it does, after Not now too.",
+  "success": "The helper’s page shows the picked model in place of the automatic one.",
+  "apps": {
+    "ios": {
+      "status": "available",
+      "tip": "HelperModelTip",
+      "opens": "Conduit/Views/BotWorkSettingsView.swift#opensHelper",
+      "code": [
+        "Conduit/Views/HelperModelTip.swift#struct HelperModelTipCard",
+        "ConduitTests/BotWorkstreamsTests.swift#HelperModelTip"
+      ],
+      "strings": [
+        "Choose a helper model",
+        "Not now"
+      ]
+    },
+    "desktop": {
+      "status": "available",
+      "tip": "helperModel",
+      "opens": "desktop/src/renderer/src/components/BotWorkSettings.tsx#retireTip('helperModel')",
+      "code": [
+        "desktop/src/renderer/src/components/Tips.tsx#function HelperModelTip",
+        "desktop/test/helperTip.test.ts"
+      ],
+      "strings": [
+        "Choose a helper model",
+        "Not now"
+      ]
+    }
+  }
+}

@@ -1,0 +1,35 @@
+{
+  "title": "Arrange your bots",
+  "level": "hint",
+  "feature": "Bots Home",
+  "benefit": "Put the bots you use most where you want them, and start a group chat by dropping one bot on another.",
+  "discover": "Once, beside the bots, when there are two or more to arrange.",
+  "needs": [
+    "Two or more bots"
+  ],
+  "success": "A bot moves to where it was dropped, or a group chat with both bots begins.",
+  "apps": {
+    "ios": {
+      "status": "available",
+      "tip": "BotsHomeGesturesTip",
+      "code": [
+        "Conduit/Views/V2/V2BotsHome.swift#struct BotsHomeGesturesTip",
+        "ConduitTests/StarterFacesTests.swift#testTipsTakeTurnsAndWaitForBanners"
+      ],
+      "strings": [
+        "Arrange your bots"
+      ]
+    },
+    "desktop": {
+      "status": "available",
+      "tip": "botsGestures",
+      "code": [
+        "desktop/src/renderer/src/components/Tips.tsx#function BotsGesturesTip",
+        "desktop/test/tips.test.ts"
+      ],
+      "strings": [
+        "Arrange your bots"
+      ]
+    }
+  }
+}

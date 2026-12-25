@@ -1,0 +1,28 @@
+{
+  "title": "Talk to your bot",
+  "level": "guided",
+  "feature": "Starting a call",
+  "benefit": "Say it instead of typing it, and hear the answer.",
+  "discover": "From the call button and an empty call screen, and in a chat with someone who hasn’t called yet.",
+  "needs": [
+    "The microphone allowed",
+    "A voice for Classic, or a key for a Live provider"
+  ],
+  "ready": "What is already set up decides the first button: set up, finish setup, or start the call.",
+  "setup": [
+    "Choose Classic or Live, with what each needs and which costs money",
+    "Allow the microphone",
+    "Pick a voice"
+  ],
+  "resume": "From the call button and Settings > Voice, at the first step not done.",
+  "success": "A first call in which the person spoke and heard an answer.",
+  "apps": {
+    "ios": {
+      "status": "planned",
+      "note": "Finish setting up’s voice row opens Settings > Voice today, and stops there."
+    },
+    "desktop": {
+      "status": "planned"
+    }
+  }
+}

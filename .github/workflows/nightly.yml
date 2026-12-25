@@ -131,6 +131,14 @@ jobs:
             jq -r '.ui_shards | to_entries[] | "- UI shard \(.key + 1): \(.value | split(",") | length) classes"' ci-artifacts/hosted.json
           } >> "$GITHUB_STEP_SUMMARY"
 
+      - name: Feature discovery coverage
+        # Which features have a guide and which nobody has looked at, in this
+        # run's summary. A report only: it opens no issue and fails nothing.
+        if: steps.backup.outputs.skip != 'true'
+        continue-on-error: true
+        timeout-minutes: 1
+        run: python3 scripts/check-guides.py --coverage >> "$GITHUB_STEP_SUMMARY"
+
   unit:
     # Moved here from ci.yml in CI v5: the whole unit suite, minus the timing
     # families, in balanced shards.

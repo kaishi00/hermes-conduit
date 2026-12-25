@@ -1,0 +1,38 @@
+{
+  "title": "Finish setting up",
+  "level": "guided",
+  "feature": "Conduit plugin update",
+  "benefit": "Notifications, calls from Hermes and voice work from the first day, instead of being found one by one later.",
+  "discover": "At the top of Chats and Bots, after the first connection to a dashboard added on this iPhone.",
+  "needs": [
+    "A connected dashboard"
+  ],
+  "ready": "Each row reads what is already there: the plugin on the host, whether iOS allows notifications, and a voice that can start. A finished one has a check and no button.",
+  "setup": [
+    "Install or update the Conduit plugin",
+    "Turn on notifications",
+    "Set up voice"
+  ],
+  "resume": "The card stays until every row is done or Not now. After that, each step is on its own page in Settings.",
+  "success": "All three rows have a check, and the card goes.",
+  "apps": {
+    "ios": {
+      "status": "available",
+      "opens": "conduit://settings/voice",
+      "code": [
+        "Conduit/Views/V2/V2FinishSetupCard.swift#struct V2FinishSetupCard",
+        "Conduit/Services/AppState+FinishSetup.swift#struct FinishSetupStatus",
+        "ConduitTests/GatewayRestartTests+PluginUpdate.swift#testFinishSetupPendingHoldsTheNoticeUntilItEnds"
+      ],
+      "strings": [
+        "Finish setting up",
+        "Turn on",
+        "Set up"
+      ]
+    },
+    "desktop": {
+      "status": "gap",
+      "note": "No such card: the plugin, notifications and voice are each set up on their own page in Settings."
+    }
+  }
+}
