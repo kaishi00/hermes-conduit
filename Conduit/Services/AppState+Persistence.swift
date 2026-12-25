@@ -924,6 +924,24 @@ extension AppState {
         // load: a chat not in the live one yet goes by the id on screen, not
         // by the row that lists it.
         let listsEveryChat = savedChatListForActiveScope == nil
+        if let workstream = openWorkstreamSession {
+            // Hidden from the Chats list, so no row names its copy: the id
+            // the plugin lists it under does, which its next open asks for
+            // (`presentSavedWorkstreamWhileOpening`). Never the chat a
+            // launch with nothing to resume shows.
+            offlineChatCache.record(
+                dashboardID: dashboardID,
+                profile: activeProfile,
+                sessionID: workstream.id,
+                identities: workstream.ownIDs,
+                title: workstream.title,
+                messages: messages,
+                sessions: sessions,
+                listsEveryChat: listsEveryChat,
+                becomesLastOpened: false
+            )
+            return
+        }
         offlineChatCache.record(
             dashboardID: dashboardID,
             profile: activeProfile,
@@ -935,6 +953,16 @@ extension AppState {
             sessions: sessions,
             listsEveryChat: listsEveryChat
         )
+    }
+
+    /// The open chat's id as a workstream, when it is one, every id it has
+    /// as its own, and its task's title. By those ids alone: the scroll
+    /// identity can still hold the ids of the chat it was opened from.
+    private var openWorkstreamSession: (id: String, ownIDs: Set<String>, title: String)? {
+        guard let activeSessionId else { return nil }
+        let ownIDs = chatOwnSessionIDs(for: activeSessionId).union([activeSessionId])
+        guard let id = ownIDs.filter(isWorkstreamSession).min() else { return nil }
+        return (id, ownIDs, botWork.workstream(forSession: [id])?.item.shownTitle ?? activeSessionTitle)
     }
 
     /// The key a saved transcript is stored under: the durable id of the
@@ -1027,11 +1055,12 @@ extension AppState {
     /// or a saved row's alias, never another one. A Bot Chat keeps no copy
     /// here (its own is `launchBotChatCopy`), so resuming one finds none,
     /// not the workspace's last chat. With nothing to resume, the chat saved
-    /// last.
+    /// last, of the ones the saved list has: a workstream's copy has no row
+    /// there, and is never a launch's own pick.
     static func launchTranscriptID(in snapshot: OfflineChatSnapshot, resuming sessionID: String?) -> String? {
         guard let sessionID = ChatScrollIdentityNormalization.sessionID(sessionID) else {
             return snapshot.lastSessionID.flatMap { snapshot.transcript(for: $0) != nil ? $0 : nil }
-                ?? snapshot.transcripts.first?.sessionID
+                ?? snapshot.transcripts.first { copy in snapshot.sessions.contains { $0.id == copy.sessionID } }?.sessionID
         }
         if snapshot.transcript(for: sessionID) != nil { return sessionID }
         // A saved row owning the id without its rows shows none; an alias

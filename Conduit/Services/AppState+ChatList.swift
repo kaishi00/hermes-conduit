@@ -238,14 +238,45 @@ extension AppState {
         transition: UInt64,
         reconcileToken: UUID
     ) {
+        presentSavedCopyWhileOpening(
+            of: session.storedSessionId ?? session.id,
+            answeringTo: Set(session.nestingIDs),
+            title: session.title,
+            openedAs: sessionID,
+            transition: transition,
+            reconcileToken: reconcileToken
+        )
+    }
+
+    /// The same for a bot's workstream, whose chat is hidden from the Chats
+    /// list and so has no row to go by: its stored id, as the plugin lists
+    /// it, names its copy.
+    func presentSavedWorkstreamWhileOpening(_ sessionID: String, transition: UInt64, reconcileToken: UUID) {
+        presentSavedCopyWhileOpening(
+            of: sessionID,
+            answeringTo: [sessionID],
+            title: botWork.workstream(forSession: [sessionID])?.item.shownTitle,
+            openedAs: sessionID,
+            transition: transition,
+            reconcileToken: reconcileToken
+        )
+    }
+
+    /// `title`: nil goes by the copy's own.
+    private func presentSavedCopyWhileOpening(
+        of durableID: String,
+        answeringTo rowIDs: Set<String>,
+        title: String?,
+        openedAs sessionID: String,
+        transition: UInt64,
+        reconcileToken: UUID
+    ) {
         guard let dashboardID = activeDashboardID else { return }
-        var ids = Set(session.nestingIDs)
-        ids.insert(sessionID)
+        let ids = rowIDs.union([sessionID])
         // A Bot Chat's row can turn up in the workspace's list (a stray from
         // older server data): its copy is the one kept in memory, never a file.
         guard botStoreProfile(forSessionIDs: Array(ids)) == nil else { return }
         if let picked = offlineChatPresentation?.picked, !picked.sessionIDs.isDisjoint(with: ids) { return }
-        let durableID = session.storedSessionId ?? session.id
         let profile = activeProfile
         offlineChatCache.readTranscript(durableID, dashboardID: dashboardID, profile: profile) { [weak self] saved in
             guard let self, let saved else { return }
@@ -256,13 +287,15 @@ extension AppState {
                       self.activeSessionId == sessionID,
                       self.activeDashboardID == dashboardID,
                       self.activeProfile == profile,
-                      self.messages.isEmpty else { return }
+                      self.messages.isEmpty,
+                      // Hermes' newest page came before the copy was read.
+                      self.offlineChatPresentation?.displayedTranscript == nil else { return }
                 self.offlineChatPresentation = OfflineChatPresentation(
                     dashboardID: dashboardID,
                     profile: profile,
                     snapshot: OfflineChatSnapshot(lastSessionID: nil, sessions: [], transcripts: []),
                     displayedTranscript: saved,
-                    picked: OfflineChatPresentation.PickedChat(title: session.title, sessionIDs: ids, durableSessionID: durableID)
+                    picked: OfflineChatPresentation.PickedChat(title: title ?? saved.title, sessionIDs: ids, durableSessionID: durableID)
                 )
                 ResponsivenessSignposts.signposter.emitEvent("Saved rows shown")
             }
@@ -281,6 +314,78 @@ extension AppState {
             }
             self.onChatRuntimeNow(applyIfCurrent)
         }
+    }
+
+    /// How long a history page waits for the resume it was asked beside
+    /// before it shows on its own: one about to answer brings the chat
+    /// itself, and nothing is drawn twice.
+    static let historyPageGrace: Duration = .milliseconds(100)
+
+    /// A chat opened with nothing to show draws the newest page of its
+    /// history as soon as it's in, as a saved copy is drawn, while Hermes
+    /// still resumes it: the resume can take seconds longer (the session
+    /// read, its tools listed), and the page has the rows. The transcript
+    /// built from both answers replaces it in place. A chat with rows or a
+    /// copy up keeps them.
+    func presentHistoryPageWhileOpening(
+        _ page: PersistedSessionTranscript,
+        of sessionID: String,
+        reconcileToken: UUID,
+        client openingClient: HermesClient,
+        resume: ResumeAnswer
+    ) {
+        guard !resume.hasAnswered,
+              messages.isEmpty,
+              offlineChatPresentation?.displayedTranscript == nil,
+              let dashboardID = activeDashboardID,
+              transcriptMatchesSession(page, requestedSessionId: sessionID, resumedSessionId: sessionID) else { return }
+        let profile = activeProfile
+        // In the runtime this open runs in: a task keeps the scope it starts in.
+        Task { @MainActor [weak self] in
+            try? await Task.sleep(for: Self.historyPageGrace)
+            guard let self,
+                  !resume.hasAnswered,
+                  self.client === openingClient,
+                  self.shownChat.reconciliationToken == reconcileToken,
+                  self.reconciliation?.token == reconcileToken,
+                  self.activeSessionId == sessionID,
+                  self.activeDashboardID == dashboardID,
+                  self.activeProfile == profile,
+                  self.messages.isEmpty,
+                  self.offlineChatPresentation?.displayedTranscript == nil else { return }
+            let rows = OfflineChatCacheStore.keptRows(of: page.messages)
+            guard !rows.isEmpty else { return }
+            let row = (self.sessions + self.cronSessions).first { $0.nestingIDs.contains(sessionID) }
+            // A Bot Chat goes by the id it opens as, as its kept copy does.
+            let isBotChat = self.botConversationProfile(for: sessionID) != nil
+            let durableID = isBotChat ? sessionID : row.map { $0.storedSessionId ?? $0.id } ?? sessionID
+            let title = self.displayedChatTitle
+            // One already up without rows (a launch's, a tapped
+            // notification's) keeps what it is, and gets them.
+            let shown = self.offlineChatPresentation
+            let picked = OfflineChatPresentation.PickedChat(
+                title: title,
+                sessionIDs: Set(row?.nestingIDs ?? []).union([sessionID]),
+                durableSessionID: durableID
+            )
+            self.offlineChatPresentation = OfflineChatPresentation(
+                dashboardID: dashboardID,
+                profile: profile,
+                snapshot: shown?.snapshot ?? OfflineChatSnapshot(lastSessionID: nil, sessions: [], transcripts: []),
+                displayedTranscript: OfflineCachedTranscript(sessionID: durableID, title: title, savedAt: Date(), messages: rows),
+                picked: shown == nil ? picked : shown?.picked
+            )
+            ResponsivenessSignposts.signposter.emitEvent("History page shown")
+            self.landAtOwedReplyStart(reconcileToken: reconcileToken)
+        }
+    }
+
+    /// An unread chat lands at its latest reply's start once, on the first
+    /// of Hermes' rows to show: its history page's, or the transcript's.
+    func landAtOwedReplyStart(reconcileToken: UUID) {
+        guard shownChat.replyStartLandingOwed == reconcileToken else { return }
+        shownChat.replyStartLandingOwed = nil
+        chatReplyStartLandingRequest &+= 1
     }
 
     /// The chat a profile switched to opens on: the outgoing profile's
@@ -751,6 +856,8 @@ extension AppState {
         dropKeptCopyCombinedDashboardBots(dashboardID: dashboardID)
         // So does the copy Studio's Room draws while its chat opens.
         forgetStudioRoomSavedCopy(dashboardID: dashboardID)
+        // And the one the Work panel draws while its workstream opens.
+        forgetWorkBesideSavedCopy(dashboardID: dashboardID)
         forgetLeftBackfilledTranscripts(dashboardID: dashboardID)
         // The ring's quota read for it goes too, with when it was asked: the
         // next sign-in may be another account, so its first ring reads anew.
@@ -836,6 +943,8 @@ extension AppState {
         dropKeptCopyCombinedDashboardBots(dashboardID: nil)
         // So does the copy Studio's Room draws while its chat opens.
         forgetStudioRoomSavedCopy(dashboardID: nil)
+        // And the one the Work panel draws while its workstream opens.
+        forgetWorkBesideSavedCopy(dashboardID: nil)
         // The ring's quota copied from them goes too; when each was asked
         // stays, so a read still on its way and the next one keep their
         // order and pace (a live read puts the quota back).

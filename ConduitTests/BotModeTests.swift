@@ -5222,6 +5222,77 @@ final class BotModeTests: XCTestCase {
         )
     }
 
+    /// A bot's workstream in another profile opens without asking the roster
+    /// or that profile for its Bot Chat first: its bot's work says what it
+    /// is, and each question held the open up (Eric 2026-12-25). Any other
+    /// chat there is still asked about.
+    func testAKnownWorkstreamInAnotherProfileOpensWithoutTheBotChatChecks() async throws {
+        KeychainHelper.useBackendForTesting(InMemoryKeychainBackend())
+        addTeardownBlock { KeychainHelper.useBackendForTesting(KeychainHelper.SystemKeychainBackend()) }
+        var steps: [String] = []
+        let harness = makeBotHarness(lifecycleOperations: ChatResumeLifecycleOperations(
+            connectClient: { _ in steps.append("switch") },
+            loadCatalog: { _, _ in [self.makeSessionSummary(id: "ordinary-1", title: "Design review")] },
+            mintTicket: { _ in
+                steps.append("switch")
+                return "profile-ticket"
+            },
+            openSessionWithProfile: { _, id, _, _ in
+                steps.append("resume \(id)")
+                return SessionResumeResult(
+                    sessionId: id,
+                    messages: [],
+                    snapshot: SessionRuntimeSnapshot(object: ["running": .bool(false)])
+                )
+            },
+            refreshContext: { _, _ in },
+            pendingApprovals: { _, _ in [] },
+            loadProfiles: {},
+            loadBusyInputMode: { _ in },
+            loadProfileDisplayPreferences: {},
+            loadSlashCommands: {},
+            botRoster: { _ in
+                steps.append("roster")
+                return BotRosterSnapshot(bots: [self.makeBot(name: "atlas")], supportsBotProtocol: false)
+            },
+            findBotChat: { _, profile in
+                steps.append("bot chat of \(profile)")
+                throw HermesError.invalidResponse
+            }
+        ))
+        let appState = harness.appState
+        let connection = HermesConnection(baseUrl: "https://one.example", ticket: "ticket")
+        appState.client = HermesClient(connection: connection, profile: "default")
+        appState.connection = connection
+        appState.showLogin = false
+        appState.profiles = ["default", "atlas"]
+        addTeardownBlock { appState.client?.disconnect() }
+        await appState.refreshBotRoster()
+        appState.botWork.set(try XCTUnwrap(BotWorkSnapshot(
+            response: ["ok": true, "policy": "open", "work": [
+                ["ref": "W1", "kind": "workstream", "status": "running", "title": "Login bug", "session_id": "work-1"]
+            ]],
+            profile: "atlas"
+        )))
+
+        steps = []
+        let other = await appState.openNotificationTarget(
+            ConduitNotificationTarget(profile: "atlas", sessionId: "other-1", type: nil, isChatLink: true)
+        )
+        XCTAssertFalse(other, "Its check failed, and nothing else says what it is")
+        XCTAssertEqual(steps, ["roster", "bot chat of atlas"])
+        XCTAssertEqual(appState.activeProfile, "default")
+
+        steps = []
+        _ = await appState.openNotificationTarget(
+            ConduitNotificationTarget(profile: "atlas", sessionId: "work-1", type: nil, isChatLink: true)
+        )
+        XCTAssertEqual(steps.first, "switch", "\(steps)")
+        XCTAssertFalse(steps.contains("bot chat of atlas"), "\(steps)")
+        XCTAssertTrue(steps.contains("resume work-1"), "\(steps)")
+        XCTAssertEqual(appState.activeProfile, "atlas")
+    }
+
     /// `profiles.list` lists EVERY Hermes profile, the default and the active
     /// workspace included, and the notifier stamps its profile on every push.
     /// A reply (or a background turn) in an ordinary conversation of the

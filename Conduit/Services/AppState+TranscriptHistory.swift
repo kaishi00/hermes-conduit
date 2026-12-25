@@ -200,10 +200,36 @@ extension AppState {
         return .newData
     }
 
+    /// The newest history page a resume is asked for beside: a chat with
+    /// nothing to show draws it while the resume is still out.
+    func transcriptOutcomeShownWhileResuming(
+        sessionId: String,
+        profile: String,
+        using bridge: DashboardTicketBridge?,
+        reconcileToken: UUID,
+        client: HermesClient,
+        resume: ResumeAnswer
+    ) async -> PersistedTranscriptOutcome {
+        let outcome = await persistedTranscriptOutcome(sessionId: sessionId, profile: profile, using: bridge)
+        if case .hydrated(let page) = outcome {
+            presentHistoryPageWhileOpening(
+                page,
+                of: sessionId,
+                reconcileToken: reconcileToken,
+                client: client,
+                resume: resume
+            )
+        }
+        return outcome
+    }
+
+    /// `readsAhead`: nobody waits on it, so it isn't one of the connection's
+    /// steps.
     func persistedTranscriptOutcome(
         sessionId: String,
         profile: String,
-        using bridge: DashboardTicketBridge?
+        using bridge: DashboardTicketBridge?,
+        readsAhead: Bool = false
     ) async -> PersistedTranscriptOutcome {
         let fetchStartedAt = Date()
         let fetchOutcome = await fetchPersistedHistoryPayload(
@@ -212,10 +238,12 @@ extension AppState {
             query: PersistedTranscriptPagination.tailQuery(offset: 0),
             using: bridge
         )
-        switch fetchOutcome {
-        case .payload: noteConnectionStep("Chat history", since: fetchStartedAt)
-        case .unavailable: noteConnectionStep("Chat history endpoint unavailable", since: fetchStartedAt)
-        case .failed(let error): noteConnectionStep("Chat history", since: fetchStartedAt, error: error)
+        if !readsAhead {
+            switch fetchOutcome {
+            case .payload: noteConnectionStep("Chat history", since: fetchStartedAt)
+            case .unavailable: noteConnectionStep("Chat history endpoint unavailable", since: fetchStartedAt)
+            case .failed(let error): noteConnectionStep("Chat history", since: fetchStartedAt, error: error)
+            }
         }
 
         switch fetchOutcome {

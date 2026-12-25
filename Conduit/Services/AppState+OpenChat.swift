@@ -1515,6 +1515,8 @@ extension AppState {
                 transition: transitionGeneration,
                 reconcileToken: token
             )
+        } else if isWorkstreamSession(sessionId) {
+            presentSavedWorkstreamWhileOpening(sessionId, transition: transitionGeneration, reconcileToken: token)
         }
         // Explicit navigation owns the chat surface from here. A chat picked
         // in the saved list, or opened with a saved copy, keeps that copy up
@@ -1531,6 +1533,7 @@ extension AppState {
         let landsFromSavedRows = opensUnreadReply && showsOfflineChatCopy
             && Self.savedRowsEndMidTurn(offlineChatPresentation?.displayedMessages ?? [])
         if landsFromSavedRows { chatReplyStartLandingRequest &+= 1 }
+        shownChat.replyStartLandingOwed = opensUnreadReply && !landsFromSavedRows ? token : nil
         persistedTranscriptWindow = nil
         // Freshness evidence belongs to the conversation it was captured
         // for; the reconcile below re-establishes it authoritatively.
@@ -1547,7 +1550,14 @@ extension AppState {
         // which pass no conversation profile).
         if conversationProfile == nil,
            botConversationProfile(for: sessionId) == nil {
-            updateActiveSessionTitle(for: sessionId)
+            let task = botWork.workstream(forSession: [sessionId])?.item.shownTitle
+            if listedSession == nil, task != nil || isWorkstreamSession(sessionId) {
+                // No row in the list to take one from: its task's, never
+                // the title of the chat it was opened from.
+                activeSessionTitle = task ?? AppLocalization.string("New conversation")
+            } else {
+                updateActiveSessionTitle(for: sessionId)
+            }
         }
         if let preferredTitle, !preferredTitle.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             activeSessionTitle = preferredTitle
@@ -1640,7 +1650,7 @@ extension AppState {
         // Landed: the chat's own transcript has taken over from a followed
         // copy of it.
         if let leftReply { releaseFollowedChat(answering: leftReply.sessionIDs) }
-        if opensUnreadReply, !landsFromSavedRows { chatReplyStartLandingRequest &+= 1 }
+        landAtOwedReplyStart(reconcileToken: token)
         clearChatOpenFailure()
         return (.opened, false, false)
     }
@@ -2265,8 +2275,16 @@ extension AppState {
                 ? AppLocalization.string("End the call to open a chat in another profile.")
                 : AppLocalization.string("This notification opens in the other profile when the call ends."))
             : nil
+        // A workstream its bot's work lists is no Bot Chat: there's nothing
+        // to ask the roster or the profile, and each question held its open
+        // a round trip or more before the profile switched.
+        let opensKnownWorkstream = botWork.workstreamProfile(
+            forSession: [target.durableSessionID ?? target.sessionId],
+            of: targetProfile
+        ) != nil
         if let notified = target.profile, let targetProfile,
            targetProfile != activeProfile,
+           !opensKnownWorkstream,
            botModePhase != .gatewayUnsupported {
             // Crossing into another profile reads the roster as ABSENCE
             // evidence (this conversation is no bot's chat), so it must be
@@ -2363,6 +2381,7 @@ extension AppState {
         }
         if let notified = target.profile, let targetProfile,
            targetProfile == activeProfile,
+           !opensKnownWorkstream,
            botModePhase != .gatewayUnsupported,
            // The list on hand shows the push's chat as an ordinary chat: a
            // compacted Bot Chat's tip is hidden from it, so the lookup has

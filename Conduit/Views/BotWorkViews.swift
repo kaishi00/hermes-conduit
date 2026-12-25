@@ -48,6 +48,9 @@ private struct BotWorkRefresh: ViewModifier {
                 await appState.runOnWorkDashboard(farDashboardID) {
                     await appState.refreshBotWork(profile: profile)
                 }
+                // The bar and the list beside a chat: a workstream there is
+                // one tap away.
+                if inChat { Task { await appState.readWorkstreamsAhead(profile: profile, in: farDashboardID) } }
                 let snapshot = work.snapshot(profile)
                 // Off: nothing to watch until the chat opens again.
                 if snapshot?.isOn == false { return }
@@ -2374,7 +2377,7 @@ struct FittedRowOrStack: Layout {
 /// A workstream's chat in its Bot Chat's Work panel, in the list's place
 /// (issue 3771, mockup A): its rows live, a plain message box, Back to the
 /// list and Open Chat (AppState+WorkBeside.swift). While its chat resumes,
-/// its title and a spinner under the same Back.
+/// its saved copy, or its title and a spinner under the same Back with none.
 struct BotWorkBesideChat: View {
     @EnvironmentObject private var appState: AppState
     @ObservedObject var work: BotWorkStore
@@ -2390,6 +2393,8 @@ struct BotWorkBesideChat: View {
                     .safeAreaInset(edge: .top, spacing: 0) {
                         if appState.workBesideWaitsOnUser(in: work) { waitingLine }
                     }
+            } else if let saved = appState.workBesideStandIn {
+                V2BesideChatPane(chat: saved, inWorkPanel: true, standsInWhileOpening: true)
             } else {
                 opening
             }
