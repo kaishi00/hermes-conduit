@@ -13,6 +13,10 @@
 //  pane's own view with its plain message box. Open Chat takes it to the
 //  chat's own column, as a tap did before.
 //
+//  While it resumes, the panel draws the workstream's saved copy (read
+//  ahead, or kept from the last open), as Studio's Room draws its film
+//  chat's, and the rows Hermes sends become its copy.
+//
 
 import Foundation
 
@@ -34,7 +38,22 @@ struct WorkBesideChat: Equatable {
     let openingID = UUID()
 }
 
+/// The saved copy the Work panel draws while the workstream it's for opens:
+/// drawn only, it isn't followed and takes no message and no tap.
+struct WorkBesideSavedCopy {
+    /// `WorkBesideChat.openingID`.
+    let openingID: UUID
+    let chat: BackgroundChat
+}
+
 extension AppState {
+    /// What the Work panel draws while its workstream's chat resumes, when
+    /// the phone has a copy of it.
+    var workBesideStandIn: BackgroundChat? {
+        guard let workBeside, workBeside.isOpening, workBesideSaved?.openingID == workBeside.openingID else { return nil }
+        return workBesideSaved?.chat
+    }
+
     /// The followed chat the Work panel draws; nil while it opens, or with
     /// none.
     var workBesideChat: BackgroundChat? {
@@ -97,9 +116,40 @@ extension AppState {
         let opening = WorkBesideChat(ids: [item.sessionID], owner: owner, botProfile: profile,
                                      item: item, farDashboardID: dashboardID, isOpening: true)
         workBeside = opening
+        if let ownerDashboard { showSavedWorkBesideCopy(opening, dashboardID: ownerDashboard, profile: profile) }
         Task { @MainActor [weak self] in
             await self?.followWorkBeside(opening, on: runtime)
         }
+    }
+
+    /// Reads the workstream's saved copy for `opening`, which the panel
+    /// draws until Hermes sends the chat.
+    private func showSavedWorkBesideCopy(_ opening: WorkBesideChat, dashboardID: UUID, profile: String) {
+        let wipes = savedChatWipeCount(of: dashboardID)
+        offlineChatCache.readTranscript(opening.item.sessionID, dashboardID: dashboardID, profile: profile) { [weak self] saved in
+            guard let self, self.workBeside == opening,
+                  self.savedChatWipeCount(of: dashboardID) == wipes,
+                  let saved, !saved.messages.isEmpty else { return }
+            let state = ChatState()
+            state.messages = saved.messages.map(\.chatMessage)
+            self.workBesideSaved = WorkBesideSavedCopy(openingID: opening.openingID, chat: BackgroundChat(
+                sessionIDs: [opening.item.sessionID],
+                durableSessionID: saved.sessionID,
+                title: opening.item.shownTitle,
+                dashboardID: dashboardID,
+                profile: profile,
+                isBotChat: false,
+                state: state
+            ))
+        }
+    }
+
+    /// Delete Saved Chats, or a dashboard's saved chats wiped
+    /// (`dashboardID`, every one's when nil): the copy the panel draws while
+    /// its workstream opens goes with them.
+    func forgetWorkBesideSavedCopy(dashboardID: UUID?) {
+        guard let saved = workBesideSaved, dashboardID == nil || saved.chat.dashboardID == dashboardID else { return }
+        workBesideSaved = nil
     }
 
     /// Resumes the workstream's chat on its runtime and follows it as the
@@ -110,6 +160,8 @@ extension AppState {
             if workBeside == opening { workBeside = nil }
             return
         }
+        let wipes = savedChatWipeCount(of: chatDashboard)
+        var savedRows = 0
         do {
             try await resumeAndFollow(
                 opening.item.sessionID,
@@ -124,7 +176,18 @@ extension AppState {
                 var shown = opening
                 shown.ids = ids
                 shown.isOpening = false
+                savedRows = self?.workBesideStandIn?.rows.count ?? 0
                 self?.workBeside = shown
+            }
+            // Its rows become its saved copy, which the next open draws at
+            // once. A reply still running saves as it ends, as any followed
+            // chat's does, and a wipe while it resumed is not undone. One
+            // longer than what Hermes sent (a long chat's newest page)
+            // stays, as Studio's Room keeps its own.
+            if workBeside?.openingID == opening.openingID, let chat = workBesideChat, !chat.isRunning,
+               savedChatWipeCount(of: chatDashboard) == wipes,
+               OfflineChatCacheStore.keptRows(of: chat.rows).count >= savedRows {
+                saveBackgroundChatCopy(chat)
             }
         } catch {
             guard workBeside == opening else { return }

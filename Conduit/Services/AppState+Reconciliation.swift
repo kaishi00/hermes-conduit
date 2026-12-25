@@ -2063,18 +2063,23 @@ extension AppState {
                 }
             }
             if compactResume {
+                let resumeAnswer = ResumeAnswer()
                 async let resumedSession = openChatResumeSession(
                     sessionId,
                     using: client,
                     compact: true,
                     profile: conversationScopeProfile
                 )
-                async let transcriptOutcome = persistedTranscriptOutcome(
+                async let transcriptOutcome = transcriptOutcomeShownWhileResuming(
                     sessionId: sessionId,
                     profile: conversationScopeProfile ?? profile,
-                    using: bridge
+                    using: bridge,
+                    reconcileToken: token,
+                    client: client,
+                    resume: resumeAnswer
                 )
                 do {
+                    defer { resumeAnswer.note() }
                     result = try await resumedSession
                 } catch {
                     resumeRPCFailedSessionNotFound = HermesClient.isResumeNotFoundError(error)

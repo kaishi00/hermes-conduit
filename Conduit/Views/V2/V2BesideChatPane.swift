@@ -30,9 +30,9 @@ struct V2BesideChatPane: View {
     /// A bot's film chat in Studio's Room (AppState+StudioRoomChat.swift):
     /// Open Chat in place of the pane's buttons.
     var inStudioRoom = false
-    /// The Room's chat drawn from its saved copy while Hermes sends it: its
-    /// rows show and scroll, and nothing in it acts (no composer, no card
-    /// taps) until the copy it follows takes over.
+    /// The Room's or the Work panel's chat drawn from its saved copy while
+    /// Hermes sends it: its rows show and scroll, and nothing in it acts (no
+    /// composer, no card taps) until the copy it follows takes over.
     var standsInWhileOpening = false
 
     var body: some View {
