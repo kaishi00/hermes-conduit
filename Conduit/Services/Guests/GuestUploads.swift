@@ -99,17 +99,22 @@ final class GuestUploads: ObservableObject {
         /// A voice message, and its words: a send tried again sends it as one.
         var voice: Bool?
         var words: String?
+        /// The bot it was picked for: gone with that bot's sharing (`dropBots(except:)`).
+        var bot: String?
     }
 
     /// The draft these files belong to; nil keeps them only while this object lives.
     private(set) var draft: String?
+    /// The bot that draft is for.
+    let bot: String?
 
-    init(owner: String, root: URL = GuestUploads.defaultRoot, session: GuestUploading, draft: String? = nil,
+    init(owner: String, root: URL = GuestUploads.defaultRoot, session: GuestUploading, draft: String? = nil, bot: String? = nil,
          now: @escaping () -> Date = Date.init, onDraftChange: ((String, String) -> Void)? = nil) {
         self.owner = owner
         self.root = root
         self.session = session
         self.draft = draft
+        self.bot = bot
         self.now = now
         self.onDraftChange = onDraftChange
         // An accepted or closed turn's copies are gone: never reload them as staged.
@@ -223,7 +228,7 @@ final class GuestUploads: ObservableObject {
         let dir = folder(upload)
         // The draft may have moved (a new chat got its id) while it copied: save where it belongs now.
         let state = SavedState(name: name, size: size, sha256: digest, at: at, sent: nil, draft: draft,
-                               voice: voice ? true : nil, words: voice ? words : nil)
+                               voice: voice ? true : nil, words: voice ? words : nil, bot: bot)
         do {
             try write(state, to: upload)
         } catch {
@@ -297,6 +302,19 @@ final class GuestUploads: ObservableObject {
         let folder = root.appendingPathComponent(owner, isDirectory: true)
         for id in ids where GuestFilesProtocol.isUploadID(id) {
             try? FileManager.default.removeItem(at: folder.appendingPathComponent(id, isDirectory: true))
+        }
+    }
+
+    /// The owner stopped sharing some bots: what was picked for them goes, so sharing one again
+    /// starts with an empty draft. A copy from before bots were noted stays until the sweep.
+    nonisolated static func dropBots(except kept: Set<String>, owner: String, root: URL) {
+        struct Picked: Decodable { let bot: String? }
+        let folder = root.appendingPathComponent(owner, isDirectory: true)
+        let dirs = (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? []
+        for dir in dirs {
+            guard let raw = try? Data(contentsOf: dir.appendingPathComponent("state.json")),
+                  let bot = (try? JSONDecoder().decode(Picked.self, from: raw))?.bot, !kept.contains(bot) else { continue }
+            try? FileManager.default.removeItem(at: dir)
         }
     }
 

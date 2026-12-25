@@ -6,7 +6,8 @@
 //  5388): it goes as a text file through the guest's own uploads where the
 //  owner takes files, and is left out with a notice elsewhere. The composer is
 //  the real one, over a fake owner's mailbox. The desktop's
-//  test/guestHugePaste.test.ts runs the same cases.
+//  test/guestHugePaste.test.ts runs the same cases, but for a wall of emoji,
+//  which its box takes (it counts them once, and they cost it nothing).
 //
 
 import SwiftUI
@@ -16,11 +17,11 @@ import XCTest
 @testable import Conduit
 
 @MainActor
-private final class GuestPasteBox: ObservableObject {
+final class GuestPasteBox: ObservableObject {
     @Published var draft = ""
 }
 
-private struct GuestPasteHost: View {
+struct GuestPasteHost: View {
     @ObservedObject var box: GuestPasteBox
     let model: GuestChatModel
 
@@ -43,7 +44,7 @@ extension GuestAccessTests {
 
     /// The guest's composer on screen with `draft` in its box and the cursor after it.
     @MainActor
-    private func guestBox(_ model: GuestChatModel, draft: String) async throws -> (field: UITextView, box: GuestPasteBox) {
+    func guestBox(_ model: GuestChatModel, draft: String) async throws -> (field: UITextView, box: GuestPasteBox) {
         let box = GuestPasteBox()
         box.draft = draft
         let frame = CGRect(x: 0, y: 0, width: 393, height: 480)

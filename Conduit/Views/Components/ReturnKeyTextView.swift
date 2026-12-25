@@ -935,13 +935,37 @@ struct ReturnKeyTextEditor: UIViewRepresentable {
         let insets = uiView.textContainerInset.top + uiView.textContainerInset.bottom
         // Not laid out yet: one line.
         guard width > 0 else { return CGSize(width: width, height: ceil(font.lineHeight + insets)) }
-        let fitting = uiView.sizeThatFits(CGSize(width: width, height: .greatestFiniteMagnitude)).height
         let cap = ceil(font.lineHeight * CGFloat(maxLines) + insets)
+        // Asked on every key: a long text's height is only measured whole
+        // when its start leaves room (issue 5402).
+        let fitting = Self.startOverfills(cap, uiView, width: width, font: font)
+            ? .greatestFiniteMagnitude
+            : uiView.sizeThatFits(CGSize(width: width, height: .greatestFiniteMagnitude)).height
         let scrolls = fitting > cap
         if uiView.isScrollEnabled != scrolls {
             DispatchQueue.main.async { uiView.isScrollEnabled = scrolls }
         }
         return CGSize(width: width, height: min(ceil(fitting), cap))
+    }
+
+    /// How much of a long text `startOverfills` measures, in UTF-16 units.
+    static let measuredStart = 2_000
+
+    /// Whether a long text's first `measuredStart` units are already taller
+    /// than `cap`, so the field scrolls whatever comes after them. A line to
+    /// spare, since this measures the words and not the field.
+    static func startOverfills(_ cap: CGFloat, _ view: UITextView, width: CGFloat, font: UIFont) -> Bool {
+        let held = view.textStorage.mutableString
+        let room = width - view.textContainerInset.left - view.textContainerInset.right
+        guard held.length > measuredStart, room > 0 else { return false }
+        let start = held.substring(with: held.rangeOfComposedCharacterSequences(for: NSRange(location: 0, length: measuredStart)))
+        let height = (start as NSString).boundingRect(
+            with: CGSize(width: room, height: .greatestFiniteMagnitude),
+            options: [.usesLineFragmentOrigin, .usesFontLeading],
+            attributes: [.font: font],
+            context: nil
+        ).height
+        return height + view.textContainerInset.top + view.textContainerInset.bottom > cap + font.lineHeight
     }
 
     final class Coordinator: NSObject, UITextViewDelegate {

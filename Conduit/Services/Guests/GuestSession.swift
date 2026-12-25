@@ -71,7 +71,11 @@ final class GuestSession: ObservableObject {
     /// The order turns were sent in, for two sent within the same clock tick.
     private var sendOrder: [String: Int] = [:]
     @Published private(set) var revoked = false {
-        didSet { if revoked { access.sendToken = nil } }
+        didSet {
+            guard revoked else { return }
+            access.sendToken = nil
+            unsent = [:]
+        }
     }
     /// Turns refused with not_yours or revoked: their chat closes as it would for an immediate one.
     @Published private(set) var refusedTurns: Set<String> = []
@@ -338,6 +342,55 @@ final class GuestSession: ObservableObject {
         guard let bots = try? await bots(), bots != access.bots else { return }
         access.bots = bots
         persist()
+        dropDrafts(exceptBots: Set(bots.map(\.id)))
+    }
+
+    /// The owner stopped sharing some bots: the files and words waiting for them go. Sharing one
+    /// again is new access, and finds nothing left from before.
+    private func dropDrafts(exceptBots kept: Set<String>) {
+        for uploads in uploadCache.values {
+            guard let bot = uploads.bot, !kept.contains(bot) else { continue }
+            uploads.finished(uploads.items.map(\.id))
+        }
+        for root in Set(uploadCache.values.map(\.root) + [GuestUploads.defaultRoot]) {
+            GuestUploads.dropBots(except: kept, owner: access.ownerInbox, root: root)
+        }
+        let left = unsent.mapValues { $0.filter { kept.contains($0.bot) } }.filter { !$0.value.isEmpty }
+        if left != unsent { unsent = left }
+    }
+
+    // MARK: - Words that didn't go
+
+    /// Words a refused send gave back.
+    struct Unsent: Identifiable, Equatable {
+        let id = UUID()
+        let text: String
+        let bot: String
+    }
+
+    /// Refused words by draft (`GuestUploads.draftKey`), oldest first, until the box takes them or
+    /// they're removed. Held here rather than by the chat's view, which can be closed while its
+    /// send is on its way. In memory only, as the box's own words are.
+    @Published private(set) var unsent: [String: [Unsent]] = [:]
+
+    func keepUnsent(_ text: String, draft: String, bot: String) {
+        guard isLive, !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+        unsent[draft, default: []].append(Unsent(text: text, bot: bot))
+    }
+
+    /// Takes refused words out, to go in the box or to be thrown away.
+    @discardableResult
+    func takeUnsent(_ id: UUID, draft: String) -> String? {
+        guard var kept = unsent[draft], let index = kept.firstIndex(where: { $0.id == id }) else { return nil }
+        let text = kept.remove(at: index).text
+        unsent[draft] = kept.isEmpty ? nil : kept
+        return text
+    }
+
+    /// A new chat got its id: words refused before it did follow it.
+    func moveUnsent(from old: String, to new: String) {
+        guard old != new, let moved = unsent.removeValue(forKey: old) else { return }
+        unsent[new, default: []].append(contentsOf: moved)
     }
 
     func chats(bot: String) async throws -> [GuestChatRow] {
@@ -500,10 +553,10 @@ final class GuestSession: ObservableObject {
     /// One draft's files, shared by every open copy of that chat (same owner, root and draft).
     private var uploadCache: [String: GuestUploads] = [:]
 
-    func uploads(root: URL = GuestUploads.defaultRoot, draft: String?, now: @escaping () -> Date = Date.init) -> GuestUploads {
+    func uploads(root: URL = GuestUploads.defaultRoot, draft: String?, bot: String? = nil, now: @escaping () -> Date = Date.init) -> GuestUploads {
         let key = root.path + "|" + (draft ?? "")
         if let kept = uploadCache[key] { return kept }
-        let made = GuestUploads(owner: access.ownerInbox, root: root, session: self, draft: draft, now: now,
+        let made = GuestUploads(owner: access.ownerInbox, root: root, session: self, draft: draft, bot: bot, now: now,
                                 onDraftChange: { [weak self] old, new in
             self?.rekeyUploads(root: root, from: old, to: new)
         })

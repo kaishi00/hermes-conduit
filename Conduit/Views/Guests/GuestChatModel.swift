@@ -63,7 +63,10 @@ final class GuestChatModel: ObservableObject {
     /// The owner's files and bot pictures, shared with the owner's other chats.
     let downloads: GuestDownloads?
     @Published private(set) var chat: String? {
-        didSet { uploads.move(to: GuestUploads.draftKey(chat: chat, bot: bot.id)) }
+        didSet {
+            uploads.move(to: draftKey)
+            session.moveUnsent(from: GuestUploads.draftKey(chat: oldValue, bot: bot.id), to: draftKey)
+        }
     }
     /// Others can post here (the owner or another guest started it).
     let isShared: Bool
@@ -127,11 +130,27 @@ final class GuestChatModel: ObservableObject {
         self.session = session
         self.bot = bot
         self.downloads = downloads
-        self.uploads = session.uploads(root: uploadsRoot, draft: GuestUploads.draftKey(chat: chat, bot: bot.id), now: now)
+        self.uploads = session.uploads(root: uploadsRoot, draft: GuestUploads.draftKey(chat: chat, bot: bot.id),
+                                       bot: bot.id, now: now)
         self.chat = chat
         self.isShared = isShared
         self.now = now
         watching = session.objectWillChange.merge(with: uploads.objectWillChange).sink { [weak self] _ in self?.objectWillChange.send() }
+    }
+
+    private var draftKey: String { GuestUploads.draftKey(chat: chat, bot: bot.id) }
+
+    /// This chat's words that were refused and aren't back in the box.
+    var unsent: [GuestSession.Unsent] { session.unsent[draftKey] ?? [] }
+
+    /// The owner refused a send, or it couldn't go: its words wait for the box to take them.
+    func keepUnsent(_ text: String) {
+        session.keepUnsent(text, draft: draftKey, bot: bot.id)
+    }
+
+    @discardableResult
+    func takeUnsent(_ id: UUID) -> String? {
+        session.takeUnsent(id, draft: draftKey)
     }
 
     /// The +, the mic and file pastes: only for an owner whose plugin takes files.
