@@ -431,8 +431,23 @@ final class SentBubbleFlight {
 final class SentBubbleDripPlayer: NSObject {
     private var flights: [SentBubbleFlight] = []
     private var link: CADisplayLink?
+    private weak var scene: UIWindowScene?
     /// A message is on its way.
     var isPlaying: Bool { !flights.isEmpty }
+
+    override init() {
+        super.init()
+        // iOS stops drawing frames for an app that's left, and drops its
+        // layers' animations: a message on its way then would hang over its
+        // own row until the app is back.
+        NotificationCenter.default.addObserver(
+            self, selector: #selector(sceneLeft(_:)), name: UIScene.willDeactivateNotification, object: nil
+        )
+    }
+
+    @objc private func sceneLeft(_ note: Notification) {
+        if let scene = note.object as? UIScene, scene === self.scene { stop() }
+    }
 
     /// Takes the message drawn in `cell`, a row of the transcript in `view`,
     /// out of the composer at `origin`. False when the bubble or the composer
@@ -448,6 +463,8 @@ final class SentBubbleDripPlayer: NSObject {
             cell.layer.add(fade, forKey: SentBubbleFlight.awayKey)
             return true
         }
+        // Sent as the app is left, or from outside it: it's just there.
+        guard let scene = view.window?.windowScene, scene.activationState == .foregroundActive else { return true }
         // The row's SwiftUI makes the mark as it draws.
         cell.layoutIfNeeded()
         guard let origin, origin.window != nil, !origin.bounds.isEmpty,
@@ -455,6 +472,7 @@ final class SentBubbleDripPlayer: NSObject {
         // Half a screen of words doesn't hang from a thread: it moves up with
         // the chat, as it is.
         guard mark.bounds.height <= view.bounds.height / 2 else { return true }
+        self.scene = scene
         flights.forEach { $0.makeWay() }
         flights.append(SentBubbleFlight(cell: cell, mark: mark, origin: origin, view: view))
         if link == nil {

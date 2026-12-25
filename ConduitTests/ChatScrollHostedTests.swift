@@ -109,6 +109,13 @@ final class ChatScrollHostedTests: XCTestCase {
         self.window = window
         self.host = host
         self.appState = appState
+        if let scene {
+            // Just booted, the simulator may still be bringing the app forward.
+            XCTAssertTrue(
+                PerformanceFixtureWait.eventually(pumpingLayoutOf: host.view) { scene.activationState == .foregroundActive },
+                "the app must be in front to draw frames"
+            )
+        }
 
         var collectionView: TranscriptCollectionView?
         XCTAssertTrue(
