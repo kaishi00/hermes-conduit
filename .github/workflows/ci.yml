@@ -525,6 +525,25 @@ jobs:
             python3 scripts/check-feature-map.py --repo-root .
           fi
 
+      - name: Feature guides hold
+        # docs/guides/*.json say how people find a feature; one that calls
+        # something available names its code, tip, screen, texts and
+        # pictures, and the feature map's Discovery lines link them. The
+        # desktop's are read on its main, and fail only a PR that changes
+        # that guide: elsewhere they warn, so a desktop merge doesn't turn
+        # every PR here red. A PR into another branch may bring main's guides
+        # in with a merge of main, so there they only warn.
+        env:
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          BASE_REF: ${{ github.event.pull_request.base.ref }}
+        run: |
+          set -euo pipefail
+          : > "$RUNNER_TEMP/changed-paths.txt"
+          if [ -n "$PR_NUMBER" ] && [ "$BASE_REF" = main ]; then
+            git -c core.quotePath=false diff --no-renames --name-only HEAD^1 HEAD > "$RUNNER_TEMP/changed-paths.txt"
+          fi
+          python3 scripts/check-guides.py --repo-root . --changed "$RUNNER_TEMP/changed-paths.txt"
+
       - name: Validate the nightly partition
         # These shards never run on a PR, but a PR that renames a nightly-only
         # class fails now instead of at night: every discovered unit class must land

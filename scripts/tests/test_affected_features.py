@@ -4,6 +4,7 @@ and the reviewers' excerpt (opencode-review.yml) holds only the map's text."""
 
 import contextlib
 import io
+import json
 import os
 import subprocess
 import sys
@@ -82,6 +83,23 @@ class AffectedFeaturesTests(unittest.TestCase):
         ruling = next(line for line in out.split("\n") if line.startswith("- Ruling: A long"))
         self.assertLess(len(ruling), af.RULING_CHARS + 20)
         self.assertTrue(ruling.endswith("rows. …"), ruling)
+
+    def test_how_people_find_it_comes_from_the_map_and_its_guides(self):
+        entries, index = af.read_map(entry("Bots", "`a/b.swift`", "- Keep.\n").replace(
+            "**Code**", "**Discovery:** Hint `docs/guides/move.json`,\n`docs/guides/gone.json`\n\n**Code**"))
+        with tempfile.TemporaryDirectory() as tmp:
+            with open(os.path.join(tmp, "move.json"), "w", encoding="utf-8") as fh:
+                json.dump({"discover": "By the bots.", "needs": ["Two bots"], "setup": ["Open it", "Drag"],
+                           "success": "A bot moves.", "apps": {"ios": {"status": "available"},
+                                                               "desktop": {"status": "planned"}}}, fh)
+            ranked = af.rank(index, ["a/b.swift"])
+            for out in (af.for_reviewers(entries, ranked, tmp), af.for_people(entries, index, ranked, [], tmp)):
+                self.assertIn("- Discovery: Hint `docs/guides/move.json`, `docs/guides/gone.json`. "
+                              "move: iPhone available, desktop planned. Met: By the bots. Needs: Two bots. "
+                              "Setup: Open it; Drag. First success: A bot moves.\n", out)
+        out = af.for_reviewers(entries, ranked)
+        self.assertLess(out.index("Must preserve: Keep."), out.index("- Discovery: "))
+        self.assertLess(out.index("- Discovery: "), out.index("- Ruling: "))
 
     def test_the_reviewers_excerpt_is_capped_with_must_preserve_first(self):
         text = "".join(entry(f"Big {n}", "`a/b.swift`", f"- Keep {n}.\n", ("- " + "word " * 60 + "\n") * 9)

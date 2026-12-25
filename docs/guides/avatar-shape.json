@@ -1,0 +1,35 @@
+{
+  "title": "Pick a shape for avatars",
+  "level": "hint",
+  "feature": "Starter faces",
+  "benefit": "The faces in Conduit can be squircles or circles, whichever you like better.",
+  "discover": "Once, by the faces it changes: under the Chats bar on the phone, at the top of Bots on the desktop.",
+  "needs": [],
+  "success": "Every face takes the shape as it is picked.",
+  "apps": {
+    "ios": {
+      "status": "available",
+      "tip": "AvatarShapeTip",
+      "opens": "conduit://settings/appearance",
+      "code": [
+        "Conduit/Views/BotFaceShape.swift#struct AvatarShapeTip"
+      ],
+      "strings": [
+        "Pick a shape for avatars"
+      ]
+    },
+    "desktop": {
+      "status": "available",
+      "tip": "avatarShape",
+      "opens": "desktop/src/renderer/src/components/Tips.tsx#onOpenAppearance",
+      "code": [
+        "desktop/src/renderer/src/components/Tips.tsx#function AvatarShapeTip",
+        "desktop/test/tips.test.ts"
+      ],
+      "strings": [
+        "Pick a shape for avatars",
+        "Open Appearance"
+      ]
+    }
+  }
+}
