@@ -239,6 +239,12 @@ final class WatchBridgeCallModel: ObservableObject {
     /// A delegation already took the user's words still being heard: their
     /// line counts as handled when it lands, so it isn't sent again.
     private var openLineDelegated = false
+    /// Delegations made while the user's line would end the call as it
+    /// stands: its final decides, as on the phone ("Hang up… the laundry"),
+    /// or this wait when none comes.
+    private var heldHandoffs: [(id: String, text: String)] = []
+    private var heldHandoffsSince: TimeInterval?
+    static let restOfWordsWait: TimeInterval = 3
     private var assistantLine = ""
     /// Builds the turns the GA events don't end themselves (issue 2236),
     /// and when its open turn last grew, for `tick` to end a quiet one.
@@ -666,6 +672,8 @@ final class WatchBridgeCallModel: ObservableObject {
         live = false
         started = nil
         admission.reconnect()
+        heldHandoffs = []
+        heldHandoffsSince = nil
         if openLineDelegated {
             userLine = ""
             openLineDelegated = false
@@ -1022,6 +1030,8 @@ final class WatchBridgeCallModel: ObservableObject {
             } else if role == "user" {
                 workClaim.heard(said, at: now, answering: relay?.canRun(WatchCallAnswer.tool) ?? false)
             }
+            // Once a goodbye is heard, `delegated` starts nothing.
+            if role == "user" { takeHeldHandoffs() }
             if role == "user", let early = admission.retry(for: text, at: now) {
                 delegated(id: early.id, itemText: early.text)
             }
@@ -1123,6 +1133,23 @@ final class WatchBridgeCallModel: ObservableObject {
     }
 
     static let goodbyeGrace: TimeInterval = 1.5
+
+    private func takeHeldHandoffs() {
+        let held = heldHandoffs
+        heldHandoffs = []
+        heldHandoffsSince = nil
+        for item in held { delegated(id: item.id, itemText: item.text, wholeTurn: true) }
+    }
+
+    /// The final of the line a handoff waits for never came.
+    private func takeHeldHandoffsIfDue(at: TimeInterval) {
+        guard let since = heldHandoffsSince, at - since >= Self.restOfWordsWait else { return }
+        if VoiceSpokenCommands.asksToEndCall(userLine, endPhrases: endPhrases) {
+            goodbyeHeardAt = at
+            note("bridgeGoodbyeHeard", [:])
+        }
+        takeHeldHandoffs()
+    }
     static let goodbyeTimeout: TimeInterval = 10
 
     private func playbackDrained() {
@@ -1312,7 +1339,15 @@ final class WatchBridgeCallModel: ObservableObject {
     /// GPT-Live handed work to the app: a Hermes job through the grant, as
     /// the phone runs one; a web lookup when the user allows no jobs from
     /// the Watch.
-    private func delegated(id: String, itemText: String) {
+    private func delegated(id: String, itemText: String, wholeTurn: Bool = false) {
+        if !wholeTurn, !itemText.isEmpty, !openLineDelegated, goodbyeHeardAt == nil, endRequestedAt == nil,
+           !userLine.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, !VoiceSpokenCommands.isEndCallMarker(itemText),
+           VoiceSpokenCommands.asksToEndCall(userLine, endPhrases: endPhrases)
+            || VoiceSpokenCommands.asksToEndCall(itemText, endPhrases: endPhrases) {
+            heldHandoffs.append((id, itemText))
+            heldHandoffsSince = now
+            return
+        }
         // A lookup isn't the work the user asked for.
         if !LiveWorkClaim.isLookup(delegation: itemText) { workClaim.acted(at: now) }
         // Once a goodbye is heard the call is closing: no new work starts,
@@ -1355,10 +1390,7 @@ final class WatchBridgeCallModel: ObservableObject {
         // delegation carries none): the call ends once the goodbye has
         // played, as after a spoken end phrase, unless the user emptied
         // their end phrases to turn ending by voice off. Never a job for Hermes.
-        // The line still open counts alone too: earlier small talk is still
-        // undelegated beside it.
-        if VoiceSpokenCommands.isEndCallMarker(ownWords) || VoiceSpokenCommands.asksToEndCall(ownWords, endPhrases: endPhrases)
-            || VoiceSpokenCommands.asksToEndCall(open, endPhrases: endPhrases) {
+        if VoiceSpokenCommands.isEndCallMarker(ownWords) || VoiceSpokenCommands.asksToEndCall(ownWords, endPhrases: endPhrases) {
             if !endPhrases.isEmpty {
                 goodbyeHeardAt = now
                 note("bridgeEndCallDelegated", [:])
@@ -2106,6 +2138,7 @@ final class WatchBridgeCallModel: ObservableObject {
             return
         }
         endQuietTurnIfDue(at: at)
+        takeHeldHandoffsIfDue(at: at)
         endAfterGoodbyeIfDue(at: at)
         reactivateIfDue()
         audio.checkPlayback()
@@ -2319,6 +2352,8 @@ final class WatchBridgeCallModel: ObservableObject {
         endRequestedAt = nil
         endPhrases = []
         goodbyeHeardAt = nil
+        heldHandoffs = []
+        heldHandoffsSince = nil
         pendingSends = []
         workClaim = LiveWorkClaim()
         unsaidNews = [:]

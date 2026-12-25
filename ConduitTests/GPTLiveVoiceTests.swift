@@ -3725,22 +3725,50 @@ extension VoiceConversationControllerTests {
         controller.stop()
     }
 
-    /// GPT-Live can hand over before the user's turn is final, with small
-    /// talk it answered itself still undelegated.
-    func testGPTLiveHangUpHandedOverAfterSmallTalkSendsHermesNothing() async {
-        for (words, ends) in [("Hang up.", true), ("Don't hang up, check the weather.", false)] {
+    /// GPT-Live can hand over before the user's turn is final: the whole
+    /// turn decides, with small talk before it still undelegated, and with
+    /// the model talking over it.
+    func testGPTLiveHangUpHandedOverBeforeItsFinalSendsHermesNothing() async {
+        let cases: [(pieces: [String], final: String, handedOver: String, ends: Bool)] = [
+            (["Hang up."], "Hang up.", "The user wants to end the call.", true),
+            (["Hang", "up"], "Hang up.", "The user is done.", true),
+            (["End the"], "End the call.", "End the call", true),
+            (["Don't hang up, check the weather."], "Don't hang up, check the weather.", "Check the weather.", false),
+            (["Don't", "hang up"], "Don't hang up, check the weather.", "Check the weather.", false),
+            (["Hang up"], "Hang up the laundry reminder.", "Add a laundry reminder.", false),
+        ]
+        for each in cases {
             let (controller, session, _, fake) = makeGPTController(endPhrases: ["goodbye"], clock: Date.init)
             await controller.start()
             session.becomeReady()
             session.onEvent?(.turnDone(role: "user", transcript: "How are you?"))
             session.onEvent?(.turnDone(role: "assistant", transcript: "Great, you?"))
-            session.onEvent?(.inputTranscript(words))
-            session.onEvent?(.delegation(id: "del_1", text: ends ? "The user wants to end the call." : "Check the weather."))
+            for (index, piece) in each.pieces.enumerated() {
+                if index > 0 { session.onEvent?(.outputTranscript("Sure")) }
+                session.onEvent?(.inputTranscript(piece))
+            }
+            session.onEvent?(.delegation(id: "del_1", text: each.handedOver))
             await settle(40)
-            XCTAssertEqual(controller.phase == .ending, ends, words)
-            XCTAssertEqual(fake.submissions.count, ends ? 0 : 1, words)
+            XCTAssertNotEqual(controller.phase, .ending, "\(each.pieces): the turn isn't over")
+            session.onEvent?(.turnDone(role: "user", transcript: each.final))
+            await settle(40)
+            XCTAssertEqual(controller.phase == .ending, each.ends, each.final)
+            XCTAssertEqual(fake.submissions.count, each.ends ? 0 : 1, each.final)
             controller.stop()
         }
+    }
+
+    func testGPTLiveHangUpWhoseFinalNeverComesStillEndsTheCall() async {
+        let (controller, session, _, fake) = makeGPTController(endPhrases: ["goodbye"], clock: Date.init)
+        controller.restOfWordsWait = 0.01
+        await controller.start()
+        session.becomeReady()
+        session.onEvent?(.inputTranscript("Hang up"))
+        session.onEvent?(.delegation(id: "del_1", text: "The user wants to end the call."))
+        await settle(until: { controller.phase == .ending })
+        XCTAssertEqual(controller.phase, .ending)
+        XCTAssertEqual(fake.submissions.count, 0)
+        controller.stop()
     }
 
     func testGPTLiveBriefingAsksForEndCallOnGoodbye() {

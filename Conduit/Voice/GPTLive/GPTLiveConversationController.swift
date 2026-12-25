@@ -749,7 +749,9 @@ final class GPTLiveConversationController: ObservableObject {
         cardSpeechConsumed = false
         consumedSpeechNote = Self.questionAnsweredHere
         lastConsumedCardSpeech = nil
-        deferredCardDelegations = []
+        deferredDelegations = []
+        deferredEndTask?.cancel()
+        deferredEndTask = nil
         settledEntries = []
         delegationWords = [:]
         userEntryNumbers = [:]
@@ -1011,6 +1013,8 @@ final class GPTLiveConversationController: ObservableObject {
             transcript.append(VoiceConversationTranscriptEntry(speaker: .user, text: words))
             workClaim.heard(words, at: now().timeIntervalSinceReferenceDate)
             finishedTurn = FinishedTurn(speaker: .user, text: words)
+            // They asked to hang up while it was down.
+            if VoiceSpokenCommands.asksToEndCall(words, endPhrases: activeEndPhrases) { return requestEnd() }
         } else if heardSpeech {
             // The user spoke, though nothing could be transcribed: it still
             // counts as speaking, so an earlier call's job notices may follow.
@@ -1662,7 +1666,47 @@ final class GPTLiveConversationController: ObservableObject {
     /// What a delegation of words Conduit already answered hears.
     private var consumedSpeechNote = GPTLiveConversationController.questionAnsweredHere
     private var lastConsumedCardSpeech: String?
-    private var deferredCardDelegations: [(id: String, text: String)] = []
+    /// Delegations that wait for the user's whole turn: words that may
+    /// answer a card, or that would end the call as they stand.
+    private var deferredDelegations: [(id: String, text: String)] = []
+    private var deferredEndTask: Task<Void, Never>?
+    /// How long a turn that never becomes final holds a delegation back.
+    var restOfWordsWait: TimeInterval = 3
+
+    /// The user's turn as heard so far, whole across the model's
+    /// interruptions, until its final comes.
+    private var openUserTurn: String {
+        transcript.filter { userTurnEntries.contains($0.id) }.map(\.text).joined(separator: " ")
+    }
+
+    /// GPT-Live can hand over before the user's last words are written, and
+    /// "Hang up" may go on ("… the laundry"): the final decides
+    /// (`userFinished`), or this wait when none comes. The API key's
+    /// delegations carry no text and close the turn themselves.
+    private func waitsForTheWholeTurn(id: String, text: String) -> Bool {
+        let open = openUserTurn
+        guard !text.isEmpty, !open.isEmpty, endRequestedAt == nil, !VoiceSpokenCommands.isEndCallMarker(text),
+              VoiceSpokenCommands.asksToEndCall(open, endPhrases: activeEndPhrases)
+                || VoiceSpokenCommands.asksToEndCall(text, endPhrases: activeEndPhrases) else { return false }
+        if !deferredDelegations.contains(where: { $0.id == id }) { deferredDelegations.append((id, text)) }
+        deferredEndTask?.cancel()
+        let call = session
+        let wait = restOfWordsWait
+        deferredEndTask = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(wait))
+            guard let self, !Task.isCancelled, self.session === call, self.isActive, self.endRequestedAt == nil,
+                  // A card's answer waits for its final, as before.
+                  self.cardSpeechTarget == nil, self.confirmSpeechTarget == nil else { return }
+            let deferred = self.deferredDelegations
+            self.deferredDelegations = []
+            if VoiceSpokenCommands.asksToEndCall(self.openUserTurn, endPhrases: self.activeEndPhrases) {
+                self.requestEnd()
+            } else {
+                for item in deferred { self.takeDelegation(id: item.id, text: item.text, wholeTurn: true) }
+            }
+        }
+        return true
+    }
 
     static let questionAnsweredHere = "Do not send or announce a question answer yourself. Conduit handles the user's finalized answer and will report the result."
     static let confirmAnsweredOnScreen = "Do not send the user's answer to the confirmation on their screen, or say it was sent or done. It was already answered on the screen or is no longer waiting, and nothing was changed by voice."
@@ -1741,8 +1785,9 @@ final class GPTLiveConversationController: ObservableObject {
                 let confirmTarget = confirmSpeechTarget
                 confirmSpeechTarget = nil
                 sawUserTranscript = false
-                let deferred = deferredCardDelegations
-                deferredCardDelegations = []
+                let deferred = deferredDelegations
+                deferredDelegations = []
+                deferredEndTask?.cancel()
                 defer { for item in deferred { takeDelegation(id: item.id, text: item.text) } }
                 interruptedAnswer = true
                 // A turn can arrive whole, with no pieces before it.
@@ -1889,7 +1934,8 @@ final class GPTLiveConversationController: ObservableObject {
 
     /// Runs a delegation: the model's, or Conduit's own when the model said
     /// it was sending but made none (#945).
-    private func takeDelegation(id: String, text: String) {
+    private func takeDelegation(id: String, text: String, wholeTurn: Bool = false) {
+        if !wholeTurn, waitsForTheWholeTurn(id: id, text: text) { return }
         // A lookup isn't the work the user asked for; the phone's own tools
         // ("Phone Add:") do it.
         let marked = VoiceHostTool.marked(in: text, tools: supervisor.hostTools)?.tool.name
@@ -1899,8 +1945,8 @@ final class GPTLiveConversationController: ObservableObject {
         if cardSpeechTarget != nil || confirmSpeechTarget != nil {
             // A model delegation may arrive before the final transcript.
             // Wait to tell a clear card choice apart from ordinary work.
-            if !deferredCardDelegations.contains(where: { $0.id == id }) {
-                deferredCardDelegations.append((id, text))
+            if !deferredDelegations.contains(where: { $0.id == id }) {
+                deferredDelegations.append((id, text))
             }
             return
         }
@@ -1935,13 +1981,8 @@ final class GPTLiveConversationController: ObservableObject {
         // goodbye has played, unless the user emptied their end
         // phrases to turn ending by voice off. Never a job for Hermes.
         let ownWords = parts.request.components(separatedBy: Self.delegationContextMarker).first ?? parts.request
-        // The latest utterance alone too: GPT-Live can hand over before that
-        // turn is final, and earlier small talk it answered itself is still
-        // undelegated ("How are you?" … "Hang up.").
-        let latest = transcript.last { $0.speaker == .user && delegationWords[id]?.contains($0.id) == true }?.text ?? ""
         if VoiceSpokenCommands.isEndCallMarker(ownWords)
-            || VoiceSpokenCommands.asksToEndCall(ownWords, endPhrases: activeEndPhrases)
-            || VoiceSpokenCommands.asksToEndCall(latest, endPhrases: activeEndPhrases) {
+            || VoiceSpokenCommands.asksToEndCall(ownWords, endPhrases: activeEndPhrases) {
             if !activeEndPhrases.isEmpty { requestEnd() }
             return
         }

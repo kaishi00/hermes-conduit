@@ -86,7 +86,7 @@ final class LiveCallGapTests: XCTestCase {
 
     // MARK: Gemini, Qwen, Grok and Local Live
 
-    private func makeLiveController(notificationCenter: NotificationCenter = NotificationCenter()) -> (GeminiLiveConversationController, FakeGeminiLiveSessionControl, FakeGeminiLiveInput, FakeLiveCallGapTranscriber) {
+    private func makeLiveController(notificationCenter: NotificationCenter = NotificationCenter(), endPhrases: [String] = []) -> (GeminiLiveConversationController, FakeGeminiLiveSessionControl, FakeGeminiLiveInput, FakeLiveCallGapTranscriber) {
         let session = FakeGeminiLiveSessionControl()
         let input = FakeGeminiLiveInput()
         let tokens = FakeGeminiLiveTokens()
@@ -98,6 +98,7 @@ final class LiveCallGapTests: XCTestCase {
             input: input,
             output: FakeGeminiLiveOutput(),
             routePolicy: { .fullDuplex },
+            endConversationPhrases: { endPhrases },
             headsetMute: HeadsetMicrophoneMute(system: FakeSystemInputMute()),
             notificationCenter: notificationCenter
         )
@@ -247,6 +248,52 @@ final class LiveCallGapTests: XCTestCase {
     }
 
     // MARK: GPT-Live
+
+    /// A goodbye said while either kind of call was down ends it once it's
+    /// back, and the model isn't told the call goes on.
+    func testAHangUpSaidWhileReconnectingEndsTheCall() async {
+        let (live, session, input, heard) = makeLiveController(endPhrases: ["goodbye"])
+        heard.words = "Hang up."
+        await live.start()
+        session.becomeReady()
+        session.isReady = false
+        session.onStateChange?(.reconnecting)
+        input.onChunk?(chunk(level: 8_000))
+        session.becomeReady()
+        await settle(until: { live.isEnding })
+        XCTAssertTrue(live.isEnding)
+        XCTAssertFalse(session.textTurns.contains(LiveCallGap.note("Hang up.")))
+        live.stop()
+
+        let first = FakeGPTLiveSessionControl()
+        let second = FakeGPTLiveSessionControl()
+        var sessions = [first, second]
+        let gapInput = FakeGeminiLiveInput()
+        let client = FakeGPTLiveClient()
+        let controller = GPTLiveConversationController(
+            makeSession: { _ in sessions.removeFirst() },
+            availability: { try await client.availability() },
+            briefing: { "[rules]" },
+            supervisor: VoiceBackgroundJobSupervisor(backend: FakeVoiceJobBackend().backend, pollInterval: .seconds(3_600)),
+            requestPermission: { true },
+            endConversationPhrases: { ["goodbye"] },
+            headsetMute: HeadsetMicrophoneMute(system: FakeSystemInputMute()),
+            reconnectDelay: { _ in }
+        )
+        controller.makeGapInput = { gapInput }
+        controller.gapTranscriber = heard
+        await controller.start()
+        first.becomeReady()
+        first.onStateChange?(.dropped)
+        gapInput.onChunk?(chunk(level: 8_000))
+        await settle(until: { second.started == 1 })
+        second.becomeReady()
+        await settle(until: { controller.phase == .ending })
+        XCTAssertEqual(controller.phase, .ending)
+        XCTAssertTrue(second.speakable.isEmpty)
+        XCTAssertEqual(controller.transcript.last?.text, "Hang up.")
+        controller.stop()
+    }
 
     func testGPTLiveRecordsWhileReconnectingThenHandsTheMicrophoneBack() async {
         let first = FakeGPTLiveSessionControl()
