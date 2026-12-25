@@ -2914,6 +2914,47 @@ extension VoiceConversationControllerTests {
         controller.stop()
     }
 
+    /// Issue 5324: "I've created the note" with no delegation isn't a send
+    /// Conduit may make itself, so the model is told nothing ran.
+    func testGPTLiveClaimingWorkItNeverDelegatedIsToldNothingRan() async {
+        var current = Date(timeIntervalSince1970: 1_000)
+        let (controller, session, _, fake) = makeGPTController(clock: { current })
+        await controller.start()
+        session.becomeReady()
+        for (request, claim) in [("Create an Obsidian note with the dimensions.", "I've created the Obsidian note."),
+                                 ("Make it forty centimetres high.", "Got it, I'll update it.")] {
+            let told = session.speakable.filter { $0.text == LiveWorkClaim.delegationNote }.count
+            session.onEvent?(.turnDone(role: "user", transcript: request))
+            session.onEvent?(.turnDone(role: "assistant", transcript: claim))
+            controller.flushPendingContextIfIdle()
+            XCTAssertEqual(session.speakable.filter { $0.text == LiveWorkClaim.delegationNote }.count, told, "the model may still delegate")
+            current += 20
+            controller.flushPendingContextIfIdle()
+            controller.flushPendingContextIfIdle()
+            XCTAssertEqual(session.speakable.filter { $0.text == LiveWorkClaim.delegationNote }.count, told + 1, claim)
+            session.onEvent?(.turnDone(role: "assistant", transcript: "Sorry, that isn't done yet."))
+            current += 20
+        }
+        await settle(40)
+        XCTAssertEqual(fake.created, 0, "Conduit sends nothing on a guess")
+        controller.stop()
+    }
+
+    func testGPTLiveHearsNothingOfAClaimWhenItDelegated() async {
+        var current = Date(timeIntervalSince1970: 1_000)
+        let (controller, session, _, _) = makeGPTController(clock: { current })
+        await controller.start()
+        session.becomeReady()
+        session.onEvent?(.turnDone(role: "user", transcript: "Create an Obsidian note with the dimensions."))
+        session.onEvent?(.turnDone(role: "assistant", transcript: "Got it, I'll create it."))
+        session.onEvent?(.delegation(id: "del_1", text: "Create an Obsidian note with the dimensions."))
+        await settle(40)
+        current += 20
+        controller.flushPendingContextIfIdle()
+        XCTAssertFalse(session.appended.contains { $0.text == LiveWorkClaim.delegationNote })
+        controller.stop()
+    }
+
     /// #945: only a turn that says it is passing the words on now counts.
     func testGPTLiveSendClaimsAreStatementsThatHermesGetsItNow() {
         let claims = [

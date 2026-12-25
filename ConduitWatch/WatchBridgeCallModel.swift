@@ -259,6 +259,9 @@ final class WatchBridgeCallModel: ObservableObject {
     }
     /// Answers waiting for a quiet moment.
     private var pendingSends: [Pending] = []
+    /// The user's request GPT-Live talks about but never delegates, as on
+    /// the iPhone (issue 5324).
+    private var workClaim = LiveWorkClaim()
     /// A settled job's outcome from its news, not yet said: the status
     /// context still names it, and a model that lets it pass hears it once
     /// more, as on the iPhone (#1210). By job id.
@@ -995,6 +998,7 @@ final class WatchBridgeCallModel: ObservableObject {
                     }, in: spoken)
                     matchedNews.formUnion(matches)
                 }
+                workClaim.said(text.isEmpty ? assistantLine : text, at: now)
                 assistantLine = ""
                 lastModelTurnEndedAt = now
             }
@@ -1011,6 +1015,8 @@ final class WatchBridgeCallModel: ObservableObject {
             if role == "user", openLineDelegated {
                 openLineDelegated = false
                 if !text.isEmpty { handledLines = transcript.count }
+            } else if role == "user" {
+                workClaim.heard(text, at: now)
             }
             if role == "user", let early = admission.retry(for: text, at: now) {
                 delegated(id: early.id, itemText: early.text)
@@ -1303,6 +1309,7 @@ final class WatchBridgeCallModel: ObservableObject {
     /// the phone runs one; a web lookup when the user allows no jobs from
     /// the Watch.
     private func delegated(id: String, itemText: String) {
+        workClaim.acted(at: now)
         // Once a goodbye is heard the call is closing: no new work starts,
         // as on the phone.
         guard endRequestedAt == nil, goodbyeHeardAt == nil else { return }
@@ -1830,6 +1837,8 @@ final class WatchBridgeCallModel: ObservableObject {
                 quiet = false
             }
             var text = item.text
+            // Conduit's update can say work is done.
+            if item.channel == .speakable { workClaim.acted(at: now) }
             if item.channel == .speakable, let asked = item.delegationID {
                 if userSpokeAfter(asked) { text = WatchBridgeDelegation.resultAfterUserNote + text }
                 // Only its first result waited on the user, as on the phone.
@@ -2091,6 +2100,10 @@ final class WatchBridgeCallModel: ObservableObject {
         if endStalledConnection() { return }
         fetchJobNewsIfDue()
         checkNewsSpoken()
+        if pendingSends.isEmpty, live, endRequestedAt == nil, goodbyeHeardAt == nil, isQuiet, workClaim.take(at: at) {
+            note("bridgeWorkClaim", [:])
+            answer(nil, LiveWorkClaim.delegationNote, channel: .speakable)
+        }
         flushPending()
         timelineIfDue()
     }
@@ -2293,6 +2306,7 @@ final class WatchBridgeCallModel: ObservableObject {
         endPhrases = []
         goodbyeHeardAt = nil
         pendingSends = []
+        workClaim = LiveWorkClaim()
         unsaidNews = [:]
         saidNews = [:]
         matchedNews.removeAll()

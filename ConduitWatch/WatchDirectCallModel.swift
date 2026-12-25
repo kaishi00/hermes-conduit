@@ -387,6 +387,9 @@ final class WatchDirectCallModel: ObservableObject {
     private var startJobsTakenSilently = 0
     private var withdrawnToolIDs: Set<String> = []
     private var quietQueue: [QuietItem] = []
+    /// The user's request the model talks about but never hands over, as
+    /// on the iPhone (issue 5324).
+    private var workClaim = LiveWorkClaim()
     /// A quiet send, with the settled job whose outcome it says (#1210).
     private struct QuietItem {
         let outgoing: WatchVoiceWire.DirectOutgoing
@@ -1590,7 +1593,9 @@ final class WatchDirectCallModel: ObservableObject {
                 replyOwedSince = now
                 silentTurnSinceUser = false
             }
+            let continues = openUserLine != nil
             appendTranscript(.user, text)
+            if let line = openUserLine, transcript.indices.contains(line) { workClaim.heard(transcript[line].text, at: now, more: continues) }
         case .outputTranscription(let text):
             guard !suppressingModelTurn else { return }
             modelActed(now)
@@ -1633,7 +1638,10 @@ final class WatchDirectCallModel: ObservableObject {
         case .toolCall(let calls):
             modelActed(now)
             turnTools += calls.count
-            for call in calls { toolCalled(call) }
+            for call in calls {
+                workClaim.acted(tool: call.name, at: now)
+                toolCalled(call)
+            }
         case .toolCallCancellation(let ids):
             // Answers still coming for these are dropped.
             pendingMemoryTools.subtract(ids)
@@ -1653,6 +1661,11 @@ final class WatchDirectCallModel: ObservableObject {
             if scenePhase != .active { turnsWhileScreenOff += 1 }
         }
         turnRecordEnded(end)
+        // Not Local Live's: Hermes answers those turns itself, with its own
+        // tools.
+        if end != "interrupted", engine != .localLive, let line = openAssistantLine, transcript.indices.contains(line) {
+            workClaim.said(transcript[line].text, at: now)
+        }
         modelTurnActive = false
         lastModelTurnEndedAt = now
         openUserLine = nil
@@ -3086,9 +3099,16 @@ final class WatchDirectCallModel: ObservableObject {
 
     /// Job news and the like go out only while nobody is speaking.
     private func flushQuietQueue() {
-        guard !quietQueue.isEmpty, let session, session.isReady, isQuiet else { return }
+        guard !quietQueue.isEmpty || workClaim.isWaiting, let session, session.isReady, isQuiet else { return }
+        if quietQueue.isEmpty {
+            guard workClaim.take(at: now) else { return }
+            WatchCallLog.shared.note("directWorkClaim", ["screen": "\(scenePhase)"])
+            quietQueue.append(QuietItem(outgoing: .textWhenIdle(LiveWorkClaim.toolNote)))
+        }
         let queued = quietQueue.removeFirst()
         let item = queued.outgoing
+        // Conduit's update can say work is done.
+        if case .textWhenIdle = item { workClaim.acted(at: now) }
         guard let message = item.clientMessage else { return }
         // A text turn is answered; the next update waits for that.
         let waitedSince = awaitingAnswerSince
@@ -3742,6 +3762,7 @@ final class WatchDirectCallModel: ObservableObject {
         startJobsTakenSilently = 0
         withdrawnToolIDs = []
         quietQueue = []
+        workClaim = LiveWorkClaim()
         unsaidNews = []
         lostAnswers = [:]
         toolCalls = 0

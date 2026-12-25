@@ -3881,6 +3881,72 @@ extension VoiceConversationControllerTests {
         controller.stop()
     }
 
+    /// Issue 5324: "I've created the note" with no tool called. The model is
+    /// told nothing ran, for the request and again for its correction.
+    func testLiveCallIsToldWhenItClaimsWorkItNeverHandedOver() async {
+        var current = Date(timeIntervalSince1970: 1_000)
+        let (controller, session, _, _, _) = makeGeminiController(clock: { current })
+        await controller.start()
+        session.becomeReady()
+
+        session.onEvent?(.inputTranscription("Create an Obsidian note "))
+        session.onEvent?(.inputTranscription("with the dimensions."))
+        session.onEvent?(.outputTranscription("I've created the "))
+        session.onEvent?(.outputTranscription("Obsidian note."))
+        session.onEvent?(.turnComplete)
+        current += LiveWorkClaim.grace - 1
+        controller.flushPendingTextIfIdle()
+        XCTAssertEqual(session.textTurns, [], "the model may still make the call")
+        current += 2
+        controller.flushPendingTextIfIdle()
+        XCTAssertEqual(session.textTurns, [LiveWorkClaim.toolNote])
+
+        session.onEvent?(.outputTranscription("Sorry, that isn't done yet."))
+        session.onEvent?(.turnComplete)
+        current += 20
+        controller.flushPendingTextIfIdle()
+        XCTAssertEqual(session.textTurns.count, 1, "told once")
+
+        session.onEvent?(.inputTranscription("Make it forty centimetres high."))
+        session.onEvent?(.outputTranscription("Got it, I'll update it."))
+        session.onEvent?(.turnComplete)
+        current += 20
+        controller.flushPendingTextIfIdle()
+        XCTAssertEqual(session.textTurns, [LiveWorkClaim.toolNote, LiveWorkClaim.toolNote])
+        controller.stop()
+    }
+
+    func testLiveCallHearsNothingOfAClaimWhenItHandedTheWorkOver() async {
+        var current = Date(timeIntervalSince1970: 1_000)
+        let (controller, session, _, _, _) = makeGeminiController(clock: { current })
+        await controller.start()
+        session.becomeReady()
+
+        session.onEvent?(.inputTranscription("Create an Obsidian note with the dimensions."))
+        session.onEvent?(.outputTranscription("Got it, I'll create it."))
+        session.onEvent?(.toolCall([.init(id: "c1", name: "start_job", arguments: ["instructions": "Create the note"])]))
+        session.onEvent?(.turnComplete)
+        session.onEvent?(.inputTranscription("Thanks!"))
+        session.onEvent?(.outputTranscription("I'll add that to the note when it's there."))
+        session.onEvent?(.turnComplete)
+        for _ in 0..<20 { await Task.yield() }
+        current += 20
+        controller.flushPendingTextIfIdle()
+        XCTAssertFalse(session.textTurns.contains(LiveWorkClaim.toolNote))
+        controller.stop()
+    }
+
+    func testOnlyTheModesThatAcknowledgeFirstCarryTheWorkClaimRule() {
+        let rule = LiveWorkClaim.rule
+        for text in [GeminiLiveConversationController.instructions(search: .hermes), GeminiLiveConversationController.instructions(search: .hermes, onWatch: true)] {
+            XCTAssertEqual(text.components(separatedBy: rule).count, 2)
+        }
+        // Grok and Local Live have their own, tied to start_job's answer.
+        let grok = GeminiLiveConversationController.instructions(search: .grok, acknowledgesOnceStarted: true, followedBy: GrokLiveProtocol.jobClaimInstructions)
+        XCTAssertFalse(grok.contains(rule))
+        XCTAssertTrue(grok.contains("unless a tool's result said so"))
+    }
+
     func testLiveCallLineThatIsOnlyToolMarkupLeavesNoBlankLine() async {
         let (controller, session, _, output, _) = makeGeminiController(clock: { Date(timeIntervalSince1970: 1_000) })
         await controller.start()
