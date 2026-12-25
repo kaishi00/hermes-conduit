@@ -16,10 +16,16 @@ import UIKit
 @MainActor
 final class LocationFixProvider: NSObject, CLLocationManagerDelegate {
     private let manager = CLLocationManager()
-    private var waiting: [UUID: CheckedContinuation<CLLocation?, Never>] = [:]
-    /// What each waiting request asked for: the manager is set to the
-    /// finest of them, so a coarse request can't weaken a precise one.
-    private var wanted: [UUID: CLLocationAccuracy] = [:]
+    /// One caller waiting for a fix, and what it asked for.
+    private struct Waiting {
+        let continuation: CheckedContinuation<CLLocation?, Never>
+        let accuracy: CLLocationAccuracy
+        let maxAge: TimeInterval
+    }
+
+    /// The manager is set to the finest accuracy among them, so a coarse
+    /// request can't weaken a precise one.
+    private var waiting: [UUID: Waiting] = [:]
     private var requestInFlight = false
     private var cachedArea: (location: CLLocation, area: LocationArea)?
 
@@ -43,18 +49,19 @@ final class LocationFixProvider: NSObject, CLLocationManagerDelegate {
     var lastKnownFix: CLLocation? { manager.location }
 
     /// A position at about `accuracy`, no older than `maxAge`. When none
-    /// comes within `timeout`, a rougher one iOS has that is no older than
-    /// `maxAge` (iOS holds it back until its own timeout, issue 5303), else nil.
+    /// comes within `timeout`, or iOS fails to find one, a rougher one it has
+    /// that is no older than `maxAge` (it holds that back until its own
+    /// timeout, issue 5303), else nil. The accuracy says how rough it is: a
+    /// caller that needs a sharp one checks it (LocationFixFallback.forPin).
     func currentFix(accuracy: CLLocationAccuracy, maxAge: TimeInterval = 60, timeout: Duration = .seconds(10)) async -> CLLocation? {
         guard canLocate else { return nil }
-        if let known = manager.location, -known.timestamp.timeIntervalSinceNow <= maxAge,
-           known.horizontalAccuracy >= 0, known.horizontalAccuracy <= Self.acceptableCachedAccuracy(for: accuracy) {
+        if let known = LocationFixFallback.recent(manager.location, maxAge: maxAge),
+           known.horizontalAccuracy <= Self.acceptableCachedAccuracy(for: accuracy) {
             return known
         }
         let id = UUID()
         return await withCheckedContinuation { continuation in
-            waiting[id] = continuation
-            wanted[id] = accuracy
+            waiting[id] = Waiting(continuation: continuation, accuracy: accuracy, maxAge: maxAge)
             applyFinestWanted()
             if !requestInFlight {
                 requestInFlight = true
@@ -62,8 +69,7 @@ final class LocationFixProvider: NSObject, CLLocationManagerDelegate {
             }
             Task { @MainActor [weak self] in
                 try? await Task.sleep(for: timeout)
-                guard let self else { return }
-                self.resume(id, with: LocationFixFallback.recent(self.manager.location, maxAge: maxAge))
+                self?.giveUp(id)
             }
         }
     }
@@ -76,7 +82,7 @@ final class LocationFixProvider: NSObject, CLLocationManagerDelegate {
     }
 
     private func applyFinestWanted() {
-        guard let finest = wanted.values.min(), finest != manager.desiredAccuracy else { return }
+        guard let finest = waiting.values.map(\.accuracy).min(), finest != manager.desiredAccuracy else { return }
         manager.desiredAccuracy = finest
     }
 
@@ -91,19 +97,23 @@ final class LocationFixProvider: NSObject, CLLocationManagerDelegate {
 
     /// One request gave up (its timeout). The rest keep the finest accuracy
     /// they need; with none left, the next request starts a new one.
-    private func resume(_ id: UUID, with location: CLLocation?) {
-        wanted.removeValue(forKey: id)
-        waiting.removeValue(forKey: id)?.resume(returning: location)
+    private func giveUp(_ id: UUID) {
+        if let gone = waiting.removeValue(forKey: id) { resume(gone, with: nil) }
         if waiting.isEmpty { requestInFlight = false }
         applyFinestWanted()
     }
 
+    /// iOS answered: with a fix, or nil when it found none.
     private func deliver(_ location: CLLocation?) {
         requestInFlight = false
         let all = waiting
         waiting = [:]
-        wanted = [:]
-        for continuation in all.values { continuation.resume(returning: location) }
+        for one in all.values { resume(one, with: location) }
+    }
+
+    /// With no fix, the one iOS already had, when it's recent enough for the caller.
+    private func resume(_ one: Waiting, with location: CLLocation?) {
+        one.continuation.resume(returning: location ?? LocationFixFallback.recent(manager.location, maxAge: one.maxAge))
     }
 
     nonisolated func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {

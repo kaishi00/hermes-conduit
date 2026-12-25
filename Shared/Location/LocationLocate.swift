@@ -142,11 +142,20 @@ enum LocationFixFallback {
     /// Rougher than this, a position doesn't tell one street from the next.
     static let streetAccuracy: CLLocationAccuracy = 100
 
-    /// `known`, when it's valid and no older than `maxAge`.
+    /// `known`, when it's valid and no older than `maxAge`. One dated ahead
+    /// of the clock (it was set back since) isn't known to be recent; a few
+    /// seconds ahead is iOS's own rounding.
     static func recent(_ known: CLLocation?, maxAge: TimeInterval = LocationFixFallback.maxAge, now: Date = Date()) -> CLLocation? {
-        guard let known, known.horizontalAccuracy >= 0,
-              now.timeIntervalSince(known.timestamp) <= maxAge else { return nil }
-        return known
+        guard let known, known.horizontalAccuracy >= 0 else { return nil }
+        let age = now.timeIntervalSince(known.timestamp)
+        return age >= -5 && age <= maxAge ? known : nil
+    }
+
+    /// `location` when it's sharp enough to put a saved place's pin on: its
+    /// circle can be 100 m, so a rougher one would move it streets away.
+    static func forPin(_ location: CLLocation?) -> CLLocation? {
+        guard let location, location.horizontalAccuracy >= 0, location.horizontalAccuracy <= streetAccuracy else { return nil }
+        return location
     }
 
     /// The detail a maps answer may work out from `location`: a rough one
@@ -154,6 +163,22 @@ enum LocationFixFallback {
     /// have no steps, as the answer doesn't say how rough it is.
     static func mapsDetail(_ precision: LocationPrecision, at location: CLLocation) -> LocationPrecision {
         location.horizontalAccuracy > streetAccuracy ? precision.capped(at: .area) : precision
+    }
+}
+
+/// One fix's requests still out: the sharp one, and beside it at Precise a
+/// rough one. The sharp fix ends the wait when it comes; a sharp request that
+/// failed leaves it to the rough one, which may still be on its way.
+struct LocationFixRequests {
+    private(set) var sharpOut = true
+    private(set) var roughOut: Bool
+
+    init(withRough: Bool) { roughOut = withRough }
+
+    /// A request ended without the sharp fix: true when none is left to wait for.
+    mutating func ended(rough: Bool) -> Bool {
+        if rough { roughOut = false } else { sharpOut = false }
+        return !sharpOut && !roughOut
     }
 }
 

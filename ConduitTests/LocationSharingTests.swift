@@ -1946,6 +1946,34 @@ extension NotificationE2ETests {
         XCTAssertNil(LocationFixFallback.recent(known(accuracy: 8, age: 121), now: now), "too old to be where the phone is now")
         XCTAssertNil(LocationFixFallback.recent(known(accuracy: -1, age: 1), now: now), "iOS marks an invalid position so")
         XCTAssertNil(LocationFixFallback.recent(known(accuracy: 8, age: 31), maxAge: 30, now: now))
+        XCTAssertNotNil(LocationFixFallback.recent(known(accuracy: 8, age: -1), now: now))
+        XCTAssertNil(LocationFixFallback.recent(known(accuracy: 8, age: -600), now: now), "dated ahead: the clock was set back since")
+    }
+
+    /// A saved place's circle can be 100 m: Use Current Location never puts
+    /// its pin on a rougher position (#5399's review).
+    func testAPinTakesOnlyAPositionThatTellsStreetsApart() {
+        func at(_ accuracy: CLLocationAccuracy) -> CLLocation {
+            CLLocation(
+                coordinate: CLLocationCoordinate2D(latitude: 1.3521, longitude: 103.8198), altitude: 0,
+                horizontalAccuracy: accuracy, verticalAccuracy: -1, timestamp: LocationFixtures.at)
+        }
+        XCTAssertNotNil(LocationFixFallback.forPin(at(8)))
+        XCTAssertNotNil(LocationFixFallback.forPin(at(65)), "Wi-Fi's, indoors")
+        XCTAssertNil(LocationFixFallback.forPin(at(1_400)))
+        XCTAssertNil(LocationFixFallback.forPin(at(-1)))
+        XCTAssertNil(LocationFixFallback.forPin(nil))
+    }
+
+    func testAFailedSharpRequestWaitsForTheRoughOneStillOut() {
+        var sharpFirst = LocationFixRequests(withRough: true)
+        XCTAssertFalse(sharpFirst.ended(rough: false), "the rough one may still answer")
+        XCTAssertTrue(sharpFirst.ended(rough: true))
+        var roughFirst = LocationFixRequests(withRough: true)
+        XCTAssertFalse(roughFirst.ended(rough: true), "the sharp one may still answer")
+        XCTAssertTrue(roughFirst.ended(rough: false))
+        var alone = LocationFixRequests(withRough: false)
+        XCTAssertTrue(alone.ended(rough: false))
     }
 
     func testMapsAnswersFromARoughPositionAtAreaDetail() {

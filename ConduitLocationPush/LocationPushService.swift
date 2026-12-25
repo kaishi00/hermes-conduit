@@ -30,6 +30,7 @@ final class LocationPushService: NSObject, CLLocationPushServiceExtension, CLLoc
     /// doesn't come.
     @MainActor private var roughManager: CLLocationManager?
     @MainActor private var roughFix: CLLocation?
+    @MainActor private var fixRequests = LocationFixRequests(withRough: false)
     @MainActor private var serviceSession: AnyObject?
     @MainActor private var fixWait: LocationFixWait<CLLocation>?
     private var work: Task<Void, Never>?
@@ -375,6 +376,7 @@ final class LocationPushService: NSObject, CLLocationPushServiceExtension, CLLoc
             rough.desiredAccuracy = kCLLocationAccuracyHundredMeters
             roughManager = rough
         }
+        fixRequests = LocationFixRequests(withRough: roughManager != nil)
 
         let wait = LocationFixWait<CLLocation>()
         self.fixWait = wait
@@ -413,12 +415,21 @@ final class LocationPushService: NSObject, CLLocationPushServiceExtension, CLLoc
         fixWait?.resolve(location)
     }
 
+    /// The rough request answered, or either failed: with none left to wait
+    /// for, the wait ends with what there is.
+    @MainActor
+    private func requestEnded(_ manager: CLLocationManager) {
+        guard manager === self.manager || manager === roughManager else { return }
+        if fixRequests.ended(rough: manager === roughManager) { resumeFix(fallbackFix()) }
+    }
+
     func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
         let location = locations.last
         DispatchQueue.main.async {
             MainActor.assumeIsolated {
                 if manager === self.roughManager {
                     self.roughFix = location
+                    self.requestEnded(manager)
                 } else if manager === self.manager {
                     self.resumeFix(location)
                 }
@@ -428,11 +439,7 @@ final class LocationPushService: NSObject, CLLocationPushServiceExtension, CLLoc
 
     func locationManager(_ manager: CLLocationManager, didFailWithError error: Error) {
         DispatchQueue.main.async {
-            MainActor.assumeIsolated {
-                // The rough request failing leaves the wait to the other.
-                guard manager === self.manager else { return }
-                self.resumeFix(self.fallbackFix())
-            }
+            MainActor.assumeIsolated { self.requestEnded(manager) }
         }
     }
 
