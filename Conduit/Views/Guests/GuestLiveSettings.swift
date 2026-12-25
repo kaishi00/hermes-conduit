@@ -8,17 +8,27 @@ final class GuestLiveSettings: ObservableObject {
     @Published private(set) var working: Set<String> = []
     @Published private(set) var error: String?
 
+    /// Counts each bot's changes: a read that began before one doesn't undo it.
+    private var changes: [String: Int] = [:]
+
     /// A plugin without Live calls, or one that can't be read, shows no switch.
     func load(_ bots: [String], client: GuestsClient) async {
+        let before = changes
         let read = try? await client.live(bots: bots)
         guard !Task.isCancelled else { return }
-        settings = read ?? [:]
+        var now = read ?? [:]
+        for bot in bots where changes[bot] != before[bot] { now[bot] = settings[bot] }
+        settings = now
     }
 
     func set(_ bot: String, _ on: Bool, client: GuestsClient) async {
         guard !working.contains(bot) else { return }
         working.insert(bot)
-        defer { working.remove(bot) }
+        changes[bot, default: 0] += 1
+        defer {
+            working.remove(bot)
+            changes[bot, default: 0] += 1
+        }
         error = nil
         do {
             settings[bot] = try await client.setLive(bot: bot, enabled: on)

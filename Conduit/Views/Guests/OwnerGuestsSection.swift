@@ -137,10 +137,12 @@ struct OwnerGuestDetailView: View {
         }
         .navigationTitle(Text(verbatim: model.guest(guestID)?.name ?? ""))
         .onAppear { name = model.guest(guestID)?.name ?? "" }
-        .task(id: model.guest(guestID).map { liveBots($0).map(\.id) } ?? []) {
-            guard let guest = model.guest(guestID) else { return }
-            await live.load(liveBots(guest).map(\.id), client: model.client)
-        }
+        .task(id: model.guest(guestID).map { liveBots($0).map(\.id) } ?? []) { await loadLive() }
+    }
+
+    private func loadLive() async {
+        guard let guest = model.guest(guestID) else { return }
+        await live.load(liveBots(guest).map(\.id), client: model.client)
     }
 
     @ViewBuilder
@@ -282,7 +284,8 @@ struct OwnerGuestDetailView: View {
             }
             Button(AppLocalization.string("Cancel"), role: .cancel) { removing = nil }
         }
-        .sheet(isPresented: $invitingDevice) {
+        // The sheet has these switches too.
+        .sheet(isPresented: $invitingDevice, onDismiss: { Task { await loadLive() } }) {
             ShareWithGuestSheet(model: ShareWithGuestModel(bot: nil, allBots: ownBots, client: model.client,
                                                            owner: owner.isEmpty ? nil : owner, guest: guest))
                 .environmentObject(appState)

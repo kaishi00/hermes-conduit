@@ -903,6 +903,8 @@ final class GuestChatModel: ObservableObject {
         notice = nil
         sending = true
         defer { sending = false }
+        // A call can ask again before its first request's answer: refused, it leaves that one to name the chat.
+        let naming = newChatTurn
         do {
             let sent = try await session.send(chat: chat ?? "new", bot: bot.id, text: text, files: files, voice: voice, retryOf: retryOf, classic: classic, live: live,
                                               onTurn: { [weak self] turn in
@@ -913,9 +915,11 @@ final class GuestChatModel: ObservableObject {
             if sent.chat != "new" { chat = sent.chat } else { newChatTurn = sent.turn }
             return (sent.turn, sent.accepted)
         } catch let error as GuestRequestError {
+            newChatTurn = naming
             take(error)
             return nil
         } catch {
+            newChatTurn = naming
             return nil
         }
     }

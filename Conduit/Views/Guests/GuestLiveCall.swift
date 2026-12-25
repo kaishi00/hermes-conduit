@@ -20,16 +20,24 @@ struct GuestHeardWords {
         text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
+    /// Whether these words finish a line the voice cut into: the line has no end yet, and the words
+    /// don't start as new ones do (the transcript puts the space first in words that go on).
+    private static func goesOn(_ line: String, with text: String) -> Bool {
+        let end = line.last { !$0.isWhitespace }
+        guard end.map({ !".!?\u{3002}\u{FF01}\u{FF1F}\u{061F}\u{2026}".contains($0) }) ?? true, let first = text.first else { return false }
+        return !(first.isUppercase || first.isLowercase)
+    }
+
     mutating func heard(_ text: String, now: TimeInterval = ProcessInfo.processInfo.systemUptime) {
         let same = !lines.isEmpty && now - at <= Self.sameWords
         guard !Self.isBlank(text) else {
             if same { lines[lines.count - 1] += text }
             return
         }
-        let asked = voice.last { $0.isLetter || $0.isNumber || "?\u{FF1F}\u{061F}".contains($0) }.map { !$0.isLetter && !$0.isNumber } ?? false
-        if same, !asked {
+        if same, Self.isBlank(voice) || Self.goesOn(lines[lines.count - 1], with: text) {
             lines[lines.count - 1] += text
         } else {
+            let asked = voice.last { $0.isLetter || $0.isNumber || "?\u{FF1F}\u{061F}".contains($0) }.map { !$0.isLetter && !$0.isNumber } ?? false
             if !Self.isBlank(voice), !asked { lines = [] }
             lines.append(text)
         }
@@ -43,7 +51,12 @@ struct GuestHeardWords {
     mutating func take() -> String {
         let said = lines.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }.joined(separator: "\n")
         lines = []
-        return String(said.prefix(Self.maxLength))
+        // Counted as the owner's Hermes counts, and never cut inside a character.
+        var room = Self.maxLength
+        return String(said.prefix { character in
+            room -= character.unicodeScalars.count
+            return room >= 0
+        })
     }
 }
 
@@ -79,7 +92,7 @@ final class GuestLiveCall: ObservableObject {
 
     private let makePeer: @MainActor () -> GPTLivePeer
     private let microphone: @MainActor () async -> Bool
-    private let micInUse: @MainActor () -> Bool
+    private let audio: VoiceAudioSessionCoordinator
     private let times: Times
     private var session: GuestSession?
     private var marker: String?
@@ -99,11 +112,11 @@ final class GuestLiveCall: ObservableObject {
 
     init(makePeer: @escaping @MainActor () -> GPTLivePeer = { WebRTCGPTLivePeer() },
          microphone: @escaping @MainActor () async -> Bool = { await AVAudioApplication.requestRecordPermission() },
-         micInUse: @escaping @MainActor () -> Bool = { VoiceAudioSessionCoordinator.shared.hasCaptureOwner },
+         audio: VoiceAudioSessionCoordinator? = nil,
          times: Times = Times()) {
         self.makePeer = makePeer
         self.microphone = microphone
-        self.micInUse = micInUse
+        self.audio = audio ?? .shared
         self.times = times
     }
 
@@ -148,17 +161,23 @@ final class GuestLiveCall: ObservableObject {
             let marker = try await session.classicGrant(bot: model.bot.id)
             guard isOn(call) else { return }
             self.marker = marker
+            // One switch turns WebRTC's sound on and off for the whole app: ending this call would silence the other.
+            guard !audio.hasCaptureOwner else { return end("other_call") }
             let allowed = await microphone()
             guard isOn(call) else { return }
             guard allowed else { return end("no_microphone") }
-            // One switch turns WebRTC's sound on and off for the whole app: ending this call would silence the other.
-            guard !micInUse() else { return end("other_call") }
+            guard !audio.hasCaptureOwner else { return end("other_call") }
             let peer = makePeer()
             self.peer = peer
             follow(peer, call, model)
             peer.setMicrophoneEnabled(!muted)
             let offer = try await peer.makeOffer()
             guard isOn(call) else { return }
+            // Another call starting ends this one first.
+            audio.onGuestCallMustYield = { [weak self] in
+                guard let self, self.isOn(call) else { return }
+                self.end("replaced")
+            }
             asked = true
             let answer = try await session.liveStart(call: call, bot: model.bot.id, marker: marker, offer: offer)
             guard isOn(call) else { return tellOver(call, session) }
@@ -222,9 +241,15 @@ final class GuestLiveCall: ObservableObject {
     }
 
     private func received(_ text: String, _ call: String, _ model: GuestChatModel) {
+        let type = Self.type(of: text)
+        // A call that can't start says why here; one that's on goes on, as the owner's own does.
+        if type == "error" {
+            if phase == .connecting { end("live_failed") }
+            return
+        }
         started = true
         ready()
-        switch Self.type(of: text) {
+        switch type {
         case "session.paused":
             phase = .standby
             return
@@ -304,6 +329,7 @@ final class GuestLiveCall: ObservableObject {
         let call = id
         guard isOn(call) else { return }
         phase = .over(reason)
+        audio.onGuestCallMustYield = nil
         listener = nil
         drop?.cancel()
         drop = nil

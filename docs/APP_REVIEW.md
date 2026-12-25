@@ -34,7 +34,7 @@ shares one or more bots with them (docs/FEATURE_MAP.md, Guest access).
   OpenAI account, and that what they ask goes into the chat the owner can
   read; nothing is recorded or sent until they tap Call. The owner's Hermes
   makes the call and can end it; no key reaches the guest's device. What the
-  guest asks runs as their own chat message, and anything needing an OK shows
+  voice passes to the bot runs as the guest's own chat message, and anything needing an OK shows
   buttons in the chat. End call, leaving the chat or the app going to the
   background stops the microphone at once. Conduit keeps no recording. The
   owner reads the price, and OpenAI's rules on minors, before turning it on.
