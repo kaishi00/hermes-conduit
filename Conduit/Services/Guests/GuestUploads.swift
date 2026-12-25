@@ -174,16 +174,7 @@ final class GuestUploads: ObservableObject {
             let attributes = try? FileManager.default.attributesOfItem(atPath: url.path)
             if let size = attributes?[.size] as? Int, size > GuestFilesProtocol.maxFileBytes { throw GuestUploadError.tooLarge }
             guard let data = try? Data(contentsOf: url, options: .mappedIfSafe) else { throw GuestUploadError.unreadable }
-            guard data.count <= GuestFilesProtocol.maxFileBytes else { throw GuestUploadError.tooLarge }
-            let digest = SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
-            do {
-                try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-                try data.write(to: dir.appendingPathComponent("data"), options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
-            } catch {
-                try? FileManager.default.removeItem(at: dir)
-                throw GuestUploadError.unreadable
-            }
-            return (data.count, digest)
+            return (data.count, try Self.keep(data, in: dir))
         }.value
         // Left or revoked while it copied: the owner's folder stays gone.
         guard session?.isLive == true else {
@@ -195,8 +186,43 @@ final class GuestUploads: ObservableObject {
             try? FileManager.default.removeItem(at: dir)
             throw GuestUploadError.tooMany
         }
+        return try add(upload, name: safe, size: prepared.size, digest: prepared.digest, at: at, voice: voice, words: words)
+    }
+
+    /// A paste too long for the message, as a text file for the send. It's kept before this
+    /// returns (a few milliseconds a megabyte), so a Send right after the paste takes it along.
+    /// The limits are a picked file's: 16 MB each, ten a send.
+    @discardableResult
+    func stagePaste(_ text: String) throws -> GuestUploadItem {
+        guard session?.isLive == true else { throw CancellationError() }
+        guard items.count < GuestFilesProtocol.maxFilesPerSend else { throw GuestUploadError.tooMany }
+        let data = Data(text.utf8)
+        let at = now()
+        let upload = GuestFilesProtocol.newUploadID(now: at)
+        let digest = try Self.keep(data, in: folder(upload))
+        return try add(upload, name: PastedText.filename(now: at), size: data.count, digest: digest, at: at)
+    }
+
+    /// Writes a file's copy into its folder; its SHA-256. Leaves no folder behind when it can't.
+    nonisolated private static func keep(_ data: Data, in dir: URL) throws -> String {
+        guard data.count <= GuestFilesProtocol.maxFileBytes else { throw GuestUploadError.tooLarge }
+        let digest = SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
+        do {
+            try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+            try data.write(to: dir.appendingPathComponent("data"), options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+        } catch {
+            try? FileManager.default.removeItem(at: dir)
+            throw GuestUploadError.unreadable
+        }
+        return digest
+    }
+
+    /// Puts a copy already in its folder on the draft.
+    private func add(_ upload: String, name: String, size: Int, digest: String, at: Date,
+                     voice: Bool = false, words: String? = nil) throws -> GuestUploadItem {
+        let dir = folder(upload)
         // The draft may have moved (a new chat got its id) while it copied: save where it belongs now.
-        let state = SavedState(name: safe, size: prepared.size, sha256: prepared.digest, at: at, sent: nil, draft: draft,
+        let state = SavedState(name: name, size: size, sha256: digest, at: at, sent: nil, draft: draft,
                                voice: voice ? true : nil, words: voice ? words : nil)
         do {
             try write(state, to: upload)
@@ -204,7 +230,7 @@ final class GuestUploads: ObservableObject {
             try? FileManager.default.removeItem(at: dir)
             throw GuestUploadError.unreadable
         }
-        let item = GuestUploadItem(id: upload, name: safe, size: prepared.size, kind: GuestFilesProtocol.kind(ofName: safe),
+        let item = GuestUploadItem(id: upload, name: name, size: size, kind: GuestFilesProtocol.kind(ofName: name),
                                    url: dir.appendingPathComponent("data"), state: .staged,
                                    voice: voice, words: voice ? words : nil)
         items.append(item)

@@ -58,6 +58,7 @@ final class GuestSession: ObservableObject {
     nonisolated static let requestWait: TimeInterval = 15
     nonisolated static let leaveWait: TimeInterval = 5
     nonisolated static let syncEvery: TimeInterval = 20
+    /// The owner counts a message's Unicode scalars (the plugin's MAX_TEXT).
     nonisolated static let maxText = 32_000
 
     @Published private(set) var access: GuestAccess
@@ -387,7 +388,7 @@ final class GuestSession: ObservableObject {
             files = retried.files ?? []
             voice = retried.voice
         }
-        guard !text.isEmpty || !files.isEmpty || voice != nil, text.count <= Self.maxText,
+        guard !text.isEmpty || !files.isEmpty || voice != nil, text.unicodeScalars.count <= Self.maxText,
               files.count <= GuestFilesProtocol.maxFilesPerSend else { throw GuestRequestError(code: "too_large") }
         let turn = "t" + GuestJoin.randomID(21)
         let sent = GuestOpenTurn(turn: turn, chat: chat, bot: bot ?? "", text: text, lastContiguous: -1, sentAt: now(), retryOf: retryOf,

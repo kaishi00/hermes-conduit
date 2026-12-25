@@ -48,8 +48,8 @@ enum PastedText {
     /// `held` going: several long pastes can't pile up past the limit
     /// either. Typing and short pastes always go in, so a draft already
     /// past it can still be edited.
-    static func fieldHolds(adding added: Int, to held: Int, replacing replaced: Int) -> Bool {
-        added <= characterThreshold || held - replaced + added <= fieldLimit
+    static func fieldHolds(adding added: Int, to held: Int, replacing replaced: Int, limit: Int = fieldLimit) -> Bool {
+        added <= characterThreshold || held - replaced + added <= limit
     }
 
     /// Where a long paste goes.
@@ -132,6 +132,12 @@ enum PastedText {
     }
 
     static var displayName: String { AppLocalization.string("Pasted text", table: .chat) }
+
+    /// What a file of this name is called on screen: a paste by its own
+    /// name, any other file by its file name.
+    static func shownName(_ name: String) -> String {
+        isPastedText(name) ? displayName : name
+    }
 
     /// Stages a paste as a text attachment, checked against the attachment
     /// limit like a picked file.

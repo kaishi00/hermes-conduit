@@ -482,6 +482,10 @@ class ReturnKeyTextView: UITextView {
     /// text the field can't hold. Nil keeps every paste in the field.
     var onLongTextPaste: ((_ text: String, _ fitsField: Bool) -> LongPasteOutcome)?
 
+    /// The most this field holds after a paste: less than
+    /// `PastedText.fieldLimit` where a message can't be that long (a guest's).
+    var fieldLimit = PastedText.fieldLimit
+
     override func paste(_ sender: Any?) {
         if takesLongTextPaste() { return }
         super.paste(sender)
@@ -519,7 +523,8 @@ class ReturnKeyTextView: UITextView {
         PastedText.fieldHolds(
             adding: (added as NSString).length,
             to: textStorage.length,
-            replacing: range.length
+            replacing: range.length,
+            limit: fieldLimit
         )
     }
 
@@ -825,8 +830,8 @@ class ReturnKeyTextView: UITextView {
 
 /// A plain multi-line field with the Return shortcut, for the composers
 /// that had SwiftUI's TextField or TextEditor, which give no way to tell a
-/// hardware Return from the on-screen one: a group room's field and the
-/// full editor. With `maxLines`, it grows with its text up to that many
+/// hardware Return from the on-screen one and none to check a paste's
+/// length: a group room's field, a guest chat's and the full editor. With `maxLines`, it grows with its text up to that many
 /// lines and then scrolls; without, it fills the space it's given.
 struct ReturnKeyTextEditor: UIViewRepresentable {
     @Binding var text: String
@@ -836,6 +841,8 @@ struct ReturnKeyTextEditor: UIViewRepresentable {
     var accessibilityIdentifier: String?
     var textInsets: UIEdgeInsets = .zero
     var maxLines: Int?
+    /// The most the field holds after a paste (`ReturnKeyTextView`).
+    var fieldLimit = PastedText.fieldLimit
     @AppStorage(ComposerReturnKey.preferenceKey) private var returnKeySends = ComposerReturnKey.sendsByDefault
     @Environment(\.sizeCategory) private var sizeCategory
     @Environment(\.columnText) private var columnText
@@ -901,6 +908,7 @@ struct ReturnKeyTextEditor: UIViewRepresentable {
         view.canSubmitFromReturn = canSubmitFromReturn
         view.onSubmitFromReturn = onSubmitFromReturn
         view.onLongTextPaste = onLongTextPaste
+        view.fieldLimit = fieldLimit
         view.suggestionKeys = suggestionKeys
         view.onFocusTakenWhileOff = { [weak coordinator = context.coordinator] in
             guard let coordinator, coordinator.parent.isFocused else { return }

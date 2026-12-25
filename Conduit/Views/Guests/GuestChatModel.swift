@@ -691,6 +691,27 @@ final class GuestChatModel: ObservableObject {
         return nil
     }
 
+    /// A paste or drop the box can't hold (`GuestSession.maxText`): on the draft as a text file
+    /// where this owner takes a guest's files, by the same limits as a picked one; otherwise
+    /// left out, and the notice says why.
+    func takeLongPaste(_ text: String) -> LongPasteOutcome {
+        guard session.isLive else { return .refused }
+        guard takesFiles else {
+            notice = PastedText.noFilesMessage
+            return .refused
+        }
+        do {
+            try uploads.stagePaste(text)
+            notice = nil
+            return .attached
+        } catch let error as GuestUploadError where error != .unreadable {
+            notice = Self.fileRefusal(error, bot: bot.name)
+        } catch {
+            notice = PastedText.noFilesMessage
+        }
+        return .refused
+    }
+
     func stop() async {
         guard let turn = runningTurn else { return }
         do {

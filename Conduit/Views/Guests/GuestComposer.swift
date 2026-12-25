@@ -5,7 +5,8 @@
 //  A guest chat's composer (Chat mockup): the words, Send or Stop while a reply
 //  runs, and for an owner whose plugin takes files (stage 3) the + menu
 //  (Photos, Camera, File), the staged files with a remove each, and the mic,
-//  held to record a voice message.
+//  held to record a voice message. A paste too long for a guest's message
+//  goes as a text file there, and is left out with a notice elsewhere.
 //
 
 import PhotosUI
@@ -28,6 +29,7 @@ struct GuestComposer: View {
     @State private var usingCamera = false
     /// Photos still being received from the picker: Send waits for them, as for a file still copying.
     @State private var importingPhotos = 0
+    @State private var isFocused = false
 
     init(model: GuestChatModel, draft: Binding<String>) {
         self.model = model
@@ -47,14 +49,7 @@ struct GuestComposer: View {
             if model.takesFiles, !uploads.items.isEmpty { staged }
             HStack(alignment: .bottom, spacing: 10) {
                 if model.takesFiles { plus }
-                TextField(text: $draft, axis: .vertical) {
-                    Text(verbatim: String(format: AppLocalization.string("Message %@", table: .rooms), model.bot.name))
-                }
-                .lineLimit(1...6)
-                .padding(.horizontal, 12)
-                .padding(.vertical, 9)
-                .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-                .accessibilityIdentifier("guest.composer")
+                field
                 if model.runningTurn != nil {
                     Button {
                         Task { await model.stop() }
@@ -111,18 +106,58 @@ struct GuestComposer: View {
         }
     }
 
+    /// The shared composer field, which checks what a paste or drop brings before laying it out.
+    private var field: some View {
+        let placeholder = String(format: AppLocalization.string("Message %@", table: .rooms), model.bot.name)
+        return ReturnKeyTextEditor(
+            text: $draft,
+            isFocused: $isFocused,
+            accessibilityLabel: placeholder,
+            accessibilityIdentifier: "guest.composer",
+            maxLines: 6,
+            fieldLimit: GuestSession.maxText,
+            canSubmitFromReturn: canSendNow,
+            onSubmitFromReturn: {
+                guard canSendNow else { return false }
+                sendDraft()
+                return true
+            },
+            onLongTextPaste: { text, fitsField in fitsField ? .field : model.takeLongPaste(text) }
+        )
+        .background(alignment: .topLeading) {
+            if draft.isEmpty {
+                ComposerPlaceholderText(text: placeholder)
+                    .foregroundStyle(.tertiary)
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+            }
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 9)
+        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+    }
+
+    private var canSendNow: Bool {
+        model.runningTurn == nil
+            && Self.canSend(draft: draft, items: uploads.items, sending: model.sending, importing: importingPhotos > 0)
+    }
+
+    private func sendDraft() {
+        let text = draft
+        draft = ""
+        Task {
+            // Refused (busy, too long, a file the owner didn't take, unreachable): the words go back in the box.
+            if !(await model.send(text)), draft.isEmpty { draft = text }
+        }
+    }
+
     private var send: some View {
         Button {
-            let text = draft
-            draft = ""
-            Task {
-                // Refused (busy, too long, a file the owner didn't take, unreachable): the words go back in the box.
-                if !(await model.send(text)), draft.isEmpty { draft = text }
-            }
+            sendDraft()
         } label: {
             Image(systemName: "arrow.up.circle.fill").scaledFont(.title)
         }
-        .disabled(!Self.canSend(draft: draft, items: uploads.items, sending: model.sending, importing: importingPhotos > 0))
+        .disabled(!canSendNow)
         .accessibilityLabel(Text(AppLocalization.string("Send")))
         .accessibilityIdentifier("guest.send")
     }
@@ -181,7 +216,7 @@ struct GuestComposer: View {
                 ForEach(uploads.items) { item in
                     HStack(spacing: 6) {
                         Image(systemName: item.kind == .image ? "photo" : item.kind == .audio ? "waveform" : "doc")
-                        Text(verbatim: item.name).lineLimit(1).frame(maxWidth: 140)
+                        Text(verbatim: PastedText.shownName(item.name)).lineLimit(1).frame(maxWidth: 140)
                         if case .sending(let sent, let of) = item.state, of > 0 {
                             ProgressView(value: Double(sent), total: Double(of)).frame(width: 36)
                         }
@@ -192,7 +227,7 @@ struct GuestComposer: View {
                         }
                         .buttonStyle(.plain)
                         .disabled(item.state != .staged && item.state != .stored && !Self.failed(item.state))
-                        .accessibilityLabel(Text(verbatim: String(format: AppLocalization.string("Remove %@"), item.name)))
+                        .accessibilityLabel(Text(verbatim: String(format: AppLocalization.string("Remove %@"), PastedText.shownName(item.name))))
                     }
                     .scaledFont(.caption)
                     .padding(.horizontal, 10)
