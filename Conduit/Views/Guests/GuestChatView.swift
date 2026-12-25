@@ -52,12 +52,19 @@ struct GuestChatView: View {
                                 .foregroundStyle(.secondary)
                                 .frame(maxWidth: .infinity)
                                 .accessibilityIdentifier("guest.chat.notice")
+                                .id("guest.chat.notice")
                         }
                     }
                     .padding(16)
                 }
                 .onChange(of: model.turns.last?.id) { _, last in
                     if let last { withAnimation { proxy.scrollTo(last, anchor: .bottom) } }
+                }
+                // Why something didn't go, or a paste was left out, is under the last message: brought into view.
+                .onChange(of: model.noticesGiven) { _, _ in
+                    guard model.notice != nil else { return }
+                    // Once the row is in the list: this change is what puts it there.
+                    Task { withAnimation { proxy.scrollTo("guest.chat.notice", anchor: .bottom) } }
                 }
             }
             if classic {
@@ -187,7 +194,7 @@ struct GuestTurnRow: View {
                     ForEach(turn.files.map { ($0.upload, $0.name, false) } + [turn.voice].compactMap { $0 }.map { ($0.upload, $0.name, true) },
                             id: \.0) { item in
                         Label {
-                            Text(verbatim: item.1).lineLimit(1)
+                            Text(verbatim: PastedText.shownName(item.1)).lineLimit(1)
                         } icon: {
                             Image(systemName: item.2 ? "waveform" : "paperclip")
                         }
