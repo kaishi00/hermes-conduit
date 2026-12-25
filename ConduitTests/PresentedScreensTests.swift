@@ -1282,6 +1282,90 @@ extension AppStateVoiceCapabilityTests {
     }
 }
 
+/// A confirmed Go's directions look near the user only while they share their
+/// location, read again once the position is in (issue 5404). The settings and
+/// positions are made up: nothing of the phone's is read, changed or opened.
+extension AppStateVoiceCapabilityTests {
+    private func goSharing(talking: Bool = true, background: Bool = false, pausedUntil: Date? = nil) -> LocationSharedConfig {
+        var config = LocationSharedConfig()
+        config.settings.talking = talking
+        config.settings.background = background
+        config.settings.pausedUntil = pausedUntil
+        return config
+    }
+
+    private struct GoOpening {
+        let place: MapsPlaceRef
+        let mode: MapsRequest.Mode
+        let latitude: Double?
+    }
+
+    /// One confirmed Go to "the nearest Boots": how many positions it asked
+    /// for, and each Maps opening's place, mode and search hint. `meanwhile`
+    /// is what the user changes while the position is on its way.
+    private func go(
+        sharing: LocationSharedConfig, meanwhile: (inout LocationSharedConfig) -> Void = { _ in }
+    ) async throws -> (fixes: Int, opened: [GoOpening]) {
+        let state = AppState(defaults: makeScratchDefaults("PresentedScreensGoMaps"), loadSavedConnection: false)
+        let prompt = try XCTUnwrap(PresentedConfirm(json: [
+            "id": "go", "title": "Go?", "maps": ["to": "the nearest Boots", "mode": "walking"],
+        ]))
+        var config = sharing
+        var fixes = 0
+        var opened: [GoOpening] = []
+        await state.openPresentedMaps(prompt, sharing: { config }, fix: {
+            fixes += 1
+            await Task.yield()
+            meanwhile(&config)
+            return CLLocation(latitude: 10.5, longitude: 20.5)
+        }, open: { place, mode, _, hint in
+            opened.append(GoOpening(place: place, mode: mode, latitude: hint?.latitude))
+            return .opened("Boots")
+        })
+        XCTAssertNil(state.errorMessage)
+        return (fixes, opened)
+    }
+
+    func testAGoWhoseLocationIsPausedDuringTheWaitOpensWithoutIt() async throws {
+        let went = try await go(sharing: goSharing()) { $0.settings.pausedUntil = .distantFuture }
+        XCTAssertEqual(went.fixes, 1)
+        XCTAssertEqual(went.opened.count, 1, "the directions they confirmed still open")
+        XCTAssertEqual(went.opened.first?.place, .text("the nearest Boots"))
+        XCTAssertEqual(went.opened.first?.mode, .walking)
+        XCTAssertNil(try XCTUnwrap(went.opened.first).latitude, "paused while the position was on its way")
+    }
+
+    func testAGoWhoseLocationIsTurnedOffDuringTheWaitOpensWithoutIt() async throws {
+        let talking = try await go(sharing: goSharing()) { $0.settings.talking = false }
+        XCTAssertEqual(talking.opened.count, 1)
+        XCTAssertNil(try XCTUnwrap(talking.opened.first).latitude)
+        let background = try await go(sharing: goSharing(talking: false, background: true)) { $0.settings.background = false }
+        XCTAssertEqual(background.opened.count, 1)
+        XCTAssertNil(try XCTUnwrap(background.opened.first).latitude)
+    }
+
+    func testAGoWhileLocationIsSharedStillLooksNearTheUser() async throws {
+        let unchanged = try await go(sharing: goSharing())
+        XCTAssertEqual(unchanged.fixes, 1)
+        XCTAssertEqual(unchanged.opened.map(\.latitude), [10.5])
+        // One of the two ways of sharing turned off leaves the other on.
+        let other = try await go(sharing: goSharing(background: true)) { $0.settings.talking = false }
+        XCTAssertEqual(other.opened.map(\.latitude), [10.5])
+        // A pause whose time has passed is no pause.
+        let over = try await go(sharing: goSharing(pausedUntil: Date(timeIntervalSinceNow: -60)))
+        XCTAssertEqual(over.opened.map(\.latitude), [10.5])
+    }
+
+    func testAGoWhileLocationIsOffOrPausedAsksForNoPosition() async throws {
+        for sharing in [goSharing(talking: false), goSharing(pausedUntil: .distantFuture)] {
+            let went = try await go(sharing: sharing)
+            XCTAssertEqual(went.fixes, 0)
+            XCTAssertEqual(went.opened.count, 1)
+            XCTAssertNil(try XCTUnwrap(went.opened.first).latitude)
+        }
+    }
+}
+
 /// `syncPresentedScreens`' own schedule, through AppState and a held bridge
 /// (issue 4591): the voice profile's exchange first and alone, then the
 /// other profiles at most `presentedScreensAtOnce` at a time; none starts
