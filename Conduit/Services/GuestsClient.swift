@@ -44,12 +44,29 @@ struct OwnerGuest: Equatable, Identifiable, Sendable {
     var turnsThisMonth: Int
     var allowed: [Allowed]
     var revoked: Bool
+    /// Live calls this month: seconds, and the most OpenAI bills for them in US dollars.
+    var callSecondsThisMonth = 0
+    var callCostThisMonth = 0.0
 
     var lastSeen: Date? { devices.compactMap(\.lastSeen).max() }
     /// Authoritative stale IDs only; empty when the plugin omitted the field.
     var staleBotIDs: Set<String> { Set(staleBots ?? []) }
     var hasStaleBots: Bool { !(staleBots ?? []).isEmpty }
     var knowsStaleBots: Bool { staleBots != nil }
+}
+
+/// Whether a bot takes guests' Live calls, and what keeps one from starting (`no_key`, `other_service`, `no_calls`).
+struct GuestLiveSetting: Equatable, Sendable {
+    let enabled: Bool
+    let available: Bool
+    let reason: String?
+
+    init?(_ value: Any?) {
+        guard let row = value as? [String: Any], let enabled = row["enabled"] as? Bool, let available = row["available"] as? Bool else { return nil }
+        self.enabled = enabled
+        self.available = available
+        reason = row["reason"] as? String
+    }
 }
 
 struct GuestsList: Equatable, Sendable {
@@ -212,6 +229,19 @@ struct GuestsClient {
         return guest
     }
 
+    /// Each bot's Live calls setting; nil on a plugin without them.
+    func live(bots: [String]) async throws -> [String: GuestLiveSetting]? {
+        guard !bots.isEmpty, let joined = DashboardPath.encodedQueryComponent(bots.joined(separator: ",")) else { return [:] }
+        let response = try await call("\(Self.path)/live?bots=\(joined)", "GET", nil, nil)
+        return (response["bots"] as? [String: Any])?.compactMapValues { GuestLiveSetting($0) }
+    }
+
+    func setLive(bot: String, enabled: Bool) async throws -> GuestLiveSetting {
+        let response = try await call("\(Self.path)/live", "POST", ["bot": bot, "enabled": enabled], nil)
+        guard let setting = GuestLiveSetting(response) else { throw HermesError.invalidResponse }
+        return setting
+    }
+
     func clearAllowed(_ id: String, bot: String, pattern: String) async throws -> OwnerGuest {
         guard let bot = DashboardPath.encodedQueryComponent(bot), let pattern = DashboardPath.encodedQueryComponent(pattern) else {
             throw HermesError.invalidResponse
@@ -279,10 +309,14 @@ struct GuestsClient {
         }
         var grantRevision: String? = nil
         if let revision = row["grant_revision"] as? String, !revision.isEmpty { grantRevision = revision }
-        return OwnerGuest(id: id, name: name, mode: mode, bots: bots, staleBots: staleBots, grantRevision: grantRevision,
+        var guest = OwnerGuest(id: id, name: name, mode: mode, bots: bots, staleBots: staleBots, grantRevision: grantRevision,
                           capPerDay: row["cap_per_day"] as? Int,
                           commands: row["commands"] as? Bool ?? false, devices: devices, turnsToday: today, turnsThisMonth: month,
                           allowed: allowed, revoked: row["revoked"] as? Bool ?? false)
+        let monthly = usage?["month"] as? [String: Any]
+        guest.callSecondsThisMonth = max(0, (monthly?["call_seconds"] as? NSNumber)?.intValue ?? 0)
+        guest.callCostThisMonth = max(0, (monthly?["call_cost_usd"] as? NSNumber)?.doubleValue ?? 0)
+        return guest
     }
 }
 

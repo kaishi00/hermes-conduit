@@ -84,6 +84,9 @@ final class GuestSession: ObservableObject {
     /// Bumped whenever an envelope from the owner arrives (a Shared chat may have news).
     @Published private(set) var heardAt: Date?
 
+    /// The owner's Hermes ended a Live call, and why.
+    let liveOver = PassthroughSubject<(call: String, reason: String), Never>()
+
     /// Called once when the owner revokes this guest (not on Leave).
     var onRevoked: ((GuestAccess) -> Void)?
 
@@ -271,6 +274,9 @@ final class GuestSession: ObservableObject {
                   let text = body["data"]?.string, let data = Data(base64Encoded: text),
                   data.count <= GuestFilesProtocol.chunkBytes else { return }
             chunkBuffers[req]?[i] = data
+        case "guest.live.over":
+            guard let call = body["call"]?.string else { return }
+            liveOver.send((call, body["reason"]?.string ?? "lost"))
         case "guest.revoked":
             revokedNow()
         default:
@@ -313,6 +319,22 @@ final class GuestSession: ObservableObject {
             throw GuestRequestError(code: "unavailable")
         }
         return marker
+    }
+
+    /// Starts a Live call: the answer to this device's WebRTC offer, never a key. A repeat is the same call.
+    func liveStart(call: String, bot: String, marker: String, offer: String) async throws -> String {
+        let data = try await request("guest.live", ["call": .string(call), "bot": .string(bot), "classic": .string(marker), "sdp": .string(offer)])
+        guard let sdp = data["sdp"]?.string, sdp.hasPrefix("v=0") else { throw GuestRequestError(code: "live_failed") }
+        return sdp
+    }
+
+    /// This device is still on the call; refused `call_ended` once it isn't.
+    func liveOn(call: String) async throws {
+        _ = try await request("guest.live.on", ["call": .string(call)])
+    }
+
+    func liveEnd(call: String) async throws {
+        _ = try await request("guest.live.end", ["call": .string(call)])
     }
 
     private func roster(_ data: GuestJSON) throws -> [GuestBot] {
@@ -379,7 +401,7 @@ final class GuestSession: ObservableObject {
     /// the turn stays open and is asked after, so this returns "new" then).
     @discardableResult
     func send(chat: String, bot: String?, text: String, files: [GuestUploadRef] = [], voice: GuestVoiceRef? = nil,
-              retryOf: String? = nil, classic: String? = nil, onTurn: ((String) -> Void)? = nil) async throws -> (turn: String, chat: String, accepted: Bool) {
+              retryOf: String? = nil, classic: String? = nil, live: GuestLiveTurn? = nil, onTurn: ((String) -> Void)? = nil) async throws -> (turn: String, chat: String, accepted: Bool) {
         if text.hasPrefix("/") { throw GuestRequestError(code: "slash_refused") }
         var files = files
         var voice = voice
@@ -392,7 +414,7 @@ final class GuestSession: ObservableObject {
               files.count <= GuestFilesProtocol.maxFilesPerSend else { throw GuestRequestError(code: "too_large") }
         let turn = "t" + GuestJoin.randomID(21)
         let sent = GuestOpenTurn(turn: turn, chat: chat, bot: bot ?? "", text: text, lastContiguous: -1, sentAt: now(), retryOf: retryOf,
-                                 files: files.isEmpty ? nil : files, voice: voice, classic: classic)
+                                 files: files.isEmpty ? nil : files, voice: voice, classic: classic, live: live)
         access.openTurns.append(sent)
         transcripts[turn] = GuestTranscript(turn: turn)
         sentTurns[turn] = sent
@@ -651,6 +673,10 @@ final class GuestSession: ObservableObject {
         if let retryOf = sent.retryOf { members.append(.init("retry_of", .string(retryOf))) }
         if let marker = sent.classic {
             members.append(.init("classic", .string(marker)))
+            if let live = sent.live {
+                members += [.init("call", .string(live.call)), .init("delegation", .string(live.delegation))]
+                return try await request("guest.live.turn", members, lateTurn: sent.turn)
+            }
             return try await request("guest.classic", members, lateTurn: sent.turn)
         }
         return try await request("guest.send", members, lateTurn: sent.turn)
@@ -709,7 +735,7 @@ final class GuestSession: ObservableObject {
         } catch let error as GuestMailboxError {
             // A 2xx receipt over the byte limit is not a refusal. Keep the original
             // turn for reconciliation instead of offering a duplicate send.
-            let uncertain = (kind == "guest.send" || kind == "guest.classic") && (200..<300).contains(error.status ?? 0)
+            let uncertain = ["guest.send", "guest.classic", "guest.live.turn"].contains(kind) && (200..<300).contains(error.status ?? 0)
             throw GuestRequestError(code: error.isRetryable || uncertain ? "unreachable" : "unavailable")
         }
     }
@@ -771,7 +797,7 @@ final class GuestSession: ObservableObject {
         GuestOpenTurn(turn: open.turn, chat: chat, bot: open.bot, text: open.text,
                       lastContiguous: open.lastContiguous, sentAt: open.sentAt,
                       retryOf: open.retryOf, files: open.files, voice: open.voice,
-                      accepted: accepted ?? open.accepted, classic: open.classic)
+                      accepted: accepted ?? open.accepted, classic: open.classic, live: open.live)
     }
 
     /// Removes the staged copies a turn sent from its draft, in every open chat's shared uploads and on disk.

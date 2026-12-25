@@ -620,6 +620,15 @@ final class GuestChatModel: ObservableObject {
         throw CancellationError()
     }
 
+    /// What a Live call's voice handed over, as this guest's own turn. Its reply reaches the voice
+    /// from the owner's Hermes; a refusal shows here.
+    func liveRequest(_ words: String, marker: String, live: GuestLiveTurn) async {
+        guard !closed, session.isLive else { return }
+        // A late accept may have named the chat the call goes on in.
+        followLateAccept()
+        await send(words, retryOf: nil, classic: marker, live: live)
+    }
+
     /// Sends; false when the owner refused it (its words show, and the view puts the text back in the box).
     @discardableResult
     func send(_ text: String) async -> Bool {
@@ -888,12 +897,12 @@ final class GuestChatModel: ObservableObject {
     /// The message shows at once (the session keeps it from the start); a refusal drops it.
     @discardableResult
     private func send(_ text: String, files: [GuestUploadRef] = [], voice: GuestVoiceRef? = nil, retryOf: String?,
-                      classic: String? = nil, started: ((String) -> Void)? = nil) async -> (turn: String, accepted: Bool)? {
+                      classic: String? = nil, live: GuestLiveTurn? = nil, started: ((String) -> Void)? = nil) async -> (turn: String, accepted: Bool)? {
         notice = nil
         sending = true
         defer { sending = false }
         do {
-            let sent = try await session.send(chat: chat ?? "new", bot: bot.id, text: text, files: files, voice: voice, retryOf: retryOf, classic: classic,
+            let sent = try await session.send(chat: chat ?? "new", bot: bot.id, text: text, files: files, voice: voice, retryOf: retryOf, classic: classic, live: live,
                                               onTurn: { [weak self] turn in
                 started?(turn)
                 // A new chat keeps drawing its turn while the accept names its chat: no blink between the two.

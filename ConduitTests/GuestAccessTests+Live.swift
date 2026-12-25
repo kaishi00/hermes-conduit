@@ -1,0 +1,229 @@
+import XCTest
+@testable import Conduit
+
+/// A guest's Live calls (stage 4B) with a stand-in owner and WebRTC peer.
+extension GuestAccessTests {
+    private static let liveMarker = String(repeating: "a", count: 64)
+
+    @MainActor
+    private struct LiveParts {
+        let call: GuestLiveCall
+        let model: GuestChatModel
+        let session: GuestSession
+        let mailbox: GuestFakeOwnerMailbox
+        let peer: FakeGPTLivePeer
+
+        var kinds: [String] { mailbox.sent.map { $0.opened.kind } }
+
+        func heard(_ text: String) { peer.deliver(["type": "session.input_transcript.delta", "delta": text]) }
+        func delegate(_ id: String) { peer.deliver(["type": "session.delegation.created", "delegation": ["id": id, "target": "client"]]) }
+    }
+
+    /// `refuse`: the owner's answer to a request kind, by its code.
+    @MainActor
+    private func liveParts(refuse: [String: String] = [:], microphone: Bool = true) throws -> LiveParts {
+        let (session, mailbox, _, _) = try sessionFixture(respond: { opened in
+            if let code = refuse[opened.kind] {
+                return [("guest.reply", .obj(["req": opened.body["req"] ?? .null, "ok": .bool(false), "code": .string(code)]))]
+            }
+            switch opened.kind {
+            case "guest.bots":
+                return Self.ok(opened, .obj(["bots": .array([.obj(["id": .string("furina"), "name": .string("Furina"), "live": .bool(true)])]),
+                                             "classic": .string(Self.liveMarker)]))
+            case "guest.live":
+                return Self.ok(opened, .obj(["call": opened.body["call"] ?? .null, "sdp": .string("v=0 answer")]))
+            case "guest.live.turn":
+                return Self.ok(opened, .obj(["turn": opened.body["turn"] ?? .null, "chat": .string("c_live")]))
+            default:
+                return Self.ok(opened, .obj([:]))
+            }
+        })
+        session.start()
+        let peer = FakeGPTLivePeer()
+        let model = GuestChatModel(session: session, bot: GuestBot(id: "furina", name: "Furina", live: true), chat: nil)
+        let call = GuestLiveCall(makePeer: { peer }, microphone: { microphone },
+                                 times: .init(lateWords: .milliseconds(40), noWords: .milliseconds(200), checkIn: .milliseconds(150),
+                                              connect: .seconds(5), drop: .milliseconds(80)))
+        return LiveParts(call: call, model: model, session: session, mailbox: mailbox, peer: peer)
+    }
+
+    @MainActor
+    private func waitUntil(_ what: String, file: StaticString = #filePath, line: UInt = #line, _ check: () -> Bool) async {
+        for _ in 0..<300 {
+            if check() { return }
+            try? await Task.sleep(for: .milliseconds(10))
+        }
+        XCTFail("Timed out: \(what)", file: file, line: line)
+    }
+
+    @MainActor
+    private func connect(_ parts: LiveParts) async {
+        parts.call.start(parts.model)
+        await waitUntil("the answer is applied") { !parts.peer.acceptedAnswers.isEmpty }
+        parts.peer.onConnected?()
+        XCTAssertEqual(parts.call.phase, .on)
+    }
+
+    @MainActor
+    func testLiveCallSendsOnlyAnOfferAndRunsWhatIsHandedOverOnce() async throws {
+        let parts = try liveParts()
+        defer { parts.session.stop() }
+        await connect(parts)
+        XCTAssertEqual(parts.peer.acceptedAnswers, ["v=0 answer"])
+        let start = try XCTUnwrap(parts.mailbox.sent.first { $0.opened.kind == "guest.live" }?.opened.body)
+        XCTAssertEqual(start["sdp"]?.string, "v=0 offer")
+        XCTAssertEqual(start["classic"]?.string, Self.liveMarker)
+
+        parts.heard("When is")
+        parts.delegate("item_1")
+        parts.delegate("item_1")
+        parts.heard(" dinner?")  // the transcript runs behind the voice
+        await waitUntil("the request goes") { parts.model.chat == "c_live" }
+        parts.heard("And lunch?")
+        parts.delegate("item_2")
+        await waitUntil("the next request goes") { parts.kinds.filter { $0 == "guest.live.turn" }.count == 2 }
+        let turns = parts.mailbox.sent.filter { $0.opened.kind == "guest.live.turn" }.map(\.opened.body)
+        XCTAssertEqual(turns.map { $0["text"]?.string }, ["When is dinner?", "And lunch?"])
+        XCTAssertEqual(turns.map { $0["delegation"]?.string }, ["item_1", "item_2"])
+        XCTAssertEqual(turns.map { $0["call"]?.string }, [parts.call.id, parts.call.id])
+        XCTAssertEqual(turns.map { $0["chat"]?.string }, ["new", "c_live"], "a call keeps to one chat")
+        XCTAssertFalse(parts.kinds.contains("guest.send"))
+        XCTAssertTrue(parts.peer.sent.isEmpty, "a guest's device sends OpenAI nothing but sound")
+
+        parts.call.end()
+        await waitUntil("the owner is told") { parts.kinds.contains("guest.live.end") }
+        XCTAssertTrue(parts.peer.closed)
+    }
+
+    /// However a call ends, the microphone and the sound stop at once and nothing said runs after.
+    @MainActor
+    func testLiveCallEndsAtOnceAndRunsNothingAfter() async throws {
+        let ways: [(String, @MainActor (LiveParts) -> Void, String, Bool)] = [
+            ("the owner ends it", { $0.session.liveOver.send(($0.call.id, "access_changed")) }, "access_changed", false),
+            ("the guest hangs up", { $0.call.end() }, "hung_up", true),
+            ("the connection fails", { $0.peer.onDisconnected?() }, "lost", true),
+        ]
+        for (name, stop, reason, tells) in ways {
+            let parts = try liveParts()
+            defer { parts.session.stop() }
+            await connect(parts)
+            parts.session.liveOver.send(("another-call", "revoked"))
+            XCTAssertEqual(parts.call.phase, .on, "another call's end leaves this one: \(name)")
+            parts.heard("Delete it")
+            parts.delegate("item_1")
+            stop(parts)
+            XCTAssertEqual(parts.call.phase, .over(reason), name)
+            XCTAssertTrue(parts.peer.closed, name)
+            try await Task.sleep(for: .milliseconds(300))
+            XCTAssertFalse(parts.kinds.contains("guest.live.turn"), name)
+            XCTAssertEqual(parts.kinds.contains("guest.live.end"), tells, name)
+        }
+    }
+
+    @MainActor
+    func testLiveCallStopsWhenTheOwnerNoLongerHasIt() async throws {
+        let parts = try liveParts(refuse: ["guest.live.on": "call_ended"])
+        defer { parts.session.stop() }
+        await connect(parts)
+        await waitUntil("a refused check-in ends the call") { parts.call.phase == .over("lost") }
+        XCTAssertTrue(parts.peer.closed)
+        XCTAssertFalse(parts.kinds.contains("guest.live.end"))
+    }
+
+    @MainActor
+    func testLiveCallNeedsAccessTheMicrophoneAndTheOwnersSwitch() async throws {
+        let cases: [([String: String], Bool, String)] = [(["guest.bots": "not_yours"], true, "not_yours"), ([:], false, "no_microphone"),
+                                                         (["guest.live": "live_off"], true, "live_off")]
+        for (refuse, microphone, reason) in cases {
+            let parts = try liveParts(refuse: refuse, microphone: microphone)
+            defer { parts.session.stop() }
+            parts.call.start(parts.model)
+            await waitUntil(reason) { parts.call.phase == .over(reason) }
+            XCTAssertTrue(parts.peer.acceptedAnswers.isEmpty, reason)
+            XCTAssertFalse(parts.kinds.contains("guest.live.end"), reason)
+            XCTAssertEqual(parts.kinds.contains("guest.live"), reason == "live_off", reason)
+        }
+    }
+
+    @MainActor
+    func testLiveCallMutesFollowsStandbyAndForgivesAShortDrop() async throws {
+        let parts = try liveParts()
+        defer { parts.session.stop() }
+        await connect(parts)
+        parts.call.mute(true)
+        XCTAssertFalse(parts.peer.microphoneEnabled)
+        parts.peer.deliver(["type": "session.paused"])
+        XCTAssertEqual(parts.call.phase, .standby)
+        parts.peer.deliver(["type": "session.resumed"])
+        XCTAssertEqual(parts.call.phase, .on)
+        parts.peer.onConnectionInterrupted?(true)
+        parts.peer.onConnectionInterrupted?(false)
+        try await Task.sleep(for: .milliseconds(160))
+        XCTAssertEqual(parts.call.phase, .on)
+        parts.peer.onConnectionInterrupted?(true)
+        await waitUntil("a long drop ends the call") { parts.call.phase == .over("lost") }
+    }
+
+    func testLiveCallKeepsEachThingSaidApart() {
+        var words = GuestHeardWords()
+        XCTAssertTrue(words.isEmpty)
+        words.heard("Hi")
+        words.heard(" there")
+        words.answered()
+        words.heard("Dinner?")
+        XCTAssertEqual(words.take(), "Hi there\nDinner?")
+        XCTAssertTrue(words.isEmpty)
+    }
+
+    /// A Live turn asked after a relaunch goes again as that call's, never as a typed message.
+    @MainActor
+    func testLiveTurnResendsAsItsCalls() async throws {
+        let open = GuestOpenTurn(turn: "t_open", chat: "c_1", bot: "furina", text: "Hi", lastContiguous: -1, sentAt: Date(timeIntervalSince1970: 1),
+                                 retryOf: nil, classic: Self.liveMarker, live: GuestLiveTurn(call: "call-0001", delegation: "item_1"))
+        let (session, mailbox, _, _) = try sessionFixture(respond: { opened in
+            [("guest.reply", .obj(["req": opened.body["req"] ?? .null, "ok": .bool(false),
+                                   "code": .string(opened.kind == "guest.sync" ? "unknown" : "call_ended")]))]
+        }, openTurns: [open])
+        session.start()
+        defer { session.stop() }
+        await waitUntil("the turn goes again") { mailbox.sent.contains { $0.opened.kind == "guest.live.turn" } }
+        let body = try XCTUnwrap(mailbox.sent.first { $0.opened.kind == "guest.live.turn" }?.opened.body)
+        XCTAssertEqual(body["call"]?.string, "call-0001")
+        XCTAssertEqual(body["delegation"]?.string, "item_1")
+        XCTAssertFalse(mailbox.sent.contains { ["guest.send", "guest.classic"].contains($0.opened.kind) })
+    }
+
+    // MARK: - The owner's switch
+
+    @MainActor
+    func testOwnerReadsAndSetsLiveCallsPerBot() async throws {
+        let stub = GuestsRouteStub()
+        stub.answer = { path, method, _ in
+            method == "POST" ? ["ok": true, "bot": "furina", "enabled": true, "available": true, "reason": NSNull()]
+                : ["bots": ["furina": ["enabled": false, "available": false, "reason": "no_key"]]]
+        }
+        let live = GuestLiveSettings()
+        await live.load(["furina"], client: stub.client)
+        XCTAssertEqual(live.settings["furina"]?.reason, "no_key")
+        XCTAssertNotNil(live.settings["furina"].flatMap(GuestLiveSettings.problem))
+        await live.set("furina", true, client: stub.client)
+        XCTAssertEqual(live.settings["furina"]?.enabled, true)
+        XCTAssertNil(live.settings["furina"].flatMap(GuestLiveSettings.problem))
+        XCTAssertEqual(stub.calls.last?.body, ["bot": "furina", "enabled": true] as NSDictionary)
+
+        stub.answer = { _, _, _ in throw GuestsRouteStub.refusal("not_found", status: 404) }
+        await live.load(["furina"], client: stub.client)
+        XCTAssertTrue(live.settings.isEmpty, "an older plugin shows no switch")
+    }
+
+    @MainActor
+    func testOwnerSeesWhatAGuestsLiveCallsCost() throws {
+        var row = Self.guestRow
+        let plain = try XCTUnwrap(GuestsClient.guest(row))
+        XCTAssertNil(OwnerGuestsModel.callUsageLine(plain))
+        row["usage"] = ["month": ["turns": 3, "call_seconds": 600, "call_cost_usd": 0.5]]
+        let line = try XCTUnwrap(OwnerGuestsModel.callUsageLine(try XCTUnwrap(GuestsClient.guest(row))))
+        XCTAssertTrue(line.contains("10"), line)
+        XCTAssertTrue(line.contains("50"), line)
+    }
+}

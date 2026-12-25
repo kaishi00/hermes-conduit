@@ -33,7 +33,7 @@ struct GuestHomeView: View {
         .navigationDestination(item: $opened) { open in
             if let session = app.session(ownerInbox: open.ownerInbox) {
                 GuestChatView(model: GuestChatModel(session: session, bot: open.bot, chat: open.chat, isShared: open.isShared,
-                                                    downloads: app.downloads(for: open.ownerInbox)), classic: open.classic)
+                                                    downloads: app.downloads(for: open.ownerInbox)), call: open.call)
             }
         }
     }
@@ -46,8 +46,12 @@ struct GuestChatOpen: Hashable, Identifiable {
     let bot: GuestBot
     let chat: String?
     var isShared = false
-    var classic = false
+    /// Opened to call the bot.
+    var call: GuestCallKind?
 }
+
+/// How a guest calls a bot: on this device's own speech, or live with OpenAI on the owner's account.
+enum GuestCallKind: Hashable { case classic, live }
 
 /// One owner's bots and the chosen bot's chats.
 struct GuestOwnerSection: View {
@@ -92,13 +96,22 @@ struct GuestOwnerSection: View {
                 }
                 .accessibilityIdentifier("guest.new-chat")
                 Button {
-                    opened.wrappedValue = GuestChatOpen(ownerInbox: session.access.ownerInbox, bot: chosen, chat: nil, classic: true)
+                    opened.wrappedValue = GuestChatOpen(ownerInbox: session.access.ownerInbox, bot: chosen, chat: nil, call: .classic)
                     openedNew = true
                 } label: {
                     Label(AppLocalization.string("Call ${profile}").replacingOccurrences(of: "${profile}", with: chosen.name),
                           systemImage: "phone")
                 }
                 .accessibilityIdentifier("guest.classic")
+                if chosen.live == true {
+                    Button {
+                        opened.wrappedValue = GuestChatOpen(ownerInbox: session.access.ownerInbox, bot: chosen, chat: nil, call: .live)
+                        openedNew = true
+                    } label: {
+                        Label(String(format: AppLocalization.string("Live call with %@", table: .rooms), chosen.name), systemImage: "phone.badge.waveform")
+                    }
+                    .accessibilityIdentifier("guest.live")
+                }
                 ForEach(chats) { row in
                     // Through the home's one destination, so a revoked owner's chat closes too.
                     Button {

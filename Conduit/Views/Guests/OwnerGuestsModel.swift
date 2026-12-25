@@ -279,7 +279,17 @@ final class OwnerGuestsModel: ObservableObject {
     }
 
     static func usageLine(_ guest: OwnerGuest) -> String {
-        String(format: AppLocalization.string("%lld turns this month", table: .rooms), guest.turnsThisMonth)
+        [String(format: AppLocalization.string("%lld turns this month", table: .rooms), guest.turnsThisMonth), callUsageLine(guest)]
+            .compactMap { $0 }.joined(separator: " · ")
+    }
+
+    /// Live calls and the most OpenAI bills for their voice; the bot's own work on them is in its turns.
+    static func callUsageLine(_ guest: OwnerGuest) -> String? {
+        guard guest.callSecondsThisMonth > 0 else { return nil }
+        let minutes = max(1, Int((Double(guest.callSecondsThisMonth) / 60).rounded()))
+        let cost = guest.callCostThisMonth.formatted(.currency(code: "USD").precision(.fractionLength(2)).locale(AppLocalization.formattingLocale))
+        return String(format: AppLocalization.string("%1$@ min on Live calls this month, at most %2$@", table: .rooms),
+                      minutes.formatted(.number.locale(AppLocalization.formattingLocale)), cost)
     }
 
     static func modeName(_ mode: GuestMode) -> String {

@@ -156,7 +156,7 @@ struct V2FinishSetupCard: View {
                     detailIsWarning: notifications.lastError != nil,
                     identifier: "finish-setup.notifications"
                 ) {
-                    actionButton(AppLocalization.string("Turn on", table: .chat)) {
+                    actionButton(AppLocalization.string("Turn on")) {
                         Task { await appState.turnOnNotificationsFromSetup() }
                     }
                     .disabled(notifications.isPairing)

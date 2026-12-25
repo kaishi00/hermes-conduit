@@ -48352,6 +48352,1728 @@
           }
         }
       }
+    },
+    "Live call with %@" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Live-Anruf mit %@"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Llamada Live con %@"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Appel Live avec %@"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Panggilan Live dengan %@"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chiamata Live con %@"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@とのLive通話"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@와 Live 통화"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Rozmowa Live z %@"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chamada Live com %@"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Live-звонок с %@"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ ile Live arama"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "与 %@ 进行 Live 通话"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "與 %@ 進行 Live 通話"
+          }
+        }
+      }
+    },
+    "Live call: OpenAI hears you and speaks, on your host's OpenAI account. What you ask %@ goes into this chat, which your host can read. Choose Call if you agree." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Live-Anruf: OpenAI hört dich und spricht, über das OpenAI-Konto deines Gastgebers. Was du %@ fragst, kommt in diesen Chat, den dein Gastgeber lesen kann. Wähle „Anrufen“, wenn du einverstanden bist."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Llamada Live: OpenAI te escucha y habla, con la cuenta de OpenAI de tu anfitrión. Lo que le pidas a %@ va a este chat, que tu anfitrión puede leer. Elige Llamar si estás de acuerdo."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Appel Live : OpenAI vous entend et parle, avec le compte OpenAI de votre hôte. Ce que vous demandez à %@ va dans cette discussion, que votre hôte peut lire. Choisissez Appeler si vous êtes d'accord."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Panggilan Live: OpenAI mendengar Anda dan berbicara, lewat akun OpenAI pemilik bot. Yang Anda minta ke %@ masuk ke chat ini, yang bisa dibaca pemilik bot. Pilih Telepon jika Anda setuju."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chiamata Live: OpenAI ti ascolta e parla, con l'account OpenAI di chi ti ospita. Ciò che chiedi a %@ finisce in questa chat, che chi ti ospita può leggere. Scegli Chiama se accetti."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Live通話：共有者のOpenAIアカウントで、OpenAIがあなたの声を聞いて話します。%@に頼んだことはこのチャットに入り、共有者も読めます。同意する場合は「電話」を選んでください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Live 통화: 공유한 사람의 OpenAI 계정으로 OpenAI가 내 말을 듣고 말해요. %@에게 요청한 내용은 이 채팅에 남고 공유한 사람이 읽을 수 있어요. 동의하면 전화를 선택하세요."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Rozmowa Live: OpenAI słyszy Cię i mówi, korzystając z konta OpenAI osoby udostępniającej. To, o co prosisz %@, trafia do tego czatu, który ta osoba może czytać. Wybierz Zadzwoń, jeśli się zgadzasz."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chamada Live: a OpenAI ouve você e fala, com a conta da OpenAI de quem compartilha. O que você pedir a %@ vai para este chat, que quem compartilha pode ler. Escolha Ligar se concordar."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Live-звонок: OpenAI слышит вас и говорит через аккаунт OpenAI хозяина ботов. То, о чём вы просите %@, попадает в этот чат, и хозяин может его прочитать. Нажмите «Позвонить», если согласны."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Live arama: OpenAI, paylaşan kişinin OpenAI hesabıyla sizi duyar ve konuşur. %@ botundan istedikleriniz bu sohbete girer ve paylaşan kişi okuyabilir. Kabul ediyorsanız Ara'yı seçin."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Live 通话：OpenAI 通过共享者的 OpenAI 账户听你说话并回应。你让 %@ 做的事会进入这个聊天，共享者可以看到。同意请选择“拨打电话”。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Live 通話：OpenAI 透過共享者的 OpenAI 帳戶聽你說話並回應。你請 %@ 做的事會進入這個聊天，共享者可以看到。同意請選擇「撥打電話」。"
+          }
+        }
+      }
+    },
+    "On standby. Say something to go on." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "In Bereitschaft. Sag etwas, um weiterzumachen."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "En espera. Di algo para seguir."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "En veille. Dites quelque chose pour continuer."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Siaga. Katakan sesuatu untuk melanjutkan."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "In attesa. Di' qualcosa per continuare."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "待機中です。話しかけると続きます。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "대기 중이에요. 말하면 계속돼요."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "W gotowości. Powiedz coś, aby kontynuować."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Em espera. Diga algo para continuar."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Режим ожидания. Скажите что-нибудь, чтобы продолжить."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Beklemede. Devam etmek için bir şey söyleyin."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "待机中。说句话即可继续。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "待命中。說句話即可繼續。"
+          }
+        }
+      }
+    },
+    "On a Live call" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Im Live-Anruf"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "En una llamada Live"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "En appel Live"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dalam panggilan Live"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "In chiamata Live"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Live通話中"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Live 통화 중"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Trwa rozmowa Live"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Em uma chamada Live"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Идёт Live-звонок"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Live aramada"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Live 通话中"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Live 通話中"
+          }
+        }
+      }
+    },
+    "Call again" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Erneut anrufen"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Volver a llamar"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Rappeler"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Panggil lagi"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Richiama"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "もう一度通話"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "다시 통화"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zadzwoń ponownie"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ligar de novo"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Позвонить снова"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Yeniden ara"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "再次通话"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "再次通話"
+          }
+        }
+      }
+    },
+    "Live calls are off for this bot." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Live-Anrufe sind für diesen Bot aus."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Las llamadas Live están desactivadas para este bot."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Les appels Live sont désactivés pour ce bot."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Panggilan Live nonaktif untuk bot ini."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le chiamate Live sono disattivate per questo bot."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このボットのLive通話はオフです。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 봇의 Live 통화가 꺼져 있어요."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Rozmowy Live są wyłączone dla tego bota."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "As chamadas Live estão desativadas para este bot."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Live-звонки для этого бота выключены."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu bot için Live aramalar kapalı."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此机器人的 Live 通话已关闭。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此機器人的 Live 通話已關閉。"
+          }
+        }
+      }
+    },
+    "This bot has no more Live calls today. Its host's settings limit them." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Für diesen Bot gibt es heute keine Live-Anrufe mehr. Die Einstellungen deines Gastgebers begrenzen sie."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A este bot no le quedan llamadas Live hoy. Las limita la configuración de su anfitrión."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ce bot n'a plus d'appels Live aujourd'hui. Les réglages de son hôte les limitent."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bot ini tidak punya panggilan Live lagi hari ini. Pengaturan pemilik bot membatasinya."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Questo bot non ha più chiamate Live per oggi. Le limitano le impostazioni di chi lo ospita."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このボットの今日のLive通話は上限に達しました。共有者の設定による制限です。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 봇은 오늘 Live 통화를 더 할 수 없어요. 공유한 사람의 설정에 따른 제한이에요."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ten bot nie ma już dziś rozmów Live. Ograniczają je ustawienia osoby udostępniającej."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Este bot não tem mais chamadas Live hoje. As configurações de quem compartilha as limitam."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "На сегодня Live-звонки этого бота закончились. Их ограничивают настройки хозяина."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu botun bugün başka Live araması kalmadı. Paylaşan kişinin ayarları sınırlıyor."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此机器人今天的 Live 通话次数已用完。这是共享者设置的限制。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此機器人今天的 Live 通話次數已用完。這是共享者設定的限制。"
+          }
+        }
+      }
+    },
+    "The call ended because your access to this bot changed." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Der Anruf wurde beendet, weil sich dein Zugriff auf diesen Bot geändert hat."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La llamada terminó porque cambió tu acceso a este bot."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "L'appel s'est terminé, car votre accès à ce bot a changé."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Panggilan berakhir karena akses Anda ke bot ini berubah."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La chiamata è terminata perché il tuo accesso a questo bot è cambiato."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このボットへのアクセス権が変わったため、通話が終了しました。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 봇에 대한 접근 권한이 바뀌어 통화가 끝났어요."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Rozmowa się zakończyła, bo zmienił się Twój dostęp do tego bota."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A chamada terminou porque seu acesso a este bot mudou."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Звонок завершён, потому что ваш доступ к этому боту изменился."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu bota erişiminiz değiştiği için arama sona erdi."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "你对此机器人的访问权限已更改，通话已结束。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "你對此機器人的存取權已變更，通話已結束。"
+          }
+        }
+      }
+    },
+    "The call couldn't start. Try again in a moment." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Der Anruf konnte nicht starten. Versuch es gleich noch einmal."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No se pudo iniciar la llamada. Inténtalo de nuevo en un momento."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "L'appel n'a pas pu démarrer. Réessayez dans un instant."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Panggilan tidak bisa dimulai. Coba lagi sebentar lagi."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Impossibile avviare la chiamata. Riprova tra un momento."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "通話を開始できませんでした。少ししてからもう一度お試しください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "통화를 시작하지 못했어요. 잠시 후 다시 시도하세요."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nie udało się rozpocząć rozmowy. Spróbuj ponownie za chwilę."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Não foi possível iniciar a chamada. Tente de novo em instantes."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Не удалось начать звонок. Попробуйте ещё раз чуть позже."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Arama başlatılamadı. Birazdan yeniden deneyin."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法开始通话。请稍后再试。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "無法開始通話。請稍後再試。"
+          }
+        }
+      }
+    },
+    "The call ended. What you asked is in the chat." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Der Anruf ist beendet. Was du gefragt hast, steht im Chat."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La llamada terminó. Lo que pediste está en el chat."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "L'appel est terminé. Vos demandes sont dans la discussion."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Panggilan berakhir. Yang Anda minta ada di chat."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La chiamata è terminata. Ciò che hai chiesto è nella chat."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "通話が終了しました。頼んだことはチャットにあります。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "통화가 끝났어요. 요청한 내용은 채팅에 있어요."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Rozmowa się zakończyła. Twoje prośby są w czacie."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A chamada terminou. O que você pediu está no chat."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Звонок завершён. Ваши запросы есть в чате."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Arama sona erdi. İstedikleriniz sohbette."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "通话已结束。你提出的请求都在聊天中。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "通話已結束。你提出的請求都在聊天中。"
+          }
+        }
+      }
+    },
+    "Live calls" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Live-Anrufe"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Llamadas Live"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Appels Live"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Panggilan Live"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chiamate Live"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Live通話"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Live 통화"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Rozmowy Live"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chamadas Live"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Live-звонки"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Live aramalar"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Live 通话"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Live 通話"
+          }
+        }
+      }
+    },
+    "Let guests make Live calls with %@?" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gästen Live-Anrufe mit %@ erlauben?"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "¿Permitir que los invitados hagan llamadas Live con %@?"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Autoriser les invités à passer des appels Live avec %@ ?"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Izinkan tamu melakukan panggilan Live dengan %@?"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Consentire agli ospiti di fare chiamate Live con %@?"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ゲストに%@とのLive通話を許可しますか？"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "게스트가 %@와 Live 통화하도록 할까요?"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pozwolić gościom na rozmowy Live z %@?"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Permitir que convidados façam chamadas Live com %@?"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Разрешить гостям Live-звонки с %@?"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Konukların %@ ile Live arama yapmasına izin verilsin mi?"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "允许访客与 %@ 进行 Live 通话？"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "允許訪客與 %@ 進行 Live 通話？"
+          }
+        }
+      }
+    },
+    "OpenAI bills this Hermes' API key about $0.05 a minute, and the bot's own work costs extra. Conduit sets no time limit; you can set a spending limit in your OpenAI account. This also allows your own calls on the API key." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "OpenAI berechnet dem API-Schlüssel dieses Hermes etwa 0,05 $ pro Minute; die Arbeit des Bots kostet extra. Conduit setzt kein Zeitlimit; in deinem OpenAI-Konto kannst du ein Ausgabenlimit festlegen. Das erlaubt auch deine eigenen Anrufe über den API-Schlüssel."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "OpenAI cobra a la clave de API de este Hermes unos 0,05 $ por minuto, y el trabajo del bot se paga aparte. Conduit no pone límite de tiempo; puedes fijar un límite de gasto en tu cuenta de OpenAI. Esto también permite tus propias llamadas con la clave de API."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "OpenAI facture environ 0,05 $ par minute à la clé API de ce Hermes, et le travail du bot est en plus. Conduit ne fixe aucune limite de durée ; vous pouvez définir une limite de dépenses dans votre compte OpenAI. Cela autorise aussi vos propres appels avec la clé API."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "OpenAI menagih kunci API Hermes ini sekitar $0,05 per menit, dan kerja bot dikenai biaya tambahan. Conduit tidak membatasi waktu; Anda bisa menetapkan batas pengeluaran di akun OpenAI. Ini juga mengizinkan panggilan Anda sendiri dengan kunci API."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "OpenAI addebita alla chiave API di questo Hermes circa 0,05 $ al minuto, e il lavoro del bot si paga a parte. Conduit non pone limiti di tempo; puoi impostare un limite di spesa nel tuo account OpenAI. Questo consente anche le tue chiamate con la chiave API."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "OpenAIはこのHermesのAPIキーに1分あたり約0.05ドルを請求し、ボット自体の作業は別料金です。Conduitに時間制限はありません。OpenAIアカウントで支出の上限を設定できます。これにより、APIキーでのあなた自身の通話も許可されます。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "OpenAI가 이 Hermes의 API 키에 분당 약 $0.05를 청구하고, 봇의 작업 비용은 별도예요. Conduit에는 시간 제한이 없어요. OpenAI 계정에서 지출 한도를 설정할 수 있어요. API 키를 쓰는 내 통화도 함께 허용돼요."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "OpenAI obciąża klucz API tego Hermesa kwotą około 0,05 USD za minutę, a praca bota kosztuje dodatkowo. Conduit nie ogranicza czasu; limit wydatków możesz ustawić na swoim koncie OpenAI. Zezwala to też na Twoje własne rozmowy z użyciem klucza API."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A OpenAI cobra da chave de API deste Hermes cerca de US$ 0,05 por minuto, e o trabalho do bot é cobrado à parte. O Conduit não define limite de tempo; você pode definir um limite de gastos na sua conta da OpenAI. Isso também permite suas próprias chamadas com a chave de API."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "OpenAI списывает с API-ключа этого Hermes около 0,05 $ в минуту, а работа бота оплачивается отдельно. Conduit не ограничивает время; лимит расходов можно задать в аккаунте OpenAI. Это также разрешает ваши собственные звонки через API-ключ."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "OpenAI, bu Hermes'in API anahtarına dakikada yaklaşık 0,05 $ yansıtır; botun kendi işi ayrıca ücretlidir. Conduit süre sınırı koymaz; OpenAI hesabınızda harcama sınırı belirleyebilirsiniz. Bu, API anahtarıyla kendi aramalarınıza da izin verir."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "OpenAI 按每分钟约 0.05 美元向此 Hermes 的 API 密钥收费，机器人自身的工作另计。Conduit 不设时间限制；你可以在 OpenAI 账户中设置支出上限。这也会允许你自己使用 API 密钥通话。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "OpenAI 按每分鐘約 0.05 美元向此 Hermes 的 API 金鑰收費，機器人自身的工作另計。Conduit 不設時間限制；你可以在 OpenAI 帳戶中設定支出上限。這也會允許你自己使用 API 金鑰通話。"
+          }
+        }
+      }
+    },
+    "Guests talk to OpenAI. Its terms ask for a parent's or guardian's OK for anyone under 18, and don't allow personal data of children under 13 without its zero data retention." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gäste sprechen mit OpenAI. Dessen Bedingungen verlangen für alle unter 18 die Zustimmung eines Elternteils oder einer sorgeberechtigten Person und erlauben personenbezogene Daten von Kindern unter 13 nur mit Zero Data Retention."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Los invitados hablan con OpenAI. Sus condiciones piden el permiso de un padre, madre o tutor para menores de 18 años y no permiten datos personales de menores de 13 sin su retención cero de datos."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Les invités parlent à OpenAI. Ses conditions exigent l'accord d'un parent ou tuteur pour les moins de 18 ans et n'autorisent pas les données personnelles des moins de 13 ans sans son option de rétention nulle des données."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tamu berbicara dengan OpenAI. Ketentuannya meminta izin orang tua atau wali bagi yang berusia di bawah 18 tahun, dan melarang data pribadi anak di bawah 13 tahun tanpa retensi data nolnya."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gli ospiti parlano con OpenAI. Le sue condizioni richiedono il consenso di un genitore o tutore per chi ha meno di 18 anni e non ammettono dati personali di minori di 13 anni senza la sua conservazione zero dei dati."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ゲストはOpenAIと話します。OpenAIの規約では、18歳未満は保護者の同意が必要で、13歳未満の子どもの個人データはゼロデータ保持なしでは扱えません。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "게스트는 OpenAI와 대화해요. OpenAI 약관은 18세 미만이면 부모나 보호자의 동의를 요구하고, 데이터 무보존 설정 없이는 13세 미만 아동의 개인정보를 허용하지 않아요."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Goście rozmawiają z OpenAI. Warunki OpenAI wymagają zgody rodzica lub opiekuna w przypadku osób poniżej 18 lat i nie zezwalają na dane osobowe dzieci poniżej 13 lat bez opcji zerowego przechowywania danych."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Os convidados falam com a OpenAI. Os termos dela pedem a autorização de um dos pais ou responsável para menores de 18 anos e não permitem dados pessoais de menores de 13 sem a retenção zero de dados."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Гости разговаривают с OpenAI. Её условия требуют согласия родителя или опекуна для лиц младше 18 лет и не допускают персональные данные детей младше 13 лет без режима нулевого хранения данных."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Konuklar OpenAI ile konuşur. Koşulları, 18 yaşından küçükler için ebeveyn veya vasi onayı ister ve sıfır veri saklama olmadan 13 yaşından küçük çocukların kişisel verilerine izin vermez."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "访客会与 OpenAI 对话。其条款要求未满 18 岁者须经父母或监护人同意，且未启用零数据保留时不允许处理未满 13 岁儿童的个人数据。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "訪客會與 OpenAI 對話。其條款要求未滿 18 歲者須經父母或監護人同意，且未啟用零資料保留時不允許處理未滿 13 歲兒童的個人資料。"
+          }
+        }
+      }
+    },
+    "For every guest of this bot. Calls run on your OpenAI API key." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Für alle Gäste dieses Bots. Anrufe laufen über deinen OpenAI-API-Schlüssel."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Para todos los invitados de este bot. Las llamadas usan tu clave de API de OpenAI."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pour tous les invités de ce bot. Les appels utilisent votre clé API OpenAI."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Untuk semua tamu bot ini. Panggilan memakai kunci API OpenAI Anda."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Per tutti gli ospiti di questo bot. Le chiamate usano la tua chiave API OpenAI."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このボットのゲスト全員が対象です。通話にはあなたのOpenAI APIキーを使います。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 봇의 모든 게스트에게 적용돼요. 통화에는 내 OpenAI API 키를 써요."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dla wszystkich gości tego bota. Rozmowy korzystają z Twojego klucza API OpenAI."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Para todos os convidados deste bot. As chamadas usam sua chave de API da OpenAI."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Для всех гостей этого бота. Звонки идут через ваш API-ключ OpenAI."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu botun tüm konukları için. Aramalar OpenAI API anahtarınızı kullanır."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "适用于此机器人的所有访客。通话使用你的 OpenAI API 密钥。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "適用於此機器人的所有訪客。通話使用你的 OpenAI API 金鑰。"
+          }
+        }
+      }
+    },
+    "%1$@ min on Live calls this month, at most %2$@" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ Min. Live-Anrufe diesen Monat, höchstens %2$@"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ min en llamadas Live este mes, %2$@ como máximo"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ min d'appels Live ce mois-ci, %2$@ au maximum"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ mnt panggilan Live bulan ini, paling banyak %2$@"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ min di chiamate Live questo mese, al massimo %2$@"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "今月のLive通話%1$@分、最大%2$@"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이번 달 Live 통화 %1$@분, 최대 %2$@"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ min rozmów Live w tym miesiącu, najwyżej %2$@"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ min em chamadas Live neste mês, no máximo %2$@"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ мин Live-звонков в этом месяце, не более %2$@"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu ay %1$@ dk Live arama, en fazla %2$@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "本月 Live 通话 %1$@ 分钟，最多 %2$@"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "本月 Live 通話 %1$@ 分鐘，最多 %2$@"
+          }
+        }
+      }
+    },
+    "Live calls need an OpenAI API key on this Hermes. A ChatGPT plan is for its owner only." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Live-Anrufe brauchen einen OpenAI-API-Schlüssel auf diesem Hermes. Ein ChatGPT-Abo ist nur für die Person, der es gehört."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Las llamadas Live necesitan una clave de API de OpenAI en este Hermes. Un plan de ChatGPT es solo para su titular."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Les appels Live nécessitent une clé API OpenAI sur ce Hermes. Un forfait ChatGPT est réservé à son titulaire."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Panggilan Live memerlukan kunci API OpenAI di Hermes ini. Paket ChatGPT hanya untuk pemiliknya."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le chiamate Live richiedono una chiave API OpenAI su questo Hermes. Un piano ChatGPT è solo per chi ne è titolare."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Live通話には、このHermesにOpenAI APIキーが必要です。ChatGPTプランは契約者本人専用です。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Live 통화에는 이 Hermes에 OpenAI API 키가 필요해요. ChatGPT 요금제는 가입자 본인만 쓸 수 있어요."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Rozmowy Live wymagają klucza API OpenAI na tym Hermesie. Plan ChatGPT jest tylko dla osoby, do której należy."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "As chamadas Live precisam de uma chave de API da OpenAI neste Hermes. Um plano do ChatGPT é só para o titular."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Для Live-звонков на этом Hermes нужен API-ключ OpenAI. Тариф ChatGPT только для его владельца."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Live aramalar için bu Hermes'te bir OpenAI API anahtarı gerekir. ChatGPT planı yalnızca sahibi içindir."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Live 通话需要此 Hermes 上有 OpenAI API 密钥。ChatGPT 套餐仅供本人使用。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Live 通話需要此 Hermes 上有 OpenAI API 金鑰。ChatGPT 方案僅供本人使用。"
+          }
+        }
+      }
+    },
+    "Live calls for guests need OpenAI's own API. This bot's voice uses another service." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Live-Anrufe für Gäste brauchen die eigene API von OpenAI. Die Stimme dieses Bots nutzt einen anderen Dienst."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Las llamadas Live de invitados necesitan la API propia de OpenAI. La voz de este bot usa otro servicio."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Les appels Live des invités nécessitent l'API d'OpenAI. La voix de ce bot utilise un autre service."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Panggilan Live untuk tamu memerlukan API milik OpenAI. Suara bot ini memakai layanan lain."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le chiamate Live per gli ospiti richiedono l'API di OpenAI. La voce di questo bot usa un altro servizio."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ゲストのLive通話にはOpenAI自身のAPIが必要です。このボットの音声は別のサービスを使っています。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "게스트의 Live 통화에는 OpenAI 자체 API가 필요해요. 이 봇의 음성은 다른 서비스를 써요."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Rozmowy Live dla gości wymagają własnego API OpenAI. Głos tego bota korzysta z innej usługi."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "As chamadas Live de convidados precisam da API da própria OpenAI. A voz deste bot usa outro serviço."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Для Live-звонков гостей нужен собственный API OpenAI. Голос этого бота использует другой сервис."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Konukların Live aramaları OpenAI'ın kendi API'sini gerektirir. Bu botun sesi başka bir hizmet kullanıyor."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "访客的 Live 通话需要 OpenAI 自己的 API。此机器人的语音使用了其他服务。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "訪客的 Live 通話需要 OpenAI 自己的 API。此機器人的語音使用了其他服務。"
+          }
+        }
+      }
+    },
+    "This bot's settings allow 0 API calls a day." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Die Einstellungen dieses Bots erlauben 0 API-Anrufe pro Tag."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La configuración de este bot permite 0 llamadas con la API al día."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Les réglages de ce bot autorisent 0 appel API par jour."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pengaturan bot ini mengizinkan 0 panggilan API per hari."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le impostazioni di questo bot consentono 0 chiamate API al giorno."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このボットの設定では、1日のAPI通話は0回です。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 봇의 설정은 하루 API 통화를 0회로 제한해요."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ustawienia tego bota pozwalają na 0 rozmów API dziennie."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "As configurações deste bot permitem 0 chamadas de API por dia."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Настройки этого бота разрешают 0 звонков через API в день."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu botun ayarları günde 0 API aramasına izin veriyor."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此机器人的设置每天允许 0 次 API 通话。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此機器人的設定每天允許 0 次 API 通話。"
+          }
+        }
+      }
+    },
+    "Live calls aren't available for this bot." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Live-Anrufe sind für diesen Bot nicht verfügbar."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Las llamadas Live no están disponibles para este bot."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Les appels Live ne sont pas disponibles pour ce bot."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Panggilan Live tidak tersedia untuk bot ini."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le chiamate Live non sono disponibili per questo bot."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このボットではLive通話を利用できません。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 봇에서는 Live 통화를 쓸 수 없어요."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Rozmowy Live nie są dostępne dla tego bota."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "As chamadas Live não estão disponíveis para este bot."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Live-звонки недоступны для этого бота."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu bot için Live arama kullanılamıyor."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此机器人不支持 Live 通话。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此機器人不支援 Live 通話。"
+          }
+        }
+      }
+    },
+    "Conduit can't use the microphone. Allow it for Conduit in Settings, then try again." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conduit kann das Mikrofon nicht verwenden. Erlaube es für Conduit in den Einstellungen und versuch es erneut."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conduit no puede usar el micrófono. Permítelo para Conduit en Ajustes e inténtalo de nuevo."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conduit ne peut pas utiliser le micro. Autorisez-le pour Conduit dans Réglages, puis réessayez."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conduit tidak bisa memakai mikrofon. Izinkan untuk Conduit di Pengaturan, lalu coba lagi."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conduit non può usare il microfono. Consentilo per Conduit in Impostazioni, poi riprova."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conduitがマイクを使えません。「設定」でConduitに許可してから、もう一度お試しください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conduit이 마이크를 사용할 수 없어요. 설정에서 Conduit에 허용한 다음 다시 시도하세요."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conduit nie może używać mikrofonu. Zezwól na to w Ustawieniach dla Conduit i spróbuj ponownie."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O Conduit não consegue usar o microfone. Permita para o Conduit em Ajustes e tente de novo."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conduit не может использовать микрофон. Разрешите доступ для Conduit в Настройках и попробуйте снова."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conduit mikrofonu kullanamıyor. Ayarlar'da Conduit için izin verin, sonra yeniden deneyin."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conduit 无法使用麦克风。请在“设置”中允许 Conduit 使用，然后重试。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conduit 無法使用麥克風。請在「設定」中允許 Conduit 使用，然後再試一次。"
+          }
+        }
+      }
     }
   },
   "version" : "1.0"
