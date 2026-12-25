@@ -1030,6 +1030,39 @@ final class ChatScrollHostedTests: XCTestCase {
         XCTAssertNil(collectionCell(try XCTUnwrap(rowID), in: mounted)?.layer.animation(forKey: SentBubbleFlight.awayKey))
     }
 
+    /// iOS can stop drawing frames while a bubble is on its way: the message
+    /// still shows, once, a moment later, and at once when the app is left.
+    func testAMessageWhoseFramesStopStillLands() throws {
+        try XCTSkipIf(UIAccessibility.isReduceMotionEnabled, "the row only fades in")
+        UserDefaults.standard.set(true, forKey: ChatReplyStartPreference.key)
+        let mounted = try mount(Self.uneven(0..<24), inScene: true)
+        let player = try XCTUnwrap(mounted.scrollView.delegate as? TranscriptViewController).dripPlayer
+
+        func sendAndFreeze(_ id: String) throws {
+            mounted.appState.messages.append(ChatMessage(id: id, role: .user, content: "Do the thing.", timestamp: "2026-01-01T00:00:00Z"))
+            mounted.appState.requestChatScrollToLatest(leavingComposer: id)
+            for _ in 0..<100 where !player.isPlaying { settle(mounted.host.view, seconds: 0.01) }
+            try XCTUnwrap(player.link, "the message is on its way").isPaused = true
+            settle(mounted.host.view, seconds: 0.3)
+            XCTAssertTrue(player.isPlaying)
+        }
+        func assertLanded(_ id: String, line: UInt = #line) {
+            XCTAssertFalse(player.isPlaying, line: line)
+            XCTAssertNil(player.link, line: line)
+            let cell = collectionCell(id, in: mounted)
+            XCTAssertNotNil(cell, line: line)
+            XCTAssertNil(cell?.layer.animation(forKey: SentBubbleFlight.awayKey), "the message itself shows", line: line)
+        }
+
+        try sendAndFreeze("local-1")
+        settle(mounted.host.view, seconds: SentBubbleFlight.longest + 0.3)
+        assertLanded("local-1")
+
+        try sendAndFreeze("local-2")
+        NotificationCenter.default.post(name: UIScene.willDeactivateNotification, object: window?.windowScene)
+        assertLanded("local-2")
+    }
+
     /// A short reply ends well above the composer, in the room under the
     /// message, and the turn completing doesn't move it either.
     func testAShortReplyStaysInTheRoomUnderTheUsersMessage() throws {

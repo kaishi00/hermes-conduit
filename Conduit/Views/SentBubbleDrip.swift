@@ -260,11 +260,11 @@ enum SentBubbleThread {
 /// the thread, on the composer, while its row waits unseen.
 @MainActor
 final class SentBubbleFlight {
-    /// Hides the row until `end`, which the player always comes to: its
-    /// display link runs until every flight has ended.
+    /// Hides the row until `end`, which the player always comes to, frames
+    /// or none (`longest`).
     static let awayKey = "sentBubbleAway"
-    /// The app hung on the way: past this the message is just shown.
-    private static let longest: CFTimeInterval = 2
+    /// Past this the message is just shown, wherever its bubble was.
+    static let longest: CFTimeInterval = 2
 
     private(set) weak var cell: UIView?
     private weak var mark: UIView?
@@ -277,7 +277,6 @@ final class SentBubbleFlight {
     private let window = UIView()
     private let thread = CAShapeLayer()
     private let bubble = UIView()
-    private var began: CFTimeInterval?
     private var elapsed: CFTimeInterval = 0
     private var lastFrame: CFTimeInterval?
     /// When the thread snapped, and how far over the composer.
@@ -319,9 +318,6 @@ final class SentBubbleFlight {
         // from where the last one was, rather than skip the thread.
         elapsed += min(1.0 / 30, max(0, now - (lastFrame ?? now)))
         lastFrame = now
-        let began = self.began ?? now
-        self.began = began
-        if now - began >= Self.longest { return false }
 
         if let mark, mark.isDescendant(of: cell) { bubbleInCell = mark.convert(mark.bounds, to: cell) }
         let composer = Self.shown(origin, in: view)
@@ -430,7 +426,7 @@ final class SentBubbleFlight {
 @MainActor
 final class SentBubbleDripPlayer: NSObject {
     private var flights: [SentBubbleFlight] = []
-    private var link: CADisplayLink?
+    private(set) var link: CADisplayLink?
     private weak var scene: UIWindowScene?
     /// A message is on its way.
     var isPlaying: Bool { !flights.isEmpty }
@@ -474,7 +470,17 @@ final class SentBubbleDripPlayer: NSObject {
         guard mark.bounds.height <= view.bounds.height / 2 else { return true }
         self.scene = scene
         flights.forEach { $0.makeWay() }
-        flights.append(SentBubbleFlight(cell: cell, mark: mark, origin: origin, view: view))
+        let flight = SentBubbleFlight(cell: cell, mark: mark, origin: origin, view: view)
+        flights.append(flight)
+        // By the clock, not by a frame: iOS can stop sending those, and the
+        // message would stay hidden under its own picture (seen on a
+        // simulator just booted).
+        DispatchQueue.main.asyncAfter(deadline: .now() + SentBubbleFlight.longest) { [weak self, weak flight] in
+            guard let self, let flight, self.flights.contains(where: { $0 === flight }) else { return }
+            flight.end()
+            self.flights.removeAll { $0 === flight }
+            if self.flights.isEmpty { self.rest() }
+        }
         if link == nil {
             let link = CADisplayLink(target: self, selector: #selector(draw(_:)))
             link.add(to: .main, forMode: .common)
