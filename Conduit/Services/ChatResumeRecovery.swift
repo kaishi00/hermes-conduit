@@ -24,6 +24,15 @@ typealias ChatResumeReconnectScheduler = @MainActor (
     _ operation: @escaping @MainActor () async -> Void
 ) -> ChatResumeReconnectCancellation
 
+/// Whether a chat's resume has answered yet, for the history page asked
+/// beside it (`presentHistoryPageWhileOpening`).
+@MainActor
+final class ResumeAnswer {
+    private(set) var hasAnswered = false
+
+    func note() { hasAnswered = true }
+}
+
 struct ChatResumeLifecycleOperations {
     typealias BranchResult = (sessionId: String, storedSessionId: String?, profile: String?)
 

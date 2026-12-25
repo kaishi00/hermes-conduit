@@ -105,7 +105,11 @@ final class GuestChatModel: ObservableObject {
         let at: Date
     }
     @Published private(set) var loadingPage = false
-    @Published private(set) var notice: String?
+    @Published private(set) var notice: String? {
+        didSet { if notice != nil { noticesGiven += 1 } }
+    }
+    /// Counts every notice, so the same one given again is brought into view again.
+    @Published private(set) var noticesGiven = 0
     /// A send is waiting for the owner's accept: Send waits too.
     @Published private(set) var sending = false
     @Published var retryAsk: RetryAsk?
@@ -689,6 +693,27 @@ final class GuestChatModel: ObservableObject {
             notice = Self.fileRefusal(.unreadable, bot: bot.name)
         }
         return nil
+    }
+
+    /// A paste or drop the box can't hold (`GuestSession.maxText`): on the draft as a text file
+    /// where this owner takes a guest's files, by the same limits as a picked one; otherwise
+    /// left out, and the notice says why.
+    func takeLongPaste(_ text: String) -> LongPasteOutcome {
+        guard session.isLive else { return .refused }
+        guard takesFiles else {
+            notice = PastedText.noFilesMessage
+            return .refused
+        }
+        do {
+            try uploads.stagePaste(text)
+            notice = nil
+            return .attached
+        } catch let error as GuestUploadError where error != .unreadable {
+            notice = Self.fileRefusal(error, bot: bot.name)
+        } catch {
+            notice = PastedText.noFilesMessage
+        }
+        return .refused
     }
 
     func stop() async {

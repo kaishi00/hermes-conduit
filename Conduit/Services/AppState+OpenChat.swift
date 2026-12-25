@@ -1515,6 +1515,8 @@ extension AppState {
                 transition: transitionGeneration,
                 reconcileToken: token
             )
+        } else if isWorkstreamSession(sessionId) {
+            presentSavedWorkstreamWhileOpening(sessionId, transition: transitionGeneration, reconcileToken: token)
         }
         // Explicit navigation owns the chat surface from here. A chat picked
         // in the saved list, or opened with a saved copy, keeps that copy up
@@ -1531,6 +1533,7 @@ extension AppState {
         let landsFromSavedRows = opensUnreadReply && showsOfflineChatCopy
             && Self.savedRowsEndMidTurn(offlineChatPresentation?.displayedMessages ?? [])
         if landsFromSavedRows { chatReplyStartLandingRequest &+= 1 }
+        shownChat.replyStartLandingOwed = opensUnreadReply && !landsFromSavedRows ? token : nil
         persistedTranscriptWindow = nil
         // Freshness evidence belongs to the conversation it was captured
         // for; the reconcile below re-establishes it authoritatively.
@@ -1547,7 +1550,14 @@ extension AppState {
         // which pass no conversation profile).
         if conversationProfile == nil,
            botConversationProfile(for: sessionId) == nil {
-            updateActiveSessionTitle(for: sessionId)
+            let task = botWork.workstream(forSession: [sessionId])?.item.shownTitle
+            if listedSession == nil, task != nil || isWorkstreamSession(sessionId) {
+                // No row in the list to take one from: its task's, never
+                // the title of the chat it was opened from.
+                activeSessionTitle = task ?? AppLocalization.string("New conversation")
+            } else {
+                updateActiveSessionTitle(for: sessionId)
+            }
         }
         if let preferredTitle, !preferredTitle.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             activeSessionTitle = preferredTitle
@@ -1640,7 +1650,7 @@ extension AppState {
         // Landed: the chat's own transcript has taken over from a followed
         // copy of it.
         if let leftReply { releaseFollowedChat(answering: leftReply.sessionIDs) }
-        if opensUnreadReply, !landsFromSavedRows { chatReplyStartLandingRequest &+= 1 }
+        landAtOwedReplyStart(reconcileToken: token)
         clearChatOpenFailure()
         return (.opened, false, false)
     }
@@ -1727,13 +1737,24 @@ extension AppState {
     /// chat. A failure that can pass keeps the copy, under the pill's Retry
     /// (Eric, 2026-12-24). One that never reached Hermes has it wait for the
     /// reconnect. A refusal takes it down: a read-only chat doesn't stay up
-    /// with nothing on its way.
+    /// with nothing on its way. The same goes for the page of its history
+    /// drawn while Hermes resumed it.
     func settleSavedCopyAfterFailedRestore(canBeRetried: Bool) {
-        guard let copy = offlineChatPresentation, copy.isPickedChat else { return }
+        guard let copy = offlineChatPresentation else { return }
+        guard copy.isPickedChat else {
+            // The launch's own, which had no rows until the page: it stays
+            // as it was before them.
+            if copy.isHistoryPage, !canBeRetried, !shownChat.reconciliationCouldNotReachHermes {
+                offlineChatPresentation = OfflineChatPresentation(
+                    dashboardID: copy.dashboardID, profile: copy.profile, snapshot: copy.snapshot, displayedTranscript: nil
+                )
+            }
+            return
+        }
         if canBeRetried {
             guard savedCopyIsTheOpenChats else { return }
             offlineChatPresentation?.keepForRetry()
-        } else if copy.waitsForHermes || copy.keptForRetry {
+        } else if copy.waitsForHermes || copy.keptForRetry || copy.isHistoryPage {
             if shownChat.reconciliationCouldNotReachHermes {
                 offlineChatPresentation?.waitForHermes()
             } else {
@@ -2265,8 +2286,16 @@ extension AppState {
                 ? AppLocalization.string("End the call to open a chat in another profile.")
                 : AppLocalization.string("This notification opens in the other profile when the call ends."))
             : nil
+        // A workstream its bot's work lists is no Bot Chat: there's nothing
+        // to ask the roster or the profile, and each question held its open
+        // a round trip or more before the profile switched.
+        let opensKnownWorkstream = botWork.workstreamProfile(
+            forSession: [target.durableSessionID ?? target.sessionId],
+            of: targetProfile
+        ) != nil
         if let notified = target.profile, let targetProfile,
            targetProfile != activeProfile,
+           !opensKnownWorkstream,
            botModePhase != .gatewayUnsupported {
             // Crossing into another profile reads the roster as ABSENCE
             // evidence (this conversation is no bot's chat), so it must be
@@ -2363,6 +2392,7 @@ extension AppState {
         }
         if let notified = target.profile, let targetProfile,
            targetProfile == activeProfile,
+           !opensKnownWorkstream,
            botModePhase != .gatewayUnsupported,
            // The list on hand shows the push's chat as an ordinary chat: a
            // compacted Bot Chat's tip is hidden from it, so the lookup has

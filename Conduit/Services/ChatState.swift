@@ -198,6 +198,9 @@ final class ChatState {
     var locallyOwnedInFlightTurn: AppState.LocallyOwnedInFlightTurn?
     var persistedOrderingFrontier = AppState.PersistedOrderingFrontier()
     var reconciliationToken = UUID()
+    /// The open (by its reconcile's token) whose unread chat hasn't landed
+    /// at its reply yet (`landAtOwedReplyStart`).
+    @ObservationIgnored var replyStartLandingOwed: UUID?
     /// Set by the resume admission gate when it rejects a contradictory or
     /// foreign-owned identity. Automatic-return recovery treats ordinary
     /// resume failures as retryable; a rejected identity is deterministic,
