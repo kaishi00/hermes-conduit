@@ -5284,9 +5284,11 @@ final class BotModeTests: XCTestCase {
         XCTAssertEqual(appState.activeProfile, "default")
 
         steps = []
-        _ = await appState.openNotificationTarget(
+        let opened = await appState.openNotificationTarget(
             ConduitNotificationTarget(profile: "atlas", sessionId: "work-1", type: nil, isChatLink: true)
         )
+        XCTAssertTrue(opened)
+        XCTAssertEqual(appState.activeSessionId, "work-1")
         XCTAssertEqual(steps.first, "switch", "\(steps)")
         XCTAssertFalse(steps.contains("bot chat of atlas"), "\(steps)")
         XCTAssertTrue(steps.contains("resume work-1"), "\(steps)")

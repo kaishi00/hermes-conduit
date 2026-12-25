@@ -287,9 +287,11 @@ extension AppState {
                       self.activeSessionId == sessionID,
                       self.activeDashboardID == dashboardID,
                       self.activeProfile == profile,
-                      self.messages.isEmpty,
-                      // Hermes' newest page came before the copy was read.
-                      self.offlineChatPresentation?.displayedTranscript == nil else { return }
+                      self.messages.isEmpty else { return }
+                // Hermes' newest page of this chat came before the copy was
+                // read. Another chat's rows still up give way to it.
+                if let shown = self.offlineChatPresentation, shown.isHistoryPage,
+                   !shown.chatSessionIDs.isDisjoint(with: ids) { return }
                 self.offlineChatPresentation = OfflineChatPresentation(
                     dashboardID: dashboardID,
                     profile: profile,
@@ -368,13 +370,15 @@ extension AppState {
                 sessionIDs: Set(row?.nestingIDs ?? []).union([sessionID]),
                 durableSessionID: durableID
             )
-            self.offlineChatPresentation = OfflineChatPresentation(
+            var presentation = OfflineChatPresentation(
                 dashboardID: dashboardID,
                 profile: profile,
                 snapshot: shown?.snapshot ?? OfflineChatSnapshot(lastSessionID: nil, sessions: [], transcripts: []),
                 displayedTranscript: OfflineCachedTranscript(sessionID: durableID, title: title, savedAt: Date(), messages: rows),
                 picked: shown == nil ? picked : shown?.picked
             )
+            presentation.isHistoryPage = true
+            self.offlineChatPresentation = presentation
             ResponsivenessSignposts.signposter.emitEvent("History page shown")
             self.landAtOwedReplyStart(reconcileToken: reconcileToken)
         }

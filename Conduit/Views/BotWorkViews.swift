@@ -29,6 +29,9 @@ private struct BotWorkRefresh: ViewModifier {
     /// Off for a bot this dashboard's store doesn't keep (another combined
     /// dashboard's, on its Bot's Screen).
     var enabled = true
+    /// A workstream shown here is one tap away: their newest pages are read
+    /// ahead while it is.
+    var readsAhead = false
 
     static let busyInterval: UInt64 = 5_000_000_000
     static let idleInterval: UInt64 = 20_000_000_000
@@ -42,15 +45,13 @@ private struct BotWorkRefresh: ViewModifier {
         let isOn = work.snapshot(profile)?.isOn ?? true
         let shows = enabled && shell.isTabActive && scenePhase != .background
             && !(inChat && appState.showSidebar && !shell.hasChatBeside)
-        content.task(id: "\(farDashboardID?.uuidString ?? "")\u{1F}\(profile)\u{1F}\(connected)\u{1F}\(serves)\u{1F}\(isOn)\u{1F}\(shows)") {
+        let place = "\(farDashboardID?.uuidString ?? "")\u{1F}\(profile)\u{1F}\(connected)\u{1F}\(serves)\u{1F}\(isOn)\u{1F}\(shows)"
+        content.task(id: place) {
             guard shows else { return }
             while !Task.isCancelled {
                 await appState.runOnWorkDashboard(farDashboardID) {
                     await appState.refreshBotWork(profile: profile)
                 }
-                // The bar and the list beside a chat: a workstream there is
-                // one tap away.
-                if inChat { Task { await appState.readWorkstreamsAhead(profile: profile, in: farDashboardID) } }
                 let snapshot = work.snapshot(profile)
                 // Off: nothing to watch until the chat opens again.
                 if snapshot?.isOn == false { return }
@@ -58,12 +59,26 @@ private struct BotWorkRefresh: ViewModifier {
                 try? await Task.sleep(nanoseconds: busy ? Self.busyInterval : Self.idleInterval)
             }
         }
+        // Beside the list's own reads, so a page on its way holds none of
+        // them up, and over with the view as they are. A pass with nothing
+        // changed asks Hermes for nothing.
+        .task(id: "\(place)\u{1F}\(readsAhead)\u{1F}\(work.snapshot(profile) != nil)") {
+            guard readsAhead, shows, isOn else { return }
+            while !Task.isCancelled {
+                await appState.readWorkstreamsAhead(profile: profile, in: farDashboardID)
+                try? await Task.sleep(nanoseconds: Self.busyInterval)
+            }
+        }
     }
 }
 
 extension View {
-    func refreshesBotWork(profile: String, farDashboardID: UUID? = nil, inChat: Bool = true, enabled: Bool = true) -> some View {
-        modifier(BotWorkRefresh(profile: profile, farDashboardID: farDashboardID, inChat: inChat, enabled: enabled))
+    func refreshesBotWork(
+        profile: String, farDashboardID: UUID? = nil, inChat: Bool = true, enabled: Bool = true, readsAhead: Bool = false
+    ) -> some View {
+        modifier(BotWorkRefresh(
+            profile: profile, farDashboardID: farDashboardID, inChat: inChat, enabled: enabled, readsAhead: readsAhead
+        ))
     }
 }
 
@@ -405,7 +420,7 @@ struct BotWorkPanel: View {
         .animation(ConduitMotion.response, value: shownWorkstream?.item.sessionID)
         // Read on behind a workstream shown in its place too: its waiting
         // line follows the list.
-        .refreshesBotWork(profile: profile, farDashboardID: farDashboardID, inChat: showsHeader)
+        .refreshesBotWork(profile: profile, farDashboardID: farDashboardID, inChat: showsHeader, readsAhead: showsHeader)
         // The panel going (closed, the Bot Chat left) takes its workstream
         // with it: it opens on the list next time.
         .onDisappear { if opensWorkstreamsBeside { appState.closeWorkBeside() } }
@@ -1928,7 +1943,7 @@ struct WorkstreamBar: View {
         }
         .frame(maxWidth: .infinity)
         .padding(.top, controls.isEmpty && refusal == nil ? 0 : 4)
-        .refreshesBotWork(profile: profile, farDashboardID: farDashboardID)
+        .refreshesBotWork(profile: profile, farDashboardID: farDashboardID, readsAhead: true)
         .onDisappear { work.setRefusal(nil, profile: profile) }
     }
 

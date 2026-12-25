@@ -25,45 +25,63 @@ struct WorkstreamReadAhead {
     static let count = 4
     /// Work under way changes all the time, and its open draws an older
     /// page until Hermes' own is in: it's read again only this often. A read
-    /// that failed waits as long.
+    /// that brought no rows waits as long.
     static let interval: TimeInterval = 300
+    /// A copy is dated by this phone and the work by its host, whose clock
+    /// can trail: one saved this soon after the work's end may miss it.
+    static let clockSlack: TimeInterval = 120
 
     struct Read: Equatable {
-        /// The work's `updatedAt` it was read at; nil when the read failed.
-        let updatedAt: Date?
+        /// What of the work was read: its `updatedAt` then, or when the copy
+        /// already on the phone was saved.
+        let asOf: Date
         let at: Date
+        /// False for a read that failed or found no messages yet.
+        let hasRows: Bool
     }
 
     private(set) var reads: [String: Read] = [:]
     private var reading: Set<String> = []
+    /// The saved chats' removals (`OfflineChatCacheStore.removals`) the
+    /// reads are as of.
+    private var removals: Int?
 
     /// One pass for each bot at a time: the bar and the Work list both ask.
     mutating func begin(_ scope: String) -> Bool { reading.insert(scope).inserted }
     mutating func end(_ scope: String) { reading.remove(scope) }
 
-    mutating func note(_ key: String, updatedAt: Date?, now: Date) {
-        reads[key] = Read(updatedAt: updatedAt, at: now)
+    /// Copies were removed since the reads (a chat deleted, Delete Saved
+    /// Chats, a sign-out): which ones isn't known here, so each workstream
+    /// is looked at again.
+    mutating func forgetReads(unless removals: Int) {
+        guard self.removals != removals else { return }
+        self.removals = removals
+        reads.removeAll()
     }
 
-    /// Whether `item` changed since it was last looked at. Work that ended
-    /// is due at once: its result is what gets opened next.
+    mutating func note(_ key: String, asOf: Date, now: Date, hasRows: Bool = true) {
+        reads[key] = Read(asOf: asOf, at: now, hasRows: hasRows)
+    }
+
+    /// Whether `item` changed since what was read of it. Work that ended is
+    /// due at once: its result is what gets opened next.
     func isDue(_ item: BotWorkItem, key: String, now: Date) -> Bool {
         guard let read = reads[key] else { return true }
         let waited = now.timeIntervalSince(read.at) >= Self.interval
-        guard let updatedAt = read.updatedAt else { return waited }
-        guard updatedAt != item.updatedAt else { return false }
+        guard read.asOf != item.updatedAt else { return waited && !read.hasRows }
         return waited || !BotWorkBarList.isGoing(item)
     }
 
-    /// Whether a copy kept at `savedAt` is still good for `item`.
-    static func isCurrent(savedAt: Date, for item: BotWorkItem, now: Date) -> Bool {
-        savedAt >= item.updatedAt || (BotWorkBarList.isGoing(item) && now.timeIntervalSince(savedAt) < interval)
+    /// Whether a copy saved at `savedAt` has all of `item`'s work.
+    static func hasAll(savedAt: Date, of item: BotWorkItem) -> Bool {
+        savedAt >= item.updatedAt.addingTimeInterval(clockSlack)
     }
 }
 
 extension AppState {
     /// Reads ahead the workstreams of `profile`'s bot that its bar names, on
     /// the dashboard its work is on (another combined one's, when given).
+    /// Cancelled with the view that asked, it reads no further one.
     func readWorkstreamsAhead(profile: String, in farDashboardID: UUID? = nil) async {
         await runOnWorkDashboard(farDashboardID) { [self] in
             await readListedWorkstreamsAhead(profile: profile, farDashboardID: farDashboardID)
@@ -74,19 +92,20 @@ extension AppState {
         // Without the plugin's history page an old host could answer with
         // the whole chat, which is no read to make ahead.
         guard let dashboardID = activeDashboardID, notifierPlugin.reports(HistoryPage.capability),
-              let listed = botWork.snapshot(named)?.items else { return }
+              let work = botWork.snapshot(named), work.isOn else { return }
         // The profile the chat opens on, which its copy is kept under.
         let profile = notificationProfileID(named) ?? named
         let scope = "\(dashboardID.uuidString)|\(profile)"
         guard workstreamReadAhead.begin(scope) else { return }
         defer { workstreamReadAhead.end(scope) }
         let bridge = dashboardTicketBridge
-        for item in BotWorkBarList.items(listed).prefix(WorkstreamReadAhead.count) {
+        workstreamReadAhead.forgetReads(unless: offlineChatCache.removals)
+        for item in BotWorkBarList.items(work.items).prefix(WorkstreamReadAhead.count) {
             let key = "\(scope)|\(item.sessionID)"
             guard workstreamReadAhead.isDue(item, key: key, now: Date()) else { continue }
             await waitForChatOnScreenToSettle()
             let conditions = deviceConditions()
-            guard isConnected, isSceneActive, !conditions.lowDataMode, !conditions.lowPowerMode,
+            guard !Task.isCancelled, isConnected, isSceneActive, !conditions.lowDataMode, !conditions.lowPowerMode,
                   activeDashboardID == dashboardID, dashboardTicketBridge === bridge else { return }
             // The one open, or followed since it was left, has its rows.
             guard !isOnScreen(workstream: item.sessionID, profile: named, in: farDashboardID),
@@ -100,10 +119,16 @@ extension AppState {
                     answer.resume(returning: $0?.savedAt)
                 }
             }
-            if let kept, WorkstreamReadAhead.isCurrent(savedAt: kept, for: item, now: Date()) {
-                workstreamReadAhead.note(key, updatedAt: item.updatedAt, now: Date())
-                continue
+            // One from an earlier run, or from its last open. Work that
+            // changed since a read of this run is read again.
+            if let kept, workstreamReadAhead.reads[key] == nil {
+                let hasAll = WorkstreamReadAhead.hasAll(savedAt: kept, of: item)
+                // Noted as what it is, so one that misses the latest of work
+                // under way is read again once it's old enough.
+                workstreamReadAhead.note(key, asOf: hasAll ? item.updatedAt : kept, now: kept)
+                guard workstreamReadAhead.isDue(item, key: key, now: Date()) else { continue }
             }
+            let askedAt = Date()
             let outcome = await persistedTranscriptOutcome(
                 sessionId: item.sessionID, profile: profile, using: bridge, readsAhead: true
             )
@@ -112,12 +137,16 @@ extension AppState {
             guard activeDashboardID == dashboardID, dashboardTicketBridge === bridge,
                   offlineChatCache.removals == removals else { return }
             guard case .hydrated(let page) = outcome,
-                  transcriptMatchesSession(page, requestedSessionId: item.sessionID, resumedSessionId: item.sessionID) else {
-                workstreamReadAhead.note(key, updatedAt: nil, now: Date())
+                  transcriptMatchesSession(page, requestedSessionId: item.sessionID, resumedSessionId: item.sessionID),
+                  !OfflineChatCacheStore.keptRows(of: page.messages).isEmpty else {
+                // Cancelled mid-read, it wasn't the host that didn't answer.
+                guard !Task.isCancelled else { return }
+                workstreamReadAhead.note(key, asOf: item.updatedAt, now: Date(), hasRows: false)
                 continue
             }
             // Its own scope's list stays as it is: the one on screen can be
-            // another profile's.
+            // another profile's. Opened and left while it was read, its copy
+            // is the newer one.
             offlineChatCache.record(
                 dashboardID: dashboardID,
                 profile: profile,
@@ -125,9 +154,11 @@ extension AppState {
                 title: item.shownTitle,
                 messages: page.messages,
                 sessions: [],
-                becomesLastOpened: false
+                becomesLastOpened: false,
+                isWorkstream: true,
+                keepingCopySavedSince: askedAt
             )
-            workstreamReadAhead.note(key, updatedAt: item.updatedAt, now: Date())
+            workstreamReadAhead.note(key, asOf: item.updatedAt, now: Date())
         }
     }
 }

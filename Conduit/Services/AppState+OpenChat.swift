@@ -1737,13 +1737,24 @@ extension AppState {
     /// chat. A failure that can pass keeps the copy, under the pill's Retry
     /// (Eric, 2026-12-24). One that never reached Hermes has it wait for the
     /// reconnect. A refusal takes it down: a read-only chat doesn't stay up
-    /// with nothing on its way.
+    /// with nothing on its way. The same goes for the page of its history
+    /// drawn while Hermes resumed it.
     func settleSavedCopyAfterFailedRestore(canBeRetried: Bool) {
-        guard let copy = offlineChatPresentation, copy.isPickedChat else { return }
+        guard let copy = offlineChatPresentation else { return }
+        guard copy.isPickedChat else {
+            // The launch's own, which had no rows until the page: it stays
+            // as it was before them.
+            if copy.isHistoryPage, !canBeRetried, !shownChat.reconciliationCouldNotReachHermes {
+                offlineChatPresentation = OfflineChatPresentation(
+                    dashboardID: copy.dashboardID, profile: copy.profile, snapshot: copy.snapshot, displayedTranscript: nil
+                )
+            }
+            return
+        }
         if canBeRetried {
             guard savedCopyIsTheOpenChats else { return }
             offlineChatPresentation?.keepForRetry()
-        } else if copy.waitsForHermes || copy.keptForRetry {
+        } else if copy.waitsForHermes || copy.keptForRetry || copy.isHistoryPage {
             if shownChat.reconciliationCouldNotReachHermes {
                 offlineChatPresentation?.waitForHermes()
             } else {

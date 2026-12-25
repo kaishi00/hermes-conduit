@@ -223,8 +223,9 @@ extension AppState {
         return outcome
     }
 
-    /// `readsAhead`: nobody waits on it, so it isn't one of the connection's
-    /// steps.
+    /// `readsAhead`: nobody waits on it. It isn't one of the connection's
+    /// steps, and it's the plugin's page or nothing: Hermes' own route can
+    /// answer with the whole chat, which only a chat being opened is worth.
     func persistedTranscriptOutcome(
         sessionId: String,
         profile: String,
@@ -236,7 +237,8 @@ extension AppState {
             sessionId: sessionId,
             profile: profile,
             query: PersistedTranscriptPagination.tailQuery(offset: 0),
-            using: bridge
+            using: bridge,
+            readsAhead: readsAhead
         )
         if !readsAhead {
             switch fetchOutcome {
@@ -281,6 +283,7 @@ extension AppState {
             // never version-sniffed, and performed at most once.
             if let page, !(page.honorsTailContract
                 && PersistedTranscriptWindow.rowsHaveDurableIdentity(rawMessages)) {
+                if readsAhead { return .unavailable }
                 let oneShotOutcome = await fetchPersistedHistoryPayload(
                     sessionId: sessionId,
                     profile: profile,
@@ -335,15 +338,19 @@ extension AppState {
         sessionId: String,
         profile: String,
         query: String,
-        using bridge: DashboardTicketBridge?
+        using bridge: DashboardTicketBridge?,
+        readsAhead: Bool = false
     ) async -> PersistedTranscriptFetchOutcome {
         if let persistedTranscript = chatResumeLifecycleOperations.persistedTranscript {
             return await persistedTranscript(sessionId, profile, query)
         }
         guard let bridge else { return .unavailable }
-        if let page = await historyPagePayload(sessionId: sessionId, profile: profile, query: query, using: bridge) {
+        if let page = await historyPagePayload(
+            sessionId: sessionId, profile: profile, query: query, using: bridge, readsAhead: readsAhead
+        ) {
             return page
         }
+        if readsAhead { return .unavailable }
         do {
             return .payload(try await bridge.requestJSON(
                 path: Self.sessionMessagesPath(sessionId: sessionId, profile: profile, query: query)
@@ -422,7 +429,8 @@ extension AppState {
         sessionId: String,
         profile: String,
         query: String,
-        using bridge: DashboardTicketBridge
+        using bridge: DashboardTicketBridge,
+        readsAhead: Bool = false
     ) async -> PersistedTranscriptFetchOutcome? {
         guard case .reported(_, let capabilities) = notifierPlugin.state,
               capabilities.contains(HistoryPage.capability),
@@ -459,7 +467,9 @@ extension AppState {
             return nil
         }
         let sentRows = (response["messages"] as? [Any])?.filter { ($0 as? [String: Any])?[HistoryPage.knownKey] == nil }.count ?? 0
-        noteConnectionStep("History page: \(sentRows) of \(rebuilt.kept.rows.count) rows sent", since: startedAt)
+        if !readsAhead {
+            noteConnectionStep("History page: \(sentRows) of \(rebuilt.kept.rows.count) rows sent", since: startedAt)
+        }
         // Only while nothing was removed from the saved chats during the read
         // (a sign-out, a removed dashboard, Delete saved chats, a deleted
         // chat) and the same sign-in still holds: these rows went too. The

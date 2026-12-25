@@ -938,7 +938,8 @@ extension AppState {
                 messages: messages,
                 sessions: sessions,
                 listsEveryChat: listsEveryChat,
-                becomesLastOpened: false
+                becomesLastOpened: false,
+                isWorkstream: true
             )
             return
         }
@@ -1055,12 +1056,10 @@ extension AppState {
     /// or a saved row's alias, never another one. A Bot Chat keeps no copy
     /// here (its own is `launchBotChatCopy`), so resuming one finds none,
     /// not the workspace's last chat. With nothing to resume, the chat saved
-    /// last, of the ones the saved list has: a workstream's copy has no row
-    /// there, and is never a launch's own pick.
+    /// last (`OfflineChatSnapshot.launchTranscript`).
     static func launchTranscriptID(in snapshot: OfflineChatSnapshot, resuming sessionID: String?) -> String? {
         guard let sessionID = ChatScrollIdentityNormalization.sessionID(sessionID) else {
-            return snapshot.lastSessionID.flatMap { snapshot.transcript(for: $0) != nil ? $0 : nil }
-                ?? snapshot.transcripts.first { copy in snapshot.sessions.contains { $0.id == copy.sessionID } }?.sessionID
+            return snapshot.launchTranscript?.sessionID
         }
         if snapshot.transcript(for: sessionID) != nil { return sessionID }
         // A saved row owning the id without its rows shows none; an alias
