@@ -147,6 +147,32 @@ struct V2SessionIcon: View {
     }
 }
 
+/// A mixed-profile Chats row's avatar: the profile's picture filling the
+/// 38 pt icon slot, with the gold unread dot on its top-trailing corner.
+private struct V2ProfileAvatarIcon: View {
+    let badge: V2ProfileBadge
+    var isUnread = false
+
+    var body: some View {
+        ProfileAvatarView(
+            profile: badge.profile,
+            displayName: badge.name,
+            url: badge.url,
+            size: 38,
+            dashboardID: badge.dashboardID
+        )
+        .overlay(alignment: .topTrailing) {
+            if isUnread {
+                Circle()
+                    .fill(Color.conduitAccent)
+                    .frame(width: 12, height: 12)
+                    .offset(x: 1, y: -1)
+            }
+        }
+        .accessibilityHidden(true)
+    }
+}
+
 /// The profile a row in All belongs to, on the corner of its icon.
 struct V2ProfileBadge: Equatable {
     let profile: String
@@ -191,12 +217,12 @@ struct V2SessionRow: View {
     /// A Chats row with its "3 jobs" summary under it: the summary sits
     /// close, as part of this row, rather than a row's gap away.
     var hasNestBelow = false
-    /// All, mixing profiles: whose chat this is. On the icon's corner, or
-    /// without an icon (a project page gathering profiles, issue 1761)
-    /// ahead of the title.
+    /// All, mixing profiles: whose chat this is. Replaces the source icon
+    /// as the whole 38 pt row avatar, or without an icon (a project page
+    /// gathering profiles, issue 1761) sits ahead of the title.
     var profileBadge: V2ProfileBadge? = nil
-    /// Another combined dashboard's chat: its badge, on the icon's corner,
-    /// or on its profile's picture there in All.
+    /// Another combined dashboard's chat: its badge, on the bottom-trailing
+    /// corner of the row's icon or profile avatar.
     var dashboardBadge: V2DashboardBadge? = nil
 
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
@@ -205,36 +231,7 @@ struct V2SessionRow: View {
     var body: some View {
         HStack(alignment: icon == nil ? .top : .center, spacing: 0) {
             if let icon {
-                V2SessionIcon(source: icon, isUnread: isUnread)
-                    .opacity(isDone ? 0.5 : 1)
-                    .overlay(alignment: .bottomTrailing) {
-                        if let profileBadge {
-                            ProfileAvatarView(
-                                profile: profileBadge.profile,
-                                displayName: profileBadge.name,
-                                url: profileBadge.url,
-                                size: 18,
-                                dashboardID: profileBadge.dashboardID
-                            )
-                            .overlay { BotFaceShape().strokeBorder(Color.black.opacity(0.35), lineWidth: 1) }
-                            // Another combined dashboard's profile: its
-                            // dashboard's mark on the picture's corner.
-                            .overlay(alignment: .bottomTrailing) {
-                                if let dashboardBadge {
-                                    CombinedDashboardBadge.Mark(badge: dashboardBadge, size: 11)
-                                        .offset(x: 3, y: 3)
-                                }
-                            }
-                            .offset(x: 4, y: 4)
-                            .accessibilityHidden(true)
-                        } else if let dashboardBadge {
-                            CombinedDashboardBadge.Mark(badge: dashboardBadge, size: 18)
-                                .offset(x: 4, y: 4)
-                                .accessibilityHidden(true)
-                        }
-                    }
-                    .padding(.leading, 16)
-                    .padding(.trailing, 12)
+                leadingIcon(for: icon)
             } else {
                 unreadColumn
             }
@@ -320,6 +317,29 @@ struct V2SessionRow: View {
     private var showsLineGlyph: Bool {
         guard status != .none, !leadingGlyph else { return false }
         return icon == nil || status == .running || status == .approval
+    }
+
+    /// The leading 38 pt slot: a mixed-profile row wears the profile's
+    /// picture as its whole avatar; a single-profile row wears the source
+    /// icon. Both carry the unread dot and any combined dashboard's mark.
+    private func leadingIcon(for source: SessionSource) -> some View {
+        Group {
+            if let profileBadge {
+                V2ProfileAvatarIcon(badge: profileBadge, isUnread: isUnread)
+            } else {
+                V2SessionIcon(source: source, isUnread: isUnread)
+            }
+        }
+        .opacity(isDone ? 0.5 : 1)
+        .overlay(alignment: .bottomTrailing) {
+            if let dashboardBadge {
+                CombinedDashboardBadge.Mark(badge: dashboardBadge, size: 18)
+                    .offset(x: 4, y: 4)
+                    .accessibilityHidden(true)
+            }
+        }
+        .padding(.leading, 16)
+        .padding(.trailing, 12)
     }
 
     /// Without an icon: the narrow unread column, always reserved so titles

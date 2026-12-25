@@ -10368,9 +10368,11 @@ Recent menu) · the Archived sheet · README.md
 ## All profiles in Chats
 
 The All chip in the Chats list's profile row: every included profile's chats
-in one list, newest first with each row's profile picture, or with Group by
-profile a section per profile listing its pinned chats and its five newest
-until Show more (issue 1560 asked for the list; Eric asked for the cap).
+in one list, newest first, where each row leads with its profile's picture as
+the whole row avatar (38 pt, carrying the unread dot and a combined
+dashboard's mark), or with Group by profile a section per profile listing its
+pinned chats and its five newest until Show more (issue 1560 asked for the
+list; Eric asked for the cap).
 
 **Siblings:** the chip and its Show in All sheet (which profiles, Group by
 profile) · Filter's Group by profile switch · the date sections and the
@@ -10393,7 +10395,7 @@ the same profiles (see Hermes scheduled-job Inbox, #4738) · VoiceOver · README
 - Projects under All: `Conduit/Models/ProjectAcrossProfiles.swift` (listing, listID), `Conduit/Services/AppState+ProjectProfiles.swift` (allProfilesProjectListing, refreshAllProfilesProjects), `Conduit/Services/BotState.swift` (otherProfilesProjects), `Conduit/Services/AppState+Projects.swift` (isProjectEditable), `Conduit/Views/V2/V2ChatsView.swift` (shownProjects, refreshShownProjects, V2ProjectProfilesLine), `Conduit/Views/V2/V2SessionsBarPreferences.swift` (resolve), `Conduit/Views/V2/V2ProjectPage.swift` (owner), `Conduit/Views/V2/V2VoiceButton.swift` (the project route's owner)
 - Chip and sheet: `Conduit/Views/V2/V2TopBar.swift` (withAllProfilesChip), `Conduit/Views/V2/V2AllProfilesSheet.swift` (showOnlyProfileButton), `Conduit/Views/ProfilePickerSheet.swift` (allChatsRow, from the V2 bar's sheet only; its behavior is ruled in Chats top bar and search)
 - List: `Conduit/Views/V2/V2ChatsView.swift` (profileGroups, profileSection, profileShowMoreRow, profilesShowingAll, holdsOpenChat, collapsedProfiles, revealActiveSection, badgesRows, rowScope)
-- Row badge: `Conduit/Views/V2/V2SessionRow.swift` (V2ProfileBadge)
+- Row badge: `Conduit/Views/V2/V2SessionRow.swift` (V2ProfileBadge, V2ProfileAvatarIcon: 38 pt profile avatar replacing the source icon, with the unread dot and combined dashboard mark)
 - Opening another profile's chat: `Conduit/Services/AppState+ChatList.swift` (openListedSession), `Conduit/Services/AppState+AppLinks.swift` (routeLinkedSession's listedRow), `Conduit/Services/PushNotificationService.swift` (ConduitNotificationTarget.listedRow), `Conduit/Services/AppState+OpenChat.swift` (routeListedRow, notificationOpenListRead's listedByTap); tests `ConduitTests/AppStateChatResumeTests.swift` (testATapInAllOpensItsRowWithoutReadingItsProfilesListFirst), `ConduitTests/ConduitExternalLinkTests.swift` (testATapInAllCarriesItsRowToTheRoute)
 - Search: `Conduit/Services/SessionContentSearch.swift` (otherProfiles)
 - Docs: `README.md` (Features)
