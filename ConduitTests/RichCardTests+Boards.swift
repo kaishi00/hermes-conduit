@@ -160,6 +160,12 @@ extension AppStateVoiceCapabilityTests {
         XCTAssertTrue(BesideChatCards.holdsCards(note, boards: boards, workRows: [7: .init(kind: "send", bytes: passed.utf8.count)]), "what a workstream's bot told it")
         let typed = ChatMessage(id: "u2", role: .user, content: "Keep the tests.", timestamp: "", rowId: 8)
         XCTAssertFalse(BesideChatCards.holdsCards(typed, boards: boards, workRows: [7: .init(kind: "send", bytes: passed.utf8.count)]), "the user's own words")
+        let mine = "Keep the tests."
+        let joined = ChatMessage(id: "u3", role: .user, content: "\(passed)\n\(mine)", timestamp: "", rowId: 9)
+        let size = joined.content.utf8.count
+        let parts = [WorkstreamBrief.Receipt.Part(kind: "send", bytes: passed.utf8.count), .init(kind: "user", bytes: mine.utf8.count)]
+        XCTAssertTrue(BesideChatCards.holdsCards(joined, boards: boards, workRows: [9: .init(kind: "joined", bytes: size, parts: parts)]), "a note in a row Hermes joined")
+        XCTAssertFalse(BesideChatCards.holdsCards(joined, boards: boards, workRows: [9: .init(kind: "joined", bytes: size - 1, parts: parts)]), "a proof that doesn't fit the row")
     }
 
     /// A picture or a file in a kept chat (Studio's Room draws a film's chat

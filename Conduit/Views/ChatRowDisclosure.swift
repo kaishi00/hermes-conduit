@@ -86,8 +86,10 @@ final class ChatRowDisclosure {
     }
 
     /// Call before changing the row's height, inside the same tap.
-    func willToggle(_ id: String?, to expanded: Bool) {
-        scroller?.userWillToggleRow(id)
+    /// `row` is the message's id where one row draws several cards, each
+    /// kept under an `id` of its own: the scroller knows only the row.
+    func willToggle(_ id: String?, row: String? = nil, to expanded: Bool) {
+        scroller?.userWillToggleRow(row ?? id)
         guard let id else { return }
         followConversation()
         states[id] = expanded
