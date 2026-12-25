@@ -22,11 +22,14 @@ struct WatchCallOnOpen {
     /// a missed call's chat with no call (HermesCallNotifications).
     static let callCategories: Set<String> = ["HERMES_CALL", "HERMES_CALL_MISSED"]
     static let openChatAction = "HERMES_CALL_OPEN_CHAT"
+    /// The notice of a missed call Conduit couldn't read, which has no category.
+    static let unreadableMissedCall = "hermes-call-missed"
     /// A reply's Reply (ChatReplyNotifications).
     static let replyAction = "CHAT_REPLY_SEND"
 
-    static func tap(category: String, action: String) -> Tap {
+    static func tap(identifier: String, category: String, action: String) -> Tap {
         if action == replyAction { return .reply }
+        if identifier == unreadableMissedCall { return .call }
         return callCategories.contains(category) && action != openChatAction ? .call : .onPhone
     }
 
@@ -46,7 +49,9 @@ struct WatchCallOnOpen {
 
     mutating func resignedActive(toBackground: Bool) {
         isActive = false
-        if toBackground { wasBackgrounded = true }
+        guard toBackground else { return }
+        wasBackgrounded = true
+        startedAt = nil
     }
 
     /// The app came to the front. True when that's an open that may start a
@@ -59,6 +64,8 @@ struct WatchCallOnOpen {
         hasBeenActive = true
         wasBackgrounded = false
         tappedAt = nil
+        // A call still on from an earlier open isn't this open's.
+        startedAt = nil
         return opened && !tapped
     }
 

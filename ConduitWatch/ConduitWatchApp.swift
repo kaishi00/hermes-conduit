@@ -62,11 +62,12 @@ final class WatchNotificationTaps: NSObject, UNUserNotificationCenterDelegate {
         didReceive response: UNNotificationResponse,
         withCompletionHandler completionHandler: @escaping () -> Void
     ) {
+        let identifier = response.notification.request.identifier
         let category = response.notification.request.content.categoryIdentifier
         let action = response.actionIdentifier
         let handle: @MainActor () -> Void = {
             if action != UNNotificationDismissActionIdentifier {
-                WatchVoiceCall.shared.notificationTapped(category: category, action: action)
+                WatchVoiceCall.shared.notificationTapped(identifier: identifier, category: category, action: action)
             }
             completionHandler()
         }
@@ -76,6 +77,16 @@ final class WatchNotificationTaps: NSObject, UNUserNotificationCenterDelegate {
         } else {
             WatchVoiceMain.async(handle)
         }
+    }
+
+    /// One that arrives with Conduit open here shows all the same, as it
+    /// did with no delegate: a delegate without this silences it.
+    func userNotificationCenter(
+        _ center: UNUserNotificationCenter,
+        willPresent notification: UNNotification,
+        withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void
+    ) {
+        completionHandler([.banner, .list, .sound])
     }
 }
 
@@ -101,5 +112,16 @@ struct WatchRootView: View {
         // The iPhone's accent. Not the app's tint: watchOS fills toolbar
         // buttons with it, which hid the Settings gear in a gold disc.
         .environment(\.watchAccent, accent)
+        // Over any screen, a call's too: a notification tapped here is the
+        // iPhone's (issue 5409).
+        .alert(
+            call.tappedNotification == .reply
+                ? String(localized: "Your reply wasn't sent. Send it from Conduit on your iPhone.")
+                : String(localized: "Open Conduit on your iPhone to see that notification."),
+            isPresented: Binding(
+                get: { call.tappedNotification != nil },
+                set: { if !$0 { call.dismissTappedNotification() } }
+            )
+        ) {}
     }
 }

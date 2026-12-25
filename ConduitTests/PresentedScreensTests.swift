@@ -1444,18 +1444,25 @@ extension AppStateVoiceCapabilityTests {
         XCTAssertEqual(WatchCallOnOpen.callCategories,
                        [HermesCallNotifications.categoryIdentifier, HermesCallNotifications.missedCategoryIdentifier])
         for category in WatchCallOnOpen.callCategories {
-            XCTAssertEqual(WatchCallOnOpen.tap(category: category, action: tapped), .call)
-            XCTAssertEqual(WatchCallOnOpen.tap(category: category, action: HermesCallNotifications.talkActionIdentifier), .call)
+            XCTAssertEqual(WatchCallOnOpen.tap(identifier: "probe", category: category, action: tapped), .call)
+            XCTAssertEqual(WatchCallOnOpen.tap(identifier: "probe", category: category, action: HermesCallNotifications.talkActionIdentifier), .call)
         }
-        XCTAssertEqual(WatchCallOnOpen.tap(category: HermesCallNotifications.missedCategoryIdentifier,
+        XCTAssertEqual(WatchCallOnOpen.tap(identifier: "probe", category: HermesCallNotifications.missedCategoryIdentifier,
                                            action: HermesCallNotifications.openChatActionIdentifier), .onPhone)
         for category in ["PHONE_CHANGE", "", ChatReplyNotifications.categoryIdentifier, ApprovalNotifications.categoryIdentifier] {
-            XCTAssertEqual(WatchCallOnOpen.tap(category: category, action: tapped), .onPhone, category)
+            XCTAssertEqual(WatchCallOnOpen.tap(identifier: "probe", category: category, action: tapped), .onPhone, category)
         }
-        XCTAssertEqual(WatchCallOnOpen.tap(category: ApprovalNotifications.categoryIdentifier,
+        XCTAssertEqual(WatchCallOnOpen.tap(identifier: "probe", category: ApprovalNotifications.categoryIdentifier,
                                            action: ApprovalNotifications.reviewActionIdentifier), .onPhone)
-        XCTAssertEqual(WatchCallOnOpen.tap(category: ChatReplyNotifications.categoryIdentifier,
+        XCTAssertEqual(WatchCallOnOpen.tap(identifier: "probe", category: ChatReplyNotifications.categoryIdentifier,
                                            action: ChatReplyNotifications.replyActionIdentifier), .reply)
+    }
+
+    func testAMissedCallConduitCouldntReadStillAsksTheWatchForACall() {
+        let request = HermesCallNotifications.unreadableMissedCallRequest()
+        XCTAssertEqual(request.identifier, WatchCallOnOpen.unreadableMissedCall)
+        XCTAssertEqual(WatchCallOnOpen.tap(identifier: request.identifier, category: request.content.categoryIdentifier,
+                                           action: "com.apple.UNNotificationDefaultActionIdentifier"), .call)
     }
 
     func testOpeningTheWatchAppFromANotificationStartsNoCall() {
@@ -1497,6 +1504,15 @@ extension AppStateVoiceCapabilityTests {
         asked.startedCall(at: now)
         asked.forgetStartedCall()
         XCTAssertFalse(asked.notificationTapped(at: now.addingTimeInterval(1)))
+        // Nor one still on from an earlier open, after the crown and back.
+        for toBackground in [true, false] {
+            var reopened = WatchCallOnOpen()
+            XCTAssertTrue(reopened.becameActive(at: now))
+            reopened.startedCall(at: now)
+            reopened.resignedActive(toBackground: toBackground)
+            _ = reopened.becameActive(at: now.addingTimeInterval(2))
+            XCTAssertFalse(reopened.notificationTapped(at: now.addingTimeInterval(3)))
+        }
         // A tap that never brought the app up doesn't hold back a later open.
         var stale = WatchCallOnOpen()
         XCTAssertFalse(stale.notificationTapped(at: now))

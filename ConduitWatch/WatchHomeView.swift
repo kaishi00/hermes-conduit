@@ -22,22 +22,6 @@ struct WatchHomeView: View {
     var body: some View {
         ScrollView {
             VStack(spacing: 10) {
-                if let tap = call.tappedNotification {
-                    // A notification tapped here is the iPhone's (issue 5409).
-                    Label {
-                        Text(tap == .reply
-                            ? String(localized: "Your reply wasn't sent. Send it from Conduit on your iPhone.")
-                            : String(localized: "Open Conduit on your iPhone to see that notification."))
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                    } icon: {
-                        Image(systemName: "iphone")
-                            .foregroundStyle(accent)
-                    }
-                    .font(.footnote)
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 9)
-                    .background(WatchCard())
-                }
                 if let agents = link.phoneContext?.agents, agents.count > 1 {
                     agentList(agents)
                 } else {
@@ -250,7 +234,7 @@ struct WatchSettingsView: View {
                     Toggle("Call on open", isOn: $call.startsOnOpen)
                         .tint(accent)
                 } footer: {
-                    Text("Opening Conduit starts a call right away. Turn this off to start each call with a tap.")
+                    Text("Opening Conduit starts a call right away. A tapped notification starts no call, unless it's a call from Hermes. Turn this off to start each call with a tap.")
                 }
             }
             Section {
