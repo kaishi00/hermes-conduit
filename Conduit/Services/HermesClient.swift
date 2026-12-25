@@ -4599,7 +4599,8 @@ final class HermesClient: ObservableObject {
                 gatewayRefusesTitlePreview = true
                 socketHolder.gatewayRefusesTitlePreview = true
                 params.removeValue(forKey: "title_preview")
-            } catch let error as RpcError where stopped != nil && sentToAuthority && error.reason == "invalid_params" {
+            } catch let error as RpcError where stopped != nil && sentToAuthority
+                && (error.reason == "invalid_params" || error.refusesUnknownParam("interrupt_admission_id")) {
                 // Nothing was admitted: the same send, under the same id, waits its turn.
                 stopped = nil
             } catch let error as RpcError where queued && error.refusesUnknownParam("queued") {
@@ -4720,6 +4721,8 @@ final class HermesClient: ObservableObject {
         fileprivate(set) var admissionID: String?
         /// This send stops the running turn and goes next (`stopping`).
         fileprivate(set) var stopsTurn = false
+        /// Its bubble, for a start that beats this receipt.
+        var rowID: String?
 
         /// A send Hermes made itself (VoiceMessageArrival).
         func noteAdmission(_ admission: String?) { admissionID = admission }
@@ -4876,12 +4879,14 @@ final class HermesClient: ObservableObject {
     /// never stops a turn that began meanwhile. Nil where nothing should be
     /// stopped, and the message waits its turn: `hermes dashboard`, no turn
     /// running, one that waits on an answer of the user's (an approval, a
-    /// question), one Hermes doesn't name, or a read that failed.
+    /// question, a password: `prompts` and `open_requests`), one Hermes
+    /// doesn't name, or a read that failed.
     func interruptibleAdmission(_ sessionId: String, profile: String? = nil) async -> String? {
         guard speaksSessionAuthority,
               let snapshot = try? await resumeSessionObject(sessionId, omitMessages: true, profile: profile),
               snapshot["running"]?.boolValue == true,
-              snapshot["prompts"]?.arrayValue?.isEmpty ?? true else { return nil }
+              snapshot["prompts"]?.arrayValue?.isEmpty ?? true,
+              snapshot["open_requests"]?.arrayValue?.isEmpty ?? true else { return nil }
         // A message on its way into the running turn is listed as started
         // too: it isn't the turn.
         let turn = snapshot["pending"]?.arrayValue?.compactMap(\.objectValue).first {

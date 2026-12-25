@@ -2064,7 +2064,8 @@ struct ComposerBar: View {
         let choices = ComposerSendChoice.choices(
             for: action,
             hasAttachments: !attachments.isEmpty,
-            isSlashCommand: AppState.parseSlashCommand(trimmed) != nil,
+            // With files, words that start like a command go as a message.
+            isSlashCommand: attachments.isEmpty && AppState.parseSlashCommand(trimmed) != nil,
             filesInterrupt: chat.composerFilesInterrupt
         )
         // A pane's composer sends /btw and /background to the chat's own

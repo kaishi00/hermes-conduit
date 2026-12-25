@@ -372,7 +372,11 @@ extension AppState {
             var stopping: String?
             if !attachments.isEmpty {
                 // Named before the upload: a turn that begins during it runs on.
-                if queued, filesInterrupt, !attachments.contains(where: { VoiceMessage.isVoiceMessageFile($0.name) }) {
+                let compacts = compressingSessionIDs.union(serverCompactingSessionIDs).contains { id in
+                    chat.sessionIDs.contains(id) || composerSessionIDsAreEquivalent(id, target)
+                }
+                if queued, filesInterrupt, !compacts,
+                   !attachments.contains(where: { $0.voiceSeconds != nil || VoiceMessage.isVoiceMessageFile($0.name) }) {
                     stopping = await sender.interruptibleAdmission(target, profile: keptChatRunsIn(chat))
                 }
                 let staged = try await stageAttachments(attachments, client: sender, sessionId: target) { true }
@@ -390,7 +394,10 @@ extension AppState {
             elsewhereReadAtSend = keptTurnElsewhereReads[ObjectIdentifier(chat.state)]
             turnRevisionAtSend = chat.state.turnLifecycleEvidence.revision
             let receipt = HermesClient.PromptReceipt()
-            if stopping != nil { chat.state.authorityQueue.nextUp = receipt }
+            if stopping != nil {
+                receipt.rowID = rowID
+                chat.state.authorityQueue.nextUp = receipt
+            }
             let outcome = try await submitKeptChatPrompt(
                 sender, target: target, words: prompt, queued: queued, stopping: stopping, receipt: receipt
             )

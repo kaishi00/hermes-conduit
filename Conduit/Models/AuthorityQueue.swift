@@ -211,7 +211,10 @@ final class AuthorityQueueStore: ObservableObject {
         if self.readOnly != readOnly { self.readOnly = readOnly }
         waitedPastGrace.formIntersection(Set(rows.map(\.admissionID)))
         var startingIDs = starting ? Set(QueuedPrompt.startingRows(in: rows).map(\.admissionID)) : []
+        // Only while the turn it stops is listed: with none (a Stop holding
+        // the queue, say), it really waits.
         if let nextUp, nextUp.stopsTurn, let submission = nextUp.submissionID,
+           rows.contains(where: { $0.status == .started && !$0.steering }),
            let next = rows.first(where: { $0.status == .queued && $0.inputID == submission }) {
             startingIDs.insert(next.admissionID)
         }
