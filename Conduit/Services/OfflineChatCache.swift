@@ -1038,15 +1038,15 @@ final class OfflineChatCacheStore {
         var rows = rows
         var savedAt = now
         if keepsLonger {
-            let copies = snapshot.transcripts.filter(replaces).compactMap {
+            let longer = snapshot.transcripts.filter(replaces).compactMap {
                 loadTranscript($0.sessionID, dashboardID: dashboardID, profile: profile)
-            }
-            if let longest = copies.max(by: { $0.messages.count < $1.messages.count }), longest.messages.count > rows.count {
-                guard longest.sessionID != sessionID else { return }
+            }.filter { $0.messages.count > rows.count }
+            guard !longer.contains(where: { $0.sessionID == sessionID }) else { return }
+            if let newest = longer.max(by: { $0.savedAt < $1.savedAt }) {
                 // Kept under another of its ids: it moves to this one, which
                 // the chat's next open asks for, as old as it was.
-                rows = longest.messages
-                savedAt = longest.savedAt
+                rows = newest.messages
+                savedAt = newest.savedAt
             }
         }
         var entry: OfflineCachedTranscriptEntry
