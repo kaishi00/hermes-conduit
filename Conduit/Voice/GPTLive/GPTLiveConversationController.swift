@@ -1687,10 +1687,11 @@ final class GPTLiveConversationController: ObservableObject {
         // Words that may answer a card wait in its own queue.
         guard !text.isEmpty, !open.isEmpty, endRequestedAt == nil, cardSpeechTarget == nil, confirmSpeechTarget == nil,
               !VoiceSpokenCommands.isEndCallMarker(text),
-              VoiceSpokenCommands.asksToEndCall(open, endPhrases: activeEndPhrases)
+              // Another handoff in the same turn joins the wait, never extends it.
+              !handoffsAwaitingWords.isEmpty
+                || VoiceSpokenCommands.asksToEndCall(open, endPhrases: activeEndPhrases)
                 || VoiceSpokenCommands.asksToEndCall(text, endPhrases: activeEndPhrases) else { return false }
         handoffsAwaitingWords.append((id, text))
-        // Another handoff joins the wait, never extends it.
         guard restOfWordsTask == nil else { return true }
         let call = session
         let wait = restOfWordsWait

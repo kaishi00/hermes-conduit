@@ -3760,6 +3760,48 @@ extension VoiceConversationControllerTests {
         }
     }
 
+    /// A second handoff during the wait: one request, with all the words.
+    func testGPTLiveSecondHandoffInAHeldTurnJoinsItsWait() async {
+        let (controller, session, _, fake) = makeGPTController(endPhrases: ["goodbye"], clock: Date.init)
+        await controller.start()
+        session.becomeReady()
+        session.onEvent?(.inputTranscript("Hang up"))
+        session.onEvent?(.delegation(id: "del_1", text: "Laundry."))
+        session.onEvent?(.inputTranscript(" the laundry"))
+        session.onEvent?(.delegation(id: "del_2", text: "Laundry reminder."))
+        await settle(40)
+        XCTAssertEqual(fake.submissions.count, 0)
+        session.onEvent?(.turnDone(role: "user", transcript: "Hang up the laundry, remind me at five."))
+        await settle(40)
+        XCTAssertEqual(fake.submissions.count, 1)
+        XCTAssertTrue(fake.submissions.first.map { "\($0)".contains("remind me at five") } ?? false)
+        XCTAssertNotEqual(controller.phase, .ending)
+        controller.stop()
+    }
+
+    /// With a confirmation on screen the words may answer it, so only their
+    /// final decides, never the wait.
+    func testGPTLiveHangUpOverAWaitingConfirmationWaitsForItsFinal() async {
+        let (controller, session, supervisor, fake) = makeGPTController(endPhrases: ["goodbye"], clock: Date.init)
+        controller.restOfWordsWait = 0.01
+        let prompt = PresentedConfirm(id: "c1", title: "Send it?", preview: "", actionLabel: "Send", spokenYes: ["send it"])
+        var answers = 0
+        supervisor.presentedConfirmForSpeech = { prompt }
+        supervisor.answerPresentedConfirmBySpeech = { _, _, _ in answers += 1; return true }
+        await controller.start()
+        session.becomeReady()
+        session.onEvent?(.inputTranscript("Hang up"))
+        session.onEvent?(.delegation(id: "del_1", text: "The user wants to end the call."))
+        try? await Task.sleep(for: .milliseconds(100))
+        XCTAssertNotEqual(controller.phase, .ending)
+        session.onEvent?(.turnDone(role: "user", transcript: "Hang up."))
+        await settle(until: { controller.phase == .ending })
+        XCTAssertEqual(controller.phase, .ending)
+        XCTAssertEqual(answers, 0)
+        XCTAssertEqual(fake.submissions.count, 0)
+        controller.stop()
+    }
+
     func testGPTLiveHangUpWhoseFinalNeverComesStillEndsTheCall() async {
         let (controller, session, _, fake) = makeGPTController(endPhrases: ["goodbye"], clock: Date.init)
         controller.restOfWordsWait = 0.01

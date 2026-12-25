@@ -1348,7 +1348,9 @@ final class WatchBridgeCallModel: ObservableObject {
     private func delegated(id: String, itemText: String, wholeTurn: Bool = false) {
         if !wholeTurn, !itemText.isEmpty, !openLineDelegated, goodbyeHeardAt == nil, endRequestedAt == nil,
            !userLine.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, !VoiceSpokenCommands.isEndCallMarker(itemText),
-           VoiceSpokenCommands.asksToEndCall(userLine, endPhrases: endPhrases)
+           // Another handoff on the same line joins the wait, never extends it.
+           !heldHandoffs.isEmpty
+            || VoiceSpokenCommands.asksToEndCall(userLine, endPhrases: endPhrases)
             || VoiceSpokenCommands.asksToEndCall(itemText, endPhrases: endPhrases) {
             heldHandoffs.append((id, itemText))
             heldHandoffsSince = heldHandoffsSince ?? now
