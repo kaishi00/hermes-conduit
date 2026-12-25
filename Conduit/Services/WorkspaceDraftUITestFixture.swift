@@ -28,7 +28,7 @@ struct WorkspaceDraftFixtureView: View {
                 Text(verbatim: host.saves.joined(separator: "|"))
                     .accessibilityIdentifier("fixture.saves")
             }
-            .font(.caption2)
+            .scaledFont(.caption2)
             .padding(8)
             if let file = host.file {
                 WorkspaceFileSheet(explorer: host.explorer, entry: file)
