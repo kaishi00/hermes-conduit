@@ -9529,84 +9529,84 @@
         }
       }
     },
-    "Opening Conduit starts a call right away. Turn this off to start each call with a tap." : {
+    "Opening Conduit starts a call right away. A tapped notification starts no call, unless it's a call from Hermes. Turn this off to start each call with a tap." : {
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Beim Öffnen von Conduit startet sofort ein Anruf. Schalte dies aus, um jeden Anruf per Tippen zu starten."
+            "value" : "Beim Öffnen von Conduit startet sofort ein Anruf. Eine angetippte Mitteilung startet keinen Anruf, außer es ist ein Anruf von Hermes. Schalte dies aus, um jeden Anruf per Tippen zu starten."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Al abrir Conduit se inicia una llamada al instante. Desactívalo para iniciar cada llamada con un toque."
+            "value" : "Al abrir Conduit se inicia una llamada al instante. Tocar una notificación no inicia ninguna llamada, salvo que sea una llamada de Hermes. Desactívalo para iniciar cada llamada con un toque."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ouvrir Conduit lance immédiatement un appel. Désactivez cette option pour lancer chaque appel d'un toucher."
+            "value" : "Ouvrir Conduit lance immédiatement un appel. Toucher une notification ne lance aucun appel, sauf s'il s'agit d'un appel de Hermes. Désactivez cette option pour lancer chaque appel d'un toucher."
           }
         },
         "id" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Membuka Conduit langsung memulai panggilan. Matikan ini untuk memulai setiap panggilan dengan ketukan."
+            "value" : "Membuka Conduit langsung memulai panggilan. Mengetuk notifikasi tidak memulai panggilan, kecuali itu panggilan dari Hermes. Matikan ini untuk memulai setiap panggilan dengan ketukan."
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Aprendo Conduit si avvia subito una chiamata. Disattiva questa opzione per avviare ogni chiamata con un tocco."
+            "value" : "Aprendo Conduit si avvia subito una chiamata. Toccare una notifica non avvia alcuna chiamata, a meno che sia una chiamata da Hermes. Disattiva questa opzione per avviare ogni chiamata con un tocco."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Conduitを開くとすぐに通話が始まります。オフにすると、通話はタップで始めます。"
+            "value" : "Conduitを開くとすぐに通話が始まります。通知をタップしても、Hermes からの通話でなければ通話は始まりません。オフにすると、通話はタップで始めます。"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Conduit을 열면 바로 통화가 시작돼요. 끄면 통화를 매번 탭해서 시작해요."
+            "value" : "Conduit을 열면 바로 통화가 시작돼요. 알림을 탭해도 Hermes의 전화가 아니면 통화가 시작되지 않아요. 끄면 통화를 매번 탭해서 시작해요."
           }
         },
         "pl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Otwarcie Conduit od razu rozpoczyna połączenie. Wyłącz tę opcję, aby każde połączenie rozpoczynać stuknięciem."
+            "value" : "Otwarcie Conduit od razu rozpoczyna połączenie. Stuknięcie powiadomienia nie rozpoczyna połączenia, chyba że to połączenie od Hermesa. Wyłącz tę opcję, aby każde połączenie rozpoczynać stuknięciem."
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Abrir o Conduit inicia uma chamada na hora. Desative para iniciar cada chamada com um toque."
+            "value" : "Abrir o Conduit inicia uma chamada na hora. Tocar em uma notificação não inicia chamada, a menos que seja uma chamada do Hermes. Desative para iniciar cada chamada com um toque."
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "При открытии Conduit звонок начинается сразу. Выключите, чтобы начинать каждый звонок касанием."
+            "value" : "При открытии Conduit звонок начинается сразу. Касание уведомления не начинает звонок, если это не звонок от Hermes. Выключите, чтобы начинать каждый звонок касанием."
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Conduit'i açmak hemen bir arama başlatır. Her aramayı bir dokunuşla başlatmak için bunu kapatın."
+            "value" : "Conduit'i açmak hemen bir arama başlatır. Bir bildirime dokunmak, Hermes'ten gelen bir arama değilse arama başlatmaz. Her aramayı bir dokunuşla başlatmak için bunu kapatın."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "打开 Conduit 即立刻开始通话。关闭后，每次通话需轻点开始。"
+            "value" : "打开 Conduit 即立刻开始通话。轻点通知不会开始通话，除非是 Hermes 的来电。关闭后，每次通话需轻点开始。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "打開 Conduit 會立即開始通話。關閉此選項後，每次通話都要點一下才會開始。"
+            "value" : "打開 Conduit 會立即開始通話。點一下通知不會開始通話，除非是 Hermes 的來電。關閉此選項後，每次通話都要點一下才會開始。"
           }
         }
       }
@@ -23759,6 +23759,170 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "此處記憶已關閉，等待同步。"
+          }
+        }
+      }
+    },
+    "Open Conduit on your iPhone to see that notification." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Öffne Conduit auf deinem iPhone, um diese Mitteilung zu sehen."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Abre Conduit en tu iPhone para ver esa notificación."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ouvre Conduit sur ton iPhone pour voir cette notification."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Buka Conduit di iPhone kamu untuk melihat notifikasi itu."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Apri Conduit sul tuo iPhone per vedere quella notifica."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "その通知を見るには、iPhone で Conduit を開いてください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "그 알림을 보려면 iPhone에서 Conduit을 여세요."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Otwórz Conduit na iPhonie, aby zobaczyć to powiadomienie."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Abra o Conduit no seu iPhone para ver essa notificação."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Откройте Conduit на iPhone, чтобы увидеть это уведомление."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu bildirimi görmek için iPhone'unda Conduit'i aç."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "请在 iPhone 上打开 Conduit 查看该通知。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "請在 iPhone 上打開 Conduit 查看該通知。"
+          }
+        }
+      }
+    },
+    "Your reply wasn't sent. Send it from Conduit on your iPhone." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Deine Antwort wurde nicht gesendet. Sende sie in Conduit auf deinem iPhone."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tu respuesta no se envió. Envíala desde Conduit en tu iPhone."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ta réponse n'a pas été envoyée. Envoie-la depuis Conduit sur ton iPhone."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Balasanmu tidak terkirim. Kirim dari Conduit di iPhone kamu."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La tua risposta non è stata inviata. Inviala da Conduit sul tuo iPhone."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "返信は送信されていません。iPhone の Conduit から送信してください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "답장이 전송되지 않았습니다. iPhone의 Conduit에서 보내세요."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Twoja odpowiedź nie została wysłana. Wyślij ją z Conduit na iPhonie."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sua resposta não foi enviada. Envie pelo Conduit no seu iPhone."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ваш ответ не отправлен. Отправьте его из Conduit на iPhone."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Yanıtın gönderilmedi. iPhone'undaki Conduit'ten gönder."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "你的回复未发送。请在 iPhone 上的 Conduit 中发送。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "你的回覆未傳送。請在 iPhone 上的 Conduit 中傳送。"
           }
         }
       }

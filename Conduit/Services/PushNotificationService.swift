@@ -3321,6 +3321,18 @@ final class PushNotificationService: ObservableObject {
         route(target)
     }
 
+    /// A confirmation or phone change was tapped while an earlier tap on a
+    /// call's notification still waited to open (Hermes was out of reach,
+    /// and a first open waits however long that takes): the newer tap wins,
+    /// so no voice call starts behind its panel once Hermes is back (issue
+    /// 5409). Only a tap does: one that merely arrives leaves the call the
+    /// user asked for. A call answered on its ring (`isAnswered`) isn't an
+    /// old tap, and goes on.
+    func standDownWaitingCallTap(isAnswered: (ConduitNotificationTarget) -> Bool) {
+        guard let target = pendingTarget, target.call != nil, !isAnswered(target) else { return }
+        clearPendingTarget(target)
+    }
+
     /// A call from Hermes answered with Conduit on screen opens as its
     /// notification's Talk button would (#449).
     func routeAnsweredHermesCall(_ target: ConduitNotificationTarget) {
