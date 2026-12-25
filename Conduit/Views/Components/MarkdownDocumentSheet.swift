@@ -398,24 +398,22 @@ struct MarkdownDocumentSheet: View {
             defer { saving = false }
             do {
                 let savedVersion: Date?
+                var sent = false
                 do {
-                    savedVersion = try await editor.save(draft, replacingChangedFile: replacingChangedFile)
-                } catch where !WorkspaceSaveOutcome.refused(error) {
+                    savedVersion = try await editor.save(draft, replacingChangedFile: replacingChangedFile) { sent = true }
+                } catch where sent && !WorkspaceSaveOutcome.refused(error) {
                     // The host may have written it all the same: the file is
                     // read again before a draft put back to the original
                     // counts as unchanged (issue 5372).
                     let now = await WorkspaceSaveOutcome.readBack { await editor.onHost() }
-                    switch WorkspaceSaveOutcome(sent: draft.text, before: draft.original, now: now?.text) {
-                    case .landed:
-                        savedVersion = now?.version
-                        editor.didSave()
-                    case .lost:
-                        self.draft?.unsettled = nil
-                        throw error
-                    case .unknown:
-                        self.draft?.unsettled = draft.text
+                    let outcome = WorkspaceSaveOutcome(sent: draft.text, before: draft.original, now: now?.text)
+                    guard outcome == .landed else {
+                        self.draft?.unsettled = outcome.unsettled(sent: draft.text, before: draft.original,
+                                                                  earlier: draft.unsettled)
                         throw error
                     }
+                    savedVersion = now?.version
+                    editor.didSave()
                 }
                 text = draft.text
                 guard let newerText = self.draft?.text, newerText != draft.text else {
