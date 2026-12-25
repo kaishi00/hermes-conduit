@@ -390,7 +390,7 @@ struct GroupRoomComposer: View {
                 canSubmitFromReturn: canSubmitFromReturn,
                 onSubmitFromReturn: { submitFromReturnKey() },
                 onDropFiles: surface?.room.isDisbanded == false ? { providers in importDroppedFiles(providers) } : nil,
-                onLongTextPaste: { pasted in attachLongPaste(pasted) },
+                onLongTextPaste: { attachLongPaste($0, fitsField: $1) },
                 attachments: {
                     // A drop on the editor that left files out says so here,
                     // not only behind the sheet.
@@ -519,7 +519,7 @@ struct GroupRoomComposer: View {
             maxLines: 6,
             canSubmitFromReturn: canSubmitFromReturn,
             onSubmitFromReturn: { submitFromReturnKey() },
-            onLongTextPaste: { pasted in attachLongPaste(pasted) },
+            onLongTextPaste: { attachLongPaste($0, fitsField: $1) },
             suggestionKeys: mentionKeys
         )
             .background(alignment: .topLeading) {
@@ -1257,20 +1257,19 @@ struct GroupRoomComposer: View {
         }
     }
 
-    /// A long paste goes in as a text attachment, written off the main
-    /// actor and uploaded to the room's files like any other. Where the
+    /// A long paste goes in as a text attachment, written before this
+    /// answers and uploaded to the room's files like any other. Where the
     /// room can't store files it stays in the field as before
-    /// (`PastedText.roomComposerTakesPaste`), unless it is more than the
-    /// field holds (`PastedText.fieldLimit`): that one is left out with a
-    /// notice.
-    private func attachLongPaste(_ pasted: String) -> LongPasteOutcome {
+    /// (`PastedText.roomComposerTakesPaste`), unless the field can't hold
+    /// it: that one is left out with a notice.
+    private func attachLongPaste(_ pasted: String, fitsField: Bool) -> LongPasteOutcome {
         let takesFiles = PastedText.roomComposerTakesPaste(
             canStoreFiles: appState.canAttachRoomFiles,
             disbanded: surface?.room.isDisbanded != false
         )
         let limit = GroupRoomFilesClient.stagingLimit(preference: attachmentLimitMegabytes, roomCap: appState.roomFileCapMegabytes)
         let target = Self.importTarget(surface)
-        switch PastedText.destination(of: pasted, takesFiles: takesFiles, attachesPastes: takesFiles, limitMegabytes: limit) {
+        switch PastedText.destination(of: pasted, fitsField: fitsField, takesFiles: takesFiles, attachesPastes: takesFiles, limitMegabytes: limit) {
         case .attachment:
             break
         case .field:
@@ -1283,19 +1282,16 @@ struct GroupRoomComposer: View {
             Haptics.error()
             return .refused
         }
-        composerError = nil
-        Task {
-            let outcome = await Task.detached(priority: .userInitiated) {
-                PastedText.stage(pasted, limitMegabytes: limit)
-            }.value
-            if case .failed = outcome, PastedText.fitsField(pasted), Self.importTarget(appState.activeRoomSurface) == target {
-                // The file couldn't be written: the words go in the field
-                // after all, so the paste isn't lost.
-                draft = PastedText.joined(draft, with: pasted)
-                return
-            }
+        let outcome = PastedText.stage(pasted, limitMegabytes: limit)
+        guard case .staged = outcome else {
+            // The file couldn't be written: the words go in the field after
+            // all, so the paste isn't lost, or stay on the clipboard.
+            if fitsField { return .field }
             finishImport([outcome], target: target)
+            return .refused
         }
+        composerError = nil
+        finishImport([outcome], target: target)
         return .attached
     }
 

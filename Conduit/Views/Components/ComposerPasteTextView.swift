@@ -78,7 +78,7 @@ struct ComposerPasteTextView: UIViewRepresentable {
     /// (`AttachmentDrop.stagesAsFiles`), on the main thread.
     var onDroppedFiles: (([NSItemProvider]) -> Void)? = nil
     /// A long paste, offered as an attachment (`ReturnKeyTextView`).
-    var onLongTextPaste: ((String) -> LongPasteOutcome)? = nil
+    var onLongTextPaste: ((String, Bool) -> LongPasteOutcome)? = nil
     /// Generation of INTENTIONAL programmatic composer replacements (draft
     /// restore, prefill, session handoff, slash insertion, clear after send).
     /// ComposerBar advances it only through `replaceComposerText(_:)`.
@@ -609,8 +609,8 @@ final class ImagePasteTextView: ReturnKeyTextView {
             return
         }
         guard let provider = itemProviders.first(where: { canLoadImageProvider($0) }) else {
-            // Words dropped or put here by a keyboard action stay words, up
-            // to `PastedText.fieldLimit`; a long paste is the Paste
+            // Words dropped or put here by a keyboard action stay words, as
+            // far as the field holds them; a long paste is the Paste
             // command's (`paste(_:)`).
             super.paste(itemProviders: itemProviders)
             return

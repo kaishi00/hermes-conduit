@@ -737,7 +737,7 @@ final class ComposerPasteTextViewTests: XCTestCase {
             let long = String(repeating: "dragged words ", count: 300)
             let offered = expectation(description: "a drop isn't offered as a paste")
             offered.isInverted = true
-            view.onLongTextPaste = { _ in
+            view.onLongTextPaste = { _, _ in
                 offered.fulfill()
                 return .attached
             }
